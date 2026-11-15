@@ -264,6 +264,8 @@ const LoggingModel = zod.object({
   SERVER_LOG_LEVEL: emptyString(
     zod.enum(['debug', 'info', 'warn', 'error']).optional().default('info'),
   ),
+  // The deployed version (e.g. a git sha or tag), stamped on every log line as `release`.
+  RELEASE: emptyString(zod.string().optional()),
 });
 
 // Local-development escape hatch: lets a request authenticate with `X-Dev-Auth: <user-id>` instead
@@ -541,6 +543,7 @@ export const env = {
   },
   logging: {
     level: logging.SERVER_LOG_LEVEL,
+    release: logging.RELEASE,
   },
   graphqlLimits: {
     depth: graphqlLimits.GRAPHQL_MAX_DEPTH,
