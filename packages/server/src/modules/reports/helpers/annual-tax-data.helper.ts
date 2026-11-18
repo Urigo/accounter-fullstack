@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import type { AdminContext } from '../../admin-context/types.js';
 import {
   endOfTimelessYear,
   getTimelessDateYear,
@@ -53,15 +54,13 @@ export type AnnualTaxData = {
  * as the tax report. Shared by the annual reports built from those books (6111, 1214).
  *
  * Only the ledger query is scoped to `ownerId`. Financial entities and sort codes are read
- * unfiltered, and `calculateTaxAmounts` reads the session's admin context (tax categories) and the
- * year's business trips without an owner filter. The result is therefore only consistent for the
- * session's active owner: for any other `ownerId`, its ledger is combined with the active owner's
- * tax settings and the trips of every business in the session's scope.
+ * unfiltered, and `calculateTaxAmounts` reads the year's business trips without an owner filter.
+ * Its tax categories come from `options.adminContext`, or the session's admin context when that is
+ * not given. The result is therefore only fully consistent for the session's active owner: for any
+ * other `ownerId`, its ledger is combined with the trips of every business in the session's scope.
  *
- * The 1214 report only calls this for the active owner. The 6111 report does not yet guard against
- * it: it accepts any business in the read scope, as it did before this function was extracted.
- * Making the result correct for any owner means passing `ownerId` on to `calculateTaxAmounts`
- * (`AdminContextProvider.adminContextByOwnerIdLoader`, business trips filtered by owner).
+ * The 1214 report only calls this for the active owner. The 6111 report accepts any business in the
+ * read scope, and passes that business's admin context.
  *
  * The year is not validated here: callers must check it (e.g. 2000–2100) before calling.
  */
@@ -69,6 +68,10 @@ export async function loadAnnualTaxData(
   injector: Injector,
   ownerId: string,
   year: number,
+  options: {
+    /** The owner's admin context (tax categories); defaults to the session's */
+    adminContext?: AdminContext;
+  } = {},
 ): Promise<AnnualTaxData> {
   const fromDate = timelessDateFromParts(1990, 1, 1); // TODO: maybe take company init date as from date
   const toDate = endOfTimelessYear(year);
@@ -122,6 +125,7 @@ export async function loadAnnualTaxData(
     researchAndDevelopmentAddBack,
     taxableCumulativeResearchAndDevelopment,
     profitBeforeTax.amount,
+    options.adminContext,
   );
 
   return {

@@ -23,6 +23,7 @@ import { ModifyTaxCategoryFields } from './modify-tax-category-fields.js';
       name
     }
     irsCode
+    contraIrsCode
     taxExcluded
     isActive
   }
@@ -47,6 +48,7 @@ export function TaxCategoryForm({
     sortCode: taxCategory.sortCode?.key,
     name: taxCategory.name,
     irsCode: taxCategory.irsCode,
+    contraIrsCode: taxCategory.contraIrsCode,
     taxExcluded: taxCategory.taxExcluded,
     isActive: taxCategory.isActive,
   };
