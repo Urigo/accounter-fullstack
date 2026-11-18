@@ -5,7 +5,7 @@ import { Currency } from '../../../../../../shared/enums.js';
 import type { LedgerRecordsProto } from '../../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../../admin-context/providers/admin-context.provider.js';
 import { FinancialEntitiesProvider } from '../../../../../financial-entities/providers/financial-entities.provider.js';
-import { calculateTaxAmounts } from '../../../../../reports/helpers/tax.helper.js';
+import { calculateYearTax } from '../../../../../reports/helpers/tax.helper.js';
 import {
   DEFAULT_LEDGER_RECORDS_LIMIT,
   LedgerProvider,
@@ -23,8 +23,7 @@ vi.mock('../../../../helpers/ledgrer-storage.helper.js', () => ({
 }));
 vi.mock('../../../../../reports/helpers/tax.helper.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../../../reports/helpers/tax.helper.js')>()),
-  calculateCumulativeRnDExpenses: vi.fn(() => 0),
-  calculateTaxAmounts: vi.fn(),
+  calculateYearTax: vi.fn(),
 }));
 
 /* The year-end tax expenses charge's generator, over mocked providers. Made-up values. */
@@ -65,7 +64,7 @@ async function generate({
   assetRecords?: AssetRecord[];
   sortCodes?: Record<string, number>;
 }) {
-  vi.mocked(calculateTaxAmounts).mockResolvedValue({ annualTaxExpenseAmount } as never);
+  vi.mocked(calculateYearTax).mockResolvedValue({ annualTaxExpenseAmount } as never);
   const getLedgerRecordsByFilters = vi.fn(async () => assetRecords);
   const providers = new Map<unknown, unknown>([
     [
@@ -113,7 +112,7 @@ const sides = (result: LedgerRecordsProto) =>
 
 describe('generateLedgerRecordsForTaxExpenses', () => {
   beforeEach(() => {
-    vi.mocked(calculateTaxAmounts).mockReset();
+    vi.mocked(calculateYearTax).mockReset();
   });
 
   it('creates a deferred tax asset in a tax loss year', async () => {
