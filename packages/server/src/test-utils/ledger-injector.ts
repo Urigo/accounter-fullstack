@@ -9,6 +9,7 @@ import { BusinessTripsProvider } from '../modules/business-trips/providers/busin
 import { ChargeSpreadProvider } from '../modules/charges/providers/charge-spread.provider.js';
 import { ChargesAuthorizationProvider } from '../modules/charges/providers/charges-authorization.provider.js';
 import { ChargesProvider } from '../modules/charges/providers/charges.provider.js';
+import { AuditLogsProvider } from '../modules/common/providers/audit-logs.provider.js';
 import { DepreciationCategoriesProvider } from '../modules/depreciation/providers/depreciation-categories.provider.js';
 import { DepreciationDisposalsProvider } from '../modules/depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../modules/depreciation/providers/depreciation.provider.js';
@@ -94,7 +95,11 @@ export function createLedgerTestContext(options: {
   const tenantAwareDB = new TenantAwareDBClient(dbProvider, authContextProvider);
 
   // Create AdminContextProvider for providers that need it
-  const adminContextProvider = new AdminContextProvider(authContextProvider, tenantAwareDB);
+  const adminContextProvider = new AdminContextProvider(
+    authContextProvider,
+    tenantAwareDB,
+    new AuditLogsProvider(tenantAwareDB),
+  );
 
   const injector = new SimpleInjector(token => {
     switch (token) {
