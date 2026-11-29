@@ -109,7 +109,7 @@ function tableRow(style: CellObject = {}): Cell[] {
   return Array.from({ length: COLUMN_COUNT }, () => ({ ...TABLE_CELL, ...style }));
 }
 
-/** Writes `cell` at `column`, spanning `span` columns; the spanned cells must be null */
+/** Writes `cell` at `column`, spanning `span` columns, and clears the cells it spans */
 function put(row: Cell[], column: number, cell: CellObject, span = 1): void {
   row[column] = span > 1 ? { ...cell, columnSpan: span } : cell;
   for (let index = column + 1; index < column + span; index++) {

@@ -1,6 +1,7 @@
 import { type ReactElement, type ReactNode } from 'react';
 import {
   DepreciationForm1342PrintFragmentDoc,
+  DepreciationForm1342RowKind,
   DepreciationForm1342SubColumnKey,
   type DepreciationForm1342PrintFragment,
 } from '../../../../gql/graphql.js';
@@ -209,7 +210,7 @@ function SubColumnCell({
 }
 
 function DataRow({ row, columns }: { row: Form1342Row; columns: Form1342Column[] }): ReactElement {
-  const isAsset = row.kind === 'ASSET';
+  const isAsset = row.kind === DepreciationForm1342RowKind.Asset;
   const firstColumn = columns.find(column => column.number === 1);
   const subColumns = firstColumn?.subColumns ?? [];
 

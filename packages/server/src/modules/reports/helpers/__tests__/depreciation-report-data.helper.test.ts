@@ -53,7 +53,8 @@ const fractionalAmounts: DepreciationReportAmounts = {
   reportYearDepreciationCorrection: 7172.1,
   totalDepreciation: 240_373.4,
   netValue: 292_426.8,
-  reportYearDisposalProceeds: 0,
+  // an exact 2111.5 with float residue: rounds up, on the screen and in the rounded report alike
+  reportYearDisposalProceeds: 2111.4999999999995,
   reportYearDisposalGainLoss: -12.5,
 };
 
@@ -70,7 +71,7 @@ const roundedFractionalAmounts = {
   reportYearDepreciationCorrection: 7172,
   totalDepreciation: 240_373,
   netValue: 292_427,
-  reportYearDisposalProceeds: null,
+  reportYearDisposalProceeds: 2112,
   reportYearDisposalGainLoss: -12,
 };
 
@@ -81,12 +82,29 @@ describe('roundReportAmount', () => {
     expect(roundReportAmount(-10.6)).toBe(-11);
     expect(roundReportAmount(0)).toBe(0);
   });
+
+  it('strips the floating-point residue before rounding an exact half', () => {
+    // 333.33 + 777.77 + 1000.1 + 0.2 + 0.1 is exactly 2111.5, but sums to this in floating point
+    // (amounts that carry agorot into a total, such as disposal proceeds, can land on this)
+    expect(roundReportAmount(2111.4999999999995)).toBe(2112);
+    expect(roundReportAmount(2111.4999)).toBe(2111);
+  });
+
+  it('keeps Math.round for negative halves (towards +∞)', () => {
+    expect(roundReportAmount(-2.5)).toBe(-2);
+    expect(roundReportAmount(-2.5000000000004)).toBe(-2);
+    expect(roundReportAmount(-2.51)).toBe(-3);
+  });
 });
 
 describe('roundOptionalReportAmount', () => {
   it('rounds to whole shekels', () => {
     expect(roundOptionalReportAmount(7172.4)).toBe(7172);
     expect(roundOptionalReportAmount(-0.6)).toBe(-1);
+  });
+
+  it('strips the floating-point residue before rounding an exact half', () => {
+    expect(roundOptionalReportAmount(2111.4999999999995)).toBe(2112);
   });
 
   it('turns 0 and missing amounts into null', () => {
@@ -351,9 +369,71 @@ describe('getRoundedDepreciationReport', () => {
     const rounded = await getRoundedDepreciationReport(makeInjector(records, categories), FILTERS);
 
     expect(rounded).toEqual(roundDepreciationReport(raw));
-    // 333.33 + 777.77 + 1000.1 + 0.2 + 0.1 sums to 2111.4999999999995 in this order (2111.5 in
-    // others), so the fixed order is what keeps the rounded total stable
+    // Each row's cost is already whole shekels (calculateAssetYear rounds it): 333.33, 777.77,
+    // 1000.1, 0.2 and 0.1 become 333 + 778 + 1000 + 0 + 0, so the total is the sum of the rows as
+    // shown, not round(2111.5)
+    expect(raw.categories[0].records.map(record => record.reportYearDelta)).toEqual([
+      333, 778, 1000, 0, 0,
+    ]);
     expect(rounded.categories[0].summary.reportYearDelta).toBe(2111);
+  });
+});
+
+describe('getDepreciationReport owner scoping', () => {
+  const SECOND_BUSINESS_ID = 'second-business';
+
+  /** An asset of another business the user is a member of, which row-level security lets through */
+  function secondBusinessAsset(id: string, category: string, amount: number) {
+    return {
+      ...asset(id, category, amount, '2023-03-01', '2023-03-01'),
+      charge_id: `charge-of-${id}`,
+      owner_id: SECOND_BUSINESS_ID,
+    };
+  }
+
+  const secondBusinessRecords = [
+    secondBusinessAsset('second-computer', 'category-computers', 4000),
+    secondBusinessAsset('second-furniture', 'category-furniture', 8000),
+  ];
+
+  it("keeps only the admin context owner's assets in the rows and totals", async () => {
+    const chargeLoads: string[] = [];
+    const base = makeInjector([...records, ...secondBusinessRecords], categories);
+    const injector = {
+      get: (token: unknown) =>
+        token === ChargesProvider
+          ? {
+              getChargeByIdLoader: {
+                load: async (id: string) => {
+                  chargeLoads.push(id);
+                  return { id, user_description: null };
+                },
+              },
+            }
+          : base.get(token as never),
+    } as unknown as Injector;
+
+    const mixed = await getDepreciationReport(injector, FILTERS);
+    const ownerOnly = await getDepreciationReport(makeInjector(records, categories), FILTERS);
+
+    const rowIds = mixed.categories.flatMap(group => group.records.map(record => record.id));
+    expect(rowIds).not.toContain('second-computer');
+    expect(rowIds).not.toContain('second-furniture');
+    // the same rows and totals as a report of the owner's assets alone
+    expect(mixed).toEqual(ownerOnly);
+    // the other business's charges are not even loaded
+    expect(chargeLoads).not.toContain('charge-of-second-computer');
+    expect(chargeLoads).not.toContain('charge-of-second-furniture');
+  });
+
+  it('keeps the other business off even when the filter names it', async () => {
+    const report = await getDepreciationReport(
+      makeInjector(secondBusinessRecords, categories),
+      { year: 2023, financialEntityId: SECOND_BUSINESS_ID },
+    );
+
+    expect(report.categories.flatMap(group => group.records)).toEqual([]);
+    expect(report.summary.totalDepreciableCosts).toBe(0);
   });
 });
 
