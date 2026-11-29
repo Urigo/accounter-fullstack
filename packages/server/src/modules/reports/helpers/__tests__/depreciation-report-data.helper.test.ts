@@ -379,6 +379,64 @@ describe('getRoundedDepreciationReport', () => {
   });
 });
 
+describe('getDepreciationReport owner scoping', () => {
+  const SECOND_BUSINESS_ID = 'second-business';
+
+  /** An asset of another business the user is a member of, which row-level security lets through */
+  function secondBusinessAsset(id: string, category: string, amount: number) {
+    return {
+      ...asset(id, category, amount, '2023-03-01', '2023-03-01'),
+      charge_id: `charge-of-${id}`,
+      owner_id: SECOND_BUSINESS_ID,
+    };
+  }
+
+  const secondBusinessRecords = [
+    secondBusinessAsset('second-computer', 'category-computers', 4000),
+    secondBusinessAsset('second-furniture', 'category-furniture', 8000),
+  ];
+
+  it("keeps only the admin context owner's assets in the rows and totals", async () => {
+    const chargeLoads: string[] = [];
+    const base = makeInjector([...records, ...secondBusinessRecords], categories);
+    const injector = {
+      get: (token: unknown) =>
+        token === ChargesProvider
+          ? {
+              getChargeByIdLoader: {
+                load: async (id: string) => {
+                  chargeLoads.push(id);
+                  return { id, user_description: null };
+                },
+              },
+            }
+          : base.get(token as never),
+    } as unknown as Injector;
+
+    const mixed = await getDepreciationReport(injector, FILTERS);
+    const ownerOnly = await getDepreciationReport(makeInjector(records, categories), FILTERS);
+
+    const rowIds = mixed.categories.flatMap(group => group.records.map(record => record.id));
+    expect(rowIds).not.toContain('second-computer');
+    expect(rowIds).not.toContain('second-furniture');
+    // the same rows and totals as a report of the owner's assets alone
+    expect(mixed).toEqual(ownerOnly);
+    // the other business's charges are not even loaded
+    expect(chargeLoads).not.toContain('charge-of-second-computer');
+    expect(chargeLoads).not.toContain('charge-of-second-furniture');
+  });
+
+  it('keeps the other business off even when the filter names it', async () => {
+    const report = await getDepreciationReport(
+      makeInjector(secondBusinessRecords, categories),
+      { year: 2023, financialEntityId: SECOND_BUSINESS_ID },
+    );
+
+    expect(report.categories.flatMap(group => group.records)).toEqual([]);
+    expect(report.summary.totalDepreciableCosts).toBe(0);
+  });
+});
+
 describe('getDepreciationReport filters', () => {
   const injector = makeInjector([], categories);
 
