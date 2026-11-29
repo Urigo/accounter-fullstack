@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useRef, useState, type ReactElement } from 'react';
 import { FileSpreadsheet } from 'lucide-react';
 import { toast } from 'sonner';
 import { useClient } from 'urql';
@@ -36,8 +36,14 @@ type Props = {
 export function DepreciationXlsxDownloadButton({ filters, disabled, t }: Props): ReactElement {
   const client = useClient();
   const [fetching, setFetching] = useState(false);
+  // guards a double click that lands before the disabled state re-renders
+  const inFlight = useRef(false);
 
   const download = useCallback(async () => {
+    if (inFlight.current) {
+      return;
+    }
+    inFlight.current = true;
     setFetching(true);
     try {
       const { data, error } = await client
@@ -53,7 +59,8 @@ export function DepreciationXlsxDownloadButton({ filters, disabled, t }: Props):
       if (error || !file) {
         toast.error(t('exportForm1342XlsxFailed'), {
           // the GraphQL message, without urql's "[GraphQL] " / "[Network] " prefix
-          description: error?.graphQLErrors[0]?.message ?? error?.networkError?.message,
+          description:
+            error?.graphQLErrors[0]?.message ?? error?.networkError?.message ?? error?.message,
         });
         return;
       }
@@ -61,6 +68,7 @@ export function DepreciationXlsxDownloadButton({ filters, disabled, t }: Props):
         new File([base64ToBytes(file.encodedContent)], file.fileName, { type: file.mimeType }),
       );
     } finally {
+      inFlight.current = false;
       setFetching(false);
     }
   }, [client, filters, t]);
