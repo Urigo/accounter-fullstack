@@ -1,6 +1,7 @@
 import { type ReactElement, type ReactNode } from 'react';
 import {
   DepreciationForm1342PrintFragmentDoc,
+  DepreciationForm1342SubColumnKey,
   type DepreciationForm1342PrintFragment,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
@@ -25,6 +26,7 @@ import { Ltr } from './ltr.js';
         lastColumn
       }
       totalDepreciationLabel
+      representativeLabel
     }
     columns {
       number
@@ -67,6 +69,7 @@ import { Ltr } from './ltr.js';
       instructionsHeading
       instructions {
         column
+        label
         text
       }
       notesKeyHeading
@@ -96,9 +99,15 @@ const claimedRateFormatter = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 1,
 });
 
-/** Whole shekels with thousands separators: 12,345 */
+/**
+ * Whole shekels with thousands separators (12,345; -4,200), and 0 as "-", like the accounting
+ * format of the accountant's template and the XLSX export. A missing amount stays blank.
+ */
 function formatAmount(value: number | null | undefined): string | null {
-  return value == null ? null : amountFormatter.format(value);
+  if (value == null) {
+    return null;
+  }
+  return value === 0 ? '-' : amountFormatter.format(value);
 }
 
 /** Column 5: percent with up to one decimal (33%, 12.5%) */
@@ -167,10 +176,36 @@ function NumberCell({
   align?: 'end' | 'center';
 }): ReactElement {
   return (
-    <td className={cn(cellBorder, align === 'end' ? 'text-left' : 'text-center')}>
+    <td className={cn(cellBorder, align === 'end' ? 'text-end' : 'text-center')}>
       <Ltr>{value}</Ltr>
     </td>
   );
+}
+
+/** A cell of column 1 on an asset row: the row field its sub-column names */
+function SubColumnCell({
+  row,
+  subColumnKey,
+}: {
+  row: Form1342Row;
+  subColumnKey: DepreciationForm1342SubColumnKey;
+}): ReactElement {
+  switch (subColumnKey) {
+    case DepreciationForm1342SubColumnKey.Description:
+      return (
+        <td className={cellBorder}>
+          <Text>{row.description}</Text>
+        </td>
+      );
+    case DepreciationForm1342SubColumnKey.PurchaseDate:
+      return <NumberCell value={formatDate(row.purchaseDate)} align="center" />;
+    case DepreciationForm1342SubColumnKey.ActivationDate:
+      return <NumberCell value={formatDate(row.activationDate)} align="center" />;
+    default: {
+      const _exhaustive: never = subColumnKey;
+      return _exhaustive;
+    }
+  }
 }
 
 function DataRow({ row, columns }: { row: Form1342Row; columns: Form1342Column[] }): ReactElement {
@@ -185,34 +220,9 @@ function DataRow({ row, columns }: { row: Form1342Row; columns: Form1342Column[]
     >
       {isAsset ? (
         subColumns.length > 0 ? (
-          subColumns.map(subColumn => {
-            switch (subColumn.key) {
-              case 'description':
-                return (
-                  <td key={subColumn.key} className={cellBorder}>
-                    <Text>{row.description}</Text>
-                  </td>
-                );
-              case 'purchaseDate':
-                return (
-                  <NumberCell
-                    key={subColumn.key}
-                    value={formatDate(row.purchaseDate)}
-                    align="center"
-                  />
-                );
-              case 'activationDate':
-                return (
-                  <NumberCell
-                    key={subColumn.key}
-                    value={formatDate(row.activationDate)}
-                    align="center"
-                  />
-                );
-              default:
-                return <td key={subColumn.key} className={cellBorder} />;
-            }
-          })
+          subColumns.map(subColumn => (
+            <SubColumnCell key={subColumn.key} row={row} subColumnKey={subColumn.key} />
+          ))
         ) : (
           <td className={cellBorder}>
             <Text>{row.description}</Text>
@@ -245,7 +255,8 @@ function DataRow({ row, columns }: { row: Form1342Row; columns: Form1342Column[]
 
 /**
  * Relative widths of the 13 table columns (column 1 is three: description, purchase date,
- * activation date), right to left, after the official form's proportions.
+ * activation date), right to left, after the official form's proportions. Must match the model:
+ * its 11 columns, with column 1's 3 sub-columns each a table column of its own.
  */
 const COLUMN_WIDTHS = [17, 7, 7, 6.5, 6.5, 6.5, 4.5, 4.5, 6.5, 6.5, 6.5, 6.5, 14];
 
@@ -285,7 +296,8 @@ export function Form1342({ data }: Props): ReactElement {
     >
       {/* Title block */}
       <header className="relative mb-2">
-        <div className="text-[8pt]">{texts.formNumber}</div>
+        {/* Top left, as on the official form */}
+        <div className="text-end text-[8pt]">{texts.formNumber}</div>
         <div className="text-center">
           <h1 className="text-[14pt] font-bold tracking-widest">{texts.ordinance}</h1>
           <div className="text-[10pt] font-bold">{texts.regulations}</div>
@@ -370,14 +382,13 @@ export function Form1342({ data }: Props): ReactElement {
           {rows.map(row => (
             <DataRow key={row.id} row={row} columns={sortedColumns} />
           ))}
-        </tbody>
-        <tbody>
-          <tr className="break-inside-avoid" data-total-depreciation>
+          {/* Kept on the page of the last row, never alone at the top of a page of its own */}
+          <tr className="break-inside-avoid break-before-avoid" data-total-depreciation>
             <td colSpan={beforeLabelSpan} />
-            <td colSpan={labelSpan} className="px-1 pt-1 text-left font-bold">
+            <td colSpan={labelSpan} className="px-1 pt-1 text-end font-bold">
               {texts.totalDepreciationLabel}
             </td>
-            <td colSpan={boxSpan} className={cn(cellBorder, 'py-1 text-left font-bold')}>
+            <td colSpan={boxSpan} className={cn(cellBorder, 'py-1 text-end font-bold')}>
               <Ltr>{formatAmount(form.totalYearDepreciation)}</Ltr>
             </td>
             {afterBoxSpan > 0 && <td colSpan={afterBoxSpan} />}
@@ -393,9 +404,7 @@ export function Form1342({ data }: Props): ReactElement {
           </h2>
           {footer.instructions.map(instruction => (
             <p key={instruction.column} className="flex gap-2">
-              <span className="shrink-0 whitespace-nowrap">
-                טור <Ltr>{instruction.column}</Ltr> -
-              </span>{' '}
+              <span className="shrink-0 whitespace-nowrap">{instruction.label} -</span>{' '}
               <span>{instruction.text}</span>
             </p>
           ))}
@@ -415,7 +424,10 @@ export function Form1342({ data }: Props): ReactElement {
             {footer.representative.line ? (
               <Text>{footer.representative.line}</Text>
             ) : (
-              <span data-blank className="inline-block w-80 border-b border-black" />
+              <>
+                <span>{texts.representativeLabel}</span>{' '}
+                <span data-blank className="inline-block w-64 border-b border-black align-bottom" />
+              </>
             )}
           </div>
           <div data-generated>
