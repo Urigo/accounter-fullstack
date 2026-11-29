@@ -156,7 +156,7 @@ describe('AdminBusinessesProvider.updateAdminBusiness: tax representation fields
   });
 
   it('keeps every field when none is given', async () => {
-    await createProvider().updateAdminBusiness({ id: OWNER_ID, companyTaxId: undefined });
+    await createProvider().updateAdminBusiness({ id: OWNER_ID });
 
     expect(await readRow()).toEqual(ALL_SET);
   });
