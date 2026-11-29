@@ -169,6 +169,7 @@ describe('roundDepreciationReport', () => {
     const category = { id: 'category', name: 'Computers', percentage: '33' };
     const data: DepreciationReportData = {
       id: 'entity-2023',
+      financialEntityId: 'entity',
       year: 2023,
       categories: [
         {
@@ -183,6 +184,7 @@ describe('roundDepreciationReport', () => {
 
     expect(roundDepreciationReport(data)).toEqual({
       id: 'entity-2023',
+      financialEntityId: 'entity',
       year: 2023,
       categories: [
         {

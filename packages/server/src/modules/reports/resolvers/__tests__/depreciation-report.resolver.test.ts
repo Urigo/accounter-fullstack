@@ -5,11 +5,14 @@ import { ChargesProvider } from '../../../charges/providers/charges.provider.js'
 import { DepreciationCategoriesProvider } from '../../../depreciation/providers/depreciation-categories.provider.js';
 import { DepreciationDisposalsProvider } from '../../../depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
+import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
+import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import type {
   IGetAllDepreciationCategoriesResult,
   IGetDepreciationDisposalsByIdsResult,
   IGetDepreciationRecordsByDatesResult,
 } from '../../../depreciation/types.js';
+import type { Form1342 } from '../../helpers/depreciation-form-1342.helper.js';
 import { depreciationReportResolvers } from '../depreciation-report.resolver.js';
 
 vi.mock('../../../charges/helpers/common.helper.js', () => ({
@@ -288,5 +291,94 @@ describe('depreciationReport with cost refunds', () => {
     expect(recordById(report, 'goodwill')?.reportYearClaimedDepreciation).toBe(8150);
     expect(report.summary.reportYearClaimedDepreciation).toBe(113_830);
     expect(report.summary.reportYearDepreciationCorrection).toBe(0);
+  });
+});
+
+describe('depreciationReport form1342', () => {
+  const adminBusiness = {
+    id: OWNER_ID,
+    name: 'Owner Ltd',
+    vat_number: '515000000',
+    tax_assessing_office: 'פקיד שומה ירושלים',
+    tax_representative_name: 'ישראל ישראלי',
+    tax_representative_license: '12345',
+  };
+  const business = { id: OWNER_ID, name: 'Owner Ltd', hebrew_name: 'אונר בע"מ', vat_number: null };
+
+  function withBusinesses(
+    base: Injector,
+    admin: typeof adminBusiness | undefined,
+    plain: typeof business | undefined,
+  ): Injector {
+    const extra = new Map<unknown, unknown>([
+      [AdminBusinessesProvider, { getAdminBusinessByIdLoader: { load: async () => admin } }],
+      [BusinessesProvider, { getBusinessByIdLoader: { load: async () => plain } }],
+    ]);
+    return { get: (token: unknown) => extra.get(token) ?? base.get(token as typeof AdminBusinessesProvider) } as unknown as Injector;
+  }
+
+  async function runForm(
+    admin: typeof adminBusiness | undefined,
+    plain: typeof business | undefined,
+): Promise<Form1342> {
+    const injector = withBusinesses(makeInjector(records), admin, plain);
+    const query = (depreciationReportResolvers.Query as Record<string, AnyResolver>)
+      .depreciationReport;
+    const report = await query({}, { filters: { year: 2024, financialEntityId: OWNER_ID } }, {
+      injector,
+    }, {});
+    const field = (depreciationReportResolvers.DepreciationReportResult as Record<string, AnyResolver>)
+      .form1342;
+    return (await field(report, {}, { injector }, {})) as Form1342;
+  }
+
+  it('builds the form from the computed report and the admin business', async () => {
+    const form = await runForm(adminBusiness, business);
+
+    expect(form.header).toEqual({
+      taxFileNumber: '515000000',
+      name: 'אונר בע"מ',
+      taxYear: 2024,
+      assessingOffice: 'פקיד שומה ירושלים',
+    });
+    expect(form.footer.representative.line).toBe(
+      'שם המייצג לזיהוי בלבד: רו"ח ישראל ישראלי מ.ר. 12345',
+    );
+    expect(form.totalYearDepreciation).toBe(259_074);
+
+    const software = form.rows.find(row => row.id.endsWith('-software'));
+    expect(software).toMatchObject({
+      originalCost: 592_000,
+      yearChanges: -59_200,
+      totalDepreciableCost: 532_800,
+      yearDepreciation: 175_824,
+      pastAccumulatedDepreciation: 64_549,
+      totalDepreciation: 240_373,
+      netValue: 292_427,
+      notes: [{ code: 'מ', text: 'מחיר מקורי לפני קיזוז ₪592,000' }],
+    });
+    expect(software?.claimedRate).toBeCloseTo(33, 10);
+
+    const goodwill = form.rows.find(row => row.id.endsWith('-goodwill'));
+    expect(goodwill).toMatchObject({
+      totalDepreciableCost: 0,
+      claimedRate: null,
+      notes: [{ code: 'מ', text: 'מחיר מקורי לפני קיזוז ₪222,000' }],
+    });
+  });
+
+  it('works for a business that is not an admin business, without its settings', async () => {
+    const form = await runForm(undefined, { ...business, vat_number: '514000000' } as unknown as typeof business);
+
+    expect(form.header).toMatchObject({
+      taxFileNumber: '514000000',
+      name: 'אונר בע"מ',
+      assessingOffice: null,
+    });
+    expect(form.footer.representative).toEqual({ name: null, license: null, line: null });
+  });
+
+  it('fails when the business does not exist', async () => {
+    await expect(runForm(undefined, undefined)).rejects.toThrow(`Business ID="${OWNER_ID}" not found`);
   });
 });
