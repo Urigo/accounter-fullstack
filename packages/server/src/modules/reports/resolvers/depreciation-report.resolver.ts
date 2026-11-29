@@ -49,9 +49,9 @@ const coreRecordAmountResolvers = {
  * and, from its admin settings, the assessing office and the tax representative.
  *
  * Pass the report's `ownerId` (the verified admin context owner), never the filter's
- * `financialEntityId`: the report's data is scoped to the owner, so the header must name the owner,
- * and a filter naming another business must not put that business's name and file number over the
- * owner's assets. A business that is not an admin business still gets a form, without those
+ * `financialEntityId`: the report keeps only the owner's assets (filtered by `owner_id`, on top of
+ * row-level security), so the header must name the owner, and a filter naming another business
+ * must not put that business's name and file number over the owner's assets. A business that is not an admin business still gets a form, without those
  * settings.
  */
 async function loadForm1342Business(

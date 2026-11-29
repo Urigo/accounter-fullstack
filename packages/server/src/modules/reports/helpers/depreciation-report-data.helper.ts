@@ -84,14 +84,26 @@ export type RoundedDepreciationReportAmounts = Record<
 > &
   Record<DepreciationReportRequiredAmountKey, number>;
 
+/**
+ * Rounds to whole shekels after stripping the floating-point residue of the summing, so an exact
+ * .5 that the float sum misses by a hair (2111.4999999999995) still rounds up (2112). Six decimals
+ * are far below agorot, so this never double-rounds a real amount.
+ *
+ * Only the residue is stripped: halves still round as `Math.round` does, towards +∞, so -2.5
+ * becomes -2.
+ */
+function roundToShekels(value: number): number {
+  return Math.round(Number(value.toFixed(6)));
+}
+
 /** Rounds an amount shown as `Int!` (0 stays 0) */
 export function roundReportAmount(value: number): number {
-  return Math.round(value);
+  return roundToShekels(value);
 }
 
 /** Rounds an amount shown as a nullable `Int`: a missing or 0 amount becomes null */
 export function roundOptionalReportAmount(value?: number | null): number | null {
-  return value ? Math.round(value) : null;
+  return value ? roundToShekels(value) : null;
 }
 
 /** All the amounts of a row, rounded exactly as the GraphQL fields (and so the screen) show them */
@@ -161,9 +173,12 @@ export type DepreciationReportCategoryGroup = {
 export type DepreciationReportData = {
   id: string;
   /**
-   * Internal, not on the schema: the verified admin context owner, whose assets the report holds
-   * (the data is scoped to it, whatever `financialEntityId` the filter names). Field resolvers that
-   * show the report's business (form 1342) load this one.
+   * Internal, not on the schema: the verified admin context owner, whose assets the report holds.
+   * The report keeps only the assets this business owns (on top of row-level security, which may
+   * let through other businesses the user belongs to), whatever `financialEntityId` the filter
+   * names. Field resolvers that show the report's business (form 1342) load this one. It is the
+   * single business the admin context resolves (with a multi-business scope, the primary business
+   * if it is in scope, otherwise the first one), so the report covers one business at a time.
    */
   ownerId: string;
   /** Sorted by rate (highest first), then name, then ID */
@@ -233,8 +248,8 @@ const DEPRECIATION_REPORT_MAX_YEARS_AHEAD = 5;
 export type DepreciationReportFilters = {
   year: number;
   /**
-   * Only builds the report's IDs; it does not scope the data. Which assets are read comes from
-   * the admin context and row-level security. Defaults to the admin context owner.
+   * Only builds the report's IDs; it does not scope the data. The report holds the admin context
+   * owner's assets only. Defaults to the admin context owner.
    */
   financialEntityId?: string | null;
 };
@@ -242,9 +257,9 @@ export type DepreciationReportFilters = {
 /** Validated filters: a supported year and a resolved financial entity */
 type ResolvedDepreciationReportFilters = {
   year: number;
-  /** Only builds the report's IDs; data scoping comes from the admin context and RLS */
+  /** Only builds the report's IDs; the data is scoped to `ownerId` */
   financialEntityId: string;
-  /** The verified admin context owner: the business whose assets the report holds */
+  /** The verified admin context owner: the report keeps only the assets this business owns */
   ownerId: string;
 };
 
@@ -350,7 +365,9 @@ function compareCategories(
 }
 
 /**
- * Computes the depreciation report for already-validated filters. Amounts are raw.
+ * Computes the depreciation report for already-validated filters. Amounts are raw. Only the
+ * assets `ownerId` owns get rows: row-level security lets through every business the user is a
+ * member of (an accountant with several clients), so it alone does not scope the report.
  *
  * Pass the operation's `context.injector`: the providers it reads are operation-scoped, so do not
  * call this outside a GraphQL operation.
@@ -389,8 +406,12 @@ async function computeDepreciationReport(
       .map(category => [category.id, { category, assets: [] }]),
   );
 
+  // Another business's assets stay off the report. Filtered before any per-asset loading, so
+  // their charges, transactions and disposals are not loaded either.
+  const ownerRecords = depreciationRecords.filter(record => record.owner_id === ownerId);
+
   await Promise.all(
-    depreciationRecords.map(async record => {
+    ownerRecords.map(async record => {
       if (notDepreciatedCategoryIds.has(record.category)) {
         return;
       }
