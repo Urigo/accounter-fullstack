@@ -11,7 +11,9 @@ import {
 
 /*
  * A hand-built form 1342 model (two categories, a part-year asset, a sold asset with two notes, a
- * 12.5% category), for testing renderers of the model without going through `buildForm1342`.
+ * 12.5% category), for testing renderers of the model without going through `buildForm1342`. Its
+ * texts are the model's own (`FORM_1342_TEXTS` and the footer constants), so tests can take their
+ * expectations from it.
  */
 
 const EMPTY_ROW: Omit<Form1342Row, 'id' | 'kind'> = {
@@ -147,8 +149,8 @@ const ROWS: Form1342Row[] = [
   },
 ];
 
-export const REPRESENTATIVE_LINE = 'שם המייצג לזיהוי בלבד: רו"ח דניאל ויצמן מ.ר. 123349';
-export const GENERATED_LINE = 'הופק בתאריך 01/03/2025 בשעה 12:15 ע"י מערכת אקאונטר';
+const REPRESENTATIVE_LINE = `${FORM_1342_TEXTS.representativeLabel} רו"ח דניאל ויצמן מ.ר. 123349`;
+const GENERATED_LINE = 'הופק בתאריך 01/03/2025 בשעה 12:15 ע"י מערכת אקאונטר';
 
 export const FORM_1342_FIXTURE: Form1342 = {
   texts: FORM_1342_TEXTS,

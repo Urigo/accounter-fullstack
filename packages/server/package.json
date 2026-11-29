@@ -88,6 +88,7 @@
     "@types/inline-css": "3.0.4",
     "@types/node": "26.6.6",
     "@types/pg": "8.23.1",
+    "fflate": "0.8.3",
     "nodemon": "3.1.14",
     "pino-pretty": "13.2.0",
     "rimraf": "6.1.4",

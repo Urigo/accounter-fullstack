@@ -1,5 +1,15 @@
 import writeXlsxFile, { type Cell, type CellObject, type Row } from 'write-excel-file/node';
-import { findElement, prependMarkupInsideElement } from 'write-excel-file/utility';
+import {
+  appendMarkupInsideElement,
+  findElement,
+  getChildElements,
+  getOpeningTagMarkup,
+  getOrderOfSiblings,
+  getSelfClosingTagMarkup,
+  insertElementMarkupAccordingToOrderOfSiblings,
+  sanitizeTextContent,
+  type FoundElement,
+} from 'write-excel-file/utility';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { Form1342, Form1342Note, Form1342Row } from './depreciation-form-1342.helper.js';
 
@@ -7,15 +17,16 @@ import type { Form1342, Form1342Note, Form1342Row } from './depreciation-form-13
  * Form 1342 as an Excel workbook: one right-to-left, landscape sheet laid out like the accountant's
  * working paper (the `טמפלט` sheet), without its two helper columns (A and B, used there for a
  * VLOOKUP). It renders the `buildForm1342` model only: every text and every amount comes from the
- * model, so the workbook agrees with the print view.
+ * model, joined the way the print view joins them, so the workbook agrees with the print view.
  *
  * Sheet columns:
  * - A, B, C: form column 1 (description, purchase date, activation date)
  * - D to M: form columns 2 to 11
  *
- * Every cell holds a plain value, total rows included. `write-excel-file` writes a formula without
- * a cached result, so a viewer that does not recalculate on open (LibreOffice by default, file
- * previewers) would show a SUM total as blank or 0.
+ * Every cell holds a plain value, total rows included, by decision: no SUM formulas.
+ * `write-excel-file` cannot write a formula's cached result, so a viewer that does not recalculate
+ * on open (LibreOffice by default, file previewers, importers) would show a SUM total as blank or
+ * 0. The model's totals are the report's own, so they always agree with the rows above them.
  */
 
 export const FORM_1342_XLSX_SHEET_NAME = 'טופס 1342';
@@ -23,9 +34,13 @@ export const FORM_1342_XLSX_SHEET_NAME = 'טופס 1342';
 export const FORM_1342_XLSX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-/** The template's widths of its columns C to O, in characters */
+/**
+ * The template's widths of its columns C to O, in characters, except the notes column (M): wider
+ * than the template's 12.75, because the generated notes ("מכ - נמכר בתאריך … בתמורה לסך של …")
+ * are longer than the template's hand-written ones
+ */
 const COLUMN_WIDTHS = [
-  24, 13.38, 12.75, 13.38, 12.75, 13.88, 8.88, 9.25, 9.25, 10.38, 11, 13.13, 12.75,
+  24, 13.38, 12.75, 13.38, 12.75, 13.88, 8.88, 9.25, 9.25, 10.38, 11, 13.13, 28,
 ] as const;
 const COLUMN_COUNT = COLUMN_WIDTHS.length;
 const TOTAL_WIDTH = COLUMN_WIDTHS.reduce((sum, width) => sum + width, 0);
@@ -38,13 +53,16 @@ const SUBTITLE_FONT_SIZE = 10;
 const COLUMN_NUMBER_FONT_SIZE = 9;
 const FOOTER_FONT_SIZE = 9;
 
-const AMOUNT_FORMAT = '#,##0';
+/** The template's accounting format: thousands separators, and "-" for zero (as the print view) */
+const AMOUNT_FORMAT = '_-* #,##0_-;\\-* #,##0_-;_-* "-"??_-;_-@';
 const WHOLE_PERCENT_FORMAT = '0%';
 const PERCENT_FORMAT = '0.0%';
 const DATE_FORMAT = 'dd/mm/yyyy';
 
 const BORDER: CellObject = { borderStyle: 'thin' };
 const TABLE_CELL: CellObject = { ...BORDER, alignVertical: 'center' };
+/** A text cell of the table, aligned to the start (right) of the right-to-left line */
+const TABLE_TEXT_CELL: CellObject = { ...TABLE_CELL, align: 'right' };
 const HEADING_CELL: CellObject = {
   ...TABLE_CELL,
   fontWeight: 'bold',
@@ -99,7 +117,7 @@ function put(row: Cell[], column: number, cell: CellObject, span = 1): void {
   }
 }
 
-/** The date at UTC midnight, which Excel shows as that calendar date */
+/** The date at UTC midnight, which `write-excel-file` stores as that calendar date's serial */
 function toExcelDate(date: TimelessDateString): Date {
   const [year, month, day] = date.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, day));
@@ -121,7 +139,7 @@ function statutoryRateValue(percent: number | null): CellObject {
   );
 }
 
-/** "code - text", or the text alone when the note has no code */
+/** "code - text", or the text alone when the note has no code (as the print view) */
 function noteText(note: Form1342Note): string {
   return note.code ? `${note.code} - ${note.text}` : note.text;
 }
@@ -163,6 +181,7 @@ function fullWidthRow(text: string | null, style: CellObject = {}): Row {
 function titleRows(form: Form1342): Row[] {
   const { texts } = form;
   const formNumber = emptyRow();
+  // the far (left) corner, as on the official form
   put(formNumber, COLUMN_COUNT - 1, {
     value: texts.formNumber,
     fontSize: SUBTITLE_FONT_SIZE,
@@ -182,6 +201,7 @@ const HEADER_VALUE_SPAN = 4;
 
 function headerRows(form: Form1342): Row[] {
   const { texts, header } = form;
+  // the labels carry their own trailing colon
   const fields: [label: string, value: string | number | null][] = [
     [texts.assessingOfficeLabel, header.assessingOffice],
     [texts.taxFileNumberLabel, header.taxFileNumber],
@@ -190,7 +210,7 @@ function headerRows(form: Form1342): Row[] {
   ];
   return fields.map(([label, value]) => {
     const row = emptyRow();
-    put(row, 0, { value: label });
+    put(row, 0, { value: label, align: 'right' });
     put(row, 1, { value: value ?? undefined, align: 'right' }, HEADER_VALUE_SPAN);
     return row;
   });
@@ -242,7 +262,7 @@ function tableBodyRow(formRow: Form1342Row): Row {
     case 'CATEGORY_HEADER': {
       const style: CellObject = { fontWeight: 'bold' };
       const row = tableRow(style);
-      put(row, 0, { ...TABLE_CELL, ...style, value: formRow.label ?? undefined }, 3);
+      put(row, 0, { ...TABLE_TEXT_CELL, ...style, value: formRow.label ?? undefined }, 3);
       put(row, STATUTORY_RATE_COLUMN, {
         ...TABLE_CELL,
         ...style,
@@ -252,11 +272,12 @@ function tableBodyRow(formRow: Form1342Row): Row {
     }
     case 'ASSET': {
       const row = tableRow();
-      put(row, 0, { ...TABLE_CELL, value: formRow.description ?? undefined, wrap: true });
+      put(row, 0, { ...TABLE_TEXT_CELL, value: formRow.description ?? undefined, wrap: true });
       const dates = [formRow.purchaseDate, formRow.activationDate];
       for (const [index, date] of dates.entries()) {
         put(row, 1 + index, {
           ...TABLE_CELL,
+          align: 'center',
           ...(date ? { value: toExcelDate(date), format: DATE_FORMAT } : {}),
         });
       }
@@ -270,7 +291,7 @@ function tableBodyRow(formRow: Form1342Row): Row {
         ...rateValue(formRow.claimedRate, PERCENT_FORMAT),
       });
       put(row, NOTES_COLUMN, {
-        ...TABLE_CELL,
+        ...TABLE_TEXT_CELL,
         value: formRow.notes.map(noteText).join('\n') || undefined,
         wrap: true,
       });
@@ -280,7 +301,7 @@ function tableBodyRow(formRow: Form1342Row): Row {
     case 'GRAND_TOTAL': {
       const style: CellObject = { fontWeight: 'bold', topBorderStyle: 'medium' };
       const row = tableRow(style);
-      put(row, 0, { ...TABLE_CELL, ...style, value: formRow.label ?? undefined }, 3);
+      put(row, 0, { ...TABLE_TEXT_CELL, ...style, value: formRow.label ?? undefined }, 3);
       amountCells(row, formRow, style);
       return row;
     }
@@ -302,27 +323,81 @@ function totalDepreciationRow(form: Form1342): Row {
 }
 
 function footerRows(form: Form1342): Row[] {
-  const { footer } = form;
-  const style: CellObject = { fontSize: FOOTER_FONT_SIZE };
+  const { texts, footer } = form;
+  const style: CellObject = { fontSize: FOOTER_FONT_SIZE, align: 'right' };
   const line = (text: string | null) => fullWidthRow(text, style);
   return [
     line(footer.instructionsHeading),
-    ...footer.instructions.map(instruction => line(`${instruction.column} - ${instruction.text}`)),
+    ...footer.instructions.map(instruction => line(`${instruction.label} - ${instruction.text}`)),
     line(footer.notesKeyHeading),
     ...footer.notesKey.map(note => line(noteText(note))),
     emptyRow(),
-    line(footer.representative.line),
+    // without a representative, the label alone, to fill in by hand (as the print view)
+    line(footer.representative.line ?? texts.representativeLabel),
     line(footer.generatedLine),
   ];
 }
 
-/* ------------------------------------------ workbook ------------------------------------------ */
+/* -------------------------------------- XML adjustments -------------------------------------- */
+
+/*
+ * `write-excel-file` has no options for the adjustments below, so small "features" make them in the
+ * generated XML, with the package's own XML helpers. Each checks what is already there before
+ * adding to it, as the package asks of features.
+ */
+
+/** Rewrites the opening tag of `element` (found in `xml`) with `attributes` */
+function replaceOpeningTag(
+  xml: string,
+  element: FoundElement,
+  attributes: Record<string, string | number | boolean>,
+): string {
+  const tag = element.selfClosingTag
+    ? getSelfClosingTagMarkup(element.tagName, attributes)
+    : getOpeningTagMarkup(element.tagName, attributes);
+  return (
+    xml.slice(0, element.openingTagStartIndex) + tag + xml.slice(element.openingTagEndIndex + 1)
+  );
+}
+
+/**
+ * Enables fit-to-page printing on a worksheet (`<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>`):
+ * adds `<sheetPr>` where there is none, adds `<pageSetUpPr>` to an existing one, and sets the
+ * attribute on an existing `<pageSetUpPr>`. Exported for tests.
+ */
+export function enableFitToPage(sheetXml: string): string {
+  const sheetProperties = findElement(sheetXml, 'sheetPr');
+  if (!sheetProperties) {
+    return insertElementMarkupAccordingToOrderOfSiblings(
+      sheetXml,
+      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>',
+      getOrderOfSiblings('xl/worksheets/sheet{id}.xml', 'worksheet') ?? [],
+      'worksheet',
+    );
+  }
+  const pageSetupProperties = sheetProperties.selfClosingTag
+    ? undefined
+    : getChildElements(sheetXml, sheetProperties).find(child => child.tagName === 'pageSetUpPr');
+  if (pageSetupProperties) {
+    return replaceOpeningTag(sheetXml, pageSetupProperties, {
+      ...pageSetupProperties.openingTagAttributes,
+      fitToPage: 1,
+    });
+  }
+  // CT_SheetPr: tabColor, outlinePr, pageSetUpPr
+  return insertElementMarkupAccordingToOrderOfSiblings(
+    sheetXml,
+    '<pageSetUpPr fitToPage="1"/>',
+    ['tabColor', 'outlinePr', 'pageSetUpPr'],
+    'sheetPr',
+    'worksheet',
+  );
+}
 
 /**
  * Prints the sheet one page wide and as many pages tall as it takes (the template prints at a fixed
  * 61% scale). Without it, the 13 columns spill onto a second page across, cutting the merged
- * footer lines. `write-excel-file` has no option for it, so this feature adds the two attributes to
- * `<pageSetup>` and the `<sheetPr>` element (the first child of `<worksheet>`) that enables them.
+ * footer lines.
  */
 function fitToPageWidth() {
   return {
@@ -334,16 +409,72 @@ function fitToPageWidth() {
             attributes: Record<string, string | number>,
           ) =>
             tagName === 'pageSetup' ? { ...attributes, fitToWidth: 1, fitToHeight: 0 } : attributes,
-          transform: (xml: string) => {
-            const worksheet = findElement(xml, 'worksheet');
-            if (!worksheet || findElement(xml, 'sheetPr')) {
-              return xml;
-            }
-            return prependMarkupInsideElement(
-              xml,
-              worksheet,
-              '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>',
-            );
+          transform: enableFitToPage,
+        },
+      },
+    },
+  };
+}
+
+type PrintTitleRows = {
+  /** The 0-based position of the sheet in the workbook */
+  sheetIndex: number;
+  sheetName: string;
+  /** 1-based */
+  firstRow: number;
+  /** 1-based, inclusive */
+  lastRow: number;
+};
+
+/**
+ * Adds a `_xlnm.Print_Titles` defined name to a workbook, so the given rows of the given sheet
+ * print at the top of every page. Leaves a workbook that already has print titles for that sheet
+ * as it is. Exported for tests.
+ */
+export function addPrintTitleRows(
+  workbookXml: string,
+  { sheetIndex, sheetName, firstRow, lastRow }: PrintTitleRows,
+): string {
+  const definedNames = findElement(workbookXml, 'definedNames');
+  const existing =
+    definedNames && !definedNames.selfClosingTag
+      ? getChildElements(workbookXml, definedNames).find(
+          child =>
+            child.tagName === 'definedName' &&
+            child.openingTagAttributes['name'] === '_xlnm.Print_Titles' &&
+            String(child.openingTagAttributes['localSheetId']) === String(sheetIndex),
+        )
+      : undefined;
+  if (existing) {
+    return workbookXml;
+  }
+  const quotedSheetName = `'${sheetName.replaceAll("'", "''")}'`;
+  const definedName =
+    getOpeningTagMarkup('definedName', { name: '_xlnm.Print_Titles', localSheetId: sheetIndex }) +
+    sanitizeTextContent(`${quotedSheetName}!$${firstRow}:$${lastRow}`) +
+    '</definedName>';
+  if (!definedNames) {
+    return insertElementMarkupAccordingToOrderOfSiblings(
+      workbookXml,
+      `<definedNames>${definedName}</definedNames>`,
+      getOrderOfSiblings('xl/workbook.xml', 'workbook') ?? [],
+      'workbook',
+    );
+  }
+  return appendMarkupInsideElement(workbookXml, definedNames, definedName);
+}
+
+/** Repeats the given rows of the named sheet at the top of every printed page */
+function repeatRowsOnEveryPage(sheetName: string, firstRow: number, lastRow: number) {
+  return {
+    files: {
+      transform: {
+        'xl/workbook.xml': {
+          transform: (xml: string, sheetsOptions: { sheet?: string }[]) => {
+            const sheetIndex = sheetsOptions.findIndex(options => options.sheet === sheetName);
+            return sheetIndex === -1
+              ? xml
+              : addPrintTitleRows(xml, { sheetIndex, sheetName, firstRow, lastRow });
           },
         },
       },
@@ -351,39 +482,95 @@ function fitToPageWidth() {
   };
 }
 
-/** The rows of the sheet, and how many of them (through the column labels) stay frozen */
-function buildForm1342SheetData(form: Form1342): { rows: Row[]; stickyRowsCount: number } {
-  const head = [
-    ...titleRows(form),
-    emptyRow(),
-    ...headerRows(form),
-    emptyRow(),
-    ...tableHeaderRows(form),
-  ];
+/**
+ * Makes every cell style without a number format (text: labels, descriptions, notes, footer) read
+ * right to left (`readingOrder="2"`). Without it, LibreOffice lays out a wrapped Hebrew line left
+ * to right, putting a leading "*" or "1 -", or a trailing "'" or ".", on the wrong side. Styles
+ * with a number format (amounts, rates, dates) keep the default reading order, so a negative amount
+ * keeps its minus sign in front. Exported for tests.
+ */
+export function readTextRightToLeft(stylesXml: string): string {
+  const cellFormats = findElement(stylesXml, 'cellXfs');
+  if (!cellFormats || cellFormats.selfClosingTag) {
+    return stylesXml;
+  }
+  const textFormats = getChildElements(stylesXml, cellFormats).filter(
+    format => format.tagName === 'xf' && Number(format.openingTagAttributes['numFmtId'] ?? 0) === 0,
+  );
+  let xml = stylesXml;
+  // the last first, so the positions of the earlier ones stay valid
+  for (const format of textFormats.reverse()) {
+    const inner = format.selfClosingTag
+      ? ''
+      : xml.slice(format.openingTagEndIndex + 1, format.closingTagStartIndex);
+    const alignment = findElement(inner, 'alignment');
+    const newInner = alignment
+      ? replaceOpeningTag(inner, alignment, { ...alignment.openingTagAttributes, readingOrder: 2 })
+      : // CT_Xf: alignment comes first
+        getSelfClosingTagMarkup('alignment', { readingOrder: 2 }) + inner;
+    const end =
+      (format.selfClosingTag ? format.openingTagEndIndex : format.closingTagEndIndex!) + 1;
+    xml =
+      xml.slice(0, format.openingTagStartIndex) +
+      getOpeningTagMarkup('xf', { ...format.openingTagAttributes, applyAlignment: 1 }) +
+      newInner +
+      '</xf>' +
+      xml.slice(end);
+  }
+  return xml;
+}
+
+function rightToLeftText() {
+  return { files: { transform: { 'xl/styles.xml': { transform: readTextRightToLeft } } } };
+}
+
+/* ------------------------------------------ workbook ------------------------------------------ */
+
+/** The rows of the sheet, and the 1-based rows of the table header (to repeat on every page) */
+function buildForm1342SheetData(form: Form1342): {
+  rows: Row[];
+  tableHeader: { firstRow: number; lastRow: number };
+} {
+  const beforeTableHeader = [...titleRows(form), emptyRow(), ...headerRows(form), emptyRow()];
+  const tableHeader = tableHeaderRows(form);
   const rows = [
-    ...head,
+    ...beforeTableHeader,
+    ...tableHeader,
     ...form.rows.map(tableBodyRow),
     emptyRow(),
     totalDepreciationRow(form),
     emptyRow(),
     ...footerRows(form),
   ];
-  return { rows, stickyRowsCount: head.length };
+  return {
+    rows,
+    tableHeader: {
+      firstRow: beforeTableHeader.length + 1,
+      lastRow: beforeTableHeader.length + tableHeader.length,
+    },
+  };
 }
 
 /** The form 1342 model as an .xlsx workbook */
 export async function buildForm1342Xlsx(form: Form1342): Promise<Buffer> {
-  const { rows, stickyRowsCount } = buildForm1342SheetData(form);
+  const { rows, tableHeader } = buildForm1342SheetData(form);
   return writeXlsxFile(
     rows,
     {
       sheet: FORM_1342_XLSX_SHEET_NAME,
       rightToLeft: true,
       orientation: 'landscape',
-      stickyRowsCount,
       columns: COLUMN_WIDTHS.map(width => ({ width })),
     },
-    { fontFamily: FONT_FAMILY, fontSize: FONT_SIZE, features: [fitToPageWidth()] },
+    {
+      fontFamily: FONT_FAMILY,
+      fontSize: FONT_SIZE,
+      features: [
+        fitToPageWidth(),
+        repeatRowsOnEveryPage(FORM_1342_XLSX_SHEET_NAME, tableHeader.firstRow, tableHeader.lastRow),
+        rightToLeftText(),
+      ],
+    },
   ).toBuffer();
 }
 
