@@ -716,6 +716,12 @@ describe('buildForm1342', () => {
     it('has the column instructions and the whole notes key', () => {
       expect(result.footer.instructionsHeading).toBe("הנחיות לטור מס'");
       expect(result.footer.instructions.map(i => i.column)).toEqual([1, 3, 4, 6]);
+      expect(result.footer.instructions.map(i => i.label)).toEqual([
+        'טור 1',
+        'טור 3',
+        'טור 4',
+        'טור 6',
+      ]);
       expect(result.footer.notesKeyHeading).toBe('מפתח הערות');
       expect(result.footer.notesKey.map(n => n.code)).toEqual(['*', 'מכ', 'גר', 'מ', 'רה', 'מע']);
     });

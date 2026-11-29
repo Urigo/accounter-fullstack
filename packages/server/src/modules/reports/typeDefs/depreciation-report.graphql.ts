@@ -202,6 +202,8 @@ export default gql`
   type DepreciationForm1342Instruction {
     " the column number: 1, 3, 4 or 6 "
     column: Int!
+    " the instruction's label, as the official form prefixes it: טור N "
+    label: String!
     text: String!
   }
 
