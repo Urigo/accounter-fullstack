@@ -150,11 +150,7 @@ export const DepreciationReport = (): ReactElement => {
       headerActions={
         <div className="flex items-center gap-2 print:hidden">
           <ReportLangToggle lang={lang} setLang={setLang} label={t('languageToggle')} />
-          <Button
-            onClick={() => window.print()}
-            disabled={fetching || !report}
-            className="print:hidden"
-          >
+          <Button onClick={() => window.print()} disabled={fetching || !report}>
             <Printer className="size-4" />
             {t('printForm1342')}
           </Button>

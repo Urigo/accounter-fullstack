@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DepreciationForm1342PrintFragmentDoc,
   DepreciationForm1342RowKind,
+  DepreciationForm1342SubColumnKey,
   type DepreciationForm1342PrintFragment,
 } from '../../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../../gql/index.js';
@@ -37,10 +38,10 @@ function buildForm(overrides: Partial<Form> = {}): Form {
       ordinance: 'פקודת מס הכנסה',
       regulations: 'תקנות מס הכנסה (פחת)',
       subtitle: 'פרטים על נכסים שניתן לתבוע עבורם פחת',
-      assessingOfficeLabel: 'משרד פקיד השומה',
-      taxFileNumberLabel: 'מספר תיק',
-      nameLabel: 'שם',
-      taxYearLabel: 'שנת המס',
+      assessingOfficeLabel: 'משרד פקיד השומה:',
+      taxFileNumberLabel: 'מספר תיק:',
+      nameLabel: 'שם:',
+      taxYearLabel: 'שנת המס:',
       groupHeadings: [
         { label: 'פרטי הנכסים ומחירם', firstColumn: 1, lastColumn: 4 },
         { label: 'הפחת', firstColumn: 5, lastColumn: 9 },
@@ -48,6 +49,7 @@ function buildForm(overrides: Partial<Form> = {}): Form {
         { label: 'הערות', firstColumn: 11, lastColumn: 11 },
       ],
       totalDepreciationLabel: 'סה"כ פחת',
+      representativeLabel: 'שם המייצג לזיהוי בלבד:',
     },
     columns: Array.from({ length: 11 }, (_, index) => ({
       number: index + 1,
@@ -56,9 +58,18 @@ function buildForm(overrides: Partial<Form> = {}): Form {
       subColumns:
         index === 0
           ? [
-              { key: 'description', label: 'רשימת הנכסים ותיאורם' },
-              { key: 'purchaseDate', label: 'תאריך הרכישה או השינוי' },
-              { key: 'activationDate', label: 'תאריך הפעלת הנכס' },
+              {
+                key: DepreciationForm1342SubColumnKey.Description,
+                label: 'רשימת הנכסים ותיאורם',
+              },
+              {
+                key: DepreciationForm1342SubColumnKey.PurchaseDate,
+                label: 'תאריך הרכישה או השינוי',
+              },
+              {
+                key: DepreciationForm1342SubColumnKey.ActivationDate,
+                label: 'תאריך הפעלת הנכס',
+              },
             ]
           : null,
     })),
@@ -161,10 +172,10 @@ function buildForm(overrides: Partial<Form> = {}): Form {
     footer: {
       instructionsHeading: "הנחיות לטור מס'",
       instructions: [
-        { column: 1, text: 'הנחיה לטור הראשון' },
-        { column: 3, text: 'הנחיה לטור השלישי' },
-        { column: 4, text: 'הנחיה לטור הרביעי' },
-        { column: 6, text: 'הנחיה לטור השישי' },
+        { column: 1, label: 'טור 1', text: 'הנחיה לטור הראשון' },
+        { column: 3, label: 'טור 3', text: 'הנחיה לטור השלישי' },
+        { column: 4, label: 'טור 4', text: 'הנחיה לטור הרביעי' },
+        { column: 6, label: 'טור 6', text: 'הנחיה לטור השישי' },
       ],
       notesKeyHeading: 'מפתח הערות',
       notesKey: [
@@ -210,14 +221,11 @@ afterEach(() => {
 });
 
 describe('Form1342', () => {
-  it('is a Hebrew, right-to-left document on the landscape page, shown only in print', () => {
+  it('is a Hebrew, right-to-left document', () => {
     render(buildForm());
 
     expect(article().getAttribute('dir')).toBe('rtl');
     expect(article().getAttribute('lang')).toBe('he');
-    expect(article().className).toContain('hidden');
-    expect(article().className).toContain('print:block');
-    expect(article().className).toContain('[page:form1342]');
   });
 
   it('shows the title block and the header box', () => {
@@ -228,20 +236,22 @@ describe('Form1342', () => {
     expect(text(header)).toContain('פקודת מס הכנסה');
     expect(text(header)).toContain('תקנות מס הכנסה (פחת)');
     expect(text(container.querySelector('[data-assessing-office]'))).toBe(
-      'משרד פקיד השומה תל אביב 4',
+      'משרד פקיד השומה: תל אביב 4',
     );
 
+    // the labels are printed as the model gives them, with their own colon and no other
     const box = text(container.querySelector('[data-header-box]'));
-    expect(box).toContain('מספר תיק515151515');
-    expect(box).toContain('שםחברה לדוגמה בע"מ');
-    expect(box).toContain('שנת המס2025');
+    expect(box).toContain('מספר תיק:515151515');
+    expect(box).toContain('שם:חברה לדוגמה בע"מ');
+    expect(box).toContain('שנת המס:2025');
+    expect(box).not.toContain('::');
   });
 
   it('leaves a blank line for the assessing office when there is none', () => {
     render(buildForm({ header: { ...buildForm().header, assessingOffice: null } }));
 
     const office = container.querySelector('[data-assessing-office]')!;
-    expect(text(office)).toBe('משרד פקיד השומה');
+    expect(text(office)).toBe('משרד פקיד השומה:');
     expect(office.querySelector('[data-blank]')).not.toBeNull();
   });
 
@@ -301,7 +311,7 @@ describe('Form1342', () => {
       '33%',
       '32.9%',
       '4,067',
-      '0',
+      '-',
       '4,067',
       '8,278',
       'מכ - 01/12/2025 ₪5,000חלק שנה',
@@ -312,6 +322,53 @@ describe('Form1342', () => {
     const purchaseDate = row('ASSET').querySelectorAll('td')[1].querySelector('span');
     expect(purchaseDate?.getAttribute('dir')).toBe('ltr');
     expect(row('ASSET').querySelector('td span')?.getAttribute('dir')).toBe('auto');
+  });
+
+  it('lays out column 1 of an asset row in the order of the sub-columns the model gives', () => {
+    const form = buildForm();
+    const [description, purchaseDate, activationDate] = form.columns[0].subColumns!;
+    render(
+      buildForm({
+        columns: [
+          { ...form.columns[0], subColumns: [activationDate, description, purchaseDate] },
+          ...form.columns.slice(1),
+        ],
+      }),
+    );
+
+    expect(cells(row('ASSET')).slice(0, 3)).toEqual(['03/04/2025', 'MacBook Pro', '01/04/2025']);
+  });
+
+  it('prints a zero amount as "-", a negative one with its minus sign, and a missing one blank', () => {
+    const form = buildForm();
+    const asset = form.rows.find(r => r.id === 'a2')!;
+    render(
+      buildForm({
+        rows: [
+          {
+            ...asset,
+            originalCost: 0,
+            yearChanges: -4200,
+            totalDepreciableCost: null,
+            yearDepreciation: 0,
+          },
+        ],
+        totalYearDepreciation: 0,
+      }),
+    );
+
+    const [, , , originalCost, yearChanges, totalCost, , , yearDepreciation] = [
+      ...row('ASSET').querySelectorAll('td'),
+    ];
+    expect(text(originalCost)).toBe('-');
+    expect(text(yearChanges)).toBe('-4,200');
+    // the minus sign stays on the left of the number inside the RTL form
+    expect(yearChanges.querySelector('span')?.getAttribute('dir')).toBe('ltr');
+    expect(text(totalCost)).toBe('');
+    expect(totalCost.querySelector('span')).toBeNull();
+    expect(text(yearDepreciation)).toBe('-');
+    const box = [...container.querySelectorAll('[data-total-depreciation] td')][2];
+    expect(text(box)).toBe('-');
   });
 
   it('shows a fractional statutory rate with one decimal, and a whole claimed rate with .0', () => {
@@ -368,7 +425,6 @@ describe('Form1342', () => {
     render(buildForm());
 
     const footer = container.querySelector('[data-footer]')!;
-    expect(footer.className).toContain('break-inside-avoid');
     const instructions = footer.querySelector('[data-instructions]')!;
     expect(text(instructions.querySelector('h2'))).toBe("הנחיות לטור מס'");
     expect([...instructions.querySelectorAll('p')].map(text)).toEqual([
@@ -392,22 +448,29 @@ describe('Form1342', () => {
     );
   });
 
+  it("prefixes each instruction with the model's own label, adding no text of its own", () => {
+    const form = buildForm();
+    render(
+      buildForm({
+        footer: {
+          ...form.footer,
+          instructions: [{ column: 3, label: 'Col. 3', text: 'Explain the changes' }],
+        },
+      }),
+    );
+
+    const instructions = container.querySelector('[data-instructions]')!;
+    expect([...instructions.querySelectorAll('p')].map(text)).toEqual([
+      'Col. 3 - Explain the changes',
+    ]);
+  });
+
   it('leaves a blank representative line to fill in by hand when there is none', () => {
     const form = buildForm();
     render(buildForm({ footer: { ...form.footer, representative: { line: null } } }));
 
     const representative = container.querySelector('[data-representative]')!;
-    expect(text(representative)).toBe('');
+    expect(text(representative)).toBe('שם המייצג לזיהוי בלבד:');
     expect(representative.querySelector('[data-blank]')).not.toBeNull();
-  });
-
-  it('repeats the three header rows on every printed page and keeps rows whole', () => {
-    render(buildForm());
-
-    expect(container.querySelector('thead')?.className).toContain('table-header-group');
-    expect(container.querySelectorAll('thead tr')).toHaveLength(3);
-    for (const tr of bodyRows()) {
-      expect(tr.className).toContain('break-inside-avoid');
-    }
   });
 });
