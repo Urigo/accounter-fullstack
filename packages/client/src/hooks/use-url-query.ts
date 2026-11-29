@@ -13,26 +13,32 @@ export function useUrlQuery(): UseUrlQuery {
 
   const query = useMemo(() => new URLSearchParams(search), [search]);
 
-  const updateUrl = useCallback(() => {
+  const updateUrl = useCallback((params: URLSearchParams) => {
     if (window.history.pushState) {
-      const params = query.keys().next().done ? '' : `?${query.toString()}`;
+      const search = params.keys().next().done ? '' : `?${params.toString()}`;
       const newurl =
-        window.location.protocol + '//' + window.location.host + window.location.pathname + params;
+        window.location.protocol + '//' + window.location.host + window.location.pathname + search;
       window.history.pushState({ path: newurl }, '', newurl);
     }
-  }, [query]);
+  }, []);
 
   return {
     query,
     queryString: (): string => query.toString(),
     get: (key: string): string | null => query?.get(key),
     set: (key: string, value?: string | null): void => {
-      if (value == null) {
-        query.delete(key);
-      } else {
-        query.set(key, value);
+      // pushState doesn't notify the router, so `query` can miss params another component wrote
+      // since the last navigation. Build the new URL from the live one so they are kept, and
+      // update `query` too so this instance's `get` sees the change.
+      const current = new URLSearchParams(window.location.search);
+      for (const params of [query, current]) {
+        if (value == null) {
+          params.delete(key);
+        } else {
+          params.set(key, value);
+        }
       }
-      updateUrl();
+      updateUrl(current);
     },
   };
 }

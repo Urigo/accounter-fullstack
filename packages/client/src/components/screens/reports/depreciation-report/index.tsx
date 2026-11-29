@@ -1,4 +1,12 @@
-import { Fragment, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactElement,
+} from 'react';
 import { useQuery } from 'urql';
 import {
   DepreciationReportScreenDocument,
@@ -24,6 +32,14 @@ import { DepreciationRecordRow } from './depreciation-record-row.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from './depreciation-report-filters-utils.js';
 import { DepreciationReportFilters } from './depreciation-report-filters.js';
 import { DepreciationSummaryRow } from './depreciation-summary-row.js';
+import {
+  parseReportLang,
+  REPORT_LANG_QUERY_PARAM,
+  useReportLabels,
+  type ReportLang,
+} from './i18n.js';
+import { Ltr } from './ltr.js';
+import { ReportLangToggle } from './report-lang-toggle.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -87,7 +103,17 @@ import { DepreciationSummaryRow } from './depreciation-summary-row.js';
 export const DepreciationReport = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const { userContext } = useContext(UserContext);
-  const { get } = useUrlQuery();
+  const { get, set } = useUrlQuery();
+  const [lang, setLang] = useState<ReportLang>(() => parseReportLang(get(REPORT_LANG_QUERY_PARAM)));
+  const t = useReportLabels(lang);
+  const changeLang = useCallback(
+    (newLang: ReportLang) => {
+      setLang(newLang);
+      // English is the default: keep it out of the URL
+      set(REPORT_LANG_QUERY_PARAM, newLang === 'en' ? null : newLang);
+    },
+    [set],
+  );
   const initialFilters = useMemo((): DepreciationReportFilter => {
     const defaultFilters: DepreciationReportFilter = {
       financialEntityId: userContext?.context.adminBusinessId,
@@ -115,56 +141,75 @@ export const DepreciationReport = (): ReactElement => {
   useEffect(() => {
     setFiltersContext(
       <div className="flex flex-row gap-x-5">
-        <DepreciationReportFilters filter={filter} setFilter={setFilter} />
+        <DepreciationReportFilters filter={filter} setFilter={setFilter} lang={lang} />
       </div>,
     );
-  }, [filter, setFiltersContext, setFilter]);
+  }, [filter, setFiltersContext, setFilter, lang]);
 
   const description = useMemo(() => {
-    return `Depreciation Report for ${filter.year}`;
-  }, [filter.year]);
+    return t('pageDescription', { year: filter.year ?? '' });
+  }, [filter.year, t]);
+
+  const rtlProps = lang === 'he' ? ({ dir: 'rtl', lang: 'he' } as const) : {};
 
   return (
     <PageLayout
-      title="Depreciation Report"
+      title={t('pageTitle')}
       description={description}
-      headerActions={<PrintToPdfButton filename={`depreciation_report_${filter.year ?? ''}`} />}
+      headerActions={
+        <div className="flex items-center gap-2">
+          <ReportLangToggle lang={lang} setLang={changeLang} label={t('languageToggle')} />
+          <PrintToPdfButton filename={`depreciation_report_${filter.year ?? ''}`} />
+        </div>
+      }
     >
       {fetching ? (
         <AccounterLoader />
       ) : (
-        <Table>
+        <Table {...rtlProps}>
           <TableHeader>
             <TableRow className="font-bold text-xl">
               <TableHead colSpan={8} className="text-center border-x">
-                List of Assets and Costs
+                {t('listOfAssetsAndCosts')}
               </TableHead>
               <TableHead colSpan={7} className="text-center border-x">
-                Depreciation
+                {t('depreciation')}
               </TableHead>
-              <TableHead className="text-center border-x">Remaining</TableHead>
+              <TableHead className="text-center border-x">{t('remaining')}</TableHead>
               <TableHead className="print:hidden" />
             </TableRow>
             <TableRow className="border-b border-black">
-              <TableHead className="whitespace-normal">Assets List and Descriptions</TableHead>
-              <TableHead className="whitespace-normal">Date of Purchase</TableHead>
-              <TableHead className="whitespace-normal">Activation Date</TableHead>
-              <TableHead className="whitespace-normal">Original Cost</TableHead>
-              <TableHead className="whitespace-normal">Changes During the Year</TableHead>
-              <TableHead className="whitespace-normal">Disposals During the Year</TableHead>
-              <TableHead className="whitespace-normal">Cost Refunds During the Year</TableHead>
-              <TableHead className="whitespace-normal">Total Depreciable Assets</TableHead>
-              <TableHead className="whitespace-normal">Statutory Depreciation Rate</TableHead>
-              <TableHead className="whitespace-normal">Claimed Depreciation Rate</TableHead>
-              <TableHead className="whitespace-normal">Depreciation Claimed This Year</TableHead>
-              <TableHead className="whitespace-normal">
-                Previous Tax Years Accumulated Depreciation
+              <TableHead className="whitespace-normal text-start">{t('assetsList')}</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('purchaseDate')}</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('activationDate')}</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('originalCost')}</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('yearChanges')}</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('yearDisposals')}</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('yearCostRefunds')}</TableHead>
+              <TableHead className="whitespace-normal text-start">
+                {t('totalDepreciableAssets')}
               </TableHead>
-              <TableHead className="whitespace-normal">Depreciation of Disposals</TableHead>
-              <TableHead className="whitespace-normal">Depreciation Correction</TableHead>
-              <TableHead className="whitespace-normal">Total Depreciation</TableHead>
-              <TableHead className="whitespace-normal">Net Book Value</TableHead>
-              <TableHead className="whitespace-normal print:hidden">Charge</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('statutoryRate')}</TableHead>
+              <TableHead className="whitespace-normal text-start">{t('claimedRate')}</TableHead>
+              <TableHead className="whitespace-normal text-start">
+                {t('yearClaimedDepreciation')}
+              </TableHead>
+              <TableHead className="whitespace-normal text-start">
+                {t('pastYearsAccumulatedDepreciation')}
+              </TableHead>
+              <TableHead className="whitespace-normal text-start">
+                {t('disposalsDepreciation')}
+              </TableHead>
+              <TableHead className="whitespace-normal text-start">
+                {t('depreciationCorrection')}
+              </TableHead>
+              <TableHead className="whitespace-normal text-start">
+                {t('totalDepreciation')}
+              </TableHead>
+              <TableHead className="whitespace-normal text-start">{t('netBookValue')}</TableHead>
+              <TableHead className="whitespace-normal text-start print:hidden">
+                {t('charge')}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -173,11 +218,11 @@ export const DepreciationReport = (): ReactElement => {
                 {data.depreciationReport.categories.map((category, index) => (
                   <Fragment key={category.id}>
                     <TableRow className="font-bold">
-                      <TableCell>{`Category ${index + 1}`}</TableCell>
+                      <TableCell>{t('category', { n: index + 1 })}</TableCell>
                       <TableCell colSpan={2}>{category.category.name}</TableCell>
                       <TableCell colSpan={5} />
                       <TableCell>
-                        {formatStringifyAmount(category.category.percentage, 0)}%
+                        <Ltr>{formatStringifyAmount(category.category.percentage, 0)}%</Ltr>
                       </TableCell>
                       <TableCell colSpan={7} />
                       <TableCell className="print:hidden" />
@@ -185,15 +230,16 @@ export const DepreciationReport = (): ReactElement => {
                     {category.records
                       .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate))
                       .map(record => (
-                        <DepreciationRecordRow key={record.id} record={record} />
+                        <DepreciationRecordRow key={record.id} record={record} t={t} />
                       ))}
                     <DepreciationSummaryRow
                       data={category.summary}
                       groupName={category.category.name}
+                      t={t}
                     />
                   </Fragment>
                 ))}
-                <DepreciationSummaryRow data={data.depreciationReport.summary} />
+                <DepreciationSummaryRow data={data.depreciationReport.summary} t={t} />
               </>
             )}
           </TableBody>
@@ -203,9 +249,11 @@ export const DepreciationReport = (): ReactElement => {
         <>
           <DepreciationDisposalsTable
             records={data.depreciationReport.categories.flatMap(category => category.records)}
+            lang={lang}
           />
           <DepreciationCostRefundsTable
             records={data.depreciationReport.categories.flatMap(category => category.records)}
+            lang={lang}
           />
         </>
       )}
