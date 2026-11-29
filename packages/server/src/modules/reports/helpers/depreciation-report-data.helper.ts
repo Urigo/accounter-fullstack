@@ -172,6 +172,11 @@ export type DepreciationReportCategoryGroup = {
 /** The report as the `depreciationReport` query returns it, before the field resolvers round it */
 export type DepreciationReportData = {
   id: string;
+  /**
+   * Internal, not on the schema: the resolved financial entity (the filter's, or the admin context
+   * owner), for the field resolvers that need the business (form 1342)
+   */
+  financialEntityId: string;
   /** Sorted by rate (highest first), then name, then ID */
   categories: DepreciationReportCategoryGroup[];
   summary: DepreciationReportSummaryRecord;
@@ -476,6 +481,7 @@ async function computeDepreciationReport(
 
   return {
     id: `${financialEntityId}-${year}`,
+    financialEntityId,
     categories,
     summary: {
       id: `${financialEntityId}-${year}`,

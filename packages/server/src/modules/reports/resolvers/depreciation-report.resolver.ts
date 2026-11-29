@@ -1,7 +1,16 @@
+import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import {
+  buildForm1342,
+  type Form1342BusinessInput,
+} from '../helpers/depreciation-form-1342.helper.js';
 import {
   DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS,
   DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS,
   getDepreciationReport,
+  roundDepreciationReport,
   roundOptionalReportAmount,
   roundReportAmount,
   type DepreciationReportOptionalAmountKey,
@@ -35,10 +44,45 @@ const coreRecordAmountResolvers = {
   ...amountResolvers(DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS, roundReportAmount),
 };
 
+/**
+ * The details form 1342 shows about the report's business: its name and Hebrew name, government ID,
+ * and, from its admin settings, the assessing office and the tax representative. A business that is
+ * not an admin business still gets a form, without those settings.
+ */
+async function loadForm1342Business(
+  injector: Injector,
+  financialEntityId: string,
+): Promise<Form1342BusinessInput> {
+  const [adminBusiness, business] = await Promise.all([
+    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(financialEntityId),
+    injector.get(BusinessesProvider).getBusinessByIdLoader.load(financialEntityId),
+  ]);
+  if (!business) {
+    throw new GraphQLError(`Business ID="${financialEntityId}" not found`);
+  }
+  return {
+    name: adminBusiness?.name ?? business.name,
+    hebrewName: business.hebrew_name,
+    governmentId: adminBusiness?.vat_number ?? business.vat_number,
+    taxAssessingOffice: adminBusiness?.tax_assessing_office,
+    taxRepresentativeName: adminBusiness?.tax_representative_name,
+    taxRepresentativeLicense: adminBusiness?.tax_representative_license,
+  };
+}
+
 export const depreciationReportResolvers: ReportsModule.Resolvers = {
   Query: {
     depreciationReport: async (_, { filters }, { injector }) =>
       getDepreciationReport(injector, filters),
+  },
+  DepreciationReportResult: {
+    // Rounds the report the query already computed (as the screen shows it); does not recompute it
+    form1342: async (report, _, { injector }) =>
+      buildForm1342(
+        roundDepreciationReport(report),
+        await loadForm1342Business(injector, report.financialEntityId),
+        new Date(),
+      ),
   },
   DepreciationReportSummaryRecord: coreRecordAmountResolvers,
   DepreciationReportRecord: coreRecordAmountResolvers,
