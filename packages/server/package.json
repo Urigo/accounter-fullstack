@@ -78,6 +78,7 @@
     "reflect-metadata": "0.2.2",
     "strip-indent": "4.1.1",
     "uuid": "14.0.3",
+    "write-excel-file": "4.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
