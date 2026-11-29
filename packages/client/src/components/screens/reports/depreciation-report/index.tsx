@@ -1,15 +1,18 @@
 import { Fragment, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { Printer } from 'lucide-react';
 import { useQuery } from 'urql';
 import {
   DepreciationReportScreenDocument,
   type DepreciationReportFilter,
 } from '../../../../gql/graphql.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-provider.js';
-import { AccounterLoader, PrintToPdfButton } from '../../../common/index.js';
+import { AccounterLoader } from '../../../common/index.js';
 import { PageLayout } from '../../../layout/page-layout.js';
+import { Button } from '../../../ui/button.js';
 import {
   Table,
   TableBody,
@@ -24,6 +27,7 @@ import { DepreciationRecordRow } from './depreciation-record-row.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from './depreciation-report-filters-utils.js';
 import { DepreciationReportFilters } from './depreciation-report-filters.js';
 import { DepreciationSummaryRow } from './depreciation-summary-row.js';
+import { Form1342 } from './form-1342.js';
 import { useReportLabels } from './i18n.js';
 import { Ltr } from './ltr.js';
 import { ReportLangToggle } from './report-lang-toggle.js';
@@ -84,6 +88,9 @@ import { useReportLang } from './use-report-lang.js';
         id
         ...DepreciationReportRecordCore
       }
+      form1342 {
+        ...DepreciationForm1342Print
+      }
     }
   }
 `;
@@ -118,6 +125,11 @@ export const DepreciationReport = (): ReactElement => {
     },
   });
 
+  const report = data?.depreciationReport;
+
+  // "Save as PDF" names the file after the report shown, which lags the filter while a year loads
+  usePrintDocumentTitle(`1342_depreciation_${report?.year ?? filter.year ?? ''}`);
+
   useEffect(() => {
     setFiltersContext(
       <div className="flex flex-row gap-x-5">
@@ -134,14 +146,24 @@ export const DepreciationReport = (): ReactElement => {
     <PageLayout
       title={t('pageTitle')}
       description={description}
+      hideHeaderInPrint
       headerActions={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 print:hidden">
           <ReportLangToggle lang={lang} setLang={setLang} label={t('languageToggle')} />
-          <PrintToPdfButton filename={`depreciation_report_${filter.year ?? ''}`} />
+          <Button
+            onClick={() => window.print()}
+            disabled={fetching || !report}
+            className="print:hidden"
+          >
+            <Printer className="size-4" />
+            {t('printForm1342')}
+          </Button>
         </div>
       }
     >
-      <div {...(lang === 'he' ? { dir: 'rtl', lang: 'he' } : {})}>
+      {/* Printed instead of the screen content: form 1342, always in Hebrew */}
+      {report && <Form1342 data={report.form1342} />}
+      <div className="print:hidden" {...(lang === 'he' ? { dir: 'rtl', lang: 'he' } : {})}>
         {fetching ? (
           <AccounterLoader />
         ) : (

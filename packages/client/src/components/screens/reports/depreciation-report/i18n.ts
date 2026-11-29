@@ -20,6 +20,7 @@ export const LABELS = {
   pageTitle: { en: 'Depreciation Report', he: 'דוח פחת' },
   pageDescription: { en: 'Depreciation Report for {year}', he: 'דוח פחת לשנת {year}' },
   languageToggle: { en: 'Report language', he: 'שפת הדוח' },
+  printForm1342: { en: 'Print form 1342 / PDF', he: 'הדפסת טופס 1342 / PDF' },
 
   // Main table: group headers (form 1342 row 11)
   listOfAssetsAndCosts: { en: 'List of Assets and Costs', he: 'פרטי הנכסים ומחירם' },
