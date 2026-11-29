@@ -126,7 +126,7 @@ function report(
   }));
   return {
     id: `entity-${YEAR}`,
-    financialEntityId: 'entity',
+    ownerId: 'entity',
     year: YEAR,
     categories: groups,
     summary: summary(
@@ -272,6 +272,27 @@ function row(result: Form1342, id: string): Form1342Row {
   return found;
 }
 
+const boughtAndSold = asset({
+  id: 'bought-and-sold',
+  activationDate: '2024-02-01',
+  rate: 33,
+  originalCost: 0,
+  additions: 3000,
+  disposedCost: 1000,
+  yearDepreciation: 500,
+  pastDepreciation: 0,
+  disposedDepreciation: 100,
+  disposals: [event('partial-sale', 'SALE', '2024-08-01', '900')],
+});
+
+function singleAssetForm(record: RoundedDepreciationReportAssetRecord): Form1342 {
+  return buildForm1342(
+    report([{ id: 'c', name: 'c', percentage: String(record.statutoryDepreciationRate), records: [record] }]),
+    BUSINESS,
+    GENERATED_AT,
+  );
+}
+
 /* -------------------------------------------- tests -------------------------------------------- */
 
 describe('buildForm1342', () => {
@@ -395,6 +416,29 @@ describe('buildForm1342', () => {
       });
     });
 
+    it('leaves off categories without assets, and numbers the printed ones 1..N', () => {
+      const withEmpty = buildForm1342(
+        report([
+          { id: 'empty-first', name: 'ריק', percentage: '50', records: [] },
+          { id: 'computers', name: 'מחשבים', percentage: '33', records: [fullYear] },
+          { id: 'empty-middle', name: 'ריק 2', percentage: '20', records: [] },
+          { id: 'furniture', name: 'ריהוט', percentage: '12.5', records: [reduced] },
+        ]),
+        BUSINESS,
+        GENERATED_AT,
+      );
+      expect(withEmpty.rows.map(r => [r.kind, r.categoryNumber, r.label ?? r.description])).toEqual([
+        ['CATEGORY_HEADER', 1, 'קבוצה 1 - מחשבים'],
+        ['ASSET', 1, 'Apple Macbook pro'],
+        ['CATEGORY_TOTAL', 1, 'סה"כ לקבוצה מחשבים'],
+        ['CATEGORY_HEADER', 2, 'קבוצה 2 - ריהוט'],
+        ['ASSET', 2, 'reduced'],
+        ['CATEGORY_TOTAL', 2, 'סה"כ לקבוצה ריהוט'],
+        ['GRAND_TOTAL', null, 'סה"כ כללי'],
+      ]);
+      expect(withEmpty.rows.at(-1)!.totalDepreciableCost).toBe(11_367 + 8000);
+    });
+
     it('row IDs are unique', () => {
       expect(new Set(result.rows.map(r => r.id)).size).toBe(result.rows.length);
     });
@@ -448,27 +492,105 @@ describe('buildForm1342', () => {
     });
 
     it('a part-year asset sold in the year gets both notes', () => {
-      const boughtAndSold = asset({
-        id: 'bought-and-sold',
-        activationDate: '2024-02-01',
-        rate: 33,
-        originalCost: 0,
-        additions: 3000,
-        disposedCost: 1000,
-        yearDepreciation: 500,
-        pastDepreciation: 0,
-        disposedDepreciation: 100,
-        disposals: [event('partial-sale', 'SALE', '2024-08-01', '900')],
-      });
-      const single = buildForm1342(
-        report([{ id: 'c', name: 'c', percentage: '33', records: [boughtAndSold] }]),
-        BUSINESS,
-        GENERATED_AT,
-      );
-      expect(row(single, 'bought-and-sold').notes).toEqual([
+      expect(row(singleAssetForm(boughtAndSold), 'bought-and-sold').notes).toEqual([
         { code: 'מכ', text: 'נמכר בתאריך 01/08/2024 בתמורה לסך של ₪900' },
         { code: null, text: 'חלק שנה (מ-01/02/2024)' },
       ]);
+    });
+
+    it('a sale and a cost refund in the same year: sale note, then מ at the cost before the refund offset', () => {
+      const soldAndRefunded = asset({
+        id: 'sold-and-refunded',
+        activationDate: '2022-01-01',
+        rate: 12.5,
+        originalCost: 10_000,
+        disposedCost: 3000,
+        refundedCost: 1000,
+        yearDepreciation: 900,
+        pastDepreciation: 2500,
+        disposedDepreciation: 900,
+        disposals: [event('sale-before-refund', 'SALE', '2024-02-01', '2500')],
+        costRefunds: [event('refund-after-sale', 'COST_REFUND', '2024-09-01')],
+      });
+      const r = row(singleAssetForm(soldAndRefunded), 'sold-and-refunded');
+      // col 4 = 10,000 − 3,000 − 1,000 = 6,000; X = 6,000 + 1,000 (the sale stays deducted)
+      expect(r.totalDepreciableCost).toBe(6000);
+      expect(r.notes).toEqual([
+        { code: 'מכ', text: 'נמכר בתאריך 01/02/2024 בתמורה לסך של ₪2,500' },
+        { code: 'מ', text: 'מחיר מקורי לפני קיזוז ₪7,000' },
+      ]);
+    });
+
+    it('orders several disposals by date, whatever order they come in', () => {
+      const twoEvents = asset({
+        id: 'two-events',
+        activationDate: '2022-01-01',
+        rate: 33,
+        originalCost: 3000,
+        disposedCost: 3000,
+        yearDepreciation: 100,
+        pastDepreciation: 1980,
+        disposedDepreciation: 2080,
+        disposals: [
+          event('later', 'WRITE_OFF', '2024-11-01'),
+          event('earlier', 'SALE', '2024-04-01', '500'),
+        ],
+      });
+      expect(row(singleAssetForm(twoEvents), 'two-events').notes.map(n => n.code)).toEqual([
+        'מכ',
+        'גר',
+      ]);
+    });
+  });
+
+  describe('disposed assets: current net presentation (pending a decision; pinned on purpose)', () => {
+    it('bought and partly sold in the year: col 3 is net of the sale and col 8 is negative', () => {
+      expect(row(singleAssetForm(boughtAndSold), 'bought-and-sold')).toMatchObject({
+        originalCost: null,
+        yearChanges: 2000, // 3,000 bought − 1,000 sold
+        totalDepreciableCost: 2000,
+        yearDepreciation: 500,
+        pastAccumulatedDepreciation: -100, // col 9 (400) − col 7 (500)
+        totalDepreciation: 400, // 500 − 100 left with the sold part
+        netValue: 1600,
+      });
+      expect(row(singleAssetForm(boughtAndSold), 'bought-and-sold').claimedRate).toBeCloseTo(25, 10);
+    });
+
+    it('a prior-year asset partly sold: col 3 is minus the sold cost, col 9 after the sold part', () => {
+      const partlySold = asset({
+        id: 'partly-sold',
+        activationDate: '2022-01-01',
+        rate: 20,
+        originalCost: 10_000,
+        disposedCost: 4000,
+        yearDepreciation: 1200,
+        pastDepreciation: 3000,
+        disposedDepreciation: 1200,
+        disposals: [event('part-sale', 'SALE', '2024-07-01', '3000')],
+      });
+      expect(row(singleAssetForm(partlySold), 'partly-sold')).toMatchObject({
+        originalCost: 10_000,
+        yearChanges: -4000,
+        totalDepreciableCost: 6000,
+        yearDepreciation: 1200,
+        pastAccumulatedDepreciation: 1800, // col 9 − col 7, not the opening 3,000
+        totalDepreciation: 3000, // 3,000 + 1,200 − 1,200 left with the sold part
+        netValue: 3000,
+        notes: [{ code: 'מכ', text: 'נמכר בתאריך 01/07/2024 בתמורה לסך של ₪3,000' }],
+      });
+      // 1,200 / 6,000
+      expect(row(singleAssetForm(partlySold), 'partly-sold').claimedRate).toBeCloseTo(20, 10);
+    });
+
+    it('fully sold: col 4 is 0 and col 6 is empty', () => {
+      expect(row(result, 'sold')).toMatchObject({
+        yearChanges: -5000,
+        totalDepreciableCost: 0,
+        totalDepreciation: 0,
+        pastAccumulatedDepreciation: -825,
+        claimedRate: null,
+      });
     });
   });
 
@@ -536,7 +658,7 @@ describe('buildForm1342', () => {
       ['2025-03-01T10:15:00Z', '01/03/2025', '12:15'],
     ])('%s is %s %s in Asia/Jerusalem', (iso, date, time) => {
       const { footer } = form({}, new Date(iso));
-      expect(footer.generatedAt).toBe(new Date(iso).toISOString());
+      expect(footer.generatedAt).toEqual(new Date(iso));
       expect(footer.generatedDate).toBe(date);
       expect(footer.generatedTime).toBe(time);
       expect(footer.generatedLine).toBe(`הופק בתאריך ${date} בשעה ${time} ע"י מערכת אקאונטר`);
@@ -557,10 +679,10 @@ describe('buildForm1342', () => {
         formNumber: 'טופס 1342 (יא)',
         ordinance: 'פקודת מס הכנסה',
         regulations: 'תקנות מס הכנסה (פחת)',
-        assessingOfficeLabel: 'משרד פקיד השומה',
-        taxFileNumberLabel: 'מספר תיק',
-        nameLabel: 'שם',
-        taxYearLabel: 'שנת המס',
+        assessingOfficeLabel: 'משרד פקיד השומה:',
+        taxFileNumberLabel: 'מספר תיק:',
+        nameLabel: 'שם:',
+        taxYearLabel: 'שנת המס:',
         totalDepreciationLabel: 'סה"כ פחת',
       });
       expect(result.texts.subtitle).toMatch(/^פרטים על נכסים שניתן לתבוע עבורם פחת/);
@@ -582,11 +704,12 @@ describe('buildForm1342', () => {
         [9, '(טור 7+8)'],
         [10, '(טור 4-9)'],
       ]);
-      expect(result.columns[0].subColumns?.map(c => c.label)).toEqual([
-        'רשימת הנכסים ותיאורם',
-        'תאריך הרכישה או השינוי',
-        'תאריך הפעלת הנכס',
+      expect(result.columns[0].subColumns).toEqual([
+        { key: 'DESCRIPTION', label: 'רשימת הנכסים ותיאורם' },
+        { key: 'PURCHASE_DATE', label: 'תאריך הרכישה או השינוי' },
+        { key: 'ACTIVATION_DATE', label: 'תאריך הפעלת הנכס' },
       ]);
+      expect(result.columns.slice(1).every(c => c.subColumns === null)).toBe(true);
     });
 
     it('has the column instructions and the whole notes key', () => {

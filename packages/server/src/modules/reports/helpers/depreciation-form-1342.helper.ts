@@ -23,6 +23,9 @@ import type {
  * The report engine works in whole shekels, so col 10 equals the report's own (rounded) net value.
  * If it ever stopped doing so, deriving keeps the printed arithmetic right, and the form could
  * differ from the screen's net value by a shekel of rounding.
+ *
+ * How the year's sales, write-offs and cost refunds show in the amount columns is decided in one
+ * place, `presentAmountsNetOfYearEvents`.
  */
 
 /* ------------------------------------------- model ------------------------------------------- */
@@ -46,6 +49,7 @@ export type Form1342Texts = {
   ordinance: string;
   regulations: string;
   subtitle: string;
+  /** The header field labels include the template's trailing colon: "משרד פקיד השומה:" */
   assessingOfficeLabel: string;
   taxFileNumberLabel: string;
   nameLabel: string;
@@ -54,8 +58,11 @@ export type Form1342Texts = {
   totalDepreciationLabel: string;
 };
 
+/** Which row field a sub-column of column 1 shows: description, purchaseDate or activationDate */
+export type Form1342SubColumnKey = 'DESCRIPTION' | 'PURCHASE_DATE' | 'ACTIVATION_DATE';
+
 export type Form1342SubColumn = {
-  key: 'description' | 'purchaseDate' | 'activationDate';
+  key: Form1342SubColumnKey;
   label: string;
 };
 
@@ -112,7 +119,10 @@ export type Form1342Row = {
   totalDepreciation: number | null;
   /** col 10 = col 4 − col 9 */
   netValue: number | null;
-  /** col 11 */
+  /**
+   * col 11, ASSET rows only: sale (`מכ`) and write-off (`גר`) notes by date, then the cost refund
+   * note (`מ`), then the reason (no code) for a claimed rate that differs from the statutory one
+   */
   notes: Form1342Note[];
 };
 
@@ -136,8 +146,8 @@ export type Form1342Footer = {
   /** Every code of the key, including those the form does not generate yet */
   notesKey: Form1342Note[];
   representative: Form1342Representative;
-  /** ISO 8601 */
-  generatedAt: string;
+  /** When the form was produced (the `DateTime` scalar serializes it as ISO 8601) */
+  generatedAt: Date;
   /** dd/MM/yyyy, Asia/Jerusalem */
   generatedDate: string;
   /** HH:mm, Asia/Jerusalem */
@@ -177,10 +187,10 @@ export const FORM_1342_TEXTS: Form1342Texts = {
   regulations: 'תקנות מס הכנסה (פחת)',
   subtitle:
     'פרטים על נכסים שניתן לתבוע עבורם פחת לפי סעיף 21 לפקודה וסעיף 3 לחוק התיאומים ועל פחת הנתבע כניכוי לפי אותם סעיפים',
-  assessingOfficeLabel: 'משרד פקיד השומה',
-  taxFileNumberLabel: 'מספר תיק',
-  nameLabel: 'שם',
-  taxYearLabel: 'שנת המס',
+  assessingOfficeLabel: 'משרד פקיד השומה:',
+  taxFileNumberLabel: 'מספר תיק:',
+  nameLabel: 'שם:',
+  taxYearLabel: 'שנת המס:',
   groupHeadings: [
     { label: 'פרטי הנכסים ומחירם', firstColumn: 1, lastColumn: 4 },
     { label: 'הפחת', firstColumn: 5, lastColumn: 9 },
@@ -196,9 +206,9 @@ export const FORM_1342_COLUMNS: Form1342Column[] = [
     label: 'רשימת הנכסים ותיאורם',
     formulaHint: null,
     subColumns: [
-      { key: 'description', label: 'רשימת הנכסים ותיאורם' },
-      { key: 'purchaseDate', label: 'תאריך הרכישה או השינוי' },
-      { key: 'activationDate', label: 'תאריך הפעלת הנכס' },
+      { key: 'DESCRIPTION', label: 'רשימת הנכסים ותיאורם' },
+      { key: 'PURCHASE_DATE', label: 'תאריך הרכישה או השינוי' },
+      { key: 'ACTIVATION_DATE', label: 'תאריך הפעלת הנכס' },
     ],
   },
   { number: 2, label: 'המחיר המקורי', formulaHint: null, subColumns: null },
@@ -357,10 +367,14 @@ function disposalNotes(disposals: readonly AssetEvent[]): Form1342Note[] {
 }
 
 /**
- * The `מ` note: the cost before the year's cost refunds were offset. That is col 4 plus the cost the
- * year's refunds removed (`reportYearRefundedCost`, the engine's whole-shekel amounts, already in the
- * local currency also for a foreign-currency asset), so that the printed price minus the refunds is
- * col 4. All of the year's refunds share one note.
+ * The `מ` note, "מחיר מקורי לפני קיזוז ₪X": the cost on the books before the year's cost refunds were
+ * offset.
+ *
+ * X = col 4 + `reportYearRefundedCost`: the year-end cost with the year's refunds added back, so that
+ * X minus the refunds is the printed col 4. `reportYearRefundedCost` is the engine's whole-shekel
+ * cost reduction, already in the local currency, also for a foreign-currency asset. The year's sales
+ * and write-offs stay deducted (col 4 is after them), whichever came first in the year; they have
+ * notes of their own. All of the year's refunds share one note.
  */
 function costRefundNote(record: RoundedDepreciationReportAssetRecord): Form1342Note | null {
   const refunded = record.reportYearRefundedCost ?? 0;
@@ -438,13 +452,41 @@ const EMPTY_CELLS = {
   netValue: null,
 } satisfies Partial<Form1342Row>;
 
-/** Columns 2–4 and 7–10 of a row, with 3, 8 and 10 derived from the others */
-function amountCells(amounts: {
+type PresentedAmounts = Pick<Form1342Row, 'originalCost' | 'yearChanges'> & {
+  totalDepreciableCost: number;
+  yearDepreciation: number;
+  pastAccumulatedDepreciation: number;
+  totalDepreciation: number;
+  netValue: number;
+  /** col 6, in percent, unrounded; null without a year-end cost */
+  claimedRate: number | null;
+};
+
+/**
+ * Columns 2–4 and 6–10 of an asset or total row, presenting the year's sales, write-offs and cost
+ * refunds **net**: they are folded into the year-end figures, with no separate lines.
+ * - col 2: the opening cost (null when 0)
+ * - col 4: the year-end cost, after the year's disposals and refunds
+ * - col 3 = col 4 − col 2: additions minus the cost disposed of and refunded (negative when an asset
+ *   was sold, written off or refunded)
+ * - col 9: the year-end accumulated depreciation, after removing what left with the disposed parts
+ *   and what the refunds reversed
+ * - col 7: the year's depreciation, including the disposed parts up to their disposal dates
+ * - col 8 = col 9 − col 7, so it can differ from the opening accumulated depreciation, and can be
+ *   negative (an asset bought and partly sold in the same year)
+ * - col 10 = col 4 − col 9
+ * - col 6 = col 7 / col 4 × 100: null when nothing is left at year end (fully disposed of)
+ *
+ * This is the one function to replace for a gross presentation (for example the disposed cost and
+ * depreciation on lines of their own). Totals go through it too, so they stay consistent with the
+ * asset rows.
+ */
+function presentAmountsNetOfYearEvents(amounts: {
   originalCost: number | null;
   totalDepreciableCosts: number;
   reportYearClaimedDepreciation: number;
   totalDepreciation: number;
-}) {
+}): PresentedAmounts {
   const col2 = amounts.originalCost ?? 0;
   const col4 = amounts.totalDepreciableCosts;
   const col7 = amounts.reportYearClaimedDepreciation;
@@ -453,6 +495,7 @@ function amountCells(amounts: {
     originalCost: nullIfZero(col2),
     yearChanges: nullIfZero(col4 - col2),
     totalDepreciableCost: col4,
+    claimedRate: col4 === 0 ? null : (col7 / col4) * 100,
     yearDepreciation: col7,
     pastAccumulatedDepreciation: col9 - col7,
     totalDepreciation: col9,
@@ -466,11 +509,7 @@ function assetRow(
   categoryNumber: number,
   year: number,
 ): Form1342Row {
-  const amounts = amountCells(record);
-  const claimedRate =
-    amounts.totalDepreciableCost === 0
-      ? null
-      : (amounts.yearDepreciation / amounts.totalDepreciableCost) * 100;
+  const { claimedRate, ...amounts } = presentAmountsNetOfYearEvents(record);
 
   const disposals = eventsInYear(record.disposals, year);
   const costRefunds = eventsInYear(record.costRefunds, year);
@@ -488,6 +527,7 @@ function assetRow(
     year,
   );
 
+  // Disposals by date, then the refund note, then the rate reason
   const notes: Form1342Note[] = [
     ...disposalNotes(disposals),
     ...(refundNote ? [refundNote] : []),
@@ -519,7 +559,9 @@ function totalRow(
 ): Form1342Row {
   return {
     ...EMPTY_CELLS,
-    ...amountCells(summary),
+    // rates are not shown on total rows
+    ...presentAmountsNetOfYearEvents(summary),
+    claimedRate: null,
     id,
     kind,
     label,
@@ -528,9 +570,15 @@ function totalRow(
   };
 }
 
+/**
+ * Per category with assets: its heading, its asset rows and its total; then the grand total.
+ * Categories without asset rows are left off, and the group numbers run 1..N over the categories
+ * printed.
+ */
 function buildRows(report: RoundedDepreciationReportData): Form1342Row[] {
   const rows: Form1342Row[] = [];
-  for (const [index, group] of report.categories.entries()) {
+  const printedCategories = report.categories.filter(group => group.records.length > 0);
+  for (const [index, group] of printedCategories.entries()) {
     const categoryNumber = index + 1;
     const name = group.category.name;
     rows.push({
@@ -591,7 +639,7 @@ function buildFooter(business: Form1342BusinessInput, generatedAt: Date): Form13
       business.taxRepresentativeName,
       business.taxRepresentativeLicense,
     ),
-    generatedAt: generatedAt.toISOString(),
+    generatedAt: new Date(generatedAt.getTime()),
     generatedDate,
     generatedTime,
     generatedDateLabel: GENERATED_DATE_LABEL,

@@ -49,13 +49,13 @@ export default gql`
     regulations: String!
     " the long title under the regulations line "
     subtitle: String!
-    " משרד פקיד השומה "
+    " משרד פקיד השומה: (with the trailing colon, as the template has it) "
     assessingOfficeLabel: String!
-    " מספר תיק "
+    " מספר תיק: (with the trailing colon) "
     taxFileNumberLabel: String!
-    " שם "
+    " שם: (with the trailing colon) "
     nameLabel: String!
-    " שנת המס "
+    " שנת המס: (with the trailing colon) "
     taxYearLabel: String!
     " the headings above groups of columns, in column order "
     groupHeadings: [DepreciationForm1342GroupHeading!]!
@@ -86,9 +86,19 @@ export default gql`
 
   " a sub-column of column 1 "
   type DepreciationForm1342SubColumn {
-    " the row field it shows: description, purchaseDate or activationDate "
-    key: String!
+    " the row field it shows "
+    key: DepreciationForm1342SubColumnKey!
     label: String!
+  }
+
+  " the row field a sub-column of column 1 shows "
+  enum DepreciationForm1342SubColumnKey {
+    " DepreciationForm1342Row.description "
+    DESCRIPTION
+    " DepreciationForm1342Row.purchaseDate "
+    PURCHASE_DATE
+    " DepreciationForm1342Row.activationDate "
+    ACTIVATION_DATE
   }
 
   " the header box of form 1342 "
@@ -148,7 +158,7 @@ export default gql`
     totalDepreciation: Int
     " column 10, depreciated cost: column 4 minus column 9 "
     netValue: Int
-    " column 11, remarks "
+    " column 11, remarks (asset rows only), in this order: sale (מכ) and write-off (גר) notes by date; then the cost refund note (מ), whose amount is the cost on the books before the year's refunds were offset, i.e. column 4 plus the cost the year's refunds removed (the year's sales and write-offs stay deducted); then the reason, with no code, for a claimed rate that differs from the statutory one "
     notes: [DepreciationForm1342Note!]!
   }
 
@@ -170,8 +180,8 @@ export default gql`
     " every notes key code, including those the system does not generate yet "
     notesKey: [DepreciationForm1342Note!]!
     representative: DepreciationForm1342Representative!
-    " when the form was produced, ISO 8601 "
-    generatedAt: String!
+    " when the form was produced "
+    generatedAt: DateTime!
     " the production date, dd/MM/yyyy in Asia/Jerusalem "
     generatedDate: String!
     " the production time, HH:mm in Asia/Jerusalem "
