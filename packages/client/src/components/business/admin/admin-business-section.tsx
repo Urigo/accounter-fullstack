@@ -69,6 +69,9 @@ import { Separator } from '../../ui/separator';
           date
           rate
         }
+        taxAssessingOffice
+        taxRepresentativeName
+        taxRepresentativeLicense
       }
     }
   }
@@ -99,6 +102,9 @@ const adminBusinessFormSchema = z.object({
         .max(100, { message: 'Rate must be at most 100' }),
     }),
   ),
+  taxAssessingOffice: z.string().trim().optional(),
+  taxRepresentativeName: z.string().trim().optional(),
+  taxRepresentativeLicense: z.string().trim().optional(),
 });
 
 const INTEGRATION_LINKS = {
@@ -107,6 +113,24 @@ const INTEGRATION_LINKS = {
   SOCIAL_SECURITY: 'https://b2b.btl.gov.il/BTL.ILG.Payments/ChovDochMaasikInfo.aspx',
   VAT: 'https://secapp.taxes.gov.il/emdvhmfrt/wLogOnMenu.aspx',
 };
+
+const TAX_REPRESENTATION_FIELDS = [
+  {
+    name: 'taxAssessingOffice',
+    label: 'משרד פקיד השומה / Tax assessing office',
+    placeholder: 'פקיד שומה תל אביב 3',
+  },
+  {
+    name: 'taxRepresentativeName',
+    label: 'שם המייצג / Representative name',
+    placeholder: 'רו"ח ישראל ישראלי',
+  },
+  {
+    name: 'taxRepresentativeLicense',
+    label: 'מ.ר. / CPA license no.',
+    placeholder: '123456',
+  },
+] as const;
 
 const LinkedSectionHeader = ({ href, children }: { href: string; children: React.ReactNode }) => (
   <h3 className="flex flex-row gap-2 text-sm font-semibold text-foreground md:col-span-2">
@@ -147,6 +171,9 @@ function BusinessAdminSectionFragmentToFormValues(
       date: rate.date,
       rate: rate.rate * 100,
     })),
+    taxAssessingOffice: admin.adminInfo.taxAssessingOffice ?? '',
+    taxRepresentativeName: admin.adminInfo.taxRepresentativeName ?? '',
+    taxRepresentativeLicense: admin.adminInfo.taxRepresentativeLicense ?? '',
   };
 }
 
@@ -165,6 +192,10 @@ function convertFormDataToUpdateAdminBusinessInput(
       rate: rate.rate / 100,
     })) as { date: TimelessDateString; rate: number }[] | undefined,
     taxAdvancesAnnualIds: formData.taxAdvancesAnnualIds,
+    // An empty string clears the stored value on the server
+    taxAssessingOffice: formData.taxAssessingOffice,
+    taxRepresentativeName: formData.taxRepresentativeName,
+    taxRepresentativeLicense: formData.taxRepresentativeLicense,
   };
 }
 
@@ -503,6 +534,35 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
                   ))}
                 </div>
               </div>
+
+              <Separator className="md:col-span-2" />
+
+              <h3 className="text-sm font-semibold text-foreground md:col-span-2">
+                Tax Authority Representation
+              </h3>
+
+              {TAX_REPRESENTATION_FIELDS.map(({ name, label, placeholder }) => (
+                <FormField
+                  key={name}
+                  control={form.control}
+                  name={name}
+                  render={({ field, fieldState }) => (
+                    <FormItem>
+                      <FormLabel>{label}</FormLabel>
+                      <FormControl>
+                        <Input
+                          dir="auto"
+                          placeholder={placeholder}
+                          {...field}
+                          value={field.value ?? ''}
+                          className={dirtyFieldMarker(fieldState)}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ))}
 
               <Separator className="md:col-span-2" />
 
