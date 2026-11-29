@@ -46,19 +46,24 @@ const coreRecordAmountResolvers = {
 
 /**
  * The details form 1342 shows about the report's business: its name and Hebrew name, government ID,
- * and, from its admin settings, the assessing office and the tax representative. A business that is
- * not an admin business still gets a form, without those settings.
+ * and, from its admin settings, the assessing office and the tax representative.
+ *
+ * Pass the report's `ownerId` (the verified admin context owner), never the filter's
+ * `financialEntityId`: the report's data is scoped to the owner, so the header must name the owner,
+ * and a filter naming another business must not put that business's name and file number over the
+ * owner's assets. A business that is not an admin business still gets a form, without those
+ * settings.
  */
 async function loadForm1342Business(
   injector: Injector,
-  financialEntityId: string,
+  ownerId: string,
 ): Promise<Form1342BusinessInput> {
   const [adminBusiness, business] = await Promise.all([
-    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(financialEntityId),
-    injector.get(BusinessesProvider).getBusinessByIdLoader.load(financialEntityId),
+    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
   ]);
   if (!business) {
-    throw new GraphQLError(`Business ID="${financialEntityId}" not found`);
+    throw new GraphQLError(`Business ID="${ownerId}" not found`);
   }
   return {
     name: adminBusiness?.name ?? business.name,
@@ -80,7 +85,7 @@ export const depreciationReportResolvers: ReportsModule.Resolvers = {
     form1342: async (report, _, { injector }) =>
       buildForm1342(
         roundDepreciationReport(report),
-        await loadForm1342Business(injector, report.financialEntityId),
+        await loadForm1342Business(injector, report.ownerId),
         new Date(),
       ),
   },

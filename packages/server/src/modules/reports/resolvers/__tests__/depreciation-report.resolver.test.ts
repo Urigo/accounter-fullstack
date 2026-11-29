@@ -295,7 +295,18 @@ describe('depreciationReport with cost refunds', () => {
 });
 
 describe('depreciationReport form1342', () => {
-  const adminBusiness = {
+  const OTHER_ID = 'other-business';
+  type AdminRow = {
+    id: string;
+    name: string;
+    vat_number: string | null;
+    tax_assessing_office: string | null;
+    tax_representative_name: string | null;
+    tax_representative_license: string | null;
+  };
+  type BusinessRow = { id: string; name: string; hebrew_name: string | null; vat_number: string | null };
+
+  const ownerAdmin: AdminRow = {
     id: OWNER_ID,
     name: 'Owner Ltd',
     vat_number: '515000000',
@@ -303,37 +314,76 @@ describe('depreciationReport form1342', () => {
     tax_representative_name: 'ישראל ישראלי',
     tax_representative_license: '12345',
   };
-  const business = { id: OWNER_ID, name: 'Owner Ltd', hebrew_name: 'אונר בע"מ', vat_number: null };
+  const ownerBusiness: BusinessRow = {
+    id: OWNER_ID,
+    name: 'Owner Ltd',
+    hebrew_name: 'אונר בע"מ',
+    vat_number: null,
+  };
+  const otherAdmin: AdminRow = {
+    ...ownerAdmin,
+    id: OTHER_ID,
+    name: 'Other Ltd',
+    vat_number: '511111111',
+  };
+  const otherBusiness: BusinessRow = {
+    id: OTHER_ID,
+    name: 'Other Ltd',
+    hebrew_name: 'אחר בע"מ',
+    vat_number: '511111111',
+  };
 
-  function withBusinesses(
-    base: Injector,
-    admin: typeof adminBusiness | undefined,
-    plain: typeof business | undefined,
-  ): Injector {
+  /** Loaders that answer by ID, and record the IDs they were asked for */
+  function withBusinesses(base: Injector, admins: AdminRow[], businesses: BusinessRow[]) {
+    const loadedIds: string[] = [];
     const extra = new Map<unknown, unknown>([
-      [AdminBusinessesProvider, { getAdminBusinessByIdLoader: { load: async () => admin } }],
-      [BusinessesProvider, { getBusinessByIdLoader: { load: async () => plain } }],
+      [
+        AdminBusinessesProvider,
+        {
+          getAdminBusinessByIdLoader: {
+            load: async (id: string) => {
+              loadedIds.push(id);
+              return admins.find(admin => admin.id === id);
+            },
+          },
+        },
+      ],
+      [
+        BusinessesProvider,
+        {
+          getBusinessByIdLoader: {
+            load: async (id: string) => {
+              loadedIds.push(id);
+              return businesses.find(business => business.id === id);
+            },
+          },
+        },
+      ],
     ]);
-    return { get: (token: unknown) => extra.get(token) ?? base.get(token as typeof AdminBusinessesProvider) } as unknown as Injector;
+    const injector = {
+      get: (token: unknown) => extra.get(token) ?? base.get(token as typeof AdminBusinessesProvider),
+    } as unknown as Injector;
+    return { injector, loadedIds };
   }
 
   async function runForm(
-    admin: typeof adminBusiness | undefined,
-    plain: typeof business | undefined,
-): Promise<Form1342> {
-    const injector = withBusinesses(makeInjector(records), admin, plain);
+    admins: AdminRow[],
+    businesses: BusinessRow[],
+    financialEntityId: string | null = OWNER_ID,
+  ): Promise<{ form: Form1342; loadedIds: string[] }> {
+    const { injector, loadedIds } = withBusinesses(makeInjector(records), admins, businesses);
     const query = (depreciationReportResolvers.Query as Record<string, AnyResolver>)
       .depreciationReport;
-    const report = await query({}, { filters: { year: 2024, financialEntityId: OWNER_ID } }, {
-      injector,
-    }, {});
-    const field = (depreciationReportResolvers.DepreciationReportResult as Record<string, AnyResolver>)
-      .form1342;
-    return (await field(report, {}, { injector }, {})) as Form1342;
+    const report = await query({}, { filters: { year: 2024, financialEntityId } }, { injector }, {});
+    const field = (
+      depreciationReportResolvers.DepreciationReportResult as Record<string, AnyResolver>
+    ).form1342;
+    const form = (await field(report, {}, { injector }, {})) as Form1342;
+    return { form, loadedIds };
   }
 
   it('builds the form from the computed report and the admin business', async () => {
-    const form = await runForm(adminBusiness, business);
+    const { form } = await runForm([ownerAdmin], [ownerBusiness]);
 
     expect(form.header).toEqual({
       taxFileNumber: '515000000',
@@ -367,8 +417,19 @@ describe('depreciationReport form1342', () => {
     });
   });
 
+  it('names the admin context owner, whose assets the report holds, whatever entity the filter names', async () => {
+    const admins = [ownerAdmin, otherAdmin];
+    const businesses = [ownerBusiness, otherBusiness];
+
+    for (const financialEntityId of [OTHER_ID, 'no-such-business', null]) {
+      const { form, loadedIds } = await runForm(admins, businesses, financialEntityId);
+      expect(form.header).toMatchObject({ taxFileNumber: '515000000', name: 'אונר בע"מ' });
+      expect(new Set(loadedIds)).toEqual(new Set([OWNER_ID]));
+    }
+  });
+
   it('works for a business that is not an admin business, without its settings', async () => {
-    const form = await runForm(undefined, { ...business, vat_number: '514000000' } as unknown as typeof business);
+    const { form } = await runForm([], [{ ...ownerBusiness, vat_number: '514000000' }]);
 
     expect(form.header).toMatchObject({
       taxFileNumber: '514000000',
@@ -378,7 +439,7 @@ describe('depreciationReport form1342', () => {
     expect(form.footer.representative).toEqual({ name: null, license: null, line: null });
   });
 
-  it('fails when the business does not exist', async () => {
-    await expect(runForm(undefined, undefined)).rejects.toThrow(`Business ID="${OWNER_ID}" not found`);
+  it('fails when the owner business does not exist', async () => {
+    await expect(runForm([], [])).rejects.toThrow(`Business ID="${OWNER_ID}" not found`);
   });
 });

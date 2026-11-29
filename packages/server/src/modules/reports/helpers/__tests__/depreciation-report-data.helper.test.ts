@@ -169,7 +169,7 @@ describe('roundDepreciationReport', () => {
     const category = { id: 'category', name: 'Computers', percentage: '33' };
     const data: DepreciationReportData = {
       id: 'entity-2023',
-      financialEntityId: 'entity',
+      ownerId: 'entity',
       year: 2023,
       categories: [
         {
@@ -184,7 +184,7 @@ describe('roundDepreciationReport', () => {
 
     expect(roundDepreciationReport(data)).toEqual({
       id: 'entity-2023',
-      financialEntityId: 'entity',
+      ownerId: 'entity',
       year: 2023,
       categories: [
         {
@@ -381,5 +381,14 @@ describe('getDepreciationReport filters', () => {
     await expect(
       getDepreciationReport(injector, { year: ahead, financialEntityId: 'other-entity' }),
     ).resolves.toMatchObject({ id: `other-entity-${ahead}` });
+  });
+
+  it('carries the admin context owner, whatever entity the filter names', async () => {
+    await expect(getDepreciationReport(injector, { year: 2020 })).resolves.toMatchObject({
+      ownerId: OWNER_ID,
+    });
+    await expect(
+      getDepreciationReport(injector, { year: 2020, financialEntityId: 'other-entity' }),
+    ).resolves.toMatchObject({ id: 'other-entity-2020', ownerId: OWNER_ID });
   });
 });

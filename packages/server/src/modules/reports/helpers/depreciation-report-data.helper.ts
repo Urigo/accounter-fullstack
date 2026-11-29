@@ -161,10 +161,11 @@ export type DepreciationReportCategoryGroup = {
 export type DepreciationReportData = {
   id: string;
   /**
-   * Internal, not on the schema: the resolved financial entity (the filter's, or the admin context
-   * owner), for the field resolvers that need the business (form 1342)
+   * Internal, not on the schema: the verified admin context owner, whose assets the report holds
+   * (the data is scoped to it, whatever `financialEntityId` the filter names). Field resolvers that
+   * show the report's business (form 1342) load this one.
    */
-  financialEntityId: string;
+  ownerId: string;
   /** Sorted by rate (highest first), then name, then ID */
   categories: DepreciationReportCategoryGroup[];
   summary: DepreciationReportSummaryRecord;
@@ -243,6 +244,8 @@ type ResolvedDepreciationReportFilters = {
   year: number;
   /** Only builds the report's IDs; data scoping comes from the admin context and RLS */
   financialEntityId: string;
+  /** The verified admin context owner: the business whose assets the report holds */
+  ownerId: string;
 };
 
 /**
@@ -281,7 +284,7 @@ async function resolveDepreciationReportFilters(
   if (!financialEntityId) {
     throw new GraphQLError('Unable to resolve financial entity ID');
   }
-  return { year, financialEntityId };
+  return { year, financialEntityId, ownerId };
 }
 
 /* ---------------------------------------- computation ---------------------------------------- */
@@ -354,7 +357,7 @@ function compareCategories(
  */
 async function computeDepreciationReport(
   injector: Injector,
-  { year, financialEntityId }: ResolvedDepreciationReportFilters,
+  { year, financialEntityId, ownerId }: ResolvedDepreciationReportFilters,
 ): Promise<DepreciationReportData> {
   const depreciationRecordsPromise = injector
     .get(DepreciationProvider)
@@ -469,7 +472,7 @@ async function computeDepreciationReport(
 
   return {
     id: `${financialEntityId}-${year}`,
-    financialEntityId,
+    ownerId,
     categories,
     summary: {
       id: `${financialEntityId}-${year}`,
