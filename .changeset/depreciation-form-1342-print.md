@@ -8,4 +8,4 @@ accountant's footer (column instructions, notes key, representative and generati
 table's header rows repeat on every printed page, and the total depreciation box stays on the page
 of the last row. A "Print form 1342 / PDF" button ("הדפסת טופס 1342 / PDF" in Hebrew) replaces the
 screenshot-based PDF export on this report, and "Save as PDF" defaults to
-`1342_depreciation_<year>`. Printing is tested in Chromium-based browsers and Firefox.
+`1342_depreciation_<year>`. Printing is verified in Chromium-based browsers (Chrome, Edge).
