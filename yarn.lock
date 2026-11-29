@@ -119,7 +119,7 @@ __metadata:
     react-router-dom: "npm:7.18.6"
     react-to-pdf: "npm:3.2.2"
     recharts: "npm:3.11.0"
-    simple-icons: "npm:16.38.1"
+    simple-icons: "npm:16.39.0"
     sonner: "npm:2.0.8"
     storybook: "npm:10.6.8"
     tailwind-merge: "npm:3.7.1"
@@ -23828,10 +23828,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"simple-icons@npm:16.38.1":
-  version: 16.38.1
-  resolution: "simple-icons@npm:16.38.1"
-  checksum: 10c0/a5f0c20e435fa3cbe66436ef0ce49f0e4aca77b8328ab528054f9c4b3726fa028ffebbb8e42e8101ef9cd0b778fd5a20af093fa719ae9cbc0c529f40d6518a18
+"simple-icons@npm:16.39.0":
+  version: 16.39.0
+  resolution: "simple-icons@npm:16.39.0"
+  checksum: 10c0/3fd442ba050d075277bfbb5a91805fee3fb1cc470c02a8e9e85fba56d27fc31ed36fd4db09b2085c577bbeede0a0ef1680297deaf2a86828ef69541723415971
   languageName: node
   linkType: hard
 
