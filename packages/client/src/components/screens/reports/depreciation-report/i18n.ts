@@ -21,6 +21,11 @@ export const LABELS = {
   pageDescription: { en: 'Depreciation Report for {year}', he: 'דוח פחת לשנת {year}' },
   languageToggle: { en: 'Report language', he: 'שפת הדוח' },
   printForm1342: { en: 'Print form 1342 / PDF', he: 'הדפסת טופס 1342 / PDF' },
+  exportForm1342Xlsx: { en: 'Export form 1342 (XLSX)', he: 'ייצוא טופס 1342 (XLSX)' },
+  exportForm1342XlsxFailed: {
+    en: 'Failed to export form 1342 (XLSX)',
+    he: 'ייצוא טופס 1342 (XLSX) נכשל',
+  },
 
   // Main table: group headers (form 1342 row 11)
   listOfAssetsAndCosts: { en: 'List of Assets and Costs', he: 'פרטי הנכסים ומחירם' },

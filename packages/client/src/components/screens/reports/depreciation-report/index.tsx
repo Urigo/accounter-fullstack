@@ -27,6 +27,7 @@ import { DepreciationRecordRow } from './depreciation-record-row.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from './depreciation-report-filters-utils.js';
 import { DepreciationReportFilters } from './depreciation-report-filters.js';
 import { DepreciationSummaryRow } from './depreciation-summary-row.js';
+import { DepreciationXlsxDownloadButton } from './download-xlsx-button.js';
 import { Form1342 } from './form-1342.js';
 import { useReportLabels } from './i18n.js';
 import { Ltr } from './ltr.js';
@@ -154,6 +155,7 @@ export const DepreciationReport = (): ReactElement => {
             <Printer className="size-4" />
             {t('printForm1342')}
           </Button>
+          <DepreciationXlsxDownloadButton filters={filter} disabled={fetching || !report} t={t} />
         </div>
       }
     >
