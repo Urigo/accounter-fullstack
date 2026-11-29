@@ -1,10 +1,9 @@
-import { loadForm1342Business } from '../helpers/depreciation-form-1342-business.helper.js';
+import { buildForm1342ForReport } from '../helpers/depreciation-form-1342-business.helper.js';
 import {
   buildForm1342Xlsx,
   FORM_1342_XLSX_MIME_TYPE,
   form1342XlsxFileName,
 } from '../helpers/depreciation-form-1342-xlsx.helper.js';
-import { buildForm1342 } from '../helpers/depreciation-form-1342.helper.js';
 import {
   DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS,
   DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS,
@@ -50,8 +49,9 @@ export const depreciationReportResolvers: ReportsModule.Resolvers = {
       getDepreciationReport(injector, filters),
     depreciationReportXlsx: async (_, { filters }, { injector }) => {
       const report = await getRoundedDepreciationReport(injector, filters);
-      const business = await loadForm1342Business(injector, report.ownerId);
-      const xlsx = await buildForm1342Xlsx(buildForm1342(report, business, new Date()));
+      const xlsx = await buildForm1342Xlsx(
+        await buildForm1342ForReport(injector, report, new Date()),
+      );
       return {
         id: `${report.id}-form-1342-xlsx`,
         fileName: form1342XlsxFileName(report.year),
@@ -63,11 +63,7 @@ export const depreciationReportResolvers: ReportsModule.Resolvers = {
   DepreciationReportResult: {
     // Rounds the report the query already computed (as the screen shows it); does not recompute it
     form1342: async (report, _, { injector }) =>
-      buildForm1342(
-        roundDepreciationReport(report),
-        await loadForm1342Business(injector, report.ownerId),
-        new Date(),
-      ),
+      buildForm1342ForReport(injector, roundDepreciationReport(report), new Date()),
   },
   DepreciationReportSummaryRecord: coreRecordAmountResolvers,
   DepreciationReportRecord: coreRecordAmountResolvers,
