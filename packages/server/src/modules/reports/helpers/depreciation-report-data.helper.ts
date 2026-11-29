@@ -30,9 +30,12 @@ import type {
  * The depreciation report, computed outside the GraphQL resolver chain so that other consumers
  * (the form 1342 mapping, the server-side XLSX export) work from the same data as the screen.
  *
- * Amounts here are raw (unrounded). The screen shows them through `roundDepreciationReportAmounts`
- * (or the two single-value helpers it is built from); any other output must do the same, or it will
- * disagree with the screen by rounding.
+ * `getDepreciationReport` returns raw (unrounded) amounts, which the GraphQL field resolvers round.
+ * Any other output should use `getRoundedDepreciationReport` (or `roundDepreciationReport`), which
+ * rounds with the same helpers, or it will disagree with the screen by rounding.
+ *
+ * Rows and categories come in a fixed order (see `compareAssetRecords` and `compareCategories`),
+ * and the totals are summed in that order, so every consumer sees the same rows and totals.
  */
 
 /* ---------------------------------- amounts and rounding ---------------------------------- */
@@ -58,28 +61,18 @@ export const DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS = [
   'netValue',
 ] as const;
 
-/** Every summed amount of a report row, in the column order of the report */
-export const DEPRECIATION_REPORT_AMOUNT_KEYS = [
-  'originalCost',
-  'reportYearDelta',
-  'reportYearDisposedCost',
-  'reportYearRefundedCost',
-  'totalDepreciableCosts',
-  'reportYearClaimedDepreciation',
-  'pastYearsAccumulatedDepreciation',
-  'reportYearDisposedDepreciation',
-  'reportYearDepreciationCorrection',
-  'totalDepreciation',
-  'netValue',
-  'reportYearDisposalProceeds',
-  'reportYearDisposalGainLoss',
-] as const;
-
 export type DepreciationReportOptionalAmountKey =
   (typeof DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS)[number];
 export type DepreciationReportRequiredAmountKey =
   (typeof DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS)[number];
-export type DepreciationReportAmountKey = (typeof DEPRECIATION_REPORT_AMOUNT_KEYS)[number];
+type DepreciationReportAmountKey =
+  DepreciationReportOptionalAmountKey | DepreciationReportRequiredAmountKey;
+
+/** Every summed amount of a report row */
+const DEPRECIATION_REPORT_AMOUNT_KEYS: readonly DepreciationReportAmountKey[] = [
+  ...DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS,
+  ...DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS,
+];
 
 /** The raw (unrounded) amounts of an asset row, a category total or the grand total */
 export type DepreciationReportAmounts = Record<DepreciationReportAmountKey, number>;
@@ -127,6 +120,14 @@ function addToAmounts(total: DepreciationReportAmounts, amounts: DepreciationRep
   }
 }
 
+function sumAmounts(rows: readonly DepreciationReportAmounts[]): DepreciationReportAmounts {
+  const total = emptyAmounts();
+  for (const row of rows) {
+    addToAmounts(total, row);
+  }
+  return total;
+}
+
 /* --------------------------------------- report shape --------------------------------------- */
 
 /** One asset's row, with raw amounts */
@@ -151,6 +152,7 @@ export type DepreciationReportSummaryRecord = DepreciationReportAmounts & { id: 
 export type DepreciationReportCategoryGroup = {
   id: string;
   category: IGetAllDepreciationCategoriesResult;
+  /** Sorted by purchase date, then activation date, then ID */
   records: DepreciationReportAssetRecord[];
   summary: DepreciationReportSummaryRecord;
 };
@@ -158,26 +160,83 @@ export type DepreciationReportCategoryGroup = {
 /** The report as the `depreciationReport` query returns it, before the field resolvers round it */
 export type DepreciationReportData = {
   id: string;
+  /** Sorted by rate (highest first), then name, then ID */
   categories: DepreciationReportCategoryGroup[];
   summary: DepreciationReportSummaryRecord;
   year: number;
 };
 
+/** An asset row with its amounts rounded as the screen shows them */
+export type RoundedDepreciationReportAssetRecord = Omit<
+  DepreciationReportAssetRecord,
+  DepreciationReportAmountKey
+> &
+  RoundedDepreciationReportAmounts;
+
+/** A category total or the grand total, rounded as the screen shows it */
+export type RoundedDepreciationReportSummaryRecord = RoundedDepreciationReportAmounts & {
+  id: string;
+};
+
+export type RoundedDepreciationReportCategoryGroup = Omit<
+  DepreciationReportCategoryGroup,
+  'records' | 'summary'
+> & {
+  records: RoundedDepreciationReportAssetRecord[];
+  summary: RoundedDepreciationReportSummaryRecord;
+};
+
+/** The report with every amount rounded as the screen shows it, in the same order */
+export type RoundedDepreciationReportData = Omit<
+  DepreciationReportData,
+  'categories' | 'summary'
+> & {
+  categories: RoundedDepreciationReportCategoryGroup[];
+  summary: RoundedDepreciationReportSummaryRecord;
+};
+
+/**
+ * Rounds every asset row, category total and the grand total with `roundDepreciationReportAmounts`.
+ * Totals are rounded from the raw totals, as the screen shows them, not summed from rounded rows.
+ * Rates, dates, IDs, disposals and cost refunds are kept as they are.
+ */
+export function roundDepreciationReport(
+  data: DepreciationReportData,
+): RoundedDepreciationReportData {
+  return {
+    ...data,
+    categories: data.categories.map(group => ({
+      ...group,
+      records: group.records.map(record => ({
+        ...record,
+        ...roundDepreciationReportAmounts(record),
+      })),
+      summary: { id: group.summary.id, ...roundDepreciationReportAmounts(group.summary) },
+    })),
+    summary: { id: data.summary.id, ...roundDepreciationReportAmounts(data.summary) },
+  };
+}
+
 /* ------------------------------------ filters and validation ------------------------------------ */
 
-export const DEPRECIATION_REPORT_MIN_YEAR = 2000;
+const DEPRECIATION_REPORT_MIN_YEAR = 2000;
 /** How many years past the current tenant year a report may be asked for */
-export const DEPRECIATION_REPORT_MAX_YEARS_AHEAD = 5;
+const DEPRECIATION_REPORT_MAX_YEARS_AHEAD = 5;
 
 /** The report's input, as the `DepreciationReportFilter` GraphQL input carries it */
 export type DepreciationReportFilters = {
   year: number;
+  /**
+   * Only builds the report's IDs; it does not scope the data. Which assets are read comes from
+   * the admin context and row-level security. Defaults to the admin context owner.
+   */
   financialEntityId?: string | null;
 };
 
 /** Validated filters: a supported year and a resolved financial entity */
-export type ResolvedDepreciationReportFilters = {
+type ResolvedDepreciationReportFilters = {
   year: number;
+  /** Only builds the report's IDs; data scoping comes from the admin context and RLS */
   financialEntityId: string;
 };
 
@@ -185,7 +244,7 @@ export type ResolvedDepreciationReportFilters = {
  * Throws (GraphQLError) unless `year` is a supported report year: 2000 up to five years past the
  * current tenant year
  */
-export function validateDepreciationReportYear(year: unknown): asserts year is number {
+function validateDepreciationReportYear(year: unknown): asserts year is number {
   if (!year) {
     throw new GraphQLError('Year filter is required');
   }
@@ -202,7 +261,7 @@ export function validateDepreciationReportYear(year: unknown): asserts year is n
  * Validates the filters and resolves the financial entity, which defaults to the admin context
  * owner. Throws GraphQLError on missing or invalid filters.
  */
-export async function resolveDepreciationReportFilters(
+async function resolveDepreciationReportFilters(
   injector: Injector,
   filters?: DepreciationReportFilters | null,
 ): Promise<ResolvedDepreciationReportFilters> {
@@ -250,12 +309,45 @@ function isDepreciated(category: Pick<IGetAllDepreciationCategoriesResult, 'perc
   return Number(category.percentage) > 0;
 }
 
+/** Locale-independent string order, so the report order does not depend on the server's locale */
+function compareStrings(a: string, b: string) {
+  if (a < b) {
+    return -1;
+  }
+  return a > b ? 1 : 0;
+}
+
+/** Asset rows: by purchase date (as the screen sorts them), then activation date, then ID */
+function compareAssetRecords(a: DepreciationReportAssetRecord, b: DepreciationReportAssetRecord) {
+  return (
+    compareStrings(a.purchaseDate, b.purchaseDate) ||
+    compareStrings(a.activationDate, b.activationDate) ||
+    compareStrings(a.id, b.id)
+  );
+}
+
 /**
- * Computes the depreciation report for already-validated filters (see
- * `resolveDepreciationReportFilters`). Amounts are raw; round them with
- * `roundDepreciationReportAmounts` before showing them.
+ * Categories: by rate, highest first, then name, then ID. Keeps the form 1342 group numbers stable
+ * from year to year (computers at 33% before furniture at 12.5%, as in the accountant's template).
  */
-export async function computeDepreciationReport(
+function compareCategories(
+  a: IGetAllDepreciationCategoriesResult,
+  b: IGetAllDepreciationCategoriesResult,
+) {
+  return (
+    Number(b.percentage) - Number(a.percentage) ||
+    compareStrings(a.name, b.name) ||
+    compareStrings(a.id, b.id)
+  );
+}
+
+/**
+ * Computes the depreciation report for already-validated filters. Amounts are raw.
+ *
+ * Pass the operation's `context.injector`: the providers it reads are operation-scoped, so do not
+ * call this outside a GraphQL operation.
+ */
+async function computeDepreciationReport(
   injector: Injector,
   { year, financialEntityId }: ResolvedDepreciationReportFilters,
 ): Promise<DepreciationReportData> {
@@ -282,15 +374,11 @@ export async function computeDepreciationReport(
   );
   const categoryMap = new Map<
     string,
-    {
-      category: IGetAllDepreciationCategoriesResult;
-      assets: DepreciationReportAssetRecord[];
-      summary: DepreciationReportAmounts;
-    }
+    { category: IGetAllDepreciationCategoriesResult; assets: DepreciationReportAssetRecord[] }
   >(
     depreciationCategories
       .filter(category => isDepreciated(category))
-      .map(category => [category.id, { category, assets: [], summary: emptyAmounts() }]),
+      .map(category => [category.id, { category, assets: [] }]),
   );
 
   await Promise.all(
@@ -330,7 +418,7 @@ export async function computeDepreciationReport(
       const yearRefundIds = new Set(yearResult.costRefunds.map(refund => refund.id));
       const fullyDisposed = yearResult.closingCost === 0 && yearResult.disposals.length > 0;
 
-      const assetRecord: DepreciationReportAssetRecord = {
+      depreciationCategory.assets.push({
         id: record.id,
         chargeId: record.charge_id,
         description: charge.user_description ?? undefined,
@@ -360,42 +448,38 @@ export async function computeDepreciationReport(
         disposalDate: fullyDisposed ? yearResult.disposals.at(-1)?.disposalDate : undefined,
         disposals: disposals.filter(disposal => yearDisposalIds.has(disposal.id)),
         costRefunds: disposals.filter(disposal => yearRefundIds.has(disposal.id)),
-      };
-
-      depreciationCategory.assets.push(assetRecord);
-      addToAmounts(depreciationCategory.summary, assetRecord);
+      });
     }),
   );
 
-  const summary = emptyAmounts();
-
-  const categories = Array.from(categoryMap.values()).map(category => {
-    addToAmounts(summary, category.summary);
-    return {
-      id: `${financialEntityId}-${category.category.id}-${year}`,
-      category: category.category,
-      records: category.assets,
-      summary: {
-        id: `${financialEntityId}-${category.category.id}-${year}`,
-        ...category.summary,
-      },
-    };
-  });
+  // The rows above arrive in whatever order their loads finish. Sort before summing, so the order
+  // and the floating-point totals are the same on every run.
+  const categories: DepreciationReportCategoryGroup[] = Array.from(categoryMap.values())
+    .sort((a, b) => compareCategories(a.category, b.category))
+    .map(({ category, assets }) => {
+      const records = assets.sort(compareAssetRecords);
+      const id = `${financialEntityId}-${category.id}-${year}`;
+      return { id, category, records, summary: { id, ...sumAmounts(records) } };
+    });
 
   return {
     id: `${financialEntityId}-${year}`,
     categories,
     summary: {
       id: `${financialEntityId}-${year}`,
-      ...summary,
+      ...sumAmounts(categories.map(category => category.summary)),
     },
     year,
   };
 }
 
 /**
- * The `depreciationReport` query outside GraphQL: validates the filters, defaults the financial
- * entity to the admin context owner and computes the report. Throws GraphQLError on bad filters.
+ * The `depreciationReport` query outside GraphQL: validates the filters (as the query does),
+ * defaults the financial entity to the admin context owner and computes the report, with raw
+ * amounts. Throws GraphQLError on missing or invalid filters.
+ *
+ * Pass the operation's `context.injector`: the providers it reads are operation-scoped, so do not
+ * call this outside a GraphQL operation.
  */
 export async function getDepreciationReport(
   injector: Injector,
@@ -405,4 +489,18 @@ export async function getDepreciationReport(
     injector,
     await resolveDepreciationReportFilters(injector, filters),
   );
+}
+
+/**
+ * `getDepreciationReport`, with every amount rounded as the screen shows it. Use this for any
+ * output other than the GraphQL query (form 1342, XLSX).
+ *
+ * Pass the operation's `context.injector`: the providers it reads are operation-scoped, so do not
+ * call this outside a GraphQL operation.
+ */
+export async function getRoundedDepreciationReport(
+  injector: Injector,
+  filters?: DepreciationReportFilters | null,
+): Promise<RoundedDepreciationReportData> {
+  return roundDepreciationReport(await getDepreciationReport(injector, filters));
 }

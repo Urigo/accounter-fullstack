@@ -1,4 +1,6 @@
 import {
+  DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS,
+  DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS,
   getDepreciationReport,
   roundOptionalReportAmount,
   roundReportAmount,
@@ -11,33 +13,26 @@ import type { ReportsModule } from '../types.js';
 type CoreRecordAmounts = Partial<Record<DepreciationReportOptionalAmountKey, number | null>> &
   Record<DepreciationReportRequiredAmountKey, number>;
 
+/** One field resolver per key, each rounding that key's amount */
+function amountResolvers<Key extends keyof CoreRecordAmounts, Result>(
+  keys: readonly Key[],
+  round: (value: CoreRecordAmounts[Key]) => Result,
+): Record<Key, (record: CoreRecordAmounts) => Result> {
+  // a Record<Key, …> by construction: one entry per key in `keys`
+  return Object.fromEntries(
+    keys.map(key => [key, (record: CoreRecordAmounts) => round(record[key])]),
+  ) as Record<Key, (record: CoreRecordAmounts) => Result>;
+}
+
 /**
- * Rounds the amounts shared by `DepreciationReportRecord` and `DepreciationReportSummaryRecord`.
- * Anything else that shows report amounts must round with the same helpers.
+ * Rounds the amounts shared by `DepreciationReportRecord` and `DepreciationReportSummaryRecord`,
+ * with the same helpers `roundDepreciationReport` uses, so every output matches the screen.
+ * A nullable schema field in the required list, or a non-null one in the optional list, fails to
+ * typecheck against `ReportsModule.Resolvers`.
  */
 const coreRecordAmountResolvers = {
-  originalCost: (record: CoreRecordAmounts) => roundOptionalReportAmount(record.originalCost),
-  reportYearDelta: (record: CoreRecordAmounts) => roundOptionalReportAmount(record.reportYearDelta),
-  reportYearDisposedCost: (record: CoreRecordAmounts) =>
-    roundOptionalReportAmount(record.reportYearDisposedCost),
-  reportYearRefundedCost: (record: CoreRecordAmounts) =>
-    roundOptionalReportAmount(record.reportYearRefundedCost),
-  reportYearDisposedDepreciation: (record: CoreRecordAmounts) =>
-    roundOptionalReportAmount(record.reportYearDisposedDepreciation),
-  reportYearDepreciationCorrection: (record: CoreRecordAmounts) =>
-    roundOptionalReportAmount(record.reportYearDepreciationCorrection),
-  reportYearDisposalProceeds: (record: CoreRecordAmounts) =>
-    roundOptionalReportAmount(record.reportYearDisposalProceeds),
-  reportYearDisposalGainLoss: (record: CoreRecordAmounts) =>
-    roundOptionalReportAmount(record.reportYearDisposalGainLoss),
-  totalDepreciableCosts: (record: CoreRecordAmounts) =>
-    roundReportAmount(record.totalDepreciableCosts),
-  reportYearClaimedDepreciation: (record: CoreRecordAmounts) =>
-    roundReportAmount(record.reportYearClaimedDepreciation),
-  pastYearsAccumulatedDepreciation: (record: CoreRecordAmounts) =>
-    roundReportAmount(record.pastYearsAccumulatedDepreciation),
-  totalDepreciation: (record: CoreRecordAmounts) => roundReportAmount(record.totalDepreciation),
-  netValue: (record: CoreRecordAmounts) => roundReportAmount(record.netValue),
+  ...amountResolvers(DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS, roundOptionalReportAmount),
+  ...amountResolvers(DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS, roundReportAmount),
 };
 
 export const depreciationReportResolvers: ReportsModule.Resolvers = {
