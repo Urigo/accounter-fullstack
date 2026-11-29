@@ -84,14 +84,26 @@ export type RoundedDepreciationReportAmounts = Record<
 > &
   Record<DepreciationReportRequiredAmountKey, number>;
 
+/**
+ * Rounds to whole shekels after stripping the floating-point residue of the summing, so an exact
+ * .5 that the float sum misses by a hair (2111.4999999999995) still rounds up (2112). Six decimals
+ * are far below agorot, so this never double-rounds a real amount.
+ *
+ * Only the residue is stripped: halves still round as `Math.round` does, towards +∞, so -2.5
+ * becomes -2.
+ */
+function roundToShekels(value: number): number {
+  return Math.round(Number(value.toFixed(6)));
+}
+
 /** Rounds an amount shown as `Int!` (0 stays 0) */
 export function roundReportAmount(value: number): number {
-  return Math.round(value);
+  return roundToShekels(value);
 }
 
 /** Rounds an amount shown as a nullable `Int`: a missing or 0 amount becomes null */
 export function roundOptionalReportAmount(value?: number | null): number | null {
-  return value ? Math.round(value) : null;
+  return value ? roundToShekels(value) : null;
 }
 
 /** All the amounts of a row, rounded exactly as the GraphQL fields (and so the screen) show them */
