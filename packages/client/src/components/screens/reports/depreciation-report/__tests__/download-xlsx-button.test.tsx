@@ -93,6 +93,23 @@ describe('DepreciationXlsxDownloadButton', () => {
     });
   });
 
+  it('ignores a second click while the export is in flight', async () => {
+    resolveQuery({ error: { graphQLErrors: [{ message: 'x' }] } });
+    act(() =>
+      root.render(<DepreciationXlsxDownloadButton filters={filters} t={key => t('en', key)} />),
+    );
+    const button = container.querySelector('button')!;
+
+    // React does not re-render between these two clicks, so the second one reaches a button that
+    // is still enabled; only the in-flight guard stops it.
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+
+    expect(queryMock).toHaveBeenCalledTimes(1);
+  });
+
   it('is disabled when there is no report to export', () => {
     act(() =>
       root.render(
