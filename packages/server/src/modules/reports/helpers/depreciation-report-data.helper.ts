@@ -176,7 +176,9 @@ export type DepreciationReportData = {
    * Internal, not on the schema: the verified admin context owner, whose assets the report holds.
    * The report keeps only the assets this business owns (on top of row-level security, which may
    * let through other businesses the user belongs to), whatever `financialEntityId` the filter
-   * names. Field resolvers that show the report's business (form 1342) load this one.
+   * names. Field resolvers that show the report's business (form 1342) load this one. It is the
+   * single business the admin context resolves (with a multi-business scope, the primary business
+   * if it is in scope, otherwise the first one), so the report covers one business at a time.
    */
   ownerId: string;
   /** Sorted by rate (highest first), then name, then ID */
