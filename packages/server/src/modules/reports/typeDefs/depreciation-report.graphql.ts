@@ -61,6 +61,8 @@ export default gql`
     groupHeadings: [DepreciationForm1342GroupHeading!]!
     " the label of the total depreciation box "
     totalDepreciationLabel: String!
+    " the label of the representative line (שם המייצג לזיהוי בלבד:), for printing a blank line when there is no representative "
+    representativeLabel: String!
   }
 
   " a heading above a range of columns "

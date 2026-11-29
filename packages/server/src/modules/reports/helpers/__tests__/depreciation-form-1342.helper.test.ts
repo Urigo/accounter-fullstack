@@ -684,6 +684,7 @@ describe('buildForm1342', () => {
         nameLabel: 'שם:',
         taxYearLabel: 'שנת המס:',
         totalDepreciationLabel: 'סה"כ פחת',
+        representativeLabel: 'שם המייצג לזיהוי בלבד:',
       });
       expect(result.texts.subtitle).toMatch(/^פרטים על נכסים שניתן לתבוע עבורם פחת/);
       expect(result.texts.groupHeadings).toEqual([
