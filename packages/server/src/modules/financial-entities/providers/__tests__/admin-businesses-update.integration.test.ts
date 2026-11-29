@@ -1,0 +1,163 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
+import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { DBProvider } from '../../../app-providers/db.provider.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { AdminBusinessesProvider } from '../admin-businesses.provider.js';
+
+let pool: Pool;
+
+// Version and variant digits set: the update schema validates the id with `z.uuid()`.
+const OWNER_ID = '00000000-0000-4000-8000-00000000ab00';
+
+type TaxRepresentationRow = {
+  tax_assessing_office: string | null;
+  tax_representative_name: string | null;
+  tax_representative_license: string | null;
+};
+
+function createMockAuthContextProvider(businessId: string): AuthContextProvider {
+  return {
+    getAuthContext: () =>
+      Promise.resolve({
+        authType: 'apiKey' as const,
+        token: 'test-token',
+        tenant: { businessId },
+        user: {
+          userId: 'api-key:test',
+          auth0UserId: null,
+          email: '',
+          roleId: 'admin',
+          permissions: [],
+          emailVerified: true,
+          permissionsVersion: 0,
+        },
+      }),
+  } as unknown as AuthContextProvider;
+}
+
+function createProvider(): AdminBusinessesProvider {
+  return new AdminBusinessesProvider(
+    new TenantAwareDBClient(new DBProvider(pool), createMockAuthContextProvider(OWNER_ID)),
+  );
+}
+
+async function readRow(): Promise<TaxRepresentationRow> {
+  const { rows } = await pool.query<TaxRepresentationRow>(
+    `SELECT tax_assessing_office, tax_representative_name, tax_representative_license
+     FROM accounter_schema.businesses_admin WHERE id = $1`,
+    [OWNER_ID],
+  );
+  return rows[0];
+}
+
+async function cleanUp() {
+  await pool.query('DELETE FROM accounter_schema.businesses_admin WHERE id = $1', [OWNER_ID]);
+  await pool.query('DELETE FROM accounter_schema.businesses WHERE id = $1', [OWNER_ID]);
+  await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = $1', [OWNER_ID]);
+}
+
+const ALL_SET = {
+  tax_assessing_office: 'פקיד שומה תל אביב 3',
+  tax_representative_name: 'רו"ח ישראל ישראלי',
+  tax_representative_license: '123349',
+};
+
+beforeAll(async () => {
+  pool = await connectTestDb();
+  await runMigrationsIfNeeded(pool);
+  await cleanUp();
+
+  // The tenant's own row is self-owned: entity first with a null owner, then the business and the
+  // admin record pointing at itself.
+  await pool.query(
+    `INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id)
+     VALUES ($1, 'admin-businesses-update-test-owner', 'business', NULL)`,
+    [OWNER_ID],
+  );
+  await pool.query(
+    `INSERT INTO accounter_schema.businesses (id, owner_id, country) VALUES ($1, $1, 'ISR')`,
+    [OWNER_ID],
+  );
+  await pool.query(
+    'INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($1, $1)',
+    [OWNER_ID],
+  );
+});
+
+beforeEach(async () => {
+  await pool.query(
+    `UPDATE accounter_schema.businesses_admin
+     SET tax_assessing_office = $2, tax_representative_name = $3, tax_representative_license = $4
+     WHERE id = $1`,
+    [
+      OWNER_ID,
+      ALL_SET.tax_assessing_office,
+      ALL_SET.tax_representative_name,
+      ALL_SET.tax_representative_license,
+    ],
+  );
+});
+
+afterAll(async () => {
+  await cleanUp();
+  // Do NOT close the pool here — it is shared with other concurrently-running suites.
+});
+
+describe('AdminBusinessesProvider.updateAdminBusiness: tax representation fields', () => {
+  it('sets all three fields, trimmed', async () => {
+    await pool.query(
+      `UPDATE accounter_schema.businesses_admin
+       SET tax_assessing_office = NULL, tax_representative_name = NULL,
+           tax_representative_license = NULL
+       WHERE id = $1`,
+      [OWNER_ID],
+    );
+
+    const result = await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      taxAssessingOffice: ' פקיד שומה חיפה ',
+      taxRepresentativeName: 'רו"ח דניאל ויצמן',
+      taxRepresentativeLicense: ' 654321 ',
+    });
+
+    const expected = {
+      tax_assessing_office: 'פקיד שומה חיפה',
+      tax_representative_name: 'רו"ח דניאל ויצמן',
+      tax_representative_license: '654321',
+    };
+    expect(result).toMatchObject(expected);
+    expect(await readRow()).toEqual(expected);
+  });
+
+  it('updates one field and leaves the other two intact', async () => {
+    await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      taxRepresentativeLicense: '999999',
+    });
+
+    expect(await readRow()).toEqual({ ...ALL_SET, tax_representative_license: '999999' });
+  });
+
+  it("stores '' as NULL", async () => {
+    await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      taxAssessingOffice: '',
+      taxRepresentativeName: '   ',
+    });
+
+    expect(await readRow()).toEqual({
+      ...ALL_SET,
+      tax_assessing_office: null,
+      tax_representative_name: null,
+    });
+  });
+
+  it('keeps every field when none is given', async () => {
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, companyTaxId: undefined });
+
+    expect(await readRow()).toEqual(ALL_SET);
+  });
+});

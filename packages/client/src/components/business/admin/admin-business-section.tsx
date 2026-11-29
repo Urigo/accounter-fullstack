@@ -538,7 +538,7 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
               <Separator className="md:col-span-2" />
 
               <h3 className="text-sm font-semibold text-foreground md:col-span-2">
-                Tax Authority Representation
+                Tax Authority Representation / ייצוג מול רשות המסים
               </h3>
 
               {TAX_REPRESENTATION_FIELDS.map(({ name, label, placeholder }) => (
