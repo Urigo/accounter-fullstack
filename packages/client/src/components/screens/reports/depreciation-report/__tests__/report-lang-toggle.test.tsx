@@ -34,4 +34,12 @@ describe('ReportLangToggle', () => {
     act(() => he.click());
     expect(setLang).toHaveBeenCalledWith('he');
   });
+
+  it('marks Hebrew as pressed when it is active', () => {
+    act(() => root.render(<ReportLangToggle lang="he" setLang={vi.fn()} label="שפת הדוח" />));
+
+    const [en, he] = Array.from(container.querySelectorAll('button'));
+    expect(en.getAttribute('aria-pressed')).toBe('false');
+    expect(he.getAttribute('aria-pressed')).toBe('true');
+  });
 });

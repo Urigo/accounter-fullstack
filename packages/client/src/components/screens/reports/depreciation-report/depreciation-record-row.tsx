@@ -22,7 +22,7 @@ export const DepreciationRecordRow = ({ record, t }: Props): ReactElement => {
   return (
     <TableRow>
       <TableCell>
-        {record.description}
+        <bdi>{record.description}</bdi>
         {record.disposalDate && (
           <span className="block text-xs text-muted-foreground">
             {t('disposedOn')} <Ltr>{formatTimelessDate(record.disposalDate, 'dd/MM/yyyy')}</Ltr>

@@ -72,16 +72,16 @@ export const DepreciationCostRefundsTable = ({ records, lang }: Props): ReactEle
     rows.reduce((sum, row) => sum + pick(row), 0);
 
   return (
-    <div className="mt-8" {...(lang === 'he' ? { dir: 'rtl', lang: 'he' } : {})}>
+    <div className="mt-8">
       <h3 className="text-lg font-bold mb-2">{t('costRefundsTitle')}</h3>
       <Table>
         <TableHeader>
           <TableRow className="border-b border-black">
-            <TableHead className="text-start">{t('asset')}</TableHead>
-            <TableHead className="text-start">{t('refundDate')}</TableHead>
-            <TableHead className="text-start">{t('refundMode')}</TableHead>
-            <TableHead className="text-start">{t('costReduction')}</TableHead>
-            <TableHead className="text-start">{t('depreciationCorrection')}</TableHead>
+            <TableHead>{t('asset')}</TableHead>
+            <TableHead>{t('refundDate')}</TableHead>
+            <TableHead>{t('refundMode')}</TableHead>
+            <TableHead>{t('costReduction')}</TableHead>
+            <TableHead>{t('depreciationCorrection')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -91,10 +91,10 @@ export const DepreciationCostRefundsTable = ({ records, lang }: Props): ReactEle
               <TableRow key={refund.id}>
                 <TableCell>
                   <Link className="underline" to={ROUTES.CHARGES.DETAIL(record.chargeId)}>
-                    {record.description ?? t('asset')}
+                    <bdi>{record.description ?? t('asset')}</bdi>
                   </Link>
                   {refund.description && (
-                    <span className="block text-xs text-muted-foreground">
+                    <span dir="auto" className="block text-xs text-muted-foreground">
                       {refund.description}
                     </span>
                   )}

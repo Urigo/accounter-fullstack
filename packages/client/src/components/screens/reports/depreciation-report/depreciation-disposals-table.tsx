@@ -83,19 +83,19 @@ export const DepreciationDisposalsTable = ({ records, lang }: Props): ReactEleme
     rows.reduce((sum, row) => sum + pick(row), 0);
 
   return (
-    <div className="mt-8" {...(lang === 'he' ? { dir: 'rtl', lang: 'he' } : {})}>
+    <div className="mt-8">
       <h3 className="text-lg font-bold mb-2">{t('disposalsTitle')}</h3>
       <Table>
         <TableHeader>
           <TableRow className="border-b border-black">
-            <TableHead className="text-start">{t('asset')}</TableHead>
-            <TableHead className="text-start">{t('disposalDate')}</TableHead>
-            <TableHead className="text-start">{t('disposalType')}</TableHead>
-            <TableHead className="text-start">{t('disposedCost')}</TableHead>
-            <TableHead className="text-start">{t('accumulatedDepreciation')}</TableHead>
-            <TableHead className="text-start">{t('netBookValue')}</TableHead>
-            <TableHead className="text-start">{t('proceeds')}</TableHead>
-            <TableHead className="text-start">{t('gainLoss')}</TableHead>
+            <TableHead>{t('asset')}</TableHead>
+            <TableHead>{t('disposalDate')}</TableHead>
+            <TableHead>{t('disposalType')}</TableHead>
+            <TableHead>{t('disposedCost')}</TableHead>
+            <TableHead>{t('accumulatedDepreciation')}</TableHead>
+            <TableHead>{t('netBookValue')}</TableHead>
+            <TableHead>{t('proceeds')}</TableHead>
+            <TableHead>{t('gainLoss')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -103,10 +103,10 @@ export const DepreciationDisposalsTable = ({ records, lang }: Props): ReactEleme
             <TableRow key={disposal.id}>
               <TableCell>
                 <Link className="underline" to={ROUTES.CHARGES.DETAIL(record.chargeId)}>
-                  {record.description ?? t('asset')}
+                  <bdi>{record.description ?? t('asset')}</bdi>
                 </Link>
                 {disposal.description && (
-                  <span className="block text-xs text-muted-foreground">
+                  <span dir="auto" className="block text-xs text-muted-foreground">
                     {disposal.description}
                   </span>
                 )}

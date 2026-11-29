@@ -18,7 +18,7 @@ export const DepreciationSummaryRow = ({ data, groupName, t }: Props): ReactElem
   return (
     <TableRow className="font-bold border-b border-black">
       <TableCell>{groupName ? t('groupTotal') : t('overallTotal')}</TableCell>
-      <TableCell colSpan={2}>{groupName}</TableCell>
+      <TableCell colSpan={2}>{groupName && <bdi>{groupName}</bdi>}</TableCell>
       <TableCell>
         <Ltr>
           {summary.originalCost ? formatStringifyAmount(summary.originalCost, 0) : undefined}
