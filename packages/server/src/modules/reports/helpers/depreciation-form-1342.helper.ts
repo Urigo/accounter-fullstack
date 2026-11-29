@@ -56,6 +56,8 @@ export type Form1342Texts = {
   taxYearLabel: string;
   groupHeadings: Form1342GroupHeading[];
   totalDepreciationLabel: string;
+  /** "שם המייצג לזיהוי בלבד:", the label of the representative line (for a blank line to fill in) */
+  representativeLabel: string;
 };
 
 /** Which row field a sub-column of column 1 shows: description, purchaseDate or activationDate */
@@ -198,6 +200,7 @@ export const FORM_1342_TEXTS: Form1342Texts = {
     { label: 'הערות', firstColumn: 11, lastColumn: 11 },
   ],
   totalDepreciationLabel: 'סה"כ פחת',
+  representativeLabel: 'שם המייצג לזיהוי בלבד:',
 };
 
 export const FORM_1342_COLUMNS: Form1342Column[] = [
@@ -619,7 +622,7 @@ export function buildForm1342Representative(
   const representativeLicense = textOrNull(license);
   let line: string | null = null;
   if (representativeName) {
-    line = `שם המייצג לזיהוי בלבד: רו"ח ${representativeName}`;
+    line = `${FORM_1342_TEXTS.representativeLabel} רו"ח ${representativeName}`;
     if (representativeLicense) {
       line += ` מ.ר. ${representativeLicense}`;
     }
