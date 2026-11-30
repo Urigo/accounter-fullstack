@@ -441,14 +441,14 @@ Each step in [plan.md](./plan.md) lists its own test cases.
 
 ## 7. Delivery plan
 
-[plan.md](./plan.md) breaks the work into 18 stacked PRs of roughly 100–400 changed lines each.
+[plan.md](./plan.md) breaks the work into 19 stacked PRs of roughly 100–400 changed lines each.
 Every step ships with its tests and leaves no unused code behind. Three milestones:
 
 - **Steps 1–7** are small fixes and the shell extraction. The business page moves onto each shared
   piece as it is extracted.
-- **Steps 8–9** add the page and the self-healing loaders. Every tax-category link lands on the new
-  page from step 9 on, which fixes the reported bug.
-- **Steps 10–18** make the links canonical, add the remaining tabs, and add the new entry points.
+- **Steps 8–10** add the read-only page, then editing, then the self-healing loaders. Every
+  tax-category link lands on the new page from step 10 on, which fixes the reported bug.
+- **Steps 11–19** make the links canonical, add the remaining tabs, and add the new entry points.
 
 The ledger-by-entity SQL fix is not part of the stack (§10).
 

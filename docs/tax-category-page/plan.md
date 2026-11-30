@@ -5,6 +5,12 @@ before it and is squash-merged in order.
 
 ## Ground rules (every step)
 
+- **Branches and PRs.**
+  - Branch name: `tax-category-page/step-NN-<slug>`, with a two-digit step number, for example
+    `tax-category-page/step-08-read-only-page`.
+  - The PR's base is the previous step's branch; step 1's base is `main`.
+  - The PR description names the step it implements and links this plan, for example "Implements
+    step 8 of `docs/tax-category-page/plan.md`" (linked).
 - **Tests first.** Write the listed test cases before the code. For refactor steps, the
   characterization test is written against the current component and committed in the same PR, where
   it must pass both before and after the change. A step is done only when the suite's test count has
@@ -36,36 +42,40 @@ before it and is squash-merged in order.
 | 5   | `refactor(client): extract useEntityTab for detail-page tab state`                        | client         | ~280 |
 | 6   | `refactor(client): extract EntityPageLayout from the business page`                       | client         | ~330 |
 | 7   | `refactor(client): render BusinessHeader through a presentational EntityPageHeader`       | client         | ~230 |
-| 8   | `feat(client): tax category detail page with a details tab`                               | client         | ~420 |
-| 9   | `fix(client): send tax-category ids opened as businesses to the tax category page`        | client         | ~320 |
-| 10  | `feat(client): type-aware FinancialEntityLink in the charges and ledger tables`           | client         | ~320 |
-| 11  | `fix(client): type-aware counterparty links in the transactions and documents tables`     | client         | ~330 |
-| 12  | `fix(client): type-aware links in the business ledger, charge matches and VAT report`     | client         | ~280 |
-| 13  | `feat(client): charges tab on the tax category page`                                      | client, server | ~250 |
-| 14  | `refactor(client): business ledger tab reads ledgerRecordsByFilters`                      | client, server | ~200 |
-| 15  | `feat(client): ledger tab with a year filter on the tax category page`                    | client         | ~350 |
-| 16  | `feat(client): balance tab and full-screen ledger for tax categories`                     | client         | ~230 |
-| 17  | `feat(client): businesses tab on the tax category page`                                   | client         | ~200 |
-| 18  | `feat(client): link tax category names to their page`                                     | client         | ~180 |
+| 8   | `feat(client): read-only tax category detail page`                                        | client         | ~330 |
+| 9   | `feat(client): edit a tax category from its details tab`                                  | client         | ~170 |
+| 10  | `fix(client): send tax-category ids opened as businesses to the tax category page`        | client         | ~320 |
+| 11  | `feat(client): type-aware FinancialEntityLink in the charges and ledger tables`           | client         | ~320 |
+| 12  | `fix(client): type-aware counterparty links in the transactions and documents tables`     | client         | ~330 |
+| 13  | `fix(client): type-aware links in the business ledger, charge matches and VAT report`     | client         | ~280 |
+| 14  | `feat(client): charges tab on the tax category page`                                      | client, server | ~250 |
+| 15  | `refactor(client): business ledger tab reads ledgerRecordsByFilters`                      | client, server | ~200 |
+| 16  | `feat(client): ledger tab with a year filter on the tax category page`                    | client         | ~350 |
+| 17  | `feat(client): balance tab and full-screen ledger for tax categories`                     | client         | ~230 |
+| 18  | `feat(client): businesses tab on the tax category page`                                   | client         | ~200 |
+| 19  | `feat(client): link tax category names to their page`                                     | client         | ~180 |
 
 Milestones:
 
-- **Step 9 fixes the reported bug.** From then on, every tax-category link lands on the tax category
-  page, by one redirect for now.
-- **Step 12** makes every link canonical, with no redirect hop.
-- **Step 17** completes the page.
+- **Step 8** ships a usable, read-only page, reachable from the tax-categories list.
+- **Step 10 fixes the reported bug.** From then on, every tax-category link lands on the tax
+  category page, by one redirect for now.
+- **Step 13** makes every link canonical, with no redirect hop.
+- **Step 18** completes the page.
 
-The bug fix cannot come earlier, because tax-category links must not point at a route that does not
-exist yet. Step 8 needs steps 3, 4, 6 and 7. Steps 1 and 2 are independent and cheap, so they go
-first. If the fix becomes urgent, step 2 can move after step 9 without conflict.
+The bug fix cannot come before step 8, because tax-category links must not point at a route that
+does not exist yet. Step 8 needs steps 3, 4, 6 and 7. Steps 1 and 2 are independent and cheap, so
+they go first. If the fix becomes urgent, there are two ways to land it sooner: swap steps 9 and 10
+(they do not depend on each other), or move step 2 after step 10.
 
 Real dependencies, beyond stack order:
 
 - 8 needs 3, 4, 6 and 7.
-- 9 needs 1 and 8.
-- 10 needs 9 (for `getFinancialEntityHref`), and 11, 12 and 18 need 10 (for `FinancialEntityLink`).
-- 13, 15, 16 and 17 need 8.
-- 15 needs 14, and 16 needs 15.
+- 9 needs 2 and 8.
+- 10 needs 1 and 8.
+- 11 needs 10 (for `getFinancialEntityHref`), and 12, 13 and 19 need 11 (for `FinancialEntityLink`).
+- 14, 16, 17 and 18 need 8.
+- 16 needs 15, and 17 needs 16.
 
 Steps 1–4 have no dependencies on each other.
 
@@ -77,7 +87,7 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
 
 - **Goal:** `taxCategory(id)` and `financialEntity(id)` report a missing id as a visible
   `NOT_FOUND`, and report a failed load as a masked server error. This is what `business(id)`
-  already does. The loaders in steps 8 and 9 rely on it.
+  already does. The loaders in steps 8 and 10 rely on it.
 - **Depends on:** nothing.
 - **Changeset:** `@accounter/server: patch`.
 - **Files:** `packages/server/src/modules/financial-entities/resolvers/tax-categories.resolver.ts`,
@@ -276,10 +286,11 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
   (`Building2` icon, badges, two facts), tax-category-like, a long wrapping title, and no facts.
 - **Acceptance:** the business header is visually unchanged.
 
-## Step 8 — `feat(client): tax category detail page with a details tab`
+## Step 8 — `feat(client): read-only tax category detail page`
 
-- **Goal:** `/tax-categories/:taxCategoryId` exists, with a header and an editable Details tab, and
-  the list page links to it. This is the largest step; everything it builds on already exists.
+- **Goal:** `/tax-categories/:taxCategoryId` exists and is useful on its own. It shows a header and
+  a read-only Details tab, and the list page links to it. Editing on the page comes in step 9; until
+  then, the list page's edit modal remains the way to edit.
 - **Depends on:** 3, 4, 6, 7 (and 1 for clean 404 messages).
 - **Changeset:** `@accounter/client: minor`.
 - **Files:**
@@ -293,21 +304,18 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
     `:taxCategoryId` child. The child has the loader and `shouldRevalidateEntityScreen`; its title
     is the category name and its breadcrumb is `Details`.
   - New `components/screens/tax-categories/tax-category.tsx`: `TaxCategoryScreen`, whose query is
-    rooted at `financialEntity` with `… on TaxCategory { ...TaxCategoryPage }`. It refreshes with
-    `useRevalidator()` after a save.
+    rooted at `financialEntity` with `… on TaxCategory { ...TaxCategoryPage }`.
   - New `components/tax-category/index.tsx` (`TaxCategoryPage` on `EntityPageLayout`, one tab),
     `tax-category/tax-category-header.tsx` (fragment `TaxCategoryHeader`, via `EntityPageHeader`),
-    and `tax-category/details-section.tsx`.
+    and `tax-category/details-section.tsx` (renders `TaxCategoryForm` with `readOnly`).
   - `common/forms/tax-category-form.tsx`: a `readOnly` prop, which wraps the fields in
     `<fieldset disabled>` and hides Save.
   - `tax-categories/cells/name.tsx`: the name links to `ROUTES.TAX_CATEGORIES.DETAIL(id)`.
-- **In scope:**
-  - The header: the "Tax category" badge, Active/Inactive, "Tax excluded", and the facts Sort code
-    (`key — name`), IRS code and Since.
-  - Save only for `business_owner` and `accountant`, using the same check as
-    `business/admin/securities-settings-section.tsx`.
+- **In scope:** the header shows the "Tax category" badge, Active/Inactive, "Tax excluded", and the
+  facts Sort code (`key — name`), IRS code and Since.
 - **Out of scope:**
-  - The redirect when the id is a business: until step 9, the loader returns 404 for one.
+  - Saving from the page (step 9).
+  - The redirect when the id is a business: until step 10, the loader returns 404 for one.
   - All other tabs.
 - **Tests:**
   - `router/__tests__/tax-category-routes.test.ts`: `DETAIL(id)` and `DETAIL(id, 'details')`.
@@ -320,21 +328,47 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
     - The header shows the name, the "Tax category" badge, and "Active" or "Inactive".
     - The "Tax excluded" badge appears only when the category is tax-excluded.
     - Sort code renders as `key — name`; IRS code renders "—" when null.
-    - Details is the default and only tab.
-  - `tax-category/__tests__/details-section.test.tsx`:
-    - An editor role sees Save; a non-editor sees disabled fields and no Save.
-    - `onSaved` calls the screen's refresh callback.
+    - Details is the default and only tab, and its fields hold the category's values.
+  - `common/forms/__tests__/tax-category-form.test.tsx`: with `readOnly`, every field is disabled
+    and there is no Save button.
   - `tax-categories/__tests__/index.test.tsx`: the name cell links to
     `/tax-categories/tax-category-0`. The existing business-link cases are unchanged.
 - **Stories:** `tax-category/tax-category-header.stories.tsx`, using `makeFragmentData`. Variants:
   active; inactive and tax-excluded; no sort code or IRS code.
 - **Acceptance:**
-  - Clicking a name on the list page opens the page, and the header and form match the data.
-  - Saving updates the header.
-  - The document title is the category name.
-  - `/tax-categories/<businessId>` shows the 404 page (step 9 replaces this).
+  - Clicking a name on the list page opens the page, and the header and fields match the data.
+  - The document title is the category name, and the breadcrumb reads Tax Categories › Details.
+  - `/tax-categories/<businessId>` shows the 404 page (step 10 replaces this).
 
-## Step 9 — `fix(client): send tax-category ids opened as businesses to the tax category page`
+## Step 9 — `feat(client): edit a tax category from its details tab`
+
+- **Goal:** editors can save changes on the Details tab, and the page reflects them right away.
+- **Depends on:** 8 (and 2, so a save without `isActive` never reactivates a category).
+- **Changeset:** `@accounter/client: minor`.
+- **Files:**
+  - `tax-category/details-section.tsx`: the role check, and `readOnly` only for non-editors.
+  - `screens/tax-categories/tax-category.tsx`: passes an `onSaved` that calls
+    `useRevalidator().revalidate()`.
+- **In scope:**
+  - Save is available only to `business_owner` and `accountant`, using the same check as
+    `business/admin/securities-settings-section.tsx`.
+  - After a save, the loader re-runs, so the header and fields show the stored values.
+- **Out of scope:** other tabs, and any change to the list page's edit modal.
+- **Tests:**
+  - `tax-category/__tests__/details-section.test.tsx` (mock `UserContext` and
+    `use-update-tax-category.js`):
+    - An editor role (`business_owner` or `accountant`) sees enabled fields and Save.
+    - Another role, or no membership for the owner, sees disabled fields and no Save.
+    - A successful save calls `onSaved`.
+  - `screens/tax-categories/__tests__/tax-category-screen.test.tsx` (mock `useLoaderData` and
+    `useRevalidator`): the `onSaved` it passes calls `revalidate()`.
+- **Stories:** none. The section is a container.
+- **Acceptance:**
+  - As an editor, renaming a category on its page updates the header title after Save.
+  - Marking it inactive shows the "Inactive" badge, and a later rename keeps it inactive.
+  - Other roles see the form disabled.
+
+## Step 10 — `fix(client): send tax-category ids opened as businesses to the tax category page`
 
 - **Goal:** **fix the reported bug.** A tax-category id at `/businesses/:id` redirects to the tax
   category page, and a business id at `/tax-categories/:id` redirects back. No link site changes
@@ -352,7 +386,7 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
     under the same rule.
 - **In scope:** the redirect keeps `tab` only when the target page has it, and drops every other
   search param.
-- **Out of scope:** changing any link site (steps 10–12).
+- **Out of scope:** changing any link site (steps 11–13).
 - **Tests:**
   - `router/__tests__/financial-entity-routes.test.ts`:
     - `TaxCategory` maps to `/tax-categories/:id`.
@@ -376,11 +410,11 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
     opens the tax category page, with no error toast.
   - A bookmarked `/businesses/<taxCategoryId>` opens the tax category page.
 
-## Step 10 — `feat(client): type-aware FinancialEntityLink in the charges and ledger tables`
+## Step 11 — `feat(client): type-aware FinancialEntityLink in the charges and ledger tables`
 
 - **Goal:** add the link primitive and adopt it where the type is already available or cheapest to
   add: the charges list and the ledger table.
-- **Depends on:** 9.
+- **Depends on:** 10.
 - **Changeset:** `@accounter/client: patch`.
 - **Files:**
   - New `common/financial-entity-link.tsx`, exported from `common/index.ts`.
@@ -414,10 +448,10 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
 - **Acceptance:** in the All Charges list and in the ledger rows, a tax category's href is
   `/tax-categories/:id`, so no redirect happens.
 
-## Step 11 — `fix(client): type-aware counterparty links in the transactions and documents tables`
+## Step 12 — `fix(client): type-aware counterparty links in the transactions and documents tables`
 
 - **Goal:** the other two tables on the All Charges screen link canonically.
-- **Depends on:** 10.
+- **Depends on:** 11.
 - **Changeset:** `@accounter/client: patch`.
 - **Files:**
   - `transactions-table/columns.tsx` (fragment), `transactions-table/cells/counterparty.tsx` and
@@ -444,10 +478,10 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
 - **Acceptance:** in the transactions and documents tables of an expanded charge, tax-category links
   are canonical.
 
-## Step 12 — `fix(client): type-aware links in the business ledger, charge matches and VAT report`
+## Step 13 — `fix(client): type-aware links in the business ledger, charge matches and VAT report`
 
 - **Goal:** finish adopting the link at the remaining sites in design §1.3.
-- **Depends on:** 10.
+- **Depends on:** 11.
 - **Changeset:** `@accounter/client: patch`.
 - **Files:**
   - `business-ledger/business-extended-info.tsx`: `business { __typename }`.
@@ -473,11 +507,11 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
   - Running `rg "ROUTES.BUSINESSES.DETAIL" packages/client/src` lists only the business-only sites
     from design §1.3.
 
-## Step 13 — `feat(client): charges tab on the tax category page`
+## Step 14 — `feat(client): charges tab on the tax category page`
 
 - **Goal:** a Charges tab on the tax category page. The section is moved into the shared folder, and
   both pages use it.
-- **Depends on:** 8 (and 9 for the redirect test).
+- **Depends on:** 8 (and 10 for the redirect test).
 - **Changeset:** `@accounter/client: minor` and `@accounter/server: patch` (a description change
   only).
 - **Files:**
@@ -506,11 +540,11 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
 - **Acceptance:** opening Input VAT's Charges tab lists charges whose ledger references it,
   paginated.
 
-## Step 14 — `refactor(client): business ledger tab reads ledgerRecordsByFilters`
+## Step 15 — `refactor(client): business ledger tab reads ledgerRecordsByFilters`
 
 - **Goal:** move the business Ledger tab off the buggy `ledgerRecordsByFinancialEntity` (design
   §1.5) before the section becomes shared.
-- **Depends on:** nothing new (stacked on 13).
+- **Depends on:** nothing new (stacked on 14).
 - **Changeset:** `@accounter/client: patch` and `@accounter/server: patch` (a deprecation only).
 - **Files:**
   - `business/ledger-section.tsx`: the query becomes
@@ -520,7 +554,7 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
     `ledgerRecordsByFinancialEntity` gets `@deprecated(reason: "use ledgerRecordsByFilters")`.
 - **In scope:** an explicit client-side `LEDGER_SECTION_LIMIT = 10000`, equal to the server default,
   so the notice threshold is known.
-- **Out of scope:** the year filter (step 15) and the server SQL fix (outside the stack).
+- **Out of scope:** the year filter (step 16) and the server SQL fix (outside the stack).
 - **Tests** (`business/__tests__/ledger-section.test.tsx`):
   - The variables carry `financialEntityIds: [businessId]`, the owner, and the limit.
   - The records reach `LedgerTable` (mocked).
@@ -533,11 +567,11 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
   - `hive schema:check` passes, since a deprecation is safe.
   - `rg ledgerRecordsByFinancialEntity packages/client/src` finds nothing outside `gql/`.
 
-## Step 15 — `feat(client): ledger tab with a year filter on the tax category page`
+## Step 16 — `feat(client): ledger tab with a year filter on the tax category page`
 
 - **Goal:** a Ledger tab on the tax category page, defaulting to the current calendar year, with the
   ledger section moved into the shared folder.
-- **Depends on:** 14.
+- **Depends on:** 15.
 - **Changeset:** `@accounter/client: minor`.
 - **Files:**
   - New `financial-entity/use-entity-year.ts`: `useEntityYear(defaultYear)` returns
@@ -550,7 +584,7 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
     `TAX_CATEGORY_TABS` gains `'ledger'`.
 - **In scope:** a year change replaces the history entry rather than pushing one, as filters do on
   the tax-categories list.
-- **Out of scope:** the Balance tab (step 16).
+- **Out of scope:** the Balance tab (step 17).
 - **Tests:**
   - `financial-entity/__tests__/use-entity-year.test.tsx`:
     - With no param, it returns the default year.
@@ -560,7 +594,7 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
   - `financial-entity/__tests__/entity-year-filter.test.tsx`: it shows the selected year, reflects
     the pressed state of "All years", and selecting calls `onChange`.
   - The moved `ledger-section.test.tsx`: a year produces date variables, `all` produces none, and
-    the notice behaves as in step 14.
+    the notice behaves as in step 15.
   - `tax-category-page.test.tsx`: the Ledger tab defaults to the current year (via
     `vi.setSystemTime`).
 - **Stories:** `financial-entity/entity-year-filter.stories.tsx`, with a year selected and with all
@@ -569,11 +603,11 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
   - A tax category's Ledger tab shows this year's records, and `?year=` reproduces a view.
   - The business Ledger tab still defaults to all years.
 
-## Step 16 — `feat(client): balance tab and full-screen ledger for tax categories`
+## Step 17 — `feat(client): balance tab and full-screen ledger for tax categories`
 
 - **Goal:** a Balance tab and the `/tax-categories/:id/ledger` route, with the balance section moved
   into the shared folder.
-- **Depends on:** 15.
+- **Depends on:** 16.
 - **Changeset:** `@accounter/client: minor`.
 - **Files:**
   - `business/balance-section.tsx` moves to `financial-entity/sections/balance-section.tsx`, with
@@ -601,7 +635,7 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
 - **Acceptance:** a tax category's Balance tab shows this year's running balance, and the
   full-screen button opens its ledger summary.
 
-## Step 17 — `feat(client): businesses tab on the tax category page`
+## Step 18 — `feat(client): businesses tab on the tax category page`
 
 - **Goal:** a Businesses tab listing the businesses whose default is this category, with a link into
   the filtered businesses directory.
@@ -630,10 +664,10 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
 - **Acceptance:** the tab lists the same businesses as the list page's expanded row, and the
   directory link opens the businesses page pre-filtered.
 
-## Step 18 — `feat(client): link tax category names to their page`
+## Step 19 — `feat(client): link tax category names to their page`
 
 - **Goal:** the remaining entry points in design §2.4.
-- **Depends on:** 10.
+- **Depends on:** 11.
 - **Changeset:** `@accounter/client: minor`.
 - **Files:**
   - `charges/cells/tax-category.tsx`: when an id exists, render `FinancialEntityLink` with
