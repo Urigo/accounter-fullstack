@@ -1,0 +1,85 @@
+import { useContext, useState, type ReactElement } from 'react';
+import { useForm, type SubmitHandler } from 'react-hook-form';
+import { UserContext } from '@/providers/index.js';
+import {
+  TaxCategoryFormFieldsFragmentDoc,
+  type UpdateTaxCategoryInput,
+} from '../../../gql/graphql.js';
+import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { useUpdateTaxCategory } from '../../../hooks/use-update-tax-category.js';
+import { Button } from '../../ui/button.js';
+import { Form } from '../../ui/form.js';
+import { ModifyTaxCategoryFields } from './modify-tax-category-fields.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  fragment TaxCategoryFormFields on TaxCategory {
+    id
+    ownerId
+    name
+    sortCode {
+      id
+      key
+      name
+    }
+    irsCode
+    taxExcluded
+    isActive
+  }
+`;
+
+type TaxCategoryFormProps = {
+  data: FragmentType<typeof TaxCategoryFormFieldsFragmentDoc>;
+  /** Called with the saved tax category's id once the update succeeded. */
+  onSaved?: (taxCategoryId: string) => void;
+};
+
+export function TaxCategoryForm({ data, onSaved }: TaxCategoryFormProps): ReactElement {
+  const taxCategory = getFragmentData(TaxCategoryFormFieldsFragmentDoc, data);
+
+  const useFormManager = useForm<UpdateTaxCategoryInput>({
+    defaultValues: {
+      sortCode: taxCategory.sortCode?.key,
+      name: taxCategory.name,
+      irsCode: taxCategory.irsCode,
+      taxExcluded: taxCategory.taxExcluded,
+      isActive: taxCategory.isActive,
+    },
+  });
+  const { handleSubmit } = useFormManager;
+  const [fetching, setFetching] = useState(false);
+
+  const { userContext } = useContext(UserContext);
+
+  const { updateTaxCategory, fetching: updatingInProcess } = useUpdateTaxCategory();
+
+  const onSubmit: SubmitHandler<UpdateTaxCategoryInput> = fields => {
+    fields.sortCode &&= parseInt(fields.sortCode.toString());
+    return updateTaxCategory({ fields, taxCategoryId: taxCategory.id }).then(res => {
+      if (res?.id) {
+        onSaved?.(res.id);
+      }
+    });
+  };
+
+  return (
+    <Form {...useFormManager}>
+      <form onSubmit={handleSubmit(onSubmit)}>
+        <div className="flex flex-col gap-4 my-4">
+          <ModifyTaxCategoryFields
+            isInsert={false}
+            formManager={useFormManager}
+            setFetching={setFetching}
+            ownerId={taxCategory.ownerId ?? userContext?.context.adminBusinessId}
+          />
+        </div>
+
+        <div className="flex justify-end mt-4">
+          <Button type="submit" disabled={updatingInProcess || fetching}>
+            Update
+          </Button>
+        </div>
+      </form>
+    </Form>
+  );
+}
