@@ -46,6 +46,12 @@ describe('EntityPageHeader', () => {
     expect(text('[data-slot="badge"]')).toEqual(['Active', 'Admin', 'Client']);
   });
 
+  it('renders no subtitle paragraph when there is no subtitle', () => {
+    render();
+
+    expect(container.querySelector('p')).toBeNull();
+  });
+
   it('renders no badges when there are none', () => {
     render();
 

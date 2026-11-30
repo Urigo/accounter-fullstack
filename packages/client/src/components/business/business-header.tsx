@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { format } from 'date-fns';
 import { Building2 } from 'lucide-react';
 import { BusinessHeaderFragmentDoc } from '../../gql/graphql.js';
@@ -32,7 +33,7 @@ interface Props {
   data?: FragmentType<typeof BusinessHeaderFragmentDoc>;
 }
 
-export function BusinessHeader({ data }: Props) {
+export function BusinessHeader({ data }: Props): ReactElement {
   const business = getFragmentData(BusinessHeaderFragmentDoc, data);
 
   if (!business || business.__typename !== 'LtdFinancialEntity') {

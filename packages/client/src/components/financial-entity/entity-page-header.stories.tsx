@@ -1,4 +1,4 @@
-import { Building2, Tags } from 'lucide-react';
+import { ArrowDown01, Building2 } from 'lucide-react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { EntityPageHeader } from './entity-page-header.js';
 
@@ -34,13 +34,14 @@ export const BusinessLike: Story = {
 /** A tax category: sort code and IRS code, and an em dash for the missing IRS code */
 export const TaxCategoryLike: Story = {
   args: {
-    icon: Tags,
+    icon: ArrowDown01,
     title: 'Office supplies',
     badges: [
       { label: 'Tax category', variant: 'outline' },
       { label: 'Inactive', variant: 'destructive' },
       { label: 'Tax excluded', variant: 'outline' },
     ],
+    subtitle: 'Tax category ID: 7b0e5f3a-2c1d-4e8a-9f60-3a5d8c1b2e47',
     facts: [
       { label: 'Sort code', value: '123 — Expenses' },
       { label: 'IRS code', value: '—' },
@@ -49,7 +50,7 @@ export const TaxCategoryLike: Story = {
   },
 };
 
-/** In a narrow container the title wraps onto several lines, with the badges after it */
+/** In a narrow container the title wraps onto several lines and the header grows to hold them */
 export const LongTitle: Story = {
   decorators: [
     Story => (

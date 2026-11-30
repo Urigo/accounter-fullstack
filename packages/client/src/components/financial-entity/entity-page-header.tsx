@@ -1,10 +1,11 @@
 import type { ReactElement, ReactNode } from 'react';
+import type { VariantProps } from 'class-variance-authority';
 import type { LucideIcon } from 'lucide-react';
-import { Badge } from '@/components/ui/badge.js';
+import { Badge, type badgeVariants } from '@/components/ui/badge.js';
 
 export interface EntityPageHeaderBadge {
   label: string;
-  variant?: 'default' | 'secondary' | 'destructive' | 'outline';
+  variant?: NonNullable<VariantProps<typeof badgeVariants>['variant']>;
 }
 
 export interface EntityPageHeaderFact {
@@ -32,7 +33,7 @@ export function EntityPageHeader({
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/60">
       <div className="container mx-auto px-4 md:px-6 lg:px-8 max-w-7xl">
-        <div className="flex h-16 items-center justify-between gap-4">
+        <div className="flex min-h-16 items-center justify-between gap-4 py-2">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
               <Icon className="h-5 w-5 text-accent-foreground" />
