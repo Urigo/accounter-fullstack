@@ -146,6 +146,26 @@ describe('EntityPageLayout', () => {
     });
   });
 
+  describe('default tab', () => {
+    it('falls back to the first enabled tab when defaultTab is not enabled', () => {
+      act(() =>
+        root.render(
+          <MemoryRouter initialEntries={['/entity/1']}>
+            <EntityPageLayout
+              header={null}
+              tabs={tabs({ details: { enabled: false } })}
+              defaultTab="details"
+            />
+          </MemoryRouter>,
+        ),
+      );
+
+      expect(mountedContents()).toEqual(['charges-content']);
+      const selected = triggers().find(trigger => trigger.getAttribute('aria-selected') === 'true');
+      expect(selected?.textContent?.trim()).toBe('Charges');
+    });
+  });
+
   it('renders the header slot', () => {
     render('/entity/1');
 
@@ -160,10 +180,10 @@ describe('EntityPageLayout', () => {
 
   describe('grid class', () => {
     it.each([
-      ['three tabs', tabs(), 'lg:grid-cols-3'],
-      ['two enabled tabs', tabs({ ledger: { enabled: false } }), 'lg:grid-cols-2'],
+      ['three tabs', tabs(), 'grid-cols-3 sm:grid-cols-3 lg:grid-cols-3'],
+      ['two enabled tabs', tabs({ ledger: { enabled: false } }), 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-2'],
       // An unlisted tab has no trigger, so it takes no column
-      ['two listed tabs', tabs({ ledger: { listed: false } }), 'lg:grid-cols-2'],
+      ['two listed tabs', tabs({ ledger: { listed: false } }), 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-2'],
     ])('matches the visible-tab count: %s', (_name, entityTabs, expected) => {
       render('/entity/1', entityTabs);
 
@@ -185,8 +205,7 @@ describe('EntityPageLayout', () => {
         ),
       );
 
-      expect(tabsList().className).toContain('lg:grid-cols-8');
-      expect(tabsList().className).not.toContain('lg:grid-cols-10');
+      expect(tabsList().className).toContain('grid-cols-8 sm:grid-cols-4 lg:grid-cols-8');
     });
   });
 });
