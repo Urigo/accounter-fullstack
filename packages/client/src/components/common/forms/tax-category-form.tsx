@@ -32,9 +32,15 @@ type TaxCategoryFormProps = {
   data: FragmentType<typeof TaxCategoryFormFieldsFragmentDoc>;
   /** Called with the saved tax category's id once the update succeeded. */
   onSaved?: (taxCategoryId: string) => void;
+  /** Shows the values without letting them be edited, and offers no way to save. */
+  readOnly?: boolean;
 };
 
-export function TaxCategoryForm({ data, onSaved }: TaxCategoryFormProps): ReactElement {
+export function TaxCategoryForm({
+  data,
+  onSaved,
+  readOnly = false,
+}: TaxCategoryFormProps): ReactElement {
   const taxCategory = getFragmentData(TaxCategoryFormFieldsFragmentDoc, data);
 
   const useFormManager = useForm<UpdateTaxCategoryInput>({
@@ -65,20 +71,25 @@ export function TaxCategoryForm({ data, onSaved }: TaxCategoryFormProps): ReactE
   return (
     <Form {...useFormManager}>
       <form onSubmit={handleSubmit(onSubmit)}>
-        <div className="flex flex-col gap-4 my-4">
-          <ModifyTaxCategoryFields
-            isInsert={false}
-            formManager={useFormManager}
-            setFetching={setFetching}
-            ownerId={taxCategory.ownerId ?? userContext?.context.adminBusinessId}
-          />
-        </div>
+        {/* A disabled fieldset disables every control inside it, the custom ones included. */}
+        <fieldset disabled={readOnly} className="min-w-0">
+          <div className="flex flex-col gap-4 my-4">
+            <ModifyTaxCategoryFields
+              isInsert={false}
+              formManager={useFormManager}
+              setFetching={setFetching}
+              ownerId={taxCategory.ownerId ?? userContext?.context.adminBusinessId}
+            />
+          </div>
+        </fieldset>
 
-        <div className="flex justify-end mt-4">
-          <Button type="submit" disabled={updatingInProcess || fetching}>
-            Update
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex justify-end mt-4">
+            <Button type="submit" disabled={updatingInProcess || fetching}>
+              Update
+            </Button>
+          </div>
+        )}
       </form>
     </Form>
   );

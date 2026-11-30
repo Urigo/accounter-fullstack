@@ -40,6 +40,8 @@ vi.mock('../../inputs/sort-code-select.js', () => ({
   ),
 }));
 
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const userContext = {
   username: 'user',
   context: { adminBusinessId: 'admin-business' },
@@ -205,6 +207,77 @@ describe('TaxCategoryForm', () => {
 
     expect(updateTaxCategoryMock).toHaveBeenCalledOnce();
     expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe('TaxCategoryForm in readOnly mode', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = (readOnly?: boolean): void =>
+    act(() =>
+      root.render(
+        <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
+          <TaxCategoryForm
+            data={makeFragmentData(
+              { __typename: 'TaxCategory', ...taxCategory },
+              TaxCategoryFormFieldsFragmentDoc,
+            )}
+            readOnly={readOnly}
+          />
+        </UserContext.Provider>,
+      ),
+    );
+
+  const controls = (): HTMLElement[] => [
+    ...container.querySelectorAll<HTMLElement>('input, button, select, textarea'),
+  ];
+
+  // A browser disables every control inside a disabled fieldset; happy-dom doesn't model that, so
+  // check the fieldset itself rather than each control's `:disabled`.
+  it('disables every field', () => {
+    render(true);
+
+    expect(controls().length).toBeGreaterThan(0);
+    for (const control of controls()) {
+      expect(control.closest('fieldset[disabled]'), control.outerHTML).not.toBeNull();
+    }
+  });
+
+  it('shows the stored values', () => {
+    render(true);
+
+    const nameLabel = [...container.querySelectorAll('label')].find(
+      element => element.textContent === 'Name',
+    )!;
+    expect((document.getElementById(nameLabel.htmlFor) as HTMLInputElement).value).toBe(
+      'Office supplies',
+    );
+  });
+
+  it('has no Update button', () => {
+    render(true);
+
+    expect(container.querySelector('button[type="submit"]')).toBeNull();
+    expect(container.textContent).not.toContain('Update');
+  });
+
+  it('leaves the fields enabled, with the Update button, when not read only', () => {
+    render();
+
+    expect(container.querySelector('button[type="submit"]')).not.toBeNull();
+    expect(container.querySelector('fieldset[disabled]')).toBeNull();
   });
 });
 

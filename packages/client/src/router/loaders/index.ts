@@ -4,6 +4,7 @@
 
 export { chargeLoader } from './charge-loader.js';
 export { businessLoader } from './business-loader.js';
+export { taxCategoryLoader } from './tax-category-loader.js';
 export {
   allChargesLoader,
   loadAllChargesScreen,

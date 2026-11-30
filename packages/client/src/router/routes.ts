@@ -116,6 +116,10 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
   return queryParams;
 }
 
+/** The `?tab=` values of the tax category page */
+export const TAX_CATEGORY_TABS = ['details'] as const;
+export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
+
 export const ROUTES = {
   /** Public landing page. Logged-out visitors land here; see `LandingRoute`. */
   HOME: '/',
@@ -214,7 +218,12 @@ export const ROUTES = {
   SALARIES: '/salaries',
   SECURITIES: '/securities',
   TAGS: '/tags',
-  TAX_CATEGORIES: '/tax-categories',
+  TAX_CATEGORIES: {
+    ROOT: '/tax-categories',
+    ALL: '/tax-categories',
+    DETAIL: (taxCategoryId: string, tab?: TaxCategoryTab) =>
+      `/tax-categories/${taxCategoryId}${tab ? `?tab=${tab}` : ''}`,
+  },
   SORT_CODES: '/sort-codes',
 } as const;
 

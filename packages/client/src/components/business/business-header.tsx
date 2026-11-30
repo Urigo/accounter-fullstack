@@ -1,9 +1,10 @@
-import { format } from 'date-fns';
 import { Building2 } from 'lucide-react';
 import { BusinessHeaderFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import {
+  activeStatusBadge,
   EntityPageHeader,
+  sinceFact,
   type EntityPageHeaderBadge,
   type EntityPageHeaderFact,
 } from '../financial-entity/entity-page-header.js';
@@ -46,18 +47,14 @@ export function BusinessHeader({ data }: Props) {
   // TODO: add worker info to the business and uncomment
   // const isWorker = _TBD_;
 
-  const badges: EntityPageHeaderBadge[] = [
-    isActive
-      ? { label: 'Active', variant: 'secondary' }
-      : { label: 'Inactive', variant: 'destructive' },
-  ];
+  const badges: EntityPageHeaderBadge[] = [activeStatusBadge(isActive)];
   if (isAdmin) badges.push({ label: 'Admin', variant: 'outline' });
   if (isClient) badges.push({ label: 'Client', variant: 'outline' });
   // if (isWorker) badges.push({ label: 'Worker', variant: 'outline' });
 
   const facts: EntityPageHeaderFact[] = [];
   if (business.governmentId) facts.push({ label: 'Tax ID', value: business.governmentId });
-  facts.push({ label: 'Since', value: format(business.createdAt, 'MMM yyyy') });
+  facts.push(sinceFact(business.createdAt));
 
   return (
     <EntityPageHeader

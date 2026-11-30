@@ -72,7 +72,7 @@ export function FinancialAccountCard({
             {account.currencies?.map(curr => (
               <Link
                 key={curr.currency}
-                to={ROUTES.TAX_CATEGORIES} // TODO: Link to specific tax category page
+                to={ROUTES.TAX_CATEGORIES.ALL} // TODO: Link to specific tax category page
                 target="_blank"
                 rel="noreferrer"
                 onClick={event => event.stopPropagation()}

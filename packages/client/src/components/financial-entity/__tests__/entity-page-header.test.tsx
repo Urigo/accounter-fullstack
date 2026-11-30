@@ -2,7 +2,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Building2 } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EntityPageHeader, type EntityPageHeaderProps } from '../entity-page-header.js';
+import {
+  activeStatusBadge,
+  EntityPageHeader,
+  sinceFact,
+  type EntityPageHeaderProps,
+} from '../entity-page-header.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -68,5 +73,21 @@ describe('EntityPageHeader', () => {
 
     expect(container.querySelector('[data-testid="entity-facts"]')).toBeNull();
     expect(container.querySelector('[data-testid="entity-fact"]')).toBeNull();
+  });
+});
+
+describe('activeStatusBadge', () => {
+  it('is a secondary Active badge for an active entity', () => {
+    expect(activeStatusBadge(true)).toEqual({ label: 'Active', variant: 'secondary' });
+  });
+
+  it('is a destructive Inactive badge for an inactive entity', () => {
+    expect(activeStatusBadge(false)).toEqual({ label: 'Inactive', variant: 'destructive' });
+  });
+});
+
+describe('sinceFact', () => {
+  it('shows the creation month and year', () => {
+    expect(sinceFact(new Date(2023, 2, 15))).toEqual({ label: 'Since', value: 'Mar 2023' });
   });
 });

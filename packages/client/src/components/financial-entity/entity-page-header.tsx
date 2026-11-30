@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import { format } from 'date-fns';
 import type { LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge.js';
 
@@ -10,6 +11,18 @@ export interface EntityPageHeaderBadge {
 export interface EntityPageHeaderFact {
   label: string;
   value: ReactNode;
+}
+
+/** The status badge every entity page starts with */
+export function activeStatusBadge(isActive: boolean): EntityPageHeaderBadge {
+  return isActive
+    ? { label: 'Active', variant: 'secondary' }
+    : { label: 'Inactive', variant: 'destructive' };
+}
+
+/** The month the entity was created in */
+export function sinceFact(createdAt: Date): EntityPageHeaderFact {
+  return { label: 'Since', value: format(createdAt, 'MMM yyyy') };
 }
 
 export interface EntityPageHeaderProps {
