@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { taxCategoriesResolvers } from '../tax-categories.resolver.js';
 
@@ -24,13 +24,6 @@ function taxCategoryQuery(id: string, injector: Injector): Promise<unknown> {
 }
 
 describe('Query.taxCategory', () => {
-  beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('returns the tax category when the loader finds one', async () => {
     const taxCategory = { id: ID, name: 'Some Category' };
 
@@ -50,16 +43,16 @@ describe('Query.taxCategory', () => {
     expect((error as GraphQLError).message).toBe(`Tax category with ID="${ID}" not found`);
   });
 
-  it('rethrows a loader failure as a plain Error that does not claim "not found"', async () => {
-    const error = await taxCategoryQuery(
-      ID,
-      makeInjector(async () => {
-        throw new Error('connection terminated');
-      }),
-    ).catch((error: unknown) => error);
+  it('lets a loader failure propagate unchanged instead of reporting NOT_FOUND', async () => {
+    const loaderError = new Error('connection terminated');
 
-    expect(error).toBeInstanceOf(Error);
-    expect(error).not.toBeInstanceOf(GraphQLError);
-    expect((error as Error).message).not.toMatch(/not found/i);
+    await expect(
+      taxCategoryQuery(
+        ID,
+        makeInjector(async () => {
+          throw loaderError;
+        }),
+      ),
+    ).rejects.toBe(loaderError);
   });
 });

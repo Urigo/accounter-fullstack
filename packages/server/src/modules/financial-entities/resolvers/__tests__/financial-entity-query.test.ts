@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
 import { financialEntitiesResolvers } from '../financial-entities.resolver.js';
 
@@ -24,13 +24,6 @@ function financialEntityQuery(id: string, injector: Injector): Promise<unknown> 
 }
 
 describe('Query.financialEntity', () => {
-  beforeEach(() => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('returns the financial entity when the loader finds one', async () => {
     const entity = { id: ID, name: 'Some Entity' };
 
@@ -48,16 +41,16 @@ describe('Query.financialEntity', () => {
     expect((error as GraphQLError).message).toBe(`Financial entity ID="${ID}" not found`);
   });
 
-  it('rethrows a loader failure as a plain Error that does not claim "not found"', async () => {
-    const error = await financialEntityQuery(
-      ID,
-      makeInjector(async () => {
-        throw new Error('connection terminated');
-      }),
-    ).catch((error: unknown) => error);
+  it('lets a loader failure propagate unchanged instead of reporting NOT_FOUND', async () => {
+    const loaderError = new Error('connection terminated');
 
-    expect(error).toBeInstanceOf(Error);
-    expect(error).not.toBeInstanceOf(GraphQLError);
-    expect((error as Error).message).not.toMatch(/not found/i);
+    await expect(
+      financialEntityQuery(
+        ID,
+        makeInjector(async () => {
+          throw loaderError;
+        }),
+      ),
+    ).rejects.toBe(loaderError);
   });
 });
