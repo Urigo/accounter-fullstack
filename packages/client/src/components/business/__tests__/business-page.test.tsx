@@ -153,4 +153,16 @@ describe('Business page tabs', () => {
     expect(mountedSections()).toEqual(['charts']);
     expect(triggerLabels()).not.toContain('Charts');
   });
+
+  it('shows the contact content for an unknown tab', () => {
+    render('/businesses/business-1?tab=bogus');
+
+    expect(mountedSections()).toEqual(['contact']);
+  });
+
+  it('shows the contact content for a tab the business does not have', () => {
+    render('/businesses/business-1?tab=accounts');
+
+    expect(mountedSections()).toEqual(['contact']);
+  });
 });

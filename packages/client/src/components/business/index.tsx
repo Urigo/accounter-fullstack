@@ -14,12 +14,12 @@ import {
   Wallet,
   //   TrendingUp,
 } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
 import { FiltersContext } from '@/providers/filters-context.js';
 import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
+import { useEntityTab } from '../financial-entity/use-entity-tab.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import { FinancialAccountsSection } from './admin/financial-account-section.js';
@@ -60,6 +60,26 @@ import { TransactionsSection } from './transactions-section.js';
   }
 `;
 
+const COMMON_TABS = [
+  'contact',
+  'config',
+  'charges',
+  'transactions',
+  'documents',
+  'ledger',
+  'balance',
+] as const;
+const SECURITY_TABS = ['security'] as const;
+// `charts` has content but no trigger (it is commented out below); a link can still reach it.
+const CLIENT_TABS = ['contracts', 'integrations', 'charts'] as const;
+const ADMIN_TABS = ['accounts', 'admin', 'admin-config'] as const;
+
+type BusinessTab =
+  | (typeof COMMON_TABS)[number]
+  | (typeof SECURITY_TABS)[number]
+  | (typeof CLIENT_TABS)[number]
+  | (typeof ADMIN_TABS)[number];
+
 interface Props {
   data?: FragmentType<typeof BusinessPageFragmentDoc>;
   refetchBusiness?: () => Promise<void>;
@@ -67,26 +87,30 @@ interface Props {
 
 export default function Business({ data, refetchBusiness }: Props): ReactElement {
   const business = getFragmentData(BusinessPageFragmentDoc, data);
-  const [searchParams, setSearchParams] = useSearchParams();
   const { setFiltersContext } = useContext(FiltersContext);
 
   useEffect(() => {
     setFiltersContext(null);
   }, [setFiltersContext]);
 
-  const activeTab = searchParams.get('tab') || 'contact';
+  const isClient = !!business && 'clientInfo' in business && !!business.clientInfo;
+  const isAdmin = !!business && 'adminInfo' in business && !!business.adminInfo;
+  const isSecurity = !!business && 'securityInfo' in business && !!business.securityInfo;
 
-  const handleTabChange = (value: string) => {
-    setSearchParams({ tab: value });
-  };
+  const allowedTabs: readonly BusinessTab[] = [
+    ...COMMON_TABS,
+    ...(isSecurity ? SECURITY_TABS : []),
+    ...(isClient ? CLIENT_TABS : []),
+    ...(isAdmin ? ADMIN_TABS : []),
+  ];
+  const [activeTab, setTab] = useEntityTab(allowedTabs, 'contact');
+
+  // Only the triggers rendered below emit a value, and each is an allowed tab.
+  const handleTabChange = (value: string) => setTab(value as BusinessTab);
 
   if (!business) {
     return <div>Business not found</div>;
   }
-
-  const isClient = 'clientInfo' in business && !!business.clientInfo;
-  const isAdmin = 'adminInfo' in business && !!business.adminInfo;
-  const isSecurity = 'securityInfo' in business && !!business.securityInfo;
 
   return (
     <div className="min-h-screen bg-background">
