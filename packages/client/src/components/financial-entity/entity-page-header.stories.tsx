@@ -49,8 +49,15 @@ export const TaxCategoryLike: Story = {
   },
 };
 
-/** The title wraps onto several lines next to the badges instead of overflowing */
+/** In a narrow container the title wraps onto several lines, with the badges after it */
 export const LongTitle: Story = {
+  decorators: [
+    Story => (
+      <div className="max-w-md">
+        <Story />
+      </div>
+    ),
+  ],
   args: {
     title:
       'The International Association of Extremely Long Business Names and Their Many Subsidiaries Ltd',
