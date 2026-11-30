@@ -1,6 +1,6 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Business from '../index.js';
 
@@ -72,6 +72,31 @@ const PLAIN_TABS = [
   'Balance',
 ];
 
+/** Records the live query string so tests can assert what the page wrote. */
+let currentSearch = '';
+function LocationProbe(): null {
+  currentSearch = useLocation().search;
+  return null;
+}
+
+/** Every tab value the page can show, with the sections its content mounts, all flags on. */
+const ALL_TABS = [
+  { tab: 'contact', sections: ['contact'] },
+  { tab: 'config', sections: ['config'] },
+  { tab: 'charges', sections: ['charges'] },
+  { tab: 'transactions', sections: ['transactions'] },
+  { tab: 'documents', sections: ['documents'] },
+  { tab: 'ledger', sections: ['ledger'] },
+  { tab: 'balance', sections: ['balance'] },
+  { tab: 'security', sections: ['security'] },
+  { tab: 'contracts', sections: ['contracts'] },
+  { tab: 'integrations', sections: ['integrations'] },
+  { tab: 'charts', sections: ['charts'] },
+  { tab: 'accounts', sections: ['accounts'] },
+  { tab: 'admin', sections: ['admin', 'securities-settings', 'depreciation'] },
+  { tab: 'admin-config', sections: ['provider-integrations'] },
+];
+
 type Flags = { client?: boolean; admin?: boolean; security?: boolean };
 
 /** The page reads this fragment through `getFragmentData`, which returns it unchanged at runtime */
@@ -94,6 +119,7 @@ describe('Business page', () => {
     document.body.append(container);
     root = createRoot(container);
     sectionPropsMock.mockReset();
+    currentSearch = '';
   });
 
   afterEach(() => {
@@ -105,6 +131,7 @@ describe('Business page', () => {
     act(() =>
       root.render(
         <MemoryRouter initialEntries={[url]}>
+          <LocationProbe />
           <Business data={businessData(flags)} refetchBusiness={refetchBusiness} />
         </MemoryRouter>,
       ),
@@ -186,6 +213,32 @@ describe('Business page', () => {
 
       expect(mountedSections()).toEqual(['charts']);
       expect(triggerLabels()).not.toContain('Charts');
+    });
+
+    it.each(ALL_TABS)('mounts the $tab content for ?tab=$tab', ({ tab, sections }) => {
+      render(`/businesses/business-1?tab=${tab}`, { client: true, admin: true, security: true });
+
+      expect(mountedSections()).toEqual(sections);
+    });
+
+    it('writes ?tab= and shows the section when a trigger is clicked, keeping other params', () => {
+      render('/businesses/business-1?year=2026');
+      expect(mountedSections()).toEqual(['contact']);
+
+      const ledgerTrigger = [...container.querySelectorAll('[role="tab"]')].find(
+        trigger => trigger.textContent?.trim() === 'Ledger',
+      )!;
+      // Radix activates a trigger on a primary-button mousedown, not on click
+      act(() => {
+        ledgerTrigger.dispatchEvent(
+          new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }),
+        );
+      });
+
+      expect(new URLSearchParams(currentSearch).get('tab')).toBe('ledger');
+      expect(new URLSearchParams(currentSearch).get('year')).toBe('2026');
+      expect(mountedSections()).toEqual(['ledger']);
+      expect(selectedTrigger()).toBe('Ledger');
     });
 
     it('shows the contact content for an unknown tab', () => {

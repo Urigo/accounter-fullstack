@@ -9,6 +9,9 @@ const TAB_PARAM = 'tab';
  * A missing, unknown or disallowed tab resolves to `defaultTab` without rewriting the URL.
  * `setTab` only touches `tab`: other search params and the pathname are kept, so the screen's
  * loader is not revalidated, and it pushes a history entry.
+ *
+ * `defaultTab` must be one of `allowedTabs`. `setTab` changes identity whenever the search params
+ * change, so don't use it as a stable dependency of an effect.
  */
 export function useEntityTab<T extends string>(
   allowedTabs: readonly T[],
