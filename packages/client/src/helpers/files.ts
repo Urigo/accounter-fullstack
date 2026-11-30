@@ -9,7 +9,7 @@ export function downloadFile(file: File) {
   URL.revokeObjectURL(url);
 }
 
-/** Decodes base64 (e.g. a GraphQL file's `encodedContent`) to its raw bytes */
+/** Decodes a base64 string (e.g. a generated report file sent by the server) to its bytes. */
 export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
