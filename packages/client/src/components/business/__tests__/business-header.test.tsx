@@ -1,0 +1,119 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { BusinessHeaderFragmentDoc } from '../../../gql/graphql.js';
+import { makeFragmentData } from '../../../gql/index.js';
+import { BusinessHeader } from '../business-header.js';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+type LtdOverrides = Partial<{
+  isActive: boolean;
+  governmentId: string | null;
+  adminInfo: { id: string } | null;
+  clientInfo: { id: string } | null;
+  createdAt: Date;
+}>;
+
+function ltd(overrides: LtdOverrides = {}) {
+  return makeFragmentData(
+    {
+      __typename: 'LtdFinancialEntity' as const,
+      id: 'business-1',
+      name: 'Acme Ltd',
+      createdAt: new Date(2023, 2, 15),
+      isActive: true,
+      governmentId: '515151515',
+      adminInfo: null,
+      clientInfo: null,
+      ...overrides,
+    },
+    BusinessHeaderFragmentDoc,
+  );
+}
+
+describe('BusinessHeader', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = (data: Parameters<typeof BusinessHeader>[0]['data']): void =>
+    act(() => root.render(<BusinessHeader data={data} />));
+
+  /** The badge texts, in the order they appear next to the name */
+  const badges = (): string[] =>
+    [...(container.querySelector('h1')?.parentElement?.children ?? [])]
+      .filter(element => element.tagName !== 'H1')
+      .map(badge => badge.textContent ?? '');
+
+  it('shows the name as the page heading and the business id under it', () => {
+    render(ltd());
+
+    expect(container.querySelector('h1')?.textContent).toBe('Acme Ltd');
+    expect(container.textContent).toContain('Business ID: business-1');
+  });
+
+  it('shows Active for an active business and Inactive for an inactive one', () => {
+    render(ltd({ isActive: true }));
+    expect(badges()).toEqual(['Active']);
+
+    render(ltd({ isActive: false }));
+    expect(badges()).toEqual(['Inactive']);
+  });
+
+  it('shows the Admin and Client badges after the status, only when the business has them', () => {
+    render(ltd({ adminInfo: { id: 'admin-1' }, clientInfo: { id: 'client-1' } }));
+    expect(badges()).toEqual(['Active', 'Admin', 'Client']);
+
+    render(ltd({ clientInfo: { id: 'client-1' } }));
+    expect(badges()).toEqual(['Active', 'Client']);
+
+    render(ltd({ adminInfo: { id: 'admin-1' } }));
+    expect(badges()).toEqual(['Active', 'Admin']);
+  });
+
+  it('shows the Tax ID only when the business has a governmentId', () => {
+    render(ltd({ governmentId: '515151515' }));
+    expect(container.textContent).toContain('Tax ID');
+    expect(container.textContent).toContain('515151515');
+
+    render(ltd({ governmentId: null }));
+    expect(container.textContent).not.toContain('Tax ID');
+  });
+
+  it('shows "Since" as the creation month, formatted MMM yyyy', () => {
+    render(ltd({ createdAt: new Date(2023, 2, 15) }));
+
+    expect(container.textContent).toContain('Since');
+    expect(container.textContent).toContain('Mar 2023');
+  });
+
+  it('renders nothing visible for an entity that is not a Ltd', () => {
+    render(
+      makeFragmentData(
+        {
+          __typename: 'PersonalFinancialEntity' as const,
+          id: 'person-1',
+          name: 'Jane Doe',
+          createdAt: new Date(2023, 2, 15),
+          isActive: true,
+        },
+        BusinessHeaderFragmentDoc,
+      ),
+    );
+
+    expect(container.querySelector('header')).toBeNull();
+    expect(container.querySelector('h1')).toBeNull();
+    expect(container.textContent).toBe('');
+  });
+});
