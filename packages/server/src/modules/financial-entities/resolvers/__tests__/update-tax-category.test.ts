@@ -8,9 +8,12 @@ const ID = 'aa000000-0000-4000-8000-000000000404';
 
 type Fields = Record<string, unknown>;
 
-function setup(options: { providerError?: Error } = {}) {
+function setup(options: { providerError?: Error; financialEntityError?: Error } = {}) {
   const taxCategory = { id: ID, name: 'Some Category' };
-  const updateFinancialEntity = vi.fn(async () => [{}]);
+  const updateFinancialEntity = vi.fn(async () => {
+    if (options.financialEntityError) throw options.financialEntityError;
+    return [{}];
+  });
   const updateTaxCategory = vi.fn(async () => {
     if (options.providerError) throw options.providerError;
     return [{}];
@@ -53,7 +56,7 @@ describe('Mutation.updateTaxCategory', () => {
     );
   });
 
-  it.each([true, false])('passes an explicit isActive: %s through unchanged', async isActive => {
+  it.each([true, false, null])('passes an explicit isActive: %s through unchanged', async isActive => {
     const { injector, updateFinancialEntity } = setup();
 
     await updateTaxCategoryMutation({ isActive }, injector);
@@ -63,15 +66,15 @@ describe('Mutation.updateTaxCategory', () => {
     );
   });
 
-  it('updates only the tax category row for a taxExcluded-only update', async () => {
+  it.each([true, false])('updates only the tax category row for taxExcluded: %s', async taxExcluded => {
     const { injector, updateFinancialEntity, updateTaxCategory } = setup();
 
-    await updateTaxCategoryMutation({ taxExcluded: true }, injector);
+    await updateTaxCategoryMutation({ taxExcluded }, injector);
 
     expect(updateFinancialEntity).not.toHaveBeenCalled();
     expect(updateTaxCategory).toHaveBeenCalledTimes(1);
     expect(updateTaxCategory).toHaveBeenCalledWith(
-      expect.objectContaining({ taxCategoryId: ID, taxExcluded: true }),
+      expect.objectContaining({ taxCategoryId: ID, taxExcluded }),
     );
   });
 
@@ -90,5 +93,15 @@ describe('Mutation.updateTaxCategory', () => {
       __typename: 'CommonError',
       message: `Failed to update tax category ID="${ID}": Error updating tax category for business ID="${ID}"`,
     });
+  });
+
+  it('returns a CommonError when the financial entity update rejects', async () => {
+    const { injector, updateTaxCategory } = setup({ financialEntityError: new Error('db down') });
+
+    await expect(updateTaxCategoryMutation({ name: 'Renamed' }, injector)).resolves.toEqual({
+      __typename: 'CommonError',
+      message: `Failed to update tax category ID="${ID}": db down`,
+    });
+    expect(updateTaxCategory).not.toHaveBeenCalled();
   });
 });
