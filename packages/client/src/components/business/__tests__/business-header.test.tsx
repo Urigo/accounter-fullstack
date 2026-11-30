@@ -71,6 +71,26 @@ describe('BusinessHeader', () => {
     expect(badges()).toEqual(['Inactive']);
   });
 
+  it('styles Active as secondary, Inactive as destructive, and Admin and Client as outline', () => {
+    /** One class that only that badge variant carries */
+    const variantClass = {
+      secondary: 'bg-gray-100',
+      destructive: 'bg-red-500',
+      outline: 'text-gray-950',
+    };
+    const badgeElements = (): Element[] => [...container.querySelectorAll('[data-slot="badge"]')];
+
+    render(ltd({ adminInfo: { id: 'admin-1' }, clientInfo: { id: 'client-1' } }));
+    const [active, admin, client] = badgeElements();
+    expect(active?.classList.contains(variantClass.secondary)).toBe(true);
+    expect(admin?.classList.contains(variantClass.outline)).toBe(true);
+    expect(client?.classList.contains(variantClass.outline)).toBe(true);
+
+    render(ltd({ isActive: false }));
+    const [inactive] = badgeElements();
+    expect(inactive?.classList.contains(variantClass.destructive)).toBe(true);
+  });
+
   it('shows the Admin and Client badges after the status, only when the business has them', () => {
     render(ltd({ adminInfo: { id: 'admin-1' }, clientInfo: { id: 'client-1' } }));
     expect(badges()).toEqual(['Active', 'Admin', 'Client']);
