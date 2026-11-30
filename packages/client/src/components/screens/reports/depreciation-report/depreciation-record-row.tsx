@@ -67,7 +67,7 @@ export const DepreciationRecordRow = ({ record, t }: Props): ReactElement => {
         <Ltr>{formatStringifyAmount(summary.totalDepreciableCosts, 0)}</Ltr>
       </TableCell>
       <TableCell>
-        <Ltr>{formatStringifyAmount(record.statutoryDepreciationRate, 0)}%</Ltr>
+        <Ltr>{formatStringifyAmount(record.statutoryDepreciationRate, 1)}%</Ltr>
       </TableCell>
       <TableCell>
         <Ltr>

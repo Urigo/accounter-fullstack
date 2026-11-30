@@ -211,7 +211,7 @@ export const DepreciationReport = (): ReactElement => {
                         </TableCell>
                         <TableCell colSpan={5} />
                         <TableCell>
-                          <Ltr>{formatStringifyAmount(category.category.percentage, 0)}%</Ltr>
+                          <Ltr>{formatStringifyAmount(category.category.percentage, 1)}%</Ltr>
                         </TableCell>
                         <TableCell colSpan={7} />
                         <TableCell className="print:hidden" />
