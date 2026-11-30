@@ -236,7 +236,8 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
 
           {isSecurity && (
             <TabsContent value="security" className="mt-0">
-              <SecuritySection businessId={business.id} />
+              {/* Keyed so another security starts from "All accounts", not this one's pick. */}
+              <SecuritySection key={business.id} businessId={business.id} />
             </TabsContent>
           )}
 
