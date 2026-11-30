@@ -260,6 +260,7 @@ export function matchDepositTaxEvents(
           .filter(e => e.date < row.date)
           .reduce((sum, e) => sum + e.principalFlow, 0),
         lastEvent: d.events.at(-1),
+        totalPrincipalFlow: d.events.reduce((sum, e) => sum + e.principalFlow, 0),
       }))
       .filter(
         (
@@ -269,6 +270,7 @@ export function matchDepositTaxEvents(
           event: DepositEvent;
           principalBefore: number;
           lastEvent: DepositEvent;
+          totalPrincipalFlow: number;
         } => !!c.event,
       );
 
@@ -279,24 +281,25 @@ export function matchDepositTaxEvents(
 
     const tax = row.debitAmount - row.crditAmount;
     const kind = classifyTaxRow(row.actionTypeDescription);
-    // the withdrawal that empties the deposit (its flow takes out at least the principal put in;
-    // the excess is capitalized interest): the bank has nothing left to capitalize into
+    // the withdrawal that empties the deposit (the deposit's flows take out at least the principal
+    // put in; the excess is capitalized interest): the bank has nothing left to capitalize into.
+    // Independent of dates, since the event may have been matched through one of its alt dates.
     const isClosingEvent = (c: (typeof candidates)[number]) =>
-      c.event === c.lastEvent &&
-      c.event.principalFlow < 0 &&
-      c.principalBefore + c.event.principalFlow <= EPSILON;
-    const isPaidOut =
-      kind === 'PAID_OUT' || (kind === 'UNKNOWN' && candidates.some(isClosingEvent));
+      c.event === c.lastEvent && c.event.principalFlow < 0 && c.totalPrincipalFlow <= EPSILON;
+    const closingCandidates = candidates.filter(isClosingEvent);
+    const isPaidOut = kind === 'PAID_OUT' || (kind === 'UNKNOWN' && closingCandidates.length > 0);
     const unknownWarning =
       kind === 'UNKNOWN'
         ? `Bank tax row on ${row.date} has an unknown description "${row.actionTypeDescription}"; taken as interest ${isPaidOut ? 'paid out' : 'capitalized into the deposit'}`
         : null;
 
     if (candidates.length === 1 || isPaidOut) {
+      // an unknown row is paid out only on a closing event, so it can only land on one
+      const targets = kind === 'UNKNOWN' && isPaidOut ? closingCandidates : candidates;
       const target =
-        candidates.length === 1
-          ? candidates[0]
-          : candidates.reduce((best, c) =>
+        targets.length === 1
+          ? targets[0]
+          : targets.reduce((best, c) =>
               Math.abs(c.event.visibleInterest + tax - row.taxEventAmount) <
               Math.abs(best.event.visibleInterest + tax - row.taxEventAmount)
                 ? c
@@ -512,9 +515,10 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
   }
 
   if ((isClosed || result.p < -EPSILON) && Math.abs(result.p) > EPSILON) {
-    warnings.push(
-      `Deposit closes with ${round2(-result.p)} ${currency} unexplained principal: every event that could take it is locked or already has the bank's figures`,
-    );
+    const message = `Deposit closes with ${round2(-result.p)} ${currency} unexplained principal: every event that could take it is locked or already has the bank's figures`;
+    warnings.push(message);
+    // the ledger reads step warnings only: flag the closing charge too
+    result.steps.at(-1)?.warnings.push(message);
   }
 
   const totalInterest = result.steps.reduce(

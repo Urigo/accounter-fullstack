@@ -164,6 +164,8 @@ describe('buildDepositTimeline', () => {
     expect(timeline.finalPrincipal).toBeCloseTo(3, 6);
     expect(timeline.warnings).toHaveLength(1);
     expect(timeline.warnings[0]).toContain('unexplained principal');
+    // the ledger reads step warnings only: the closing charge carries it too
+    expect(timeline.steps.at(-1)?.warnings).toContain(timeline.warnings[0]);
   });
 
   it('infers nothing for an open deposit that is not over-withdrawn', () => {
@@ -333,6 +335,46 @@ describe('matchDepositTaxEvents', () => {
     expect(figuresA?.capitalizedInterest).toBeCloseTo(6, 6);
     expect(figuresB?.capitalizedInterest).toBeCloseTo(2, 6);
     expect(figuresA?.allocated).toBe(true);
+  });
+
+  it('puts an unknown row read as paid out on the closing deposit only', () => {
+    // b's interest line fits the row better, but only a is closing that day
+    const a = [
+      movement('a1', '2025-01-01', -3000),
+      movement('a2', '2025-02-01', 3001),
+      movement('a2', '2025-02-01', 0.4, { isPrincipal: false }),
+    ];
+    const b = [
+      movement('b1', '2025-01-01', -1000),
+      movement('b2', '2025-02-01', 50),
+      movement('b2', '2025-02-01', 0.07, { isPrincipal: false }),
+    ];
+    const { byDeposit } = matchDepositTaxEvents(
+      [taxRow('2025-02-01', 'תיאור לא מוכר', 0.07)],
+      [
+        { depositId: 'a', movements: a },
+        { depositId: 'b', movements: b },
+      ],
+    );
+    const figuresA = byDeposit.get('a')?.get(d('2025-02-01'));
+    expect(figuresA?.paidOutInterest).toBeCloseTo(0.07, 6);
+    expect(figuresA?.warnings).toHaveLength(1);
+    expect(byDeposit.get('b')).toBeUndefined();
+  });
+
+  it('does not take a partial withdrawal matched through a later alt date as closing', () => {
+    const movements = [
+      movement('c1', '2025-01-01', -1000),
+      { ...movement('c2', '2025-02-01', 900), altDate: d('2025-02-03') },
+    ];
+    const { byDeposit } = matchDepositTaxEvents(
+      [taxRow('2025-02-03', 'תיאור לא מוכר', 2)],
+      [{ depositId: 'dep', movements }],
+    );
+    const figures = byDeposit.get('dep')?.get(d('2025-02-01'));
+    expect(figures?.capitalizedInterest).toBeCloseTo(2, 6);
+    expect(figures?.paidOutInterest).toBe(0);
+    expect(figures?.warnings[0]).toContain('capitalized');
   });
 
   it('assigns a paid-out row to the deposit whose interest line fits it', () => {
