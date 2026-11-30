@@ -2,6 +2,7 @@ import type { LoaderFunctionArgs } from 'react-router-dom';
 import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaxCategoryScreenDocument } from '../../../gql/graphql.js';
+import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../providers/urql-error-handler.js';
 import { taxCategoryLoader } from '../tax-category-loader.js';
 
 const { queryMock } = vi.hoisted(() => ({
@@ -42,9 +43,20 @@ describe('taxCategoryLoader', () => {
 
     await runLoader({ taxCategoryId: 'tax-category-1' });
 
-    expect(queryMock).toHaveBeenCalledExactlyOnceWith(TaxCategoryScreenDocument, {
-      taxCategoryId: 'tax-category-1',
-    });
+    expect(queryMock).toHaveBeenCalledExactlyOnceWith(
+      TaxCategoryScreenDocument,
+      { taxCategoryId: 'tax-category-1' },
+      expect.anything(),
+    );
+  });
+
+  // The error boundary reports every failure, and a miss is a page, so no toast on top of it.
+  it('keeps the global error toast off its query', async () => {
+    answer({ data: TAX_CATEGORY_DATA });
+
+    await runLoader({ taxCategoryId: 'tax-category-1' });
+
+    expect(queryMock.mock.calls[0]![2]).toBe(SUPPRESS_ERROR_TOAST_CONTEXT);
   });
 
   it('returns the data for a tax category', async () => {
@@ -66,7 +78,9 @@ describe('taxCategoryLoader', () => {
     answer({
       data: null,
       error: new CombinedError({
-        graphQLErrors: [{ message: 'not found', extensions: { code: 'NOT_FOUND' } }],
+        graphQLErrors: [
+          { message: 'not found', path: ['financialEntity'], extensions: { code: 'NOT_FOUND' } },
+        ],
       }),
     });
 
@@ -74,6 +88,17 @@ describe('taxCategoryLoader', () => {
 
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(404);
+  });
+
+  it('throws the error itself when NOT_FOUND comes from somewhere other than the entity', async () => {
+    const error = new CombinedError({
+      graphQLErrors: [
+        { message: 'not found', path: ['financialEntity', 'sortCode'], extensions: { code: 'NOT_FOUND' } },
+      ],
+    });
+    answer({ data: null, error });
+
+    expect(await rejection(runLoader({ taxCategoryId: 'tax-category-1' }))).toBe(error);
   });
 
   it('throws a 404 response for the id of a business', async () => {

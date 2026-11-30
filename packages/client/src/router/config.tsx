@@ -771,7 +771,9 @@ export const routes: RouteObject[] = [
                 shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(TaxCategoryScreen),
                 handle: {
-                  title: (data: TaxCategoryScreenQuery) => data.financialEntity.name,
+                  // `data` is undefined when the loader threw: the failed match is still listed.
+                  title: (data?: TaxCategoryScreenQuery) =>
+                    data?.financialEntity?.name ?? 'Tax Category',
                   breadcrumb: 'Details',
                 },
               },

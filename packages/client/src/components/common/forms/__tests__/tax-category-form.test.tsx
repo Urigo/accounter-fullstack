@@ -336,6 +336,20 @@ describe('TaxCategoryForm in readOnly mode', () => {
     );
   });
 
+  it('does not save when the form is submitted anyway', () => {
+    updateTaxCategoryMock.mockReset();
+    render(true);
+
+    const submit = new Event('submit', { bubbles: true, cancelable: true });
+    act(() => {
+      container.querySelector('form')!.dispatchEvent(submit);
+    });
+
+    expect(updateTaxCategoryMock).not.toHaveBeenCalled();
+    // Without it a real browser would reload the page with the fields in the URL
+    expect(submit.defaultPrevented).toBe(true);
+  });
+
   it('has no Update button', () => {
     render(true);
 

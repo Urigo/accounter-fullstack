@@ -85,7 +85,8 @@ export function TaxCategoryForm({
 
   return (
     <Form {...useFormManager}>
-      <form onSubmit={handleSubmit(onSubmit)}>
+      {/* No Update button, but Enter in a field could still submit a form. */}
+      <form onSubmit={readOnly ? event => event.preventDefault() : handleSubmit(onSubmit)}>
         {/* A disabled fieldset disables every control inside it, the custom ones included. */}
         <fieldset disabled={readOnly} className="min-w-0">
           <div className="flex flex-col gap-4 my-4">

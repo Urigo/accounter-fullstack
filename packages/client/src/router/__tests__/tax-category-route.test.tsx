@@ -1,0 +1,123 @@
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TaxCategoryScreenQuery } from '../../gql/graphql.js';
+import { routes } from '../config.js';
+import type { RouteHandle } from '../types.js';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const { queryMock } = vi.hoisted(() => ({
+  queryMock: vi.fn<(...args: unknown[]) => { toPromise: () => Promise<unknown> }>(),
+}));
+
+vi.mock('../../providers/urql.js', () => ({
+  getUrqlClient: () => ({ query: queryMock }),
+  canSendAuthenticatedRequests: vi.fn(),
+  getBusinessScopeIds: vi.fn(),
+}));
+
+// The layouts and guards bring the app's providers, auth and shell. The route tree, its loaders,
+// its error boundaries and `DocumentTitle` are the parts under test, so only these are stood in for.
+vi.mock('../layouts/root-layout.js', async () => {
+  const { DocumentTitle: Title } = await import('../../components/layout/document-title.js');
+  const { Outlet: Out } = await import('react-router-dom');
+  return {
+    RootLayout: () => (
+      <>
+        <Title />
+        <Out />
+      </>
+    ),
+  };
+});
+vi.mock('../layouts/dashboard-layout.js', async () => {
+  const { Outlet: Out } = await import('react-router-dom');
+  return { DashboardLayoutRoute: () => <Out /> };
+});
+vi.mock('../guards/auth-guards.js', () => ({
+  LandingRoute: ({ children }: { children: ReactElement }) => children,
+  ProtectedRoute: ({ children }: { children: ReactElement }) => children,
+  PublicOnlyGuard: ({ children }: { children: ReactElement }) => children,
+}));
+
+function findRoute(tree: RouteObject[], path: string): RouteObject | undefined {
+  for (const route of tree) {
+    if (route.path === path) return route;
+    const found = findRoute(route.children ?? [], path);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+const taxCategoryRoute = findRoute(routes, ':taxCategoryId')!;
+const titleOf = taxCategoryRoute.handle.title as NonNullable<RouteHandle['title']> &
+  ((data?: TaxCategoryScreenQuery) => string);
+
+describe('the tax category route', () => {
+  describe('title', () => {
+    it('is the category name', () => {
+      expect(
+        titleOf({
+          financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1', name: 'Travel' },
+        } as TaxCategoryScreenQuery),
+      ).toBe('Travel');
+    });
+
+    // `useMatches` still lists a route whose loader threw, with `data` undefined.
+    it('falls back to a generic one when there is no loader data', () => {
+      expect(titleOf(undefined)).toBe('Tax Category');
+    });
+  });
+
+  describe('when its loader throws', () => {
+    let container: HTMLDivElement;
+    let root: Root;
+
+    beforeEach(() => {
+      container = document.createElement('div');
+      document.body.append(container);
+      root = createRoot(container);
+      queryMock.mockReset();
+      // The error boundary logs what it catches
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      act(() => root.unmount());
+      container.remove();
+      vi.restoreAllMocks();
+    });
+
+    async function visit(path: string): Promise<void> {
+      const router = createMemoryRouter(routes, { initialEntries: [path] });
+      await act(async () => {
+        root.render(<RouterProvider router={router} />);
+      });
+      await vi.waitFor(() => expect(container.textContent).not.toBe(''));
+    }
+
+    it('shows the not found page, not the root error page, for a missing tax category', async () => {
+      queryMock.mockReturnValue({
+        toPromise: () => Promise.resolve({ data: { financialEntity: null } }),
+      });
+
+      await visit('/tax-categories/missing');
+
+      expect(container.textContent).toContain('Page Not Found');
+      expect(document.title).not.toContain('TypeError');
+    });
+
+    it('shows the error page for a failed request', async () => {
+      queryMock.mockReturnValue({
+        toPromise: () => Promise.reject(new Error('offline')),
+      });
+
+      await visit('/tax-categories/tax-category-1');
+
+      expect(container.textContent).not.toContain('Page Not Found');
+      expect(container.textContent).toContain('offline');
+    });
+  });
+});
