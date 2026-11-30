@@ -10,6 +10,8 @@ export {
   shouldRevalidateAllCharges,
 } from './all-charges-loader.js';
 
+export { shouldRevalidateEntityScreen } from './should-revalidate-entity-screen.js';
+
 // TODO: Add more loaders as they are implemented
 // export { businessTripLoader } from './business-trip-loader.js';
 // export { taxReportLoader } from './report-loaders/tax-report-loader.js';

@@ -11,6 +11,7 @@ import {
   chargeLoader,
   loadAllChargesScreen,
   shouldRevalidateAllCharges,
+  shouldRevalidateEntityScreen,
 } from './loaders/index.js';
 import { ROUTES } from './routes.js';
 
@@ -401,6 +402,8 @@ export const routes: RouteObject[] = [
               {
                 path: ':businessId',
                 loader: businessLoader,
+                // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
+                shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(BusinessScreen),
                 handle: {
                   title: 'Business Details',
