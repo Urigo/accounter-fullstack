@@ -10,8 +10,10 @@ import { TaxCategoryPage } from '../index.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const { updateTaxCategoryMock } = vi.hoisted(() => ({ updateTaxCategoryMock: vi.fn() }));
+
 vi.mock('../../../hooks/use-update-tax-category.js', () => ({
-  useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: vi.fn() }),
+  useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: updateTaxCategoryMock }),
 }));
 
 vi.mock('../../common/inputs/sort-code-select.js', () => ({
@@ -22,7 +24,18 @@ vi.mock('../../common/inputs/sort-code-select.js', () => ({
 
 const userContext = {
   username: 'user',
-  context: { adminBusinessId: 'admin-business' },
+  context: {
+    adminBusinessId: 'admin-business',
+    memberships: [{ businessId: 'owner-1', role: 'business_owner' }],
+  },
+} as unknown as UserInfo;
+
+const employeeContext = {
+  username: 'user',
+  context: {
+    adminBusinessId: 'admin-business',
+    memberships: [{ businessId: 'owner-1', role: 'employee' }],
+  },
 } as unknown as UserInfo;
 
 type Overrides = Partial<{
@@ -67,13 +80,18 @@ describe('TaxCategoryPage', () => {
     container.remove();
   });
 
-  const render = (overrides: Overrides = {}, url = '/tax-categories/tax-category-1'): void =>
+  const render = (
+    overrides: Overrides = {},
+    url = '/tax-categories/tax-category-1',
+    user: UserInfo = userContext,
+    onSaved: () => void = vi.fn(),
+  ): void =>
     act(() =>
       root.render(
         <MemoryRouter initialEntries={[url]}>
-          <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
+          <UserContext.Provider value={{ userContext: user, setUserContext: vi.fn() }}>
             <FiltersContext.Provider value={{ filtersContext: null, setFiltersContext: vi.fn() }}>
-              <TaxCategoryPage data={taxCategory(overrides)} />
+              <TaxCategoryPage data={taxCategory(overrides)} onSaved={onSaved} />
             </FiltersContext.Provider>
           </UserContext.Provider>
         </MemoryRouter>,
@@ -161,12 +179,42 @@ describe('TaxCategoryPage', () => {
       expect(fieldOf('Active')?.getAttribute('aria-checked')).toBe('false');
     });
 
-    it('offers no way to save yet', () => {
+    it('offers an editor Save, and anyone else a read-only form', () => {
       render();
+      expect(container.querySelector('button[type="submit"]')).not.toBeNull();
 
-      expect(
-        [...container.querySelectorAll('button')].some(button => button.textContent === 'Update'),
-      ).toBe(false);
+      render({}, undefined, employeeContext);
+      expect(container.querySelector('button[type="submit"]')).toBeNull();
+      expect(container.querySelector('fieldset[disabled]')).not.toBeNull();
+    });
+  });
+
+  describe('after a save', () => {
+    it('reports the save to the screen', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: 'tax-category-1' });
+      const onSaved = vi.fn();
+      render({}, undefined, userContext, onSaved);
+
+      await act(async () => {
+        container
+          .querySelector('form')!
+          .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      expect(onSaved).toHaveBeenCalledOnce();
+    });
+
+    it('shows the stored values in the header and the fields once the data arrives', () => {
+      render({ name: 'Office supplies', isActive: true });
+      expect(badges()).toEqual(['Tax category', 'Active']);
+
+      render({ name: 'Travel', isActive: false });
+
+      expect(container.querySelector('h1')?.textContent).toBe('Travel');
+      expect(badges()).toEqual(['Tax category', 'Inactive']);
+      expect((fieldOf('Name') as HTMLInputElement).value).toBe('Travel');
+      expect(fieldOf('Active')?.getAttribute('aria-checked')).toBe('false');
+      expect(container.querySelector('.border-green-500')).toBeNull();
     });
   });
 });
