@@ -21,15 +21,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
         .then(res => res.filter(c => !!c.name));
     },
     taxCategory: async (_, { id }, { injector }) => {
-      const res = await injector
-        .get(TaxCategoriesProvider)
-        .taxCategoryByIdLoader.load(id)
-        .catch((error: unknown) => {
-          // A failed load is an outage, not a bad id: rethrow a plain error, which yoga masks
-          // as `Unexpected error.`, instead of reporting the tax category as missing.
-          console.error(`Failed to load tax category ID="${id}": ${error}`);
-          throw new Error(`Failed to load tax category ID="${id}"`);
-        });
+      const res = await injector.get(TaxCategoriesProvider).taxCategoryByIdLoader.load(id);
       if (!res) {
         // A GraphQLError reaches the client as is; a plain Error is masked.
         throw new GraphQLError(`Tax category with ID="${id}" not found`, {
