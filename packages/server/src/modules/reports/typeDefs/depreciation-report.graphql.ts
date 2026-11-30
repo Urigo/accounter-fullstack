@@ -5,6 +5,21 @@ export default gql`
     depreciationReport(filters: DepreciationReportFilter): DepreciationReportResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " the depreciation report as Tax Authority form 1342 (יא), in an Excel workbook "
+    depreciationReportXlsx(filters: DepreciationReportFilter!): DepreciationReportXlsxFile!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  " an Excel (.xlsx) file of the depreciation report "
+  type DepreciationReportXlsxFile {
+    id: ID!
+    " suggested file name, 1342_depreciation_<year>.xlsx "
+    fileName: String!
+    " the file's MIME type "
+    mimeType: String!
+    " the file, as base64 "
+    encodedContent: String!
   }
 
   " input variables for depreciationReport "

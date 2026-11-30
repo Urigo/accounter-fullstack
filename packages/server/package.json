@@ -78,6 +78,7 @@
     "reflect-metadata": "0.2.2",
     "strip-indent": "4.1.1",
     "uuid": "14.0.3",
+    "write-excel-file": "4.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -87,6 +88,7 @@
     "@types/inline-css": "3.0.4",
     "@types/node": "26.6.6",
     "@types/pg": "8.23.1",
+    "fflate": "0.8.3",
     "nodemon": "3.1.14",
     "pino-pretty": "13.2.0",
     "rimraf": "6.1.4",

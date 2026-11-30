@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import xlsx from 'node-xlsx';
 import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
@@ -441,5 +442,38 @@ describe('depreciationReport form1342', () => {
 
   it('fails when the owner business does not exist', async () => {
     await expect(runForm([], [])).rejects.toThrow(`Business ID="${OWNER_ID}" not found`);
+  });
+
+  it('exports the same form as an XLSX file, naming the owner whatever entity the filter names', async () => {
+    const { form } = await runForm([ownerAdmin, otherAdmin], [ownerBusiness, otherBusiness]);
+    const { injector, loadedIds } = withBusinesses(
+      makeInjector(records),
+      [ownerAdmin, otherAdmin],
+      [ownerBusiness, otherBusiness],
+    );
+    const query = (depreciationReportResolvers.Query as Record<string, AnyResolver>)
+      .depreciationReportXlsx;
+    const file = (await query(
+      {},
+      { filters: { year: 2024, financialEntityId: OTHER_ID } },
+      { injector },
+      {},
+    )) as { id: string; fileName: string; mimeType: string; encodedContent: string };
+
+    expect(file.id).toBe(`${OTHER_ID}-2024-form-1342-xlsx`);
+    expect(file.fileName).toBe('1342_depreciation_2024.xlsx');
+    expect(file.mimeType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(new Set(loadedIds)).toEqual(new Set([OWNER_ID]));
+
+    const [sheet] = xlsx.parse(Buffer.from(file.encodedContent, 'base64'), { raw: true });
+    expect(sheet.name).toBe('טופס 1342');
+    expect(sheet.data).toContainEqual(
+      expect.arrayContaining([form.texts.nameLabel, form.header.name]),
+    );
+    expect(sheet.data).toContainEqual(
+      expect.arrayContaining([form.texts.taxFileNumberLabel, form.header.taxFileNumber]),
+    );
+    const box = sheet.data.find(row => row.includes(form.texts.totalDepreciationLabel));
+    expect(box).toContain(form.totalYearDepreciation);
   });
 });
