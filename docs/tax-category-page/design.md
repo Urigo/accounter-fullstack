@@ -1,6 +1,7 @@
 # Tax Category Detail Page — Design
 
-Status: proposal, for review. Scope: `packages/client`, small additive changes in `packages/server`.
+Status: approved in direction; open questions decided by the team lead (§9). Scope:
+`packages/client`, small changes in `packages/server`. Implementation steps: [plan.md](./plan.md).
 
 ## 0. Summary
 
@@ -21,10 +22,11 @@ the route loader and replaces the whole app shell with a 404 page. This design:
 4. Extracts the business page's shell (`?tab=` state, header layout) and its entity-agnostic
    sections (charges, ledger, balance) into `components/financial-entity/`. Both pages use them, so
    nothing is copied.
-5. Needs only additive server changes: a `TaxCategory.hashavshevetName` field, `NOT_FOUND` codes on
-   `taxCategory` and `financialEntity`, and an `isActive` fix in `updateTaxCategory`. Charges,
-   ledger and balance reuse existing queries. A pre-existing SQL bug in the ledger-by-entity loader
-   is called out for a separate PR because ledger generation depends on it.
+5. Needs no new server fields: `NOT_FOUND` codes on `taxCategory` and `financialEntity`, an
+   `isActive` fix in `updateTaxCategory`, and two schema descriptions (one of them a `@deprecated`).
+   Charges, ledger and balance reuse existing queries. A pre-existing SQL bug in the
+   ledger-by-entity loader is documented as a follow-up outside this stack, because ledger
+   generation depends on it.
 
 ## 1. Current state
 
@@ -104,14 +106,14 @@ last one links to `ROUTES.TAX_CATEGORIES` with a `// TODO: Link to specific tax 
 
 ### 1.4 What can already be queried for a tax category
 
-| Need                        | Existing query                                                                                                     | Works with a tax-category id?                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entity fields               | `taxCategory(id)`: name, irsCode, isActive, taxExcluded, sortCode, createdAt, businesses                           | yes. **Missing:** `hashavshevetName` (it is in `UpdateTaxCategoryInput`/`InsertTaxCategoryInput` and selected by every provider query, but not exposed) |
-| Charges                     | `allCharges(filters: { byBusinesses: [id] })`, the same as `business/charges-section.tsx`                          | yes. `business_array` in `ChargesProvider` takes the union of transaction, document, ledger (all four slots) and misc-expense entities                  |
-| Ledger records              | `ledgerRecordsByFinancialEntity(id)` (business page) or `ledgerRecordsByFilters(financialEntityIds, dates, limit)` | the first is buggy (§1.5); the second is correct, date-bounded and limited (default 10 000, `ORDER BY invoice_date`)                                    |
-| Running balance             | `businessTransactionsFromLedgerRecords(filters: { businessIDs: [id], fromDate, toDate })`                          | yes. It loads FEs through `FinancialEntitiesProvider` and already supports `type: TAX_CATEGORY` (`business-ledger-filters.tsx`)                         |
-| Businesses defaulting to it | `TaxCategory.businesses`, or `allBusinesses(filters: { taxCategoryIds: [id] })`                                    | yes                                                                                                                                                     |
-| Transactions / documents    | `transactionsByFinancialEntity(id)`, `recentDocumentsByBusiness(id)`                                               | technically yes. They are surfaced through the Charges tab rather than given their own tabs (§2.3)                                                      |
+| Need                        | Existing query                                                                                                     | Works with a tax-category id?                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Entity fields               | `taxCategory(id)`: name, irsCode, isActive, taxExcluded, sortCode, createdAt, businesses                           | yes. `hashavshevetName` is accepted on input but not exposed on output, and stays that way (§9.3)                                      |
+| Charges                     | `allCharges(filters: { byBusinesses: [id] })`, the same as `business/charges-section.tsx`                          | yes. `business_array` in `ChargesProvider` takes the union of transaction, document, ledger (all four slots) and misc-expense entities |
+| Ledger records              | `ledgerRecordsByFinancialEntity(id)` (business page) or `ledgerRecordsByFilters(financialEntityIds, dates, limit)` | the first is buggy (§1.5); the second is correct, date-bounded and limited (default 10 000, `ORDER BY invoice_date`)                   |
+| Running balance             | `businessTransactionsFromLedgerRecords(filters: { businessIDs: [id], fromDate, toDate })`                          | yes. It loads FEs through `FinancialEntitiesProvider` and already supports `type: TAX_CATEGORY` (`business-ledger-filters.tsx`)        |
+| Businesses defaulting to it | `TaxCategory.businesses`, or `allBusinesses(filters: { taxCategoryIds: [id] })`                                    | yes                                                                                                                                    |
+| Transactions / documents    | `transactionsByFinancialEntity(id)`, `recentDocumentsByBusiness(id)`                                               | technically yes. They are surfaced through the Charges tab rather than given their own tabs (§2.3)                                     |
 
 ### 1.5 Pre-existing defects found along the way
 
@@ -126,7 +128,8 @@ last one links to `ROUTES.TAX_CATEGORIES` with a `// TODO: Link to specific tax 
   never returned. Owner scoping falls back to RLS only, which means the whole read scope in a
   multi-business session. The loader also feeds ledger generation (`recovery-reserve.helper.ts`,
   `vacation-reserve.helper.ts`, `foreign-securities-ledger-generation.resolver.ts`), so fixing it
-  changes generated ledgers. It gets a **separate PR** (§7). The new page does not use it.
+  changes generated ledgers. It is a **follow-up outside this stack** (§10). The new page does not
+  use it.
 - **`updateTaxCategory` reactivates on edit** (`tax-categories.resolver.ts`): it passes
   `isActive: fields.isActive ?? true` to `updateFinancialEntity` (`COALESCE($isActive, is_active)`).
   Any name, sort code or IRS code edit on an inactive category therefore makes it active again. The
@@ -149,8 +152,9 @@ last one links to `ROUTES.TAX_CATEGORIES` with a `// TODO: Link to specific tax 
 - `/tax-categories/:taxCategoryId` with `?tab=details|charges|ledger|balance|businesses`. The
   default is `details`. An unknown `tab` falls back to the default; the business page renders an
   empty body in that case today.
-- The ledger and balance tabs take `?year=YYYY` (default: the current year, or `all`). Links can
-  then reproduce a view.
+- The ledger and balance tabs take `?year=YYYY|all`. The tax category page defaults to the current
+  calendar year; the business page defaults to `all`, which is what it shows today. Links can then
+  reproduce a view.
 - `/tax-categories/:taxCategoryId/ledger` is the full-screen ledger. A thin
   `TaxCategoryLedgerScreen` reads the param and renders
   `<BusinessLedgerRecordsSingle businessId={taxCategoryId} />`, mirroring
@@ -169,14 +173,13 @@ It has the same sticky layout as `BusinessHeader` and is rendered through the sh
 - Title: the name. Badges: **Tax category** (so it is never mistaken for a business),
   Active/Inactive, and **Tax excluded** when set.
 - Subtitle: `Tax category ID: <uuid>`.
-- Facts on the right: Sort code (`key — name`), IRS code, Hashavshevet name (when set), Since
-  (`createdAt`).
+- Facts on the right: Sort code (`key — name`), IRS code, Since (`createdAt`).
 
 ### 2.3 Tabs
 
 | Tab          | Content                                                                                                                                                                                                                                                                                                                                                                                   | Data                                                                                     |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `details`    | An in-page edit form: name, sort code (`SortCodeSelect`, auto-fills IRS code), IRS code, Hashavshevet name, Tax excluded, Active. Read-only created and updated dates. Save is shown only to editor roles (`business_owner`, `accountant`; same pattern as `business/admin/securities-settings-section.tsx`).                                                                             | page fragment; `useUpdateTaxCategory`                                                    |
+| `details`    | An in-page edit form: name, sort code (`SortCodeSelect`, auto-fills IRS code), IRS code, Tax excluded, Active. Save is shown only to editor roles (`business_owner`, `accountant`; same pattern as `business/admin/securities-settings-section.tsx`); other roles see the form disabled.                                                                                                  | page fragment; `useUpdateTaxCategory`                                                    |
 | `charges`    | Paginated charges table with merge, as on the business page. Description: "Charges whose transactions, documents or ledger records reference this tax category". An "Open in All Charges" link goes to `ROUTES.CHARGES.ALL({ byBusinesses: [id] })`. The all-charges filter already offers tax categories (`useGetFinancialEntities` in `charges-filters/sections/entities-section.tsx`). | `allCharges(filters: { byBusinesses: [id], byOwners: [adminBusinessId] })`               |
 | `ledger`     | `LedgerTable` (client-paginated at 100 rows) with a year picker. When the result size equals the limit, a "showing the first N records, narrow the period" notice appears.                                                                                                                                                                                                                | `ledgerRecordsByFilters({ financialEntityIds: [id], fromAnyDate, toAnyDate, ownerIds })` |
 | `balance`    | `BusinessExtendedInfo` (running ILS and per-currency balances), bounded by the same year, plus a full-screen button to `/tax-categories/:id/ledger`.                                                                                                                                                                                                                                      | `businessTransactionsFromLedgerRecords`                                                  |
@@ -186,10 +189,10 @@ These tabs are deliberately left out:
 
 - **Contact, Config (business), Security, Contracts, Integrations, Accounts, Admin.** They are
   business-only.
-- **Transactions and Documents tabs.** A tax category is rarely a direct counterparty of
-  transactions or documents. When it is, those charges already appear under Charges, because
-  `business_array` includes transaction and document entities, and their rows expand from there.
-  Revisit if users ask for them (§9).
+- **Transactions and Documents tabs** (decided, §9.5). A tax category is rarely a direct
+  counterparty of transactions or documents. When it is, those charges already appear under Charges,
+  because `business_array` includes transaction and document entities, and their rows expand from
+  there.
 
 Radix `TabsContent` unmounts inactive tabs, so each section's query runs only when its tab opens.
 That matters for heavy categories such as Input VAT.
@@ -331,16 +334,16 @@ needed. Run `yarn generate` once afterwards.
 
 ## 4. Server and GraphQL changes
 
-All of these are additive or bug fixes. No field is removed or renamed.
+These are bug fixes and documentation only. No field is added, removed or renamed.
 
-| Change                                                                                                                                                                                              | Where                                                                     | Compatibility                               |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------- |
-| `TaxCategory.hashavshevetName: String` with resolver `parent => parent.hashavshevet_name ?? null`. Without it the default resolver serves `null`, the trap `tax-category-fields.test.ts` documents. | `tax-categories.graphql.ts`, `tax-categories.resolver.ts`                 | additive, nullable                          |
-| `Query.taxCategory`: `GraphQLError(…, { extensions: { code: 'NOT_FOUND' } })` for a miss; a plain `Error` (masked) for a DB failure                                                                 | `tax-categories.resolver.ts`                                              | error shape only                            |
-| `Query.financialEntity`: the same treatment                                                                                                                                                         | `financial-entities.resolver.ts`                                          | error shape only (masked → visible message) |
-| `updateTaxCategory`: `isActive: fields.isActive ?? null`                                                                                                                                            | `tax-categories.resolver.ts`                                              | bug fix                                     |
-| _(separate PR)_ `getLedgerRecordsByFinancialEntityIds`: match `credit_entity2` and parenthesise the ORs before `AND owner_id`                                                                       | `ledger.provider.ts`                                                      | changes ledger-generation inputs (§8)       |
-| _(optional, see §9)_ `ChargeFilter.byTaxCategories: [UUID!]`, filtering `enriched_charges.tax_category_id`, which is already computed as `COALESCE(c.tax_category_id, tcm.tax_category_id)`         | `charges.graphql.ts`, `filtered-charges.helper.ts`, `charges.provider.ts` | additive input field                        |
+| Change                                                                                                                              | Where                            | Compatibility                               |
+| ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------- |
+| `Query.taxCategory`: `GraphQLError(…, { extensions: { code: 'NOT_FOUND' } })` for a miss; a plain `Error` (masked) for a DB failure | `tax-categories.resolver.ts`     | error shape only                            |
+| `Query.financialEntity`: the same treatment                                                                                         | `financial-entities.resolver.ts` | error shape only (masked → visible message) |
+| `updateTaxCategory`: `isActive: fields.isActive ?? null`                                                                            | `tax-categories.resolver.ts`     | bug fix                                     |
+
+The ledger-by-entity SQL fix (§1.5) and a `ChargeFilter.byTaxCategories` filter are out of scope
+(§10).
 
 Two existing behaviours are reused and documented rather than changed:
 
@@ -367,7 +370,7 @@ what both detail pages use, and contains no business-only code.
 | `sections/ledger-section.tsx`: `LedgerSection({ entityId, defaultYear })` on `ledgerRecordsByFilters`. Businesses default to `'all'` (today's behaviour, now including `credit_entity2` rows); tax categories default to the current year.                                                                                                                                                 | `business/ledger-section.tsx`                                  | both                                                                                              |
 | `sections/balance-section.tsx`: `BalanceSection({ entityId, fullscreenHref, filter })`                                                                                                                                                                                                                                                                                                     | `business/balance-section.tsx`                                 | both                                                                                              |
 | `common/financial-entity-link.tsx` and `getFinancialEntityHref` (§3.2)                                                                                                                                                                                                                                                                                                                     | nine inline `<Link>`s                                          | all financial-entity link sites                                                                   |
-| `common/forms/tax-category-form.tsx`: `TaxCategoryForm({ taxCategory, onSaved, submitLabel })`, built on `ModifyTaxCategoryFields`, which gains `hashavshevetName` and `isActive` fields. Defaults now include `taxExcluded` and `isActive`.                                                                                                                                               | `EditTaxCategoryForm` in `common/modals/edit-tax-category.tsx` | the edit modal (list page) and the Details tab                                                    |
+| `common/forms/tax-category-form.tsx`: `TaxCategoryForm({ data, onSaved, readOnly })` with fragment `TaxCategoryFormFields`, built on `ModifyTaxCategoryFields`, which gains an Active switch (edit mode only). Defaults now include `taxExcluded` and `isActive`.                                                                                                                          | `EditTaxCategoryForm` in `common/modals/edit-tax-category.tsx` | the edit modal (list page) and the Details tab                                                    |
 
 These stay where they are. `business/transactions-section.tsx` and `documents-section.tsx` already
 take any entity id but have a single consumer, so they move only when a second one appears. Contact,
@@ -377,14 +380,14 @@ The new page lives in `client/src/components/tax-category/`, beside `tax-categor
 the same way `business/` sits beside `businesses/`:
 
 - `index.tsx`: `TaxCategoryPage` with fragment
-  `TaxCategoryPage on TaxCategory { id ...TaxCategoryHeader ...TaxCategoryDetailsSection businesses { id name } }`.
-- `tax-category-header.tsx` (fragment `TaxCategoryHeader`), `details-section.tsx` (fragment
-  `TaxCategoryDetailsSection`), and `businesses-section.tsx`.
+  `TaxCategoryPage on TaxCategory { id ...TaxCategoryHeader ...TaxCategoryFormFields businesses { id name } }`.
+- `tax-category-header.tsx` (fragment `TaxCategoryHeader`), `details-section.tsx`, and
+  `businesses-section.tsx`.
 - The screen is `components/screens/tax-categories/tax-category.tsx` (`TaxCategoryScreen`) and the
   loader is `router/loaders/tax-category-loader.ts`, both modelled on the business ones. The screen
   takes loader data as the source of truth and refreshes with `useRevalidator()` after a save. It
-  does not use `loaderData || data` (§1.5). The business screen gets the same fix in the extraction
-  PR.
+  does not use `loaderData || data` (§1.5). The business screen gets the same fix in its own early
+  step ([plan.md](./plan.md), step 4).
 
 ## 6. Testing strategy
 
@@ -430,32 +433,24 @@ without a backend. New stories:
 
 **Server**
 
-- `resolvers/__tests__/tax-category-fields.test.ts`: add a `hashavshevetName` row, including the
-  `null` case.
 - New `tax-category-query.test.ts` and `financial-entity-query.test.ts`, mirroring
   `business-query.test.ts`: `NOT_FOUND` on a miss, and a masked error on a loader failure.
 - An `updateTaxCategory` unit test: omitting `isActive` passes `null` to `updateFinancialEntity`.
-- In the separate ledger PR: an integration test in the style of
-  `businesses-filters.integration.test.ts` that seeds records with the entity in each of the four
-  slots and for two owners. The ledger scenario integration tests must stay green.
 
-## 7. Delivery plan (small PRs, squash-merged)
+Each step in [plan.md](./plan.md) lists its own test cases.
 
-1. **Server**: `hashavshevetName`, the `NOT_FOUND` codes, the `isActive` fix, and the `byBusinesses`
-   description (no client change).
-2. **Client, refactor only**: the `financial-entity/` shell, header and sections. The business page
-   moves onto them, `BusinessScreen` stops showing stale loader data, and `shouldRevalidate` is
-   added. Business tab URLs stay the same.
-3. **Client, the page**: the tax-category route, screen, loader and page, `ROUTES.TAX_CATEGORIES` as
-   an object, `TaxCategoryForm`, and the new entry points from §2.4.
-4. **Client, the links**: `FinancialEntityLink`, `__typename` in the §1.3 fragments, and the
-   self-healing loaders from §3.3. This PR closes the bug.
-5. **Server, separate**: the ledger-by-entity SQL fix (§1.5), after an accountant reviews its effect
-   on reserve and securities ledgers.
-6. _Optional_: `ChargeFilter.byTaxCategories` and a charges-tab toggle (§9).
+## 7. Delivery plan
 
-PR 3 has to land before PR 4. Otherwise tax-category links would point at a route that does not
-exist yet. If the bug fix is wanted first, PR 4's loader redirect can ship alone once PR 3 is in.
+[plan.md](./plan.md) breaks the work into 18 stacked PRs of roughly 100–400 changed lines each.
+Every step ships with its tests and leaves no unused code behind. Three milestones:
+
+- **Steps 1–7** are small fixes and the shell extraction. The business page moves onto each shared
+  piece as it is extracted.
+- **Steps 8–9** add the page and the self-healing loaders. Every tax-category link lands on the new
+  page from step 9 on, which fixes the reported bug.
+- **Steps 10–18** make the links canonical, add the remaining tabs, and add the new entry points.
+
+The ledger-by-entity SQL fix is not part of the stack (§10).
 
 ## 8. Risks
 
@@ -466,10 +461,9 @@ exist yet. If the bug fix is wanted first, PR 4's loader redirect can ship alone
     ledger, so it must be year-bounded by default.
   - The Ledger tab caps at the `limit` with ascending order, so an unbounded query would drop the
     newest records. It is year-bounded and shows the truncation notice.
-- **Ledger SQL fix side effects.** Recovery-reserve, vacation-reserve and foreign-securities ledger
-  generation will start seeing `credit_entity2` rows, and owner scoping will tighten. That is
-  correct, but it can change regenerated ledgers. Hence the separate PR, the review, and locked
-  periods (`lockLedgerRecords`) as the guard.
+- **Ledger tab limit.** `ledgerRecordsByFilters` caps results at 10 000, and the business page's
+  Ledger tab is unbounded today, so moving that tab onto it introduces the cap. The truncation
+  notice and the year filter cover it.
 - **Missed `__typename`.** The required `__typename` key on `FinancialEntityRef` makes an omission a
   compile error. The self-healing loaders cover runtime gaps.
 - **Business page regressions from the extraction.** Tab values and the default stay unchanged. The
@@ -478,28 +472,32 @@ exist yet. If the bug fix is wanted first, PR 4's loader redirect can ship alone
 - **Edit permissions.** `updateTaxCategory` requires `business_owner` or `accountant`. Other roles
   see a read-only Details tab instead of an error toast.
 
-## 9. Open questions for the product owner
+## 9. Decisions
 
-1. **Default tab.** This design uses `details` because it is cheap and mirrors the business page's
-   `contact`. A user who clicks "Input VAT" in a ledger row may expect `ledger` or `balance`
-   instead.
-2. **Charges tab semantics.** It currently means "charges that touch this category in transactions,
-   documents or ledger", which needs no server change. Should it also, or instead, offer "charges
-   assigned this tax category" (`charges.tax_category_id` or the business default)? That needs the
-   additive `byTaxCategories` filter.
-3. **Is the Hashavshevet name still relevant?** The frozen `hashavshevet-mesh` package has no
-   consumers. If the name is not needed, drop it from the header and form, and the server field with
-   it.
-4. **System roles.** Should the page show which admin-context roles this category fills? There are
-   about 40 `AdminContextInfo.*TaxCategory` fields (Input VAT, Fee, Exchange rate, and others). This
-   is useful context, but it needs either a large client query or a new `TaxCategory.systemRoles`
-   server field. It is proposed for a follow-up.
-5. **Transactions and Documents tabs** for categories that are direct counterparties. They are left
-   out for now (§2.3). Are there real cases?
-6. **Default period** for ledger and balance: the current calendar year, or the last 12 months?
+The team lead decided these open questions. The user may still override them.
+
+1. **Default tab:** `details`.
+2. **Charges tab:** "charges that touch this category", using the existing `byBusinesses` filter.
+   There is no `byTaxCategories` filter (§10).
+3. **Hashavshevet name:** dropped. No new server field, and nothing in the header or the form.
+4. **System roles** (which `AdminContextInfo.*TaxCategory` roles a category fills): out of scope,
+   left as a follow-up.
+5. **Transactions and Documents tabs:** not added.
+6. **Default period** for the ledger and balance tabs: the current calendar year.
 
 ## 10. Out of scope
 
+- **The ledger-by-entity SQL fix** (§1.5) is a separate follow-up, outside this stack. Fixing it
+  means recovery-reserve, vacation-reserve and foreign-securities ledger generation start seeing
+  `credit_entity2` rows, and owner scoping tightens. That is correct, but it can change regenerated
+  ledgers, so it needs an accountant's review. Its test should be an integration test in the style
+  of `businesses-filters.integration.test.ts` that seeds the entity in each of the four slots and
+  for two owners, and the ledger scenario integration tests must stay green. Locked periods
+  (`lockLedgerRecords`) guard closed years.
+- `ChargeFilter.byTaxCategories` ("charges assigned this tax category"). The Charges tab uses
+  `byBusinesses` (§9.2).
+- Exposing `TaxCategory.hashavshevetName` (§9.3).
+- A "system roles" panel (§9.4), and Transactions or Documents tabs (§9.5).
 - Creating, deleting or merging tax categories from the page.
   `FinancialEntitiesProvider.deleteFinancialEntityById` and `replaceFinancialEntity` handle the tax
   category type, but no tax-category mutation reaches them. Only `mergeBusinesses` calls
