@@ -19,7 +19,7 @@ export interface EntityTab<T extends string = string> {
 export interface EntityPageLayoutProps<T extends string> {
   header: ReactNode;
   tabs: readonly EntityTab<T>[];
-  /** Shown for a missing, unknown or disabled `?tab=`; must itself be an enabled tab. */
+  /** Shown for a missing, unknown or disabled `?tab=`. If it is not enabled, the first enabled tab is. */
   defaultTab: T;
 }
 
@@ -58,9 +58,12 @@ export function EntityPageLayout<T extends string>({
 
   const enabledTabs = tabs.filter(tab => tab.enabled !== false);
   const listedTabs = enabledTabs.filter(tab => tab.listed !== false);
+  const fallbackTab = enabledTabs.some(tab => tab.value === defaultTab)
+    ? defaultTab
+    : (enabledTabs[0]?.value ?? defaultTab);
   const [activeTab, setTab] = useEntityTab(
     enabledTabs.map(tab => tab.value),
-    defaultTab,
+    fallbackTab,
   );
 
   return (
