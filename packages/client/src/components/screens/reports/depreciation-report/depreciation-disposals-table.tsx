@@ -16,6 +16,8 @@ import {
   TableHeader,
   TableRow,
 } from '../../../ui/table.js';
+import { useReportLabels, type LabelKey, type ReportLang } from './i18n.js';
+import { Ltr } from './ltr.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -50,21 +52,24 @@ import {
   }
 `;
 
-export const DISPOSAL_TYPE_LABELS: Record<DepreciationDisposalType, string> = {
-  SALE: 'Sale',
-  COST_REFUND: 'Cost refund',
-  WRITE_OFF: 'Write-off',
+export const DISPOSAL_TYPE_LABEL_KEYS: Record<DepreciationDisposalType, LabelKey> = {
+  SALE: 'disposalTypeSale',
+  COST_REFUND: 'disposalTypeCostRefund',
+  WRITE_OFF: 'disposalTypeWriteOff',
 };
 
-const amount = (value: number) =>
-  value < 0 ? `(${formatStringifyAmount(-value, 0)})` : formatStringifyAmount(value, 0);
+const amount = (value: number) => (
+  <Ltr>{value < 0 ? `(${formatStringifyAmount(-value, 0)})` : formatStringifyAmount(value, 0)}</Ltr>
+);
 
 type Props = {
   records: FragmentType<typeof DepreciationReportDisposalsFragmentDoc>[];
+  lang: ReportLang;
 };
 
 /** The report year's sales and write-offs: the working paper behind the disposals columns (1342 / 1399ח) */
-export const DepreciationDisposalsTable = ({ records }: Props): ReactElement | null => {
+export const DepreciationDisposalsTable = ({ records, lang }: Props): ReactElement | null => {
+  const t = useReportLabels(lang);
   const rows = records
     .map(record => getFragmentData(DepreciationReportDisposalsFragmentDoc, record))
     .flatMap(record => record.disposals.map(disposal => ({ record, disposal })))
@@ -79,18 +84,18 @@ export const DepreciationDisposalsTable = ({ records }: Props): ReactElement | n
 
   return (
     <div className="mt-8">
-      <h3 className="text-lg font-bold mb-2">Disposals During the Year</h3>
+      <h3 className="text-lg font-bold mb-2">{t('disposalsTitle')}</h3>
       <Table>
         <TableHeader>
           <TableRow className="border-b border-black">
-            <TableHead>Asset</TableHead>
-            <TableHead>Disposal Date</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead>Disposed Cost</TableHead>
-            <TableHead>Accumulated Depreciation</TableHead>
-            <TableHead>Net Book Value</TableHead>
-            <TableHead>Proceeds</TableHead>
-            <TableHead>Gain / (Loss)</TableHead>
+            <TableHead>{t('asset')}</TableHead>
+            <TableHead>{t('disposalDate')}</TableHead>
+            <TableHead>{t('disposalType')}</TableHead>
+            <TableHead>{t('disposedCost')}</TableHead>
+            <TableHead>{t('accumulatedDepreciation')}</TableHead>
+            <TableHead>{t('netBookValue')}</TableHead>
+            <TableHead>{t('proceeds')}</TableHead>
+            <TableHead>{t('gainLoss')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -98,22 +103,24 @@ export const DepreciationDisposalsTable = ({ records }: Props): ReactElement | n
             <TableRow key={disposal.id}>
               <TableCell>
                 <Link className="underline" to={ROUTES.CHARGES.DETAIL(record.chargeId)}>
-                  {record.description ?? 'Asset'}
+                  <bdi>{record.description ?? t('asset')}</bdi>
                 </Link>
                 {disposal.description && (
-                  <span className="block text-xs text-muted-foreground">
+                  <span dir="auto" className="block text-xs text-muted-foreground">
                     {disposal.description}
                   </span>
                 )}
               </TableCell>
-              <TableCell>{formatTimelessDate(disposal.disposalDate, 'dd/MM/yyyy')}</TableCell>
+              <TableCell>
+                <Ltr>{formatTimelessDate(disposal.disposalDate, 'dd/MM/yyyy')}</Ltr>
+              </TableCell>
               <TableCell>
                 {disposal.charge ? (
                   <Link className="underline" to={ROUTES.CHARGES.DETAIL(disposal.charge.id)}>
-                    {DISPOSAL_TYPE_LABELS[disposal.type]}
+                    {t(DISPOSAL_TYPE_LABEL_KEYS[disposal.type])}
                   </Link>
                 ) : (
-                  DISPOSAL_TYPE_LABELS[disposal.type]
+                  t(DISPOSAL_TYPE_LABEL_KEYS[disposal.type])
                 )}
               </TableCell>
               <TableCell>{amount(disposal.disposedCost.raw)}</TableCell>
@@ -124,7 +131,7 @@ export const DepreciationDisposalsTable = ({ records }: Props): ReactElement | n
             </TableRow>
           ))}
           <TableRow className="font-bold border-b border-black">
-            <TableCell colSpan={3}>Total</TableCell>
+            <TableCell colSpan={3}>{t('total')}</TableCell>
             <TableCell>{amount(total(row => row.disposal.disposedCost.raw))}</TableCell>
             <TableCell>{amount(total(row => row.disposal.accumulatedDepreciation.raw))}</TableCell>
             <TableCell>{amount(total(row => row.disposal.netBookValue.raw))}</TableCell>
