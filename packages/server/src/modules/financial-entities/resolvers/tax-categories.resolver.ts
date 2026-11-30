@@ -53,7 +53,8 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
           ...fields,
           financialEntityId: taxCategoryId,
           irsCode: fields.irsCode ?? null,
-          isActive: fields.isActive ?? true,
+          // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
+          isActive: fields.isActive ?? null,
         });
       }
       const adjustedFields: IUpdateTaxCategoryParams = {
