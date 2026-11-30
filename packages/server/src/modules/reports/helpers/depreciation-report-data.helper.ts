@@ -172,6 +172,15 @@ export type DepreciationReportCategoryGroup = {
 /** The report as the `depreciationReport` query returns it, before the field resolvers round it */
 export type DepreciationReportData = {
   id: string;
+  /**
+   * Internal, not on the schema: the verified admin context owner, whose assets the report holds.
+   * The report keeps only the assets this business owns (on top of row-level security, which may
+   * let through other businesses the user belongs to), whatever `financialEntityId` the filter
+   * names. Field resolvers that show the report's business (form 1342) load this one. It is the
+   * single business the admin context resolves (with a multi-business scope, the primary business
+   * if it is in scope, otherwise the first one), so the report covers one business at a time.
+   */
+  ownerId: string;
   /** Sorted by rate (highest first), then name, then ID */
   categories: DepreciationReportCategoryGroup[];
   summary: DepreciationReportSummaryRecord;
@@ -239,8 +248,8 @@ const DEPRECIATION_REPORT_MAX_YEARS_AHEAD = 5;
 export type DepreciationReportFilters = {
   year: number;
   /**
-   * Only builds the report's IDs; it does not scope the data. Which assets are read comes from
-   * the admin context and row-level security. Defaults to the admin context owner.
+   * Only builds the report's IDs; it does not scope the data. The report holds the admin context
+   * owner's assets only. Defaults to the admin context owner.
    */
   financialEntityId?: string | null;
 };
@@ -248,8 +257,10 @@ export type DepreciationReportFilters = {
 /** Validated filters: a supported year and a resolved financial entity */
 type ResolvedDepreciationReportFilters = {
   year: number;
-  /** Only builds the report's IDs; data scoping comes from the admin context and RLS */
+  /** Only builds the report's IDs; the data is scoped to `ownerId` */
   financialEntityId: string;
+  /** The verified admin context owner: the report keeps only the assets this business owns */
+  ownerId: string;
 };
 
 /**
@@ -288,7 +299,7 @@ async function resolveDepreciationReportFilters(
   if (!financialEntityId) {
     throw new GraphQLError('Unable to resolve financial entity ID');
   }
-  return { year, financialEntityId };
+  return { year, financialEntityId, ownerId };
 }
 
 /* ---------------------------------------- computation ---------------------------------------- */
@@ -354,14 +365,16 @@ function compareCategories(
 }
 
 /**
- * Computes the depreciation report for already-validated filters. Amounts are raw.
+ * Computes the depreciation report for already-validated filters. Amounts are raw. Only the
+ * assets `ownerId` owns get rows: row-level security lets through every business the user is a
+ * member of (an accountant with several clients), so it alone does not scope the report.
  *
  * Pass the operation's `context.injector`: the providers it reads are operation-scoped, so do not
  * call this outside a GraphQL operation.
  */
 async function computeDepreciationReport(
   injector: Injector,
-  { year, financialEntityId }: ResolvedDepreciationReportFilters,
+  { year, financialEntityId, ownerId }: ResolvedDepreciationReportFilters,
 ): Promise<DepreciationReportData> {
   const depreciationRecordsPromise = injector
     .get(DepreciationProvider)
@@ -393,8 +406,12 @@ async function computeDepreciationReport(
       .map(category => [category.id, { category, assets: [] }]),
   );
 
+  // Another business's assets stay off the report. Filtered before any per-asset loading, so
+  // their charges, transactions and disposals are not loaded either.
+  const ownerRecords = depreciationRecords.filter(record => record.owner_id === ownerId);
+
   await Promise.all(
-    depreciationRecords.map(async record => {
+    ownerRecords.map(async record => {
       if (notDepreciatedCategoryIds.has(record.category)) {
         return;
       }
@@ -476,6 +493,7 @@ async function computeDepreciationReport(
 
   return {
     id: `${financialEntityId}-${year}`,
+    ownerId,
     categories,
     summary: {
       id: `${financialEntityId}-${year}`,

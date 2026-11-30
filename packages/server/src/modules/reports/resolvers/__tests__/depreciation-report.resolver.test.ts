@@ -5,11 +5,14 @@ import { ChargesProvider } from '../../../charges/providers/charges.provider.js'
 import { DepreciationCategoriesProvider } from '../../../depreciation/providers/depreciation-categories.provider.js';
 import { DepreciationDisposalsProvider } from '../../../depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
+import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
+import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import type {
   IGetAllDepreciationCategoriesResult,
   IGetDepreciationDisposalsByIdsResult,
   IGetDepreciationRecordsByDatesResult,
 } from '../../../depreciation/types.js';
+import type { Form1342 } from '../../helpers/depreciation-form-1342.helper.js';
 import { depreciationReportResolvers } from '../depreciation-report.resolver.js';
 
 vi.mock('../../../charges/helpers/common.helper.js', () => ({
@@ -288,5 +291,155 @@ describe('depreciationReport with cost refunds', () => {
     expect(recordById(report, 'goodwill')?.reportYearClaimedDepreciation).toBe(8150);
     expect(report.summary.reportYearClaimedDepreciation).toBe(113_830);
     expect(report.summary.reportYearDepreciationCorrection).toBe(0);
+  });
+});
+
+describe('depreciationReport form1342', () => {
+  const OTHER_ID = 'other-business';
+  type AdminRow = {
+    id: string;
+    name: string;
+    vat_number: string | null;
+    tax_assessing_office: string | null;
+    tax_representative_name: string | null;
+    tax_representative_license: string | null;
+  };
+  type BusinessRow = { id: string; name: string; hebrew_name: string | null; vat_number: string | null };
+
+  const ownerAdmin: AdminRow = {
+    id: OWNER_ID,
+    name: 'Owner Ltd',
+    vat_number: '515000000',
+    tax_assessing_office: 'פקיד שומה ירושלים',
+    tax_representative_name: 'ישראל ישראלי',
+    tax_representative_license: '12345',
+  };
+  const ownerBusiness: BusinessRow = {
+    id: OWNER_ID,
+    name: 'Owner Ltd',
+    hebrew_name: 'אונר בע"מ',
+    vat_number: null,
+  };
+  const otherAdmin: AdminRow = {
+    ...ownerAdmin,
+    id: OTHER_ID,
+    name: 'Other Ltd',
+    vat_number: '511111111',
+  };
+  const otherBusiness: BusinessRow = {
+    id: OTHER_ID,
+    name: 'Other Ltd',
+    hebrew_name: 'אחר בע"מ',
+    vat_number: '511111111',
+  };
+
+  /** Loaders that answer by ID, and record the IDs they were asked for */
+  function withBusinesses(base: Injector, admins: AdminRow[], businesses: BusinessRow[]) {
+    const loadedIds: string[] = [];
+    const extra = new Map<unknown, unknown>([
+      [
+        AdminBusinessesProvider,
+        {
+          getAdminBusinessByIdLoader: {
+            load: async (id: string) => {
+              loadedIds.push(id);
+              return admins.find(admin => admin.id === id);
+            },
+          },
+        },
+      ],
+      [
+        BusinessesProvider,
+        {
+          getBusinessByIdLoader: {
+            load: async (id: string) => {
+              loadedIds.push(id);
+              return businesses.find(business => business.id === id);
+            },
+          },
+        },
+      ],
+    ]);
+    const injector = {
+      get: (token: unknown) => extra.get(token) ?? base.get(token as typeof AdminBusinessesProvider),
+    } as unknown as Injector;
+    return { injector, loadedIds };
+  }
+
+  async function runForm(
+    admins: AdminRow[],
+    businesses: BusinessRow[],
+    financialEntityId: string | null = OWNER_ID,
+  ): Promise<{ form: Form1342; loadedIds: string[] }> {
+    const { injector, loadedIds } = withBusinesses(makeInjector(records), admins, businesses);
+    const query = (depreciationReportResolvers.Query as Record<string, AnyResolver>)
+      .depreciationReport;
+    const report = await query({}, { filters: { year: 2024, financialEntityId } }, { injector }, {});
+    const field = (
+      depreciationReportResolvers.DepreciationReportResult as Record<string, AnyResolver>
+    ).form1342;
+    const form = (await field(report, {}, { injector }, {})) as Form1342;
+    return { form, loadedIds };
+  }
+
+  it('builds the form from the computed report and the admin business', async () => {
+    const { form } = await runForm([ownerAdmin], [ownerBusiness]);
+
+    expect(form.header).toEqual({
+      taxFileNumber: '515000000',
+      name: 'אונר בע"מ',
+      taxYear: 2024,
+      assessingOffice: 'פקיד שומה ירושלים',
+    });
+    expect(form.footer.representative.line).toBe(
+      'שם המייצג לזיהוי בלבד: רו"ח ישראל ישראלי מ.ר. 12345',
+    );
+    expect(form.totalYearDepreciation).toBe(259_074);
+
+    const software = form.rows.find(row => row.id.endsWith('-software'));
+    expect(software).toMatchObject({
+      originalCost: 592_000,
+      yearChanges: -59_200,
+      totalDepreciableCost: 532_800,
+      yearDepreciation: 175_824,
+      pastAccumulatedDepreciation: 64_549,
+      totalDepreciation: 240_373,
+      netValue: 292_427,
+      notes: [{ code: 'מ', text: 'מחיר מקורי לפני קיזוז ₪592,000' }],
+    });
+    expect(software?.claimedRate).toBeCloseTo(33, 10);
+
+    const goodwill = form.rows.find(row => row.id.endsWith('-goodwill'));
+    expect(goodwill).toMatchObject({
+      totalDepreciableCost: 0,
+      claimedRate: null,
+      notes: [{ code: 'מ', text: 'מחיר מקורי לפני קיזוז ₪222,000' }],
+    });
+  });
+
+  it('names the admin context owner, whose assets the report holds, whatever entity the filter names', async () => {
+    const admins = [ownerAdmin, otherAdmin];
+    const businesses = [ownerBusiness, otherBusiness];
+
+    for (const financialEntityId of [OTHER_ID, 'no-such-business', null]) {
+      const { form, loadedIds } = await runForm(admins, businesses, financialEntityId);
+      expect(form.header).toMatchObject({ taxFileNumber: '515000000', name: 'אונר בע"מ' });
+      expect(new Set(loadedIds)).toEqual(new Set([OWNER_ID]));
+    }
+  });
+
+  it('works for a business that is not an admin business, without its settings', async () => {
+    const { form } = await runForm([], [{ ...ownerBusiness, vat_number: '514000000' }]);
+
+    expect(form.header).toMatchObject({
+      taxFileNumber: '514000000',
+      name: 'אונר בע"מ',
+      assessingOffice: null,
+    });
+    expect(form.footer.representative).toEqual({ name: null, license: null, line: null });
+  });
+
+  it('fails when the owner business does not exist', async () => {
+    await expect(runForm([], [])).rejects.toThrow(`Business ID="${OWNER_ID}" not found`);
   });
 });
