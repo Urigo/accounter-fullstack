@@ -272,7 +272,7 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
               </TabsContent>
 
               <TabsContent value="integrations" className="mt-0">
-                <IntegrationsSection data={business} />
+                <IntegrationsSection data={business} refetchBusiness={refetchBusiness} />
               </TabsContent>
 
               <TabsContent value="charts" className="mt-0">
@@ -288,7 +288,7 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
               </TabsContent>
               <TabsContent value="admin" className="mt-0">
                 <div className="flex flex-col gap-4">
-                  <AdminBusinessSection data={business} />
+                  <AdminBusinessSection data={business} refetchBusiness={refetchBusiness} />
                   <SecuritiesSettingsSection adminBusinessId={business.id} />
                   <DepreciationSettingsSection adminBusinessId={business.id} />
                 </div>

@@ -47,6 +47,39 @@ describe('shouldRevalidateEntityScreen', () => {
     },
   );
 
+  describe('after a mutation', () => {
+    const SEARCH_ONLY = {
+      currentUrl: new URL('/businesses/b1?tab=contact', ORIGIN),
+      nextUrl: new URL('/businesses/b1?tab=charges', ORIGIN),
+    };
+
+    it.each([true, false])(
+      'defers to the default for a form submission (default %s)',
+      defaultShouldRevalidate => {
+        expect(
+          shouldRevalidateEntityScreen({
+            ...SEARCH_ONLY,
+            formMethod: 'POST',
+            defaultShouldRevalidate,
+          } as ShouldRevalidateFunctionArgs),
+        ).toBe(defaultShouldRevalidate);
+      },
+    );
+
+    it.each([true, false])(
+      'defers to the default when an action returned (default %s)',
+      defaultShouldRevalidate => {
+        expect(
+          shouldRevalidateEntityScreen({
+            ...SEARCH_ONLY,
+            actionResult: null,
+            defaultShouldRevalidate,
+          } as ShouldRevalidateFunctionArgs),
+        ).toBe(defaultShouldRevalidate);
+      },
+    );
+  });
+
   it.each([true, false])(
     'defers to the default for identical URLs, as a revalidator call has (default %s)',
     defaultShouldRevalidate => {
