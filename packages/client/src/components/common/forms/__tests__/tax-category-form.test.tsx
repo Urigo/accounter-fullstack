@@ -24,8 +24,19 @@ vi.mock('../../../../hooks/use-update-tax-category.js', () => ({
 }));
 
 vi.mock('../../inputs/sort-code-select.js', () => ({
-  SortCodeSelect: ({ value }: { value?: number | string | null }) => (
-    <span data-testid="sort-code-select">{value}</span>
+  /** Shows the selected key and offers a button that picks a sort code the way the real select
+   * does when it hands over the key as text */
+  SortCodeSelect: ({
+    value,
+    onChange,
+  }: {
+    value?: number | string | null;
+    onChange: (value: never) => void;
+  }) => (
+    <>
+      <span data-testid="sort-code-select">{value}</span>
+      <button type="button" data-testid="pick-sort-code" onClick={() => onChange('900' as never)} />
+    </>
   ),
 }));
 
@@ -133,6 +144,45 @@ describe('TaxCategoryForm', () => {
         taxExcluded: true,
         isActive: false,
       },
+    });
+  });
+
+  it('saves a picked sort code as a number', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render();
+
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ sortCode: 900 }),
+    });
+  });
+
+  it('saves the active switch turned off', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render({ isActive: true });
+
+    act(() => switchOf('Active')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ isActive: false }),
+    });
+  });
+
+  it('saves the tax excluded switch turned on', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render({ taxExcluded: false });
+
+    act(() => switchOf('Tax excluded category')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ taxExcluded: true }),
     });
   });
 
