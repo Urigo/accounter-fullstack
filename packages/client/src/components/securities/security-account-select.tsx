@@ -19,7 +19,12 @@ interface Props {
 
 /**
  * Narrows a securities view to one account's holdings, or shows them all added up. Renders
- * nothing with fewer than two accounts — one account's view is then the whole view.
+ * nothing with fewer than two accounts, since there is then no choice worth offering.
+ *
+ * `accounts` lists only the accounts an execution could be traded back to — executions whose
+ * bank/branch/account matches no bank financial account are left out of it, yet still count
+ * under "All accounts". So a tenant with one listed account plus such executions gets no picker
+ * and cannot see the listed account alone; the combined view is the only one offered.
  */
 export function SecurityAccountSelect({
   accounts,

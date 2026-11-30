@@ -9,6 +9,10 @@ import { securityBusinessesResolvers } from '../security-businesses.resolver.js'
 
 // Synthetic values only — never lifted from a real bank capture.
 const FUND = 'business-fund';
+/** Only ever traded in the main account. */
+const MAIN_ONLY = 'business-main-only';
+/** A security business nothing was ever ingested against. */
+const NEVER_TRADED = 'business-never-traded';
 const MAIN = 'account-main';
 const KIDS = 'account-kids';
 const CARD = 'account-card';
@@ -40,6 +44,8 @@ const executions = [
   execution('main-sell', 100_000, SELL, '10'),
 ];
 
+const mainOnlyExecutions = [execution('main-only-buy', 100_000, BUY, '5')];
+
 const financialAccounts = [
   { id: MAIN, account_name: 'Main brokerage', account_number: '100000' },
   { id: KIDS, account_name: 'Kids savings', account_number: '200000' },
@@ -49,13 +55,22 @@ const injector = {
   get: (token: unknown) => {
     if (token === SecurityBusinessesProvider) {
       return {
-        getAllSecurityBusinesses: async () => [{ id: FUND, isin: 'ZZ0000000001', eng_name: 'Fund' }],
+        getAllSecurityBusinesses: async () => [
+          { id: FUND, isin: 'ZZ0000000001', eng_name: 'Fund' },
+          { id: MAIN_ONLY, isin: 'ZZ0000000002', eng_name: 'Main only' },
+          { id: NEVER_TRADED, isin: 'ZZ0000000003', eng_name: 'Never traded' },
+        ],
         getSecurityBusinessByIdLoader: { load: async () => ({ id: FUND, isin: 'ZZ0000000001' }) },
       };
     }
     if (token === ForeignSecuritiesProvider) {
       return {
-        getExecutionsBySecurityBusiness: async () => new Map([[FUND, executions]]),
+        getExecutionsBySecurityBusiness: async () =>
+          new Map([
+            [FUND, executions],
+            [MAIN_ONLY, mainOnlyExecutions],
+            [NEVER_TRADED, []],
+          ]),
         getSecurityBusinessHistory: async () => ({
           executions,
           transactionByExecutionId: new Map([
@@ -121,8 +136,20 @@ describe('securityHoldings by account', () => {
       { injector },
     );
 
-    expect(holdings).toHaveLength(1);
-    expect(holdings[0]!.position.quantity).toBe(3);
+    expect(holdings.map(holding => [holding.id, holding.position.quantity])).toEqual([
+      [FUND, 3],
+      [MAIN_ONLY, 5],
+    ]);
+  });
+
+  it('still lists a never-traded security as closed across every account', async () => {
+    const holdings = await query.securityHoldings(
+      null,
+      { includeClosed: true, financialAccountId: null },
+      { injector },
+    );
+
+    expect(holdings.map(holding => holding.id)).toEqual([FUND, MAIN_ONLY, NEVER_TRADED]);
   });
 
   it("counts only the picked account's executions", async () => {
@@ -132,6 +159,9 @@ describe('securityHoldings by account', () => {
       { injector },
     );
 
+    // Neither the main-only security nor the never-traded one is a closed position of this
+    // account: it never held them.
+    expect(holdings.map(holding => holding.id)).toEqual([FUND]);
     expect(holdings[0]!.position.quantity).toBe(3);
   });
 
@@ -147,8 +177,11 @@ describe('securityHoldings by account', () => {
       { injector },
     );
 
-    expect(open).toHaveLength(0);
-    expect(all[0]!.position.quantity).toBe(0);
+    expect(open.map(holding => holding.id)).toEqual([MAIN_ONLY]);
+    expect(all.map(holding => [holding.id, holding.position.quantity])).toEqual([
+      [FUND, 0],
+      [MAIN_ONLY, 5],
+    ]);
   });
 
   it('holds nothing for an account that cannot stand for an execution', async () => {
@@ -158,8 +191,7 @@ describe('securityHoldings by account', () => {
       { injector },
     );
 
-    expect(holdings[0]!.position.quantity).toBe(0);
-    expect(holdings[0]!.position.historyStartDate).toBeNull();
+    expect(holdings).toEqual([]);
   });
 });
 

@@ -19,7 +19,7 @@ import { calculateSecurityPosition, isOpenPosition } from '../helpers/security-p
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../providers/security-execution-charges.provider.js';
-import type { ForeignSecuritiesModule } from '../types.js';
+import type { ForeignSecuritiesModule, SecurityHoldingProto } from '../types.js';
 
 /**
  * Falls back to the schema default, which graphql-js applies for an omitted argument but not for
@@ -102,27 +102,28 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         executionAccountFilter(injector, financialAccountId),
       ]);
 
-      return (
-        securityBusinesses
-          .map(securityBusiness => ({
-            id: securityBusiness.id,
-            security: securityBusiness,
-            position: {
-              id: securityBusiness.id,
-              ...calculateSecurityPosition(
-                byAccount(executionsByBusinessId.get(securityBusiness.id) ?? []),
-              ),
-            },
-          }))
-          // Closed positions are the bulk of a long-lived portfolio, so the screen asks for them
-          // explicitly. A security with nothing ingested against it reads as closed too.
-          .filter(holding => includeClosed || isOpenPosition(holding.position))
-          // Ordered here so an unsorted render is stable across requests.
-          .sort((a, b) =>
-            (a.security.eng_name ?? a.security.isin).localeCompare(
-              b.security.eng_name ?? b.security.isin,
-            ),
-          )
+      const holdings: SecurityHoldingProto[] = [];
+      for (const securityBusiness of securityBusinesses) {
+        const executions = byAccount(executionsByBusinessId.get(securityBusiness.id) ?? []);
+        const position = { id: securityBusiness.id, ...calculateSecurityPosition(executions) };
+
+        // Closed positions are the bulk of a long-lived portfolio, so the screen asks for them
+        // explicitly. Across every account, a security with nothing ingested against it reads as
+        // closed too. Narrowed to one account, a security that account never traded is not one of
+        // its closed positions — it is simply none of that account's business.
+        const keep = includeClosed
+          ? !financialAccountId || executions.length > 0
+          : isOpenPosition(position);
+        if (keep) {
+          holdings.push({ id: securityBusiness.id, security: securityBusiness, position });
+        }
+      }
+
+      // Ordered here so an unsorted render is stable across requests.
+      return holdings.sort((a, b) =>
+        (a.security.eng_name ?? a.security.isin).localeCompare(
+          b.security.eng_name ?? b.security.isin,
+        ),
       );
     },
     securityAccounts: async (_, __, { injector }) => {
