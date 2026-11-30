@@ -1,9 +1,16 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import {
+  distinctExecutionAccountKeys,
+  filterExecutionsByAccount,
+  type AccountedExecution,
+} from '../helpers/security-account.helper.js';
 import {
   tradeTypeToRaw,
   transactionTypeToRaw,
@@ -24,6 +31,53 @@ const DEFAULT_SECURITY_EXECUTIONS_LIMIT = 100;
 const positionAmount = (value: number | null, currency: string | null) =>
   value == null || currency == null ? null : formatFinancialAmount(value, currency);
 
+/**
+ * Narrows executions to one financial account, or leaves them be when none is asked for. An
+ * account that cannot stand for an execution's account (unknown, not a bank account, a
+ * non-numeric number) narrows to nothing rather than erroring — it simply holds nothing here.
+ */
+async function executionAccountFilter(
+  injector: Injector,
+  financialAccountId: string | null | undefined,
+): Promise<<T extends AccountedExecution>(executions: readonly T[]) => readonly T[]> {
+  if (!financialAccountId) {
+    return executions => executions;
+  }
+  const tuple = (
+    await injector.get(ForeignSecuritiesProvider).getAccountTuples([financialAccountId])
+  ).get(financialAccountId);
+  if (!tuple) {
+    return () => [];
+  }
+  return executions => filterExecutionsByAccount(executions, tuple);
+}
+
+/** The financial accounts the executions were traded in, by name */
+async function accountsOfExecutions(injector: Injector, executions: Iterable<AccountedExecution>) {
+  const accountIdByTuple = await injector
+    .get(ForeignSecuritiesProvider)
+    .getFinancialAccountIdsByTuple();
+  const accountIds = new Set<string>();
+  for (const key of distinctExecutionAccountKeys(executions)) {
+    const accountId = accountIdByTuple.get(key);
+    if (accountId) {
+      accountIds.add(accountId);
+    }
+  }
+
+  const accounts = await injector
+    .get(FinancialAccountsProvider)
+    .getFinancialAccountByAccountIDLoader.loadMany([...accountIds]);
+  return accounts
+    .filter(
+      (account): account is Exclude<(typeof accounts)[number], Error | undefined | null> =>
+        account != null && !(account instanceof Error),
+    )
+    .sort((a, b) =>
+      (a.account_name ?? a.account_number).localeCompare(b.account_name ?? b.account_number),
+    );
+}
+
 export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
   Query: {
     allSecurityBusinesses: async (_, __, { injector }) => {
@@ -41,13 +95,12 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
           business != null && !(business instanceof Error),
       );
     },
-    securityHoldings: async (_, { includeClosed }, { injector }) => {
-      const securityBusinesses = await injector
-        .get(SecurityBusinessesProvider)
-        .getAllSecurityBusinesses();
-      const executionsByBusinessId = await injector
-        .get(ForeignSecuritiesProvider)
-        .getExecutionsBySecurityBusiness();
+    securityHoldings: async (_, { includeClosed, financialAccountId }, { injector }) => {
+      const [securityBusinesses, executionsByBusinessId, byAccount] = await Promise.all([
+        injector.get(SecurityBusinessesProvider).getAllSecurityBusinesses(),
+        injector.get(ForeignSecuritiesProvider).getExecutionsBySecurityBusiness(),
+        executionAccountFilter(injector, financialAccountId),
+      ]);
 
       return (
         securityBusinesses
@@ -56,7 +109,9 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
             security: securityBusiness,
             position: {
               id: securityBusiness.id,
-              ...calculateSecurityPosition(executionsByBusinessId.get(securityBusiness.id) ?? []),
+              ...calculateSecurityPosition(
+                byAccount(executionsByBusinessId.get(securityBusiness.id) ?? []),
+              ),
             },
           }))
           // Closed positions are the bulk of a long-lived portfolio, so the screen asks for them
@@ -70,7 +125,13 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
           )
       );
     },
-    securityBusinessHistory: async (_, { businessId }, { injector }) => {
+    securityAccounts: async (_, __, { injector }) => {
+      const executionsByBusinessId = await injector
+        .get(ForeignSecuritiesProvider)
+        .getExecutionsBySecurityBusiness();
+      return accountsOfExecutions(injector, [...executionsByBusinessId.values()].flat());
+    },
+    securityBusinessHistory: async (_, { businessId, financialAccountId }, { injector }) => {
       const securityBusiness = await injector
         .get(SecurityBusinessesProvider)
         .getSecurityBusinessByIdLoader.load(businessId);
@@ -79,14 +140,20 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
       }
 
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      const { executions, transactionByExecutionId } = await injector
-        .get(ForeignSecuritiesProvider)
-        .getSecurityBusinessHistory(businessId, ownerId);
+      const [{ executions: allExecutions, transactionByExecutionId }, byAccount] =
+        await Promise.all([
+          injector.get(ForeignSecuritiesProvider).getSecurityBusinessHistory(businessId, ownerId),
+          executionAccountFilter(injector, financialAccountId),
+        ]);
+      // Narrowed only after the pairing: the match is greedy over the security's whole history,
+      // so an account's executions keep exactly the charges the unfiltered view gives them.
+      const executions = byAccount(allExecutions);
 
       return {
         id: businessId,
         security: securityBusiness,
         position: { id: businessId, ...calculateSecurityPosition(executions) },
+        allExecutions,
         executions: executions.map(execution => ({
           id: execution.id,
           execution,
@@ -157,6 +224,9 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
       }
       return (await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId)) ?? null;
     },
+  },
+  SecurityBusinessHistory: {
+    accounts: (history, _, { injector }) => accountsOfExecutions(injector, history.allExecutions),
   },
   SecurityPosition: {
     id: position => position.id,
