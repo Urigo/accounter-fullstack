@@ -5,6 +5,7 @@ import {
   CAPITALIZED_INTEREST_ACTION,
   matchDepositTaxEvents,
   PAID_OUT_INTEREST_ACTION,
+  REDEMPTION_INTEREST_ACTION,
   type DepositMovement,
   type DepositTaxEventRow,
 } from '../deposit-timeline.helper.js';
@@ -36,26 +37,46 @@ function taxRow(
   };
 }
 
-// ILS prime deposit: two top-ups, two partial withdrawals, then close. The bank realized interest on
-// the whole deposit at every event; 14.56 of it was capitalized silently (no transaction), which is
-// exactly what the final withdrawal over-draws by.
+// ILS prime deposit (made-up figures): a top-up and two partial withdrawals, then close. The bank
+// realized interest on the whole deposit at every event; 16 of it was capitalized silently (no
+// transaction), which is exactly what the final withdrawal over-draws by.
 const ilsMovements: DepositMovement[] = [
-  movement('c1', '2025-11-13', -5743.69),
-  movement('c2', '2025-11-19', 14.08),
-  movement('c2', '2025-11-19', 0.01, { isPrincipal: false }),
-  movement('c3', '2025-12-01', -7255.97),
-  movement('c4', '2025-12-03', 19.84),
-  movement('c5', '2025-12-05', 12_980.3),
-  movement('c5', '2025-12-05', 2.69, { isPrincipal: false }),
+  movement('c1', '2025-03-03', -6000),
+  movement('c2', '2025-03-10', 20),
+  movement('c2', '2025-03-10', 0.02, { isPrincipal: false }),
+  movement('c3', '2025-03-20', -8000),
+  movement('c4', '2025-03-24', 25),
+  movement('c5', '2025-03-27', 13_971),
+  movement('c5', '2025-03-27', 3, { isPrincipal: false }),
 ];
 
 const ilsTaxRows: DepositTaxEventRow[] = [
-  taxRow('2025-11-19', PAID_OUT_INTEREST_ACTION, 0.01),
-  taxRow('2025-11-19', CAPITALIZED_INTEREST_ACTION, 4.43),
-  taxRow('2025-12-01', CAPITALIZED_INTEREST_ACTION, 7.44),
-  taxRow('2025-12-03', CAPITALIZED_INTEREST_ACTION, 2.69),
-  taxRow('2025-12-05', PAID_OUT_INTEREST_ACTION, 2.69),
+  taxRow('2025-03-10', PAID_OUT_INTEREST_ACTION, 0.02),
+  taxRow('2025-03-10', CAPITALIZED_INTEREST_ACTION, 5),
+  taxRow('2025-03-20', CAPITALIZED_INTEREST_ACTION, 8),
+  taxRow('2025-03-24', CAPITALIZED_INTEREST_ACTION, 3),
+  taxRow('2025-03-27', PAID_OUT_INTEREST_ACTION, 3),
 ];
+
+/** The bank rows with the closing row's description replaced */
+const withClosingAction = (action: string) =>
+  ilsTaxRows.map(row =>
+    row.date === '2025-03-27' ? { ...row, actionTypeDescription: action } : row,
+  );
+
+function closedTimeline(rows: DepositTaxEventRow[]) {
+  const { byDeposit, unmatched } = matchDepositTaxEvents(rows, [
+    { depositId: 'dep', movements: ilsMovements },
+  ]);
+  expect(unmatched).toEqual([]);
+  return buildDepositTimeline({
+    currency: 'ILS',
+    localCurrency: 'ILS',
+    movements: ilsMovements,
+    bankFigures: byDeposit.get('dep'),
+    isClosed: true,
+  });
+}
 
 function capitalizedByCharge(timeline: ReturnType<typeof buildDepositTimeline>) {
   return Object.fromEntries(
@@ -78,11 +99,11 @@ describe('buildDepositTimeline', () => {
       isClosed: true,
     });
 
-    expect(capitalizedByCharge(timeline)).toEqual({ c1: 0, c2: 4.43, c3: 7.44, c4: 2.69, c5: 0 });
+    expect(capitalizedByCharge(timeline)).toEqual({ c1: 0, c2: 5, c3: 8, c4: 3, c5: 0 });
     expect(timeline.steps.every(s => s.warnings.length === 0)).toBe(true);
     expect(timeline.finalPrincipal).toBeCloseTo(0, 6);
     expect(timeline.finalLocal).toBeCloseTo(0, 6);
-    expect(timeline.totalInterest).toBeCloseTo(17.26, 6);
+    expect(timeline.totalInterest).toBeCloseTo(19.02, 6);
     expect(timeline.steps[1].source).toBe('BANK');
     expect(timeline.warnings).toEqual([]);
   });
@@ -95,10 +116,54 @@ describe('buildDepositTimeline', () => {
       isClosed: true,
     });
 
-    expect(capitalizedByCharge(timeline)).toEqual({ c1: 0, c2: 3.88, c3: 7.75, c4: 2.93, c5: 0 });
+    expect(capitalizedByCharge(timeline)).toEqual({ c1: 0, c2: 4.26, c3: 6.07, c4: 5.67, c5: 0 });
     expect(timeline.steps[1].source).toBe('INFERRED');
     expect(timeline.finalPrincipal).toBeCloseTo(0, 6);
     expect(timeline.warnings).toHaveLength(1);
+  });
+
+  it.each([REDEMPTION_INTEREST_ACTION, 'פירעון', ` ${PAID_OUT_INTEREST_ACTION} `])(
+    'takes a closing row described as "%s" as interest paid out',
+    action => {
+      const timeline = closedTimeline(withClosingAction(action));
+      expect(capitalizedByCharge(timeline)).toEqual({ c1: 0, c2: 5, c3: 8, c4: 3, c5: 0 });
+      expect(timeline.steps.at(-1)?.source).toBe('BANK');
+      expect(timeline.steps.every(s => s.warnings.length === 0)).toBe(true);
+      expect(timeline.finalPrincipal).toBeCloseTo(0, 6);
+      expect(timeline.warnings).toEqual([]);
+    },
+  );
+
+  it('takes an unknown description on the closing event as paid out, with a warning', () => {
+    const timeline = closedTimeline(withClosingAction('תיאור לא מוכר'));
+    expect(capitalizedByCharge(timeline).c5).toBe(0);
+    expect(timeline.finalPrincipal).toBeCloseTo(0, 6);
+    const closing = timeline.steps.at(-1)!;
+    expect(closing.warnings).toHaveLength(1);
+    expect(closing.warnings[0]).toContain('paid out');
+  });
+
+  it('takes an unknown description on a middle event as capitalized, with a warning', () => {
+    const rows = ilsTaxRows.map(row =>
+      row.date === '2025-03-20' ? { ...row, actionTypeDescription: 'תיאור לא מוכר' } : row,
+    );
+    const timeline = closedTimeline(rows);
+    expect(capitalizedByCharge(timeline).c3).toBe(8);
+    expect(timeline.steps[2].warnings).toHaveLength(1);
+    expect(timeline.steps[2].warnings[0]).toContain('capitalized');
+    expect(timeline.finalPrincipal).toBeCloseTo(0, 6);
+  });
+
+  it('never overrides a bank figure with an inferred one', () => {
+    // the bank reports the closing interest as capitalized, and every other event has bank
+    // figures: there is nowhere to put the residual, so it is reported instead of inferred
+    const timeline = closedTimeline(withClosingAction(CAPITALIZED_INTEREST_ACTION));
+    expect(timeline.steps.every(s => s.source !== 'INFERRED')).toBe(true);
+    expect(capitalizedByCharge(timeline).c5).toBe(3);
+    expect(timeline.steps.at(-1)?.source).toBe('BANK');
+    expect(timeline.finalPrincipal).toBeCloseTo(3, 6);
+    expect(timeline.warnings).toHaveLength(1);
+    expect(timeline.warnings[0]).toContain('unexplained principal');
   });
 
   it('infers nothing for an open deposit that is not over-withdrawn', () => {
@@ -109,7 +174,7 @@ describe('buildDepositTimeline', () => {
       isClosed: false,
     });
     expect(timeline.steps.every(s => s.capitalizedInterest === 0)).toBe(true);
-    expect(timeline.finalPrincipal).toBeCloseTo(12_965.74, 6);
+    expect(timeline.finalPrincipal).toBeCloseTo(13_955, 6);
   });
 
   it('skips locked events when inferring', () => {
@@ -118,22 +183,22 @@ describe('buildDepositTimeline', () => {
       localCurrency: 'ILS',
       movements: ilsMovements,
       isClosed: true,
-      ledgerLock: d('2025-11-30'),
+      ledgerLock: d('2025-03-15'),
     });
     const capitalized = capitalizedByCharge(timeline);
     expect(capitalized.c2).toBe(0);
-    expect(capitalized.c3 + capitalized.c4).toBeCloseTo(14.56, 6);
+    expect(capitalized.c3 + capitalized.c4).toBeCloseTo(16, 6);
   });
 
   it('books tax withheld inside the deposit and on the paid-out interest', () => {
     const rows = [
-      taxRow('2025-11-19', CAPITALIZED_INTEREST_ACTION, 5.9, { charged: 1.47 }),
-      taxRow('2025-11-19', PAID_OUT_INTEREST_ACTION, 0.02, { charged: 0.01 }),
+      taxRow('2025-03-10', CAPITALIZED_INTEREST_ACTION, 5.9, { charged: 1.47 }),
+      taxRow('2025-03-10', PAID_OUT_INTEREST_ACTION, 0.02, { charged: 0.01 }),
     ];
     const movements = [
-      movement('c1', '2025-11-13', -5743.69),
-      movement('c2', '2025-11-19', 14.08),
-      movement('c2', '2025-11-19', 0.01, { isPrincipal: false }),
+      movement('c1', '2025-03-03', -6000),
+      movement('c2', '2025-03-10', 20),
+      movement('c2', '2025-03-10', 0.01, { isPrincipal: false }),
     ];
     const { byDeposit } = matchDepositTaxEvents(rows, [{ depositId: 'dep', movements }]);
     const timeline = buildDepositTimeline({
@@ -148,17 +213,17 @@ describe('buildDepositTimeline', () => {
     expect(step.taxCapitalized).toBeCloseTo(1.47, 6);
     expect(step.taxPaidOut).toBeCloseTo(0.01, 6);
     expect(step.warnings).toEqual([]);
-    expect(step.pAfter).toBeCloseTo(5743.69 + 5.9 - 1.47 - 14.08, 6);
+    expect(step.pAfter).toBeCloseTo(6000 + 5.9 - 1.47 - 20, 6);
   });
 
   it('warns when the paid-out interest does not match the charge interest lines', () => {
     const movements = [
-      movement('c1', '2025-11-13', -1000),
-      movement('c2', '2025-11-19', 100),
-      movement('c2', '2025-11-19', 0.5, { isPrincipal: false }),
+      movement('c1', '2025-03-03', -1000),
+      movement('c2', '2025-03-10', 100),
+      movement('c2', '2025-03-10', 0.5, { isPrincipal: false }),
     ];
     const { byDeposit } = matchDepositTaxEvents(
-      [taxRow('2025-11-19', PAID_OUT_INTEREST_ACTION, 0.9)],
+      [taxRow('2025-03-10', PAID_OUT_INTEREST_ACTION, 0.9)],
       [{ depositId: 'dep', movements }],
     );
     const timeline = buildDepositTimeline({
@@ -247,7 +312,7 @@ describe('buildDepositTimeline', () => {
 describe('matchDepositTaxEvents', () => {
   it('leaves rows with no deposit event that day unmatched', () => {
     const { unmatched } = matchDepositTaxEvents(
-      [taxRow('2025-10-03', CAPITALIZED_INTEREST_ACTION, 10.57)],
+      [taxRow('2025-02-03', CAPITALIZED_INTEREST_ACTION, 10.57)],
       [{ depositId: 'dep', movements: ilsMovements }],
     );
     expect(unmatched).toHaveLength(1);
