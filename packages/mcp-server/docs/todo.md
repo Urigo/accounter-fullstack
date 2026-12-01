@@ -49,6 +49,34 @@ secret. The pre-registered-client workaround only covers developers and small tr
 >   directory-published Claude connector can use a pre-registered client ID instead of DCR is an
 >   open question, tracked in #4616.
 
+> Update (2026-12-01): Re-evaluated for #4616. The cause is that the Auth0 tenant does not advertise
+> CIMD, so Claude falls back to DCR; Auth0 and Claude both support CIMD now. Details in gap 1's
+> 2026-12-01 update. **Proposed direction:** no Auth0-native DCR, no fronting authorization server
+> (D2, #4617 deferred); make Claude's CIMD identity work instead and keep the existing public client
+> as the fallback.
+>
+> **Auth0 experiment (operator; try on a throwaway tenant first — the toggle is tenant-wide):**
+>
+> - [ ] Enable _Client ID Metadata Document Registration_ (leave _Dynamic_ off) and confirm
+>       `client_id_metadata_document_supported: true` appears in
+>       `/.well-known/oauth-authorization-server`
+> - [ ] Import `https://claude.ai/oauth/mcp-oauth-client-metadata` (dashboard _Import from URL_, or
+>       `POST /api/v2/clients/cimd/register`); confirm it is a third-party client
+> - [ ] Give it a user-subject client grant on `https://api.accounter.com`
+> - [ ] Check the third-party prerequisites against the 2026-07-31 revert (D5): connections promoted
+>       to domain level, no active Rules
+> - [ ] In Claude Desktop, remove the connector and re-add it with _Use Claude's published
+>       identity_; sign in and list businesses; Auth0 Logs should show `s` then `seacft` for the
+>       CIMD client
+> - [ ] Rollback if needed: toggle off and delete the imported client; the existing public client is
+>       untouched throughout
+> - [ ] Loopback redirects for Claude Code's CIMD (`…/claude-code-client-metadata`) are undocumented
+>       on Auth0's side; test before promising it
+>
+> **Also:** our protected-resource metadata serves `resource: https://mcp.accounter.tax`, but the
+> connector URL is `https://mcp.accounter.tax/mcp`; Claude's docs say they must match, path
+> included. Fix before relying on `resource`/audience or submitting to the directory.
+
 Source: gap 1, F6.
 
 ---
@@ -63,6 +91,12 @@ These need a human call, not implementation. Several gate work below.
 | D2  | **DCR interop** — who owns reporting it, and is a fronting authorization server an acceptable fallback if upstream does not fix it?                                                                           | B1, any published connector     | gap 1                  |
 | D4  | **Production hosting** — stable domain + TLS for the MCP origin. `MCP_PUBLIC_BASE_URL` must match it exactly.                                                                                                 | I5, leaving dev tunnels         | gap 4                  |
 | D5  | **Third-party posture** — if a published connector is the goal, the reverted Auth0 tenant changes become permanent production requirements, not debugging artifacts.                                          | D1, D2, production tenant setup | tenant-changes section |
+
+> Update (2026-12-01), proposed in #4616: **D2** — a fronting authorization server (#4617) is not an
+> option for now, and Auth0-native DCR is not pursued; CIMD is the route (B1). **D5** — DCR clients
+> do not get API access; CIMD clients are named, manually imported third-party apps with an explicit
+> grant. Auth0's _Resource Parameter Compatibility Profile_ is the one open lead on **D1** (see gap
+> 3). These stay "proposed" until the experiment under B1 passes.
 
 D3 (`MCP_TOOL_ALLOWLIST`) and D6 (rate-limit keying) are settled — see the closed list.
 

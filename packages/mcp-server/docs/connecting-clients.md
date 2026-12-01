@@ -47,14 +47,21 @@ which is that same API (gap 3 in
 | Client ID             | `YHHwkpmelOQBnQw4WLctlIBcBsWrcuis`                           |
 | Client secret         | leave empty                                                  |
 
+The dialog's **OAuth client** setting (under the advanced options) offers three choices:
+
+| Choice                              | Works with Accounter today? | Why                                                                                                                                                          |
+| ----------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Register automatically**          | No                          | Dynamic Client Registration. Claude reports "Couldn't register with Accounter's sign-in service" and never reaches sign-in (gap 1).                          |
+| **Use Claude's published identity** | Not yet                     | Client ID Metadata Document (CIMD). Claude only uses it when the authorization server advertises CIMD support; our Auth0 tenant does not yet (gap 1 update). |
+| **Use your own OAuth client**       | **Yes**                     | Enter the client ID above, leave the secret empty.                                                                                                           |
+
 Connect, complete the Auth0 sign-in in the browser, then ask Claude to list your businesses.
 
-Claude's dialog was rearranged after this app was verified: it now offers three OAuth clients
-(Claude's own through a Client ID Metadata Document, automatic registration, and your own) and
-preselects one of the first two. Only **Your own OAuth client** uses the app above. Automatic
-registration creates a third-party client, which signs in and is then refused (see
-[Dynamic Client Registration](#dynamic-client-registration-current-behaviour)). The sign-in settings
-of a connector cannot be edited afterwards: remove it and add it again. The labels are from Claude's
+Claude's dialog was rearranged after this app was verified: it preselects one of the first two
+choices in the table above. Only **Your own OAuth client** uses the app above (see
+[Dynamic Client Registration](#dynamic-client-registration-current-behaviour) for what automatic
+registration does). The sign-in settings of a connector cannot be edited afterwards: remove it and
+add it again. The labels are from Claude's
 documentation as of 2026-12-08; the client ID and the callback are unchanged.
 
 A connector added in Claude is also available in Claude Code when the user signs in there with the
@@ -102,6 +109,7 @@ in the app's Allowed Callback URLs: only the desktop app is supported.
 | Symptom                                                    | Cause                                                                                                                                       | Fix                                                                                                                       |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Auth0 error page, "Callback URL mismatch"                  | The client sent a `redirect_uri` that is not in the app's Allowed Callback URLs. Matching is exact: scheme, host, port, path, trailing `/`. | Open the `f` event in Auth0 Logs; it shows the exact `redirect_uri`. Add that URI to the right app (operators only).      |
+| "Couldn't register with … sign-in service" (Claude)        | **Register automatically** was selected. Claude falls back to Dynamic Client Registration, which it rejects for Auth0's response (gap 1).   | Choose **Use your own OAuth client** and enter the client ID from this guide.                                             |
 | Sign-in succeeds, then "not authorized"                    | The client connected **without a client ID** and registered itself through Dynamic Client Registration (see below).                         | Configure the client ID from this guide.                                                                                  |
 | Sign-in succeeds, then "not authorized", client ID was set | The app has no user-access grant on the Accounter API.                                                                                      | Operators: check the app under Applications → APIs → Accounter API → Application Access.                                  |
 | `feacft` in Auth0 Logs                                     | The code exchange failed, usually because the client sent a secret (or the app expects one). These apps take none.                          | Remove the client secret from the client; check the app's authentication method is None.                                  |
@@ -114,8 +122,13 @@ in the app's Allowed Callback URLs: only the desktop app is supported.
 Dynamic Client Registration (DCR) is enabled on the tenant. A client that connects without a client
 ID can register itself, but the result is a **third-party** client, and the Accounter API only
 accepts apps authorized one by one. Such a client signs in successfully and then fails with "not
-authorized". That is expected under the current tenant settings. Whether to keep DCR, and whether
-self-registered clients should get API access, is open in #4616.
+authorized". That is expected under the current tenant settings.
+
+Direction (2026-12, proposed in #4616): do not give DCR clients API access. A self-registered client
+would get a token valid for the whole GraphQL API (shared audience, gap 3), and Claude rejects
+Auth0's DCR response anyway. The path forward for Claude is **CIMD**, not DCR — see the gap 1 update
+in [`connector-gaps-and-decisions.md`](./connector-gaps-and-decisions.md) and the Auth0 experiment
+in [`todo.md`](./todo.md) (B1).
 
 ## Tenant configuration record
 
