@@ -66,6 +66,7 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
     cell: ({ row }) => (
       <Business
         business={{
+          __typename: row.original.businessTypename,
           id: row.original.businessId,
           name: row.original.businessName,
         }}
