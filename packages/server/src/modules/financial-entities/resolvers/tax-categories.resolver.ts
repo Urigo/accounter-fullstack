@@ -40,20 +40,22 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
   },
   Mutation: {
     updateTaxCategory: async (_, { taxCategoryId, fields }, { injector }) => {
-      if (hasFinancialEntitiesCoreProperties(fields)) {
-        await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
-          ...fields,
-          financialEntityId: taxCategoryId,
-          irsCode: fields.irsCode ?? null,
-          isActive: fields.isActive ?? true,
-        });
-      }
       const adjustedFields: IUpdateTaxCategoryParams = {
         hashavshevetName: fields.hashavshevetName,
         taxExcluded: fields.taxExcluded,
         taxCategoryId,
       };
       try {
+        if (hasFinancialEntitiesCoreProperties(fields)) {
+          await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
+            ...fields,
+            financialEntityId: taxCategoryId,
+            irsCode: fields.irsCode ?? null,
+            // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
+            isActive: fields.isActive ?? null,
+          });
+        }
+
         if (fields.hashavshevetName || fields.taxExcluded != null) {
           await injector
             .get(TaxCategoriesProvider)
