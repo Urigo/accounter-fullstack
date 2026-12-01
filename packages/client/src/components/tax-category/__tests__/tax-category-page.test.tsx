@@ -177,7 +177,9 @@ describe('TaxCategoryPage', () => {
       expect(triggers[1].getAttribute('data-state')).toBe('active');
       const section = container.querySelector('[data-testid="charges-section"]');
       expect(section?.getAttribute('data-entity-id')).toBe('tax-category-1');
-      expect(section?.textContent).not.toBe('');
+      expect(section?.textContent).toBe(
+        'Charges whose transactions, documents or ledger records reference this tax category',
+      );
     });
 
     it('falls back to Details for an unknown ?tab=', () => {

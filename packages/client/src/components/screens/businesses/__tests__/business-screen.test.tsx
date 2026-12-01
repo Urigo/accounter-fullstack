@@ -1,10 +1,11 @@
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusinessScreen } from '../business.js';
 
-const { useQueryMock, useLoaderDataMock, revalidateMock, businessPropsMock } = vi.hoisted(() => ({
+const { useQueryMock, useLoaderDataMock, revalidateMock, businessPropsMock, mountMock } = vi.hoisted(() => ({
+  mountMock: vi.fn<(id: string) => void>(),
   useQueryMock: vi.fn(),
   useLoaderDataMock: vi.fn(),
   revalidateMock: vi.fn(),
@@ -22,8 +23,10 @@ vi.mock('react-router-dom', async importOriginal => ({
 
 /** The page has its own tests; here only the props the screen hands it matter */
 vi.mock('@/components/business/index.js', () => ({
-  default: (props: unknown) => {
+  default: (props: { data: { id: string } }) => {
     businessPropsMock(props);
+    // Runs once per instance, so it counts how often the page was mounted afresh
+    useEffect(() => mountMock(props.data.id), []); // eslint-disable-line react-hooks/exhaustive-deps
     return null;
   },
 }));
@@ -54,6 +57,7 @@ describe('BusinessScreen', () => {
     revalidateMock.mockReset().mockResolvedValue(undefined);
     fetchBusinessMock.mockReset();
     businessPropsMock.mockReset();
+    mountMock.mockReset();
     useQueryMock.mockReturnValue([{ data: undefined, fetching: false }, fetchBusinessMock]);
   });
 
@@ -85,6 +89,20 @@ describe('BusinessScreen', () => {
 
       expect(lastProps().data).toEqual({ __typename: 'LtdFinancialEntity', id: 'from-loader' });
       expect(useQueryMock).toHaveBeenCalledWith(expect.objectContaining({ pause: true }));
+    });
+
+    it('mounts the page afresh for another business, but not for a reload of the same one', () => {
+      const load = (id: string): void => {
+        useLoaderDataMock.mockReturnValue({ financialEntity: { __typename: 'LtdFinancialEntity', id } });
+        render();
+      };
+
+      load('business-1');
+      load('business-1');
+      expect(mountMock.mock.calls).toEqual([['business-1']]);
+
+      load('business-2');
+      expect(mountMock.mock.calls).toEqual([['business-1'], ['business-2']]);
     });
 
     it('refetches by revalidating the route, not through urql', async () => {
