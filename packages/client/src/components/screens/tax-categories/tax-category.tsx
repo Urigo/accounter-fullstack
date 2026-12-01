@@ -1,8 +1,11 @@
 import type { ReactElement } from 'react';
-import { useLoaderData } from 'react-router-dom';
+import { Navigate, useLoaderData, useLocation, useParams } from 'react-router-dom';
+import { useQuery } from 'urql';
 import { useEntityScreenRefresh } from '@/components/financial-entity/use-entity-screen-refresh.js';
 import { TaxCategoryPage } from '@/components/tax-category/index.js';
-import type { TaxCategoryScreenQuery } from '../../../gql/graphql.js';
+import { getEntityTypeRedirect } from '@/router/loaders/redirect-to-entity-type.js';
+import { TaxCategoryScreenDocument, type TaxCategoryScreenQuery } from '../../../gql/graphql.js';
+import { AccounterLoader } from '../../common/index.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -18,18 +21,44 @@ import type { TaxCategoryScreenQuery } from '../../../gql/graphql.js';
   }
 `;
 
-/** The screen only renders loader data, so there is no urql query of its own to refetch. */
-const noRefetch = (): void => {};
-
-/** Rendered from the route's loader (`taxCategoryLoader`), which runs this query. */
 export const TaxCategoryScreen = (): ReactElement => {
-  const { financialEntity } = useLoaderData() as TaxCategoryScreenQuery;
-  const refresh = useEntityScreenRefresh({ hasLoaderData: true, refetch: noRefetch });
+  const { taxCategoryId } = useParams<{ taxCategoryId: string }>();
+  const { search } = useLocation();
 
-  // The loader has already turned anything else into a 404.
-  if (financialEntity.__typename !== 'TaxCategory') {
+  // Present when the route's loader (`taxCategoryLoader`) ran; `undefined` on a route without one.
+  const loaderData = useLoaderData() as TaxCategoryScreenQuery | undefined;
+
+  // Only fetch if we don't have loader data
+  const [{ data, fetching }, fetchTaxCategory] = useQuery({
+    query: TaxCategoryScreenDocument,
+    pause: !taxCategoryId || !!loaderData,
+    variables: { taxCategoryId: taxCategoryId ?? '' },
+  });
+
+  const refresh = useEntityScreenRefresh({
+    hasLoaderData: !!loaderData,
+    refetch: fetchTaxCategory,
+  });
+
+  const screenData = loaderData || data;
+  if (!loaderData && fetching && !screenData?.financialEntity) {
+    return <AccounterLoader />;
+  }
+
+  const entity = screenData?.financialEntity;
+  if (!taxCategoryId || !entity) {
     return <div>Tax category not found</div>;
   }
 
-  return <TaxCategoryPage data={financialEntity} onSaved={() => void refresh()} />;
+  // The route's loader redirects a business already; this is the same rule for a route without one.
+  const businessPage = getEntityTypeRedirect(entity, 'TaxCategory', search);
+  if (businessPage) {
+    return <Navigate replace to={businessPage} />;
+  }
+
+  if (entity.__typename !== 'TaxCategory') {
+    return <div>Tax category not found</div>;
+  }
+
+  return <TaxCategoryPage data={entity} onSaved={() => void refresh()} />;
 };

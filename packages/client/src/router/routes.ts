@@ -120,6 +120,42 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
 export const TAX_CATEGORY_TABS = ['details'] as const;
 export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
 
+/** The `?tab=` values of the business page */
+export const BUSINESS_TABS = [
+  'contact',
+  'config',
+  'charges',
+  'transactions',
+  'documents',
+  'ledger',
+  'balance',
+  'security',
+  'contracts',
+  'integrations',
+  'charts',
+  'accounts',
+  'admin',
+  'admin-config',
+] as const;
+export type BusinessTab = (typeof BUSINESS_TABS)[number];
+
+export type FinancialEntityTypename =
+  'LtdFinancialEntity' | 'PersonalFinancialEntity' | 'TaxCategory';
+
+/**
+ * What it takes to link to a financial entity. `__typename` is required but may be `undefined` on
+ * purpose: a query that forgets to select it is a type error, and an unknown type falls back to the
+ * business page (which redirects a tax category to its own page).
+ */
+export type FinancialEntityRef = { id: string; __typename: FinancialEntityTypename | undefined };
+
+/** The page of a financial entity: a tax category has its own, every other entity is a business. */
+export function getFinancialEntityHref({ id, __typename }: FinancialEntityRef): string {
+  return __typename === 'TaxCategory'
+    ? ROUTES.TAX_CATEGORIES.DETAIL(id)
+    : ROUTES.BUSINESSES.DETAIL(id);
+}
+
 export const ROUTES = {
   /** Public landing page. Logged-out visitors land here; see `LandingRoute`. */
   HOME: '/',
@@ -223,6 +259,9 @@ export const ROUTES = {
     ALL: '/tax-categories',
     DETAIL: (taxCategoryId: string, tab?: TaxCategoryTab) =>
       `/tax-categories/${taxCategoryId}${tab ? `?tab=${tab}` : ''}`,
+  },
+  FINANCIAL_ENTITIES: {
+    DETAIL: (entity: FinancialEntityRef) => getFinancialEntityHref(entity),
   },
   SORT_CODES: '/sort-codes',
 } as const;
