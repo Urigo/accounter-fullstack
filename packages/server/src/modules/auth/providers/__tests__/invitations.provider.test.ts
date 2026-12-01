@@ -130,6 +130,8 @@ describe('InvitationsProvider', () => {
         // deleteInvitation
         .mockResolvedValueOnce({ rows: [{ id: 'inv-1', user_id: 'placeholder-user' }], rowCount: 1 })
         // deletePendingInvitationPlaceholder
+        .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+        // deletePlaceholderAccountIfUnused
         .mockResolvedValueOnce({ rows: [], rowCount: 1 });
 
       const provider = buildProvider();
@@ -146,6 +148,11 @@ describe('InvitationsProvider', () => {
       const [, placeholderParams] = mockDb.query.mock.calls[1];
       expect(placeholderParams).toContain('placeholder-user');
       expect(placeholderParams).toContain(OWNER_BUSINESS_ID);
+
+      // Its account goes with it, unless something else still uses it.
+      const [accountQuery, accountParams] = mockDb.query.mock.calls[2];
+      expect(accountQuery).toContain('DELETE FROM accounter_schema.user_accounts');
+      expect(accountParams).toEqual(['placeholder-user']);
 
       expect(mockAuditProvider.log).toHaveBeenCalledTimes(1);
       expect(mockAuditProvider.log.mock.calls[0][0]).toEqual(

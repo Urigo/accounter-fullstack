@@ -18,7 +18,10 @@ import type {
   IListInvitationsQuery,
 } from '../types.js';
 import { AuthContextProvider } from './auth-context.provider.js';
-import { isAuth0UserReferenced } from './auth0-user-references.provider.js';
+import {
+  deletePlaceholderAccountIfUnused,
+  isAuth0UserReferenced,
+} from './auth0-user-references.provider.js';
 import { BusinessUsersProvider } from './business-users.provider.js';
 
 const INVITATION_EXPIRATION_PERIOD_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -259,6 +262,7 @@ export class InvitationsProvider {
       }
 
       await deletePendingInvitationPlaceholder.run({ userId: invitation.user_id, ownerId }, client);
+      await deletePlaceholderAccountIfUnused(client, invitation.user_id);
 
       await this.auditLogsProvider.log(
         {

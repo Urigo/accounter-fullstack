@@ -11,7 +11,6 @@ import {
 } from '../helpers/invitations.helper.js';
 import type {
   IDeleteInvitationPlaceholderUserQuery,
-  IDeleteUnlinkedAccountWithoutMembershipsQuery,
   IGetInvitationByTokenQuery,
   IGetInvitationForAcceptanceQuery,
   IGetUserIdByAuth0UserIdQuery,
@@ -22,7 +21,10 @@ import type {
   IUpdateInvitationAcceptanceQuery,
 } from '../types.js';
 import { Auth0ManagementProvider } from './auth0-management.provider.js';
-import { isAuth0UserReferenced } from './auth0-user-references.provider.js';
+import {
+  deletePlaceholderAccountIfUnused,
+  isAuth0UserReferenced,
+} from './auth0-user-references.provider.js';
 
 const updateInvitationAcceptance = sql<IUpdateInvitationAcceptanceQuery>`
   UPDATE accounter_schema.invitations
@@ -85,16 +87,6 @@ const deleteInvitationPlaceholderUser = sql<IDeleteInvitationPlaceholderUserQuer
   WHERE user_id = $userId
     AND business_id = $ownerId
     AND auth0_user_id IS NULL;
-`;
-
-// The placeholder's account, once it has no membership left. Never one linked to Auth0.
-const deleteUnlinkedAccountWithoutMemberships = sql<IDeleteUnlinkedAccountWithoutMembershipsQuery>`
-  DELETE FROM accounter_schema.user_accounts ua
-  WHERE ua.id = $userId
-    AND ua.auth0_user_id IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id
-    );
 `;
 
 @Injectable({
@@ -245,7 +237,7 @@ export class AcceptInvitationsProvider {
           { userId: invitation.user_id, ownerId: invitation.business_id },
           client,
         );
-        await deleteUnlinkedAccountWithoutMemberships.run({ userId: invitation.user_id }, client);
+        await deletePlaceholderAccountIfUnused(client, invitation.user_id);
       }
 
       await this.auditLogsProvider.log(

@@ -1,6 +1,9 @@
 import { DBProvider } from '../modules/app-providers/db.provider.js';
 import { Auth0ManagementProvider } from '../modules/auth/providers/auth0-management.provider.js';
-import { isAuth0UserReferenced } from '../modules/auth/providers/auth0-user-references.provider.js';
+import {
+  deletePlaceholderAccountIfUnused,
+  isAuth0UserReferenced,
+} from '../modules/auth/providers/auth0-user-references.provider.js';
 import { insertAuditLog } from '../modules/common/providers/audit-logs.provider.js';
 
 export interface Logger {
@@ -56,17 +59,8 @@ export async function cleanupExpiredInvitations(
             invitation.id,
           ]);
 
-          // The placeholder's account goes with its last membership. An account that was ever
-          // linked to Auth0 stays.
-          await client.query(
-            `DELETE FROM accounter_schema.user_accounts ua
-             WHERE ua.id = $1
-               AND ua.auth0_user_id IS NULL
-               AND NOT EXISTS (
-                 SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id
-               )`,
-            [invitation.user_id],
-          );
+          // The placeholder's account goes with its last membership.
+          await deletePlaceholderAccountIfUnused(client, invitation.user_id);
 
           await insertAuditLog.run(
             {
