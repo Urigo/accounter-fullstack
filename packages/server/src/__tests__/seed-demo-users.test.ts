@@ -49,16 +49,16 @@ describe('seedDemoUsers', () => {
     expect(query).toHaveBeenNthCalledWith(
       3,
       expect.stringContaining('INSERT INTO accounter_schema.business_users'),
-      [adminUserId, businessId, 'auth0|demo-admin', accountantUserId],
+      [adminUserId, businessId, accountantUserId],
     );
 
     const accountsSql = query.mock.calls[1][0] as string;
     expect(accountsSql).toContain('ON CONFLICT (id) DO NOTHING');
 
     const sql = query.mock.calls[2][0] as string;
-    expect(sql).toContain('(user_id, business_id, role_id, auth0_user_id)');
-    expect(sql).toContain("($1, $2, 'business_owner', $3)");
-    expect(sql).toContain("($4, $2, 'accountant', NULL)");
+    expect(sql).toContain('(user_id, business_id, role_id)');
+    expect(sql).toContain("($1, $2, 'business_owner')");
+    expect(sql).toContain("($3, $2, 'accountant')");
     expect(sql).toContain('ON CONFLICT (user_id, business_id) DO NOTHING');
   });
 
@@ -76,12 +76,11 @@ describe('seedDemoUsers', () => {
     expect(query).toHaveBeenNthCalledWith(3, expect.any(String), [
       existingUserId,
       businessId,
-      'auth0|demo-admin',
       accountantUserId,
     ]);
   });
 
-  it('uses null auth0_user_id when DEMO_AUTH0_USER_ID is not set', async () => {
+  it('leaves the admin account unlinked when DEMO_AUTH0_USER_ID is not set', async () => {
     delete process.env.DEMO_AUTH0_USER_ID;
 
     const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 2 });
@@ -99,7 +98,6 @@ describe('seedDemoUsers', () => {
     expect(query).toHaveBeenNthCalledWith(2, expect.any(String), [
       adminUserId,
       businessId,
-      null,
       accountantUserId,
     ]);
   });

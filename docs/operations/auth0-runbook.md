@@ -69,9 +69,10 @@ no error; this is by design. To give such a user a password, follow
 
 ### Identity model
 
-- A local user maps to exactly **one** Auth0 user ID (the token's `sub`). It is stored in
-  `accounter_schema.business_users.auth0_user_id` on every membership row of that user, and in
-  `accounter_schema.super_admins.auth0_user_id` for super-admins.
+- A local user maps to exactly **one** Auth0 user ID (the token's `sub`). It is stored once, in
+  `accounter_schema.user_accounts.auth0_user_id` (unique), and every membership of that user in
+  `accounter_schema.business_users` references the account's `id`. Super-admins are listed by Auth0
+  user ID in `accounter_schema.super_admins.auth0_user_id`.
 - Auth0 [account linking](https://auth0.com/docs/manage-users/user-accounts/user-account-linking)
   attaches extra identities (Google, email/password, …) to one **primary** user. Every linked
   sign-in method then yields the primary's `user_id` as `sub`, so several sign-in methods need no
@@ -219,7 +220,8 @@ Google? Use _Continue with Google_." Record it here if it is configured.
 #### User Cannot Log In
 
 - Check Auth0 dashboard: User → View → Blocked status
-- Check local database: business_users table, auth0_user_id mapping
+- Check local database: a `user_accounts` row with the user's Auth0 `sub`, and its `business_users`
+  memberships
 - Check Auth0 logs: Dashboard → Monitoring → Logs
 - Verify email verified in Auth0
 - "Forgot Password" does nothing: the user is social-only (see

@@ -254,7 +254,7 @@ describe('AuthContextProvider', () => {
           ['member@example.com'],
         );
         // The relink runs in one transaction: free the subject from a membership-less account,
-        // then point the account and its memberships at it.
+        // then point the user's account at it.
         expect(mockClient.query.mock.calls).toEqual([
           ['BEGIN'],
           [
@@ -263,10 +263,6 @@ describe('AuthContextProvider', () => {
           ],
           [
             expect.stringContaining('UPDATE accounter_schema.user_accounts SET auth0_user_id = $1'),
-            ['google-oauth2|new-subject', 'u-42'],
-          ],
-          [
-            expect.stringContaining('UPDATE accounter_schema.business_users'),
             ['google-oauth2|new-subject', 'u-42'],
           ],
           ['COMMIT'],

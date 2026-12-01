@@ -98,8 +98,8 @@ const insertBusinessUser = sql<IInsertBusinessUserQuery>`
       VALUES ($userId, $auth0UserId)
       ON CONFLICT (id) DO NOTHING
   )
-  INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-    VALUES ($userId, $auth0UserId, $ownerId, $roleId)
+  INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+    VALUES ($userId, $ownerId, $roleId)
     ON CONFLICT (user_id, business_id) DO NOTHING
     RETURNING *;
 `;
