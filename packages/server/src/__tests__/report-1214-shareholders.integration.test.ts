@@ -691,8 +691,9 @@ describe('report 1214 shareholders', () => {
     });
 
     it('checks the role in the business an x-business-scope switch makes active', async () => {
-      // business_owner of the suite's owner (the primary membership, whose role the directive
-      // reads) and only an employee of the other owner, which the header selects
+      // business_owner of the suite's owner (the primary membership) and only an employee of the
+      // other owner, which the header selects. The switch carries the user's role in the selected
+      // business, so the role directive itself refuses before any 1214 check runs.
       await withSuperuserClient(async client => {
         await client.query(
           `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
@@ -703,7 +704,7 @@ describe('report 1214 shareholders', () => {
         );
       });
       await setShareholders(YEAR, [dana]);
-      const roleMessage = `Your role in business ${OTHER_OWNER_ID} does not allow access to its 1214 data`;
+      const roleMessage = 'Requires one of roles: business_owner, accountant';
 
       const read = await expectError(SHAREHOLDERS_QUERY, { year: YEAR }, weakScopeYoga);
       expect(read).toEqual({ code: 'FORBIDDEN', message: roleMessage });
