@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type ReactElement } from 'react';
+import { useContext, useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { UserContext } from '@/providers/index.js';
 import {
@@ -50,24 +50,14 @@ export function TaxCategoryForm({
     taxExcluded: taxCategory.taxExcluded,
     isActive: taxCategory.isActive,
   };
-  const useFormManager = useForm<UpdateTaxCategoryInput>({ defaultValues: storedValues });
-  const { handleSubmit, reset } = useFormManager;
-
-  // The form seeds its defaults once. When the stored values change under it (a save, followed by
-  // the page reloading the category), take them as the new baseline: the fields show what is
-  // stored and none is marked as edited. Keyed on the values, so an unrelated re-render keeps
-  // what the user typed.
-  useEffect(() => {
-    reset(storedValues);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- storedValues is built from the deps
-  }, [
-    reset,
-    taxCategory.sortCode?.key,
-    taxCategory.name,
-    taxCategory.irsCode,
-    taxCategory.taxExcluded,
-    taxCategory.isActive,
-  ]);
+  // `values` re-seeds the form when the stored values change under it (a save, followed by the
+  // page reloading the category): the fields show what is stored and none is marked as edited.
+  // react-hook-form deep-compares it, so an unrelated re-render keeps what the user typed.
+  const useFormManager = useForm<UpdateTaxCategoryInput>({
+    defaultValues: storedValues,
+    values: storedValues,
+  });
+  const { handleSubmit } = useFormManager;
   const [fetching, setFetching] = useState(false);
 
   const { userContext } = useContext(UserContext);
