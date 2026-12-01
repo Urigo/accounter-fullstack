@@ -122,7 +122,7 @@ describe('buildDepositTimeline', () => {
     expect(timeline.warnings).toHaveLength(1);
   });
 
-  it.each([REDEMPTION_INTEREST_ACTION, 'פירעון', ` ${PAID_OUT_INTEREST_ACTION} `])(
+  it.each([REDEMPTION_INTEREST_ACTION, ` ${PAID_OUT_INTEREST_ACTION} `])(
     'takes a closing row described as "%s" as interest paid out',
     action => {
       const timeline = closedTimeline(withClosingAction(action));

@@ -33,12 +33,8 @@ export const PAID_OUT_INTEREST_ACTION = 'משיכה';
 /** Interest paid out when the deposit is redeemed at the end of its term */
 export const REDEMPTION_INTEREST_ACTION = 'פרעון';
 
-/** Descriptions of interest paid out to the account; both spellings of "redemption" are in use */
-const PAID_OUT_INTEREST_ACTIONS = new Set([
-  PAID_OUT_INTEREST_ACTION,
-  REDEMPTION_INTEREST_ACTION,
-  'פירעון',
-]);
+/** Descriptions of interest paid out to the account */
+const PAID_OUT_INTEREST_ACTIONS = new Set([PAID_OUT_INTEREST_ACTION, REDEMPTION_INTEREST_ACTION]);
 
 type TaxRowKind = 'PAID_OUT' | 'CAPITALIZED' | 'UNKNOWN';
 
