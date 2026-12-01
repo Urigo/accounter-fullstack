@@ -13,6 +13,9 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     insertAuditLogRun: vi.fn(),
     isAuth0UserReferencedElsewhereRun: vi.fn(),
     deleteInvitationPlaceholderUserRun: vi.fn(),
+    lockAuth0SubjectRun: vi.fn(),
+    linkAccountAuth0IdRun: vi.fn(),
+    deleteUnlinkedAccountRun: vi.fn(),
   };
 
   const sql = vi.fn((strings: TemplateStringsArray) => {
@@ -27,7 +30,16 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     if (query.includes('WHERE token_hash = $tokenHash;') && !query.includes('FOR UPDATE')) {
       return { run: runMocks.getInvitationByTokenRun };
     }
-    if (query.includes('FROM accounter_schema.business_users') && query.includes('LIMIT 1')) {
+    if (query.includes('pg_advisory_xact_lock')) {
+      return { run: runMocks.lockAuth0SubjectRun };
+    }
+    if (query.includes('DELETE FROM accounter_schema.user_accounts')) {
+      return { run: runMocks.deleteUnlinkedAccountRun };
+    }
+    if (query.includes('UPDATE accounter_schema.user_accounts')) {
+      return { run: runMocks.linkAccountAuth0IdRun };
+    }
+    if (query.includes('FROM accounter_schema.user_accounts')) {
       return { run: runMocks.getUserIdByAuth0UserIdRun };
     }
     if (query.includes('INSERT INTO accounter_schema.business_users')) {
@@ -89,6 +101,9 @@ const [
   updateBusinessUserAuth0IdRun,
   isAuth0UserReferencedElsewhereRun,
   deleteInvitationPlaceholderUserRun,
+  lockAuth0SubjectRun,
+  linkAccountAuth0IdRun,
+  deleteUnlinkedAccountRun,
 ] = [
   pgTypedRuntimeMock.runMocks.updateInvitationAcceptanceRun,
   pgTypedRuntimeMock.runMocks.getInvitationForAcceptanceRun,
@@ -98,6 +113,9 @@ const [
   pgTypedRuntimeMock.runMocks.updateBusinessUserAuth0IdRun,
   pgTypedRuntimeMock.runMocks.isAuth0UserReferencedElsewhereRun,
   pgTypedRuntimeMock.runMocks.deleteInvitationPlaceholderUserRun,
+  pgTypedRuntimeMock.runMocks.lockAuth0SubjectRun,
+  pgTypedRuntimeMock.runMocks.linkAccountAuth0IdRun,
+  pgTypedRuntimeMock.runMocks.deleteUnlinkedAccountRun,
 ];
 
 function activeInvitation(overrides: Partial<Record<string, unknown>> = {}) {
@@ -151,6 +169,9 @@ describe('AcceptInvitationsProvider', () => {
 
     isAuth0UserReferencedElsewhereRun.mockResolvedValue([{ referenced: false }]);
     deleteInvitationPlaceholderUserRun.mockResolvedValue([]);
+    lockAuth0SubjectRun.mockResolvedValue([]);
+    linkAccountAuth0IdRun.mockResolvedValue([]);
+    deleteUnlinkedAccountRun.mockResolvedValue([]);
 
     provider = new AcceptInvitationsProvider(dbProvider as any, auth0ManagementProvider as any, {log: () => {void 0}} as any);
   });
@@ -201,10 +222,18 @@ describe('AcceptInvitationsProvider', () => {
       { userId: 'invited-user', ownerId: 'business-1' },
       dbClient,
     );
+    // The placeholder's account goes with its membership.
+    expect(deleteUnlinkedAccountRun).toHaveBeenCalledWith({ userId: 'invited-user' }, dbClient);
+    // The lookup is serialized per Auth0 subject, before it reads.
+    expect(lockAuth0SubjectRun).toHaveBeenCalledWith({ auth0UserId: 'auth0|caller' }, dbClient);
+    expect(lockAuth0SubjectRun.mock.invocationCallOrder[0]).toBeLessThan(
+      getUserIdByAuth0UserIdRun.mock.invocationCallOrder[0],
+    );
+    expect(linkAccountAuth0IdRun).not.toHaveBeenCalled();
     expect(dbClient.release).toHaveBeenCalledOnce();
   });
 
-  it('updates pending business user when caller is authenticated but not found in business_users', async () => {
+  it('links the pending placeholder when the caller has no account yet', async () => {
     getInvitationForAcceptanceRun.mockResolvedValue([activeInvitation()]);
     getUserIdByAuth0UserIdRun.mockResolvedValue([]);
     updateBusinessUserAuth0IdRun.mockResolvedValue([]);
@@ -220,11 +249,17 @@ describe('AcceptInvitationsProvider', () => {
       },
       dbClient,
     );
+    // The placeholder's account becomes the caller's.
+    expect(linkAccountAuth0IdRun).toHaveBeenCalledWith(
+      { auth0UserId: 'auth0|caller', userId: 'invited-user' },
+      dbClient,
+    );
     expect(insertAcceptedBusinessUserRun).not.toHaveBeenCalled();
     expect(dbClient.query).toHaveBeenNthCalledWith(2, 'COMMIT');
     expect(auth0ManagementProvider.deleteUser).toHaveBeenCalledWith('auth0|invitee');
     expect(auth0ManagementProvider.unblockUser).not.toHaveBeenCalled();
     expect(deleteInvitationPlaceholderUserRun).not.toHaveBeenCalled();
+    expect(deleteUnlinkedAccountRun).not.toHaveBeenCalled();
   });
 
   it('does not delete an existing Auth0 user when accepted with another account', async () => {

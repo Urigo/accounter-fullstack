@@ -10,6 +10,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * SHAAM 6111 end to end: ledger records → `shaam6111` query → validation and the file to upload,
@@ -261,6 +262,7 @@ async function seedFixture() {
       [ADMIN_ID, WITHHOLDING_FILE_NUMBER],
     );
     // deleting the row cascades to `business_users`, so the dev-bypass user is re-linked too
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -326,6 +328,7 @@ beforeAll(async () => {
          ON CONFLICT DO NOTHING`,
         [ADMIN_ID],
       );
+      await ensureUserAccount(client, USER_ID);
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
          VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

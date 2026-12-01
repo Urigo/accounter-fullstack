@@ -56,6 +56,18 @@ export async function cleanupExpiredInvitations(
             invitation.id,
           ]);
 
+          // The placeholder's account goes with its last membership. An account that was ever
+          // linked to Auth0 stays.
+          await client.query(
+            `DELETE FROM accounter_schema.user_accounts ua
+             WHERE ua.id = $1
+               AND ua.auth0_user_id IS NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id
+               )`,
+            [invitation.user_id],
+          );
+
           await insertAuditLog.run(
             {
               ownerId: invitation.business_id,
