@@ -17,14 +17,20 @@ vi.mock('jose', async importOriginal => {
 describe('AuthContextProvider', () => {
   let provider: AuthContextProvider;
   let mockDBProvider: any;
+  let mockClient: any;
   let mockEnv: any;
   let mockRawAuth: any;
 
   beforeEach(() => {
     vi.clearAllMocks();
     
+    mockClient = {
+      query: vi.fn().mockResolvedValue({ rowCount: 0, rows: [] }),
+      release: vi.fn(),
+    };
     mockDBProvider = {
       query: vi.fn(),
+      pool: { connect: vi.fn().mockResolvedValue(mockClient) },
     };
 
     mockEnv = {
@@ -226,8 +232,6 @@ describe('AuthContextProvider', () => {
             rowCount: 1,
             rows: [{ user_id: 'u-42' }],
           })
-          // relink UPDATE
-          .mockResolvedValueOnce({ rowCount: 2, rows: [] })
           // byUserId: ALL memberships for the relinked user
           .mockResolvedValueOnce({
             rowCount: 2,
@@ -249,13 +253,27 @@ describe('AuthContextProvider', () => {
           expect.stringContaining('FROM accounter_schema.invitations i'),
           ['member@example.com'],
         );
+        // The relink runs in one transaction: free the subject from a membership-less account,
+        // then point the account and its memberships at it.
+        expect(mockClient.query.mock.calls).toEqual([
+          ['BEGIN'],
+          [
+            expect.stringContaining('SET auth0_user_id = NULL'),
+            ['google-oauth2|new-subject', 'u-42'],
+          ],
+          [
+            expect.stringContaining('UPDATE accounter_schema.user_accounts SET auth0_user_id = $1'),
+            ['google-oauth2|new-subject', 'u-42'],
+          ],
+          [
+            expect.stringContaining('UPDATE accounter_schema.business_users'),
+            ['google-oauth2|new-subject', 'u-42'],
+          ],
+          ['COMMIT'],
+        ]);
+        expect(mockClient.release).toHaveBeenCalled();
         expect(mockDBProvider.query).toHaveBeenNthCalledWith(
           3,
-          expect.stringContaining('UPDATE accounter_schema.business_users'),
-          ['google-oauth2|new-subject', 'u-42'],
-        );
-        expect(mockDBProvider.query).toHaveBeenNthCalledWith(
-          4,
           expect.stringContaining('WHERE bu.user_id = $1'),
           ['u-42'],
         );

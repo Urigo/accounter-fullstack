@@ -21,6 +21,7 @@ import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 import { TEST_TIMEZONES, useTimezone } from './helpers/timezones.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * Date-only values (`yyyy-mm-dd`) end to end: Postgres `date` columns → providers → resolvers →
@@ -472,6 +473,7 @@ beforeAll(async () => {
       [ADMIN_ID],
     );
     createdBusinessesAdminRow = rowCount === 1;
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

@@ -12,6 +12,7 @@ import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * Form 1214 report end to end: business identity in the books, profile and shareholders set
@@ -324,6 +325,7 @@ async function createOwner(
      VALUES ($1, $1, $2) ON CONFLICT DO NOTHING`,
     [ownerId, companyTaxId],
   );
+  await ensureUserAccount(client, userId);
   await client.query(
     `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
      VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
