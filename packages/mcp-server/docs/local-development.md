@@ -84,8 +84,8 @@ audience. Reuse the production Claude connector app, "Accounter MCP server"
   is needed.
 - Tokens issued this way are **real production tokens** for your own account, valid against the
   production API. Treat them as production credentials.
-- Your production Auth0 `sub` must be mapped in your local `business_users.auth0_user_id`, or calls
-  fail as not authorized.
+- Your production Auth0 `sub` must be mapped in your local `user_accounts.auth0_user_id` (an account
+  with memberships in `business_users`), or calls fail as not authorized.
 - **Never modify the production Auth0 apps** (callbacks, grant types, refresh-token settings) for
   local testing.
 - If a dedicated dev tenant is introduced later, create a separate app there instead, following

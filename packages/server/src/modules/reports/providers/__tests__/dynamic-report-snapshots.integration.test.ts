@@ -110,10 +110,10 @@ beforeAll(async () => {
   await ensureUserAccount(pool, USER_1, USER_1_AUTH0_ID);
   await ensureUserAccount(pool, USER_2);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-     VALUES ($1, $2, $4, 'accountant'), ($3, NULL, $4, 'accountant')
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $3, 'accountant'), ($2, $3, 'accountant')
      ON CONFLICT (user_id, business_id) DO NOTHING`,
-    [USER_1, USER_1_AUTH0_ID, USER_2, TEST_OWNER_ID],
+    [USER_1, USER_2, TEST_OWNER_ID],
   );
   await pool.query(
     `INSERT INTO accounter_schema.invitations

@@ -20,7 +20,6 @@ import type {
   IInsertAcceptedBusinessUserQuery,
   ILinkAccountAuth0IdQuery,
   ILockAuth0SubjectQuery,
-  IUpdateBusinessUserAuth0IdQuery,
   IUpdateInvitationAcceptanceQuery,
 } from '../types.js';
 import { Auth0ManagementProvider } from './auth0-management.provider.js';
@@ -64,8 +63,8 @@ const getUserIdByAuth0UserId = sql<IGetUserIdByAuth0UserIdQuery>`
 `;
 
 const insertAcceptedBusinessUser = sql<IInsertAcceptedBusinessUserQuery>`
-  INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-  VALUES ($userId, $auth0UserId, $ownerId, $roleId);
+  INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+  VALUES ($userId, $ownerId, $roleId);
 `;
 
 const linkAccountAuth0Id = sql<ILinkAccountAuth0IdQuery>`
@@ -74,13 +73,6 @@ const linkAccountAuth0Id = sql<ILinkAccountAuth0IdQuery>`
   WHERE id = $userId;
 `;
 
-// Kept in sync with the account until business_users.auth0_user_id is dropped.
-const updateBusinessUserAuth0Id = sql<IUpdateBusinessUserAuth0IdQuery>`
-  UPDATE accounter_schema.business_users
-  SET auth0_user_id = $auth0UserId, updated_at = NOW()
-  WHERE user_id = $userId
-    AND business_id = $ownerId;
-`;
 
 const hasPendingInvitationForEmail = sql<IHasPendingInvitationForEmailQuery>`
   SELECT EXISTS (
@@ -208,18 +200,6 @@ export class AcceptInvitationsProvider {
         throw invalidTokenError();
       }
 
-      const assignAuth0UserToInvitedUser = async () => {
-        await linkAccountAuth0Id.run({ auth0UserId, userId: invitation.user_id }, client);
-        await updateBusinessUserAuth0Id.run(
-          {
-            auth0UserId,
-            userId: invitation.user_id,
-            ownerId: invitation.business_id,
-          },
-          client,
-        );
-      };
-
       let userId: string;
 
       await lockAuth0Subject.run({ auth0UserId }, client);
@@ -231,15 +211,15 @@ export class AcceptInvitationsProvider {
         await insertAcceptedBusinessUser.run(
           {
             userId,
-            auth0UserId,
             ownerId: invitation.business_id,
             roleId: invitation.role_id,
           },
           client,
         );
       } else {
+        // The invitation's placeholder account becomes the caller's.
         userId = invitation.user_id;
-        await assignAuth0UserToInvitedUser();
+        await linkAccountAuth0Id.run({ auth0UserId, userId }, client);
       }
 
       // Only an invitation placeholder is ours to unblock or delete: an Auth0 user this

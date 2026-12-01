@@ -79,10 +79,10 @@ async function seedMembership(
 ) {
   await ensureUserAccount(pool, userId, auth0UserId);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id, updated_at)
-     VALUES ($1, $2, $3, 'business_owner', $4)
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id, updated_at)
+     VALUES ($1, $2, 'business_owner', $3)
      ON CONFLICT DO NOTHING`,
-    [userId, auth0UserId, businessId, updatedAt],
+    [userId, businessId, updatedAt],
   );
 }
 

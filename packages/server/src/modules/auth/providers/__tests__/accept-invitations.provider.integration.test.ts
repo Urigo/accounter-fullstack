@@ -77,8 +77,8 @@ async function seedInvitation(
 ) {
   await ensureUserAccount(pool, placeholderUserId);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-     VALUES ($1, NULL, $2, 'accountant')`,
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $2, 'accountant')`,
     [placeholderUserId, businessId],
   );
   const {
@@ -102,9 +102,11 @@ async function seedInvitation(
 
 async function getSecondBusinessMembers() {
   const { rows } = await pool.query<{ user_id: string; auth0_user_id: string | null }>(
-    `SELECT user_id, auth0_user_id FROM accounter_schema.business_users
-     WHERE business_id = $1
-     ORDER BY user_id`,
+    `SELECT bu.user_id, ua.auth0_user_id
+     FROM accounter_schema.business_users bu
+     JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
+     WHERE bu.business_id = $1
+     ORDER BY bu.user_id`,
     [SECOND_BUSINESS_ID],
   );
   return rows;
@@ -142,10 +144,10 @@ beforeAll(async () => {
   await seedBusiness(THIRD_BUSINESS_ID, 'accept-invitations-integration-third');
   await ensureUserAccount(pool, EXISTING_USER_ID, EXISTING_AUTH0_USER_ID);
   await pool.query(
-    `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-     VALUES ($1, $2, $3, 'accountant')
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+     VALUES ($1, $2, 'accountant')
      ON CONFLICT (user_id, business_id) DO NOTHING`,
-    [EXISTING_USER_ID, EXISTING_AUTH0_USER_ID, FIRST_BUSINESS_ID],
+    [EXISTING_USER_ID, FIRST_BUSINESS_ID],
   );
 });
 
