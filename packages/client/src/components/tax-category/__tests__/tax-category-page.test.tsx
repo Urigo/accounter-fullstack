@@ -40,6 +40,21 @@ vi.mock('../../financial-entity/sections/ledger-section.js', () => ({
   ),
 }));
 
+vi.mock('../../financial-entity/sections/balance-section.js', () => ({
+  BalanceSection: (props: {
+    entityId: string;
+    fullscreenHref: string;
+    defaultYear: number | 'all';
+  }) => (
+    <div
+      data-testid="balance-section"
+      data-entity-id={props.entityId}
+      data-fullscreen-href={props.fullscreenHref}
+      data-default-year={props.defaultYear}
+    />
+  ),
+}));
+
 const userContext = {
   username: 'user',
   context: {
@@ -172,7 +187,7 @@ describe('TaxCategoryPage', () => {
   });
 
   describe('tabs', () => {
-    it('has Details, Charges and Ledger tabs, and Details is the active one', () => {
+    it('has Details, Charges, Ledger and Balance tabs, and Details is the active one', () => {
       render();
 
       const triggers = [...container.querySelectorAll('[role="tab"]')];
@@ -180,6 +195,7 @@ describe('TaxCategoryPage', () => {
         'Details',
         'Charges',
         'Ledger',
+        'Balance',
       ]);
       expect(triggers[0].getAttribute('data-state')).toBe('active');
     });
@@ -209,6 +225,25 @@ describe('TaxCategoryPage', () => {
       expect(triggers[2].getAttribute('data-state')).toBe('active');
       const section = container.querySelector('[data-testid="ledger-section"]');
       expect(section?.getAttribute('data-entity-id')).toBe('tax-category-1');
+      expect(section?.getAttribute('data-default-year')).toBe('2026');
+    });
+
+    it('mounts the balance section on the current year, linked to the full-screen ledger, on ?tab=balance', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 5, 15));
+      try {
+        render({}, '/tax-categories/tax-category-1?tab=balance');
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const triggers = [...container.querySelectorAll('[role="tab"]')];
+      expect(triggers[3].getAttribute('data-state')).toBe('active');
+      const section = container.querySelector('[data-testid="balance-section"]');
+      expect(section?.getAttribute('data-entity-id')).toBe('tax-category-1');
+      expect(section?.getAttribute('data-fullscreen-href')).toBe(
+        '/tax-categories/tax-category-1/ledger',
+      );
       expect(section?.getAttribute('data-default-year')).toBe('2026');
     });
 

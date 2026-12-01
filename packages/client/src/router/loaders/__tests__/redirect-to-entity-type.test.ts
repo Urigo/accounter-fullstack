@@ -120,6 +120,21 @@ describe('redirectToEntityType', () => {
     ).toBe('/businesses/entity-1?tab=ledger&year=2025');
   });
 
+  it('keeps the year with the balance tab, which both pages filter by year too', () => {
+    expect(taxCategoryOpenedAs('/businesses/entity-1?tab=balance&year=2025').headers.get('Location')).toBe(
+      '/tax-categories/entity-1?tab=balance&year=2025',
+    );
+    expect(
+      thrownBy(() =>
+        redirectToEntityType(
+          LTD,
+          'TaxCategory',
+          requestFor('/tax-categories/entity-1?tab=balance&year=all'),
+        ),
+      ).headers.get('Location'),
+    ).toBe('/businesses/entity-1?tab=balance&year=all');
+  });
+
   it('keeps the ledger tab alone when there is no year', () => {
     expect(taxCategoryOpenedAs('/businesses/entity-1?tab=ledger').headers.get('Location')).toBe(
       '/tax-categories/entity-1?tab=ledger',
@@ -146,6 +161,15 @@ describe('redirectToEntityType', () => {
 });
 
 describe('getEntityTypeRedirect', () => {
+  it('keeps tab=balance across types', () => {
+    expect(getEntityTypeRedirect(TAX_CATEGORY, 'Business', '?tab=balance')).toBe(
+      '/tax-categories/entity-1?tab=balance',
+    );
+    expect(getEntityTypeRedirect(LTD, 'TaxCategory', '?tab=balance')).toBe(
+      '/businesses/entity-1?tab=balance',
+    );
+  });
+
   it('is null when the entity is of the expected type', () => {
     expect(getEntityTypeRedirect(LTD, 'Business', '?tab=contact')).toBeNull();
   });

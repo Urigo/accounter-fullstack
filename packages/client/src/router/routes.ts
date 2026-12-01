@@ -117,7 +117,7 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
 }
 
 /** The `?tab=` values of the tax category page */
-export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger'] as const;
+export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance'] as const;
 export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
 
 /** The `?tab=` values of the business page */
@@ -259,6 +259,7 @@ export const ROUTES = {
     ALL: '/tax-categories',
     DETAIL: (taxCategoryId: string, tab?: TaxCategoryTab) =>
       `/tax-categories/${taxCategoryId}${tab ? `?tab=${tab}` : ''}`,
+    DETAIL_LEDGER: (taxCategoryId: string) => `/tax-categories/${taxCategoryId}/ledger`,
   },
   FINANCIAL_ENTITIES: {
     DETAIL: (entity: FinancialEntityRef) => getFinancialEntityHref(entity),

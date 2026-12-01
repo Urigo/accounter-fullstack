@@ -219,6 +219,11 @@ const TaxCategoryScreen = lazy(() =>
     default: m.TaxCategoryScreen,
   })),
 );
+const TaxCategoryLedger = lazy(() =>
+  import('../components/screens/tax-categories/tax-category-ledger.js').then(m => ({
+    default: m.TaxCategoryLedger,
+  })),
+);
 const SortCodes = lazy(() =>
   import('../components/screens/sort-codes/index.js').then(m => ({ default: m.SortCodes })),
 );
@@ -775,6 +780,14 @@ export const routes: RouteObject[] = [
                   title: (data?: TaxCategoryScreenQuery) =>
                     data?.financialEntity?.name ?? 'Tax Category',
                   breadcrumb: 'Details',
+                },
+              },
+              {
+                path: ':taxCategoryId/ledger',
+                element: withSuspense(TaxCategoryLedger, <TableSkeleton />),
+                handle: {
+                  title: 'Tax Category Ledger',
+                  breadcrumb: 'Ledger',
                 },
               },
             ],

@@ -75,7 +75,7 @@ export function LedgerSection({ entityId, defaultYear }: Props) {
 
   return (
     <Card>
-      <CardHeader className="flex w-full justify-between items-center">
+      <CardHeader className="flex w-full flex-row items-center justify-between space-y-0">
         <div className="flex items-center justify-between">
           <div>
             <CardTitle>Ledger Records</CardTitle>

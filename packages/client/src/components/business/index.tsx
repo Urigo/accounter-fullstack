@@ -15,17 +15,17 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
-import type { BusinessTab } from '@/router/routes.js';
+import { ROUTES, type BusinessTab } from '@/router/routes.js';
 import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
+import { BalanceSection } from '../financial-entity/sections/balance-section.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import { FinancialAccountsSection } from './admin/financial-account-section.js';
 import { SecuritiesSettingsSection } from './admin/securities-settings-section.js';
-import { BalanceSection } from './balance-section.js';
 import { BusinessHeader } from './business-header.js';
 import { ChartsSection } from './client/charts-section.js';
 import { ContractsSection } from './client/contracts-section.js';
@@ -121,7 +121,13 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
       value: 'balance',
       label: 'Balance',
       icon: ChartLine,
-      content: <BalanceSection businessId={business.id} />,
+      content: (
+        <BalanceSection
+          entityId={business.id}
+          fullscreenHref={ROUTES.BUSINESSES.DETAIL_LEDGER(business.id)}
+          defaultYear="all"
+        />
+      ),
     },
     {
       value: 'security',
