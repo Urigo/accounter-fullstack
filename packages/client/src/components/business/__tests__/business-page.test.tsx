@@ -208,6 +208,20 @@ describe('Business page', () => {
       expect(triggerLabels()).toEqual([...PLAIN_TABS, 'Security']);
     });
 
+    it('lists every tab in order for a business that is a client, admin and security', () => {
+      render('/businesses/business-1', { client: true, admin: true, security: true });
+
+      expect(triggerLabels()).toEqual([
+        ...PLAIN_TABS,
+        'Security',
+        'Contracts',
+        'Integrations',
+        'Accounts',
+        'Admin',
+        'Admin Config',
+      ]);
+    });
+
     it('shows the charts content on a client even though it has no trigger', () => {
       render('/businesses/business-1?tab=charts', { client: true });
 
