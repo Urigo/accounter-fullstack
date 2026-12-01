@@ -40,8 +40,8 @@ describe('charge matches business cell', () => {
     expect(container.querySelector('a')!.getAttribute('href')).toBe('/tax-categories/tc-1');
   });
 
-  it('renders an empty cell when there is no id', () => {
-    render(<Business business={{ __typename: undefined, id: undefined, name: undefined }} />);
+  it('renders an empty cell when there is no business', () => {
+    render(<Business business={undefined} />);
     expect(container.querySelector('a')).toBeNull();
     expect(container.textContent).toBe('');
   });
