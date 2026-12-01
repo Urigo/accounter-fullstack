@@ -333,12 +333,13 @@ const config: CodegenConfig = {
         },
       },
     },
+    // Uploads go through this package's own `GraphQLHttpClient`, so only the
+    // operation result and variables types are needed — no graphql-request SDK.
     'packages/scraper-app/src/server/gql/index.ts': {
-      plugins: ['typescript-operations', 'typescript-graphql-request'],
+      plugins: ['typescript-operations'],
       config: {
         enumType: 'const',
         useTypeImports: true,
-        rawRequest: true,
         scalars: {
           FileScalar: {
             input: 'File',
@@ -351,12 +352,13 @@ const config: CodegenConfig = {
         },
       },
     },
+    // The gateway calls the server through its own `GraphQLHttpClient`, so only the
+    // operation result and variables types are needed — no graphql-request SDK.
     'packages/email-ingestion-gateway/src/gql/index.ts': {
-      plugins: ['typescript-operations', 'typescript-graphql-request'],
+      plugins: ['typescript-operations'],
       config: {
         enumType: 'const',
         useTypeImports: true,
-        rawRequest: true,
         scalars: {
           UUID: {
             input: 'string',

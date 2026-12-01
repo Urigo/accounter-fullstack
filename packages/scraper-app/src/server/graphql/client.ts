@@ -1,4 +1,3 @@
-import { GraphQLClient } from 'graphql-request';
 import type {
   HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
@@ -35,6 +34,7 @@ import type {
 } from '../scrapers/otsar-hahayal.js';
 import type { PayoneerData } from '../scrapers/payoneer.js';
 import type { DecoratedSwiftTransactions, DecoratedTransferOrders } from '../scrapers/poalim.js';
+import { GraphQLHttpClient } from './http-client.js';
 import {
   amexVars,
   APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
@@ -124,7 +124,7 @@ export type PoalimSecurityBalancesUploadResult =
   UploadPoalimSecurityBalancesMutation['uploadPoalimSecurityBalances'];
 
 export function createUploadClient(serverUrl: string, apiKey: string) {
-  const gql = new GraphQLClient(serverUrl, {
+  const gql = new GraphQLHttpClient(serverUrl, {
     headers: { 'X-API-Key': apiKey },
   });
 
@@ -135,7 +135,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
   ): Promise<ScraperUploadResult> {
     let data: GqlResponse<K>;
     try {
-      data = await gql.request<GqlResponse<K>>(doc, vars);
+      data = await gql.request<GqlResponse<K>>({ document: doc, variables: vars });
     } catch (error) {
       throw toUploadError(error, key, serverUrl);
     }
@@ -150,7 +150,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
   ): Promise<T[K]> {
     let data: T;
     try {
-      data = await gql.request<T>(doc, vars);
+      data = await gql.request<T>({ document: doc, variables: vars });
     } catch (error) {
       throw toUploadError(error, key, serverUrl);
     }
@@ -169,9 +169,9 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
       accounts: ScraperAccountInput[],
     ): Promise<ScraperAccountsSetUpQuery['scraperAccountsSetUp']> {
       try {
-        const data = await gql.request<ScraperAccountsSetUpQuery>(SCRAPER_ACCOUNTS_SET_UP, {
-          source,
-          accounts,
+        const data = await gql.request<ScraperAccountsSetUpQuery>({
+          document: SCRAPER_ACCOUNTS_SET_UP,
+          variables: { source, accounts },
         });
         return data.scraperAccountsSetUp;
       } catch (error) {
@@ -351,10 +351,10 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
       const vars = otsarCreditCardVars(creditCardData);
       let data: UploadOtsarHahayalCreditCardTransactionsMutation;
       try {
-        data = await gql.request<UploadOtsarHahayalCreditCardTransactionsMutation>(
-          UPLOAD_OTSAR_CREDITCARD,
-          vars,
-        );
+        data = await gql.request<UploadOtsarHahayalCreditCardTransactionsMutation>({
+          document: UPLOAD_OTSAR_CREDITCARD,
+          variables: vars,
+        });
       } catch (error) {
         throw toUploadError(error, key, serverUrl);
       }
@@ -384,10 +384,10 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
       const key = 'applyOtsarHahayalCreditCardRestatements';
       let data: ApplyOtsarHahayalCreditCardRestatementsMutation;
       try {
-        data = await gql.request<ApplyOtsarHahayalCreditCardRestatementsMutation>(
-          APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
-          { restatements },
-        );
+        data = await gql.request<ApplyOtsarHahayalCreditCardRestatementsMutation>({
+          document: APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
+          variables: { restatements },
+        });
       } catch (error) {
         throw toUploadError(error, key, serverUrl);
       }

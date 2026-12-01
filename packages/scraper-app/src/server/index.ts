@@ -27,7 +27,7 @@ export async function buildServer(): Promise<FastifyInstance> {
     // this handler catch an API call, a websocket upgrade or a non-GET verb turns a
     // mistyped URL into HTML-with-a-200 — which is how pointing the vault's serverUrl at
     // this app instead of the Accounter server surfaced as an unreadable
-    // "Invalid execution result: result is not object or array" from graphql-request.
+    // "Invalid execution result: result is not object or array" from the upload client.
     app.setNotFoundHandler((req, reply) => {
       const isNavigation =
         (req.method === 'GET' || req.method === 'HEAD') &&
