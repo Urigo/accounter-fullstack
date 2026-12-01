@@ -74,18 +74,26 @@ export class GraphQLHttpClient {
       // what callers (and the tests asserting on the outgoing request) expect.
       headers: new Headers({
         'Content-Type': 'application/json',
-        Accept: 'application/json',
+        // Ask for the GraphQL-over-HTTP media type first, as `graphql-request` did.
+        // It is what puts yoga in spec mode, where a parse, validation or variable
+        // coercion error answers 400 rather than 200 — so the status this client
+        // reports, and the logs built from it, stay what they were.
+        Accept: 'application/graphql-response+json, application/json',
         ...this.headers,
       }),
       body: JSON.stringify({ query: args.document, variables: args.variables }),
       ...(args.signal ? { signal: args.signal } : {}),
     });
 
-    // A non-2xx answer may not be JSON at all (a proxy's HTML error page, say), so
-    // parsing is best-effort and the status carries the meaning.
+    // Read the body outside the try: an abort or connection reset mid-body is a
+    // transport failure and must propagate untouched, so the caller still reports it
+    // as "never got an answer" rather than as an HTTP 200. Only the JSON parse is
+    // best-effort — a non-2xx answer may not be JSON at all (a proxy's HTML error
+    // page, say), and then the status carries the meaning.
+    const text = await response.text();
     let body: GraphQLResponseBody<TData> | undefined;
     try {
-      body = (await response.json()) as GraphQLResponseBody<TData>;
+      body = JSON.parse(text) as GraphQLResponseBody<TData>;
     } catch {
       body = undefined;
     }

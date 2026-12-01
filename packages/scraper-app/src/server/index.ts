@@ -26,8 +26,8 @@ export async function buildServer(): Promise<FastifyInstance> {
     // Only for browser navigations, though. `sendFile` answers with a 200, so letting
     // this handler catch an API call, a websocket upgrade or a non-GET verb turns a
     // mistyped URL into HTML-with-a-200 — which is how pointing the vault's serverUrl at
-    // this app instead of the Accounter server surfaced as an unreadable
-    // "Invalid execution result: result is not object or array" from the upload client.
+    // this app instead of the Accounter server surfaced as an upload failing against a
+    // 200 whose body is not a GraphQL result at all, rather than as a plain 404.
     app.setNotFoundHandler((req, reply) => {
       const isNavigation =
         (req.method === 'GET' || req.method === 'HEAD') &&

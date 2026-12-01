@@ -122,7 +122,18 @@ const INGEST_GRANT_INVALID_RESPONSE = {
 };
 
 function makeFetch(
-  responses: Array<{ status?: number; body?: unknown; throws?: Error }>,
+  responses: Array<{
+    status?: number;
+    body?: unknown;
+    /** Reject the `fetch` call itself — nothing was received. */
+    throws?: Error;
+    /**
+     * Resolve the headers, then reject while the body is read: an abort or
+     * connection reset that lands after the response line. This must stay a
+     * transport failure rather than becoming an upstream answer.
+     */
+    throwsWhileReadingBody?: Error;
+  }>,
 ): typeof globalThis.fetch {
   let call = 0;
   return vi.fn(async (_url, _opts) => {
@@ -130,12 +141,19 @@ function makeFetch(
     if (entry?.throws) throw entry.throws;
     const status = entry?.status ?? 200;
     const body = entry?.body ?? {};
+    const readBody = entry?.throwsWhileReadingBody;
     return {
       ok: status >= 200 && status < 300,
       status,
       headers: new Headers({ 'Content-Type': 'application/json' }),
-      text: async () => JSON.stringify(body),
-      json: async () => body,
+      text: async () => {
+        if (readBody) throw readBody;
+        return JSON.stringify(body);
+      },
+      json: async () => {
+        if (readBody) throw readBody;
+        return body;
+      },
     } as Response;
   }) as unknown as typeof globalThis.fetch;
 }
@@ -563,6 +581,39 @@ describe('ServerClient.requestControl — timeout', () => {
   it('DOES retry control on timeout (no single-use grant to burn)', async () => {
     const timeoutError = Object.assign(new DOMException('Timeout', 'TimeoutError'));
     const fetchFn = makeFetch([{ throws: timeoutError }, { body: CONTROL_SUCCESS_RESPONSE }]);
+    const client = makeClient(fetchFn);
+    const result = await client.requestControl(CONTROL_INPUT);
+    expect(result.success).toBe(true);
+    expect((fetchFn as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(2); // 1 + 1 retry
+  });
+
+  /*
+   * A timeout that lands after the response line but before the body is complete is still a
+   * transport failure. Reading the body inside the same `try` that guards JSON parsing would
+   * swallow it into "no data" and downgrade it to a non-retryable UPSTREAM_ERROR, spending none
+   * of the retry budget the timeout is supposed to get.
+   */
+  it('treats a timeout while the body is read as a timeout, not an upstream answer', async () => {
+    const timeoutError = Object.assign(new DOMException('Timeout', 'TimeoutError'));
+    const fetchFn = makeFetch([
+      { throwsWhileReadingBody: timeoutError },
+      { throwsWhileReadingBody: timeoutError },
+      { throwsWhileReadingBody: timeoutError },
+    ]);
+    const client = makeClient(fetchFn);
+    const result = await client.requestControl(CONTROL_INPUT);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.reason).toBe(IngestReasonCode.TIMEOUT);
+    }
+  });
+
+  it('retries control when the connection drops while the body is read', async () => {
+    const fetchFn = makeFetch([
+      // What undici raises when the peer resets mid-body.
+      { throwsWhileReadingBody: new TypeError('terminated') },
+      { body: CONTROL_SUCCESS_RESPONSE },
+    ]);
     const client = makeClient(fetchFn);
     const result = await client.requestControl(CONTROL_INPUT);
     expect(result.success).toBe(true);
