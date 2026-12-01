@@ -73,7 +73,6 @@ const linkAccountAuth0Id = sql<ILinkAccountAuth0IdQuery>`
   WHERE id = $userId;
 `;
 
-
 const hasPendingInvitationForEmail = sql<IHasPendingInvitationForEmailQuery>`
   SELECT EXISTS (
     SELECT 1
