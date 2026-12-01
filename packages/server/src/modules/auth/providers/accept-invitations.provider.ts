@@ -70,7 +70,6 @@ const linkAccountAuth0Id = sql<ILinkAccountAuth0IdQuery>`
   WHERE id = $userId;
 `;
 
-
 // Removes the pending placeholder membership created alongside the invitation, once
 // the invitation has been accepted by a user who already had a membership elsewhere.
 // Guarded by an unlinked account (no Auth0 id) so an accepted member is never deleted.
