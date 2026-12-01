@@ -144,7 +144,6 @@ __metadata:
     "@types/node": "npm:26.6.6"
     dotenv: "npm:18.0.10"
     graphql: "npm:16.15.0"
-    graphql-request: "npm:7.4.0"
     inline-css: "npm:4.0.3"
     playwright: "npm:1.65.1"
     postal-mime: "npm:4.2.1"
@@ -324,7 +323,6 @@ __metadata:
     date-fns: "npm:4.4.0"
     fast-xml-parser: "npm:5.12.1"
     fastify: "npm:5.12.8"
-    graphql-request: "npm:7.4.0"
     lucide-react: "npm:1.79.0"
     msw: "npm:3.0.7"
     react: "npm:19.3.1"
@@ -2491,22 +2489,6 @@ __metadata:
     graphql: ^16.0.0 || ^17.0.0
     graphql-tag: ^2.0.0
   checksum: 10c0/250dd2cc65814cd76979b540b91513ee6aa374c4668773465b914e34d2f5e9924d3e655aebb9cf55f4ca45b142aef07f6a1305f904aadcc0ab50df0f506f6055
-  languageName: node
-  linkType: hard
-
-"@graphql-codegen/typescript-graphql-request@npm:8.0.2":
-  version: 8.0.2
-  resolution: "@graphql-codegen/typescript-graphql-request@npm:8.0.2"
-  dependencies:
-    "@graphql-codegen/plugin-helpers": "npm:^8.0.0"
-    "@graphql-codegen/visitor-plugin-common": "npm:^8.0.0"
-    auto-bind: "npm:~4.0.0"
-    tslib: "npm:^2.8.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-    graphql-request: ^6.0.0 || ^7.0.0
-    graphql-tag: ^2.0.0
-  checksum: 10c0/4cefad79c8f114d469cd50905db4131151bde6f4d31bde7166017efa77204d2096cdac20143baa441b2b050a85fc98b28bdcdb8e958e78ac63cc319e6b68481b
   languageName: node
   linkType: hard
 
@@ -11300,7 +11282,6 @@ __metadata:
     "@graphql-codegen/graphql-modules-preset": "npm:7.0.0"
     "@graphql-codegen/schema-ast": "npm:7.0.0"
     "@graphql-codegen/typescript": "npm:7.0.1"
-    "@graphql-codegen/typescript-graphql-request": "npm:8.0.2"
     "@graphql-codegen/typescript-operations": "npm:7.0.3"
     "@graphql-codegen/typescript-resolvers": "npm:7.0.1"
     "@graphql-eslint/eslint-plugin": "npm:5.0.0"
@@ -16792,17 +16773,6 @@ __metadata:
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
   checksum: 10c0/69416c1e1aee02005aa2005ff62fb9490ecb8e554e567acd414cf649ae99bfb927cf091184d76054bd97740b10d049b446cba75f97c6bf256384253e9200e438
-  languageName: node
-  linkType: hard
-
-"graphql-request@npm:7.4.0":
-  version: 7.4.0
-  resolution: "graphql-request@npm:7.4.0"
-  dependencies:
-    "@graphql-typed-document-node/core": "npm:^3.2.0"
-  peerDependencies:
-    graphql: 14 - 16
-  checksum: 10c0/066531d70b9c4656251e51c950ce9bee3df05291e12e2b983608d75ac3a70d700efd6488d273b043235dc125658973db38b21eba59e808863831a5a19a6a7b41
   languageName: node
   linkType: hard
 

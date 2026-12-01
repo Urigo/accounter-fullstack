@@ -1,12 +1,12 @@
-import { ClientError } from 'graphql-request';
+import { GraphQLHttpError } from './http-client.js';
 
 /**
  * A failed upload to the Accounter server, with a message meant for the task row.
  *
- * `graphql-request`'s own `ClientError` embeds the whole request — query and every
- * transaction in the variables — in its message, which buries the one line that
- * matters (the server's error) under kilobytes of JSON. This keeps the server's
- * message and code, and nothing of the payload.
+ * A raw transport error embeds the whole request — query and every transaction in
+ * the variables — in its message, which buries the one line that matters (the
+ * server's error) under kilobytes of JSON. This keeps the server's message and
+ * code, and nothing of the payload.
  */
 export class UploadError extends Error {
   override name = 'UploadError';
@@ -28,8 +28,12 @@ type ServerErrorExtensions = {
   constraint?: unknown;
 };
 
-function describeClientError(error: ClientError, operation: string): UploadError {
-  const { status, errors } = error.response;
+function describeClientError(
+  error: GraphQLHttpError,
+  operation: string,
+  serverUrl: string,
+): UploadError {
+  const { status, errors } = error;
 
   if (status === 401 || status === 403) {
     return new UploadError(
@@ -40,9 +44,15 @@ function describeClientError(error: ClientError, operation: string): UploadError
   }
 
   if (!errors?.length) {
-    return new UploadError(`Accounter server returned HTTP ${status} for ${operation}`, undefined, {
-      cause: error,
-    });
+    // No `errors[]` to quote, so the answer itself is the clue — most often a 200 of
+    // the wrong shape, which is what pointing `serverUrl` at the scraper app instead
+    // of the Accounter server looks like. Name the URL and keep the client's own
+    // message; without them this reads as a bare "returned HTTP 200".
+    return new UploadError(
+      `Accounter server at ${serverUrl} returned HTTP ${status} for ${operation}: ${error.message}`,
+      undefined,
+      { cause: error },
+    );
   }
 
   const message = errors.map(e => e.message).join('; ');
@@ -64,13 +74,13 @@ function describeClientError(error: ClientError, operation: string): UploadError
 }
 
 /**
- * Turns anything thrown by a `graphql-request` call into an {@link UploadError}.
+ * Turns anything thrown by an upload call into an {@link UploadError}.
  * `serverUrl` is only used to say where the request was headed when it never got
  * a response.
  */
 export function toUploadError(error: unknown, operation: string, serverUrl: string): UploadError {
   if (error instanceof UploadError) return error;
-  if (error instanceof ClientError) return describeClientError(error, operation);
+  if (error instanceof GraphQLHttpError) return describeClientError(error, operation, serverUrl);
 
   const reason = error instanceof Error ? error.message : String(error);
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : null;
