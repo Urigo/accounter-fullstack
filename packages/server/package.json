@@ -43,6 +43,7 @@
     "@ai-sdk/anthropic": "4.0.107",
     "@envelop/core": "6.0.1",
     "@envelop/graphql-modules": "10.0.1",
+    "@graphql-hive/logger": "1.2.0",
     "@graphql-hive/yoga": "0.51.0",
     "@graphql-tools/utils": "13.2.2",
     "@graphql-yoga/plugin-defer-stream": "4.1.1",

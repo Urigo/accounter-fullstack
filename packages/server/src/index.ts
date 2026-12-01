@@ -19,7 +19,7 @@ import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-
 import { createYogaLogger, log, serializeError, setLogLevel } from './observability/log.js';
 import { startPoolMonitor } from './observability/pool-monitor.js';
 import { authPlugin } from './plugins/auth-plugin.js';
-import { correlationIdPlugin } from './plugins/correlation-id-plugin.js';
+import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
@@ -191,6 +191,7 @@ async function main() {
     // Yoga's 25 MB default is too small for the email-ingestion gateway, which sends up
     // to 20 MB of attachments (`MAX_EXTRACTED_BYTES`) base64-inlined in JSON, ~27 MB.
     maxRequestBodySize: 50_000_000,
+    requestId: yogaRequestIdOptions,
     cors: corsOptions,
     plugins: [
       correlationIdPlugin(),
