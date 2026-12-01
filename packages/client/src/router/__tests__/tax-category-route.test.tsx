@@ -49,6 +49,23 @@ vi.mock('../guards/auth-guards.js', () => ({
   PublicOnlyGuard: ({ children }: { children: ReactElement }) => children,
 }));
 
+// The page the user clicks from in the history tests.
+vi.mock('../../components/screens/charges/all-charges.js', () => ({
+  AllCharges: () => <p>All charges page</p>,
+}));
+
+// The browser's address bar is what the real check reads, and a memory router never moves it. The
+// router's own current location is what the address bar would show while a navigation is loading.
+const { shownRouter } = vi.hoisted(() => ({
+  shownRouter: { current: undefined as { state: { location: { pathname: string; search: string } } } | undefined },
+}));
+vi.mock('../loaders/is-url-shown.js', () => ({
+  isUrlShown: (url: URL) => {
+    const { pathname, search } = shownRouter.current!.state.location;
+    return url.pathname + url.search === pathname + search;
+  },
+}));
+
 // The pages have their own tests; here only which one the router lands on matters.
 vi.mock('../../components/business/index.js', () => ({
   default: () => <p>Business page</p>,
@@ -152,20 +169,35 @@ describe('the tax category route', () => {
       container.remove();
     });
 
-    /** Opens `path` with the server answering that the id is of this type; returns the router */
-    async function visit(path: string, __typename: string) {
+    /** Renders a memory router over these history entries, with the server answering for the id */
+    async function open(
+      initialEntries: string[],
+      __typename: string,
+      initialIndex = initialEntries.length - 1,
+    ) {
       queryMock.mockReturnValue({
         toPromise: () =>
           Promise.resolve({ data: { financialEntity: { __typename, id: 'entity-1', name: 'X' } } }),
       });
-      const router = createMemoryRouter(routes, { initialEntries: [path] });
+      const router = createMemoryRouter(routes, { initialEntries, initialIndex });
+      shownRouter.current = router;
       await act(async () => {
         root.render(<RouterProvider router={router} />);
       });
-      // The page is a lazy chunk, so the router settles before it shows
-      await vi.waitFor(() => expect(container.textContent).toMatch(/(Business|Tax category) page/));
+      await settled();
       return router;
     }
+
+    /** The pages are lazy chunks, so the router settles before one shows */
+    const settled = () =>
+      vi.waitFor(() => expect(container.textContent).toMatch(/(Business|Tax category|All charges) page/), {
+        timeout: 5000,
+      });
+
+    const visit = (path: string, __typename: string) => open([path], __typename);
+
+    const where = (router: ReturnType<typeof createMemoryRouter>) =>
+      router.state.location.pathname + router.state.location.search;
 
     it('sends a tax category opened as a business to the tax category page', async () => {
       const router = await visit('/businesses/entity-1?tab=contact', 'TaxCategory');
@@ -200,11 +232,33 @@ describe('the tax category route', () => {
       expect(container.textContent).toContain('Business page');
     });
 
-    // The redirect replaces its entry, so Back does not return to the URL that redirected.
-    it('leaves the redirecting URL out of the history', async () => {
-      const router = await visit('/businesses/entity-1', 'TaxCategory');
+    // A link click: the page being left is still the current entry while the loaders run.
+    it('keeps the page the link was clicked on in the history', async () => {
+      const router = await open(['/charges'], 'TaxCategory');
 
-      expect(router.state.historyAction).toBe('REPLACE');
+      await act(async () => {
+        await router.navigate('/businesses/entity-1');
+      });
+      await settled();
+      expect(where(router)).toBe('/tax-categories/entity-1');
+
+      await act(async () => {
+        await router.navigate(-1);
+      });
+      await settled();
+      expect(where(router)).toBe('/charges');
+    });
+
+    // A direct load or reload: the redirecting URL is the current entry, and Back must not return to it.
+    it('does not leave the redirecting URL in the history after a direct load', async () => {
+      const router = await open(['/charges', '/businesses/entity-1'], 'TaxCategory');
+      expect(where(router)).toBe('/tax-categories/entity-1');
+
+      await act(async () => {
+        await router.navigate(-1);
+      });
+      await settled();
+      expect(where(router)).toBe('/charges');
     });
   });
 });

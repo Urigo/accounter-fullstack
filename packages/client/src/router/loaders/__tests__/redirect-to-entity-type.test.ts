@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FinancialEntityRef } from '../../routes.js';
 import { getEntityTypeRedirect, redirectToEntityType } from '../redirect-to-entity-type.js';
+
+const { isUrlShownMock } = vi.hoisted(() => ({ isUrlShownMock: vi.fn<(url: URL) => boolean>() }));
+
+vi.mock('../is-url-shown.js', () => ({ isUrlShown: isUrlShownMock }));
 
 const TAX_CATEGORY: FinancialEntityRef = { id: 'entity-1', __typename: 'TaxCategory' };
 const LTD: FinancialEntityRef = { id: 'entity-1', __typename: 'LtdFinancialEntity' };
@@ -23,6 +27,10 @@ const taxCategoryOpenedAs = (path: string) =>
   thrownBy(() => redirectToEntityType(TAX_CATEGORY, 'Business', requestFor(path)));
 
 describe('redirectToEntityType', () => {
+  beforeEach(() => {
+    isUrlShownMock.mockReset().mockReturnValue(false);
+  });
+
   it('does nothing when the entity is of the expected type', () => {
     expect(() =>
       redirectToEntityType(TAX_CATEGORY, 'TaxCategory', requestFor('/tax-categories/entity-1')),
@@ -51,9 +59,19 @@ describe('redirectToEntityType', () => {
     expect(thrown.headers.get('Location')).toBe('/businesses/entity-1');
   });
 
-  // Without it the redirecting URL stays in the history, and Back lands on it again.
-  it('replaces the history entry', () => {
+  // The redirecting URL is the current history entry, so Back would land on it and redirect again.
+  it('replaces the history entry when the redirecting URL is the one already shown', () => {
+    isUrlShownMock.mockReturnValue(true);
+
     expect(taxCategoryOpenedAs('/businesses/entity-1').headers.has('X-Remix-Replace')).toBe(true);
+    expect(isUrlShownMock).toHaveBeenCalledWith(new URL('http://localhost/businesses/entity-1'));
+  });
+
+  // The page being left is the current entry then, and a replace would overwrite it.
+  it('adds to the history when the redirecting URL is reached from another page', () => {
+    isUrlShownMock.mockReturnValue(false);
+
+    expect(taxCategoryOpenedAs('/businesses/entity-1').headers.has('X-Remix-Replace')).toBe(false);
   });
 
   it('keeps the tab when the target page has it', () => {

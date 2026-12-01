@@ -382,8 +382,8 @@ Outside this stack: the ledger-by-entity SQL fix (design §1.5 and §10).
   - `router/loaders/business-loader.ts` and `tax-category-loader.ts`.
   - `screens/businesses/business.tsx`: `BusinessScreen` is rooted at `financialEntity`, with
     `… on Business { ...BusinessPage }`.
-  - `screens/tax-categories/tax-category.tsx`: when no loader ran, it renders `<Navigate replace>`
-    under the same rule.
+  - `screens/tax-categories/tax-category.tsx`: unchanged. It stays loader-only (the route always
+    runs its loader, which does the redirect), so it has no no-loader `<Navigate>` branch.
 - **In scope:** the redirect keeps `tab` only when the target page has it, and drops every other
   search param.
 - **Out of scope:** changing any link site (steps 11–13).
