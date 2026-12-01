@@ -100,12 +100,37 @@ describe('BalanceSection', () => {
     expect(lastProps().filter).toEqual({});
   });
 
-  it('links the full-screen button to the given href', () => {
-    render('/tax-categories/entity-1', 2026);
+  it('links the full-screen button to the ledger summary of the selected year', () => {
+    render('/tax-categories/entity-1?year=2025', 2026);
+
+    const href = container.querySelector('a')!.getAttribute('href')!;
+    const url = new URL(href, 'http://localhost');
+    expect(url.pathname).toBe('/tax-categories/entity-1/ledger');
+    expect(
+      JSON.parse(decodeURIComponent(url.searchParams.get('ledgerRecordsFilters')!)),
+    ).toEqual({ fromDate: '2025-01-01', toDate: '2025-12-31' });
+  });
+
+  it('links the full-screen button without a filter for all years', () => {
+    render('/tax-categories/entity-1?year=all', 2026);
 
     expect(container.querySelector('a')?.getAttribute('href')).toBe(
       '/tax-categories/entity-1/ledger',
     );
+  });
+
+  it('says a year shows its movements only, without an opening balance', () => {
+    render('/tax-categories/entity-1?year=2025', 2026);
+
+    expect(container.textContent).toContain('Movements in 2025 (opening balance not included)');
+    expect(container.textContent).not.toContain('Balance overview');
+  });
+
+  it('keeps the balance overview wording for all years', () => {
+    render('/tax-categories/entity-1?year=all', 2026);
+
+    expect(container.textContent).toContain('Balance overview of all years');
+    expect(container.textContent).not.toContain('Movements in');
   });
 
   it('shows the year filter with the selected year', () => {
