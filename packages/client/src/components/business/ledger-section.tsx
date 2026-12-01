@@ -27,15 +27,17 @@ interface Props {
 
 export function LedgerSection({ businessId }: Props) {
   const { userContext } = useContext(UserContext);
-  const adminBusinessId = userContext?.context.adminBusinessId;
+  const activeReadScope = userContext?.context.activeReadScope;
 
   const variables = useMemo(
     () => ({
       financialEntityIds: [businessId],
-      ownerIds: adminBusinessId ? [adminBusinessId] : undefined,
+      // Every business the user reads as, not just the first: a narrower owner filter would hide
+      // the other scoped businesses' records. With no scope the filter is omitted (RLS still applies).
+      ownerIds: activeReadScope?.length ? activeReadScope : undefined,
       limit: LEDGER_SECTION_LIMIT,
     }),
-    [adminBusinessId, businessId],
+    [activeReadScope, businessId],
   );
 
   const [{ data, fetching }] = useQuery({

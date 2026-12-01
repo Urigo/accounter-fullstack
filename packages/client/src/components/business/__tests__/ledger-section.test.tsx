@@ -20,10 +20,13 @@ vi.mock('../../ledger-table/index.js', () => ({
   },
 }));
 
-const userContext = {
-  username: 'user',
-  context: { adminBusinessId: 'admin-business' },
-} as unknown as UserInfo;
+const userWithScope = (activeReadScope: string[]): UserInfo =>
+  ({
+    username: 'user',
+    context: { adminBusinessId: activeReadScope[0] ?? '', activeReadScope },
+  }) as unknown as UserInfo;
+
+const userContext = userWithScope(['admin-business']);
 
 const records = (count: number): { id: string }[] =>
   Array.from({ length: count }, (_, index) => ({ id: `record-${index}` }));
@@ -62,7 +65,7 @@ describe('LedgerSection (business ledger tab)', () => {
   const lastVariables = (): Record<string, unknown> => useQueryMock.mock.calls.at(-1)![0].variables;
   const notice = (): Element | null => container.querySelector('[data-testid="ledger-truncation"]');
 
-  it('asks for the business, the admin business as owner, and the explicit limit', () => {
+  it('asks for the business, the single scoped business as owner, and the explicit limit', () => {
     render();
 
     expect(lastVariables()).toEqual({
@@ -72,8 +75,20 @@ describe('LedgerSection (business ledger tab)', () => {
     });
   });
 
+  it('asks for every business in a multi-business read scope, not just the first', () => {
+    render(userWithScope(['business-a', 'business-b']));
+
+    expect(lastVariables().ownerIds).toEqual(['business-a', 'business-b']);
+  });
+
   it('does not filter by owner before the user context is there', () => {
     render(null);
+
+    expect(lastVariables().ownerIds).toBeUndefined();
+  });
+
+  it('does not filter by owner when the read scope is empty', () => {
+    render(userWithScope([]));
 
     expect(lastVariables().ownerIds).toBeUndefined();
   });
@@ -94,7 +109,8 @@ describe('LedgerSection (business ledger tab)', () => {
     useQueryMock.mockReturnValue(queryResult(records(LEDGER_SECTION_LIMIT)));
     render();
 
-    expect(notice()?.textContent).toContain(LEDGER_SECTION_LIMIT.toLocaleString('en-US'));
+    expect(notice()?.textContent).toContain('oldest 10,000 records');
+    expect(notice()?.textContent).toContain('newer records may be missing');
   });
 
   it('hides the notice below the limit', () => {
