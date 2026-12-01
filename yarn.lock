@@ -3485,7 +3485,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/executor@npm:^4.1.2":
+"@graphql-tools/executor@npm:^4.1.2, @graphql-tools/executor@npm:^4.1.8":
   version: 4.1.10
   resolution: "@graphql-tools/executor@npm:4.1.10"
   dependencies:
@@ -3498,22 +3498,6 @@ __metadata:
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
   checksum: 10c0/d08e7421f0a4b10225eefd6c666705c747db5826bfbbeef2eb0b5d6b697f2eb9bc60ca0a225f018c8c9d99aee5ee787b8ca5c002624e14fb004baf9d0f5c853f
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/executor@npm:^4.1.8":
-  version: 4.1.8
-  resolution: "@graphql-tools/executor@npm:4.1.8"
-  dependencies:
-    "@graphql-tools/utils": "npm:^13.2.2"
-    "@graphql-typed-document-node/core": "npm:^3.2.0"
-    "@repeaterjs/repeater": "npm:^3.1.0"
-    "@whatwg-node/disposablestack": "npm:^0.1.0"
-    "@whatwg-node/promise-helpers": "npm:^2.0.1"
-    tslib: "npm:^2.4.0"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/ff579f460f7a75a33d1e62057ba2e75d136d6944deadc57cb5cb5ea09c07bf03fc7813d1cf7bd0e595c6328b2e50c92f750cac97eb3db10e0fe6ffedba13be6e
   languageName: node
   linkType: hard
 
