@@ -22,6 +22,14 @@ vi.mock('../../common/inputs/sort-code-select.js', () => ({
   ),
 }));
 
+vi.mock('../../financial-entity/sections/charges-section.js', () => ({
+  EntityChargesSection: (props: { entityId: string; description: string }) => (
+    <div data-testid="charges-section" data-entity-id={props.entityId}>
+      {props.description}
+    </div>
+  ),
+}));
+
 const userContext = {
   username: 'user',
   context: {
@@ -154,12 +162,22 @@ describe('TaxCategoryPage', () => {
   });
 
   describe('tabs', () => {
-    it('has Details as its only tab, and it is the active one', () => {
+    it('has Details and Charges tabs, and Details is the active one', () => {
       render();
 
       const triggers = [...container.querySelectorAll('[role="tab"]')];
-      expect(triggers.map(trigger => trigger.textContent)).toEqual(['Details']);
+      expect(triggers.map(trigger => trigger.textContent)).toEqual(['Details', 'Charges']);
       expect(triggers[0].getAttribute('data-state')).toBe('active');
+    });
+
+    it('mounts the charges section with the category id on ?tab=charges', () => {
+      render({}, '/tax-categories/tax-category-1?tab=charges');
+
+      const triggers = [...container.querySelectorAll('[role="tab"]')];
+      expect(triggers[1].getAttribute('data-state')).toBe('active');
+      const section = container.querySelector('[data-testid="charges-section"]');
+      expect(section?.getAttribute('data-entity-id')).toBe('tax-category-1');
+      expect(section?.textContent).not.toBe('');
     });
 
     it('falls back to Details for an unknown ?tab=', () => {

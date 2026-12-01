@@ -332,7 +332,7 @@ export default gql`
     byFinancialAccounts: [UUID!]
     " Exclude charges related to any of these financial accounts "
     excludedFinancialAccounts: [UUID!]
-    " Include only charges including specific business "
+    " Include only charges that reference any of these financial entities (a business or a tax category), whether through its transactions, documents, ledger records or misc expenses "
     byBusinesses: [UUID!]
     " Exclude charges including any of these businesses "
     excludedBusinesses: [UUID!]

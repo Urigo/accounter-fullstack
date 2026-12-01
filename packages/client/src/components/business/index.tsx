@@ -19,13 +19,13 @@ import type { BusinessTab } from '@/router/routes.js';
 import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
+import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import { FinancialAccountsSection } from './admin/financial-account-section.js';
 import { SecuritiesSettingsSection } from './admin/securities-settings-section.js';
 import { BalanceSection } from './balance-section.js';
 import { BusinessHeader } from './business-header.js';
-import { ChargesSection } from './charges-section.js';
 import { ChartsSection } from './client/charts-section.js';
 import { ContractsSection } from './client/contracts-section.js';
 import { IntegrationsSection } from './client/integrations-section.js';
@@ -92,7 +92,12 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
       value: 'charges',
       label: 'Charges',
       icon: DollarSign,
-      content: <ChargesSection businessId={business.id} />,
+      content: (
+        <EntityChargesSection
+          entityId={business.id}
+          description="Recurring and one-time charges for this business"
+        />
+      ),
     },
     {
       value: 'transactions',
