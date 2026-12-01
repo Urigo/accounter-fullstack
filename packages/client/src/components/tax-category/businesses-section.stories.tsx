@@ -1,4 +1,3 @@
-import { MemoryRouter } from 'react-router-dom';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { BusinessesSection } from './businesses-section.js';
 
@@ -7,11 +6,10 @@ const meta = {
   component: BusinessesSection,
   decorators: [
     Story => (
-      <MemoryRouter>
-        <div className="max-w-3xl p-4">
-          <Story />
-        </div>
-      </MemoryRouter>
+      // The router comes from the Storybook preview
+      <div className="max-w-3xl p-4">
+        <Story />
+      </div>
     ),
   ],
   args: {
