@@ -1,11 +1,12 @@
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaxCategoryScreen } from '../tax-category.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { useLoaderDataMock, revalidateMock, pagePropsMock } = vi.hoisted(() => ({
+const { useLoaderDataMock, revalidateMock, pagePropsMock, mountMock } = vi.hoisted(() => ({
+  mountMock: vi.fn<(id: string) => void>(),
   useLoaderDataMock: vi.fn(),
   revalidateMock: vi.fn(),
   pagePropsMock: vi.fn(),
@@ -18,8 +19,10 @@ vi.mock('react-router-dom', () => ({
 
 /** The page has its own tests; here only the props the screen hands it matter */
 vi.mock('@/components/tax-category/index.js', () => ({
-  TaxCategoryPage: (props: unknown) => {
+  TaxCategoryPage: (props: { data: { id: string } }) => {
     pagePropsMock(props);
+    // Runs once per instance, so it counts how often the page was mounted afresh
+    useEffect(() => mountMock(props.data.id), []); // eslint-disable-line react-hooks/exhaustive-deps
     return null;
   },
 }));
@@ -39,6 +42,7 @@ describe('TaxCategoryScreen', () => {
     useLoaderDataMock.mockReset();
     revalidateMock.mockReset().mockResolvedValue(undefined);
     pagePropsMock.mockReset();
+    mountMock.mockReset();
   });
 
   afterEach(() => {
@@ -58,6 +62,20 @@ describe('TaxCategoryScreen', () => {
     render();
 
     expect(lastProps().data).toEqual({ __typename: 'TaxCategory', id: 'from-loader' });
+  });
+
+  it('mounts the page afresh for another category, but not for a reload of the same one', () => {
+    const load = (id: string): void => {
+      useLoaderDataMock.mockReturnValue({ financialEntity: { __typename: 'TaxCategory', id } });
+      render();
+    };
+
+    load('tax-category-1');
+    load('tax-category-1');
+    expect(mountMock.mock.calls).toEqual([['tax-category-1']]);
+
+    load('tax-category-2');
+    expect(mountMock.mock.calls).toEqual([['tax-category-1'], ['tax-category-2']]);
   });
 
   it('re-runs the route loader when the page reports a save', async () => {

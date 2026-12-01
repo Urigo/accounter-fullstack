@@ -27,5 +27,13 @@ export const TaxCategoryScreen = (): ReactElement => {
     return <div>Tax category not found</div>;
   }
 
-  return <TaxCategoryPage data={financialEntity} onSaved={() => void revalidate()} />;
+  // Keyed by the entity, so the tabs' own state (a charges page index, a merge selection) starts
+  // over when the route moves from one category to another.
+  return (
+    <TaxCategoryPage
+      key={financialEntity.id}
+      data={financialEntity}
+      onSaved={() => void revalidate()}
+    />
+  );
 };

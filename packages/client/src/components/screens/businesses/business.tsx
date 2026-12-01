@@ -66,5 +66,7 @@ export const BusinessScreen = (): ReactElement => {
     return <div>Business not found</div>;
   }
 
-  return <Business data={entity} refetchBusiness={refetchBusiness} />;
+  // Keyed by the entity, so the tabs' own state (a charges page index, a merge selection) starts
+  // over when the route moves from one business to another.
+  return <Business key={entity.id} data={entity} refetchBusiness={refetchBusiness} />;
 };
