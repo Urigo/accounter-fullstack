@@ -11,6 +11,7 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * Form 1214 profile API end to end: `report1214Profile` and `updateReport1214Profile` through the
@@ -300,6 +301,7 @@ async function ensureOwner(client: PoolClient, ownerId: string, name: string, us
      ON CONFLICT DO NOTHING`,
     [ownerId],
   );
+  await ensureUserAccount(client, userId);
   await client.query(
     `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
      VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,

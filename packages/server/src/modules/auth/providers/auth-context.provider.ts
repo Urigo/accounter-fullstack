@@ -551,6 +551,47 @@ export class AuthContextProvider {
     }
   }
 
+  /**
+   * Point a local user (its account and every membership) at a new Auth0 subject.
+   *
+   * `user_accounts.auth0_user_id` is unique. The only other account that can hold this subject is one
+   * left with no membership (removed from every business), since the caller found no membership for
+   * it; that account gives the subject up and stays, unlinked, for the records that name it.
+   */
+  private async relinkAuth0Id(auth0UserId: string, userId: string): Promise<void> {
+    const client = await this.db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `UPDATE accounter_schema.user_accounts ua
+         SET auth0_user_id = NULL
+         WHERE ua.auth0_user_id = $1
+           AND ua.id <> $2
+           AND NOT EXISTS (
+             SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id
+           )`,
+        [auth0UserId, userId],
+      );
+      await client.query(
+        `UPDATE accounter_schema.user_accounts SET auth0_user_id = $1 WHERE id = $2`,
+        [auth0UserId, userId],
+      );
+      // Kept in sync until business_users.auth0_user_id is dropped.
+      await client.query(
+        `UPDATE accounter_schema.business_users
+         SET auth0_user_id = $1, updated_at = NOW()
+         WHERE user_id = $2`,
+        [auth0UserId, userId],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => null);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   private async mapAuth0UserToLocal(
     auth0UserId: string,
     email: string | null,
@@ -580,12 +621,6 @@ export class AuthContextProvider {
         AND i.accepted_at IS NOT NULL
       ORDER BY i.accepted_at DESC
       LIMIT 1
-    `;
-
-    const relinkAuth0IdQuery = `
-      UPDATE accounter_schema.business_users
-      SET auth0_user_id = $1, updated_at = NOW()
-      WHERE user_id = $2
     `;
 
     // All memberships for a local user id, after relinking.
@@ -631,7 +666,7 @@ export class AuthContextProvider {
       const userId = byEmailResult.rows[0].user_id;
 
       // Sync newly authenticated Auth0 subject across all memberships of this local user.
-      await this.db.query(relinkAuth0IdQuery, [auth0UserId, userId]);
+      await this.relinkAuth0Id(auth0UserId, userId);
 
       const membershipsResult = await this.db.query<MembershipRow>(byUserIdQuery, [userId]);
       if (!membershipsResult.rowCount || membershipsResult.rowCount === 0) {

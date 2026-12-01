@@ -1,5 +1,8 @@
 import { sql } from '@pgtyped/runtime';
-import type { IGetAuth0UserReferencesQuery } from '../types.js';
+import type {
+  IDeleteUnlinkedAccountWithoutMembershipsQuery,
+  IGetAuth0UserReferencesQuery,
+} from '../types.js';
 
 type Queryable = Parameters<typeof getAuth0UserReferences.run>[1];
 
@@ -30,4 +33,25 @@ export async function isAuth0UserReferenced(
 ): Promise<boolean> {
   const [row] = await getAuth0UserReferences.run({ auth0UserId, excludeInvitationId }, client);
   return row?.referenced ?? true;
+}
+
+// An invitation's placeholder account, once it has no membership left. Never one linked to Auth0.
+const deleteUnlinkedAccountWithoutMemberships = sql<IDeleteUnlinkedAccountWithoutMembershipsQuery>`
+  DELETE FROM accounter_schema.user_accounts ua
+  WHERE ua.id = $userId!
+    AND ua.auth0_user_id IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM accounter_schema.business_users bu WHERE bu.user_id = ua.id
+    );
+`;
+
+/**
+ * Delete an invitation placeholder's account (`user_accounts`) once its last membership is gone.
+ * An account that was ever linked to Auth0, or still has a membership, is left alone.
+ */
+export async function deletePlaceholderAccountIfUnused(
+  client: Queryable,
+  userId: string,
+): Promise<void> {
+  await deleteUnlinkedAccountWithoutMemberships.run({ userId }, client);
 }

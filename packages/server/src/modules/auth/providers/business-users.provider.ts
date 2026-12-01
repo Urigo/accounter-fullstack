@@ -88,7 +88,14 @@ const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
 /** A user id within the business whose records name it. */
 export type BusinessUserKey = { userId: string; businessId: string };
 
+// A membership belongs to an account: create the account with it when the user id is new (an
+// invitation's placeholder). An existing account keeps its Auth0 id.
 const insertBusinessUser = sql<IInsertBusinessUserQuery>`
+  WITH account AS (
+    INSERT INTO accounter_schema.user_accounts (id, auth0_user_id)
+      VALUES ($userId, $auth0UserId)
+      ON CONFLICT (id) DO NOTHING
+  )
   INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
     VALUES ($userId, $auth0UserId, $ownerId, $roleId)
     ON CONFLICT (user_id, business_id) DO NOTHING
