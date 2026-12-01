@@ -9,7 +9,6 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     getInvitationByTokenRun: vi.fn(),
     getUserIdByAuth0UserIdRun: vi.fn(),
     insertAcceptedBusinessUserRun: vi.fn(),
-    updateBusinessUserAuth0IdRun: vi.fn(),
     insertAuditLogRun: vi.fn(),
     isAuth0UserReferencedElsewhereRun: vi.fn(),
     deleteInvitationPlaceholderUserRun: vi.fn(),
@@ -47,12 +46,6 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     }
     if (query.includes('INSERT INTO accounter_schema.audit_logs')) {
       return { run: runMocks.insertAuditLogRun };
-    }
-    if (
-      query.includes('UPDATE accounter_schema.business_users') &&
-      query.includes('SET auth0_user_id = $auth0UserId')
-    ) {
-      return { run: runMocks.updateBusinessUserAuth0IdRun };
     }
 
     if (query.includes('AS "referenced!"')) {
@@ -98,7 +91,6 @@ const [
   getInvitationByTokenRun,
   getUserIdByAuth0UserIdRun,
   insertAcceptedBusinessUserRun,
-  updateBusinessUserAuth0IdRun,
   isAuth0UserReferencedElsewhereRun,
   deleteInvitationPlaceholderUserRun,
   lockAuth0SubjectRun,
@@ -110,7 +102,6 @@ const [
   pgTypedRuntimeMock.runMocks.getInvitationByTokenRun,
   pgTypedRuntimeMock.runMocks.getUserIdByAuth0UserIdRun,
   pgTypedRuntimeMock.runMocks.insertAcceptedBusinessUserRun,
-  pgTypedRuntimeMock.runMocks.updateBusinessUserAuth0IdRun,
   pgTypedRuntimeMock.runMocks.isAuth0UserReferencedElsewhereRun,
   pgTypedRuntimeMock.runMocks.deleteInvitationPlaceholderUserRun,
   pgTypedRuntimeMock.runMocks.lockAuth0SubjectRun,
@@ -205,13 +196,12 @@ describe('AcceptInvitationsProvider', () => {
     expect(insertAcceptedBusinessUserRun).toHaveBeenCalledWith(
       {
         userId: 'existing-user',
-        auth0UserId: 'auth0|caller',
         ownerId: 'business-1',
         roleId: 'employee',
       },
       dbClient,
     );
-    expect(updateBusinessUserAuth0IdRun).not.toHaveBeenCalled();
+    expect(linkAccountAuth0IdRun).not.toHaveBeenCalled();
     expect(auth0ManagementProvider.deleteUser).toHaveBeenCalledWith('auth0|invitee');
     expect(auth0ManagementProvider.unblockUser).not.toHaveBeenCalled();
     expect(updateInvitationAcceptanceRun).toHaveBeenCalledWith(
@@ -236,19 +226,10 @@ describe('AcceptInvitationsProvider', () => {
   it('links the pending placeholder when the caller has no account yet', async () => {
     getInvitationForAcceptanceRun.mockResolvedValue([activeInvitation()]);
     getUserIdByAuth0UserIdRun.mockResolvedValue([]);
-    updateBusinessUserAuth0IdRun.mockResolvedValue([]);
     updateInvitationAcceptanceRun.mockResolvedValue([]);
 
     await provider.acceptInvitation('token-2', 'auth0|caller', 'invitee@example.com');
 
-    expect(updateBusinessUserAuth0IdRun).toHaveBeenCalledWith(
-      {
-        auth0UserId: 'auth0|caller',
-        userId: 'invited-user',
-        ownerId: 'business-1',
-      },
-      dbClient,
-    );
     // The placeholder's account becomes the caller's.
     expect(linkAccountAuth0IdRun).toHaveBeenCalledWith(
       { auth0UserId: 'auth0|caller', userId: 'invited-user' },
@@ -298,7 +279,6 @@ describe('AcceptInvitationsProvider', () => {
       activeInvitation({ auth0_user_id: 'auth0|placeholder', auth0_user_created: false }),
     ]);
     getUserIdByAuth0UserIdRun.mockResolvedValue([]);
-    updateBusinessUserAuth0IdRun.mockResolvedValue([]);
     updateInvitationAcceptanceRun.mockResolvedValue([]);
 
     await provider.acceptInvitation('token-reused', 'auth0|placeholder', 'invitee@example.com');
@@ -312,7 +292,6 @@ describe('AcceptInvitationsProvider', () => {
     auth0ManagementProvider.isUnusedInvitationUser.mockResolvedValue(false);
     getInvitationForAcceptanceRun.mockResolvedValue([activeInvitation()]);
     getUserIdByAuth0UserIdRun.mockResolvedValue([]);
-    updateBusinessUserAuth0IdRun.mockResolvedValue([]);
     updateInvitationAcceptanceRun.mockResolvedValue([]);
 
     await provider.acceptInvitation('token-used', 'auth0|caller', 'invitee@example.com');
@@ -325,7 +304,6 @@ describe('AcceptInvitationsProvider', () => {
     isAuth0UserReferencedElsewhereRun.mockResolvedValue([{ referenced: true }]);
     getInvitationForAcceptanceRun.mockResolvedValue([activeInvitation()]);
     getUserIdByAuth0UserIdRun.mockResolvedValue([]);
-    updateBusinessUserAuth0IdRun.mockResolvedValue([]);
     updateInvitationAcceptanceRun.mockResolvedValue([]);
 
     await provider.acceptInvitation('token-shared', 'auth0|caller', 'invitee@example.com');
@@ -345,7 +323,7 @@ describe('AcceptInvitationsProvider', () => {
     });
 
     expect(dbProvider.pool.connect).not.toHaveBeenCalled();
-    expect(updateBusinessUserAuth0IdRun).not.toHaveBeenCalled();
+    expect(linkAccountAuth0IdRun).not.toHaveBeenCalled();
     expect(insertAcceptedBusinessUserRun).not.toHaveBeenCalled();
     expect(auth0ManagementProvider.unblockUser).not.toHaveBeenCalled();
     expect(auth0ManagementProvider.deleteUser).not.toHaveBeenCalled();
@@ -363,7 +341,7 @@ describe('AcceptInvitationsProvider', () => {
     });
 
     expect(dbClient.query).toHaveBeenNthCalledWith(2, 'ROLLBACK');
-    expect(updateBusinessUserAuth0IdRun).not.toHaveBeenCalled();
+    expect(linkAccountAuth0IdRun).not.toHaveBeenCalled();
     expect(insertAcceptedBusinessUserRun).not.toHaveBeenCalled();
     expect(updateInvitationAcceptanceRun).not.toHaveBeenCalled();
     expect(auth0ManagementProvider.unblockUser).not.toHaveBeenCalled();
@@ -384,7 +362,7 @@ describe('AcceptInvitationsProvider', () => {
     });
 
     expect(auth0ManagementProvider.getUserEmailById).toHaveBeenCalledWith('auth0|caller');
-    expect(updateBusinessUserAuth0IdRun).not.toHaveBeenCalled();
+    expect(linkAccountAuth0IdRun).not.toHaveBeenCalled();
     expect(insertAcceptedBusinessUserRun).not.toHaveBeenCalled();
   });
 
@@ -395,13 +373,12 @@ describe('AcceptInvitationsProvider', () => {
       emailVerified: true,
     });
     getUserIdByAuth0UserIdRun.mockResolvedValue([]);
-    updateBusinessUserAuth0IdRun.mockResolvedValue([]);
     updateInvitationAcceptanceRun.mockResolvedValue([]);
 
     await provider.acceptInvitation('token-verified', 'auth0|caller', null);
 
-    expect(updateBusinessUserAuth0IdRun).toHaveBeenCalledWith(
-      { auth0UserId: 'auth0|caller', userId: 'invited-user', ownerId: 'business-1' },
+    expect(linkAccountAuth0IdRun).toHaveBeenCalledWith(
+      { auth0UserId: 'auth0|caller', userId: 'invited-user' },
       dbClient,
     );
   });
@@ -495,7 +472,7 @@ describe('AcceptInvitationsProvider', () => {
 
     expect(dbClient.query).toHaveBeenNthCalledWith(2, 'ROLLBACK');
     expect(getUserIdByAuth0UserIdRun).not.toHaveBeenCalled();
-    expect(updateBusinessUserAuth0IdRun).not.toHaveBeenCalled();
+    expect(linkAccountAuth0IdRun).not.toHaveBeenCalled();
     expect(insertAcceptedBusinessUserRun).not.toHaveBeenCalled();
     expect(auth0ManagementProvider.unblockUser).not.toHaveBeenCalled();
     expect(auth0ManagementProvider.deleteUser).not.toHaveBeenCalled();

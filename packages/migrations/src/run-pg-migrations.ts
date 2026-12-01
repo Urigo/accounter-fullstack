@@ -231,6 +231,7 @@ import migration_2026_11_24T12_00_00_depreciation_asset_tax_category from './act
 import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from './actions/2026-11-25T12-00-00.report-1214-profile-and-shareholders.js';
 import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
 import migration_2026_12_01T12_00_00_user_accounts_merge_split_identities from './actions/2026-12-01T12-00-00.user-accounts-merge-split-identities.js';
+import migration_2026_12_01T12_30_00_drop_business_users_auth0_user_id from './actions/2026-12-01T12-30-00.drop-business-users-auth0-user-id.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -466,6 +467,7 @@ export const MIGRATIONS = [
   migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders,
   migration_2026_11_29T12_00_00_admin_business_tax_representative,
   migration_2026_12_01T12_00_00_user_accounts_merge_split_identities,
+  migration_2026_12_01T12_30_00_drop_business_users_auth0_user_id,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
