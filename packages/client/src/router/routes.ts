@@ -7,10 +7,8 @@
  */
 
 import type { z } from 'zod';
-import {
-  BUSINESSES_FILTER_PARAM,
-  type BusinessesPageFilter,
-} from '@/components/businesses/businesses-filters/schema.js';
+import { BUSINESSES_FILTER_PARAM } from '@/components/businesses/businesses-filters/constants.js';
+import type { BusinessesPageFilter } from '@/components/businesses/businesses-filters/schema.js';
 import type { DynamicReportFiltersType } from '@/components/reports/dynamic-report/index.js';
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';

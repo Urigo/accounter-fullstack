@@ -70,5 +70,6 @@ describe('BusinessesSection', () => {
 
     expect(container.textContent).toContain('No businesses use this tax category as their default');
     expect(container.querySelector('ul')).toBeNull();
+    expect(directoryLink()).toBeUndefined();
   });
 });
