@@ -6,6 +6,7 @@ import {
   DiscountTransactionInput,
   IsracardTransactionInput,
   MaxTransactionInput,
+  PoalimDepositTaxEventDetailInput,
   PoalimDepositTaxEventInput,
   PoalimForeignTransactionInput,
   PoalimIlsTransactionInput,
@@ -368,8 +369,95 @@ export function validatePoalimDepositTaxEvents(
       debitAmount: e.debitAmount,
       crditAmount: e.crditAmount,
       additionalInformationExistenceSwitch: e.additionalInformationExistenceSwitch ?? null,
+      ...validatePoalimDepositTaxEventDetail(e.detail ?? null, where),
     };
   });
+}
+
+/**
+ * The detail columns of a deposits tax event, all null when the upload carries no detail (the
+ * upsert then keeps the stored one). A detail is refused, like its row, on a value the table could
+ * not hold meaningfully: a date that is not a real `YYYY-MM-DD`, a reference that is not digits, a
+ * blank product id, or a non-finite amount.
+ */
+function validatePoalimDepositTaxEventDetail(
+  d: PoalimDepositTaxEventDetailInput | null,
+  where: string,
+) {
+  if (!d) {
+    return {
+      referenceNumber: null,
+      valueDate: null,
+      formattedValueDate: null,
+      productId: null,
+      fullProductName: null,
+      exemptionTypeDescription: null,
+      payingBankNumber: null,
+      payingBranchNumber: null,
+      payingAccountNumber: null,
+      taxCalculationMethodDescription: null,
+      currencyShortedDescription: null,
+      eventAmount: null,
+      exchangeRate: null,
+      collectionMethodDescription: null,
+      fieldBlockTypeCode: null,
+      actionEventDate: null,
+      actionTaxEventAmount: null,
+      actionNisTaxEventAmount: null,
+      actionEventsTaxPercent: null,
+      actionCollectedTaxAmount: null,
+      actionNisPaidTaxAmount: null,
+    };
+  }
+  const detailWhere = `detail of ${where}`;
+  if (!/^\d+$/.test(d.referenceNumber)) {
+    throw new GraphQLError(`Invalid referenceNumber on ${detailWhere}`);
+  }
+  if (!TIMELESS_DATE_REGEX.test(d.valueDate)) {
+    throw new GraphQLError(`Invalid valueDate on ${detailWhere}`);
+  }
+  if (d.eventActionDate != null && !TIMELESS_DATE_REGEX.test(d.eventActionDate)) {
+    throw new GraphQLError(`Invalid eventActionDate on ${detailWhere}`);
+  }
+  if (!d.productId.trim()) {
+    throw new GraphQLError(`Missing productId on ${detailWhere}`);
+  }
+  for (const [field, value] of [
+    ['eventAmount', d.eventAmount],
+    ['exchangeRate', d.exchangeRate],
+    ['eventActionTaxEventAmount', d.eventActionTaxEventAmount],
+    ['eventActionNisTaxEventAmount', d.eventActionNisTaxEventAmount],
+    ['eventActionEventsTaxPercent', d.eventActionEventsTaxPercent],
+    ['eventActionCollectedTaxAmount', d.eventActionCollectedTaxAmount],
+    ['eventActionNisPaidTaxAmount', d.eventActionNisPaidTaxAmount],
+  ] as const) {
+    if (value != null && !Number.isFinite(value)) {
+      throw new GraphQLError(`Invalid ${field} on ${detailWhere}`);
+    }
+  }
+  return {
+    referenceNumber: d.referenceNumber,
+    valueDate: d.valueDate as TimelessDateString,
+    formattedValueDate: d.formattedValueDate ?? null,
+    productId: d.productId,
+    fullProductName: d.fullProductName ?? null,
+    exemptionTypeDescription: d.exemptionTypeDescription ?? null,
+    payingBankNumber: d.payingBankNumber ?? null,
+    payingBranchNumber: d.payingBranchNumber ?? null,
+    payingAccountNumber: d.payingAccountNumber ?? null,
+    taxCalculationMethodDescription: d.taxCalculationMethodDescription ?? null,
+    currencyShortedDescription: d.currencyShortedDescription ?? null,
+    eventAmount: d.eventAmount,
+    exchangeRate: d.exchangeRate,
+    collectionMethodDescription: d.collectionMethodDescription ?? null,
+    fieldBlockTypeCode: d.fieldBlockTypeCode ?? null,
+    actionEventDate: (d.eventActionDate ?? null) as TimelessDateString | null,
+    actionTaxEventAmount: d.eventActionTaxEventAmount ?? null,
+    actionNisTaxEventAmount: d.eventActionNisTaxEventAmount ?? null,
+    actionEventsTaxPercent: d.eventActionEventsTaxPercent ?? null,
+    actionCollectedTaxAmount: d.eventActionCollectedTaxAmount ?? null,
+    actionNisPaidTaxAmount: d.eventActionNisPaidTaxAmount ?? null,
+  };
 }
 
 export function validateCalTransactions(

@@ -867,7 +867,28 @@ const fetchPoalimDepositTaxEventsByKeys = sql<IFetchPoalimDepositTaxEventsByKeys
     debit_currency_shorted_description,
     debit_amount,
     crdit_amount,
-    additional_information_existence_switch
+    additional_information_existence_switch,
+    reference_number,
+    value_date,
+    formatted_value_date,
+    product_id,
+    full_product_name,
+    exemption_type_description,
+    paying_bank_number,
+    paying_branch_number,
+    paying_account_number,
+    tax_calculation_method_description,
+    currency_shorted_description,
+    event_amount,
+    exchange_rate,
+    collection_method_description,
+    field_block_type_code,
+    action_event_date,
+    action_tax_event_amount,
+    action_nis_tax_event_amount,
+    action_events_tax_percent,
+    action_collected_tax_amount,
+    action_nis_paid_tax_amount
   FROM accounter_schema.poalim_deposit_tax_events
   WHERE bank_number = ANY($bankNumbers!)
     AND branch_number = ANY($branchNumbers!)
@@ -879,6 +900,8 @@ const fetchPoalimDepositTaxEventsByKeys = sql<IFetchPoalimDepositTaxEventsByKeys
  * Upserts deposits tax events on their natural key (account + executing date + daily serial).
  * The bank may restate an event's figures, so a re-scrape overwrites them; the WHERE skips the
  * write when nothing changed, and `inserted` tells new rows from updated ones in RETURNING.
+ * The event's detail columns are replaced only by an upload that carries a detail: one without
+ * (its fetch failed) keeps what is stored.
  */
 const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
   INSERT INTO accounter_schema.poalim_deposit_tax_events (
@@ -896,7 +919,28 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     debit_currency_shorted_description,
     debit_amount,
     crdit_amount,
-    additional_information_existence_switch
+    additional_information_existence_switch,
+    reference_number,
+    value_date,
+    formatted_value_date,
+    product_id,
+    full_product_name,
+    exemption_type_description,
+    paying_bank_number,
+    paying_branch_number,
+    paying_account_number,
+    tax_calculation_method_description,
+    currency_shorted_description,
+    event_amount,
+    exchange_rate,
+    collection_method_description,
+    field_block_type_code,
+    action_event_date,
+    action_tax_event_amount,
+    action_nis_tax_event_amount,
+    action_events_tax_percent,
+    action_collected_tax_amount,
+    action_nis_paid_tax_amount
   )
   VALUES $$events(
     ownerId,
@@ -913,7 +957,28 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     debitCurrencyShortedDescription,
     debitAmount,
     crditAmount,
-    additionalInformationExistenceSwitch
+    additionalInformationExistenceSwitch,
+    referenceNumber,
+    valueDate,
+    formattedValueDate,
+    productId,
+    fullProductName,
+    exemptionTypeDescription,
+    payingBankNumber,
+    payingBranchNumber,
+    payingAccountNumber,
+    taxCalculationMethodDescription,
+    currencyShortedDescription,
+    eventAmount,
+    exchangeRate,
+    collectionMethodDescription,
+    fieldBlockTypeCode,
+    actionEventDate,
+    actionTaxEventAmount,
+    actionNisTaxEventAmount,
+    actionEventsTaxPercent,
+    actionCollectedTaxAmount,
+    actionNisPaidTaxAmount
   )
   ON CONFLICT ON CONSTRAINT poalim_deposit_tax_events_natural_key DO UPDATE SET
     formatted_executing_date = EXCLUDED.formatted_executing_date,
@@ -925,6 +990,29 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     debit_amount = EXCLUDED.debit_amount,
     crdit_amount = EXCLUDED.crdit_amount,
     additional_information_existence_switch = EXCLUDED.additional_information_existence_switch,
+    -- the detail is replaced as a whole when the upload carries one (product_id is required in a
+    -- detail), and kept when it carries none (its fetch failed, or the row was not detailed)
+    reference_number = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.reference_number ELSE EXCLUDED.reference_number END,
+    value_date = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.value_date ELSE EXCLUDED.value_date END,
+    formatted_value_date = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.formatted_value_date ELSE EXCLUDED.formatted_value_date END,
+    product_id = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.product_id ELSE EXCLUDED.product_id END,
+    full_product_name = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.full_product_name ELSE EXCLUDED.full_product_name END,
+    exemption_type_description = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.exemption_type_description ELSE EXCLUDED.exemption_type_description END,
+    paying_bank_number = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.paying_bank_number ELSE EXCLUDED.paying_bank_number END,
+    paying_branch_number = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.paying_branch_number ELSE EXCLUDED.paying_branch_number END,
+    paying_account_number = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.paying_account_number ELSE EXCLUDED.paying_account_number END,
+    tax_calculation_method_description = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.tax_calculation_method_description ELSE EXCLUDED.tax_calculation_method_description END,
+    currency_shorted_description = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.currency_shorted_description ELSE EXCLUDED.currency_shorted_description END,
+    event_amount = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.event_amount ELSE EXCLUDED.event_amount END,
+    exchange_rate = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.exchange_rate ELSE EXCLUDED.exchange_rate END,
+    collection_method_description = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.collection_method_description ELSE EXCLUDED.collection_method_description END,
+    field_block_type_code = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.field_block_type_code ELSE EXCLUDED.field_block_type_code END,
+    action_event_date = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_event_date ELSE EXCLUDED.action_event_date END,
+    action_tax_event_amount = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_tax_event_amount ELSE EXCLUDED.action_tax_event_amount END,
+    action_nis_tax_event_amount = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_nis_tax_event_amount ELSE EXCLUDED.action_nis_tax_event_amount END,
+    action_events_tax_percent = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_events_tax_percent ELSE EXCLUDED.action_events_tax_percent END,
+    action_collected_tax_amount = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_collected_tax_amount ELSE EXCLUDED.action_collected_tax_amount END,
+    action_nis_paid_tax_amount = CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_nis_paid_tax_amount ELSE EXCLUDED.action_nis_paid_tax_amount END,
     updated_at = now()
   WHERE (
     poalim_deposit_tax_events.formatted_executing_date,
@@ -935,7 +1023,28 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     poalim_deposit_tax_events.debit_currency_shorted_description,
     poalim_deposit_tax_events.debit_amount,
     poalim_deposit_tax_events.crdit_amount,
-    poalim_deposit_tax_events.additional_information_existence_switch
+    poalim_deposit_tax_events.additional_information_existence_switch,
+    poalim_deposit_tax_events.reference_number,
+    poalim_deposit_tax_events.value_date,
+    poalim_deposit_tax_events.formatted_value_date,
+    poalim_deposit_tax_events.product_id,
+    poalim_deposit_tax_events.full_product_name,
+    poalim_deposit_tax_events.exemption_type_description,
+    poalim_deposit_tax_events.paying_bank_number,
+    poalim_deposit_tax_events.paying_branch_number,
+    poalim_deposit_tax_events.paying_account_number,
+    poalim_deposit_tax_events.tax_calculation_method_description,
+    poalim_deposit_tax_events.currency_shorted_description,
+    poalim_deposit_tax_events.event_amount,
+    poalim_deposit_tax_events.exchange_rate,
+    poalim_deposit_tax_events.collection_method_description,
+    poalim_deposit_tax_events.field_block_type_code,
+    poalim_deposit_tax_events.action_event_date,
+    poalim_deposit_tax_events.action_tax_event_amount,
+    poalim_deposit_tax_events.action_nis_tax_event_amount,
+    poalim_deposit_tax_events.action_events_tax_percent,
+    poalim_deposit_tax_events.action_collected_tax_amount,
+    poalim_deposit_tax_events.action_nis_paid_tax_amount
   ) IS DISTINCT FROM (
     EXCLUDED.formatted_executing_date,
     EXCLUDED.action_type_description,
@@ -945,7 +1054,28 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     EXCLUDED.debit_currency_shorted_description,
     EXCLUDED.debit_amount,
     EXCLUDED.crdit_amount,
-    EXCLUDED.additional_information_existence_switch
+    EXCLUDED.additional_information_existence_switch,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.reference_number ELSE EXCLUDED.reference_number END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.value_date ELSE EXCLUDED.value_date END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.formatted_value_date ELSE EXCLUDED.formatted_value_date END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.product_id ELSE EXCLUDED.product_id END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.full_product_name ELSE EXCLUDED.full_product_name END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.exemption_type_description ELSE EXCLUDED.exemption_type_description END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.paying_bank_number ELSE EXCLUDED.paying_bank_number END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.paying_branch_number ELSE EXCLUDED.paying_branch_number END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.paying_account_number ELSE EXCLUDED.paying_account_number END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.tax_calculation_method_description ELSE EXCLUDED.tax_calculation_method_description END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.currency_shorted_description ELSE EXCLUDED.currency_shorted_description END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.event_amount ELSE EXCLUDED.event_amount END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.exchange_rate ELSE EXCLUDED.exchange_rate END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.collection_method_description ELSE EXCLUDED.collection_method_description END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.field_block_type_code ELSE EXCLUDED.field_block_type_code END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_event_date ELSE EXCLUDED.action_event_date END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_tax_event_amount ELSE EXCLUDED.action_tax_event_amount END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_nis_tax_event_amount ELSE EXCLUDED.action_nis_tax_event_amount END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_events_tax_percent ELSE EXCLUDED.action_events_tax_percent END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_collected_tax_amount ELSE EXCLUDED.action_collected_tax_amount END,
+    CASE WHEN EXCLUDED.product_id IS NULL THEN poalim_deposit_tax_events.action_nis_paid_tax_amount ELSE EXCLUDED.action_nis_paid_tax_amount END
   )
   RETURNING
     id,
@@ -1483,6 +1613,40 @@ const POALIM_DEPOSIT_TAX_EVENTS_DIFF_FIELDS: Array<{
 ];
 
 /**
+ * The event-detail columns. Only an upload that carries a detail (its `productId` is required)
+ * restates them; one without keeps the stored detail, as the upsert does.
+ */
+const POALIM_DEPOSIT_TAX_EVENTS_DETAIL_DIFF_FIELDS: Array<{
+  key: keyof IFetchPoalimDepositTaxEventsByKeysResult;
+  incoming: (e: IUploadPoalimDepositTaxEventsParams['events'][number]) => unknown;
+}> = [
+  { key: 'reference_number', incoming: e => e.referenceNumber ?? null },
+  { key: 'value_date', incoming: e => e.valueDate ?? null },
+  { key: 'formatted_value_date', incoming: e => e.formattedValueDate ?? null },
+  { key: 'product_id', incoming: e => e.productId ?? null },
+  { key: 'full_product_name', incoming: e => e.fullProductName ?? null },
+  { key: 'exemption_type_description', incoming: e => e.exemptionTypeDescription ?? null },
+  { key: 'paying_bank_number', incoming: e => e.payingBankNumber ?? null },
+  { key: 'paying_branch_number', incoming: e => e.payingBranchNumber ?? null },
+  { key: 'paying_account_number', incoming: e => e.payingAccountNumber ?? null },
+  {
+    key: 'tax_calculation_method_description',
+    incoming: e => e.taxCalculationMethodDescription ?? null,
+  },
+  { key: 'currency_shorted_description', incoming: e => e.currencyShortedDescription ?? null },
+  { key: 'event_amount', incoming: e => e.eventAmount ?? null },
+  { key: 'exchange_rate', incoming: e => e.exchangeRate ?? null },
+  { key: 'collection_method_description', incoming: e => e.collectionMethodDescription ?? null },
+  { key: 'field_block_type_code', incoming: e => e.fieldBlockTypeCode ?? null },
+  { key: 'action_event_date', incoming: e => e.actionEventDate ?? null },
+  { key: 'action_tax_event_amount', incoming: e => e.actionTaxEventAmount ?? null },
+  { key: 'action_nis_tax_event_amount', incoming: e => e.actionNisTaxEventAmount ?? null },
+  { key: 'action_events_tax_percent', incoming: e => e.actionEventsTaxPercent ?? null },
+  { key: 'action_collected_tax_amount', incoming: e => e.actionCollectedTaxAmount ?? null },
+  { key: 'action_nis_paid_tax_amount', incoming: e => e.actionNisPaidTaxAmount ?? null },
+];
+
+/**
  * `formatted_executing_date` is a TIMESTAMPTZ: the stored value comes back as a `Date`, while the
  * incoming one is the bank's offset-bearing string. Compare them as instants.
  */
@@ -1493,7 +1657,28 @@ function toInstant(value: unknown): string | null {
 }
 
 const POALIM_DEPOSIT_TAX_EVENTS_NUMERIC_FIELDS: (keyof IFetchPoalimDepositTaxEventsByKeysResult)[] =
-  ['tax_event_amount', 'debit_amount', 'crdit_amount', 'additional_information_existence_switch'];
+  [
+    'tax_event_amount',
+    'debit_amount',
+    'crdit_amount',
+    'additional_information_existence_switch',
+    'reference_number',
+    'paying_bank_number',
+    'paying_branch_number',
+    'paying_account_number',
+    'event_amount',
+    'exchange_rate',
+    'field_block_type_code',
+    'action_tax_event_amount',
+    'action_nis_tax_event_amount',
+    'action_events_tax_percent',
+    'action_collected_tax_amount',
+    'action_nis_paid_tax_amount',
+  ];
+
+/** TIMESTAMPTZ columns: compared as instants, not as their stored / incoming spellings */
+const POALIM_DEPOSIT_TAX_EVENTS_INSTANT_FIELDS: (keyof IFetchPoalimDepositTaxEventsByKeysResult)[] =
+  ['formatted_executing_date', 'formatted_value_date'];
 
 /** The distinct non-null values of a key column, for a coarse `= ANY(...)` fetch. */
 function distinct<T>(values: readonly (T | null | void)[]): T[] {
@@ -1534,9 +1719,13 @@ function diffPoalimDepositTaxEventRow(
   incoming: IUploadPoalimDepositTaxEventsParams['events'][number],
 ): ChangedField[] {
   const changed: ChangedField[] = [];
-  for (const { key, incoming: getIncoming } of POALIM_DEPOSIT_TAX_EVENTS_DIFF_FIELDS) {
+  const fields =
+    incoming.productId == null
+      ? POALIM_DEPOSIT_TAX_EVENTS_DIFF_FIELDS
+      : [...POALIM_DEPOSIT_TAX_EVENTS_DIFF_FIELDS, ...POALIM_DEPOSIT_TAX_EVENTS_DETAIL_DIFF_FIELDS];
+  for (const { key, incoming: getIncoming } of fields) {
     const isNumberField = POALIM_DEPOSIT_TAX_EVENTS_NUMERIC_FIELDS.includes(key);
-    const isInstant = key === 'formatted_executing_date';
+    const isInstant = POALIM_DEPOSIT_TAX_EVENTS_INSTANT_FIELDS.includes(key);
     const oldValue = formatValue(
       isInstant ? toInstant(existing[key]) : existing[key],
       isNumberField,
