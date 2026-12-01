@@ -117,7 +117,7 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
 }
 
 /** The `?tab=` values of the tax category page */
-export const TAX_CATEGORY_TABS = ['details', 'charges'] as const;
+export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger'] as const;
 export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
 
 /** The `?tab=` values of the business page */

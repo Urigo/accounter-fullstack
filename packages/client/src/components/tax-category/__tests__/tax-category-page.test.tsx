@@ -30,6 +30,16 @@ vi.mock('../../financial-entity/sections/charges-section.js', () => ({
   ),
 }));
 
+vi.mock('../../financial-entity/sections/ledger-section.js', () => ({
+  LedgerSection: (props: { entityId: string; defaultYear: number | 'all' }) => (
+    <div
+      data-testid="ledger-section"
+      data-entity-id={props.entityId}
+      data-default-year={props.defaultYear}
+    />
+  ),
+}));
+
 const userContext = {
   username: 'user',
   context: {
@@ -162,11 +172,15 @@ describe('TaxCategoryPage', () => {
   });
 
   describe('tabs', () => {
-    it('has Details and Charges tabs, and Details is the active one', () => {
+    it('has Details, Charges and Ledger tabs, and Details is the active one', () => {
       render();
 
       const triggers = [...container.querySelectorAll('[role="tab"]')];
-      expect(triggers.map(trigger => trigger.textContent)).toEqual(['Details', 'Charges']);
+      expect(triggers.map(trigger => trigger.textContent)).toEqual([
+        'Details',
+        'Charges',
+        'Ledger',
+      ]);
       expect(triggers[0].getAttribute('data-state')).toBe('active');
     });
 
@@ -182,8 +196,24 @@ describe('TaxCategoryPage', () => {
       );
     });
 
+    it('mounts the ledger section with the category id and the current year on ?tab=ledger', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 5, 15));
+      try {
+        render({}, '/tax-categories/tax-category-1?tab=ledger');
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const triggers = [...container.querySelectorAll('[role="tab"]')];
+      expect(triggers[2].getAttribute('data-state')).toBe('active');
+      const section = container.querySelector('[data-testid="ledger-section"]');
+      expect(section?.getAttribute('data-entity-id')).toBe('tax-category-1');
+      expect(section?.getAttribute('data-default-year')).toBe('2026');
+    });
+
     it('falls back to Details for an unknown ?tab=', () => {
-      render({}, '/tax-categories/tax-category-1?tab=ledger');
+      render({}, '/tax-categories/tax-category-1?tab=bogus');
 
       expect(container.querySelector('[role="tab"]')?.getAttribute('data-state')).toBe('active');
       expect(fieldOf('Name')).not.toBeNull();

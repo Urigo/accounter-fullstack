@@ -23,7 +23,7 @@ describe('ROUTES.TAX_CATEGORIES', () => {
     );
   });
 
-  it('lists the details and charges tabs', () => {
-    expect(TAX_CATEGORY_TABS).toEqual(['details', 'charges']);
+  it('lists the details, charges and ledger tabs', () => {
+    expect(TAX_CATEGORY_TABS).toEqual(['details', 'charges', 'ledger']);
   });
 });

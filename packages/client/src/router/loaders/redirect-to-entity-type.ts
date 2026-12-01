@@ -8,8 +8,9 @@ export type EntityPageType = 'Business' | 'TaxCategory';
 /**
  * Where an entity opened on the wrong detail page belongs, or null when this is the right page.
  *
- * `?tab=` is kept only when the target page has that tab, and every other search param is dropped:
- * the two pages share none of their other params.
+ * `?tab=` is kept only when the target page has that tab. `?year=` is kept when that tab is the
+ * ledger, the one tab whose view the two pages share. Every other search param is dropped: the two
+ * pages share none of the rest.
  *
  * @param search the search string of the URL that was opened, with or without the leading `?`
  */
@@ -25,9 +26,19 @@ export function getEntityTypeRedirect(
 
   const targetTabs: readonly string[] =
     actual === 'TaxCategory' ? TAX_CATEGORY_TABS : BUSINESS_TABS;
-  const tab = new URLSearchParams(search).get('tab');
+  const params = new URLSearchParams(search);
+  const tab = params.get('tab');
   const href = ROUTES.FINANCIAL_ENTITIES.DETAIL(entity);
-  return tab && targetTabs.includes(tab) ? `${href}?tab=${encodeURIComponent(tab)}` : href;
+  if (!tab || !targetTabs.includes(tab)) {
+    return href;
+  }
+
+  const kept = new URLSearchParams({ tab });
+  const year = params.get('year');
+  if (tab === 'ledger' && year !== null) {
+    kept.set('year', year);
+  }
+  return `${href}?${kept}`;
 }
 
 /**

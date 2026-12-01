@@ -20,6 +20,7 @@ import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
+import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import { FinancialAccountsSection } from './admin/financial-account-section.js';
@@ -32,7 +33,6 @@ import { IntegrationsSection } from './client/integrations-section.js';
 import { ConfigurationsSection } from './configurations-section.js';
 import { ContactInfoSection } from './contact-info-section.js';
 import { DocumentsSection } from './documents-section.js';
-import { LedgerSection } from './ledger-section.js';
 import { SecuritySection } from './security-section.js';
 import { TransactionsSection } from './transactions-section.js';
 
@@ -115,7 +115,7 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
       value: 'ledger',
       label: 'Ledger',
       icon: Notebook,
-      content: <LedgerSection businessId={business.id} />,
+      content: <LedgerSection entityId={business.id} defaultYear="all" />,
     },
     {
       value: 'balance',
