@@ -1,4 +1,3 @@
-import { GraphQLClient } from 'graphql-request';
 import type {
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
@@ -19,6 +18,7 @@ import type {
   OtsarHahayalIlsData,
 } from '../scrapers/otsar-hahayal.js';
 import type { DecoratedSwiftTransactions } from '../scrapers/poalim.js';
+import { GraphQLHttpClient } from './http-client.js';
 import {
   amexVars,
   calVars,
@@ -68,7 +68,7 @@ type ChangedTransaction = ScraperUploadResult['changedTransactions'][number];
 export type { ScraperUploadResult, InsertedTransactionSummary, ChangedTransaction };
 
 export function createUploadClient(serverUrl: string, apiKey: string) {
-  const gql = new GraphQLClient(serverUrl, {
+  const gql = new GraphQLHttpClient(serverUrl, {
     headers: { 'X-API-Key': apiKey },
   });
 
@@ -79,7 +79,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
   ): Promise<ScraperUploadResult> {
     let data: GqlResponse<K>;
     try {
-      data = await gql.request<GqlResponse<K>>(doc, vars);
+      data = await gql.request<GqlResponse<K>>({ document: doc, variables: vars });
     } catch (error) {
       throw toUploadError(error, key, serverUrl);
     }

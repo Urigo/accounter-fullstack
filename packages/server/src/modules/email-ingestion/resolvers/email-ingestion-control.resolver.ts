@@ -99,7 +99,7 @@ const requestIngestControl: MutationResolvers['requestIngestControl'] = async (
     // Report a dead connection as 503 rather than letting it default to HTTP 200.
     //
     // This is what makes the gateway's retry budget usable. Yoga answers 200 for a
-    // GraphQL error, and the gateway's `isRetryable` declines a `ClientError` whose
+    // GraphQL error, and the gateway's `isRetryable` declines an upstream error whose
     // status is 200 (not >= 500, not one of 408/425/429) — so control failed after a
     // single attempt and the widened CONTROL_MAX_RETRIES from #4347 never engaged,
     // for exactly the transient failure it was widened for. A 503 re-arms it.

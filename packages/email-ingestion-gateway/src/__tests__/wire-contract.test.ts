@@ -86,7 +86,7 @@ describe('wire contract: gateway → server', () => {
       senderEvidence: toControlSenderEvidence(extraction.senderEvidence),
     };
 
-    // Round-trip through JSON first: that is what `graphql-request` puts on the wire,
+    // Round-trip through JSON first: that is what the GraphQL client puts on the wire,
     // and it is what drops undefined-valued keys — so this coerces the exact bytes
     // the server would have rejected, not a richer in-process object.
     expect(coercionErrors(JSON.parse(JSON.stringify(input)), 'IngestControlInput')).toEqual([]);

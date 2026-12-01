@@ -1,4 +1,3 @@
-import { ClientError, GraphQLClient } from 'graphql-request';
 import { IngestReasonCode } from './contracts.js';
 import type { ForwardedBlock } from './forwarded.js';
 import type {
@@ -10,6 +9,7 @@ import type {
   RequestIngestControlMutationVariables,
   SenderEvidenceInput,
 } from './gql/index.js';
+import { GraphQLHttpClient, GraphQLHttpError } from './graphql/http-client.js';
 import { INGEST_EMAIL_MUTATION, REQUEST_INGEST_CONTROL_MUTATION } from './graphql/mutations.js';
 import type { SenderEvidence } from './mime-extractor.js';
 
@@ -258,8 +258,8 @@ function isTimeoutError(err: unknown): boolean {
 const RETRYABLE_CLIENT_STATUSES = new Set([408, 425, 429]);
 
 function isRetryable(err: unknown, retryOnTimeout = true): boolean {
-  if (err instanceof ClientError) {
-    const status = err.response.status ?? 500;
+  if (err instanceof GraphQLHttpError) {
+    const { status } = err;
     // 5xx is the server failing; 408/425/429 are explicit "retry" statuses. Every
     // other 4xx (400/401/403/404/413) is terminal — retrying only wastes time.
     return status >= 500 || RETRYABLE_CLIENT_STATUSES.has(status);
@@ -272,7 +272,7 @@ function isRetryable(err: unknown, retryOnTimeout = true): boolean {
 }
 
 /**
- * A `ClientError` means the server answered — either a non-2xx status, or (the
+ * A `GraphQLHttpError` means the server answered — either a non-2xx status, or (the
  * case that hid the incident in #4344) HTTP 200 with a GraphQL `errors[]` array,
  * which is how a server-side exception surfaces through yoga. Those are not
  * transient and must not be labelled as such. A 5xx is the server failing rather
@@ -286,33 +286,33 @@ function classifyFinalError(
   | typeof IngestReasonCode.TRANSIENT_UPSTREAM
   | typeof IngestReasonCode.UPSTREAM_ERROR {
   if (isTimeoutError(err)) return IngestReasonCode.TIMEOUT;
-  if (err instanceof ClientError) {
-    const status = err.response.status ?? 500;
-    return status >= 500 ? IngestReasonCode.TRANSIENT_UPSTREAM : IngestReasonCode.UPSTREAM_ERROR;
+  if (err instanceof GraphQLHttpError) {
+    return err.status >= 500
+      ? IngestReasonCode.TRANSIENT_UPSTREAM
+      : IngestReasonCode.UPSTREAM_ERROR;
   }
   return IngestReasonCode.TRANSIENT_UPSTREAM;
 }
 
 /** HTTP status of an upstream answer, when there was one. */
 function statusOf(err: unknown): number | undefined {
-  return err instanceof ClientError ? (err.response.status ?? undefined) : undefined;
+  return err instanceof GraphQLHttpError ? err.status : undefined;
 }
 
 /**
- * Render an error for logging. `String(err)` on a `ClientError` embeds the whole
- * response body — which can be a multi-kilobyte HTML error page from a proxy —
- * so a `ClientError` is reduced to its status plus the GraphQL error messages,
+ * Render an error for logging. An upstream failure must not drag the whole response
+ * body into the logs — it can be a multi-kilobyte HTML error page from a proxy — so
+ * a `GraphQLHttpError` is reduced to its status plus the GraphQL error messages,
  * and everything is truncated.
  */
 export function formatUpstreamError(err: unknown): string {
   let text: string;
-  if (err instanceof ClientError) {
-    const status = err.response.status ?? 'unknown';
-    const messages = (err.response.errors ?? [])
+  if (err instanceof GraphQLHttpError) {
+    const messages = err.errors
       .map(e => e.message)
       .filter(Boolean)
       .join('; ');
-    text = `HTTP ${status}${messages ? `: ${messages}` : `: ${err.message}`}`;
+    text = `HTTP ${err.status}${messages ? `: ${messages}` : `: ${err.message}`}`;
   } else {
     text = String(err);
   }
@@ -333,14 +333,14 @@ function failureDetails(err: unknown, attempts: number): UpstreamFailureDetails 
 // ---------------------------------------------------------------------------
 
 export class ServerClient {
-  private readonly gqlClient: GraphQLClient;
+  private readonly gqlClient: GraphQLHttpClient;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly random: () => number;
 
   constructor(deps: ServerClientDeps) {
-    this.gqlClient = new GraphQLClient(`${deps.serverUrl}/graphql`, {
+    this.gqlClient = new GraphQLHttpClient(`${deps.serverUrl}/graphql`, {
       headers: { 'X-Gateway-CP-Token': deps.cpToken },
-      fetch: deps.fetch,
+      ...(deps.fetch ? { fetch: deps.fetch } : {}),
     });
     this.sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
     this.random = deps.random ?? Math.random;
