@@ -21,17 +21,14 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
         .then(res => res.filter(c => !!c.name));
     },
     taxCategory: async (_, { id }, { injector }) => {
-      try {
-        const res = await injector.get(TaxCategoriesProvider).taxCategoryByIdLoader.load(id);
-        if (!res) {
-          throw new Error('Nothing received from DB');
-        }
-        return res;
-      } catch (error) {
-        const message = `Tax category with ID="${id}" not found`;
-        console.error(`${message}: ${error}`);
-        throw new GraphQLError(message);
+      const res = await injector.get(TaxCategoriesProvider).taxCategoryByIdLoader.load(id);
+      if (!res) {
+        // A GraphQLError reaches the client as is; a plain Error is masked.
+        throw new GraphQLError(`Tax category with ID="${id}" not found`, {
+          extensions: { code: 'NOT_FOUND' },
+        });
       }
+      return res;
     },
     taxCategoryByBusinessId: async (_, args, { injector }) => {
       const { businessId } = args;
