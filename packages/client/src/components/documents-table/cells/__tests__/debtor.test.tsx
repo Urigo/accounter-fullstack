@@ -93,18 +93,29 @@ describe('documents table debtor cell', () => {
         document={makeDocument({
           missingInfoSuggestions: {
             isIncome: false,
-            counterparty: taxCategoryEntity,
-            owner: businessEntity,
+            counterparty: businessEntity,
+            owner: taxCategoryEntity,
           },
         })}
       />,
     );
-    expect(container.querySelector('a')!.getAttribute('href')).toBe('/businesses/b-1');
+    expect(container.querySelector('a')!.getAttribute('href')).toBe('/tax-categories/tc-1');
   });
 
-  it('shows no link for an unprocessed document', () => {
+  it('shows no link for an unprocessed document, even with a stored debtor and a suggestion', () => {
     render(
-      <Debtor document={makeDocument({ __typename: 'Unprocessed', documentType: 'UNPROCESSED' })} />,
+      <Debtor
+        document={makeDocument({
+          __typename: 'Unprocessed',
+          documentType: 'UNPROCESSED',
+          debtor: businessEntity,
+          missingInfoSuggestions: {
+            isIncome: false,
+            counterparty: taxCategoryEntity,
+            owner: taxCategoryEntity,
+          },
+        })}
+      />,
     );
     expect(container.querySelector('a')).toBeNull();
   });

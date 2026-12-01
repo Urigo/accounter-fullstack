@@ -85,5 +85,6 @@ describe('transactions table legacy counterparty cell', () => {
   it('renders the picker and no link when there is no counterparty', () => {
     render(<Counterparty data={makeData(null)} />);
     expect(container.querySelector('a')).toBeNull();
+    expect(container.querySelector('button')).not.toBeNull();
   });
 });

@@ -23,7 +23,6 @@ import { TableCell } from '../../ui/table.js';
     missingInfoSuggestions {
       business {
         id
-        name
       }
     }
   }
