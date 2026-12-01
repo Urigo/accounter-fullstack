@@ -49,19 +49,21 @@ interface Props {
  */
 export function LedgerSection({ entityId, defaultYear }: Props) {
   const { userContext } = useContext(UserContext);
-  const adminBusinessId = userContext?.context.adminBusinessId;
+  const activeReadScope = userContext?.context.activeReadScope;
 
   const { year, setYear, range } = useEntityYear(defaultYear);
 
   const variables = useMemo(
     () => ({
       financialEntityIds: [entityId],
-      ownerIds: adminBusinessId ? [adminBusinessId] : undefined,
+      // Every business the user reads as, not just the first: a narrower owner filter would hide
+      // the other scoped businesses' records. With no scope the filter is omitted (RLS still applies).
+      ownerIds: activeReadScope?.length ? activeReadScope : undefined,
       fromAnyDate: range?.fromDate,
       toAnyDate: range?.toDate,
       limit: LEDGER_SECTION_LIMIT,
     }),
-    [adminBusinessId, entityId, range],
+    [activeReadScope, entityId, range],
   );
 
   const [{ data, fetching }] = useQuery({

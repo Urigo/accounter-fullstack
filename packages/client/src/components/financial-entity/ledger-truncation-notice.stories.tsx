@@ -5,6 +5,13 @@ const meta = {
   title: 'Financial entity/LedgerTruncationNotice',
   component: LedgerTruncationNotice,
   args: { limit: 10_000 },
+  decorators: [
+    Story => (
+      <div className="max-w-2xl">
+        <Story />
+      </div>
+    ),
+  ],
 } satisfies Meta<typeof LedgerTruncationNotice>;
 
 export default meta;
