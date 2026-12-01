@@ -232,6 +232,7 @@ import migration_2026_11_24T12_00_00_depreciation_asset_tax_category from './act
 import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from './actions/2026-11-25T12-00-00.report-1214-profile-and-shareholders.js';
 import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26T12-00-00.add-leumi-tables.js';
 import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
+import migration_2026_12_01T12_00_00_poalim_deposit_tax_events_detail from './actions/2026-12-01T12-00-00.poalim-deposit-tax-events-detail.js';
 import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
 import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026-12-02T14-00-00.rls-scope-leumi-tables.js';
 import migration_2026_12_03T12_00_00_add_payoneer_transactions from './actions/2026-12-03T12-00-00.add-payoneer-transactions.js';
@@ -504,6 +505,7 @@ export const MIGRATIONS = [
   migration_2026_12_12T12_00_00_one_business_start_date,
   migration_2026_12_12T18_00_00_business_address_suggestion_dismissals,
   migration_2026_12_13T12_00_00_documents_allocation_status_function,
+  migration_2026_12_01T12_00_00_poalim_deposit_tax_events_detail,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
