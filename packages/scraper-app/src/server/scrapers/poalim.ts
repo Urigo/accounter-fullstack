@@ -68,6 +68,71 @@ function describeValidationError(errors: unknown): string {
   }
 }
 
+/** How many failed detail fetches a warning spells out before summarizing */
+const MAX_REPORTED_DETAIL_FAILURES = 3;
+
+/**
+ * Fetches each settled deposits tax event's detail (the product it belongs to, its principal,
+ * currency and tax treatment) and attaches it to the row: one request per event the bank flags as
+ * having one (`additionalInformationExistenceSwitch === 1`), one at a time.
+ *
+ * A detail that cannot be fetched or fails validation costs only that detail: the row still
+ * uploads without it (the server keeps a detail stored earlier), a warning says so, and a later
+ * scrape covering its day fills it in.
+ */
+async function attachDepositTaxEventDetails(
+  events: PoalimDepositsTaxEventsPayload['savingsAndCurrentProductsTaxEvents'],
+  fetchDetail: (event: {
+    executingDate: number;
+    eventSerialNumber: number;
+  }) => Promise<{ data: unknown; isValid: boolean | null; errors?: unknown }>,
+): Promise<{ events: typeof events; warnings: string[] }> {
+  const detailed: typeof events = [];
+  const failures: string[] = [];
+  let multiAction = 0;
+  for (const event of events) {
+    if (event.additionalInformationExistenceSwitch !== 1) {
+      detailed.push(event);
+      continue;
+    }
+    try {
+      const result = await fetchDetail({
+        executingDate: event.executingDate,
+        eventSerialNumber: event.eventSerialNumber,
+      });
+      if (result.isValid === false) {
+        throw new Error(`failed schema validation: ${describeValidationError(result.errors)}`);
+      }
+      if (!result.data) {
+        detailed.push(event);
+        continue;
+      }
+      const detail = validatePayload('poalim-deposits-tax-event-detail', result.data);
+      if (detail.eventActions.length > 1) multiAction++;
+      detailed.push({ ...event, detail });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      failures.push(`${event.executingDate} #${event.eventSerialNumber}: ${message}`);
+      detailed.push(event);
+    }
+  }
+
+  const warnings: string[] = [];
+  if (failures.length > 0) {
+    const shown = failures.slice(0, MAX_REPORTED_DETAIL_FAILURES).join('; ');
+    const more = failures.length > MAX_REPORTED_DETAIL_FAILURES ? '; …' : '';
+    warnings.push(
+      `${failures.length} deposit tax event detail(s) could not be fetched; those events were uploaded without one, and a later scrape fills it in (${shown}${more})`,
+    );
+  }
+  if (multiAction > 0) {
+    warnings.push(
+      `${multiAction} deposit tax event detail(s) had several actions; their amounts were summed`,
+    );
+  }
+  return { events: detailed, warnings };
+}
+
 /** Local-calendar YYYYMMDD as a number, comparable with the bank's `executingDate`. */
 function toYyyymmdd(date: Date): number {
   return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
@@ -357,6 +422,7 @@ export async function scrapePoalim(
         });
         // A failed fetch (e.g. a non-OK status for an account with no deposits product)
         // must not cost the rest of the scrape its uploads: report it and move on.
+        const depositTaxEventsWarnings: string[] = [];
         let depositTaxEventsResult:
           Awaited<ReturnType<typeof scraper.getDepositsTaxCollection>> | undefined;
         try {
@@ -366,7 +432,9 @@ export async function scrapePoalim(
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          depositTaxEventsWarning = `Deposits tax events could not be fetched for account ${accountId}: ${message}`;
+          depositTaxEventsWarnings.push(
+            `Deposits tax events could not be fetched for account ${accountId}: ${message}`,
+          );
         }
         const depositTaxEventsData = depositTaxEventsResult?.data;
         const depositTaxEventsValid = depositTaxEventsResult?.isValid;
@@ -386,9 +454,18 @@ export async function scrapePoalim(
           );
           const pending = validated.savingsAndCurrentProductsTaxEvents.length - settled.length;
           if (pending > 0) {
-            depositTaxEventsWarning = `${pending} deposit tax event(s) dated today or later were skipped; they upload on the next scrape`;
+            depositTaxEventsWarnings.push(
+              `${pending} deposit tax event(s) dated today or later were skipped; they upload on the next scrape`,
+            );
           }
-          depositTaxEvents = { ...validated, savingsAndCurrentProductsTaxEvents: settled };
+          const detailed = await attachDepositTaxEventDetails(settled, event =>
+            scraper.getDepositsTaxEventDetail(accountRef, event),
+          );
+          depositTaxEventsWarnings.push(...detailed.warnings);
+          depositTaxEvents = { ...validated, savingsAndCurrentProductsTaxEvents: detailed.events };
+        }
+        if (depositTaxEventsWarnings.length > 0) {
+          depositTaxEventsWarning = depositTaxEventsWarnings.join('; ');
         }
       }
 
