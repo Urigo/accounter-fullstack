@@ -12,8 +12,8 @@ export type EntityPageType = 'Business' | 'TaxCategory';
  * Where an entity opened on the wrong detail page belongs, or null when this is the right page.
  *
  * `?tab=` is kept only when the target page has that tab. `?year=` is kept when that tab is the
- * ledger or the balance, the tabs whose year filter the two pages share. Every other search param is dropped: the two
- * pages share none of the rest.
+ * ledger or the balance, the tabs whose year filter the two pages share. Every other search param
+ * is dropped: the two pages share none of the rest.
  *
  * @param search the search string of the URL that was opened, with or without the leading `?`
  */
