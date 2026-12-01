@@ -274,8 +274,8 @@ export class AuthContextProvider {
 
     // The user acts through their membership in the write-target business too. Its role is what
     // authorization checks must see, and its local user id is the one `business_users` holds for
-    // that business: one Auth0 subject can map to a different user id per business, and audit logs
-    // and RLS key on the (user, business) pair.
+    // that business: one Auth0 subject can map to a different user id per business, and the audit
+    // log and invitation foreign keys reference the (user, business) pair.
     const user = context.user
       ? {
           ...context.user,
