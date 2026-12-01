@@ -18,6 +18,9 @@ export function DetailsSection({ data, onSaved }: Props): ReactElement {
   const taxCategory = getFragmentData(TaxCategoryFormFieldsFragmentDoc, data);
   const { userContext } = useContext(UserContext);
 
+  // The role is the user's in the category's owner. The server's `@requiresAnyRole` checks the role
+  // in the user's primary membership, so for a user in several businesses Save is an approximation:
+  // the server stays authoritative.
   const ownerId = taxCategory.ownerId ?? userContext?.context.adminBusinessId;
   const role = userContext?.context.memberships.find(
     membership => membership.businessId === ownerId,
