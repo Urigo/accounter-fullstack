@@ -20,3 +20,7 @@ export type {
   HapoalimDepositsTaxCollection,
   PoalimDepositTaxEvent,
 } from './hapoalim-deposits-tax-collection-schema.js';
+export type {
+  HapoalimDepositsTaxEventDetail,
+  PoalimDepositTaxEventAction,
+} from './hapoalim-deposits-tax-event-detail-schema.js';

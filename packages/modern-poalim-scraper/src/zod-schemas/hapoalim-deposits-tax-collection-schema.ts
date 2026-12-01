@@ -26,7 +26,8 @@ const PoalimDepositTaxEventSchema = z.strictObject({
   additionalInformationExistenceSwitch: z.number().int().nullable(),
 });
 
-const PoalimMessageSchema = z.strictObject({
+/** An informational message the deposits tax-collection endpoints attach to their responses */
+export const PoalimMessageSchema = z.strictObject({
   messageCode: z.number(),
   messageDescription: z.string(),
   messageTypeCode: z.string(),

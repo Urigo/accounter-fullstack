@@ -23,6 +23,10 @@ import {
   type HapoalimDepositsTaxCollection,
 } from '../zod-schemas/hapoalim-deposits-tax-collection-schema.js';
 import {
+  HapoalimDepositsTaxEventDetailSchema,
+  type HapoalimDepositsTaxEventDetail,
+} from '../zod-schemas/hapoalim-deposits-tax-event-detail-schema.js';
+import {
   HapoalimForeignDepositsSchema,
   type HapoalimForeignDeposits,
 } from '../zod-schemas/hapoalim-foreign-deposits-schema.js';
@@ -569,6 +573,46 @@ export async function hapoalim(
         return { data, isValid: true };
       }
       const validation = HapoalimDepositsTaxCollectionSchema.safeParse(data);
+      return {
+        data: validation.data ?? null,
+        isValid: validation.success,
+        errors: validation.success ? null : validation.error.issues,
+      };
+    },
+    /**
+     * The detail of one deposits tax event (a row of `getDepositsTaxCollection`): the product it
+     * belongs to, the bank's reference, the principal and currency, the interest in the deposit
+     * currency, and the tax rate, exemption and amounts collected. The event is addressed the way
+     * the list row is keyed: its executing date (yyyyMMdd, as the list returns it) and daily serial.
+     */
+    getDepositsTaxEventDetail: async (
+      account: {
+        bankNumber: number;
+        branchNumber: number;
+        accountNumber: number;
+      },
+      event: { executingDate: number; eventSerialNumber: number },
+    ): Promise<{
+      data: HapoalimDepositsTaxEventDetail | null;
+      isValid: boolean | null;
+      errors?: unknown;
+    }> => {
+      const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      const url = `${apiSiteUrl}/deposits-and-savings/taxCollection?accountId=${fullAccountNumber}&eventSerialNumber=${event.eventSerialNumber}&executingDate=${event.executingDate}&view=savingsAndCurrentProducts&lang=he`;
+      const data = await fetchPoalimXSRFGetWithinPage<HapoalimDepositsTaxEventDetail>(
+        page,
+        url,
+        '/deposits-and-savings/tax-collection',
+      );
+
+      if (!options?.validateSchema) {
+        return { data, isValid: null };
+      }
+      if (!data) {
+        // 204: the bank has no detail for this event
+        return { data, isValid: true };
+      }
+      const validation = HapoalimDepositsTaxEventDetailSchema.safeParse(data);
       return {
         data: validation.data ?? null,
         isValid: validation.success,
