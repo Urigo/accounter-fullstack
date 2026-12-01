@@ -13,6 +13,10 @@ vi.mock('../../../providers/urql.js', () => ({
   getUrqlClient: () => ({ query: queryMock }),
 }));
 
+const { toastErrorMock } = vi.hoisted(() => ({ toastErrorMock: vi.fn() }));
+
+vi.mock('sonner', () => ({ toast: { error: toastErrorMock } }));
+
 const BUSINESS_DATA = {
   financialEntity: { __typename: 'LtdFinancialEntity', id: 'business-1' },
 };
@@ -39,6 +43,7 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 describe('businessLoader', () => {
   beforeEach(() => {
     queryMock.mockReset();
+    toastErrorMock.mockReset();
   });
 
   it('asks for the financial entity under the id in the path, without the error toast', async () => {
@@ -57,6 +62,23 @@ describe('businessLoader', () => {
     answer({ data: BUSINESS_DATA });
 
     await expect(runLoader({ businessId: 'business-1' })).resolves.toBe(BUSINESS_DATA);
+  });
+
+  // A nested field can fail (a suggestion naming a deleted tag) while the entity itself loads.
+  it('returns the data, and reports the error with a toast, when only a nested field failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer({
+      data: BUSINESS_DATA,
+      error: new CombinedError({
+        graphQLErrors: [{ message: 'Tag not found', path: ['financialEntity', 'suggestions'] }],
+      }),
+    });
+
+    await expect(runLoader({ businessId: 'business-1' })).resolves.toBe(BUSINESS_DATA);
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      'Operation Error',
+      expect.objectContaining({ description: 'Tag not found' }),
+    );
   });
 
   it('redirects the id of a tax category to the tax category page, without the tab', async () => {

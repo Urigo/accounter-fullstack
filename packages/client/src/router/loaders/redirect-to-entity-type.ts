@@ -1,5 +1,6 @@
-import { replace } from 'react-router-dom';
+import { redirect, replace } from 'react-router-dom';
 import { BUSINESS_TABS, ROUTES, TAX_CATEGORY_TABS, type FinancialEntityRef } from '../routes.js';
+import { isUrlShown } from './is-url-shown.js';
 
 /** The kind of detail page a screen is: a tax category has its own, any other entity is a business. */
 export type EntityPageType = 'Business' | 'TaxCategory';
@@ -31,16 +32,23 @@ export function getEntityTypeRedirect(
 
 /**
  * For a detail route's loader: sends an entity that belongs on the other detail page there, and
- * does nothing when it is on the right one. The redirect replaces the history entry, so Back does
- * not return to the URL that redirected.
+ * does nothing when it is on the right one.
+ *
+ * How the redirect treats the history depends on how the URL was reached:
+ * - Direct load, reload, Back/Forward: the redirecting URL is already the current entry, so it is
+ *   replaced. A plain redirect would keep it, and Back would land on it and redirect again.
+ * - A link click: the page being left is still the current entry (the new one is not committed
+ *   until the loaders finish), so a replace would overwrite it and Back would skip it. A plain
+ *   redirect adds the target after it, and the redirecting URL never enters the history.
  */
 export function redirectToEntityType(
   entity: FinancialEntityRef,
   expected: EntityPageType,
   request: Request,
 ): void {
-  const target = getEntityTypeRedirect(entity, expected, new URL(request.url).search);
+  const url = new URL(request.url);
+  const target = getEntityTypeRedirect(entity, expected, url.search);
   if (target) {
-    throw replace(target);
+    throw (isUrlShown(url) ? replace : redirect)(target);
   }
 }
