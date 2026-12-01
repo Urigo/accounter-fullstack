@@ -128,6 +128,9 @@ const config: CodegenConfig = {
           DepreciationCategory:
             '../modules/depreciation/types.js#IGetAllDepreciationCategoriesResult',
           DepreciationRecord: '../modules/depreciation/types.js#IGetDepreciationRecordsByIdsResult',
+          DepreciationDisposal:
+            '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',
+          DepreciationReportResult: '../modules/reports/types.js#DepreciationReportResultProto',
           DividendCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           DocumentSuggestions: '../shared/types#DocumentSuggestionsProto',
           DynamicReportComment: '../modules/reports/types.js#IGetCommentsByThreadIdsResult',
@@ -160,6 +163,8 @@ const config: CodegenConfig = {
           ProfitAndLossReportYear: '../modules/reports/types.js#ProfitAndLossReportYearProto',
           Proforma: '../modules/documents/types.js#IGetAllDocumentsResult',
           Receipt: '../modules/documents/types.js#IGetAllDocumentsResult',
+          Report1214: '../modules/report-1214/types.js#Report1214Proto',
+          Report1214Profile: '../modules/report-1214/types.js#Report1214ProfileProto',
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -184,6 +189,7 @@ const config: CodegenConfig = {
             '../modules/foreign-securities/types.js#PaginatedSecurityExecutionsProto',
           SecurityIdentifier: '../modules/foreign-securities/types.js#SecurityIdentifierRow',
           Shaam6111Report: '../modules/reports/types.js#Shaam6111ReportProto',
+          Shareholder: '../modules/report-1214/types.js#ShareholderProto',
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',

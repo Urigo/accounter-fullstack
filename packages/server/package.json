@@ -18,7 +18,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "cleanup:expired-invitations": "tsx src/scripts/run-invitation-cleanup.ts",
-    "dev": "nodemon --exec \"yarn build && yarn start | pino-pretty || exit 1\" --watch 'src/**/*' --watch '../green-invoice-graphql/dist/**' --watch '../pcn874-generator/dist/**' --watch '../shaam6111-generator/dist/**' --watch '../shaam-uniform-format-generator/dist/**' --delay 1 -e ts,tsx,mts,js",
+    "dev": "nodemon --exec \"yarn build && yarn start | pino-pretty || exit 1\" --watch 'src/**/*' --watch '../green-invoice-graphql/dist/**' --watch '../opcn1214-generator/dist/**' --watch '../pcn874-generator/dist/**' --watch '../shaam6111-generator/dist/**' --watch '../shaam-uniform-format-generator/dist/**' --delay 1 -e ts,tsx,mts,js",
     "generate": "yarn generate:all",
     "generate:sql": "yarn pgtyped",
     "generate:sql:watch": "yarn pgtyped:watch",
@@ -28,7 +28,7 @@
     "seed:admin-context": "tsx scripts/seed-admin-context.ts",
     "seed:super-admin": "tsx scripts/seed-super-admin.ts",
     "server:build": "yarn build",
-    "server:build:prod": "yarn generate && yarn workspaces foreach --all --parallel --include @accounter/green-invoice-graphql --include @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator run build && yarn build",
+    "server:build:prod": "yarn generate && yarn workspaces foreach --all --parallel --include @accounter/green-invoice-graphql --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator run build && yarn build",
     "server:dev": "yarn dev",
     "start": "node --import ./dist/bootstrap-telemetry.js dist/index.js",
     "typecheck": "tsc --noEmit",
@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@accounter/green-invoice-graphql": "workspace:^",
+    "@accounter/opcn1214-generator": "workspace:^",
     "@accounter/pcn874-generator": "workspace:^",
     "@accounter/shaam-uniform-format-generator": "workspace:^",
     "@accounter/shaam6111-generator": "workspace:^",
@@ -77,6 +78,7 @@
     "reflect-metadata": "0.2.2",
     "strip-indent": "4.1.1",
     "uuid": "14.0.3",
+    "write-excel-file": "4.1.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -86,6 +88,7 @@
     "@types/inline-css": "3.0.4",
     "@types/node": "26.6.6",
     "@types/pg": "8.23.1",
+    "fflate": "0.8.3",
     "nodemon": "3.1.14",
     "pino-pretty": "13.2.0",
     "rimraf": "6.1.4",
