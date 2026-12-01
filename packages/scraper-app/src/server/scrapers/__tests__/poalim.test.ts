@@ -288,4 +288,130 @@ describe('scrapePoalim — deposits tax events', () => {
       scrapePoalim(DEPOSITS_CREDS, new Date(), new Date(), true, new OtpManager(), noop),
     ).rejects.toThrow('failed schema validation');
   });
+
+  describe('event details', () => {
+    // Synthetic values only — never lifted from a real bank capture.
+    const listRow = {
+      eventSerialNumber: 1,
+      executingDate: 20_250_102,
+      formattedExecutingDate: '2025-01-02T00:00:00.000Z',
+      actionTypeDescription: 'תשלום ריבית ל',
+      shortProductName: 'פר"י',
+      taxActionTypeDescription: 'תשלום',
+      taxEventAmount: 3.21,
+      debitCurrencyShortedDescription: 'ש"ח',
+      debitAmount: 0,
+      crditAmount: 0,
+      additionalInformationExistenceSwitch: 1,
+    };
+    const action = {
+      eventDate: 20_250_102,
+      formattedEventDate: '2025-01-02T00:00:00.000Z',
+      taxEventAmount: 0,
+      nisTaxEventAmount: 3.21,
+      eventsTaxPercent: 0,
+      collectedTaxAmount: 0,
+      nisPaidTaxAmount: 0,
+    };
+    const detail = {
+      referenceNumber: 1001,
+      valueDate: 20_250_102,
+      formattedValueDate: '2025-01-02T00:00:00.000Z',
+      productId: '00000000001',
+      fullProductName: 'פר"י',
+      exemptionTypeDescription: 'פטור אישי לחשבון',
+      payingBankNumber: 912,
+      payingBranchNumber: 600,
+      payingAccountNumber: 100_000,
+      taxCalculationMethodDescription: 'נומינלי',
+      currencyShortedDescription: 'ש"ח',
+      eventAmount: 10_000,
+      exchangeRate: 0,
+      collectionMethodDescription: 'שקל',
+      fieldBlockTypeCode: 1,
+      eventActions: [action],
+    };
+
+    async function scrapeWith(
+      rows: Array<Record<string, unknown>>,
+      getDepositsTaxEventDetail: ReturnType<typeof vi.fn>,
+    ) {
+      const scraper = makeScraper({
+        getDepositsTaxCollection: vi.fn().mockResolvedValue({
+          data: { savingsAndCurrentProductsTaxEvents: rows },
+          isValid: true,
+        }),
+        getDepositsTaxEventDetail,
+      });
+      const initMock = await getInitMock();
+      initMock.mockResolvedValue({
+        hapoalim: vi.fn().mockResolvedValue(scraper),
+        close: vi.fn().mockResolvedValue(undefined),
+      });
+      const [account] = await scrapePoalim(
+        DEPOSITS_CREDS,
+        new Date(),
+        new Date(),
+        true,
+        new OtpManager(),
+        noop,
+      );
+      return account;
+    }
+
+    it('attaches each event its detail, asking by executing date and daily serial', async () => {
+      const getDetail = vi.fn().mockResolvedValue({ data: detail, isValid: true });
+      const account = await scrapeWith([listRow], getDetail);
+
+      expect(getDetail).toHaveBeenCalledWith(
+        { bankNumber: 12, branchNumber: 600, accountNumber: 100_000 },
+        { executingDate: 20_250_102, eventSerialNumber: 1 },
+      );
+      const [row] = account.depositTaxEvents!.savingsAndCurrentProductsTaxEvents;
+      expect(row.detail?.productId).toBe('00000000001');
+      expect(account.depositTaxEventsWarning).toBeUndefined();
+    });
+
+    it('does not ask for the detail of an event the bank flags as having none', async () => {
+      const getDetail = vi.fn();
+      const account = await scrapeWith(
+        [{ ...listRow, additionalInformationExistenceSwitch: 0 }],
+        getDetail,
+      );
+
+      expect(getDetail).not.toHaveBeenCalled();
+      expect(account.depositTaxEvents!.savingsAndCurrentProductsTaxEvents[0].detail).toBeUndefined();
+    });
+
+    it('uploads an event whose detail failed without it, and warns', async () => {
+      const getDetail = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('HTTP 500'))
+        .mockResolvedValueOnce({ data: {}, isValid: false, errors: [{ message: 'bad' }] })
+        .mockResolvedValueOnce({ data: detail, isValid: true });
+      const account = await scrapeWith(
+        [listRow, { ...listRow, eventSerialNumber: 2 }, { ...listRow, eventSerialNumber: 3 }],
+        getDetail,
+      );
+
+      const rows = account.depositTaxEvents!.savingsAndCurrentProductsTaxEvents;
+      expect(rows).toHaveLength(3);
+      expect(rows.map(r => r.detail?.productId ?? null)).toEqual([null, null, '00000000001']);
+      expect(account.depositTaxEventsWarning).toMatch(
+        /^2 deposit tax event detail\(s\) could not be fetched.*20250102 #1: HTTP 500; 20250102 #2: failed schema validation: bad\)$/,
+      );
+    });
+
+    it('warns when a detail has several actions', async () => {
+      const getDetail = vi.fn().mockResolvedValue({
+        data: { ...detail, eventActions: [action, action] },
+        isValid: true,
+      });
+      const account = await scrapeWith([listRow], getDetail);
+
+      expect(account.depositTaxEventsWarning).toBe(
+        '1 deposit tax event detail(s) had several actions; their amounts were summed',
+      );
+    });
+  });
 });

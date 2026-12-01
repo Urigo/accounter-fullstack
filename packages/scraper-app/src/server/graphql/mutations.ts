@@ -11,6 +11,7 @@ import {
   MaxTransactionInput,
   OtsarHahayalCreditCardTransactionInput,
   PayoneerTransactionInput,
+  PoalimDepositTaxEventDetailInput,
   UploadAmexTransactionsMutationVariables,
   UploadIsracardTransactionsMutationVariables,
   UploadLeumiCreditCardTransactionsMutationVariables,
@@ -31,7 +32,10 @@ import {
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
-import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
+import type {
+  PoalimDepositsTaxEventsPayload,
+  PoalimDepositTaxEventDetailPayload,
+} from '../payload-schemas/poalim-deposits-tax-events.schema.js';
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
 import type { LeumiCreditCardData, LeumiForeignData, LeumiIlsData } from '../scrapers/leumi.js';
@@ -1551,10 +1555,60 @@ export function otsarCreditCardVars(creditCardData: OtsarHahayalCreditCardData[]
   return { transactions };
 }
 
+/** The bank's yyyymmdd date (a number) as an ISO `YYYY-MM-DD` date */
+function yyyymmddToIso(date: number): string {
+  const d = String(date);
+  return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+}
+
+/**
+ * Maps one event's detail onto the upload's `detail` input. The bank's `eventActions[]` is
+ * flattened into the `eventAction*` fields: every response seen so far has exactly one action,
+ * passed through as is; several are summed (amounts, rounded to the agora), with the highest rate
+ * and the latest date. The scraper warns when that happens.
+ */
+export function poalimDepositTaxEventDetailVars(
+  detail: PoalimDepositTaxEventDetailPayload,
+): PoalimDepositTaxEventDetailInput {
+  const actions = detail.eventActions;
+  const sum = (pick: (action: (typeof actions)[number]) => number) =>
+    actions.length === 0
+      ? null
+      : actions.length === 1
+        ? pick(actions[0])
+        : Math.round(actions.reduce((total, action) => total + pick(action), 0) * 100) / 100;
+  return {
+    referenceNumber: String(detail.referenceNumber),
+    valueDate: yyyymmddToIso(detail.valueDate),
+    formattedValueDate: detail.formattedValueDate ?? null,
+    productId: detail.productId,
+    fullProductName: detail.fullProductName ?? null,
+    exemptionTypeDescription: detail.exemptionTypeDescription ?? null,
+    payingBankNumber: detail.payingBankNumber ?? null,
+    payingBranchNumber: detail.payingBranchNumber ?? null,
+    payingAccountNumber: detail.payingAccountNumber ?? null,
+    taxCalculationMethodDescription: detail.taxCalculationMethodDescription ?? null,
+    currencyShortedDescription: detail.currencyShortedDescription ?? null,
+    eventAmount: detail.eventAmount,
+    exchangeRate: detail.exchangeRate,
+    collectionMethodDescription: detail.collectionMethodDescription ?? null,
+    fieldBlockTypeCode: detail.fieldBlockTypeCode ?? null,
+    eventActionDate:
+      actions.length === 0 ? null : yyyymmddToIso(Math.max(...actions.map(a => a.eventDate))),
+    eventActionTaxEventAmount: sum(a => a.taxEventAmount),
+    eventActionNisTaxEventAmount: sum(a => a.nisTaxEventAmount),
+    eventActionEventsTaxPercent:
+      actions.length === 0 ? null : Math.max(...actions.map(a => a.eventsTaxPercent)),
+    eventActionCollectedTaxAmount: sum(a => a.collectedTaxAmount),
+    eventActionNisPaidTaxAmount: sum(a => a.nisPaidTaxAmount),
+  };
+}
+
 /**
  * Maps `savingsAndCurrentProductsTaxEvents[]` 1:1 onto upload rows. The rows carry
  * no account, so the requested account is stamped on; `executingDate` (yyyymmdd)
  * becomes an ISO date. Field names are the bank's own, `crditAmount` included.
+ * An event's detail, when the scraper attached one, goes along as `detail`.
  */
 export function poalimDepositTaxEventsVars(
   payload: PoalimDepositsTaxEventsPayload,
@@ -1564,25 +1618,23 @@ export function poalimDepositTaxEventsVars(
     accountNumber: number;
   },
 ): UploadPoalimDepositTaxEventsMutationVariables {
-  const events = payload.savingsAndCurrentProductsTaxEvents.map(e => {
-    const d = String(e.executingDate);
-    return {
-      bankNumber: bankAccount.bankNumber,
-      branchNumber: bankAccount.branchNumber,
-      accountNumber: bankAccount.accountNumber,
-      eventSerialNumber: e.eventSerialNumber,
-      executingDate: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`,
-      formattedExecutingDate: e.formattedExecutingDate ?? null,
-      actionTypeDescription: e.actionTypeDescription,
-      shortProductName: e.shortProductName ?? null,
-      taxActionTypeDescription: e.taxActionTypeDescription ?? null,
-      taxEventAmount: e.taxEventAmount,
-      debitCurrencyShortedDescription: e.debitCurrencyShortedDescription ?? null,
-      debitAmount: e.debitAmount,
-      crditAmount: e.crditAmount,
-      additionalInformationExistenceSwitch: e.additionalInformationExistenceSwitch ?? null,
-    };
-  });
+  const events = payload.savingsAndCurrentProductsTaxEvents.map(e => ({
+    bankNumber: bankAccount.bankNumber,
+    branchNumber: bankAccount.branchNumber,
+    accountNumber: bankAccount.accountNumber,
+    eventSerialNumber: e.eventSerialNumber,
+    executingDate: yyyymmddToIso(e.executingDate),
+    formattedExecutingDate: e.formattedExecutingDate ?? null,
+    actionTypeDescription: e.actionTypeDescription,
+    shortProductName: e.shortProductName ?? null,
+    taxActionTypeDescription: e.taxActionTypeDescription ?? null,
+    taxEventAmount: e.taxEventAmount,
+    debitCurrencyShortedDescription: e.debitCurrencyShortedDescription ?? null,
+    debitAmount: e.debitAmount,
+    crditAmount: e.crditAmount,
+    additionalInformationExistenceSwitch: e.additionalInformationExistenceSwitch ?? null,
+    detail: e.detail ? poalimDepositTaxEventDetailVars(e.detail) : null,
+  }));
   return { events } satisfies UploadPoalimDepositTaxEventsMutationVariables;
 }
 

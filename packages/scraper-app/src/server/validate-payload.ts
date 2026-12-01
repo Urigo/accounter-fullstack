@@ -16,8 +16,14 @@ import type { DiscountPayload } from './payload-schemas/discount.schema.js';
 import { IsracardPayloadSchema } from './payload-schemas/isracard.schema.js';
 import { MaxPayloadSchema } from './payload-schemas/max.schema.js';
 import type { MaxPayload } from './payload-schemas/max.schema.js';
-import { PoalimDepositsTaxEventsPayloadSchema } from './payload-schemas/poalim-deposits-tax-events.schema.js';
-import type { PoalimDepositsTaxEventsPayload } from './payload-schemas/poalim-deposits-tax-events.schema.js';
+import {
+  DepositTaxEventDetailSchema,
+  PoalimDepositsTaxEventsPayloadSchema,
+} from './payload-schemas/poalim-deposits-tax-events.schema.js';
+import type {
+  PoalimDepositsTaxEventsPayload,
+  PoalimDepositTaxEventDetailPayload,
+} from './payload-schemas/poalim-deposits-tax-events.schema.js';
 import { PoalimForeignPayloadSchema } from './payload-schemas/poalim-foreign.schema.js';
 import { PoalimIlsPayloadSchema } from './payload-schemas/poalim-ils.schema.js';
 import { PoalimSecuritiesInfoPayloadSchema } from './payload-schemas/poalim-securities-info.schema.js';
@@ -37,6 +43,7 @@ export type PayloadType =
   | 'poalim-securities-info'
   | 'poalim-securities-transactions'
   | 'poalim-deposits-tax-events'
+  | 'poalim-deposits-tax-event-detail'
   | 'isracard'
   | 'amex'
   | 'cal'
@@ -52,6 +59,7 @@ type PayloadMap = {
   'poalim-securities-info': PoalimSecuritiesInfoPayload;
   'poalim-securities-transactions': PoalimSecuritiesTransactionsPayload;
   'poalim-deposits-tax-events': PoalimDepositsTaxEventsPayload;
+  'poalim-deposits-tax-event-detail': PoalimDepositTaxEventDetailPayload;
   isracard: IsracardCardsTransactionsList;
   amex: IsracardCardsTransactionsList;
   cal: CalPayload;
@@ -113,6 +121,7 @@ const schemas: Record<PayloadType, z.ZodType<any>> = {
   'poalim-securities-info': PoalimSecuritiesInfoPayloadSchema,
   'poalim-securities-transactions': PoalimSecuritiesTransactionsPayloadSchema,
   'poalim-deposits-tax-events': PoalimDepositsTaxEventsPayloadSchema,
+  'poalim-deposits-tax-event-detail': DepositTaxEventDetailSchema,
   isracard: IsracardPayloadSchema,
   amex: AmexPayloadSchema,
   cal: CalPayloadSchema,
