@@ -28,7 +28,11 @@ type ServerErrorExtensions = {
   constraint?: unknown;
 };
 
-function describeClientError(error: GraphQLHttpError, operation: string): UploadError {
+function describeClientError(
+  error: GraphQLHttpError,
+  operation: string,
+  serverUrl: string,
+): UploadError {
   const { status, errors } = error;
 
   if (status === 401 || status === 403) {
@@ -40,9 +44,15 @@ function describeClientError(error: GraphQLHttpError, operation: string): Upload
   }
 
   if (!errors?.length) {
-    return new UploadError(`Accounter server returned HTTP ${status} for ${operation}`, undefined, {
-      cause: error,
-    });
+    // No `errors[]` to quote, so the answer itself is the clue — most often a 200 of
+    // the wrong shape, which is what pointing `serverUrl` at the scraper app instead
+    // of the Accounter server looks like. Name the URL and keep the client's own
+    // message; without them this reads as a bare "returned HTTP 200".
+    return new UploadError(
+      `Accounter server at ${serverUrl} returned HTTP ${status} for ${operation}: ${error.message}`,
+      undefined,
+      { cause: error },
+    );
   }
 
   const message = errors.map(e => e.message).join('; ');
@@ -70,7 +80,7 @@ function describeClientError(error: GraphQLHttpError, operation: string): Upload
  */
 export function toUploadError(error: unknown, operation: string, serverUrl: string): UploadError {
   if (error instanceof UploadError) return error;
-  if (error instanceof GraphQLHttpError) return describeClientError(error, operation);
+  if (error instanceof GraphQLHttpError) return describeClientError(error, operation, serverUrl);
 
   const reason = error instanceof Error ? error.message : String(error);
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : null;
