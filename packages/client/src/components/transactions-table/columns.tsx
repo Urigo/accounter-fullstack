@@ -46,7 +46,6 @@ import {
     missingInfoSuggestions {
       business {
         id
-        name
       }
     }
   }

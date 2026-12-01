@@ -93,19 +93,28 @@ describe('documents table creditor cell', () => {
         document={makeDocument({
           missingInfoSuggestions: {
             isIncome: true,
-            counterparty: taxCategoryEntity,
-            owner: businessEntity,
+            counterparty: businessEntity,
+            owner: taxCategoryEntity,
           },
         })}
       />,
     );
-    expect(container.querySelector('a')!.getAttribute('href')).toBe('/businesses/b-1');
+    expect(container.querySelector('a')!.getAttribute('href')).toBe('/tax-categories/tc-1');
   });
 
-  it('shows no link for an unprocessed document', () => {
+  it('shows no link for an unprocessed document, even with a stored creditor and a suggestion', () => {
     render(
       <Creditor
-        document={makeDocument({ __typename: 'Unprocessed', documentType: 'UNPROCESSED' })}
+        document={makeDocument({
+          __typename: 'Unprocessed',
+          documentType: 'UNPROCESSED',
+          creditor: businessEntity,
+          missingInfoSuggestions: {
+            isIncome: true,
+            counterparty: taxCategoryEntity,
+            owner: taxCategoryEntity,
+          },
+        })}
       />,
     );
     expect(container.querySelector('a')).toBeNull();
