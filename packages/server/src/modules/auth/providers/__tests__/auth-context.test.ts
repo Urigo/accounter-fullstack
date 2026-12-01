@@ -245,7 +245,7 @@ describe('AuthContextProvider', () => {
 
         expect(mockDBProvider.query).toHaveBeenNthCalledWith(
           1,
-          expect.stringContaining('WHERE bu.auth0_user_id = $1'),
+          expect.stringContaining('WHERE ua.auth0_user_id = $1'),
           ['google-oauth2|new-subject'],
         );
         expect(mockDBProvider.query).toHaveBeenNthCalledWith(

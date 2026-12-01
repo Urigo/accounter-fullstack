@@ -81,12 +81,14 @@ const updateBusinessUserAuth0Id = sql<IUpdateBusinessUserAuth0IdQuery>`
 
 // Removes the pending placeholder membership created alongside the invitation, once
 // the invitation has been accepted by a user who already had a membership elsewhere.
-// Guarded by `auth0_user_id IS NULL` so an accepted member is never deleted.
+// Guarded by an unlinked account (no Auth0 id) so an accepted member is never deleted.
 const deleteInvitationPlaceholderUser = sql<IDeleteInvitationPlaceholderUserQuery>`
   DELETE FROM accounter_schema.business_users
   WHERE user_id = $userId
     AND business_id = $ownerId
-    AND auth0_user_id IS NULL;
+    AND user_id IN (
+      SELECT id FROM accounter_schema.user_accounts WHERE auth0_user_id IS NULL
+    );
 `;
 
 @Injectable({

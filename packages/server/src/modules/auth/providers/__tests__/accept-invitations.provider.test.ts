@@ -39,7 +39,7 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     if (query.includes('UPDATE accounter_schema.user_accounts')) {
       return { run: runMocks.linkAccountAuth0IdRun };
     }
-    if (query.includes('FROM accounter_schema.user_accounts')) {
+    if (query.includes('SELECT id AS user_id') && query.includes('FROM accounter_schema.user_accounts')) {
       return { run: runMocks.getUserIdByAuth0UserIdRun };
     }
     if (query.includes('INSERT INTO accounter_schema.business_users')) {

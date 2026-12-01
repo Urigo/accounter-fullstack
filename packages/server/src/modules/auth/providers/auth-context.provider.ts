@@ -43,10 +43,11 @@ export async function handleDevBypassAuth(
     role_id: string;
     auth0_user_id: string | null;
   }>(
-    `SELECT user_id, business_id, role_id, auth0_user_id
-     FROM accounter_schema.business_users
-     WHERE user_id = $1
-     ORDER BY updated_at DESC`,
+    `SELECT bu.user_id, bu.business_id, bu.role_id, ua.auth0_user_id
+     FROM accounter_schema.business_users bu
+     JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
+     WHERE bu.user_id = $1
+     ORDER BY bu.updated_at DESC`,
     [normalizedUserId],
   );
 
@@ -602,11 +603,12 @@ export class AuthContextProvider {
     roleId: string;
     memberships: BusinessMembership[];
   } | null> {
-    // Resolve ALL memberships for the auth0 subject (previously LIMIT 1).
+    // Every membership of the subject's account (one account per Auth0 subject).
     const byAuth0Query = `
       SELECT bu.user_id, bu.business_id, bu.role_id
-      FROM accounter_schema.business_users bu
-      WHERE bu.auth0_user_id = $1
+      FROM accounter_schema.user_accounts ua
+      JOIN accounter_schema.business_users bu ON bu.user_id = ua.id
+      WHERE ua.auth0_user_id = $1
       ORDER BY bu.updated_at DESC
     `;
 

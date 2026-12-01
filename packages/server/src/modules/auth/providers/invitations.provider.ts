@@ -73,12 +73,14 @@ const deleteInvitation = sql<IDeleteInvitationQuery>`
 `;
 
 // Removes the pending placeholder membership created alongside an invitation.
-// Guarded by `auth0_user_id IS NULL` so an accepted member is never deleted.
+// Guarded by an unlinked account (no Auth0 id) so an accepted member is never deleted.
 const deletePendingInvitationPlaceholder = sql<IDeletePendingInvitationPlaceholderQuery>`
   DELETE FROM accounter_schema.business_users
   WHERE user_id = $userId
     AND business_id = $ownerId
-    AND auth0_user_id IS NULL;
+    AND user_id IN (
+      SELECT id FROM accounter_schema.user_accounts WHERE auth0_user_id IS NULL
+    );
 `;
 
 const insertInvitation = sql<IInsertInvitationQuery>`
