@@ -29,3 +29,7 @@ export type {
   HapoalimForeignTransferBeneficiaries,
   HapoalimForeignTransferBeneficiary,
 } from './hapoalim-foreign-transfer-beneficiaries-schema.js';
+export type {
+  HapoalimDepositsTaxEventDetail,
+  PoalimDepositTaxEventAction,
+} from './hapoalim-deposits-tax-event-detail-schema.js';
