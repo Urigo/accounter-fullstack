@@ -78,6 +78,7 @@ type Overrides = Partial<{
   taxExcluded: boolean;
   isActive: boolean;
   createdAt: Date;
+  businesses: { id: string; name: string }[];
 }>;
 
 function taxCategory(overrides: Overrides = {}) {
@@ -92,6 +93,10 @@ function taxCategory(overrides: Overrides = {}) {
       taxExcluded: false,
       isActive: true,
       createdAt: new Date(2022, 0, 10),
+      businesses: [
+        { id: 'business-1', name: 'Acme Ltd' },
+        { id: 'business-2', name: 'Globex' },
+      ],
       ...overrides,
     },
     TaxCategoryPageFragmentDoc,
@@ -187,7 +192,7 @@ describe('TaxCategoryPage', () => {
   });
 
   describe('tabs', () => {
-    it('has Details, Charges, Ledger and Balance tabs, and Details is the active one', () => {
+    it('has Details, Charges, Ledger, Balance and Businesses tabs, and Details is the active one', () => {
       render();
 
       const triggers = [...container.querySelectorAll('[role="tab"]')];
@@ -196,6 +201,7 @@ describe('TaxCategoryPage', () => {
         'Charges',
         'Ledger',
         'Balance',
+        'Businesses (2)',
       ]);
       expect(triggers[0].getAttribute('data-state')).toBe('active');
     });
@@ -245,6 +251,23 @@ describe('TaxCategoryPage', () => {
         '/tax-categories/tax-category-1/ledger',
       );
       expect(section?.getAttribute('data-default-year')).toBe('2026');
+    });
+
+    it('counts zero businesses in the tab label', () => {
+      render({ businesses: [] });
+
+      const triggers = [...container.querySelectorAll('[role="tab"]')];
+      expect(triggers[4].textContent).toBe('Businesses (0)');
+    });
+
+    it('lists the businesses on ?tab=businesses', () => {
+      render({}, '/tax-categories/tax-category-1?tab=businesses');
+
+      const triggers = [...container.querySelectorAll('[role="tab"]')];
+      expect(triggers[4].getAttribute('data-state')).toBe('active');
+      const hrefs = [...container.querySelectorAll('a')].map(link => link.getAttribute('href'));
+      expect(hrefs).toContain('/businesses/business-1');
+      expect(hrefs).toContain('/businesses/business-2');
     });
 
     it('falls back to Details for an unknown ?tab=', () => {

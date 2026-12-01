@@ -1,15 +1,12 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '@/router/routes.js';
-import type { AllTaxCategoriesForScreenQuery } from '../../gql/graphql.js';
-
-type Business = AllTaxCategoriesForScreenQuery['taxCategories'][number]['businesses'][number];
 
 interface Props {
-  businesses: readonly Business[];
+  businesses: readonly { id: string; name: string }[];
 }
 
-/** Expanded-row content: the businesses this tax category is the default for. */
+/** The businesses a tax category is the default for, each linking to its page. */
 export const TaxCategoryBusinesses = ({ businesses }: Props): ReactElement => {
   if (businesses.length === 0) {
     return <span className="text-sm text-muted-foreground">No businesses use this default</span>;

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { ChartLine, DollarSign, Info, Notebook } from 'lucide-react';
+import { Building2, ChartLine, DollarSign, Info, Notebook } from 'lucide-react';
 import { ROUTES, type TaxCategoryTab } from '@/router/routes.js';
 import { TaxCategoryPageFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
@@ -7,6 +7,7 @@ import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-pag
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
+import { BusinessesSection } from './businesses-section.js';
 import { DetailsSection } from './details-section.js';
 import { TaxCategoryHeader } from './tax-category-header.js';
 
@@ -16,6 +17,10 @@ import { TaxCategoryHeader } from './tax-category-header.js';
     id
     ...TaxCategoryHeader
     ...TaxCategoryFormFields
+    businesses {
+      id
+      name
+    }
   }
 `;
 
@@ -64,6 +69,14 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
           fullscreenHref={ROUTES.TAX_CATEGORIES.DETAIL_LEDGER(taxCategory.id)}
           defaultYear={new Date().getFullYear()}
         />
+      ),
+    },
+    {
+      value: 'businesses',
+      label: `Businesses (${taxCategory.businesses.length})`,
+      icon: Building2,
+      content: (
+        <BusinessesSection taxCategoryId={taxCategory.id} businesses={taxCategory.businesses} />
       ),
     },
   ];

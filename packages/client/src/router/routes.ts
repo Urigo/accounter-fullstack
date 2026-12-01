@@ -7,6 +7,10 @@
  */
 
 import type { z } from 'zod';
+import {
+  BUSINESSES_FILTER_PARAM,
+  type BusinessesPageFilter,
+} from '@/components/businesses/businesses-filters/schema.js';
 import type { DynamicReportFiltersType } from '@/components/reports/dynamic-report/index.js';
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
@@ -117,7 +121,7 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
 }
 
 /** The `?tab=` values of the tax category page */
-export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance'] as const;
+export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance', 'businesses'] as const;
 export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
 
 /** The `?tab=` values of the business page */
@@ -187,6 +191,15 @@ export const ROUTES = {
     ALL: '/businesses',
     LEDGER: '/businesses/ledger',
     CONTRACTS: '/businesses/contracts',
+    /** The directory opened with `filter` already applied */
+    FILTERED: (filter: BusinessesPageFilter): string => {
+      const encoded = encodeFilters(normalizeFilter(filter));
+      // Like the other filter links, the page reads this param as an `encodeFilters` string, so
+      // `URLSearchParams` encodes it a second time on purpose
+      return encoded
+        ? `/businesses?${new URLSearchParams({ [BUSINESSES_FILTER_PARAM]: encoded })}`
+        : '/businesses';
+    },
     DETAIL: (businessId: string) => `/businesses/${businessId}`,
     DETAIL_LEDGER: (businessId: string) => `/businesses/${businessId}/ledger`,
     DETAIL_TAB: (businessId: string, tab: string) => `/businesses/${businessId}?tab=${tab}`,
