@@ -58,6 +58,7 @@ export async function handleDevBypassAuth(
   const memberships: BusinessMembership[] = rows.map(row => ({
     businessId: row.business_id,
     roleId: row.role_id,
+    userId: row.user_id,
   }));
 
   return {
@@ -260,17 +261,30 @@ export class AuthContextProvider {
     const targetMembership = writeTargetId
       ? memberships.find(m => m.businessId === writeTargetId)
       : undefined;
-    const tenant =
-      writeTargetId && writeTargetId !== context.tenant.businessId
-        ? {
-            ...context.tenant,
-            businessId: writeTargetId,
-            roleId: targetMembership?.roleId ?? context.tenant.roleId,
-            businessName: targetMembership?.businessName,
-          }
-        : context.tenant;
+    if (!writeTargetId || writeTargetId === context.tenant.businessId) {
+      return { ...context, activeReadScope: narrowed };
+    }
 
-    return { ...context, tenant, activeReadScope: narrowed };
+    const tenant = {
+      ...context.tenant,
+      businessId: writeTargetId,
+      roleId: targetMembership?.roleId ?? context.tenant.roleId,
+      businessName: targetMembership?.businessName,
+    };
+
+    // The user acts through their membership in the write-target business too. Its role is what
+    // authorization checks must see, and its local user id is the one `business_users` holds for
+    // that business: one Auth0 subject can map to a different user id per business, and audit logs
+    // and RLS key on the (user, business) pair.
+    const user = context.user
+      ? {
+          ...context.user,
+          userId: targetMembership?.userId ?? context.user.userId,
+          roleId: targetMembership?.roleId ?? context.user.roleId,
+        }
+      : context.user;
+
+    return { ...context, user, tenant, activeReadScope: narrowed };
   }
 
   private async handleDevBypassAuth(): Promise<AuthContext | null> {
@@ -589,6 +603,7 @@ export class AuthContextProvider {
       const memberships: BusinessMembership[] = rows.map(row => ({
         businessId: row.business_id,
         roleId: row.role_id,
+        userId: row.user_id,
       }));
       return {
         userId: primary.user_id,
