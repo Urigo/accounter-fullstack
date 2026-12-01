@@ -234,13 +234,13 @@ describe('TaxCategoryForm', () => {
     it('saves the new stored values, not the ones the form opened with', async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render();
-      render({ name: 'Travel' });
+      render({ name: 'Travel', isActive: false });
 
       await submit();
 
       expect(updateTaxCategoryMock).toHaveBeenCalledWith({
         taxCategoryId: 'tax-category-1',
-        fields: expect.objectContaining({ name: 'Travel' }),
+        fields: expect.objectContaining({ name: 'Travel', isActive: false }),
       });
     });
 
