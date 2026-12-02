@@ -1,13 +1,9 @@
 import { type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
-import { ROUTES } from '@/router/routes.js';
+import type { FinancialEntityRef } from '@/router/routes.js';
+import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 
 type Props = {
-  counterAccount?: {
-    id: string;
-    name: string;
-    __typename?: string;
-  } | null;
+  counterAccount?: (FinancialEntityRef & { name: string }) | null;
 };
 
 export const CounterAccountCell = ({ counterAccount }: Props): ReactElement => {
@@ -15,15 +11,5 @@ export const CounterAccountCell = ({ counterAccount }: Props): ReactElement => {
     return <span className="text-sm text-gray-400">—</span>;
   }
 
-  return (
-    <Link
-      to={ROUTES.BUSINESSES.DETAIL(counterAccount.id)}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={event => event.stopPropagation()}
-      className="inline-flex items-center font-semibold whitespace-nowrap text-sm"
-    >
-      {counterAccount.name}
-    </Link>
-  );
+  return <FinancialEntityLink entity={counterAccount} className="whitespace-nowrap text-sm" />;
 };

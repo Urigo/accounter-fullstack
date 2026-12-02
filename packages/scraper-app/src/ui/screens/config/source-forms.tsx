@@ -5,6 +5,7 @@ import type {
   ConfigurableSourceType,
   DiscountSource,
   IsracardSource,
+  LeumiSource,
   MaxSource,
   OtsarHahayalSource,
   PoalimSource,
@@ -106,6 +107,7 @@ export function PoalimForm({ initial = {}, onSave, onCancel }: PoalimFormProps):
     password: initial.password ?? '',
     isBusinessAccount: initial.options?.isBusinessAccount ?? false,
     fetchSecurities: initial.options?.fetchSecurities ?? false,
+    fetchDepositsTaxEvents: initial.options?.fetchDepositsTaxEvents ?? false,
     acceptedAccountNumbers: fromList(initial.options?.acceptedAccountNumbers),
     acceptedBranchNumbers: fromList(initial.options?.acceptedBranchNumbers),
     ignoredAccountNumbers: fromList(initial.options?.ignoredAccountNumbers),
@@ -123,6 +125,7 @@ export function PoalimForm({ initial = {}, onSave, onCancel }: PoalimFormProps):
         const opts = {
           isBusinessAccount: fields.isBusinessAccount ?? false,
           fetchSecurities: fields.fetchSecurities ?? false,
+          fetchDepositsTaxEvents: fields.fetchDepositsTaxEvents ?? false,
           acceptedAccountNumbers: toList(fields.acceptedAccountNumbers),
           acceptedBranchNumbers: toList(fields.acceptedBranchNumbers),
           ignoredAccountNumbers: toList(fields.ignoredAccountNumbers),
@@ -165,6 +168,16 @@ export function PoalimForm({ initial = {}, onSave, onCancel }: PoalimFormProps):
             onChange={e => setFields(f => ({ ...f, fetchSecurities: e.target.checked }))}
           />
           Fetch securities portfolio (info + activity)
+        </label>
+      </div>
+      <div style={{ marginBottom: 8 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input
+            type="checkbox"
+            checked={fields.fetchDepositsTaxEvents}
+            onChange={e => setFields(f => ({ ...f, fetchDepositsTaxEvents: e.target.checked }))}
+          />
+          Fetch deposits tax events (interest &amp; withholding)
         </label>
       </div>
       <ListField
@@ -531,6 +544,54 @@ export function OtsarHahayalForm({
   );
 }
 
+type LeumiFormProps = {
+  initial?: Partial<LeumiSource>;
+  onSave(data: Omit<LeumiSource, 'id' | 'type'>): void;
+  onCancel(): void;
+};
+
+export function LeumiForm({ initial = {}, onSave, onCancel }: LeumiFormProps): ReactElement {
+  const [fields, setFields] = useState({
+    nickname: initial.nickname ?? '',
+    username: initial.username ?? '',
+    password: initial.password ?? '',
+  });
+
+  function set(e: ChangeEvent<HTMLInputElement>) {
+    setFields(f => ({ ...f, [e.target.name]: e.target.value }));
+  }
+
+  return (
+    <form
+      onSubmit={e => {
+        e.preventDefault();
+        onSave({
+          nickname: fields.nickname || undefined,
+          username: fields.username,
+          password: fields.password,
+        });
+      }}
+    >
+      <Field label="Nickname" name="nickname" value={fields.nickname} onChange={set} />
+      <Field label="Username" name="username" value={fields.username} required onChange={set} />
+      <Field
+        label="Password"
+        name="password"
+        value={fields.password}
+        required
+        password
+        onChange={set}
+      />
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button type="submit">Save</button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 type SourceFormProps = {
   sourceType: ConfigurableSourceType;
   initial?: Partial<SourceConfig>;
@@ -578,6 +639,10 @@ export function SourceForm({
     case 'max':
       return (
         <MaxForm initial={initial as Partial<MaxSource>} onSave={onSave} onCancel={onCancel} />
+      );
+    case 'leumi':
+      return (
+        <LeumiForm initial={initial as Partial<LeumiSource>} onSave={onSave} onCancel={onCancel} />
       );
     case 'otsar-hahayal':
       return (

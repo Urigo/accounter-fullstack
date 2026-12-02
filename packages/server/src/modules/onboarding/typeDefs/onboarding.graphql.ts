@@ -11,6 +11,10 @@ export default gql`
   " input required to bootstrap a new client business and its initial owner "
   input BootstrapClientInput {
     businessName: String!
+    " The business's tax or company registration number, stored as its VAT number "
+    governmentId: String!
+    " The date the business was registered "
+    registrationDate: TimelessDate!
     countryCode: String!
     locality: String
     dateEstablished: TimelessDate

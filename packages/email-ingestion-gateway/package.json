@@ -16,7 +16,7 @@
   "license": "MIT",
   "private": true,
   "engines": {
-    "node": "26.13.0"
+    "node": "26.14.0"
   },
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -49,12 +49,12 @@
     "worker:dev": "wrangler dev"
   },
   "dependencies": {
-    "dotenv": "18.0.9",
-    "graphql": "16.14.2",
+    "dotenv": "18.0.10",
+    "graphql": "16.15.0",
     "graphql-request": "7.4.0",
     "inline-css": "4.0.3",
-    "playwright": "1.64.1",
-    "postal-mime": "4.2.0",
+    "playwright": "1.65.1",
+    "postal-mime": "4.2.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -62,6 +62,6 @@
     "@types/node": "26.6.6",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "wrangler": "4.157.0"
+    "wrangler": "4.169.1"
   }
 }

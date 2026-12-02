@@ -5,7 +5,12 @@ import type {
 } from '../../__generated__/types.js';
 import type { IGetChargesByIdsResult } from '../charges/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../ledger/types.js';
-import type { RawVatReportRecord } from './helpers/vat-report.helper.js';
+import type { DepreciationReportData } from './helpers/depreciation-report-data.helper.js';
+import type { Shaam6111Issue } from './helpers/shaam6111-computation.helper.js';
+import type {
+  IncompleteVatReportDocument,
+  RawVatReportRecord,
+} from './helpers/vat-report.helper.js';
 
 export type { currency } from './__generated__/balance-report.types.js';
 export type * from './__generated__/types.js';
@@ -37,6 +42,9 @@ export type LeafApproval = {
  * An absent entry means UNAPPROVED and never touched.
  */
 export type LeafApprovals = Record<string, LeafApproval>;
+
+/** `DepreciationReportResult`, as the `depreciationReport` query returns it (raw amounts) */
+export type DepreciationReportResultProto = DepreciationReportData;
 
 export type CommentaryProto = {
   amount: number;
@@ -91,6 +99,8 @@ export type TaxReportYearProto = {
   specialTaxableIncome: CommentaryProto;
   specialTaxRate: number;
   annualTaxExpense: number;
+  taxableLoss: number;
+  mixedRateLoss: boolean;
 };
 
 /** The records `getVatRecords` builds for one month. */
@@ -100,6 +110,12 @@ export type VatReportRecords = {
   missingInfo: IGetChargesByIdsResult[];
   differentMonthDoc: IGetChargesByIdsResult[];
   businessTrips: IGetChargesByIdsResult[];
+  /**
+   * VAT-relevant documents left out of `income`/`expenses` because they lack an amount, currency
+   * or date. Always filled, also when the charge buckets are skipped, so callers whose output must
+   * cover the whole month (PCN874, ledger) can refuse or flag it (#4946).
+   */
+  incompleteDocuments: IncompleteVatReportDocument[];
 };
 
 /**
@@ -113,4 +129,6 @@ export type VatReportResultProto = VatReportRecords & {
 export type Shaam6111ReportProto = {
   reportData: Shaam6111Data;
   businessId: string;
+  /** Diagnostics found while computing the report (mapping gaps, missing header data) */
+  issues: Shaam6111Issue[];
 };

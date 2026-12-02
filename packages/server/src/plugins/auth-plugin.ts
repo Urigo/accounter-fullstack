@@ -1,5 +1,5 @@
 import { useExtendContext, YogaInitialContext } from 'graphql-yoga';
-import type { Plugin } from '@envelop/types';
+import type { Plugin } from '@envelop/core';
 import type { DBProvider } from '../modules/app-providers/db.provider.js';
 import { handleDevBypassAuth } from '../modules/auth/providers/auth-context.provider.js';
 import type { BusinessScopeParseResult } from '../shared/types/auth.js';
@@ -32,8 +32,12 @@ type QueryablePool = {
  * 2. Extract `X-API-Key: <key>` (API Key)
  * 3. Add `rawAuth` object to Yoga context
  */
-export const authPlugin = (): Plugin<{ rawAuth: RawAuth }> => {
-  const allowDevAuth = process.env.ALLOW_DEV_AUTH === '1';
+export const authPlugin = ({
+  allowDevAuth = false,
+}: {
+  /** Honour `X-Dev-Auth`. Comes from `ALLOW_DEV_AUTH` (`env.devAuth.enabled`); local dev only. */
+  allowDevAuth?: boolean;
+} = {}): Plugin<{ rawAuth: RawAuth }> => {
   if (allowDevAuth) {
     // eslint-disable-next-line no-console
     console.warn('⚠️ DEV AUTH BYPASS ENABLED');

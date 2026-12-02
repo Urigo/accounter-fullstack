@@ -218,6 +218,20 @@ import migration_2026_10_19T12_00_00_security_businesses_is_foreign_by_issuer fr
 import migration_2026_10_21T12_00_00_price_indexes from './actions/2026-10-21T12-00-00.price-indexes.js';
 import migration_2026_10_21T14_00_00_charges_securities_executions from './actions/2026-10-21T14-00-00.charges-securities-executions.js';
 import migration_2026_10_25T12_00_00_provider_credentials_business_id from './actions/2026-10-25T12-00-00.provider-credentials-business-id.js';
+import migration_2026_11_18T12_00_00_poalim_swift_document_type_code from './actions/2026-11-18T12-00-00.poalim-swift-document-type-code.js';
+import migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table from './actions/2026-11-22T12-00-00.add-poalim-deposit-tax-events-table.js';
+import migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category from './actions/2026-11-22T13-00-00.bank-deposit-withholding-tax-category.js';
+import migration_2026_11_22T14_00_00_depreciation_disposals from './actions/2026-11-22T14-00-00.depreciation-disposals.js';
+import migration_2026_11_22T14_30_00_rls_depreciation_disposals from './actions/2026-11-22T14-30-00.rls-depreciation-disposals.js';
+import migration_2026_11_24T10_00_00_depreciation_refund_mode_and_correction_category from './actions/2026-11-24T10-00-00.depreciation-refund-mode-and-correction-category.js';
+import migration_2026_11_24T10_30_00_depreciation_category_percentage_100 from './actions/2026-11-24T10-30-00.depreciation-category-percentage-100.js';
+import migration_2026_11_24T11_00_00_depreciation_local_amount from './actions/2026-11-24T11-00-00.depreciation-local-amount.js';
+import migration_2026_11_24T11_30_00_depreciation_disposal_original_amount from './actions/2026-11-24T11-30-00.depreciation-disposal-original-amount.js';
+import migration_2026_11_24T12_00_00_depreciation_asset_tax_category from './actions/2026-11-24T12-00-00.depreciation-asset-tax-category.js';
+import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from './actions/2026-11-25T12-00-00.report-1214-profile-and-shareholders.js';
+import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26T12-00-00.add-leumi-tables.js';
+import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
+import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -440,6 +454,20 @@ export const MIGRATIONS = [
   migration_2026_10_21T12_00_00_price_indexes,
   migration_2026_10_21T14_00_00_charges_securities_executions,
   migration_2026_10_25T12_00_00_provider_credentials_business_id,
+  migration_2026_11_18T12_00_00_poalim_swift_document_type_code,
+  migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table,
+  migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category,
+  migration_2026_11_22T14_00_00_depreciation_disposals,
+  migration_2026_11_22T14_30_00_rls_depreciation_disposals,
+  migration_2026_11_24T10_00_00_depreciation_refund_mode_and_correction_category,
+  migration_2026_11_24T10_30_00_depreciation_category_percentage_100,
+  migration_2026_11_24T11_00_00_depreciation_local_amount,
+  migration_2026_11_24T11_30_00_depreciation_disposal_original_amount,
+  migration_2026_11_24T12_00_00_depreciation_asset_tax_category,
+  migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders,
+  migration_2026_11_29T12_00_00_admin_business_tax_representative,
+  migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable,
+  migration_2026_11_26T12_00_00_add_leumi_tables,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

@@ -46,6 +46,8 @@ mutation {
   bootstrapNewClient(
     input: {
       businessName: "Acme Ltd"
+      governmentId: "515555555"
+      registrationDate: "2024-03-01"
       countryCode: "ISR"
       ownerEmail: "owner@acme.com"
       ownerRole: "business_owner"
@@ -65,7 +67,9 @@ mutation {
 
 What this creates in a single transaction:
 
-1. Admin business entity (self-owned `financial_entities` + `businesses`)
+1. Admin business entity (self-owned `financial_entities` + `businesses`), with its government ID
+   (stored as the VAT number) and registration date. Both are required: the admin record exposes
+   them as non-null, so a business without them cannot load its Admin and Accounts tabs.
 2. Authority businesses: VAT, Tax, Social Security
 3. Authority tax categories: Input Vat, Output Vat, Property Output Vat, Tax Expenses
 4. General tax categories (12): exchange rates, fees, fines, balance cancellation, etc.

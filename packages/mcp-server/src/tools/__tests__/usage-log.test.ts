@@ -49,6 +49,46 @@ function authContext(): McpAuthContext {
 
 /** Upstream payloads keyed by the operation each tool issues. */
 function dataFor(query: string): unknown {
+  if (query.includes('McpUncategorizedTransactionGroups')) {
+    return {
+      uncategorizedTransactionGroups: {
+        totalGroups: 1,
+        totalTransactions: 2,
+        groups: [
+          {
+            key: 'acme #',
+            sampleDescription: 'ACME 1234',
+            transactionCount: 2,
+            chargeCount: 2,
+            totals: [{ currency: 'ILS', amount: -10, transactionCount: 2 }],
+            minEventDate: '2026-01-01',
+            maxEventDate: '2026-02-01',
+            transactionIds: ['t1', 't2'],
+            chargeIds: ['c1', 'c2'],
+          },
+        ],
+      },
+    };
+  }
+  if (query.includes('mutation McpBatchUpdateChargesFields')) {
+    return {
+      updateChargesFields: {
+        __typename: 'BatchUpdateChargesSuccessfulResult',
+        charges: [
+          {
+            __typename: 'CommonCharge',
+            id: 'c1',
+            userDescription: 'x',
+            optionalDocuments: null,
+            optionalVAT: null,
+            counterparty: null,
+            tags: [],
+            metadata: { transactionsCount: 1, documentsCount: 1, invalidLedger: 'VALID' },
+          },
+        ],
+      },
+    };
+  }
   if (query.includes('mutation McpUpdateCharge')) {
     return {
       updateCharge: {
@@ -116,6 +156,7 @@ function dataFor(query: string): unknown {
       },
     };
   }
+  if (query.includes('mutation McpCreateTag')) return { addTag: true };
   if (query.includes('insertNewBusiness')) {
     return {
       insertNewBusiness: {
@@ -127,6 +168,43 @@ function dataFor(query: string): unknown {
         country: { code: 'USA' },
       },
     };
+  }
+  if (query.includes('createContract')) {
+    return {
+      createContract: {
+        id: 'k1',
+        ownerId: B1,
+        isActive: true,
+        startDate: '2026-11-01',
+        endDate: '2028-10-31',
+        billingCycle: 'ANNUAL',
+        documentType: 'PROFORMA',
+        product: 'HIVE',
+        plan: 'ENTERPRISE',
+        purchaseOrders: [],
+        remarks: null,
+        msCloud: null,
+        operationsLimit: 0,
+        amount: { raw: 100000, currency: 'USD' },
+        client: { id: 'b1', originalBusiness: { id: 'b1', name: 'Vendor' } },
+      },
+    };
+  }
+  if (query.includes('insertClient')) {
+    return {
+      insertClient: {
+        __typename: 'Client',
+        id: 'b1',
+        ownerId: B1,
+        emails: [],
+        generatedDocumentType: 'PROFORMA',
+        originalBusiness: { id: 'b1', name: 'Vendor' },
+        integrations: { greenInvoiceInfo: { greenInvoiceId: 'gi-1' } },
+      },
+    };
+  }
+  if (query.includes('businesses(')) {
+    return { businesses: [{ id: 'b1', name: 'Vendor', isClient: false, clientInfo: null }] };
   }
   if (query.includes('allCharges')) {
     return {
@@ -205,12 +283,28 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
     documentUrls: ['https://example.com/invoice.pdf?token=hunter2'],
   },
   accounter_update_charge: { memberBusinessId: B1, chargeId: 'c1', userDescription: 'x' },
+  accounter_list_uncategorized_transaction_groups: { memberBusinessId: B1 },
+  accounter_update_charges: {
+    memberBusinessId: B1,
+    updates: [{ chargeId: 'c1', userDescription: 'x' }],
+  },
   accounter_merge_charges: { memberBusinessId: B1, baseChargeId: 'c1', chargeIdsToMerge: ['c2'] },
   accounter_update_transactions: { memberBusinessId: B1, transactionIds: ['t1'], counterpartyId: 'b1' },
   accounter_update_document: { memberBusinessId: B1, documentId: 'd1', chargeId: 'c1' },
   accounter_delete_document: { memberBusinessId: B1, documentId: 'd1' },
   accounter_create_business: { memberBusinessId: B1, name: 'Vendor', country: 'USA' },
   accounter_update_business: { memberBusinessId: B1, businessId: 'b-1', city: 'Seattle' },
+  accounter_create_tag: { memberBusinessId: B1, name: 'Groceries' },
+  accounter_create_contract: {
+    memberBusinessId: B1,
+    clientId: 'b1',
+    startDate: '2026-11-01',
+    endDate: '2028-10-31',
+    amount: { value: 100000, currency: 'USD' },
+    billingCycle: 'ANNUAL',
+    documentType: 'PROFORMA',
+  },
+  accounter_create_client: { memberBusinessId: B1, businessId: 'b1', generatedDocumentType: 'PROFORMA' },
 };
 
 interface UsageLine {
