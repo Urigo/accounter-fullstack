@@ -34,7 +34,7 @@ vi.mock('../../financial-entity/sections/charges-section.js', () => ({
 }));
 vi.mock('../transactions-section.js', () => ({ TransactionsSection: stub('transactions') }));
 vi.mock('../documents-section.js', () => ({ DocumentsSection: stub('documents') }));
-vi.mock('../ledger-section.js', () => ({ LedgerSection: stub('ledger') }));
+vi.mock('../../financial-entity/sections/ledger-section.js', () => ({ LedgerSection: stub('ledger') }));
 vi.mock('../balance-section.js', () => ({ BalanceSection: stub('balance') }));
 vi.mock('../security-section.js', () => ({ SecuritySection: stub('security') }));
 vi.mock('../client/contracts-section.js', () => ({ ContractsSection: stub('contracts') }));
@@ -184,6 +184,13 @@ describe('Business page', () => {
 
       expect(mountedSections()).toEqual(['ledger']);
       expect(selectedTrigger()).toBe('Ledger');
+    });
+
+    it('opens the ledger on all years, so its data is unchanged by the year filter', () => {
+      render('/businesses/business-1?tab=ledger');
+
+      const call = sectionPropsMock.mock.calls.find(([name]) => name === 'ledger');
+      expect(call![1]).toEqual({ entityId: 'business-1', defaultYear: 'all' });
     });
 
     it('lists only the common tabs for a plain business', () => {

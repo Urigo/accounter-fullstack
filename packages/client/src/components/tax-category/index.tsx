@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react';
-import { DollarSign, Info } from 'lucide-react';
+import { DollarSign, Info, Notebook } from 'lucide-react';
 import type { TaxCategoryTab } from '@/router/routes.js';
 import { TaxCategoryPageFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
+import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
 import { DetailsSection } from './details-section.js';
 import { TaxCategoryHeader } from './tax-category-header.js';
 
@@ -43,6 +44,13 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
           description="Charges whose transactions, documents or ledger records reference this tax category"
         />
       ),
+    },
+    {
+      value: 'ledger',
+      label: 'Ledger',
+      icon: Notebook,
+      // A category collects records for years on end, so it opens on the current year
+      content: <LedgerSection entityId={taxCategory.id} defaultYear={new Date().getFullYear()} />,
     },
   ];
 

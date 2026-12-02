@@ -102,6 +102,42 @@ describe('redirectToEntityType', () => {
     expect(toBusiness.headers.get('Location')).toBe('/businesses/entity-1');
   });
 
+  it('keeps the year with the ledger tab, which both pages filter by year', () => {
+    expect(taxCategoryOpenedAs('/businesses/entity-1?tab=ledger&year=2025').headers.get('Location')).toBe(
+      '/tax-categories/entity-1?tab=ledger&year=2025',
+    );
+    expect(taxCategoryOpenedAs('/businesses/entity-1?year=all&tab=ledger').headers.get('Location')).toBe(
+      '/tax-categories/entity-1?tab=ledger&year=all',
+    );
+    expect(
+      thrownBy(() =>
+        redirectToEntityType(
+          LTD,
+          'TaxCategory',
+          requestFor('/tax-categories/entity-1?tab=ledger&year=2025'),
+        ),
+      ).headers.get('Location'),
+    ).toBe('/businesses/entity-1?tab=ledger&year=2025');
+  });
+
+  it('keeps the ledger tab alone when there is no year', () => {
+    expect(taxCategoryOpenedAs('/businesses/entity-1?tab=ledger').headers.get('Location')).toBe(
+      '/tax-categories/entity-1?tab=ledger',
+    );
+  });
+
+  it('drops the year with any other tab, and when the tab is dropped', () => {
+    expect(taxCategoryOpenedAs('/businesses/entity-1?tab=charges&year=2025').headers.get('Location')).toBe(
+      '/tax-categories/entity-1?tab=charges',
+    );
+    expect(taxCategoryOpenedAs('/businesses/entity-1?tab=contact&year=2025').headers.get('Location')).toBe(
+      '/tax-categories/entity-1',
+    );
+    expect(taxCategoryOpenedAs('/businesses/entity-1?year=2025').headers.get('Location')).toBe(
+      '/tax-categories/entity-1',
+    );
+  });
+
   it('drops every other search param', () => {
     const thrown = taxCategoryOpenedAs('/businesses/entity-1?tab=details&chargesFilters=x&page=2');
 
@@ -120,6 +156,12 @@ describe('getEntityTypeRedirect', () => {
     );
     expect(getEntityTypeRedirect(TAX_CATEGORY, 'Business', '?tab=contact')).toBe(
       '/tax-categories/entity-1',
+    );
+  });
+
+  it('keeps the year of the ledger tab', () => {
+    expect(getEntityTypeRedirect(TAX_CATEGORY, 'Business', '?tab=ledger&year=2024')).toBe(
+      '/tax-categories/entity-1?tab=ledger&year=2024',
     );
   });
 });

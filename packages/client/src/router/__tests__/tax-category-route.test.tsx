@@ -216,6 +216,13 @@ describe('the tax category route', () => {
       );
     });
 
+    it('keeps the year with the ledger tab', async () => {
+      const router = await visit('/businesses/entity-1?tab=ledger&year=2025&page=2', 'TaxCategory');
+
+      expect(where(router)).toBe('/tax-categories/entity-1?tab=ledger&year=2025');
+      expect(container.textContent).toContain('Tax category page');
+    });
+
     it('sends a business opened as a tax category to the business page', async () => {
       const router = await visit('/tax-categories/entity-1', 'LtdFinancialEntity');
 
