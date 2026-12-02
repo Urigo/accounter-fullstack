@@ -75,8 +75,10 @@ type DepositTableEntry = Omit<
   originDelta?: number;
   /** Realized rows: how much the row moves the local balance (= its local amount) */
   localDelta?: number;
-  /** Among rows of the same date: realized rows before the transactions, year ends last */
+  /** Among rows of the same date: transactions and realized rows first, year ends last */
   rank: number;
+  /** Within a rank: realized rows right after the last transaction of their charge */
+  order: number;
 };
 
 const REALIZED_EPSILON = 0.005;
@@ -100,9 +102,10 @@ const EXCHANGE_RATE_KEYS: Partial<
  * Each row carries the running origin and local balances, from the bank account's point of view
  * like the transactions: negative = held in the deposit. A closed deposit ends at 0 in both.
  *
- * Mirrors the server-side replay (`buildDepositTimeline`): per event, revaluation, capitalized
- * interest, tax withheld inside the deposit (`taxCapitalized / rate` of principal), then the
- * principal flow; year-end revaluations between events.
+ * Follows the server-side replay (`buildDepositTimeline`) per event — revaluation, capitalized
+ * interest, tax withheld inside the deposit (`taxCapitalized / rate` of principal) — but lists
+ * them right after the event's transactions, as the bank books them after the transfer; year-end
+ * revaluations between events.
  */
 export function buildDepositTableRows(input: {
   transactions: readonly DepositTransactionFieldsFragment[];
@@ -121,11 +124,12 @@ export function buildDepositTableRows(input: {
     localCurrency;
   const isLocal = currency === localCurrency;
 
-  const entries: DepositTableEntry[] = transactions.map(tx => ({
+  const entries: DepositTableEntry[] = transactions.map((tx, index) => ({
     ...tx,
     kind: 'transaction',
     source: null,
     rank: 1,
+    order: index,
   }));
 
   // An event's realized rows are dated with its charge's earliest transaction, so the table's
@@ -146,13 +150,19 @@ export function buildDepositTableRows(input: {
   const noOriginAmount = { raw: 0, formatted: '—', currency };
 
   for (const step of timeline?.steps ?? []) {
+    const eventDate = chargeDates.get(step.chargeId) ?? step.date;
+    // right after the charge's last transaction of that date; after the date's transactions if none
+    const lastTransactionIndex = transactions.findLastIndex(
+      tx => tx.chargeId === step.chargeId && tx.eventDate === eventDate,
+    );
     const base = {
       chargeId: step.chargeId,
-      eventDate: chargeDates.get(step.chargeId) ?? step.date,
+      eventDate,
       debitExchangeRates: null,
       eventExchangeRates: null,
       source: step.source ?? null,
-      rank: 0,
+      rank: 1,
+      order: lastTransactionIndex === -1 ? transactions.length : lastTransactionIndex + 0.5,
     };
     if (Math.abs(step.revaluation.raw) >= REALIZED_EPSILON) {
       entries.push({
@@ -206,6 +216,7 @@ export function buildDepositTableRows(input: {
       originDelta: 0,
       localDelta: -yearEnd.revaluation.raw,
       rank: 2,
+      order: 0,
     });
   }
 
@@ -222,6 +233,7 @@ export function buildDepositTableRows(input: {
       const dateB = b.entry.eventDate ?? '';
       if (dateA !== dateB) return dateA < dateB ? -1 : 1;
       if (a.entry.rank !== b.entry.rank) return a.entry.rank - b.entry.rank;
+      if (a.entry.order !== b.entry.order) return a.entry.order - b.entry.order;
       return a.index - b.index;
     })
     .map(({ entry }) => entry);
@@ -232,7 +244,7 @@ export function buildDepositTableRows(input: {
   const rows: DepositTransactionRowType[] = [];
 
   for (const entry of sorted) {
-    const { originDelta, localDelta, rank: _rank, ...row } = entry;
+    const { originDelta, localDelta, rank: _rank, order: _order, ...row } = entry;
     const isInterest = entry.kind === 'transaction' && interestTransactionIds.has(entry.id);
     let localAmount: number;
 

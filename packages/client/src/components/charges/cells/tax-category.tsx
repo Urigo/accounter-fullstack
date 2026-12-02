@@ -1,4 +1,5 @@
 import { type ReactElement } from 'react';
+import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { Indicator } from '../../ui/indicator.js';
 
 export type TaxCategoryProps = {
@@ -12,7 +13,11 @@ export type TaxCategoryProps = {
 export const TaxCategory = ({ taxCategory, isMissing }: TaxCategoryProps): ReactElement => {
   return (
     <Indicator inline size={12} disabled={!isMissing} color="red">
-      {taxCategory?.name ?? 'N/A'}
+      {taxCategory ? (
+        <FinancialEntityLink entity={{ ...taxCategory, __typename: 'TaxCategory' }} />
+      ) : (
+        'N/A'
+      )}
     </Indicator>
   );
 };
