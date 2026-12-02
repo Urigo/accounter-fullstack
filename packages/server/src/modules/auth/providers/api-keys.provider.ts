@@ -61,11 +61,17 @@ export class ApiKeysProvider {
     const authContext = await this.requireBusinessOwner();
     if (!ALLOWED_API_KEY_ROLES.includes(roleId as (typeof ALLOWED_API_KEY_ROLES)[number])) {
       throw new GraphQLError(
-        `Invalid role for API key. Must be one of: ${ALLOWED_API_KEY_ROLES.join(', ')}`,
+        `Invalid role "${roleId}" for an API key. Must be one of: ${ALLOWED_API_KEY_ROLES.join(', ')}`,
         {
           extensions: { code: 'INVALID_ARGUMENT' },
         },
       );
+    }
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      throw new GraphQLError('API key name is required', {
+        extensions: { code: 'INVALID_ARGUMENT' },
+      });
     }
 
     const plaintextKey = randomBytes(64).toString('hex');
@@ -77,7 +83,7 @@ export class ApiKeysProvider {
           ownerId: authContext.tenant.businessId,
           roleId,
           keyHash,
-          name,
+          name: trimmedName,
         },
         client,
       );
@@ -185,7 +191,7 @@ export class ApiKeysProvider {
     }
 
     if (user.roleId !== 'business_owner') {
-      throw new GraphQLError('Requires role: business_owner', {
+      throw new GraphQLError('Only a business owner of the selected business can manage API keys', {
         extensions: { code: 'FORBIDDEN' },
       });
     }

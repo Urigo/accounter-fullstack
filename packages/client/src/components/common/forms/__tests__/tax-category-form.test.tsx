@@ -1,0 +1,405 @@
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { useForm, type UseFormReturn } from 'react-hook-form';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  TaxCategoryFormFieldsFragmentDoc,
+  type InsertTaxCategoryInput,
+  type UpdateTaxCategoryInput,
+  type UpdateTaxCategoryMutationVariables,
+} from '../../../../gql/graphql.js';
+import { makeFragmentData } from '../../../../gql/index.js';
+import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { Form } from '../../../ui/form.js';
+import { ModifyTaxCategoryFields } from '../modify-tax-category-fields.js';
+import { TaxCategoryForm } from '../tax-category-form.js';
+
+const { updateTaxCategoryMock } = vi.hoisted(() => ({
+  updateTaxCategoryMock:
+    vi.fn<(variables: UpdateTaxCategoryMutationVariables) => Promise<unknown>>(),
+}));
+
+vi.mock('../../../../hooks/use-update-tax-category.js', () => ({
+  useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: updateTaxCategoryMock }),
+}));
+
+vi.mock('../../inputs/sort-code-select.js', () => ({
+  /** Shows the selected key and offers a button that picks a sort code the way the real select
+   * does when it hands over the key as text */
+  SortCodeSelect: ({
+    value,
+    onChange,
+  }: {
+    value?: number | string | null;
+    onChange: (value: never) => void;
+  }) => (
+    <>
+      <span data-testid="sort-code-select">{value}</span>
+      <button type="button" data-testid="pick-sort-code" onClick={() => onChange('900' as never)} />
+    </>
+  ),
+}));
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const userContext = {
+  username: 'user',
+  context: { adminBusinessId: 'admin-business' },
+} as unknown as UserInfo;
+
+const taxCategory = {
+  id: 'tax-category-1',
+  ownerId: 'owner-1',
+  name: 'Office supplies',
+  sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
+  irsCode: 2300,
+  taxExcluded: false,
+  isActive: true,
+};
+
+describe('TaxCategoryForm', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    updateTaxCategoryMock.mockReset();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = (
+    overrides: Partial<typeof taxCategory> = {},
+    onSaved?: (id: string) => void,
+  ): void =>
+    act(() =>
+      root.render(
+        <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
+          <TaxCategoryForm
+            data={makeFragmentData(
+              { __typename: 'TaxCategory', ...taxCategory, ...overrides },
+              TaxCategoryFormFieldsFragmentDoc,
+            )}
+            onSaved={onSaved}
+          />
+        </UserContext.Provider>,
+      ),
+    );
+
+  /** The switch a label names, found the way a user finds it */
+  const switchOf = (label: string): HTMLElement | null => {
+    const labelElement = [...container.querySelectorAll('label')].find(
+      element => element.textContent === label,
+    );
+    return labelElement ? document.getElementById(labelElement.htmlFor) : null;
+  };
+
+  const submit = async (): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+  };
+
+  it('opens with the tax excluded switch on when the category is tax excluded', () => {
+    render({ taxExcluded: true });
+
+    expect(switchOf('Tax excluded category')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('opens with the tax excluded switch off when the category is not tax excluded', () => {
+    render({ taxExcluded: false });
+
+    expect(switchOf('Tax excluded category')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('opens with the active switch off when the category is inactive', () => {
+    render({ isActive: false });
+
+    expect(switchOf('Active')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('opens with the active switch on when the category is active', () => {
+    render({ isActive: true });
+
+    expect(switchOf('Active')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('saves the stored values under the category id', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render({ taxExcluded: true, isActive: false });
+
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: {
+        name: 'Office supplies',
+        sortCode: 880,
+        irsCode: 2300,
+        taxExcluded: true,
+        isActive: false,
+      },
+    });
+  });
+
+  it('saves a picked sort code as a number', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render();
+
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ sortCode: 900 }),
+    });
+  });
+
+  it('saves the active switch turned off', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render({ isActive: true });
+
+    act(() => switchOf('Active')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ isActive: false }),
+    });
+  });
+
+  it('saves the tax excluded switch turned on', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render({ taxExcluded: false });
+
+    act(() => switchOf('Tax excluded category')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ taxExcluded: true }),
+    });
+  });
+
+  it('reports the saved id once the update succeeds', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    const onSaved = vi.fn();
+    render({}, onSaved);
+
+    await submit();
+
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith('tax-category-1');
+  });
+
+  describe('when the stored values change after a save', () => {
+    const nameInput = (): HTMLInputElement => switchOf('Name') as HTMLInputElement;
+
+    const typeName = (name: string): void =>
+      act(() => {
+        const input = nameInput();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          name,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+    const isMarkedDirty = (input: HTMLElement): boolean =>
+      input.classList.contains('border-green-500');
+
+    it('shows the new stored values and marks no field as dirty', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+      typeName('Travel');
+      expect(isMarkedDirty(nameInput())).toBe(true);
+
+      await submit();
+      render({ name: 'Travel', isActive: false, taxExcluded: true, irsCode: 2400 });
+
+      expect(nameInput().value).toBe('Travel');
+      expect((switchOf('IRS Code') as HTMLInputElement).value).toBe('2400');
+      expect(switchOf('Active')?.getAttribute('aria-checked')).toBe('false');
+      expect(switchOf('Tax excluded category')?.getAttribute('aria-checked')).toBe('true');
+      expect(isMarkedDirty(nameInput())).toBe(false);
+      expect(container.querySelector('.border-green-500')).toBeNull();
+    });
+
+    it('saves the new stored values, not the ones the form opened with', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+      render({ name: 'Travel', isActive: false });
+
+      await submit();
+
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ name: 'Travel', isActive: false }),
+      });
+    });
+
+    it('keeps what was typed when nothing stored changed', () => {
+      render();
+      typeName('Travel');
+
+      render();
+
+      expect(nameInput().value).toBe('Travel');
+      expect(isMarkedDirty(nameInput())).toBe(true);
+    });
+
+    it('keeps what was typed when a save fails', async () => {
+      updateTaxCategoryMock.mockResolvedValue(undefined);
+      const onSaved = vi.fn();
+      render({}, onSaved);
+      typeName('Travel');
+
+      await submit();
+
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(nameInput().value).toBe('Travel');
+      expect(isMarkedDirty(nameInput())).toBe(true);
+    });
+  });
+
+  it('does not report a save when the update resolves with nothing', async () => {
+    updateTaxCategoryMock.mockResolvedValue(undefined);
+    const onSaved = vi.fn();
+    render({}, onSaved);
+
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledOnce();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe('TaxCategoryForm in readOnly mode', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = (readOnly?: boolean): void =>
+    act(() =>
+      root.render(
+        <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
+          <TaxCategoryForm
+            data={makeFragmentData(
+              { __typename: 'TaxCategory', ...taxCategory },
+              TaxCategoryFormFieldsFragmentDoc,
+            )}
+            readOnly={readOnly}
+          />
+        </UserContext.Provider>,
+      ),
+    );
+
+  const controls = (): HTMLElement[] => [
+    ...container.querySelectorAll<HTMLElement>('input, button, select, textarea'),
+  ];
+
+  // A browser disables every control inside a disabled fieldset; happy-dom doesn't model that, so
+  // check the fieldset itself rather than each control's `:disabled`.
+  it('disables every field', () => {
+    render(true);
+
+    expect(controls().length).toBeGreaterThan(0);
+    for (const control of controls()) {
+      expect(control.closest('fieldset[disabled]'), control.outerHTML).not.toBeNull();
+    }
+  });
+
+  it('shows the stored values', () => {
+    render(true);
+
+    const nameLabel = [...container.querySelectorAll('label')].find(
+      element => element.textContent === 'Name',
+    )!;
+    expect((document.getElementById(nameLabel.htmlFor) as HTMLInputElement).value).toBe(
+      'Office supplies',
+    );
+  });
+
+  it('does not save when the form is submitted anyway', () => {
+    updateTaxCategoryMock.mockReset();
+    render(true);
+
+    const submit = new Event('submit', { bubbles: true, cancelable: true });
+    act(() => {
+      container.querySelector('form')!.dispatchEvent(submit);
+    });
+
+    expect(updateTaxCategoryMock).not.toHaveBeenCalled();
+    // Without it a real browser would reload the page with the fields in the URL
+    expect(submit.defaultPrevented).toBe(true);
+  });
+
+  it('has no Update button', () => {
+    render(true);
+
+    expect(container.querySelector('button[type="submit"]')).toBeNull();
+    expect(container.textContent).not.toContain('Update');
+  });
+
+  it('leaves the fields enabled, with the Update button, when not read only', () => {
+    render();
+
+    expect(container.querySelector('button[type="submit"]')).not.toBeNull();
+    expect(container.querySelector('fieldset[disabled]')).toBeNull();
+  });
+});
+
+describe('ModifyTaxCategoryFields', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  function InsertFields(): ReactElement {
+    const formManager = useForm<InsertTaxCategoryInput>();
+    return (
+      <Form {...formManager}>
+        <ModifyTaxCategoryFields
+          isInsert
+          formManager={
+            formManager as UseFormReturn<UpdateTaxCategoryInput, unknown, UpdateTaxCategoryInput>
+          }
+          setFetching={vi.fn()}
+        />
+      </Form>
+    );
+  }
+
+  it('renders no active switch when inserting', () => {
+    act(() => root.render(<InsertFields />));
+
+    const labels = [...container.querySelectorAll('label')].map(element => element.textContent);
+    expect(labels).toContain('Tax excluded category');
+    expect(labels).not.toContain('Active');
+  });
+});

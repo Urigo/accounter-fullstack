@@ -18,17 +18,20 @@ import {
   FormMessage,
 } from '../../../ui/form.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from './depreciation-report-filters-utils.js';
+import { useReportLabels, type ReportLang, type TranslateFn } from './i18n.js';
 
 interface DepreciationReportFiltersFormProps {
   filter: DepreciationReportFilter;
   setFilter: (filter: DepreciationReportFilter) => void;
   close: () => void;
+  t: TranslateFn;
 }
 
 function DepreciationReportFiltersForm({
   filter,
   setFilter,
   close,
+  t,
 }: DepreciationReportFiltersFormProps): ReactElement {
   const form = useForm<DepreciationReportFilter>({
     defaultValues: { ...filter },
@@ -60,16 +63,16 @@ function DepreciationReportFiltersForm({
           name="year"
           control={control}
           rules={{
-            required: 'Year is required',
+            required: t('filterYearRequired'),
             validate: (value): boolean | string => {
               const year = Number(value);
               const yearValid = !Number.isNaN(year) && year >= 2000 && year <= 2100;
-              return yearValid || 'Invalid year';
+              return yearValid || t('filterYearInvalid');
             },
           }}
           render={({ field }): ReactElement => (
             <FormItem>
-              <FormLabel>Year</FormLabel>
+              <FormLabel>{t('filterYear')}</FormLabel>
               <FormControl>
                 <NumberInput {...field} hideControls decimalScale={0} />
               </FormControl>
@@ -84,13 +87,13 @@ function DepreciationReportFiltersForm({
           control={control}
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Owner</FormLabel>
+              <FormLabel>{t('filterOwner')}</FormLabel>
               <ComboBox
                 {...field}
                 data={owners}
                 value={soleAdminBusinessId ?? field.value ?? undefined}
                 disabled={ownersFetching || !!soleAdminBusinessId}
-                placeholder="Select an owner"
+                placeholder={t('filterOwnerPlaceholder')}
                 formPart
               />
               <FormMessage />
@@ -99,7 +102,7 @@ function DepreciationReportFiltersForm({
         />
         <DialogFooter>
           <Button type="submit" disabled={ownersFetching}>
-            Filter
+            {t('filterSubmit')}
           </Button>
         </DialogFooter>
       </form>
@@ -110,12 +113,15 @@ function DepreciationReportFiltersForm({
 interface DepreciationReportFiltersProps {
   filter: DepreciationReportFilter;
   setFilter: (filter: DepreciationReportFilter) => void;
+  lang: ReportLang;
 }
 
 export function DepreciationReportFilters({
   filter,
   setFilter,
+  lang,
 }: DepreciationReportFiltersProps): ReactElement {
+  const t = useReportLabels(lang);
   const [isOpen, setIsOpen] = useState(false);
   const { get, set } = useUrlQuery();
 
@@ -145,11 +151,16 @@ export function DepreciationReportFilters({
           <Filter size={20} />
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent
+        className="sm:max-w-[425px]"
+        dir={lang === 'he' ? 'rtl' : undefined}
+        lang={lang === 'he' ? 'he' : undefined}
+      >
         <DepreciationReportFiltersForm
           filter={filter}
           setFilter={onSetFilter}
           close={() => setIsOpen(false)}
+          t={t}
         />
       </DialogContent>
     </Dialog>
