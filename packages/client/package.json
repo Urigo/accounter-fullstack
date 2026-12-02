@@ -30,6 +30,7 @@
     "storybook:build": "storybook build"
   },
   "dependencies": {
+    "@accounter/shaam6111-generator": "workspace:^",
     "@atlaskit/pragmatic-drag-and-drop": "4.0.0",
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "3.0.0",
     "@auth0/auth0-react": "2.30.0",

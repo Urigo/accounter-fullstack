@@ -1,5 +1,5 @@
 import React, { useMemo, type ComponentProps, type Ref } from 'react';
-import { Check, ChevronDownIcon } from 'lucide-react';
+import { Check, ChevronDownIcon, XIcon } from 'lucide-react';
 import { useMediaQuery } from '../../../hooks/use-media-query.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
@@ -47,6 +47,13 @@ type ComboBoxProps = {
    */
   onBlur?: () => void;
   ref?: Ref<HTMLButtonElement>;
+  /**
+   * Offers a "clear" item at the top of the list while a value is selected, which calls
+   * `onChange(null)`. Use it for nullable fields.
+   */
+  clearable?: boolean;
+  /** Text of the clear item. */
+  clearLabel?: string;
 };
 
 export function ComboBox({
@@ -64,6 +71,8 @@ export function ComboBox({
   required,
   onBlur,
   ref,
+  clearable,
+  clearLabel,
 }: ComboBoxProps) {
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
@@ -115,6 +124,7 @@ export function ComboBox({
               data={data}
               placeholder={placeholder}
               value={value}
+              clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
             />
           </PopoverContent>
         </Popover>
@@ -154,6 +164,7 @@ export function ComboBox({
               data={data}
               placeholder={placeholder}
               value={value}
+              clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
             />
           </div>
         </DrawerContent>
@@ -208,12 +219,15 @@ function OptionsList({
   placeholder,
   data,
   value,
+  clearLabel,
 }: {
   setOpen: (open: boolean) => void;
   onChange?: (option: string | null) => void;
   placeholder?: string;
   data: Array<Option>;
   value?: string | null;
+  /** Set only when the combo box is clearable. */
+  clearLabel?: string;
 }) {
   // The popover/drawer content unmounts on close, so the search starts empty on every open.
   const [search, setSearch] = React.useState('');
@@ -233,6 +247,23 @@ function OptionsList({
       />
       <CommandList ref={listRef}>
         <CommandEmpty>No results found.</CommandEmpty>
+        {/* Only offered before searching, so it never sits among (or stands in for) results. */}
+        {clearLabel && value && !search ? (
+          <CommandGroup>
+            <CommandItem
+              // Kept apart from option values, which cmdk also uses as item ids.
+              value="__combo-box-clear__"
+              data-combo-box-clear=""
+              onSelect={() => {
+                onChange?.(null);
+                setOpen(false);
+              }}
+            >
+              <XIcon className="opacity-65" aria-hidden="true" />
+              <span className="text-muted-foreground">{clearLabel}</span>
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
         <CommandGroup>
           {rankedOptions.map(option => (
             <CommandItem
