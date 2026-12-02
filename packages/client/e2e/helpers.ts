@@ -109,7 +109,24 @@ export function trackAllCharges(page: Page): AllChargesCall[] {
   return calls;
 }
 
-const CHARGE_DESCRIPTION = /^(Acme|Globex|Mergeable) charge/;
+/** Records the name of every GraphQL operation the page sends from now on, in order. */
+export function trackOperations(page: Page): string[] {
+  const names: string[] = [];
+  page.on('request', request => {
+    const name = graphqlOperation(request)?.operationName;
+    if (name) {
+      names.push(name);
+    }
+  });
+  return names;
+}
+
+const CHARGE_DESCRIPTION = /^(Acme|Globex|Mergeable|Editable) charge/;
+
+/** The table row showing the charge with this description. */
+export function chargeRow(page: Page, description: string) {
+  return page.locator('table tbody tr').filter({ hasText: description });
+}
 
 /** The seeded charge descriptions the table shows, top to bottom. */
 export async function shownCharges(page: Page): Promise<string[]> {

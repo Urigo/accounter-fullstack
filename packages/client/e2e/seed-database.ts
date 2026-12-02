@@ -118,6 +118,14 @@ async function seedGroup(
       );
     }
   }
+
+  for (const description of group.empty ?? []) {
+    await client.query(
+      `INSERT INTO accounter_schema.charges (id, owner_id, user_description)
+       VALUES ($1, $2, $3)`,
+      [randomUUID(), ownerId, description],
+    );
+  }
 }
 
 async function seed(): Promise<void> {
@@ -177,7 +185,10 @@ async function main(): Promise<void> {
   await recreateDatabase();
   await migrate();
   await seed();
-  const charges = CHARGE_GROUPS.reduce((sum, group) => sum + group.descriptions.length, 0);
+  const charges = CHARGE_GROUPS.reduce(
+    (sum, group) => sum + group.descriptions.length + (group.empty?.length ?? 0),
+    0,
+  );
   // eslint-disable-next-line no-console
   console.log(
     `[e2e] Seeded ${e2eDatabase.database} with ${charges} charges in ${Date.now() - started} ms`,

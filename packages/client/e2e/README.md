@@ -56,6 +56,10 @@ Useful while iterating:
 - Count requests with `trackAllCharges`, and call `settle` before asserting a request was _not_ sent
   (it waits for GraphQL traffic to stay quiet for 500 ms, so it needs `trackAllCharges`).
 - The database is seeded once per run. A test that writes must only touch its own data (as the merge
-  test does with the `MERGEABLE` group).
+  test does with the `MERGEABLE` group, and the row-edit tests with `EDITABLE`), and should not be
+  retried (`test.describe.configure({ retries: 0 })`): a retry starts from the changed data.
+- Count the operations an edit sends with `trackOperations` (every GraphQL operation, by name).
+- A charge can be deleted only while nothing is linked to it. List the ones a test deletes under the
+  group's `empty`: they are seeded without a transaction, so a date filter leaves them out.
 - `startHoldingProxy` holds a deferred (`@defer`) response after its first part, for tests that
   depend on what the user does while it streams.
