@@ -233,6 +233,7 @@ const getDocumentsByFilters = sql<IGetDocumentsByFiltersQuery>`
     AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
     AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
     AND ($isBusinessIDs = 0 OR debtor_id IN $$businessIDs OR creditor_id IN $$businessIDs)
+    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
   ORDER BY created_at DESC;
 `;
 
@@ -279,8 +280,8 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
 `;
 
 type IGetAdjustedDocumentsByFiltersParams = Optional<
-  Omit<IGetDocumentsByFiltersParams, 'isIDs'>,
-  'IDs' | 'businessIDs'
+  Omit<IGetDocumentsByFiltersParams, 'isIDs' | 'isBusinessIDs' | 'isOwnerIDs'>,
+  'IDs' | 'businessIDs' | 'ownerIDs'
 >;
 
 type IGetAdjustedDocumentsByExtendedFiltersParams = Optional<
@@ -409,15 +410,18 @@ export class DocumentsProvider {
   public getDocumentsByFilters(params: IGetAdjustedDocumentsByFiltersParams) {
     const isIDs = !!params?.IDs?.filter(Boolean).length;
     const isBusinessIDs = !!params?.businessIDs?.filter(Boolean).length;
+    const isOwnerIDs = !!params?.ownerIDs?.filter(Boolean).length;
 
     const fullParams: IGetDocumentsByFiltersParams = {
       isIDs: isIDs ? 1 : 0,
       isBusinessIDs: isBusinessIDs ? 1 : 0,
+      isOwnerIDs: isOwnerIDs ? 1 : 0,
       fromVatDate: null,
       toVatDate: null,
       ...params,
       IDs: isIDs ? params.IDs! : [null],
       businessIDs: isBusinessIDs ? params.businessIDs! : [null],
+      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
     };
     return getDocumentsByFilters.run(fullParams, this.db).then(docs => {
       docs.map(doc => {
