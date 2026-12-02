@@ -87,6 +87,15 @@ const taxCategoryRoute = findRoute(routes, ':taxCategoryId')!;
 const titleOf = taxCategoryRoute.handle.title as NonNullable<RouteHandle['title']> &
   ((data?: TaxCategoryScreenQuery) => string);
 
+describe('the tax category full-screen ledger route', () => {
+  const ledgerRoute = findRoute(routes, ':taxCategoryId/ledger')!;
+
+  it('is registered next to the tax category page, with a static title and breadcrumb', () => {
+    expect(ledgerRoute).toBeDefined();
+    expect(ledgerRoute.handle).toEqual({ title: 'Tax Category Ledger', breadcrumb: 'Ledger' });
+  });
+});
+
 describe('the tax category route', () => {
   describe('title', () => {
     it('is the category name', () => {

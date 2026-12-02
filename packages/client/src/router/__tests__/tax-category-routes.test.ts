@@ -23,7 +23,13 @@ describe('ROUTES.TAX_CATEGORIES', () => {
     );
   });
 
-  it('lists the details, charges and ledger tabs', () => {
-    expect(TAX_CATEGORY_TABS).toEqual(['details', 'charges', 'ledger']);
+  it('builds the full-screen ledger path from the tax category id', () => {
+    expect(ROUTES.TAX_CATEGORIES.DETAIL_LEDGER('tax-category-1')).toBe(
+      '/tax-categories/tax-category-1/ledger',
+    );
+  });
+
+  it('lists the details, charges, ledger and balance tabs', () => {
+    expect(TAX_CATEGORY_TABS).toEqual(['details', 'charges', 'ledger', 'balance']);
   });
 });

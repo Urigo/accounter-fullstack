@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
-import { DollarSign, Info, Notebook } from 'lucide-react';
-import type { TaxCategoryTab } from '@/router/routes.js';
+import { ChartLine, DollarSign, Info, Notebook } from 'lucide-react';
+import { ROUTES, type TaxCategoryTab } from '@/router/routes.js';
 import { TaxCategoryPageFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
+import { BalanceSection } from '../financial-entity/sections/balance-section.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
 import { DetailsSection } from './details-section.js';
@@ -51,6 +52,19 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
       icon: Notebook,
       // A category collects records for years on end, so it opens on the current year
       content: <LedgerSection entityId={taxCategory.id} defaultYear={new Date().getFullYear()} />,
+    },
+    {
+      value: 'balance',
+      label: 'Balance',
+      icon: ChartLine,
+      // Like the ledger, it opens on the current year: the balance loads every matching charge
+      content: (
+        <BalanceSection
+          entityId={taxCategory.id}
+          fullscreenHref={ROUTES.TAX_CATEGORIES.DETAIL_LEDGER(taxCategory.id)}
+          defaultYear={new Date().getFullYear()}
+        />
+      ),
     },
   ];
 

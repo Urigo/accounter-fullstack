@@ -1,12 +1,12 @@
-import { useContext, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { FinancialEntityLedgerSectionDocument } from '@/gql/graphql.js';
-import { UserContext } from '@/providers/user-provider.js';
 import { LedgerTable } from '../../ledger-table';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { LedgerTruncationNotice } from '../ledger-truncation-notice.js';
 import { useEntityYear, type EntityYear } from '../use-entity-year.js';
+import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
 
 /** Equal to the server's default, stated here so the truncation notice knows its threshold */
 export const LEDGER_SECTION_LIMIT = 10_000;
@@ -48,22 +48,19 @@ interface Props {
  * section refetches itself through its own query variables.
  */
 export function LedgerSection({ entityId, defaultYear }: Props) {
-  const { userContext } = useContext(UserContext);
-  const activeReadScope = userContext?.context.activeReadScope;
+  const ownerIds = useOwnerScopeIds();
 
   const { year, setYear, range } = useEntityYear(defaultYear);
 
   const variables = useMemo(
     () => ({
       financialEntityIds: [entityId],
-      // Every business the user reads as, not just the first: a narrower owner filter would hide
-      // the other scoped businesses' records. With no scope the filter is omitted (RLS still applies).
-      ownerIds: activeReadScope?.length ? activeReadScope : undefined,
+      ownerIds,
       fromAnyDate: range?.fromDate,
       toAnyDate: range?.toDate,
       limit: LEDGER_SECTION_LIMIT,
     }),
-    [activeReadScope, entityId, range],
+    [ownerIds, entityId, range],
   );
 
   const [{ data, fetching }] = useQuery({
@@ -75,14 +72,12 @@ export function LedgerSection({ entityId, defaultYear }: Props) {
 
   return (
     <Card>
-      <CardHeader className="flex w-full justify-between items-center">
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle>Ledger Records</CardTitle>
-            <CardDescription>
-              {year === 'all' ? 'Complete ledger history' : `Ledger records of ${year}`}
-            </CardDescription>
-          </div>
+      <CardHeader className="flex w-full flex-row flex-wrap items-center justify-between gap-y-2 space-y-0">
+        <div>
+          <CardTitle>Ledger Records</CardTitle>
+          <CardDescription>
+            {year === 'all' ? 'Complete ledger history' : `Ledger records of ${year}`}
+          </CardDescription>
         </div>
         <EntityYearFilter year={year} onChange={setYear} />
       </CardHeader>
