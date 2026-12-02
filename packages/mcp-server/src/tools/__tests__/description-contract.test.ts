@@ -115,6 +115,7 @@ describe('tool descriptions document their own result', () => {
     ['accounter_create_tag', 'tags'],
     ['accounter_upload_documents', 'results'],
     ['accounter_update_charge', 'charges'],
+    ['accounter_update_charges', 'charges'],
     ['accounter_merge_charges', 'charges'],
     ['accounter_update_transactions', 'transactions'],
     ['accounter_update_document', 'documents'],
