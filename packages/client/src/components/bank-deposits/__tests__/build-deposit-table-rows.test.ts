@@ -90,15 +90,15 @@ describe('buildDepositTableRows', () => {
 
     expect(rows.map(r => r.kind)).toEqual([
       'transaction',
+      'transaction',
       'capitalizedInterest',
       'tax',
-      'transaction',
     ]);
-    expect(rows.map(r => r.cumulativeBalance)).toEqual([-1000, -1050, -1037.5, 0]);
-    expect(rows.map(r => r.localCumulativeBalance)).toEqual([-1000, -1050, -1037.5, 0]);
+    expect(rows.map(r => r.cumulativeBalance)).toEqual([-1000, 37.5, -12.5, 0]);
+    expect(rows.map(r => r.localCumulativeBalance)).toEqual([-1000, 37.5, -12.5, 0]);
     expect(last(rows).totalInterest).toBe(50);
 
-    const [, interest, tax] = rows;
+    const [, , interest, tax] = rows;
     expect(interest.amount).toEqual({ raw: -50, formatted: '₪ -50.00', currency: Currency.Ils });
     expect(tax.amount).toEqual({ raw: 12.5, formatted: '₪ 12.50', currency: Currency.Ils });
   });
@@ -132,10 +132,10 @@ describe('buildDepositTableRows', () => {
     expect(rows.map(r => r.id)).toEqual([
       't1',
       'deposit:year-end:2024-12-31',
+      't2',
       'deposit:close:revaluation',
       'deposit:close:interest',
       'deposit:close:tax',
-      't2',
     ]);
     expect(last(rows).cumulativeBalance).toBeCloseTo(0, 6);
     expect(last(rows).localCumulativeBalance).toBeCloseTo(0, 6);
@@ -143,16 +143,16 @@ describe('buildDepositTableRows', () => {
     expect(rows[1].cumulativeBalance).toBe(-1000);
     expect(rows[1].localCumulativeBalance).toBeCloseTo(-3600, 6);
     // tax withheld inside the deposit takes its principal at the event's rate
-    expect(rows[4].cumulativeBalance).toBeCloseTo(-1010, 6);
+    expect(rows[4].cumulativeBalance).toBeCloseTo(-10, 6);
 
     // realized rows are in the deposit currency; tax and revaluation have no origin amount
-    for (const row of rows.slice(1, 5)) {
+    for (const row of [rows[1], ...rows.slice(3)]) {
       expect(row.amount.currency).toBe(Currency.Usd);
     }
     expect(rows[1].amount.formatted).toBe('—');
-    expect(rows[2].amount.formatted).toBe('—');
-    expect(rows[4].amount.formatted).toBe('—');
-    expect(rows[3].amount.raw).toBe(-20);
+    expect(rows[3].amount.formatted).toBe('—');
+    expect(rows[5].amount.formatted).toBe('—');
+    expect(rows[4].amount.raw).toBe(-20);
   });
 
   it("keeps an event's realized rows with its transactions, by the earliest event date", () => {
@@ -175,9 +175,33 @@ describe('buildDepositTableRows', () => {
       localCurrency: Currency.Ils,
     });
 
-    expect(rows.map(r => r.id)).toEqual(['t1', 'deposit:top-up:interest', 't2', 't3']);
-    expect(rows[1].eventDate).toBe('2025-03-01');
-    expect(rows.map(r => r.cumulativeBalance)).toEqual([-1000, -1030, -1530, 0]);
+    expect(rows.map(r => r.id)).toEqual(['t1', 't2', 'deposit:top-up:interest', 't3']);
+    expect(rows[2].eventDate).toBe('2025-03-01');
+    expect(rows.map(r => r.cumulativeBalance)).toEqual([-1000, -1500, -1530, 0]);
+  });
+
+  it("lists an event's realized rows right after its own transactions, not another charge's", () => {
+    const rows = buildDepositTableRows({
+      transactions: [
+        tx('t1', 'open', '2025-01-01', -1000, Currency.Ils),
+        // interest paid out with the withdrawal, then a top-up the same day
+        tx('t2', 'withdraw', '2025-03-01', 5, Currency.Ils),
+        tx('t3', 'withdraw', '2025-03-01', 200, Currency.Ils),
+        tx('t4', 'top-up', '2025-03-01', -300, Currency.Ils),
+      ],
+      timeline: {
+        steps: [
+          step('open', '2025-01-01'),
+          step('withdraw', '2025-03-01', { capitalizedInterest: 10 }),
+          step('top-up', '2025-03-01'),
+        ],
+        yearEnds: [],
+      },
+      depositCurrency: Currency.Ils,
+      localCurrency: Currency.Ils,
+    });
+
+    expect(rows.map(r => r.id)).toEqual(['t1', 't2', 't3', 'deposit:withdraw:interest', 't4']);
   });
 
   it('shows the transactions alone when the timeline is missing', () => {
