@@ -1,0 +1,164 @@
+# Local copy of the production database
+
+How to copy the production database (Azure Database for PostgreSQL, Flexible Server) into your local
+dev Postgres, for testing against real data.
+
+Each fetch creates a **new** local database named after the fetch time, such as
+`accounter_prod_20261202_1309`. Earlier copies stay as they are until you drop them, so you can keep
+an older snapshot next to a fresh one.
+
+> **The copy holds real customer and bank data.** Nothing from a copy (rows, IDs, amounts, names)
+> goes into code, tests, fixtures, PRs, issues or chat tools. See
+> [Handling the data](#handling-the-data).
+
+## Why not download the Azure backup?
+
+Azure Flexible Server does not let you download its automated backups; it can only restore them into
+a new server. The script uses `pg_dump` against the live server instead, which takes a consistent
+snapshot. If you need the state of an earlier point in time, restore it into a temporary server
+first (`az postgres flexible-server restore … --restore-time <ISO time>`), point the script at that
+server, and delete the temporary server afterwards, since it bills like a full one.
+
+## Prerequisites
+
+- Docker running. The script brings up the local dev database from `docker/docker-compose.dev.yml`
+  itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, so no local
+  Postgres client is needed.
+- Your public IP allowed through the production server's firewall: Azure portal → the Postgres
+  server → **Networking** → add your client IP. Or:
+
+  ```sh
+  az postgres flexible-server firewall-rule create -g "<resource-group>" -n "<server-name>" \
+    --rule-name local-dump --start-ip-address "<your-ip>" --end-ip-address "<your-ip>"
+  ```
+
+- The production credentials below.
+
+## Credentials
+
+Keep them in a password manager. **Never** put them in a file inside the repo, and never in the root
+`.env`, which must only point at a local database (see "Database safety" in the root `README.md`).
+
+The connection details come from environment variables, set for that one command. The **password is
+always prompted for**, without echoing. It is not read from `PGPASSWORD`, so it never lands in shell
+history. The script hands it to the Postgres client containers through a temporary pgpass file that
+only you can read and that is deleted as soon as the dump finishes (or the run fails). It never
+appears on a command line or in a container's environment (`docker inspect`).
+
+| Variable                | Required | What                                                                                      |
+| ----------------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `PROD_DUMP_HOST`        | yes      | Production server host (`<server>.postgres.database.azure.com`)                           |
+| `PROD_DUMP_DB`          | yes      | Production database name                                                                  |
+| `PROD_DUMP_USER`        | yes      | The server **admin** role, or another role with `BYPASSRLS`; see below                    |
+| `PROD_DUMP_PORT`        | no       | Default `5432`                                                                            |
+| `PROD_DUMP_SSLMODE`     | no       | Default `require` (Azure requires SSL)                                                    |
+| `PROD_DUMP_PG_IMAGE`    | no       | Default `postgres:18-alpine`. Its major version must be at least the server's             |
+| `ACCOUNTER_BACKUPS_DIR` | no       | Where the dump is written. Default `~/accounter-backups`. The script refuses the repo dir |
+
+### Which role
+
+The tables use `FORCE ROW LEVEL SECURITY`, so the tenant-isolation policies apply even to the role
+that owns them. A tenant-scoped role (such as the one the app connects with) sees no rows without
+`app.current_business_id`, and `pg_dump` stops with:
+
+```
+ERROR:  query would be affected by row-level security policy for table "documents"
+```
+
+Use the server admin role, which bypasses RLS. The script checks this before dumping and stops with
+a clear message if the role cannot read every tenant's rows. Do **not** work around it on production
+with `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` or by granting `BYPASSRLS` to the app's role: both
+switch off tenant isolation for the running app.
+
+## Fetch a new copy
+
+```sh
+PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
+  PROD_DUMP_DB="<database>" \
+  PROD_DUMP_USER="<admin-user>" \
+  yarn db:fetch-prod
+```
+
+It asks for the password, then:
+
+1. starts the local dev database, waits until it accepts connections, and refuses to go on if its
+   port is reachable from other machines (see [Handling the data](#handling-the-data));
+2. checks that the role can read every tenant's rows;
+3. dumps production into `~/accounter-backups/prod-dump-<timestamp>/` (`pg_dump -Fd -j 4`);
+4. creates `accounter_prod_<timestamp>` locally and restores into it;
+5. prints the table count, the number of tables with forced RLS, and the latest applied migration
+   next to the newest migration in the repo;
+6. deletes the dump files.
+
+If the run fails or you stop it, the script removes the partial dump and the incomplete local
+database. Pass `--keep-dump` to keep the dump files after a successful run (for example to restore
+them again later); delete them yourself when done. The script never writes to the production server.
+
+Afterwards, remove your IP from the production firewall if you added it:
+
+```sh
+az postgres flexible-server firewall-rule delete -g "<resource-group>" -n "<server-name>" \
+  --rule-name local-dump
+```
+
+## Use a copy
+
+Point the server at the copy for that command, with the local settings inline:
+
+```sh
+POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \
+  POSTGRES_PASSWORD=postgres POSTGRES_DB=accounter_prod_20261202_1309 POSTGRES_SSL=0 \
+  yarn server:dev
+```
+
+- **Migrations.** If the script shows that your branch has newer migrations than the copy, run
+  `migration:run` with the same inline settings. With `ENFORCE_LOCAL_DB=1` set (see the root
+  `README.md`) it refuses anything but a local host.
+- **Tests do not use the copy.** DB-backed tests always run against their own `accounter_test`.
+- **Seeds refuse it.** `yarn seed:staging-demo` refuses any database whose name carries `prod`, so
+  it cannot wipe a copy.
+- **RLS.** The copy keeps production's forced RLS. Locally you connect as `postgres`, a superuser,
+  which bypasses it, the same as with the dev database.
+- **Login.** Users are matched by `business_users.auth0_user_id`, which in the copy holds
+  production's Auth0 IDs. To sign in locally, set your user's `auth0_user_id` **in the copy** to the
+  ID of your user in your local or dev Auth0 tenant. Do not point the local app at the production
+  Auth0 tenant, and do not add `localhost` callback URLs to the production Auth0 application.
+
+## Handling the data
+
+- **Only you can reach the copy.** The dev container's password is the well-known `postgres`, so
+  `docker/docker-compose.dev.yml` publishes its port on `127.0.0.1` only, and the script refuses to
+  restore into a container that listens on any other address. If you started the container before
+  that change, `docker compose -f docker/docker-compose.dev.yml up -d --wait db` recreates it (the
+  data directory is kept).
+- **Dump files stay private and short-lived.** They are written outside the repo, readable by you
+  only (`umask 077`, directory mode `700`), and deleted when the run ends. Keep full-disk encryption
+  (FileVault) on.
+- **Drop copies you no longer need** (`yarn db:fetch-prod drop <name>`). A copy is a snapshot of
+  real data; old ones are a liability, not a backup.
+- **Do not share it.** No pasting rows, screenshots or query results into PRs, issues, chat tools or
+  AI prompts, and no fixtures or tests built from it. Tests use their own `accounter_test` database.
+
+## List and drop copies
+
+```sh
+yarn db:fetch-prod list                              # name and size of each copy
+yarn db:fetch-prod drop accounter_prod_20261202_1309 # drop one
+```
+
+`drop` only accepts names of the form `accounter_prod_YYYYMMDD_HHMM`, so it cannot drop the dev
+database or anything else.
+
+## Troubleshooting
+
+| Symptom                                                                 | Cause and fix                                                                                                                                                                    |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `could not connect to … (is your IP allowed in the server's firewall?)` | Your IP is not in the server's firewall rules, or the host or credentials are wrong.                                                                                             |
+| `… is subject to row-level security`                                    | The role is tenant-scoped. Use the admin role (see [Which role](#which-role)).                                                                                                   |
+| `pg_dump: error: server version mismatch`                               | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine`.                                                                           |
+| `pg_restore` warns about extensions or roles                            | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                          |
+| `the local db port is published on a non-loopback address`              | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                 |
+| `run this from an interactive terminal`                                 | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                     |
+| `… already exists (a fetch in the same minute?)`                        | Names have minute resolution. Wait a minute and run again.                                                                                                                       |
+| Running the steps by hand: `createdb: … socket … failed`                | The container had just started and Postgres was not ready yet. Start it with `docker compose -f docker/docker-compose.dev.yml up -d --wait db`, which waits for the healthcheck. |
+| Running the steps by hand: `directory "…" is not empty`                 | A failed `pg_dump -Fd` left a partial directory behind. Delete it before running again. The script always writes to a new timestamped directory.                                 |
