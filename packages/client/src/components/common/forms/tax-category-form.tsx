@@ -43,14 +43,19 @@ export function TaxCategoryForm({
 }: TaxCategoryFormProps): ReactElement {
   const taxCategory = getFragmentData(TaxCategoryFormFieldsFragmentDoc, data);
 
+  const storedValues: UpdateTaxCategoryInput = {
+    sortCode: taxCategory.sortCode?.key,
+    name: taxCategory.name,
+    irsCode: taxCategory.irsCode,
+    taxExcluded: taxCategory.taxExcluded,
+    isActive: taxCategory.isActive,
+  };
+  // `values` re-seeds the form when the stored values change under it (a save, followed by the
+  // page reloading the category): the fields show what is stored and none is marked as edited.
+  // react-hook-form deep-compares it, so an unrelated re-render keeps what the user typed.
   const useFormManager = useForm<UpdateTaxCategoryInput>({
-    defaultValues: {
-      sortCode: taxCategory.sortCode?.key,
-      name: taxCategory.name,
-      irsCode: taxCategory.irsCode,
-      taxExcluded: taxCategory.taxExcluded,
-      isActive: taxCategory.isActive,
-    },
+    defaultValues: storedValues,
+    values: storedValues,
   });
   const { handleSubmit } = useFormManager;
   const [fetching, setFetching] = useState(false);

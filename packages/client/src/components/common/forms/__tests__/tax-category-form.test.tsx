@@ -198,6 +198,76 @@ describe('TaxCategoryForm', () => {
     expect(onSaved).toHaveBeenCalledExactlyOnceWith('tax-category-1');
   });
 
+  describe('when the stored values change after a save', () => {
+    const nameInput = (): HTMLInputElement => switchOf('Name') as HTMLInputElement;
+
+    const typeName = (name: string): void =>
+      act(() => {
+        const input = nameInput();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          name,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+    const isMarkedDirty = (input: HTMLElement): boolean =>
+      input.classList.contains('border-green-500');
+
+    it('shows the new stored values and marks no field as dirty', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+      typeName('Travel');
+      expect(isMarkedDirty(nameInput())).toBe(true);
+
+      await submit();
+      render({ name: 'Travel', isActive: false, taxExcluded: true, irsCode: 2400 });
+
+      expect(nameInput().value).toBe('Travel');
+      expect((switchOf('IRS Code') as HTMLInputElement).value).toBe('2400');
+      expect(switchOf('Active')?.getAttribute('aria-checked')).toBe('false');
+      expect(switchOf('Tax excluded category')?.getAttribute('aria-checked')).toBe('true');
+      expect(isMarkedDirty(nameInput())).toBe(false);
+      expect(container.querySelector('.border-green-500')).toBeNull();
+    });
+
+    it('saves the new stored values, not the ones the form opened with', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+      render({ name: 'Travel', isActive: false });
+
+      await submit();
+
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ name: 'Travel', isActive: false }),
+      });
+    });
+
+    it('keeps what was typed when nothing stored changed', () => {
+      render();
+      typeName('Travel');
+
+      render();
+
+      expect(nameInput().value).toBe('Travel');
+      expect(isMarkedDirty(nameInput())).toBe(true);
+    });
+
+    it('keeps what was typed when a save fails', async () => {
+      updateTaxCategoryMock.mockResolvedValue(undefined);
+      const onSaved = vi.fn();
+      render({}, onSaved);
+      typeName('Travel');
+
+      await submit();
+
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(nameInput().value).toBe('Travel');
+      expect(isMarkedDirty(nameInput())).toBe(true);
+    });
+  });
+
   it('does not report a save when the update resolves with nothing', async () => {
     updateTaxCategoryMock.mockResolvedValue(undefined);
     const onSaved = vi.fn();

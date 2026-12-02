@@ -18,9 +18,11 @@ import { TaxCategoryHeader } from './tax-category-header.js';
 
 interface Props {
   data: FragmentType<typeof TaxCategoryPageFragmentDoc>;
+  /** Called once an edit was saved, so the screen can reload the category. */
+  onSaved: () => void;
 }
 
-export function TaxCategoryPage({ data }: Props): ReactElement {
+export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
   const taxCategory = getFragmentData(TaxCategoryPageFragmentDoc, data);
 
   const tabs: EntityTab<TaxCategoryTab>[] = [
@@ -28,7 +30,7 @@ export function TaxCategoryPage({ data }: Props): ReactElement {
       value: 'details',
       label: 'Details',
       icon: Info,
-      content: <DetailsSection data={taxCategory} />,
+      content: <DetailsSection data={taxCategory} onSaved={onSaved} />,
     },
   ];
 
