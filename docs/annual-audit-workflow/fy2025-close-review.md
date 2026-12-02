@@ -2,7 +2,7 @@
 
 - **Scope:** the Annual Audit workflow screen (`/workflows/annual-audit/:year`), the server code
   behind its 21 steps, and the report pages it links to.
-- **Basis:** `main` at `03ad775` (25 Nov 2026).
+- **Basis:** `main` at `4ad4fbc` (2 Dec 2026).
 - **Method:** I reviewed the client and server code behind every step and checked every link against
   the router. I also reproduced key behaviours (the lock-date comparison, the 6111 validation). This
   was not a live run against real books.
@@ -24,10 +24,13 @@ The workflow covers the bookkeeping side of the close:
 
 It does not yet take a year to filing:
 
-- **9 of the 21 steps are placeholders.** They link to pages that don't exist and can't be marked
-  done, so progress can never pass 12/21 (57%).
+- **8 of the 21 steps can't be completed.** Seven link to pages that don't exist; step 6 links to a
+  working page but has no status. So progress can never pass 13/21 (62%).
 - **Filing outputs.**
-  - The 1214 file generator exists as a package, but nothing in the app feeds it or exposes it.
+  - Form 1214 has a report page that validates the form and downloads the SHAAM file. Its main
+    amounts (taxable income, tax and the other required codes) are entered by hand; only one code is
+    computed from the books.
+  - Form 1342 prints and exports from the depreciation report.
   - The 1214ב and 973/901א outputs don't exist.
   - The 6111 screen produces a valid upload file, but its content still needs manual work before
     filing.
@@ -41,42 +44,55 @@ It does not yet take a year to filing:
 
 ## The screen, step by step
 
-| #     | Step                                                 | Current state                                                                                                                                                                        |
-| ----- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | Validate all charges                                 | Works: counts the year's charges by approval status and links to the open ones. A saved manual status stops the automatic check and always wins (B2)                                 |
-| 2     | Pending ledger changes                               | Works: regenerates every charge of the year and compares it to the stored ledger. Same manual-status behaviour                                                                       |
-| 3     | Opening balance                                      | Partial: a link plus manual approval (B5)                                                                                                                                            |
-| 4     | Financial charges                                    | Generates the six year-end charges, with calculation bugs (A2–A3) and order/duplication issues (B3)                                                                                  |
-| 5     | Audit main process                                   | For each report (Balance Sheet, P&L): last year's final template as the baseline, plus this year's working template. Links to the trial balance and tax report; manual approval (B4) |
-| 6     | Shareholders data                                    | Links to pages that don't exist; can't be completed                                                                                                                                  |
-| 7     | Revalidate pending items                             | Mirrors steps 1 and 2, including their manual statuses                                                                                                                               |
-| 8     | Lock ledger                                          | Works, but leaks and can't be undone (A4)                                                                                                                                            |
-| 9     | Final templates                                      | Locks this year's working templates as the final Balance Sheet and P&L; complete when both are locked. Freezes the layout, not the numbers (B4)                                      |
-| 10    | Export year-end trial balance                        | Exports the year's movements, not closing balances (A6)                                                                                                                              |
-| 11    | Depreciation report                                  | Works: per-asset cost, disposals, cost refunds, accumulated depreciation and NBV, plus disposal and refund tables; image PDF only (B6)                                               |
-| 12    | Financial reports                                    | Page doesn't exist                                                                                                                                                                   |
-| 13    | Tax report                                           | Works; a loss year shows the taxable loss and tax 0, and flags mixed-rate losses; no loss carry-forward; image PDF only                                                              |
-| 14    | Tax-ruling compliance                                | Works; see B7                                                                                                                                                                        |
-| 15    | 973 / 901א                                           | Pages don't exist                                                                                                                                                                    |
-| 16    | 6111                                                 | Opens the year, validates and downloads the upload file; content gaps (A5); can't be marked done                                                                                     |
-| 17–21 | 1214ב, 1214, tax-expense comparison, signing, filing | Pages don't exist (for 1214, the file generator is ready but not connected; see #5083)                                                                                               |
-| –     | Quick Actions (3 buttons)                            | No handlers                                                                                                                                                                          |
+| #     | Step                                    | Current state                                                                                                                                                                        |
+| ----- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | Validate all charges                    | Works: counts the year's charges by approval status and links to the open ones. A saved manual status stops the automatic check and always wins (B2)                                 |
+| 2     | Pending ledger changes                  | Works: regenerates every charge of the year and compares it to the stored ledger. Same manual-status behaviour                                                                       |
+| 3     | Opening balance                         | Partial: a link plus manual approval (B5)                                                                                                                                            |
+| 4     | Financial charges                       | Generates the six year-end charges, with calculation bugs (A2–A3) and order/duplication issues (B3)                                                                                  |
+| 5     | Audit main process                      | For each report (Balance Sheet, P&L): last year's final template as the baseline, plus this year's working template. Links to the trial balance and tax report; manual approval (B4) |
+| 6     | Shareholders data                       | Links to the shareholders editor on the 1214 page (with copy from the previous year); can't be marked done                                                                           |
+| 7     | Revalidate pending items                | Mirrors steps 1 and 2, including their manual statuses                                                                                                                               |
+| 8     | Lock ledger                             | Works, but leaks and can't be undone (A4)                                                                                                                                            |
+| 9     | Final templates                         | Locks this year's working templates as the final Balance Sheet and P&L; complete when both are locked. Freezes the layout, not the numbers (B4)                                      |
+| 10    | Export year-end trial balance           | Exports the year's movements, not closing balances (A6)                                                                                                                              |
+| 11    | Depreciation report                     | Works: per-asset cost, disposals, cost refunds, accumulated depreciation and NBV, plus disposal and refund tables. Prints as form 1342 (Hebrew) and exports it to XLSX (B6)          |
+| 12    | Financial reports                       | Page doesn't exist                                                                                                                                                                   |
+| 13    | Tax report                              | Works; a loss year shows the taxable loss and tax 0, and flags mixed-rate losses; no loss carry-forward; image PDF only                                                              |
+| 14    | Tax-ruling compliance                   | Works; see B7                                                                                                                                                                        |
+| 15    | 973 / 901א                              | Pages don't exist                                                                                                                                                                    |
+| 16    | 6111                                    | Opens the year, validates and downloads the upload file; content gaps (A5); can't be marked done                                                                                     |
+| 17    | 1214ב (dividends)                       | Page doesn't exist                                                                                                                                                                   |
+| 18    | Form 1214                               | Links to the 1214 report page (validation, file download, editors); "Mark as Done" is manual, not tied to validation                                                                 |
+| 19–21 | Tax-expense comparison, signing, filing | Pages don't exist                                                                                                                                                                    |
+| –     | Quick Actions (3 buttons)               | No handlers                                                                                                                                                                          |
 
-Steps 6, 7, 12 and 15–21 are `SimpleStep`s, which never read a saved status
+Steps 6, 7, 12, 15–17 and 19–21 are `SimpleStep`s, which never read a saved status
 (`AA/step-simple.tsx:18-22`). Only step 7 gets a status, derived from steps 1 and 2.
 
 ## 1. Missing and crucial for the annual reports
 
 ### Filing package
 
-- **1214:** the file side is done, the app side isn't.
-  - `packages/opcn1214-generator` generates, validates and parses the SHAAM 1214 file for 2024
-    and 2025. It covers the main form, shareholders, related companies, R&D investments, the foreign
-    appendix and the capital-gains appendices, and its output has been checked against SHAAM's
-    structure checker.
-  - Nothing in the server or client uses it yet. There is no shareholder data model, no per-year
-    declarations or code mapping, no `report1214` query and no page, and steps 6 and 18 still link
-    to routes that don't exist. The design and PR plan are in #5083.
+- **1214:** the form can be prepared and the SHAAM file downloaded in the app, but its numbers are
+  typed in.
+  - `/reports/1214?year=…` (`screens/reports/form-1214-report/`) validates the form with
+    `packages/opcn1214-generator`. It lists errors and warnings by section, and downloads the file
+    only when there are no errors.
+  - It has editors for every block:
+    - shareholders, stored per year and copyable from the previous year;
+    - company and preparer details;
+    - declarations;
+    - related companies and R&D investments;
+    - the main-form amounts;
+    - other details.
+  - **Amounts.** Only code 165 (total R&D investments) is computed. The required codes 072, 081, 094
+    and 263, and everything tied to the books (taxable income, tax, advances, withholding,
+    donations, losses carried forward), are manual overrides. Nothing ties them to the tax report,
+    the tax-expense charge or 6111 (`report-1214` server module, `CODE_SOURCES`).
+  - **Owner.** The page works only for the active business; there's no business picker.
+  - **Not covered:** the foreign appendix and the capital-gains appendices. The generator supports
+    them, but the app has no editors or data for them.
 - **1214ב (dividend distribution):** no report. The dividends module's GraphQL schema is an empty
   placeholder. This is needed if dividends were distributed in 2025.
 - **973 / 901א:** the Preferred Technology Enterprise attachments, required in each benefit year.
@@ -84,10 +100,16 @@ Steps 6, 7, 12 and 15–21 are `SimpleStep`s, which never read a saved status
 - **1344 (losses carried forward):** there is no loss carry-forward data or logic anywhere.
 - **1385 (international related-party transactions):** not covered. It is required if the company
   transacts with related parties abroad; 1485 and 1585 likewise.
-- **1342 (depreciation):** the depreciation report is the working paper: per asset it shows opening
-  cost, additions, disposals and cost refunds, accumulated depreciation, NBV, and a table of the
-  year's disposals with proceeds and gain or loss. The form itself isn't produced, and the report
-  exports only as an image PDF.
+- **1342 (depreciation):** produced from the depreciation report.
+  - It prints as a Hebrew, right-to-left replica of the form (A4 landscape) and exports the same
+    model to XLSX, laid out like the accountant's working paper.
+  - The tax assessing office and CPA representative it prints come from the admin business settings.
+  - Points to confirm with the accountant:
+    - assets disposed of during the year are shown net, so an asset bought and sold in the same year
+      can show a negative column 8;
+    - several Hebrew labels for disposals and refunds aren't on the official form and were chosen by
+      the developer;
+    - the print view was verified in Chromium only.
 
 ### Tax computation
 
@@ -151,7 +173,9 @@ Missing:
 
 ### Shareholders and equity
 
-- No shareholder register, so step 6 has nowhere to go.
+- Shareholders are stored per year for form 1214: ID, name, rights percentages, controlling and
+  material flags, and an optional link to a business. The table is built so 1214ב and dividends can
+  reuse it, but nothing does yet.
 - No section 3(ט) imputed interest, and no 3(ט1) check on shareholder balances.
 
 ### Audit trail
@@ -249,7 +273,10 @@ Still needs work:
 
 **B1. Progress and dead UI.**
 
-- 9 steps can never be completed, so progress caps at 12/21.
+- 8 steps can never be completed, so progress caps at 13/21.
+- Step 6 is one of them, even though its target page now works. It could be done when the year has
+  shareholders whose dividend rights add up to 100%.
+- Step 18's "Mark as Done" is manual and isn't tied to the 1214 validation.
 - The three Quick Actions buttons have no handlers.
 
 **B2. A saved manual status beats the live check.**
@@ -260,7 +287,7 @@ Still needs work:
   `step-02` line 80, `step-04` line 145). Step 1 shows "Not checked" until Refresh is clicked, and
   even then the manual status decides.
 - **Step 7** inherits those manual statuses, so "revalidate" checks nothing new.
-- **Progress counter:** when step 7 turns complete, it isn't recalculated (`AA/index.tsx:105-140`),
+- **Progress counter:** when step 7 turns complete, it isn't recalculated (`AA/index.tsx:106-141`),
   so it can show one step fewer than reality.
 - **Overrides aren't tracked:** approvals don't record who approved, and nothing requires a note to
   override a failing check.
@@ -354,7 +381,7 @@ What's still open:
 - Step 14's description says "For Yossi's review", and steps 14 and 15 have near-identical titles.
 - Step 21 says it files with the "companies government office". The filing that matters is the 1214
   to the Tax Authority; the Registrar of Companies annual report and fee are a separate item.
-- The depreciation, tax and compliance reports export only as image PDFs, with no CSV or Excel.
+- The tax and compliance reports export only as image PDFs, with no CSV or Excel.
 - The dynamic report's CSV is debit-positive, while the trial balance is credit-positive.
 - Issues #3345 and #3346 appear implemented and can be closed.
 
@@ -380,7 +407,10 @@ What's still open:
    - record who approved and when;
    - reset the approval when the data changes.
 
-   Step 16, for example, can simply be "done when 6111 validates with no blocking errors".
+   For example:
+   - step 16: done when 6111 validates with no blocking errors;
+   - step 18: done when 1214 validates;
+   - step 6: done when the year's shareholders' dividend rights add up to 100%.
 
 3. **Mark steps "not applicable" from the data.** For example:
    - no employees → no reserves;
@@ -393,8 +423,12 @@ What's still open:
 4. **Compute the tax number once.**
    - The tax report, the tax-expense charge and 6111 line 400 already share one computation, and
      current tax is never negative.
-   - Step 19 should therefore be an automatic comparison, not a link. Once #5083 is done, the 1214
-     amounts should come from the same computation.
+   - Form 1214 doesn't use that computation yet: its tax codes are typed in. The 1214 report is
+     wired to load the same per-year tax data as 6111 (`loadAnnualTaxData`), but only when a mapped
+     code needs the books, and none does yet. Once the meaning of codes such as 072, 081 and 094 is
+     confirmed with the accountant, they can be computed from it.
+   - Step 19 should then be an automatic comparison between the 1214 amounts and the ledger, not a
+     link.
 5. **One charge per year and type.** Year-end charges should be updated in place ("regenerate")
    rather than inserted again, and the screen should enforce their order.
 6. **Two kinds of lock.**
@@ -430,9 +464,19 @@ What's still open:
 - Before locking the final templates (step 9), make sure the dynamic report's side panel holds no
   accounts with balances.
 - Don't lock the ledger (step 8) until the auditor's adjustments and the tax true-up are posted.
-- Prepare the 1214, 1214ב and 973/901א outside the app, from a trial balance that runs from
-  inception to 31/12/2025 (not from 1 January). The 1214 can move into the app once #5083 connects
-  the generator.
+- Form 1214 can be prepared in the app:
+  1. Enter the shareholders (step 6).
+  2. Fill in the company and preparer details and the declarations.
+  3. Enter the main-form amounts by hand from the tax report and a trial balance that runs from
+     inception to 31/12/2025 (not from 1 January).
+  4. Download the file once the validation panel is clear.
+
+  Check that the tax amounts entered match the tax report and the booked tax expense, since nothing
+  compares them.
+
+- Prepare 1214ב and 973/901א outside the app.
+- Print form 1342 from the depreciation report after setting the tax assessing office and CPA
+  representative in the admin business settings.
 - For 6111, use the app's file as the draft:
   1. Review the mapping in the IRS Codes report, and fix every entity the validation panel flags.
   2. Fix wrong-side balances and set the withholding file number.
