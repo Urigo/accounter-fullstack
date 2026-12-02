@@ -218,6 +218,7 @@ import migration_2026_10_19T12_00_00_security_businesses_is_foreign_by_issuer fr
 import migration_2026_10_21T12_00_00_price_indexes from './actions/2026-10-21T12-00-00.price-indexes.js';
 import migration_2026_10_21T14_00_00_charges_securities_executions from './actions/2026-10-21T14-00-00.charges-securities-executions.js';
 import migration_2026_10_25T12_00_00_provider_credentials_business_id from './actions/2026-10-25T12-00-00.provider-credentials-business-id.js';
+import migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables from './actions/2026-11-14T12-00-00.rls-scope-otsar-hahayal-tables.js';
 import migration_2026_11_18T12_00_00_poalim_swift_document_type_code from './actions/2026-11-18T12-00-00.poalim-swift-document-type-code.js';
 import migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table from './actions/2026-11-22T12-00-00.add-poalim-deposit-tax-events-table.js';
 import migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category from './actions/2026-11-22T13-00-00.bank-deposit-withholding-tax-category.js';
@@ -232,6 +233,7 @@ import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from '
 import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26T12-00-00.add-leumi-tables.js';
 import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
 import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
+import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026-12-02T14-00-00.rls-scope-leumi-tables.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -468,6 +470,8 @@ export const MIGRATIONS = [
   migration_2026_11_29T12_00_00_admin_business_tax_representative,
   migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable,
   migration_2026_11_26T12_00_00_add_leumi_tables,
+  migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables,
+  migration_2026_12_02T14_00_00_rls_scope_leumi_tables,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

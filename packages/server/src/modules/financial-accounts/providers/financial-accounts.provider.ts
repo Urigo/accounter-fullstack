@@ -111,9 +111,8 @@ const deleteFinancialAccount = sql<IDeleteFinancialAccountQuery>`
  *   through to insertion time.
  *
  * The join back to `transactions` supplies the account, the owner and RLS.
- * The Otsar Hahayal raw tables are under RLS themselves, read through the
- * single current business rather than the read scope, so in a multi-business
- * scope their balances appear only for the current business.
+ * The raw tables are under RLS themselves and read through the request's
+ * scope, as `transactions` does, so every business in scope keeps its balances.
  *
  * A new source that reports balances is a new branch here.
  */
