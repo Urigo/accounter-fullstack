@@ -5,6 +5,7 @@ import type {
 } from '../../__generated__/types.js';
 import type { IGetChargesByIdsResult } from '../charges/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../ledger/types.js';
+import type { DepreciationReportData } from './helpers/depreciation-report-data.helper.js';
 import type { Shaam6111Issue } from './helpers/shaam6111-computation.helper.js';
 import type {
   IncompleteVatReportDocument,
@@ -41,6 +42,9 @@ export type LeafApproval = {
  * An absent entry means UNAPPROVED and never touched.
  */
 export type LeafApprovals = Record<string, LeafApproval>;
+
+/** `DepreciationReportResult`, as the `depreciationReport` query returns it (raw amounts) */
+export type DepreciationReportResultProto = DepreciationReportData;
 
 export type CommentaryProto = {
   amount: number;

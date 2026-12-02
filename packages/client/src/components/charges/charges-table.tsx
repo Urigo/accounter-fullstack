@@ -70,6 +70,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
       raw
     }
     counterparty {
+      __typename
       name
       id
     }
@@ -91,6 +92,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
     }
     ... on ForeignSecuritiesCharge {
       counterparties {
+        __typename
         id
         name
       }
@@ -189,13 +191,18 @@ export function convertChargeFragmentToTableRow(
       ? {
           counterparty: fragmentData.counterparty
             ? {
+                __typename: fragmentData.counterparty.__typename,
                 name: fragmentData.counterparty.name,
                 id: fragmentData.counterparty.id,
               }
             : undefined,
           counterparties:
             fragmentData.__typename === 'ForeignSecuritiesCharge'
-              ? fragmentData.counterparties.map(({ id, name }) => ({ id, name }))
+              ? fragmentData.counterparties.map(({ __typename, id, name }) => ({
+                  __typename,
+                  id,
+                  name,
+                }))
               : undefined,
           type: fragmentData.__typename as ChargeType,
           isMissing: fragmentData.validationData?.missingInfo.includes(

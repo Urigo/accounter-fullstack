@@ -62,8 +62,8 @@ FROM
 WHERE
   business_trip IS NULL
   AND (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   )
   AND personal_category <> 'conversion'
   AND financial_entity <> 'Uri Goldshtein'
@@ -267,7 +267,7 @@ SELECT
 FROM
   formatted_merged_tables
 WHERE
-  account_number = 466803
+  account_number = 100001
   AND event_amount > 0
   AND event_date::TEXT::date >= '2020-12-01'::TEXT::date
   AND event_date::TEXT::date <= '2020-12-31'::TEXT::date
