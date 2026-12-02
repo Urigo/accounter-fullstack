@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { ALLOW_REMOTE_DB_ENV } from '../../packages/migrations/src/local-db-guard.js';
 import {
   DEFAULT_BUSINESS_NAME,
+  DEFAULT_GOVERNMENT_ID,
   LOCAL_TENANT_REFUSAL_REASON,
   parseLocalTenantArgs,
   resolveLocalConnection,
@@ -28,14 +29,28 @@ describe('parseLocalTenantArgs', () => {
     expect(parseLocalTenantArgs([])).toEqual({
       help: false,
       name: DEFAULT_BUSINESS_NAME,
+      governmentId: DEFAULT_GOVERNMENT_ID,
+      registrationDate: `${new Date().getFullYear()}-01-01`,
       rotateApiKey: false,
     });
   });
 
   it('takes --name (trimmed), --rotate-api-key and -h', () => {
-    expect(parseLocalTenantArgs(['--name', '  Acme Ltd ', '--rotate-api-key'])).toEqual({
+    expect(
+      parseLocalTenantArgs([
+        '--name',
+        '  Acme Ltd ',
+        '--government-id',
+        ' 515555555 ',
+        '--registration-date',
+        '2024-03-01',
+        '--rotate-api-key',
+      ]),
+    ).toEqual({
       help: false,
       name: 'Acme Ltd',
+      governmentId: '515555555',
+      registrationDate: '2024-03-01',
       rotateApiKey: true,
     });
     expect(parseLocalTenantArgs(['--name=Acme']).name).toBe('Acme');
@@ -44,6 +59,12 @@ describe('parseLocalTenantArgs', () => {
 
   it('refuses an empty name, unknown options and stray arguments', () => {
     expect(() => parseLocalTenantArgs(['--name', '  '])).toThrow('--name cannot be empty');
+    expect(() => parseLocalTenantArgs(['--government-id', ' '])).toThrow(
+      '--government-id cannot be empty',
+    );
+    expect(() => parseLocalTenantArgs(['--registration-date', '1/3/2024'])).toThrow(
+      '--registration-date must be YYYY-MM-DD',
+    );
     expect(() => parseLocalTenantArgs(['--force'])).toThrow(/Unknown option/);
     expect(() => parseLocalTenantArgs(['Acme'])).toThrow('Unexpected argument: Acme');
   });

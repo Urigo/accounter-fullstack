@@ -23,10 +23,8 @@ export default gql`
   type AdminBusiness {
     id: UUID!
     name: String!
-    " Tax or ID number. Null until it is filled in for a newly created business. "
-    governmentId: String
-    " Null until it is filled in for a newly created business. "
-    registrationDate: TimelessDate
+    governmentId: String!
+    registrationDate: TimelessDate!
     business: LtdFinancialEntity!
     " Tax Advances Info "
     taxAdvancesAnnualIds: [AnnualId!]!

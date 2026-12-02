@@ -128,9 +128,10 @@ export class AdminBusinessesProvider {
 
   public async updateAdminBusiness(
     params: IUpdateAdminBusinessesParams,
+    client?: PoolClient,
   ): Promise<IUpdateAdminBusinessesResult> {
     const inputParams = adminBusinessUpdateSchema.parse(params);
-    const [result] = await updateAdminBusinesses.run(inputParams, this.db);
+    const [result] = await updateAdminBusinesses.run(inputParams, client ?? this.db);
     this.clearCache();
     return result;
   }
