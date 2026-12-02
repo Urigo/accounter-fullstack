@@ -22,6 +22,7 @@ import {
   type AccountTuple,
   type MatchableTransaction,
 } from '../helpers/match-security-executions.helper.js';
+import { accountTupleKey } from '../helpers/security-account.helper.js';
 import { tradeTypeToRaw } from '../helpers/security-execution-enums.helper.js';
 import { extractTransactionSecurityKeys } from '../helpers/security-key.helper.js';
 import type {
@@ -456,9 +457,7 @@ export class ForeignSecuritiesProvider {
    * integer, so non-numeric account numbers (and non-bank accounts, which have no
    * financial_bank_accounts row) simply drop out — they can never match an execution.
    */
-  private async getAccountTuples(
-    accountIds: readonly string[],
-  ): Promise<Map<string, AccountTuple>> {
+  public async getAccountTuples(accountIds: readonly string[]): Promise<Map<string, AccountTuple>> {
     const tuples = new Map<string, AccountTuple>();
 
     await Promise.all(
@@ -485,6 +484,42 @@ export class ForeignSecuritiesProvider {
     );
 
     return tuples;
+  }
+
+  /**
+   * The reverse of {@link getAccountTuples}: which financial account each Poalim
+   * bank/branch/account triple belongs to, keyed by `accountTupleKey`. Built from every account
+   * the tenant can see, with the same rule — only bank accounts with a numeric account number can
+   * stand for an execution's account.
+   */
+  public async getFinancialAccountIdsByTuple(): Promise<Map<string, string>> {
+    const [accounts, bankAccounts] = await Promise.all([
+      this.financialAccountsProvider.getAllFinancialAccounts(),
+      this.financialBankAccountsProvider.getAllFinancialBankAccounts(),
+    ]);
+    const accountById = new Map(accounts.map(account => [account.id, account]));
+
+    const accountIdByTuple = new Map<string, string>();
+    for (const bankAccount of bankAccounts) {
+      const account = accountById.get(bankAccount.id);
+      if (!account) {
+        continue;
+      }
+      const accountNumber = Number(account.account_number);
+      if (!Number.isInteger(accountNumber)) {
+        continue;
+      }
+      accountIdByTuple.set(
+        accountTupleKey({
+          bankNumber: bankAccount.bank_number,
+          branchNumber: bankAccount.branch_number,
+          accountNumber,
+        }),
+        account.id,
+      );
+    }
+
+    return accountIdByTuple;
   }
 
   /**
