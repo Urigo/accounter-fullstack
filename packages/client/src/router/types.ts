@@ -12,6 +12,10 @@ export interface BusinessParams extends Params {
   businessId: string;
 }
 
+export interface TaxCategoryParams extends Params {
+  taxCategoryId: string;
+}
+
 export interface BusinessTripParams extends Params {
   businessTripId: string;
 }
@@ -43,6 +47,13 @@ export function validateBusinessParams(params: Params): BusinessParams {
     throw new Response('Business ID is required', { status: 400 });
   }
   return { businessId: params.businessId };
+}
+
+export function validateTaxCategoryParams(params: Params): TaxCategoryParams {
+  if (!params.taxCategoryId) {
+    throw new Response('Tax category ID is required', { status: 400 });
+  }
+  return { taxCategoryId: params.taxCategoryId };
 }
 
 export function validateBusinessTripParams(params: Params): BusinessTripParams {

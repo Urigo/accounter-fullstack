@@ -6,7 +6,9 @@ export default gql`
       @requiresAuth
     ledgerRecordsByDates(fromDate: TimelessDate!, toDate: TimelessDate!): [LedgerRecord!]!
       @requiresAuth
-    ledgerRecordsByFinancialEntity(financialEntityId: UUID!): [LedgerRecord!]! @requiresAuth
+    ledgerRecordsByFinancialEntity(financialEntityId: UUID!): [LedgerRecord!]!
+      @requiresAuth
+      @deprecated(reason: "use ledgerRecordsByFilters")
     " search ledger records by a combination of date, financial entity, owner and charge filters "
     ledgerRecordsByFilters(filters: LedgerRecordsFilters): [LedgerRecord!]! @requiresAuth
   }

@@ -1,5 +1,9 @@
 import { GraphQLError } from 'graphql';
-import { taxAdvancesRatesSchema, yearlyIdsSchema } from '../helpers/admin-businesses.helper.js';
+import {
+  taxAdvancesRatesSchema,
+  toClearableText,
+  yearlyIdsSchema,
+} from '../helpers/admin-businesses.helper.js';
 import { AdminBusinessesProvider } from '../providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import type { FinancialEntitiesModule } from '../types.js';
@@ -39,6 +43,9 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
           socialSecurityEmployerIds: fields.socialSecurityEmployerIds
             ? [...fields.socialSecurityEmployerIds]
             : undefined,
+          taxAssessingOffice: toClearableText(fields.taxAssessingOffice),
+          taxRepresentativeName: toClearableText(fields.taxRepresentativeName),
+          taxRepresentativeLicense: toClearableText(fields.taxRepresentativeLicense),
         });
 
         const updatedAdminBusiness = await injector
@@ -88,6 +95,9 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
     socialSecurityDeductionsId: admin =>
       admin.company_tax_id ? `${admin.company_tax_id}00` : null,
     socialSecurityEmployerIds: admin => yearlyIdsSchema.parse(admin.social_security_employer_ids),
+    taxAssessingOffice: admin => admin.tax_assessing_office,
+    taxRepresentativeName: admin => admin.tax_representative_name,
+    taxRepresentativeLicense: admin => admin.tax_representative_license,
   },
   LtdFinancialEntity: {
     adminInfo: async (parentBusiness, _, { injector }) => {
