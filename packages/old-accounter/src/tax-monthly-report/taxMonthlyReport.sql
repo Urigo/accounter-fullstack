@@ -245,8 +245,8 @@ WHERE
   OR (
     bank.business_trip IS NULL
     AND (
-      bank.account_number = 2733
-      OR bank.account_number = 61066
+      bank.account_number = 1001
+      OR bank.account_number = 100002
     )
     AND (
       (
@@ -368,7 +368,7 @@ where
      to_date(hashavshevet.invoice_date, 'DD/MM/YYYY') <= (date_trunc('month', month_report::date) + interval '1 month' - interval '1 day')::date
     ) or (
     bank.business_trip is null and
-    (bank.account_number = 2733 OR bank.account_number = 61066) AND
+    (bank.account_number = 1001 OR bank.account_number = 100002) AND
         (((bank.financial_entity != 'Isracard' OR bank.financial_entity IS NULL) AND
             bank.account_type != 'creditcard' AND
             bank.event_date::text::date >= date_trunc('month', month_report::date) AND
@@ -757,8 +757,8 @@ WITH
     WHERE
       business_trip IS NULL
       AND (
-        account_number = 2733
-        OR account_number = 61066
+        account_number = 1001
+        OR account_number = 100002
       )
       AND (
         (
@@ -895,7 +895,7 @@ SELECT *
 FROM formatted_merged_tables
 WHERE
     business_trip IS NULL AND
-    (account_number = 2733 OR account_number = 61066) AND
+    (account_number = 1001 OR account_number = 100002) AND
         (((financial_entity != 'Isracard' OR financial_entity IS NULL) AND
             account_type != 'creditcard' AND
             event_date::text::date >= date_trunc('month', month_input::date) AND

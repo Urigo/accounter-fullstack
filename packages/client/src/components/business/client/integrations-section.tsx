@@ -123,9 +123,10 @@ const generalIntegrations: Array<{
 
 interface Props {
   data?: FragmentType<typeof ClientIntegrationsSectionFragmentDoc>;
+  refetchBusiness?: () => Promise<void>;
 }
 
-export function IntegrationsSection({ data }: Props) {
+export function IntegrationsSection({ data, refetchBusiness }: Props) {
   const [openSections, setOpenSections] = useState<string[]>([]);
   const business = useMemo(
     () => getFragmentData(ClientIntegrationsSectionFragmentDoc, data),
@@ -147,7 +148,7 @@ export function IntegrationsSection({ data }: Props) {
   const hiveClient = integrations?.hiveId;
 
   const updateIdByAttribute = useCallback(
-    (
+    async (
       id: string,
       attribute: keyof Pick<
         ClientIntegrationsInput,
@@ -158,12 +159,15 @@ export function IntegrationsSection({ data }: Props) {
 
       const integrations: ClientIntegrationsInput = {};
       integrations[attribute] = id;
-      updateClient({
+      const updated = await updateClient({
         businessId: business?.id,
         fields: { integrations },
       });
+      if (updated) {
+        await refetchBusiness?.();
+      }
     },
-    [business?.id, updateClient],
+    [business?.id, updateClient, refetchBusiness],
   );
 
   useEffect(() => {
