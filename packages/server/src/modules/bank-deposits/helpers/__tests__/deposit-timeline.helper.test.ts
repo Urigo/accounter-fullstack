@@ -368,6 +368,38 @@ describe('matchDepositTaxEvents', () => {
     expect(figuresA?.allocated).toBe(true);
   });
 
+  describe('a capitalized row with a paid-out row of its product that day', () => {
+    // a is withdrawn from (with an interest line); b, a much larger deposit, is topped up
+    const a = [
+      movement('a1', '2025-01-01', -1000),
+      movement('a2', '2025-02-01', 100),
+      movement('a2', '2025-02-01', 0.3, { isPrincipal: false }),
+    ];
+    const b = [movement('b1', '2025-01-01', -90_000), movement('b2', '2025-02-01', -5000)];
+    const rows = (paidOutProduct: string) => [
+      { ...taxRow('2025-02-01', CAPITALIZED_INTEREST_ACTION, 2), productName: 'P1' },
+      { ...taxRow('2025-02-01', PAID_OUT_INTEREST_ACTION, 0.3), productName: paidOutProduct },
+    ];
+    const match = (paidOutProduct: string) =>
+      matchDepositTaxEvents(rows(paidOutProduct), [
+        { depositId: 'a', movements: a },
+        { depositId: 'b', movements: b },
+      ]).byDeposit;
+
+    it('goes with it to the same deposit', () => {
+      const figuresA = match('P1').get('a')?.get(d('2025-02-01'));
+      expect(figuresA?.capitalizedInterest).toBeCloseTo(2, 6);
+      expect(figuresA?.paidOutInterest).toBeCloseTo(0.3, 6);
+      expect(figuresA?.allocated).toBe(false);
+    });
+
+    it('is still split when the paid-out row is of another product', () => {
+      const byDeposit = match('P2');
+      expect(byDeposit.get('a')?.get(d('2025-02-01'))?.capitalizedInterest).toBeCloseTo(0.02, 6);
+      expect(byDeposit.get('b')?.get(d('2025-02-01'))?.capitalizedInterest).toBeCloseTo(1.98, 6);
+    });
+  });
+
   it('puts an unknown row read as paid out on the closing deposit only', () => {
     // b's interest line fits the row better, but only a is closing that day
     const a = [
