@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
 import { DocumentType } from '@/gql/graphql.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { useUpdateDocument } from '@/hooks/use-update-document.js';
-import { ROUTES } from '@/router/routes.js';
-import { ConfirmMiniButton, InsertBusiness, SelectWithSearch } from '../../common/index.js';
+import {
+  ConfirmMiniButton,
+  FinancialEntityLink,
+  InsertBusiness,
+  SelectWithSearch,
+} from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import type { DocumentsTableRowType } from '../columns.js';
 
@@ -61,7 +64,6 @@ export const Creditor = ({ document, onChange }: Props): ReactElement => {
   const hasAlternative = !dbCreditor && !!suggestedCreditor;
 
   const creditor = dbCreditor ?? suggestedCreditor;
-  const { name = 'Missing', id } = creditor || {};
 
   const { updateDocument, fetching } = useUpdateDocument();
 
@@ -95,20 +97,12 @@ export const Creditor = ({ document, onChange }: Props): ReactElement => {
       <div className="flex flex-col justify-center whitespace-normal">
         <Indicator inline size={12} disabled={!isError} color="red">
           {shouldHaveCreditor &&
-            (id ? (
-              <Link
-                to={ROUTES.BUSINESSES.DETAIL(id)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={event => event.stopPropagation()}
-                className="inline-flex items-center font-semibold"
-              >
-                {name}
-              </Link>
+            (creditor?.id ? (
+              <FinancialEntityLink entity={creditor} />
             ) : (
               <SelectWithSearch
                 options={selectableBusinesses}
-                value={id ?? null}
+                value={null}
                 onChange={businessId => businessId && updateCreditor(businessId)}
                 search={search}
                 onSearchChange={setSearch}

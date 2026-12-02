@@ -216,13 +216,18 @@ export function convertChargeFragmentToTableRow(
       ? {
           counterparty: counterparty.counterparty
             ? {
+                __typename: counterparty.counterparty.__typename,
                 name: counterparty.counterparty.name,
                 id: counterparty.counterparty.id,
               }
             : undefined,
           counterparties:
             counterparty.__typename === 'ForeignSecuritiesCharge'
-              ? counterparty.counterparties.map(({ id, name }) => ({ id, name }))
+              ? counterparty.counterparties.map(({ __typename, id, name }) => ({
+                  __typename,
+                  id,
+                  name,
+                }))
               : undefined,
           type,
           isMissing: counterparty.validationData?.missingInfo.includes(

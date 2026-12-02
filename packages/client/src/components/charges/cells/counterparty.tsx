@@ -1,8 +1,8 @@
 import { type ReactElement } from 'react';
 import { Layers } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { ROUTES } from '@/router/routes.js';
+import type { FinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
+import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
 import { shouldHaveCounterparty } from '../utils.js';
@@ -13,11 +13,13 @@ import { shouldHaveCounterparty } from '../utils.js';
     id
     __typename
     counterparty {
+      __typename
       name
       id
     }
     ... on ForeignSecuritiesCharge {
       counterparties {
+        __typename
         id
         name
       }
@@ -28,10 +30,7 @@ import { shouldHaveCounterparty } from '../utils.js';
   }
 `;
 
-type CounterpartyEntity = {
-  name: string;
-  id: string;
-};
+type CounterpartyEntity = FinancialEntityRef & { name: string };
 
 export type CounterpartyProps = {
   counterparty: CounterpartyEntity | undefined;
@@ -56,7 +55,7 @@ export const Counterparty = ({
     return <MultipleSecurities counterparties={counterparties} />;
   }
 
-  const { name, id } = counterparty ?? { name: 'Missing', id: undefined };
+  const name = counterparty?.name ?? 'Missing';
 
   return (
     // `wrap-anywhere`: counterparty names (security identifiers above all) can be one long
@@ -65,24 +64,12 @@ export const Counterparty = ({
     // is tight — ordinary names then still wrap at spaces, only an unbroken token breaks inside.
     <div className="min-w-28 whitespace-normal wrap-anywhere">
       <Indicator inline size={12} disabled={!isError} color="red">
-        {!isError && id && <CounterpartyLink id={id} name={name} />}
+        {!isError && counterparty && <FinancialEntityLink entity={counterparty} />}
         {isError && name}
       </Indicator>
     </div>
   );
 };
-
-const CounterpartyLink = ({ id, name }: CounterpartyEntity): ReactElement => (
-  <Link
-    to={ROUTES.BUSINESSES.DETAIL(id)}
-    target="_blank"
-    rel="noreferrer"
-    onClick={event => event.stopPropagation()}
-    className="inline-flex items-center font-semibold"
-  >
-    {name}
-  </Link>
-);
 
 const MultipleSecurities = ({
   counterparties,
@@ -105,7 +92,7 @@ const MultipleSecurities = ({
       <ul className="flex flex-col gap-1">
         {counterparties.map(entity => (
           <li key={entity.id}>
-            <CounterpartyLink id={entity.id} name={entity.name} />
+            <FinancialEntityLink entity={entity} />
           </li>
         ))}
       </ul>

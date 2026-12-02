@@ -9,6 +9,7 @@ import {
 import type { ChargeType } from '@/helpers/charges.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
+import type { FinancialEntityRef } from '@/router/routes.js';
 import { ChargeMatchesTableFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { MergeChargesButton } from '../common/index.js';
@@ -41,6 +42,7 @@ import { columns } from './columns.js';
         formatted
       }
       counterparty {
+        __typename
         name
         id
       }
@@ -68,8 +70,7 @@ export interface ChargeMatchRow {
   amountFormatted?: string;
   vatAmountRaw?: number;
   vatAmountFormatted?: string;
-  businessId?: string;
-  businessName?: string;
+  business?: FinancialEntityRef & { name: string };
   description?: string;
   tags: Array<{
     id: string;
@@ -102,8 +103,7 @@ function convertChargeMatchFragmentToTableRow(
     amountFormatted: fragmentData.charge.totalAmount?.formatted,
     vatAmountRaw: fragmentData.charge.vat?.raw,
     vatAmountFormatted: fragmentData.charge.vat?.formatted,
-    businessId: fragmentData.charge.counterparty?.id,
-    businessName: fragmentData.charge.counterparty?.name,
+    business: fragmentData.charge.counterparty ?? undefined,
     description: fragmentData.charge.userDescription ?? undefined,
     tags: fragmentData.charge.tags.map(tag => ({
       id: tag.id,

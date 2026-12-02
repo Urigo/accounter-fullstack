@@ -339,7 +339,7 @@ export const sidelinks: SideLink[] = [
       {
         title: 'Tax Categories',
         label: '',
-        href: ROUTES.TAX_CATEGORIES,
+        href: ROUTES.TAX_CATEGORIES.ALL,
         icon: <ArrowDown01 size={18} />,
       },
       {

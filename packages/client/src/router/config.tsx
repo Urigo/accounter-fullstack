@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
+import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
@@ -11,6 +12,8 @@ import {
   chargeLoader,
   loadAllChargesScreen,
   shouldRevalidateAllCharges,
+  shouldRevalidateEntityScreen,
+  taxCategoryLoader,
 } from './loaders/index.js';
 import { ROUTES } from './routes.js';
 
@@ -211,6 +214,16 @@ const TagsManager = lazy(() =>
 const TaxCategories = lazy(() =>
   import('../components/tax-categories/index.js').then(m => ({ default: m.TaxCategories })),
 );
+const TaxCategoryScreen = lazy(() =>
+  import('../components/screens/tax-categories/tax-category.js').then(m => ({
+    default: m.TaxCategoryScreen,
+  })),
+);
+const TaxCategoryLedger = lazy(() =>
+  import('../components/screens/tax-categories/tax-category-ledger.js').then(m => ({
+    default: m.TaxCategoryLedger,
+  })),
+);
 const SortCodes = lazy(() =>
   import('../components/screens/sort-codes/index.js').then(m => ({ default: m.SortCodes })),
 );
@@ -401,6 +414,8 @@ export const routes: RouteObject[] = [
               {
                 path: ':businessId',
                 loader: businessLoader,
+                // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
+                shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(BusinessScreen),
                 handle: {
                   title: 'Business Details',
@@ -747,8 +762,35 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'tax-categories',
-            element: withSuspense(TaxCategories),
-            handle: { title: 'Tax Categories', breadcrumb: 'Tax Categories' },
+            handle: { breadcrumb: 'Tax Categories' },
+            children: [
+              {
+                index: true,
+                element: withSuspense(TaxCategories),
+                handle: { title: 'Tax Categories' },
+              },
+              {
+                path: ':taxCategoryId',
+                loader: taxCategoryLoader,
+                // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
+                shouldRevalidate: shouldRevalidateEntityScreen,
+                element: withSuspense(TaxCategoryScreen),
+                handle: {
+                  // `data` is undefined when the loader threw: the failed match is still listed.
+                  title: (data?: TaxCategoryScreenQuery) =>
+                    data?.financialEntity?.name ?? 'Tax Category',
+                  breadcrumb: 'Details',
+                },
+              },
+              {
+                path: ':taxCategoryId/ledger',
+                element: withSuspense(TaxCategoryLedger, <TableSkeleton />),
+                handle: {
+                  title: 'Tax Category Ledger',
+                  breadcrumb: 'Ledger',
+                },
+              },
+            ],
           },
           {
             path: 'sort-codes',
