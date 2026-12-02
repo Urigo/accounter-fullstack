@@ -1,3 +1,4 @@
+import { getAccountBalancesTool } from './account-balances.js';
 import { createBusinessTool, updateBusinessTool } from './businesses-write.js';
 import { listBusinessMembershipsTool } from './businesses.js';
 import { getChargesTool } from './charge-details.js';
@@ -51,6 +52,9 @@ toolRegistry.register(searchChargesTool);
 // into specific charges — which nest their transactions and documents.
 toolRegistry.register(getChargesTool);
 toolRegistry.register(getTransactionsTool);
+// Balances right after transactions: each balance is read off the newest
+// transaction of an account, and its `transactionId` drills straight back there.
+toolRegistry.register(getAccountBalancesTool);
 // The grouped view of the same rows: what is still missing a counterparty, one group per merchant.
 toolRegistry.register(uncategorizedTransactionGroupsTool);
 toolRegistry.register(getDocumentsTool);

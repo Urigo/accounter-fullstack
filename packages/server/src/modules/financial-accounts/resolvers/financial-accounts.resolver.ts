@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { formatCurrency, formatFinancialAmount } from '../../../shared/helpers/index.js';
 import type { Writeable } from '../../../shared/types/index.js';
 import { FinancialAccountsTaxCategoriesProvider } from '../providers/financial-accounts-tax-categories.provider.js';
 import { FinancialAccountsProvider } from '../providers/financial-accounts.provider.js';
@@ -14,6 +15,27 @@ import {
   commonFinancialEntityFields,
   commonTransactionFields,
 } from './common.js';
+
+/**
+ * The sources `getLatestAccountBalances` labels its branches with. The query
+ * returns the label as text, so it is checked here rather than cast: a branch
+ * added to the query without its enum value fails loudly.
+ */
+const BALANCE_SOURCES = [
+  'POALIM_ILS',
+  'POALIM_FOREIGN',
+  'BANK_DISCOUNT',
+  'OTSAR_HAHAYAL_ILS',
+  'OTSAR_HAHAYAL_FOREIGN',
+] as const satisfies readonly FinancialAccountsModule.FinancialAccountBalanceSource[];
+
+function balanceSource(source: string): (typeof BALANCE_SOURCES)[number] {
+  const known = BALANCE_SOURCES.find(candidate => candidate === source);
+  if (!known) {
+    throw new GraphQLError(`Unknown financial account balance source: ${source}`);
+  }
+  return known;
+}
 
 export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
   Query: {
@@ -36,6 +58,30 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
           return account;
         });
     },
+    financialAccountBalances: async (_, { accountIds, ownerIds, asOfDate }, { injector }) => {
+      return injector
+        .get(FinancialAccountsProvider)
+        .getLatestAccountBalances({ accountIds, ownerIds, asOfDate });
+    },
+  },
+  FinancialAccountBalance: {
+    id: row => `${row.account_id}:${row.currency}`,
+    account: async (row, _, { injector }) => {
+      const account = await injector
+        .get(FinancialAccountsProvider)
+        .getFinancialAccountByAccountIDLoader.load(row.account_id);
+      if (!account) {
+        throw new GraphQLError(`Financial account ${row.account_id} not found`);
+      }
+      return account;
+    },
+    currency: row => formatCurrency(row.currency),
+    balance: row => formatFinancialAmount(row.balance, row.currency),
+    source: row => balanceSource(row.source),
+    asOfDate: row => row.event_date,
+    valueDate: row => row.debit_date,
+    transactionId: row => row.transaction_id,
+    ownerId: row => row.owner_id,
   },
   Mutation: {
     deleteFinancialAccount: async (_, { id }, { injector }) => {
