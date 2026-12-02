@@ -367,6 +367,7 @@ const WRITE_TOOLS = [
   'accounter_create_tag',
   'accounter_upload_documents',
   'accounter_update_charge',
+  'accounter_update_charges',
   'accounter_merge_charges',
   'accounter_update_transactions',
   'accounter_update_document',
