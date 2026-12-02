@@ -22,7 +22,11 @@ const VAT_PER_ROW = 17;
  * fixture objects stand in for masked fragments.
  */
 const expenses = Array.from({ length: EXPENSE_COUNT }, (_, index) => ({
-  business: { id: `business-${index}`, name: `Business ${index}` },
+  business: {
+    __typename: 'LtdFinancialEntity',
+    id: `business-${index}`,
+    name: `Business ${index}`,
+  },
   vatNumber: `1234${index}`,
   image: null,
   allocationNumber: null,
@@ -93,5 +97,37 @@ describe('VAT report expenses table', () => {
     expect(lastRow[cumulativeVatIndex]?.textContent).toContain(
       formatted(VAT_PER_ROW * EXPENSE_COUNT),
     );
+  });
+
+  it('links a business to its business page', () => {
+    const link = container.querySelector('tbody a[href="/businesses/business-0"]');
+    expect(link?.textContent).toBe('Business 0');
+  });
+
+  it('links a tax-category business to its tax category page', () => {
+    act(() => {
+      root.render(
+        <MemoryRouter>
+          <ExpensesTable
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- runtime-identity fragment masking
+            data={
+              {
+                expenses: [
+                  {
+                    ...expenses[0],
+                    business: { __typename: 'TaxCategory', id: 'tc-1', name: 'VAT' },
+                  },
+                ],
+              } as any
+            }
+            toggleMergeCharge={() => {}}
+            mergeSelectedCharges={new Set()}
+          />
+        </MemoryRouter>,
+      );
+    });
+    const link = container.querySelector('tbody a[href="/tax-categories/tc-1"]');
+    expect(link?.textContent).toBe('VAT');
+    expect(container.querySelector('tbody a[href="/businesses/tc-1"]')).toBeNull();
   });
 });

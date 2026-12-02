@@ -259,7 +259,7 @@ export function hashAccounts(
       ) {
         if (transactionDescription == 'הפקדה לפקדון') {
           return 'פקדון';
-          // return '4668039';
+          // return '1000019';
         }
         if (hashBusinessIndexes.hash_index) {
           return hashBusinessIndexes.hash_index;
