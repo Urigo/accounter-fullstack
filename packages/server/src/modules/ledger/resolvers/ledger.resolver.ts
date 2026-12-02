@@ -24,7 +24,7 @@ import {
   ledgerGenerationByCharge,
   ledgerUnbalancedBusinessesByCharge,
 } from '../helpers/ledger-by-charge-type.helper.js';
-import { isChargeLocked } from '../helpers/ledger-lock.js';
+import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
 import {
   convertLedgerRecordToInput,
   convertLedgerRecordToProto,
@@ -282,19 +282,14 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           break;
       }
 
-      // get max date of filter and ledger lock
-      const fromDate =
-        ledgerLock || filters?.fromDate
-          ? [ledgerLock, filters?.fromDate].filter(Boolean).sort().reverse()[0]
-          : undefined;
-
       const charges = await injector
         .get(ChargesProvider)
         .getChargesByFilters({
           ownerIds: filters?.byOwners,
-          fromDate,
+          fromDate: filters?.fromDate,
           toDate: filters?.toDate,
-          fromAnyDate: filters?.fromAnyDate,
+          // The ledger lock bounds `fromAnyDate`, not `fromDate`: see the helper.
+          fromAnyDate: getLedgerValidationFromAnyDate(ledgerLock, filters?.fromAnyDate),
           toAnyDate: filters?.toAnyDate,
           sortColumn,
           asc: filters?.sortBy?.asc !== false,

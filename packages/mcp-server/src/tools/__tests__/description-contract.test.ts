@@ -22,6 +22,8 @@ const LIST_TOOLS: ReadonlyArray<readonly [tool: string, itemsKey: string]> = [
   ['accounter_search_charges', 'charges'],
   ['accounter_get_charges', 'charges'],
   ['accounter_get_transactions', 'transactions'],
+  ['accounter_get_account_balances', 'balances'],
+  ['accounter_list_uncategorized_transaction_groups', 'groups'],
   ['accounter_get_documents', 'documents'],
   ['accounter_get_ledger_records', 'ledgerRecords'],
   ['accounter_list_clients', 'clients'],
@@ -121,6 +123,7 @@ describe('tool descriptions document their own result', () => {
     ['accounter_update_document', 'documents'],
     ['accounter_delete_document', 'documents'],
     ['accounter_create_business', 'businesses'],
+    ['accounter_update_business', 'businesses'],
     ['accounter_create_contract', 'contracts'],
     ['accounter_create_client', 'clients'],
   ])('%s documents its write result (`%s`)', (name, itemsKey) => {

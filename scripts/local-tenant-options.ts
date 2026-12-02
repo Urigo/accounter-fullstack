@@ -18,6 +18,8 @@ export const LOCAL_TENANT_REFUSAL_REASON =
   'deployed database, so it only runs against a local Postgres.';
 
 export const DEFAULT_BUSINESS_NAME = 'Local Business';
+/** A placeholder: a local tenant reports to no authority, but the admin record needs a value. */
+export const DEFAULT_GOVERNMENT_ID = '000000000';
 export const API_KEY_NAME = 'local-tenant scraper';
 
 /** `docker/docker-compose.dev.yml`'s database, which is what the script targets by default. */
@@ -29,7 +31,8 @@ export const DOCKER_COMPOSE_DEFAULTS = {
   password: 'postgres',
 } as const;
 
-export const USAGE = `Usage: ${LOCAL_TENANT_COMMAND} [--name <business name>] [--rotate-api-key]
+export const USAGE = `Usage: ${LOCAL_TENANT_COMMAND} [--name <business name>] [--government-id <id>]
+       [--registration-date <YYYY-MM-DD>] [--rotate-api-key]
 
 Creates, in a LOCAL database only, a tenant ready to receive a scrape: the business with its
 admin context, an owner user, the owner's membership, and a scraper-role API key. Prints the ids,
@@ -38,6 +41,11 @@ dev auth as that owner. Running it again reports the existing tenant.
 
 Options:
   --name <name>       Business name (default: "${DEFAULT_BUSINESS_NAME}"). The ids derive from it.
+  --government-id <id>
+                      The business's tax or company number (default: ${DEFAULT_GOVERNMENT_ID}).
+  --registration-date <YYYY-MM-DD>
+                      The business's registration date (default: January 1 of this year).
+                      Both are set only on a tenant that does not have them yet.
   --rotate-api-key    Revoke this tenant's local scraper key and print a new one.
   -h, --help          Show this help.
 
@@ -49,6 +57,8 @@ that is not local is refused, and nothing overrides that.`;
 export type LocalTenantArgs = {
   help: boolean;
   name: string;
+  governmentId: string;
+  registrationDate: string;
   rotateApiKey: boolean;
 };
 
@@ -58,6 +68,8 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
     args: [...argv],
     options: {
       name: { type: 'string' },
+      'government-id': { type: 'string' },
+      'registration-date': { type: 'string' },
       'rotate-api-key': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -74,9 +86,21 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
     throw new Error('--name cannot be empty.');
   }
 
+  const governmentId = values['government-id']?.trim() ?? DEFAULT_GOVERNMENT_ID;
+  if (governmentId === '') {
+    throw new Error('--government-id cannot be empty.');
+  }
+  const registrationDate =
+    values['registration-date']?.trim() ?? `${new Date().getFullYear()}-01-01`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(registrationDate)) {
+    throw new Error(`--registration-date must be YYYY-MM-DD, got: ${registrationDate}`);
+  }
+
   return {
     help: values.help ?? false,
     name,
+    governmentId,
+    registrationDate,
     rotateApiKey: values['rotate-api-key'] ?? false,
   };
 }

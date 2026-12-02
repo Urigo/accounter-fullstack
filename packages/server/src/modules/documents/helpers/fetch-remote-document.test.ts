@@ -32,9 +32,48 @@ const resolvesTo = (...addresses: string[]) =>
 
 const PDF_HEADERS = { 'content-type': 'application/pdf' };
 
+/** A body that is delivered in one chunk, or not at all when empty. */
+function streamOf(body: string | Uint8Array): ReadableStream<Uint8Array> {
+  const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body;
+  return new ReadableStream({
+    start(controller) {
+      if (bytes.byteLength > 0) {
+        controller.enqueue(bytes);
+      }
+      controller.close();
+    },
+  });
+}
+
+/**
+ * A body that records whether it was cancelled. `chunks` is how many 1 MiB
+ * chunks it delivers before closing; by default it never closes, like a
+ * chunked response that keeps coming.
+ */
+function trackedBody(chunks = Number.POSITIVE_INFINITY) {
+  const cancel = vi.fn();
+  let pulls = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (pulls >= chunks) {
+        controller.close();
+        return;
+      }
+      pulls++;
+      controller.enqueue(new Uint8Array(1024 * 1024));
+    },
+    cancel,
+  });
+  return { stream, cancel, pulls: () => pulls };
+}
+
 /** A minimal stand-in for `Response`, enough for the helper's use of it. */
 function response(
-  init: { status?: number; headers?: Record<string, string>; body?: string | Uint8Array } = {},
+  init: {
+    status?: number;
+    headers?: Record<string, string>;
+    body?: string | Uint8Array | ReadableStream<Uint8Array>;
+  } = {},
 ): Response {
   const status = init.status ?? 200;
   const headers = new Headers(init.headers ?? PDF_HEADERS);
@@ -43,8 +82,7 @@ function response(
     status,
     ok: status >= 200 && status < 300,
     headers,
-    arrayBuffer: async () =>
-      (typeof body === 'string' ? new TextEncoder().encode(body) : body).slice().buffer,
+    body: body instanceof ReadableStream ? body : streamOf(body),
   } as unknown as Response;
 }
 
@@ -273,15 +311,7 @@ describe('fetchRemoteDocument', () => {
   it('accepts a PDF served with no Content-Type at all', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          ({
-            status: 200,
-            ok: true,
-            headers: new Headers(),
-            arrayBuffer: async () => new TextEncoder().encode('%PDF-1.7 fake').buffer,
-          }) as unknown as Response,
-      ),
+      vi.fn(async () => response({ headers: {} })),
     );
 
     const file = await fetchRemoteDocument('https://example.com/download?id=1');
@@ -319,18 +349,116 @@ describe('fetchRemoteDocument', () => {
     const oversize = new Uint8Array(MAX_REMOTE_DOCUMENT_BYTES + 1);
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          ({
-            status: 200,
-            ok: true,
-            headers: new Headers({ ...PDF_HEADERS, 'content-length': '10' }),
-            arrayBuffer: async () => oversize.buffer,
-          }) as unknown as Response,
+      vi.fn(async () =>
+        response({ headers: { ...PDF_HEADERS, 'content-length': '10' }, body: oversize }),
       ),
     );
 
     await expect(fetchRemoteDocument('https://example.com/big.pdf')).rejects.toThrow(/over the/);
+  });
+
+  it('stops reading a chunked body with no Content-Length once it passes the cap', async () => {
+    const body = trackedBody();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ body: body.stream })),
+    );
+
+    await expect(fetchRemoteDocument('https://example.com/endless.pdf')).rejects.toThrow(
+      /over the 25MB limit/,
+    );
+    // One chunk past the cap, not the whole stream; the rest is cancelled.
+    expect(body.pulls()).toBeLessThanOrEqual(MAX_REMOTE_DOCUMENT_BYTES / (1024 * 1024) + 2);
+    expect(body.cancel).toHaveBeenCalled();
+  });
+
+  it('accepts a streamed body of several chunks under the cap', async () => {
+    const pdf = new TextEncoder().encode('%PDF-1.7 ');
+    const chunks = [pdf, new Uint8Array(1024 * 1024), new Uint8Array(1024 * 1024)];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        response({
+          headers: { 'content-type': 'application/octet-stream' },
+          body: new ReadableStream({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(chunk);
+              controller.close();
+            },
+          }),
+        }),
+      ),
+    );
+
+    const file = await fetchRemoteDocument('https://example.com/a.bin');
+    expect(file.type).toBe('application/pdf');
+    expect(file.size).toBe(pdf.byteLength + 2 * 1024 * 1024);
+  });
+
+  it.each([
+    ['a refused content type', { headers: { 'content-type': 'text/html' } }, /text\/html/],
+    [
+      'an oversized Content-Length',
+      { headers: { ...PDF_HEADERS, 'content-length': String(MAX_REMOTE_DOCUMENT_BYTES + 1) } },
+      /over the 25MB limit/,
+    ],
+    ['an HTTP error', { status: 500 }, /HTTP 500/],
+  ])(
+    'cancels the unread body of %s and aborts the request',
+    async (_label, init: { status?: number; headers?: Record<string, string> }, refusal) => {
+      const body = trackedBody();
+      const fetchMock = vi.fn(async (_url: URL, _init?: RequestInit) =>
+        response({ ...init, body: body.stream }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(fetchRemoteDocument('https://example.com/a.pdf')).rejects.toThrow(refusal);
+      expect(body.cancel).toHaveBeenCalled();
+      expect(body.pulls()).toBeLessThanOrEqual(1);
+      expect(fetchMock.mock.calls[0]![1]!.signal!.aborted).toBe(true);
+    },
+  );
+
+  it('cancels the body of every redirect hop it follows', async () => {
+    const hops = [trackedBody(), trackedBody()];
+    let call = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        call < hops.length
+          ? response({
+              status: 302,
+              headers: { location: `https://example.com/hop-${call + 1}` },
+              body: hops[call++]!.stream,
+            })
+          : response(),
+      ),
+    );
+
+    const file = await fetchRemoteDocument('https://example.com/start');
+    expect(file.type).toBe('application/pdf');
+    for (const hop of hops) {
+      expect(hop.cancel).toHaveBeenCalled();
+    }
+  });
+
+  it('cancels the body of a redirect it refuses to follow', async () => {
+    const body = trackedBody();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        response({
+          status: 302,
+          headers: { location: 'http://169.254.169.254/latest/' },
+          body: body.stream,
+        }),
+      ),
+    );
+
+    await expect(fetchRemoteDocument('https://example.com/a.pdf')).rejects.toThrow(
+      /private or loopback/,
+    );
+    expect(body.cancel).toHaveBeenCalled();
   });
 
   it('refuses an empty body', async () => {

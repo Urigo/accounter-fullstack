@@ -87,12 +87,24 @@ describe('CreateTenantScreen', () => {
 
   async function fillAndSubmit(values: {
     businessName?: string;
+    governmentId?: string;
+    registrationDate?: string;
     ownerEmail?: string;
     year?: string;
   }): Promise<void> {
     await act(async () => {
       if (values.businessName !== undefined) {
         typeInto(inputByPlaceholder(container, 'Example Ltd.'), values.businessName);
+      }
+      if (values.governmentId !== undefined) {
+        typeInto(inputByPlaceholder(container, '515555555'), values.governmentId);
+      }
+      if (values.registrationDate !== undefined) {
+        const dateInput = container.querySelector<HTMLInputElement>(
+          'input[name="registrationDate"]',
+        );
+        if (!dateInput) throw new Error('Registration date input not found');
+        typeInto(dateInput, values.registrationDate);
       }
       if (values.ownerEmail !== undefined) {
         typeInto(inputByPlaceholder(container, 'owner@example.com'), values.ownerEmail);
@@ -131,6 +143,8 @@ describe('CreateTenantScreen', () => {
 
     await fillAndSubmit({
       businessName: '  Example Ltd. ',
+      governmentId: ' 515555555 ',
+      registrationDate: '2024-03-01',
       ownerEmail: 'Owner@Example.com',
       year: '2025',
     });
@@ -138,6 +152,8 @@ describe('CreateTenantScreen', () => {
     expect(bootstrapNewClientMock).toHaveBeenCalledWith({
       input: {
         businessName: 'Example Ltd.',
+        governmentId: '515555555',
+        registrationDate: '2024-03-01',
         countryCode: 'ISR',
         ownerEmail: 'owner@example.com',
         ownerRole: 'business_owner',
@@ -171,6 +187,8 @@ describe('CreateTenantScreen', () => {
 
     expect(bootstrapNewClientMock).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Business name is required');
+    expect(container.textContent).toContain('Government ID is required');
+    expect(container.textContent).toContain('Registration date is required');
     expect(container.textContent).toContain('Please enter a valid email address');
   });
 
@@ -178,7 +196,12 @@ describe('CreateTenantScreen', () => {
     bootstrapNewClientMock.mockResolvedValue(undefined);
     await render();
 
-    await fillAndSubmit({ businessName: 'Example Ltd.', ownerEmail: 'owner@example.com' });
+    await fillAndSubmit({
+      businessName: 'Example Ltd.',
+      governmentId: '515555555',
+      registrationDate: '2024-03-01',
+      ownerEmail: 'owner@example.com',
+    });
 
     expect(bootstrapNewClientMock).toHaveBeenCalledOnce();
     expect(container.querySelector('form')).not.toBeNull();

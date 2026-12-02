@@ -265,6 +265,68 @@ function filenameFromUrl(url: URL, contentType: string, typeFromBytes: boolean):
 }
 
 /**
+ * Drop a response's body without reading it. An unread body keeps its
+ * connection checked out until the response is garbage-collected, and many
+ * URLs are fetched at once, so a refused response or a redirect hop gives its
+ * connection back straight away.
+ */
+function discardBody(response: Response): void {
+  // A locked body is already being read, and its reader cancels it.
+  void response.body?.cancel().catch(() => {});
+}
+
+function overLimit(size?: number): RemoteDocumentError {
+  const limit = `${MAX_REMOTE_DOCUMENT_BYTES / 1024 / 1024}MB limit`;
+  return new RemoteDocumentError(
+    size === undefined
+      ? `Document is over the ${limit}`
+      : `Document is ${Math.round(size / 1024 / 1024)}MB, over the ${limit}`,
+  );
+}
+
+/**
+ * Read the body as a stream and stop at {@link MAX_REMOTE_DOCUMENT_BYTES}. A
+ * chunked response carries no `Content-Length`, so reading it whole first would
+ * let it grow in memory until the fetch timed out.
+ */
+async function readCappedBody(response: Response): Promise<Uint8Array<ArrayBuffer>> {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    return new Uint8Array(0);
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > MAX_REMOTE_DOCUMENT_BYTES) {
+        throw overLimit();
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    if (error instanceof RemoteDocumentError) {
+      throw error;
+    }
+    throw new RemoteDocumentError(
+      `Failed reading document body: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/**
  * Fetch one document. Redirects are followed manually so each hop can be
  * re-validated; `fetch`'s own `redirect: 'follow'` would hide the intermediate
  * targets and defeat {@link assertFetchableUrl} and
@@ -273,6 +335,9 @@ function filenameFromUrl(url: URL, contentType: string, typeFromBytes: boolean):
 export async function fetchRemoteDocument(rawUrl: string): Promise<File> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  // The response whose body nobody has started reading. Every refusal leaves
+  // through `finally`, which discards it.
+  let unread: Response | undefined;
   try {
     let url = assertFetchableUrl(rawUrl);
     let response: Response | undefined;
@@ -288,10 +353,15 @@ export async function fetchRemoteDocument(rawUrl: string): Promise<File> {
           `Failed fetching document: ${error instanceof Error ? error.message : String(error)}`,
         );
       });
+      unread = response;
 
       if (response.status < 300 || response.status >= 400) {
         break;
       }
+      // A redirect's body is never read, and the next hop shares the controller,
+      // so the body is dropped here rather than by aborting.
+      discardBody(response);
+      unread = undefined;
       const location = response.headers.get('location');
       if (!location) {
         throw new RemoteDocumentError(
@@ -323,25 +393,14 @@ export async function fetchRemoteDocument(rawUrl: string): Promise<File> {
     // bytes actually received, since the header is attacker-controlled.
     const declared = Number(response.headers.get('content-length') ?? Number.NaN);
     if (Number.isFinite(declared) && declared > MAX_REMOTE_DOCUMENT_BYTES) {
-      throw new RemoteDocumentError(
-        `Document is ${Math.round(declared / 1024 / 1024)}MB, over the ` +
-          `${MAX_REMOTE_DOCUMENT_BYTES / 1024 / 1024}MB limit`,
-      );
+      throw overLimit(declared);
     }
 
-    const buffer = await response.arrayBuffer().catch(error => {
-      throw new RemoteDocumentError(
-        `Failed reading document body: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    });
-    if (buffer.byteLength === 0) {
+    // From here the reader owns the body, and cancels it if it stops early.
+    unread = undefined;
+    const bytes = await readCappedBody(response);
+    if (bytes.byteLength === 0) {
       throw new RemoteDocumentError('Document URL returned an empty body');
-    }
-    if (buffer.byteLength > MAX_REMOTE_DOCUMENT_BYTES) {
-      throw new RemoteDocumentError(
-        `Document is ${Math.round(buffer.byteLength / 1024 / 1024)}MB, over the ` +
-          `${MAX_REMOTE_DOCUMENT_BYTES / 1024 / 1024}MB limit`,
-      );
     }
 
     // The bytes decide the type whenever they are recognised. A generic declared
@@ -351,7 +410,7 @@ export async function fetchRemoteDocument(rawUrl: string): Promise<File> {
     // what the file is. Sniffing cannot refuse a declared allowlisted type: it
     // only ever returns allowlisted types, and the declared one stands when the
     // bytes are not recognised.
-    const sniffed = sniffDocumentType(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16)));
+    const sniffed = sniffDocumentType(bytes.subarray(0, 16));
     if (isGenericType && !sniffed) {
       throw new RemoteDocumentError(
         `Unsupported content type "${contentType || 'unknown'}" — the file at this URL is not ` +
@@ -361,10 +420,16 @@ export async function fetchRemoteDocument(rawUrl: string): Promise<File> {
     const documentType = sniffed && !sameType(sniffed, contentType) ? sniffed : contentType;
     const typeFromBytes = documentType !== contentType;
 
-    return new File([buffer], filenameFromUrl(url, documentType, typeFromBytes), {
+    return new File([bytes], filenameFromUrl(url, documentType, typeFromBytes), {
       type: documentType,
     });
   } finally {
+    if (unread) {
+      discardBody(unread);
+    }
+    // Nothing of this fetch is used past this point: aborting is the backstop
+    // for any connection a body cancel left open.
+    controller.abort();
     clearTimeout(timeout);
   }
 }
