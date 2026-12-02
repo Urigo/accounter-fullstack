@@ -12,7 +12,8 @@ See the design docs:
   queries, rollback
 - [`docs/connecting-clients.md`](./docs/connecting-clients.md) — connecting Claude and Cursor, and
   the Auth0 app record for each
-- [`docs/submission-checklist.md`](./docs/submission-checklist.md) — connector submission readiness
+- [`docs/connector-gaps-and-decisions.md`](./docs/connector-gaps-and-decisions.md) and
+  [`docs/todo.md`](./docs/todo.md) — what still stands between the connector and a published listing
 
 ## Status
 

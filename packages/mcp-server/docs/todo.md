@@ -178,20 +178,6 @@ Source: Phase 0 section (parenthetical).
 
 ---
 
-## X — Documentation debt
-
-### X1. `submission-checklist.md` omits client registration
-
-The checklist covers the server's OAuth discovery obligations but never mentions DCR or how clients
-obtain credentials, so it reads as complete while B1 is open.
-
-- [ ] Add a client-registration line item
-- [ ] List B1 (gap 1) under "Known gaps to disclose at submission"
-
-Source: gap 6, F6.
-
----
-
 ## A — Accepted for now (revisit only if the trigger fires)
 
 Recorded so nobody re-discovers them as bugs. Each has a stated condition that would make it live.
@@ -208,6 +194,9 @@ Recorded so nobody re-discovers them as bugs. Each has a stated condition that w
 Item ids (I1…I5, D1…D6) are kept stable even where the numbering now has gaps, because the other
 docs and PR descriptions reference them.
 
+- **X1 — `submission-checklist.md` omits client registration** (gap 6, F6) — moot: the checklist was
+  removed in the MCP docs cleanup (#4109). Submission readiness is tracked here and in
+  [`connector-gaps-and-decisions.md`](./connector-gaps-and-decisions.md).
 - **Phase 2 write scope (first tools)** — the write path landed: `mutate`/`mutateMultipart` on the
   upstream client (each guarded to a single top-level mutation, never retried), a `mutating` tool
   policy that forces one write-target business and emits an audit line, the `MCP_ENABLE_WRITE_TOOLS`
