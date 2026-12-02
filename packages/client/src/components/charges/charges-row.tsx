@@ -31,9 +31,11 @@ type Props = {
   updateCharge: (charge: ChargeRowType) => void;
   removeCharge: (chargeId: string) => void;
   row: Row<PaginatedTableFeaturesConfig, ChargeRowType>;
+  /** Whether the table's list is in the client cache (the table's `cached` prop). */
+  cached: boolean;
 };
 
-export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElement => {
+export const ChargeRow = ({ row, updateCharge, removeCharge, cached }: Props): ReactElement => {
   const [{ data: newData, fetching }, fetchCharge] = useQuery({
     query: RefetchChargeForChargesTableDocument,
     pause: true,
@@ -51,13 +53,16 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
     fetchCharge({ requestPolicy: 'network-only' });
   }, [fetchCharge]);
 
-  // For an edit whose mutation result already carried the row (`onSaved`). On the All Charges
-  // screen the cache holds the whole charge, the mutation's result has just updated it there,
-  // and this reads it without a request. A table whose list did not go through the cache has
-  // only what the mutation returned, without the deferred parts, so there this still fetches.
-  const readCharge = useCallback((): void => {
-    fetchCharge({ requestPolicy: 'cache-first' });
-  }, [fetchCharge]);
+  // For an edit whose mutation result already carried the row (`onSaved`).
+  //  * In a table whose list is in the client cache (All Charges), the cache holds exactly the
+  //    charge this row shows, and the mutation's result has just updated it there: read it,
+  //    with no request.
+  //  * In any other table the cache is not what the row shows. It may hold nothing of the charge,
+  //    or an older copy that another screen loaded before the charge last changed, and reading
+  //    that would put the row back in time. So the row asks the server, as it always has.
+  const showSavedCharge = useCallback((): void => {
+    fetchCharge({ requestPolicy: cached ? 'cache-first' : 'network-only' });
+  }, [fetchCharge, cached]);
 
   // Publish the same refetch under this charge's id, so a batch mutation elsewhere in the tree can
   // refresh this row without holding a reference to it. `row.original` is swapped out on every
@@ -112,7 +117,7 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onChange = refetchCharge;
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
-  row.original.onSaved = readCharge;
+  row.original.onSaved = showSavedCharge;
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onChangeWithExpansion = refetchChargeAndExpansion;
   // Same threading for the delete path — the row is dropped from the table instead of refetched.

@@ -1,7 +1,18 @@
-import { Client, fetchExchange, gql, type OperationResult } from 'urql';
+import {
+  Client,
+  fetchExchange,
+  getOperationName,
+  gql,
+  makeResult,
+  type Exchange,
+  type Operation,
+  type OperationResult,
+} from 'urql';
 import { describe, expect, it } from 'vitest';
+import { filter, makeSubject, merge, pipe, tap } from 'wonka';
 import {
   AllChargesDocument,
+  DeleteChargeDocument,
   RefetchChargeForChargesTableDocument,
   UpdateChargeAccountantApprovalDocument,
   UpdateChargeDocument,
@@ -84,6 +95,41 @@ function makeClient(operations: string[], responses: Record<string, Responder>):
 }
 
 const LIST_VARIABLES = { page: 0, limit: 100, filters: {} };
+
+/**
+ * A network the test answers by hand, in place of `fetch`: a response can then stay open after its
+ * first part, as a `@defer` response does while the server is still computing the rest.
+ */
+function manualNetwork() {
+  const sent: Operation[] = [];
+  const results = makeSubject<OperationResult>();
+  const exchange: Exchange = () => operations$ =>
+    merge([
+      pipe(
+        operations$,
+        tap(operation => {
+          if (operation.kind !== 'teardown') {
+            sent.push(operation);
+          }
+        }),
+        filter((_operation): _operation is never => false),
+      ),
+      results.source,
+    ]);
+  return {
+    exchange,
+    /** The operations that reached the network, in order. */
+    sent: () => sent.map(operation => getOperationName(operation.query)),
+    /** Answers the latest operation of that name. `hasNext` leaves its response open. */
+    answer(name: string, data: unknown, hasNext = false) {
+      const operation = [...sent].reverse().find(op => getOperationName(op.query) === name);
+      if (!operation) {
+        throw new Error(`${name} was not sent`);
+      }
+      results.next(makeResult(operation, { data: data as Record<string, unknown>, hasNext }));
+    },
+  };
+}
 
 function listOf(...charges: unknown[]): Responder {
   return () => ({
@@ -287,6 +333,262 @@ describe('charges cache', () => {
     expect(list.latest()[0].userDescription).toBe('Conference');
     expect(list.latest()[0].businessTrip).toMatchObject({ name: 'Berlin' });
     expect(operations).toEqual(['AllCharges', 'UpdateCharge', 'RefetchChargeForChargesTable']);
+  });
+
+  it('takes a deleted charge out of its list, and keeps it out when another charge changes', async () => {
+    const operations: string[] = [];
+    const client = makeClient(operations, {
+      AllCharges: listOf(
+        withDeferredParts(makeCharge()),
+        withDeferredParts(makeCharge({ id: 'charge-2' })),
+      ),
+      DeleteCharge: () => ({ deleteCharge: true }),
+      UpdateChargeAccountantApproval: () => ({ updateChargeAccountantApproval: 'APPROVED' }),
+    });
+    const list = await followList(client);
+
+    await client.mutation(DeleteChargeDocument, { chargeId: 'charge-2' }).toPromise();
+    await settle();
+    expect(list.latest().map(charge => charge.id)).toEqual(['charge-1']);
+
+    // Any later change to the list's other charges hands the whole list over again.
+    await client
+      .mutation(UpdateChargeAccountantApprovalDocument, {
+        chargeId: 'charge-1',
+        status: 'APPROVED',
+      })
+      .toPromise();
+    await settle();
+
+    expect(list.latest().map(charge => [charge.id, charge.accountantApproval])).toEqual([
+      ['charge-1', 'APPROVED'],
+    ]);
+    expect(operations).toEqual(['AllCharges', 'DeleteCharge', 'UpdateChargeAccountantApproval']);
+  });
+
+  it('keeps a charge in its list when deleting it fails', async () => {
+    const operations: string[] = [];
+    const client = makeClient(operations, {
+      AllCharges: listOf(withDeferredParts(makeCharge())),
+      DeleteCharge: () => ({ deleteCharge: false }),
+    });
+    const list = await followList(client);
+
+    await client.mutation(DeleteChargeDocument, { chargeId: 'charge-1' }).toPromise();
+    await settle();
+
+    expect(list.latest().map(charge => charge.id)).toEqual(['charge-1']);
+  });
+
+  describe('while a list is still arriving', () => {
+    // The response is open after its first part, as a `@defer` response is while the server
+    // computes the rest. Its last part carries every row as it was when the list was read.
+    async function openList() {
+      const network = manualNetwork();
+      const client = new Client({
+        url: 'http://localhost/graphql',
+        exchanges: [chargesCacheExchange(), network.exchange],
+      });
+      let latest: OperationResult<AllChargesQuery> | undefined;
+      client
+        .query(AllChargesDocument, LIST_VARIABLES, { requestPolicy: 'network-only' })
+        .subscribe(result => {
+          latest = result;
+        });
+      await settle();
+      network.answer(
+        'AllCharges',
+        listOf(makeCharge(), makeCharge({ id: 'charge-2' }))({}),
+        true,
+      );
+      await settle();
+      return {
+        network,
+        client,
+        result: () => latest,
+        shown: () => (latest?.data?.allCharges.nodes ?? []) as unknown as LooseCharge[],
+        /** The rest of the response: the same rows, now with their deferred parts. */
+        async complete() {
+          network.answer(
+            'AllCharges',
+            listOf(
+              withDeferredParts(makeCharge()),
+              withDeferredParts(makeCharge({ id: 'charge-2' })),
+            )({}),
+          );
+          await settle();
+        },
+      };
+    }
+
+    it('shows the first part at once', async () => {
+      const list = await openList();
+
+      expect(list.shown().map(charge => charge.id)).toEqual(['charge-1', 'charge-2']);
+      expect(list.result()?.hasNext).toBe(true);
+
+      await list.complete();
+      expect(list.shown()[0].metadata).toMatchObject({ invalidLedger: 'VALID' });
+      expect(list.result()?.hasNext).toBe(false);
+      expect(list.network.sent()).toEqual(['AllCharges']);
+    });
+
+    it('keeps an approval made meanwhile, and does not fetch the list again', async () => {
+      const list = await openList();
+
+      const approval = list.client
+        .mutation(UpdateChargeAccountantApprovalDocument, {
+          chargeId: 'charge-1',
+          status: 'APPROVED',
+        })
+        .toPromise();
+      await settle();
+      list.network.answer('UpdateChargeAccountantApproval', {
+        updateChargeAccountantApproval: 'APPROVED',
+      });
+      await approval;
+      await settle();
+      expect(list.network.sent()).toEqual(['AllCharges', 'UpdateChargeAccountantApproval']);
+
+      await list.complete();
+      expect(list.shown().map(charge => [charge.id, charge.accountantApproval])).toEqual([
+        ['charge-1', 'APPROVED'],
+        ['charge-2', 'UNAPPROVED'],
+      ]);
+      expect(list.shown()[0].metadata).toMatchObject({ invalidLedger: 'VALID' });
+      expect(list.network.sent()).toEqual(['AllCharges', 'UpdateChargeAccountantApproval']);
+    });
+
+    it('keeps an edit made meanwhile', async () => {
+      const list = await openList();
+
+      const edit = list.client
+        .mutation(UpdateChargeDocument, {
+          chargeId: 'charge-1',
+          fields: { userDescription: 'Rent' },
+        })
+        .toPromise();
+      await settle();
+      list.network.answer('UpdateCharge', {
+        updateCharge: {
+          __typename: 'UpdateChargeSuccessfulResult',
+          charge: makeCharge({
+            userDescription: 'Rent',
+            validationData: { __typename: 'ValidationData', missingInfo: [] },
+          }),
+        },
+      });
+      await edit;
+      await settle();
+
+      await list.complete();
+      expect(list.shown()[0].userDescription).toBe('Rent');
+      expect(list.shown()[0].validationData).toMatchObject({ missingInfo: [] });
+      expect(list.shown()[0].metadata).toMatchObject({ invalidLedger: 'VALID' });
+      expect(list.network.sent()).toEqual(['AllCharges', 'UpdateCharge']);
+    });
+
+    it('keeps a change of type made meanwhile', async () => {
+      const list = await openList();
+      const asBusinessTrip = makeCharge({
+        __typename: 'BusinessTripCharge',
+        userDescription: 'Conference',
+        businessTrip: { __typename: 'BusinessTrip', id: 'trip-1', name: 'Berlin' },
+      });
+
+      const edit = list.client
+        .mutation(UpdateChargeDocument, {
+          chargeId: 'charge-1',
+          fields: { businessTripID: 'trip-1' },
+        })
+        .toPromise();
+      await settle();
+      list.network.answer('UpdateCharge', {
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: asBusinessTrip },
+      });
+      await edit;
+      await settle();
+
+      // The rest of the list still names the charge by the type it had.
+      await list.complete();
+      expect(list.shown().map(charge => [charge.id, charge.__typename])).toEqual([
+        ['charge-1', 'BusinessTripCharge'],
+        ['charge-2', 'CommonCharge'],
+      ]);
+      expect(list.shown()[0].userDescription).toBe('Conference');
+      expect(list.shown()[0].businessTrip).toMatchObject({ name: 'Berlin' });
+      expect(list.shown()[0].metadata).toMatchObject({ invalidLedger: 'VALID' });
+      expect(list.network.sent()).toEqual(['AllCharges', 'UpdateCharge']);
+    });
+
+    it('keeps what a row refetched meanwhile', async () => {
+      const list = await openList();
+
+      const refetch = list.client
+        .query(
+          RefetchChargeForChargesTableDocument,
+          { chargeId: 'charge-1' },
+          { requestPolicy: 'network-only' },
+        )
+        .toPromise();
+      await settle();
+      list.network.answer('RefetchChargeForChargesTable', {
+        charge: {
+          ...withDeferredParts(makeCharge({ userDescription: 'Edited elsewhere' })),
+          metadata: { ...makeCharge().metadata, invalidLedger: 'INVALID' },
+        },
+      });
+      await refetch;
+      await settle();
+
+      await list.complete();
+      expect(list.shown()[0].userDescription).toBe('Edited elsewhere');
+      // The row's own answer is newer than the list's, for the deferred parts as well.
+      expect(list.shown()[0].metadata).toMatchObject({ invalidLedger: 'INVALID' });
+      expect(list.shown()[1].metadata).toMatchObject({ invalidLedger: 'VALID' });
+    });
+
+    it('keeps a charge deleted meanwhile out of the list', async () => {
+      const list = await openList();
+
+      const deletion = list.client
+        .mutation(DeleteChargeDocument, { chargeId: 'charge-2' })
+        .toPromise();
+      await settle();
+      list.network.answer('DeleteCharge', { deleteCharge: true });
+      await deletion;
+      await settle();
+
+      await list.complete();
+      expect(list.shown().map(charge => charge.id)).toEqual(['charge-1']);
+      expect(list.network.sent()).toEqual(['AllCharges', 'DeleteCharge']);
+    });
+  });
+
+  it('does not fetch a list again when another list sharing an entity arrives while it streams', async () => {
+    // Two pages of one filter share their counterparty. The second page's answer writes that
+    // entity, which makes the cache read the first page again.
+    const network = manualNetwork();
+    const client = new Client({
+      url: 'http://localhost/graphql',
+      exchanges: [chargesCacheExchange(), network.exchange],
+    });
+    const SECOND_PAGE = { ...LIST_VARIABLES, page: 1 };
+    client
+      .query(AllChargesDocument, LIST_VARIABLES, { requestPolicy: 'network-only' })
+      .subscribe(() => {});
+    await settle();
+    network.answer('AllCharges', listOf(makeCharge())({}), true);
+    await settle();
+
+    client
+      .query(AllChargesDocument, SECOND_PAGE, { requestPolicy: 'network-only' })
+      .subscribe(() => {});
+    await settle();
+    network.answer('AllCharges', listOf(withDeferredParts(makeCharge({ id: 'charge-2' })))({}));
+    await settle();
+
+    expect(network.sent()).toEqual(['AllCharges', 'AllCharges']);
   });
 
   it('sends each operation once', async () => {

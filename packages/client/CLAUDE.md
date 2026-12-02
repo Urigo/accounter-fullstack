@@ -24,6 +24,14 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
   screen refetches after its own mutations. That file says what an operation needs before it is
   added. Charge mutations return `ChargeMutationResultFields`, which is how a row updates without a
   refetch.
+  - A cached list is live: the cache hands it to its screen again whenever one of its entities
+    changes. Whatever a screen changes in such a list on its own (dropping a deleted row) must reach
+    the cache as well, through `updates` in that file, or the next hand-over undoes it.
+  - A charges table reads an edit from the cache only when its own list is cached: pass `cached` to
+    `ChargesTable` then, and only then. Elsewhere the cache may hold an older copy of a charge than
+    the table shows.
+  - A `@defer` response reaches the cache when its last part is in; the earlier parts go straight to
+    the screen. So while a list is still arriving, its rows behave as they do without a cache.
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
   Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
   to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
