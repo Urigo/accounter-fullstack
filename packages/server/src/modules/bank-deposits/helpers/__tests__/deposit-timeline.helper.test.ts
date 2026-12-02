@@ -238,6 +238,37 @@ describe('buildDepositTimeline', () => {
     expect(timeline.steps[1].warnings).toHaveLength(1);
   });
 
+  it.each([
+    ['the first', 'c2'],
+    ['a later', 'c3'],
+  ])(
+    'checks the paid-out interest against the whole day when it sits in %s charge of that day',
+    (_, chargeWithInterest) => {
+      const movements = [
+        movement('c1', '2025-03-03', -1000),
+        movement('c2', '2025-03-10', 400),
+        movement('c3', '2025-03-10', 602),
+        movement(chargeWithInterest, '2025-03-10', 0.5, { isPrincipal: false }),
+      ];
+      const { byDeposit } = matchDepositTaxEvents(
+        [
+          taxRow('2025-03-10', CAPITALIZED_INTEREST_ACTION, 2),
+          taxRow('2025-03-10', PAID_OUT_INTEREST_ACTION, 0.5),
+        ],
+        [{ depositId: 'dep', movements }],
+      );
+      const timeline = buildDepositTimeline({
+        currency: 'ILS',
+        localCurrency: 'ILS',
+        movements,
+        bankFigures: byDeposit.get('dep'),
+        isClosed: true,
+      });
+      expect(timeline.steps.flatMap(step => step.warnings)).toEqual([]);
+      expect(timeline.finalPrincipal).toBeCloseTo(0, 6);
+    },
+  );
+
   describe('foreign currency', () => {
     // deposit 1000 at 3.5, withdraw 300 at 3.7, top up 500 at 3.6, close (1200) at 3.8
     const usd = [

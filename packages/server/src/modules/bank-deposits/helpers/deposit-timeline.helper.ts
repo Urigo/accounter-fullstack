@@ -346,6 +346,15 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
   const isLocal = currency === localCurrency;
   const events = toEvents(input.movements);
   const yearEnds = [...(input.yearEnds ?? [])].sort((a, b) => (a.date < b.date ? -1 : 1));
+  // A date's bank figures go to its first event only, but the interest lines they describe may sit
+  // in another charge of the same day: compare the paid-out figure with the whole day's lines.
+  const visibleInterestByDate = new Map<TimelessDateString, number>();
+  for (const event of events) {
+    visibleInterestByDate.set(
+      event.date,
+      (visibleInterestByDate.get(event.date) ?? 0) + event.visibleInterest,
+    );
+  }
 
   const simulate = (overrides: Map<string, number>) => {
     let p = 0;
@@ -412,13 +421,14 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
       p += event.principalFlow;
       l += event.principalFlow * event.rate;
 
+      const dayVisibleInterest = visibleInterestByDate.get(event.date) ?? 0;
       if (
         figures &&
         isLocal &&
-        Math.abs(event.visibleInterest + taxPaidOut - figures.paidOutInterest) > 0.011
+        Math.abs(dayVisibleInterest + taxPaidOut - figures.paidOutInterest) > 0.011
       ) {
         warnings.push(
-          `Bank reports ${round2(figures.paidOutInterest)} interest paid out on ${event.date}, but the charge's interest lines (+ tax) sum to ${round2(event.visibleInterest + taxPaidOut)}`,
+          `Bank reports ${round2(figures.paidOutInterest)} interest paid out on ${event.date}, but the deposit's interest lines that day (+ tax) sum to ${round2(dayVisibleInterest + taxPaidOut)}`,
         );
       }
 
