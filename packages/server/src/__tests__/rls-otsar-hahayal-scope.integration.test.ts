@@ -4,12 +4,13 @@ import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
 
 /**
- * Read scope and write target on the Otsar Hahayal raw tables.
+ * Read scope and write target on the Otsar Hahayal and Bank Leumi raw tables.
  *
- * `2026-11-14T12-00-00.rls-scope-otsar-hahayal-tables.sql` moved their reads from the single
+ * `2026-11-14T12-00-00.rls-scope-otsar-hahayal-tables.sql` and
+ * `2026-12-02T14-00-00.rls-scope-leumi-tables.sql` moved their reads from the single
  * write-target business to the request's authorized scope, and added the two RESTRICTIVE
  * policies that keep UPDATE and DELETE on the write target. Each half is asserted here for each
- * of the three tables:
+ * of the six tables:
  *
  * - reads follow the scope: a request spanning two businesses sees both businesses' raw rows.
  *   Before the migration it saw one, silently — which is what dropped Otsar Hahayal balances
@@ -84,6 +85,48 @@ const TABLES: RawTable[] = [
                '2020-01-01', '2020-01-01', 'rls-otsar-scope', 1, 1, '', 0, 'ILS', 'ILS',
                $3::int)`,
   },
+  {
+    name: 'leumi_ils_account_transactions',
+    rows: {
+      [A]: '07a50000-0000-4000-8000-0000000004a0',
+      [B]: '07a50000-0000-4000-8000-0000000004b0',
+    },
+    textColumn: 'description',
+    insert: `INSERT INTO accounter_schema.leumi_ils_account_transactions (
+               id, owner_id, account_number, date, effective_date, amount, credit, debit,
+               description, running_balance, reference_number, check_number, fitid, type_code,
+               additional_activity_type, extension_type_code, segmentation_flag,
+               credit_card_index, if_link)
+             VALUES ($1, $2, 'rls-test', '2020-01-01', '2020-01-01', 1, 1, 0, 'rls-leumi-scope',
+               100, 0, 0, $3::text, 0, 0, 0, 0, 0, 0)`,
+  },
+  {
+    name: 'leumi_foreign_account_transactions',
+    rows: {
+      [A]: '07a50000-0000-4000-8000-0000000005a0',
+      [B]: '07a50000-0000-4000-8000-0000000005b0',
+    },
+    textColumn: 'description',
+    insert: `INSERT INTO accounter_schema.leumi_foreign_account_transactions (
+               id, owner_id, account_number, currency, date, description, reference, debit,
+               credit, balance)
+             VALUES ($1, $2, 'rls-test', 'USD', '2020-01-01', 'rls-leumi-scope', $3::text, 0, 1,
+               100)`,
+  },
+  {
+    name: 'leumi_creditcard_transactions',
+    rows: {
+      [A]: '07a50000-0000-4000-8000-0000000006a0',
+      [B]: '07a50000-0000-4000-8000-0000000006b0',
+    },
+    textColumn: 'merchant_name',
+    insert: `INSERT INTO accounter_schema.leumi_creditcard_transactions (
+               id, owner_id, card_last4, related_account_number, card_transaction_id, deal_date,
+               debit_date, merchant_name, deal_amount, deal_currency_code, charge_amount,
+               charge_currency, transaction_type, table_id)
+             VALUES ($1, $2, '0000', 'rls-test', $3::text, '2020-01-01', '2020-01-01',
+               'rls-leumi-scope', 1, 'ILS', 1, 'ILS', 0, 0)`,
+  },
 ];
 
 const GRANTS = TABLES.map(table => ({ table: table.name, privileges: 'SELECT, UPDATE, DELETE' }));
@@ -132,7 +175,7 @@ async function deletedRows(client: PoolClient, table: RawTable, rowId: string): 
   });
 }
 
-describe('RLS on the Otsar Hahayal raw tables: reads follow the scope, writes the target', () => {
+describe('RLS on the Otsar Hahayal and Leumi raw tables: reads follow the scope, writes the target', () => {
   let db: TestDatabase;
   let pool: Pool;
 
