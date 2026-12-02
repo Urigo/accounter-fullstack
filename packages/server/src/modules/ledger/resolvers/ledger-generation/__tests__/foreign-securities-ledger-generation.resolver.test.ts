@@ -15,7 +15,6 @@ import type { SecurityExecutionRow } from '../../../../foreign-securities/types.
 import { MiscExpensesProvider } from '../../../../misc-expenses/providers/misc-expenses.provider.js';
 import { TransactionsProvider } from '../../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../../transactions/types.js';
-import { LedgerProvider } from '../../../providers/ledger.provider.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../../types.js';
 import { generateLedgerRecordsForForeignSecurities } from '../foreign-securities-ledger-generation.resolver.js';
 import {
@@ -43,7 +42,7 @@ vi.mock('../../../../charges/helpers/common.helper.js', async importOriginal => 
  *    debited to a withholding-tax category;
  *  - a sale or a redemption credits the securities account with the FIFO purchase cost and books
  *    the difference as a price gain or loss; a second, local-currency entry books its rate PnL, so
- *    the securities account gives up the units at the rate it carries them at.
+ *    the securities account gives up the units at the rate they were bought at.
  *
  * All IDs, amounts, rates and dates below are made up.
  */
@@ -81,14 +80,13 @@ const USD_RATE = 3.5;
 const LATER_DAY: TimelessDateString = '2025-03-19';
 const LATER_USD_RATE = 3.6;
 const LAST_YEAR_END: TimelessDateString = '2024-12-31';
-/**
- * The day's rate, a later day's, and the day's again at the last year-end, so lots held over it
- * carry no rate PnL
- */
+/** Purchase days of lots that tests sell, priced at the day's rate so they carry no rate PnL */
+const FLAT_RATE_PURCHASE_DAYS: TimelessDateString[] = ['2023-01-10', '2023-06-10', '2024-06-01'];
+/** The day's rate, a later day's, and the day's again on the flat-rate purchase days */
 const RATES: MockRate[] = [
   [Currency.Usd, DAY, USD_RATE],
   [Currency.Usd, LATER_DAY, LATER_USD_RATE],
-  [Currency.Usd, LAST_YEAR_END, USD_RATE],
+  ...FLAT_RATE_PURCHASE_DAYS.map((day): MockRate => [Currency.Usd, day, USD_RATE]),
 ];
 
 const USD_LABEL = 'דולר ארה"ב';
@@ -277,8 +275,6 @@ type Scenario = {
    * to one dated on each buy's trade date and debited on its value date
    */
   acquisitionTransactions?: Record<string, Partial<IGetTransactionsByChargeIdsResult>>;
-  /** The days the securities account was revalued; defaults to the last year-end */
-  revaluationDates?: TimelessDateString[];
   /** Securities tax categories configured for the tenant; defaults to all of them */
   taxCategories?: Partial<Record<SecuritiesTaxCategoryKey, string>>;
   /** Executions with no cash leg that the charge books directly */
@@ -393,19 +389,6 @@ function makeInjector(scenario: Scenario) {
         makeFinancialEntitiesProvider(scenario.businessIds ?? [BANK_BUSINESS_ID]),
       ],
       [ForeignSecuritiesProvider, foreignSecuritiesProvider],
-      [
-        LedgerProvider,
-        {
-          getLedgerRecordsByFinancialEntityIdLoader: {
-            load: async (entityId: string) =>
-              (scenario.revaluationDates ?? [LAST_YEAR_END]).map(date => ({
-                description: 'Revaluation of account "Foreign securities"',
-                invoice_date: date,
-                debit_entity1: entityId,
-              })),
-          },
-        },
-      ],
     ]),
   );
 
@@ -633,7 +616,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       ]);
     });
 
-    it('measures the rate PnL of a lot held over a year-end from that year-end', async () => {
+    it('measures the rate PnL of a lot held over a year-end from its purchase rate', async () => {
       const transaction = buildTransaction({ id: 'transaction-sale', amount: '1100' });
       const sale = saleExecution(10, 1100);
 
@@ -641,32 +624,12 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         transactions: [transaction],
         executions: { [transaction.id]: sale },
         history: [buyExecution('execution-buy', '2024-06-10', 10, 1000), sale],
-        // the year-end revaluation carried the lot from its purchase rate to 3.60
-        rates: [
-          [Currency.Usd, DAY, USD_RATE],
-          [Currency.Usd, LAST_YEAR_END, 3.6],
-        ],
-      });
-
-      expect(errors).toEqual([]);
-      expect(records.map(summarize)[1]).toEqual(
-        localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 100),
-      );
-    });
-
-    it('keeps a lot held over a year-end that was never revalued at the rate it was booked at', async () => {
-      const transaction = buildTransaction({ id: 'transaction-sale', amount: '1100' });
-      const sale = saleExecution(10, 1100);
-
-      const { records, errors } = await generate({
-        transactions: [transaction],
-        executions: { [transaction.id]: sale },
-        history: [buyExecution('execution-buy', '2024-06-10', 10, 1000), sale],
+        // the year-end revaluation carried the lot to 3.60; the sale still measures from 3.40
         rates: [
           [Currency.Usd, DAY, USD_RATE],
           [Currency.Usd, '2024-06-10', 3.4],
+          [Currency.Usd, LAST_YEAR_END, 3.6],
         ],
-        revaluationDates: [],
       });
 
       expect(errors).toEqual([]);
@@ -721,7 +684,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         event_date: TRADED_ON,
       });
 
-      it('carries a lot bought before the year-end and debited after it at the year-end rate', async () => {
+      it('measures a lot bought before the year-end and debited after it from its debit rate', async () => {
         const buyTransaction = straddling({ id: 'transaction-buy', amount: '-1000' });
         const saleTransaction = buildTransaction({ id: 'transaction-sale', amount: '1100' });
         const buy = buyExecution('execution-buy', TRADED_ON, 10, 1000);
@@ -744,17 +707,15 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         });
 
         expect([...bought.errors, ...sold.errors]).toEqual([]);
-        // the year-end revaluation counted the buy, by its trade day, and moved it to 3.60
+        // the buy is booked at its debit's rate, 3.80, and the sale measures from it
         expect(sold.records.map(summarize)[1]).toEqual(
-          // 1,000 × (3.50 − 3.60)
-          localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 100),
+          // 1,000 × (3.50 − 3.80)
+          localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 300),
         );
-        // the buy is booked at 3.80, the year-end revaluation moves it to 3.60, and the sale
-        // gives up what that leaves
-        const revaluation = 1000 * (3.6 - 3.8);
+        // the buy and the sale net the securities account out on their own, so what the year-end
+        // revaluation moved the lot by (to 3.60) is left over, for the next one to reverse
         const securitiesBalance =
-          (netByEntity([...bought.records, ...sold.records], 'local').get(SECURITIES_USD) ?? 0) +
-          revaluation;
+          netByEntity([...bought.records, ...sold.records], 'local').get(SECURITIES_USD) ?? 0;
         expect(securitiesBalance).toBeCloseTo(0, 6);
       });
 
@@ -770,7 +731,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         });
 
         expect(errors).toEqual([]);
-        // the year-end revaluation counted the units as gone, so they are still carried at 3.40
+        // the units are measured from their purchase rate, 3.40
         expect(records.map(summarize)[1]).toEqual(
           // 1,000 × (3.80 − 3.40)
           localRecord(SECURITIES_USD, TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN, 400),
