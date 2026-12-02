@@ -1,4 +1,5 @@
 import { type ReactElement } from 'react';
+import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 
 type Props = {
   taxCategory: {
@@ -8,5 +9,10 @@ type Props = {
 };
 
 export const TaxCategory = ({ taxCategory }: Props): ReactElement => {
-  return <p className="text-sm font-medium">{taxCategory?.name}</p>;
+  const { id, name } = taxCategory ?? {};
+  return (
+    <p className="text-sm font-medium">
+      {id ? <FinancialEntityLink entity={{ id, name, __typename: 'TaxCategory' }} /> : name}
+    </p>
+  );
 };

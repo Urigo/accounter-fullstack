@@ -44,6 +44,7 @@ import { DownloadCSV } from './download-csv.js';
             raw
           }
           business {
+            __typename
             id
             name
           }

@@ -16,6 +16,8 @@ import {
   TableHeader,
   TableRow,
 } from '../../../ui/table.js';
+import { useReportLabels, type LabelKey, type ReportLang } from './i18n.js';
+import { Ltr } from './ltr.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -41,20 +43,22 @@ import {
   }
 `;
 
-const REFUND_MODE_LABELS: Record<DepreciationRefundMode, string> = {
-  FROM_ACTIVATION: 'From activation',
-  FROM_REFUND_DATE: 'From refund date',
+const REFUND_MODE_LABEL_KEYS: Record<DepreciationRefundMode, LabelKey> = {
+  FROM_ACTIVATION: 'refundModeFromActivation',
+  FROM_REFUND_DATE: 'refundModeFromRefundDate',
 };
 
 type Props = {
   records: FragmentType<typeof DepreciationReportCostRefundsFragmentDoc>[];
+  lang: ReportLang;
 };
 
 /**
  * The report year's cost refunds: corrections to cost, not disposals. The correction is the
  * depreciation they reverse, booked as ordinary income.
  */
-export const DepreciationCostRefundsTable = ({ records }: Props): ReactElement | null => {
+export const DepreciationCostRefundsTable = ({ records, lang }: Props): ReactElement | null => {
+  const t = useReportLabels(lang);
   const rows = records
     .map(record => getFragmentData(DepreciationReportCostRefundsFragmentDoc, record))
     .flatMap(record => record.costRefunds.map(refund => ({ record, refund })))
@@ -69,33 +73,35 @@ export const DepreciationCostRefundsTable = ({ records }: Props): ReactElement |
 
   return (
     <div className="mt-8">
-      <h3 className="text-lg font-bold mb-2">Cost Refunds During the Year</h3>
+      <h3 className="text-lg font-bold mb-2">{t('costRefundsTitle')}</h3>
       <Table>
         <TableHeader>
           <TableRow className="border-b border-black">
-            <TableHead>Asset</TableHead>
-            <TableHead>Refund Date</TableHead>
-            <TableHead>Mode</TableHead>
-            <TableHead>Cost Reduction</TableHead>
-            <TableHead>Depreciation Correction</TableHead>
+            <TableHead>{t('asset')}</TableHead>
+            <TableHead>{t('refundDate')}</TableHead>
+            <TableHead>{t('refundMode')}</TableHead>
+            <TableHead>{t('costReduction')}</TableHead>
+            <TableHead>{t('depreciationCorrection')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map(({ record, refund }) => {
-            const mode = REFUND_MODE_LABELS[refund.refundMode ?? 'FROM_ACTIVATION'];
+            const mode = t(REFUND_MODE_LABEL_KEYS[refund.refundMode ?? 'FROM_ACTIVATION']);
             return (
               <TableRow key={refund.id}>
                 <TableCell>
                   <Link className="underline" to={ROUTES.CHARGES.DETAIL(record.chargeId)}>
-                    {record.description ?? 'Asset'}
+                    <bdi>{record.description ?? t('asset')}</bdi>
                   </Link>
                   {refund.description && (
-                    <span className="block text-xs text-muted-foreground">
+                    <span dir="auto" className="block text-xs text-muted-foreground">
                       {refund.description}
                     </span>
                   )}
                 </TableCell>
-                <TableCell>{formatTimelessDate(refund.disposalDate, 'dd/MM/yyyy')}</TableCell>
+                <TableCell>
+                  <Ltr>{formatTimelessDate(refund.disposalDate, 'dd/MM/yyyy')}</Ltr>
+                </TableCell>
                 <TableCell>
                   {refund.charge ? (
                     <Link className="underline" to={ROUTES.CHARGES.DETAIL(refund.charge.id)}>
@@ -105,24 +111,32 @@ export const DepreciationCostRefundsTable = ({ records }: Props): ReactElement |
                     mode
                   )}
                 </TableCell>
-                <TableCell>{formatStringifyAmount(refund.costReduction.raw, 0)}</TableCell>
-                <TableCell>{formatStringifyAmount(refund.depreciationCorrection.raw, 0)}</TableCell>
+                <TableCell>
+                  <Ltr>{formatStringifyAmount(refund.costReduction.raw, 0)}</Ltr>
+                </TableCell>
+                <TableCell>
+                  <Ltr>{formatStringifyAmount(refund.depreciationCorrection.raw, 0)}</Ltr>
+                </TableCell>
               </TableRow>
             );
           })}
           <TableRow className="font-bold border-b border-black">
-            <TableCell colSpan={3}>Total</TableCell>
+            <TableCell colSpan={3}>{t('total')}</TableCell>
             <TableCell>
-              {formatStringifyAmount(
-                total(row => row.refund.costReduction.raw),
-                0,
-              )}
+              <Ltr>
+                {formatStringifyAmount(
+                  total(row => row.refund.costReduction.raw),
+                  0,
+                )}
+              </Ltr>
             </TableCell>
             <TableCell>
-              {formatStringifyAmount(
-                total(row => row.refund.depreciationCorrection.raw),
-                0,
-              )}
+              <Ltr>
+                {formatStringifyAmount(
+                  total(row => row.refund.depreciationCorrection.raw),
+                  0,
+                )}
+              </Ltr>
             </TableCell>
           </TableRow>
         </TableBody>
