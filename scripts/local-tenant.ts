@@ -61,7 +61,12 @@ async function assertMigrated(client: pg.Client): Promise<void> {
 
 async function createTenant(
   client: pg.Client,
-  { name, rotateApiKey }: { name: string; rotateApiKey: boolean },
+  {
+    name,
+    governmentId,
+    registrationDate,
+    rotateApiKey,
+  }: { name: string; governmentId: string; registrationDate: string; rotateApiKey: boolean },
 ): Promise<TenantResult> {
   // Imported here, after the target was checked: these modules load .env when imported.
   const [{ seedAdminCore }, { seedCountries }] = await Promise.all([
@@ -97,6 +102,18 @@ async function createTenant(
       `INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($1, $1)
        ON CONFLICT (id) DO NOTHING`,
       [businessId],
+    );
+
+    // `bootstrapNewClient` requires both, and the admin record exposes them as non-null: without
+    // them the business's Admin and Accounts tabs do not load. An existing value is kept.
+    await client.query(
+      `UPDATE accounter_schema.businesses SET vat_number = COALESCE(vat_number, $2) WHERE id = $1`,
+      [businessId, governmentId],
+    );
+    await client.query(
+      `UPDATE accounter_schema.businesses_admin
+       SET registration_date = COALESCE(registration_date, $2::date) WHERE id = $1`,
+      [businessId, registrationDate],
     );
 
     // The owner. No Auth0 user: dev auth resolves the membership by user_id alone.

@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { makeUUID } from '../../../shared/helpers/deterministic-uuid.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -23,6 +24,8 @@ import type {
 
 export interface BootstrapClientInput {
   businessName: string;
+  governmentId: string;
+  registrationDate: TimelessDateString;
   countryCode: string;
   locality?: string | null;
   dateEstablished?: string | null;
@@ -92,6 +95,8 @@ export class AdminOnboardingProvider {
     return this.db.transaction(async client => {
       const {
         businessName,
+        governmentId: rawGovernmentId,
+        registrationDate,
         countryCode,
         locality,
         dateEstablished,
@@ -99,6 +104,15 @@ export class AdminOnboardingProvider {
         ownerEmail,
         ownerRole,
       } = input;
+
+      // The admin record exposes both as non-null, and every report keyed on the business needs
+      // them, so a tenant is never created without them.
+      const governmentId = rawGovernmentId.trim();
+      if (!governmentId) {
+        throw new GraphQLError('A government ID is required to create a business', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
 
       // 0. Ensure country reference data (no RLS on countries table). The whole list, not only
       // the tenant's own country: the table is what `businesses.country` references and what
@@ -134,6 +148,7 @@ export class AdminOnboardingProvider {
         {
           ownerId: adminEntityId,
           country: countryCode,
+          governmentId,
         },
         client,
       );
@@ -143,6 +158,10 @@ export class AdminOnboardingProvider {
 
       // Register as an admin-managed business (required for business_users FK)
       await this.adminBusinessesProvider.insertAdminBusiness(adminEntityId, client);
+      await this.adminBusinessesProvider.updateAdminBusiness(
+        { id: adminEntityId, registrationDate },
+        client,
+      );
 
       // 2. Authority businesses
       const authorityBusinessIds: Record<string, string> = {};

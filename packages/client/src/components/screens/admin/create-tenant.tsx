@@ -37,6 +37,10 @@ const currentYear = new Date().getFullYear();
 
 const formSchema = z.object({
   businessName: z.string().trim().min(1, 'Business name is required'),
+  governmentId: z.string().trim().min(1, 'Government ID is required'),
+  registrationDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Registration date is required (YYYY-MM-DD)'),
   countryCode: z.string().min(1, 'Country is required'),
   ownerEmail: z.email('Please enter a valid email address'),
   ownerRole: z.enum(['business_owner', 'accountant']),
@@ -57,6 +61,8 @@ type FormValues = z.infer<typeof formSchema>;
 
 const DEFAULT_VALUES: FormValues = {
   businessName: '',
+  governmentId: '',
+  registrationDate: '',
   countryCode: CountryCode.Israel,
   ownerEmail: '',
   ownerRole: 'business_owner',
@@ -97,6 +103,9 @@ export function CreateTenantScreen(): ReactElement {
       const result = await bootstrapNewClient({
         input: {
           businessName: values.businessName.trim(),
+          governmentId: values.governmentId.trim(),
+          // Validated as YYYY-MM-DD by the schema above.
+          registrationDate: values.registrationDate as TimelessDateString,
           countryCode: values.countryCode,
           ownerEmail,
           ownerRole: values.ownerRole,
@@ -215,6 +224,34 @@ export function CreateTenantScreen(): ReactElement {
                   </FormItem>
                 )}
               />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="governmentId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Government ID</FormLabel>
+                      <FormControl>
+                        <Input inputMode="numeric" placeholder="515555555" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="registrationDate"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Registration date</FormLabel>
+                      <FormControl>
+                        <Input type="date" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
               <FormField
                 control={form.control}
                 name="countryCode"
