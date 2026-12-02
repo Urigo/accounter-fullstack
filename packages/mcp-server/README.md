@@ -23,7 +23,8 @@ See the design docs:
   guide for users: every assistant, step by step
 - [`docs/connecting-clients.md`](./docs/connecting-clients.md) — the same for operators: the Auth0
   app record for Claude and Cursor, and what each client that is not configured yet would need
-- [`docs/submission-checklist.md`](./docs/submission-checklist.md) — connector submission readiness
+- [`docs/connector-gaps-and-decisions.md`](./docs/connector-gaps-and-decisions.md) and
+  [`docs/todo.md`](./docs/todo.md) — what still stands between the connector and a published listing
 
 ## Status
 

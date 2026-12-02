@@ -4,10 +4,6 @@ Findings from the first end-to-end Claude Desktop ↔ `@accounter/mcp-server` co
 (2026-07-30/31). The connector works locally; this records what stands between that and a
 production/published connector, and what still needs a decision.
 
-Complements [`submission-checklist.md`](./submission-checklist.md) — none of the gaps below appear
-there, and its "Authentication & OAuth discovery" section is marked fully complete while gap 1 is
-outstanding.
-
 Setup instructions live in [`connecting-clients.md`](./connecting-clients.md) (production clients)
 and [`local-development.md`](./local-development.md). The completed owner-scoping effort is reviewed
 in [`owner-scoping-review.md`](./owner-scoping-review.md), which also records findings not tracked
@@ -114,11 +110,14 @@ This is a design decision to make consciously, not a bug to fix.
 `MCP_PUBLIC_BASE_URL` and the connector URL. Rotated twice in a single session. Production needs a
 stable domain with real TLS; ongoing development wants a named tunnel.
 
-### 6. `submission-checklist.md` omits client registration — **low-medium**
+### 6. `submission-checklist.md` omits client registration — **closed (moot)**
 
-The checklist covers the server's OAuth discovery obligations but never mentions DCR or how clients
-obtain credentials, so it reads as complete while gap 1 is open. Add a client-registration line item
-and list gap 1 under "Known gaps to disclose at submission".
+The checklist covered the server's OAuth discovery obligations but never mentioned DCR or how
+clients obtain credentials, so it read as complete while gap 1 was open.
+
+**Resolution.** The checklist itself was removed in the MCP docs cleanup (#4109), so there is
+nothing left to correct. This document and [`todo.md`](./todo.md) are where submission readiness is
+tracked; client registration is gap 1 / B1.
 
 ### 7. Connector used the API's auto-created test application — **closed (2026-10)**
 
