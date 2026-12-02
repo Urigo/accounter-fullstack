@@ -20,8 +20,8 @@ FROM
   formatted_merged_tables
 WHERE
   (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   )
   AND event_date::date >= '2019-12-01'::TIMESTAMP
   AND financial_accounts_to_balance = 'no'
@@ -60,8 +60,8 @@ FROM
   formatted_merged_tables
 WHERE
   (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   )
   AND event_date::date >= '2019-12-31'::TIMESTAMP
   AND financial_entity = 'Dotan Simha'
@@ -132,8 +132,8 @@ FROM
   accounter_schema.future_transactions
 WHERE
   (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   )
   AND event_date::date >= '2019-12-01'::TIMESTAMP
   AND financial_accounts_to_balance = 'no'
@@ -164,9 +164,9 @@ FROM
   formatted_merged_tables
 WHERE
   (
-    account_number = 1082
-    OR account_number = 466803
-    OR account_number = 1074
+    account_number = 1002
+    OR account_number = 100001
+    OR account_number = 1003
   )
   AND event_date::date >= '2019-12-01'::TIMESTAMP
   AND personal_category <> 'conversion'

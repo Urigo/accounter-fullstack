@@ -3,7 +3,7 @@ SELECT
 FROM
   accounter_schema.all_transactions
 WHERE
-  account_number IN ('2733', '61066')
+  account_number IN ('1001', '100002')
   AND event_date::TEXT::date >= (
     DATE_TRUNC('month', TO_DATE('2021-04-01', 'YYYY-MM-DD'))
   )::date
@@ -17,7 +17,7 @@ SELECT
 FROM
   accounter_schema.all_transactions
 WHERE
-  account_number IN ('466803', '1074', '1082')
+  account_number IN ('100001', '1003', '1002')
   AND event_date >= DATE_TRUNC('month', TO_DATE('2021-04-01', 'YYYY-MM-DD'))
   AND event_date <= DATE_TRUNC('month', TO_DATE('2021-04-01', 'YYYY-MM-DD')) + INTERVAL '1 month' - INTERVAL '1 day'
   AND vat > 0;
