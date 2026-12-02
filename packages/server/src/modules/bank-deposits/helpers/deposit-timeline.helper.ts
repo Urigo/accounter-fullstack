@@ -66,6 +66,8 @@ export type DepositTaxEventRow = {
   id: string;
   date: TimelessDateString;
   actionTypeDescription: string;
+  /** The bank's product name: the rows of one deposit event share it */
+  productName?: string | null;
   /** Taxable amount (gross interest), local currency */
   taxEventAmount: number;
   /** Tax charged, local currency */
@@ -206,7 +208,8 @@ function toEvents(movements: readonly DepositMovement[]): DepositEvent[] {
  *
  * Rows carry no deposit id. A row belongs to the deposit with a principal event on the row's date.
  * When several deposits have an event that day, a paid-out ("משיכה" / "פרעון") row goes to the
- * deposit whose visible interest that day fits it best, and a capitalized row is split by each
+ * deposit whose visible interest that day fits it best. A capitalized row goes with the paid-out row
+ * of the same product that day (the two are one deposit event); without one, it is split by each
  * deposit's principal before the event (flagged as allocated). Rows with no deposit event that day
  * are unmatched — usually a deposit charge not yet assigned to its deposit.
  *
@@ -247,8 +250,8 @@ export function matchDepositTaxEvents(
     return created;
   };
 
-  for (const row of rows) {
-    const candidates = depositEvents
+  const candidatesFor = (row: DepositTaxEventRow) =>
+    depositEvents
       .map(d => ({
         depositId: d.depositId,
         event: d.events.find(e => e.altDates.has(row.date)),
@@ -269,7 +272,38 @@ export function matchDepositTaxEvents(
           totalPrincipalFlow: number;
         } => !!c.event,
       );
+  type Candidate = ReturnType<typeof candidatesFor>[number];
+  /** The candidate whose interest line that day fits a paid-out row best */
+  const bestFit = (targets: Candidate[], row: DepositTaxEventRow) => {
+    const tax = row.debitAmount - row.crditAmount;
+    return targets.reduce((best, c) =>
+      Math.abs(c.event.visibleInterest + tax - row.taxEventAmount) <
+      Math.abs(best.event.visibleInterest + tax - row.taxEventAmount)
+        ? c
+        : best,
+    );
+  };
 
+  // The rows of one deposit event share the date and the product: on a day several deposits share,
+  // a capitalized row goes with the deposit its product's paid-out row goes to (null: ambiguous)
+  const productEventKey = (row: DepositTaxEventRow) =>
+    row.productName ? `${row.date}|${row.productName}` : null;
+  const paidOutDepositByProductEvent = new Map<string, string | null>();
+  for (const row of rows) {
+    const key = productEventKey(row);
+    if (!key || classifyTaxRow(row.actionTypeDescription) !== 'PAID_OUT') continue;
+    const candidates = candidatesFor(row);
+    if (candidates.length === 0) continue;
+    const depositId = bestFit(candidates, row).depositId;
+    const known = paidOutDepositByProductEvent.get(key);
+    paidOutDepositByProductEvent.set(
+      key,
+      known === undefined || known === depositId ? depositId : null,
+    );
+  }
+
+  for (const row of rows) {
+    let candidates = candidatesFor(row);
     if (candidates.length === 0) {
       unmatched.push(row);
       continue;
@@ -277,10 +311,16 @@ export function matchDepositTaxEvents(
 
     const tax = row.debitAmount - row.crditAmount;
     const kind = classifyTaxRow(row.actionTypeDescription);
+    const pairedKey = productEventKey(row);
+    const pairedDepositId = pairedKey ? paidOutDepositByProductEvent.get(pairedKey) : undefined;
+    if (kind === 'CAPITALIZED' && candidates.length > 1 && pairedDepositId) {
+      const paired = candidates.filter(c => c.depositId === pairedDepositId);
+      if (paired.length) candidates = paired;
+    }
     // the withdrawal that empties the deposit (the deposit's flows take out at least the principal
     // put in; the excess is capitalized interest): the bank has nothing left to capitalize into.
     // Independent of dates, since the event may have been matched through one of its alt dates.
-    const isClosingEvent = (c: (typeof candidates)[number]) =>
+    const isClosingEvent = (c: Candidate) =>
       c.event === c.lastEvent && c.event.principalFlow < 0 && c.totalPrincipalFlow <= EPSILON;
     const closingCandidates = candidates.filter(isClosingEvent);
     const isPaidOut = kind === 'PAID_OUT' || (kind === 'UNKNOWN' && closingCandidates.length > 0);
@@ -292,15 +332,7 @@ export function matchDepositTaxEvents(
     if (candidates.length === 1 || isPaidOut) {
       // an unknown row is paid out only on a closing event, so it can only land on one
       const targets = kind === 'UNKNOWN' && isPaidOut ? closingCandidates : candidates;
-      const target =
-        targets.length === 1
-          ? targets[0]
-          : targets.reduce((best, c) =>
-              Math.abs(c.event.visibleInterest + tax - row.taxEventAmount) <
-              Math.abs(best.event.visibleInterest + tax - row.taxEventAmount)
-                ? c
-                : best,
-            );
+      const target = targets.length === 1 ? targets[0] : bestFit(targets, row);
       const figures = figuresFor(target.depositId, target.event.date);
       figures.rowIds.push(row.id);
       if (unknownWarning) figures.warnings.push(unknownWarning);

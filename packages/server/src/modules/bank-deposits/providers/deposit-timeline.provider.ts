@@ -165,6 +165,7 @@ export class DepositTimelineProvider {
             id: r.id,
             date: r.executing_date,
             actionTypeDescription: r.action_type_description,
+            productName: r.short_product_name,
             taxEventAmount: Number(r.tax_event_amount),
             debitAmount: Number(r.debit_amount),
             crditAmount: Number(r.crdit_amount),
