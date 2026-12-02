@@ -276,6 +276,11 @@ export const ROUTES = {
     DETAIL: (entity: FinancialEntityRef) => getFinancialEntityHref(entity),
   },
   SORT_CODES: '/sort-codes',
+
+  ADMIN: {
+    /** Super-admin only: create a client tenant and its owner's invitation. */
+    CREATE_TENANT: '/admin/create-tenant',
+  },
 } as const;
 
 /**
