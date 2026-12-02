@@ -2,6 +2,7 @@ import { useContext, useEffect, type ReactElement, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
 import { FiltersContext } from '@/providers/filters-context.js';
+import { resolveEntityTab } from './resolve-entity-tab.js';
 import { useEntityTab } from './use-entity-tab.js';
 
 export interface EntityTab<T extends string = string> {
@@ -58,12 +59,10 @@ export function EntityPageLayout<T extends string>({
 
   const enabledTabs = tabs.filter(tab => tab.enabled !== false);
   const listedTabs = enabledTabs.filter(tab => tab.listed !== false);
-  const fallbackTab = enabledTabs.some(tab => tab.value === defaultTab)
-    ? defaultTab
-    : (enabledTabs[0]?.value ?? defaultTab);
+  const enabledValues = enabledTabs.map(tab => tab.value);
   const [activeTab, setTab] = useEntityTab(
-    enabledTabs.map(tab => tab.value),
-    fallbackTab,
+    enabledValues,
+    resolveEntityTab(null, enabledValues, defaultTab),
   );
 
   return (
