@@ -40,11 +40,10 @@ default**: `accounter_update_charges_tags` and `accounter_upload_documents` firs
 (`accounter_update_charge`, `accounter_merge_charges`, `accounter_update_transactions`,
 `accounter_update_document`, `accounter_delete_document`, `accounter_create_business`) that let a
 model act on what it finds in the missing-information views, `accounter_update_charges` for a
-categorisation pass over many charges, and the two onboarding tools:
-`accounter_create_client`, which makes a directory business a client, and
-`accounter_create_contract`, which records a client's billing agreement. See
-[Write tools](#write-tools) for the model, and [Known limitations](#known-limitations) for what is
-still out of scope.
+categorisation pass over many charges, and the two onboarding tools: `accounter_create_client`,
+which makes a directory business a client, and `accounter_create_contract`, which records a client's
+billing agreement. See [Write tools](#write-tools) for the model, and
+[Known limitations](#known-limitations) for what is still out of scope.
 
 ## Tools
 
