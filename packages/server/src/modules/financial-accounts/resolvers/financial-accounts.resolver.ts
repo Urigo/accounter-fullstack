@@ -16,6 +16,27 @@ import {
   commonTransactionFields,
 } from './common.js';
 
+/**
+ * The sources `getLatestAccountBalances` labels its branches with. The query
+ * returns the label as text, so it is checked here rather than cast: a branch
+ * added to the query without its enum value fails loudly.
+ */
+const BALANCE_SOURCES = [
+  'POALIM_ILS',
+  'POALIM_FOREIGN',
+  'BANK_DISCOUNT',
+  'OTSAR_HAHAYAL_ILS',
+  'OTSAR_HAHAYAL_FOREIGN',
+] as const satisfies readonly FinancialAccountsModule.FinancialAccountBalanceSource[];
+
+function balanceSource(source: string): (typeof BALANCE_SOURCES)[number] {
+  const known = BALANCE_SOURCES.find(candidate => candidate === source);
+  if (!known) {
+    throw new GraphQLError(`Unknown financial account balance source: ${source}`);
+  }
+  return known;
+}
+
 export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
   Query: {
     allFinancialAccounts: async (_, __, { injector }) => {
@@ -55,7 +76,8 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
       return account;
     },
     currency: row => formatCurrency(row.currency),
-    balance: row => formatFinancialAmount(row.current_balance, row.currency),
+    balance: row => formatFinancialAmount(row.balance, row.currency),
+    source: row => balanceSource(row.source),
     asOfDate: row => row.event_date,
     valueDate: row => row.debit_date,
     transactionId: row => row.transaction_id,

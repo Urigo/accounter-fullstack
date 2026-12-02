@@ -5,7 +5,7 @@ export default gql`
     allFinancialAccounts: [FinancialAccount!]! @requiresAuth
     financialAccountsByOwner(ownerId: UUID!): [FinancialAccount!]! @requiresAuth
     financialAccount(id: UUID!): FinancialAccount! @requiresAuth
-    " The latest balance each bank account reported, per currency (from the running balance on the newest ingested transaction) "
+    " The latest balance each bank account reported, per currency. Only rows a bank positively reported a balance on count; see FinancialAccountBalanceSource "
     financialAccountBalances(
       accountIds: [UUID!]
       " only balances of accounts owned by any of these (admin) businesses "
@@ -14,14 +14,30 @@ export default gql`
     ): [FinancialAccountBalance!]! @requiresAuth
   }
 
-  " A bank-reported balance: the running balance after the newest ingested transaction of one account in one currency "
+  " Which bank feed a balance was read from, and so which rule decided that the row carries one "
+  enum FinancialAccountBalanceSource {
+    " Poalim ILS: the running balance on every movement "
+    POALIM_ILS
+    " Poalim foreign currency: the running balance on every movement "
+    POALIM_FOREIGN
+    " Discount: the balance after each operation "
+    BANK_DISCOUNT
+    " Otsar Hahayal ILS: the closing balance on the row the bank marks as the last of its day "
+    OTSAR_HAHAYAL_ILS
+    " Otsar Hahayal foreign currency: the balance on the rows where the bank states one "
+    OTSAR_HAHAYAL_FOREIGN
+  }
+
+  " A bank-reported balance of one account in one currency, read off the newest ingested transaction the bank reported a balance on "
   type FinancialAccountBalance {
     " account id and currency "
     id: ID!
     account: FinancialAccount!
     currency: Currency!
-    " balance after the transaction, in the account currency "
+    " the balance the bank reported, in the account currency "
     balance: FinancialAmount!
+    " the bank feed the balance was read from "
+    source: FinancialAccountBalanceSource!
     " event date of the transaction that carries the balance "
     asOfDate: TimelessDate!
     " value (debit) date of that transaction, when the bank reported one "

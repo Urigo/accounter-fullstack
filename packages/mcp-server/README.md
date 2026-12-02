@@ -203,12 +203,14 @@ scope, because it _is_ the scope.
   to drift from it. Each row reports its `ownerId` plus the client, period, amount, billing cycle,
   document type, product/plan, and purchase orders.
 - **`accounter_get_account_balances`** — the **bank balance** of each bank account, per currency, as
-  the bank reported it: banks send the running balance after every movement, and the newest ingested
-  transaction of an account in a currency carries the newest one. Every row says which day it is
-  from (`asOfDate`, `daysOld`) and which transaction carries it, so a quiet account's stale balance
-  is visible rather than silent; `asOfDate` in the input gives the balance at the end of a past day.
-  Credit cards are excluded, and deposits and securities are not part of a bank balance. Amounts are
-  never converted: the response carries per-currency `byCurrency` totals and a `caveats` array.
+  the bank reported it. Banks report balances differently — Poalim and Discount on every movement,
+  Otsar Hahayal once per day, and some rows (SWIFT fees, deposits) not at all — so upstream counts
+  only the rows a bank positively reported a balance on and returns the newest per account and
+  currency. Every row says which day it is from (`asOfDate`, `daysOld`), which bank feed it was read
+  from (`source`) and which transaction carries it, so a quiet account's stale balance is visible
+  rather than silent; `asOfDate` in the input gives the balance at the end of a past day. Credit
+  cards are excluded, and deposits and securities are not part of a bank balance. Amounts are never
+  converted: the response carries per-currency `byCurrency` totals and a `caveats` array.
 - **`accounter_list_security_holdings`** — the **securities portfolio**: one row per security with
   units held, weighted average cost per unit bought, totals bought and sold, and the span of the
   ingested trade history. `includeClosed` also returns securities traded but no longer held;

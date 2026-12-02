@@ -83,45 +83,77 @@ const deleteFinancialAccount = sql<IDeleteFinancialAccountQuery>`
       `;
 
 /**
- * The bank's own running balance, read off the newest ingested transaction per
- * (account, currency). Banks report the balance after every movement
- * (`transactions.current_balance`), so the latest row is the latest balance the
- * bank told us about.
+ * The newest balance each bank reported, per (account, currency).
  *
- * Same-day ties are broken by each bank's own ordering, joined through the
- * raw-list key of the source:
- * - Poalim ILS: `serial_number`; Poalim foreign currency: `event_number`.
- * - Discount: `operation_order`. Discount's API returns the day's rows with an
- *   `OperationOrder` position (present on posted and on future entries alike),
- *   and `BalanceAfterOperation` moves with it — so it is the posting order.
- *   `operation_number` is the bank's reference for the movement (reused as the
- *   counter-account hint in the extended transactions view), is 0/NULL for many
- *   rows, and does not follow posting order, so it is not used.
- * - Otsar Hahayal ILS: `last_transaction_of_day`, the bank's own end-of-day
- *   marker (TRUE sorts after FALSE). It only separates the last row from the
- *   rest; two earlier same-day rows still fall through to `created_at`.
- * Sources with no usable sequence (Otsar Hahayal foreign currency, Kraken,
- * Etana, …) fall through to `created_at`. That is only a tie-break of last
- * resort: Discount and Otsar Hahayal are ingested in one multi-row INSERT, so
- * their same-day rows share `created_at` exactly — which is why their own
- * columns are joined above rather than relying on insertion time.
+ * `transactions.current_balance` cannot be read on its own: the column is NOT
+ * NULL, so every ingestion trigger that has no balance to store writes `0`
+ * (Poalim SWIFT fees and deposits, Otsar Hahayal foreign-currency rows the bank
+ * left blank, every card source). A real zero and "the bank said nothing" look
+ * the same there.
+ *
+ * So this is an allowlist. `observations` has one branch per source that does
+ * report a balance, reading it from that source's own raw table with that
+ * source's own rule for which rows carry one and how they are ordered within a
+ * day. A transaction no branch covers is never a balance.
+ *
+ * - Poalim ILS: every row; `serial_number` orders the day.
+ * - Poalim foreign currency: every row; `event_number` orders the day.
+ * - Discount: rows with `balance_after_operation`; `operation_order` orders the
+ *   day. It is the position the bank's API gives the row in the day's list and
+ *   the balance moves with it. `operation_number` is the bank's reference for
+ *   the movement, is 0/NULL for many rows and does not follow posting order.
+ * - Otsar Hahayal ILS: only the row the bank marks `last_transaction_of_day`,
+ *   whose `closing_balance` is the day's closing balance. A day scraped before
+ *   the bank marked its last row contributes nothing, so the previous day's
+ *   closing balance is reported, dated as such.
+ * - Otsar Hahayal foreign currency: only rows whose `balance` the bank filled
+ *   in. The statement carries no ordering, so two such rows on one day fall
+ *   through to insertion time.
+ *
+ * The join back to `transactions` supplies the account, the owner and RLS.
+ * The Otsar Hahayal raw tables are under RLS themselves, read through the
+ * single current business rather than the read scope, so in a multi-business
+ * scope their balances appear only for the current business.
+ *
+ * A new source that reports balances is a new branch here.
  */
 const getLatestAccountBalances = sql<IGetLatestAccountBalancesQuery>`
+  WITH observations AS (
+    SELECT rl.id AS source_id, 'POALIM_ILS' AS source, src.current_balance::NUMERIC AS balance, src.serial_number::BIGINT AS day_sequence
+    FROM accounter_schema.poalim_ils_account_transactions src
+    JOIN accounter_schema.transactions_raw_list rl ON rl.poalim_ils_id = src.id
+    UNION ALL
+    SELECT rl.id, 'POALIM_FOREIGN', src.current_balance::NUMERIC, src.event_number::BIGINT
+    FROM accounter_schema.poalim_foreign_account_transactions src
+    JOIN accounter_schema.transactions_raw_list rl ON rl.poalim_foreign_id = src.id
+    UNION ALL
+    SELECT rl.id, 'BANK_DISCOUNT', src.balance_after_operation::NUMERIC, src.operation_order::BIGINT
+    FROM accounter_schema.bank_discount_transactions src
+    JOIN accounter_schema.transactions_raw_list rl ON rl.bank_discount_id = src.id
+    WHERE src.balance_after_operation IS NOT NULL
+    UNION ALL
+    SELECT rl.id, 'OTSAR_HAHAYAL_ILS', src.closing_balance::NUMERIC, NULL::BIGINT
+    FROM accounter_schema.otsar_hahayal_ils_account_transactions src
+    JOIN accounter_schema.transactions_raw_list rl ON rl.otsar_hahayal_ils_id = src.id
+    WHERE src.last_transaction_of_day
+    UNION ALL
+    SELECT rl.id, 'OTSAR_HAHAYAL_FOREIGN', src.balance::NUMERIC, NULL::BIGINT
+    FROM accounter_schema.otsar_hahayal_foreign_account_transactions src
+    JOIN accounter_schema.transactions_raw_list rl ON rl.otsar_hahayal_foreign_id = src.id
+    WHERE src.balance IS NOT NULL
+  )
   SELECT DISTINCT ON (t.account_id, t.currency)
     t.id AS transaction_id,
     t.account_id,
     t.owner_id,
     t.currency::TEXT AS currency,
-    t.current_balance,
+    o.balance AS "balance!",
+    o.source AS "source!",
     t.event_date,
     t.debit_date
-  FROM accounter_schema.transactions t
+  FROM observations o
+  JOIN accounter_schema.transactions t ON t.source_id = o.source_id
   JOIN accounter_schema.financial_accounts fa ON fa.id = t.account_id
-  LEFT JOIN accounter_schema.transactions_raw_list rl ON rl.id = t.source_id
-  LEFT JOIN accounter_schema.poalim_ils_account_transactions pi ON pi.id = rl.poalim_ils_id
-  LEFT JOIN accounter_schema.poalim_foreign_account_transactions pf ON pf.id = rl.poalim_foreign_id
-  LEFT JOIN accounter_schema.bank_discount_transactions bd ON bd.id = rl.bank_discount_id
-  LEFT JOIN accounter_schema.otsar_hahayal_ils_account_transactions oi ON oi.id = rl.otsar_hahayal_ils_id
   WHERE fa.type = 'BANK_ACCOUNT'
     AND ($isAccountIds = 0 OR t.account_id IN $$accountIds)
     AND ($isOwnerIds = 0 OR t.owner_id IN $$ownerIds)
@@ -130,9 +162,9 @@ const getLatestAccountBalances = sql<IGetLatestAccountBalancesQuery>`
     t.account_id,
     t.currency,
     t.event_date DESC,
-    COALESCE(pi.serial_number, pf.event_number, bd.operation_order) DESC NULLS LAST,
-    oi.last_transaction_of_day DESC NULLS LAST,
-    t.created_at DESC;`;
+    o.day_sequence DESC NULLS LAST,
+    t.created_at DESC,
+    t.id DESC;`;
 
 @Injectable({
   scope: Scope.Operation,
