@@ -184,9 +184,12 @@ export function DepositsTransactionsTable({
   const timeline = data?.deposit?.timeline;
   // the deposit loaded but its timeline couldn't be built: the table shows the transactions only
   const timelineMissing = !!data?.deposit && !timeline;
+  // the server repeats some deposit-level warnings on a step (the ledger reads step warnings only)
   const timelineWarnings = [
-    ...(timeline?.warnings ?? []),
-    ...(timeline?.steps.flatMap(step => step.warnings) ?? []),
+    ...new Set([
+      ...(timeline?.warnings ?? []),
+      ...(timeline?.steps.flatMap(step => step.warnings) ?? []),
+    ]),
   ];
   const unmatchedTaxEvents = timeline?.unmatchedTaxEvents ?? [];
 
