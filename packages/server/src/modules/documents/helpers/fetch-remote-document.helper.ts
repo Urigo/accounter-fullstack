@@ -50,10 +50,10 @@ export const ALLOWED_REMOTE_MIME_TYPES = new Set<string>(ALLOWED_REMOTE_MIME_TYP
 /**
  * Content types that say nothing about the file. Some hosts serve real
  * documents this way — Stripe's hosted invoice and receipt PDF links answer with
- * `application/octet-stream` — so for these, and only these, the type is taken
- * from the file's leading bytes instead (see {@link sniffDocumentType}). A
- * *declared* type outside the allowlist, `text/html` above all, is still refused
- * without looking at the body.
+ * `application/octet-stream` — so for these the type is taken from the file's
+ * leading bytes instead (see {@link sniffDocumentType}), and a body the sniffer
+ * cannot place is refused. A *declared* type outside the allowlist, `text/html`
+ * above all, is still refused without looking at the body.
  */
 export const GENERIC_REMOTE_MIME_TYPES = new Set([
   '',
@@ -227,6 +227,12 @@ export async function assertResolvesToPublicAddress(url: URL, signal: AbortSigna
   }
 }
 
+/** `image/jpg` is a common spelling of `image/jpeg`; neither corrects the other. */
+function sameType(a: string, b: string): boolean {
+  const canonical = (type: string) => (type === 'image/jpg' ? 'image/jpeg' : type);
+  return canonical(a) === canonical(b);
+}
+
 function unsupportedContentType(contentType: string): RemoteDocumentError {
   return new RemoteDocumentError(
     `Unsupported content type "${contentType || 'unknown'}" — expected a PDF or an image. ` +
@@ -243,7 +249,14 @@ function unsupportedContentType(contentType: string): RemoteDocumentError {
 function filenameFromUrl(url: URL, contentType: string, typeFromBytes: boolean): string {
   const extension =
     (contentType === 'application/pdf' ? 'pdf' : contentType.split('/')[1]) || 'bin';
-  const segment = decodeURIComponent(url.pathname.split('/').findLast(Boolean) ?? '');
+  const rawSegment = url.pathname.split('/').findLast(Boolean) ?? '';
+  let segment = rawSegment;
+  try {
+    // A stray `%` (as in `/10%.pdf`) survives URL parsing and makes this throw.
+    segment = decodeURIComponent(rawSegment);
+  } catch {
+    // Keep the raw segment: the name is best-effort, the download already succeeded.
+  }
   const segmentExtension = /\.[a-z0-9]{2,5}$/i;
   if (segment && segmentExtension.test(segment)) {
     return typeFromBytes ? segment.replace(segmentExtension, `.${extension}`) : segment;
@@ -331,21 +344,24 @@ export async function fetchRemoteDocument(rawUrl: string): Promise<File> {
       );
     }
 
-    // A generic declared type is resolved from the bytes, never trusted as-is:
-    // whatever the sniffer cannot place as a PDF or an image is refused.
-    let documentType = contentType;
-    if (isGenericType) {
-      const sniffed = sniffDocumentType(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16)));
-      if (!sniffed) {
-        throw new RemoteDocumentError(
-          `Unsupported content type "${contentType || 'unknown'}" — the file at this URL is not ` +
-            `a PDF or a supported image.`,
-        );
-      }
-      documentType = sniffed;
+    // The bytes decide the type whenever they are recognised. A generic declared
+    // type is never trusted as-is: whatever the sniffer cannot place as a PDF or
+    // an image is refused. An allowlisted declared type the bytes contradict (a
+    // JPEG served as `image/png`) is corrected, so Cloudinary and OCR are told
+    // what the file is. Sniffing cannot refuse a declared allowlisted type: it
+    // only ever returns allowlisted types, and the declared one stands when the
+    // bytes are not recognised.
+    const sniffed = sniffDocumentType(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16)));
+    if (isGenericType && !sniffed) {
+      throw new RemoteDocumentError(
+        `Unsupported content type "${contentType || 'unknown'}" — the file at this URL is not ` +
+          `a PDF or a supported image.`,
+      );
     }
+    const documentType = sniffed && !sameType(sniffed, contentType) ? sniffed : contentType;
+    const typeFromBytes = documentType !== contentType;
 
-    return new File([buffer], filenameFromUrl(url, documentType, isGenericType), {
+    return new File([buffer], filenameFromUrl(url, documentType, typeFromBytes), {
       type: documentType,
     });
   } finally {

@@ -13,3 +13,7 @@ private or loopback address, or doesn't resolve within the fetch's 30-second dea
 An IPv6 literal that embeds an IPv4 address is judged by the address it embeds, whichever way it is
 written. The request's `Accept` header also lists `application/octet-stream`, at low priority, and a file
 typed from its bytes gets the matching extension (`/invoice.bin` holding a PDF is `invoice.pdf`).
+
+A declared allowlisted type that the bytes contradict is corrected (a JPEG served as `image/png` is
+stored as `image/jpeg`), and a URL whose last segment holds a stray `%` no longer fails after the
+download succeeded.

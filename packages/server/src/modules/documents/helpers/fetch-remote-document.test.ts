@@ -34,15 +34,17 @@ const PDF_HEADERS = { 'content-type': 'application/pdf' };
 
 /** A minimal stand-in for `Response`, enough for the helper's use of it. */
 function response(
-  init: { status?: number; headers?: Record<string, string>; body?: string } = {},
+  init: { status?: number; headers?: Record<string, string>; body?: string | Uint8Array } = {},
 ): Response {
   const status = init.status ?? 200;
   const headers = new Headers(init.headers ?? PDF_HEADERS);
+  const body = init.body ?? '%PDF-1.7 fake';
   return {
     status,
     ok: status >= 200 && status < 300,
     headers,
-    arrayBuffer: async () => new TextEncoder().encode(init.body ?? '%PDF-1.7 fake').buffer,
+    arrayBuffer: async () =>
+      (typeof body === 'string' ? new TextEncoder().encode(body) : body).slice().buffer,
   } as unknown as Response;
 }
 
@@ -220,6 +222,52 @@ describe('fetchRemoteDocument', () => {
     const file = await fetchRemoteDocument('https://example.com/files/invoice.bin');
     expect(file.type).toBe('application/pdf');
     expect(file.name).toBe('invoice.pdf');
+  });
+
+  it('corrects a declared image type that the bytes contradict', async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ headers: { 'content-type': 'image/png' }, body: jpeg })),
+    );
+
+    const file = await fetchRemoteDocument('https://example.com/receipt.png');
+    expect(file.type).toBe('image/jpeg');
+    expect(file.name).toBe('receipt.jpeg');
+  });
+
+  it('keeps a declared allowlisted type when the bytes are not recognised', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ headers: { 'content-type': 'image/png' }, body: 'not png' })),
+    );
+
+    const file = await fetchRemoteDocument('https://example.com/receipt.png');
+    expect(file.type).toBe('image/png');
+    expect(file.name).toBe('receipt.png');
+  });
+
+  it('treats image/jpg and image/jpeg as the same type', async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response({ headers: { 'content-type': 'image/jpg' }, body: jpeg })),
+    );
+
+    const file = await fetchRemoteDocument('https://example.com/photo.jpg');
+    expect(file.type).toBe('image/jpg');
+    expect(file.name).toBe('photo.jpg');
+  });
+
+  it('keeps the raw path segment when it cannot be percent-decoded', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response()),
+    );
+
+    const file = await fetchRemoteDocument('https://example.com/reports/10%.pdf');
+    expect(file.name).toBe('10%.pdf');
+    expect(file.type).toBe('application/pdf');
   });
 
   it('accepts a PDF served with no Content-Type at all', async () => {
