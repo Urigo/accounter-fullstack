@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Mutex } from 'async-mutex';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { log, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
 import type { AuthContext } from '../../shared/types/auth.js';
+import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
 import { DBProvider } from './db.provider.js';
+import { SessionLock } from './session-lock.js';
 
 /**
  * Statements that may modify data (or session/schema state). Used to decide
@@ -20,6 +22,27 @@ const DATA_MODIFYING_SQL =
 
 export function isDataModifyingQuery(text: string): boolean {
   return DATA_MODIFYING_SQL.test(text);
+}
+
+/**
+ * How many times a read is sent again after failing only because another statement aborted the
+ * session. Each attempt runs on a newer session than the last, so this only runs out when several
+ * statements of one request fail one after another.
+ */
+const MAX_ABORTED_SESSION_RETRIES = 5;
+
+/** Postgres 25P02: a statement ran in a transaction that an earlier statement had already failed. */
+function isAbortedTransactionError(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === '25P02';
+}
+
+/**
+ * Switches pg's pipeline mode on a checked-out connection. pg reads the flag on every query, so it
+ * can change while nothing is queued on the connection: when a session takes the connection, and
+ * again before it goes back to the pool, so other borrowers get the ordinary one-at-a-time mode.
+ */
+function setPipelineMode(client: PoolClient, on: boolean): void {
+  (client as PoolClient & { pipeline: boolean }).pipeline = on;
 }
 
 /**
@@ -94,6 +117,10 @@ export interface WatchdogOptions {
     lastQuery: string | null;
     operationInFlight: boolean;
     requestAborted: boolean;
+    /** The GraphQL operation that owns the client, when known. */
+    operationName: string | null;
+    /** The request that owns the client, when known. */
+    requestId: string | null;
   }) => void;
 }
 
@@ -134,10 +161,16 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
         lastQuery: client.lastQuery,
         operationInFlight,
         requestAborted,
+        operationName: client.operationName,
+        requestId: client.requestId,
       };
       options.onLeak?.(info);
       void client.dispose().catch(error => {
-        console.error('Watchdog failed to dispose leaked TenantAwareDBClient:', error);
+        log('error', 'db-watchdog-dispose-failed', {
+          error: serializeError(error),
+          operationName: client.operationName,
+          requestId: client.requestId,
+        });
       });
     }
   }, options.intervalMs);
@@ -197,7 +230,20 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
   global: true,
 })
 export class TenantAwareDBClient {
-  private mutex = new Mutex();
+  /**
+   * Reads hold it shared and run concurrently, pipelined on the one connection; everything that
+   * changes the session holds it exclusively. See {@link SessionLock}.
+   */
+  private mutex = new SessionLock();
+  /** Opening the session, shared by the reads that all need it at once. */
+  private sessionOpening: Promise<PoolClient> | null = null;
+  /** Bumped every time a session (transaction) opens, to tell one session from the next. */
+  private sessionGeneration = 0;
+  /**
+   * The newest session a failed read has left aborted, by its {@link sessionGeneration}; 0 until
+   * one has. See {@link sessionAborted}.
+   */
+  private abortedGeneration = 0;
   private storage = new AsyncLocalStorage<boolean>();
   private activeClient: PoolClient | null = null;
   private sessionOpen = false;
@@ -207,7 +253,13 @@ export class TenantAwareDBClient {
   private authContext: AuthContext | null = null;
   private authContextInitialized = false;
   private clientErrorListener: ((error: Error) => void) | null = null;
-  private readonly context: GraphQLModules.GlobalContext | undefined;
+  /**
+   * The owning request's lifecycle state, captured by reference at
+   * construction. Read through this reference — never through the injected
+   * context, which is a per-module copy that misses later assignments and is
+   * emptied when the operation is destroyed. See `DbRequestState`.
+   */
+  private readonly request: DbRequestState | null;
 
   /** Timestamp of the last query issued, for leak detection. See the watchdog. */
   public lastActivityAt = Date.now();
@@ -226,7 +278,7 @@ export class TenantAwareDBClient {
    * OCR — apart from one that has gone away.
    */
   public get operationInFlight(): boolean {
-    return this.context?.executionInFlight === true;
+    return this.request?.executionInFlight === true;
   }
 
   /**
@@ -236,6 +288,21 @@ export class TenantAwareDBClient {
    */
   public get requestAborted(): boolean {
     return this.disposalRequested;
+  }
+
+  /** The GraphQL operation that owns this client, for log lines. */
+  public get operationName(): string | null {
+    return this.request?.operationName ?? null;
+  }
+
+  /** The request that owns this client, for log lines. */
+  public get requestId(): string | null {
+    return this.request?.requestId ?? null;
+  }
+
+  /** Names the request this client belongs to, on every log line it writes. */
+  private get logFields(): { operationName: string | null; requestId: string | null } {
+    return { operationName: this.operationName, requestId: this.requestId };
   }
 
   /**
@@ -255,16 +322,60 @@ export class TenantAwareDBClient {
   ) {
     // Register for end-of-request disposal (commit + release of the
     // request-scoped connection). dbCleanupPlugin drains this list once the
-    // response — including any @defer/@stream tail — is fully sent. Absent
-    // context (direct construction), fall back to commit-and-release per
-    // operation since nothing would ever call dispose().
-    this.context = context;
-    if (context) {
-      (context.dbClientsToDispose ??= []).push(this);
+    // response — including any @defer/@stream tail — is fully sent.
+    const request = context?.dbRequest ?? null;
+    this.request = request;
+    if (request && !request.disposed) {
+      request.clientsToDispose.push(this);
       this.autoRelease = false;
-    } else {
-      this.autoRelease = true;
+      return;
     }
+
+    // Nothing will ever dispose this client, so it must not hold a connection
+    // between queries: commit and release after each one instead.
+    this.autoRelease = true;
+    if (context) {
+      // A context without live request state is work that outlived its
+      // request: either the end-of-execution pass already ran (`disposed`), or
+      // the operation was destroyed and graphql-modules built this client a
+      // fresh, empty context. Registered, it would hold its connection (and an
+      // open transaction) until the watchdog or Postgres killed it. Without
+      // context at all (direct construction — scripts, test harnesses) this is
+      // the expected mode and not worth a line.
+      log('warn', 'db-client-outside-live-request', {
+        detail: 'running in autoRelease mode',
+        ...this.logFields,
+      });
+    }
+  }
+
+  /**
+   * The same connection, except that every `query` records activity at its
+   * start and its end, as {@link query} does.
+   */
+  private withActivityTracking(client: PoolClient): PoolClient {
+    return new Proxy(client, {
+      get: (target, property) => {
+        if (property === 'query') {
+          return (...args: unknown[]) => {
+            const [config] = args;
+            const text =
+              typeof config === 'string'
+                ? config
+                : String((config as { text?: unknown } | null)?.text ?? '');
+            this.markActivity(text);
+            const result: unknown = (target.query as (...queryArgs: unknown[]) => unknown)(...args);
+            // Promise form: record completion too. The callback and Submittable
+            // forms return no promise; their start is recorded above.
+            return result instanceof Promise
+              ? result.finally(() => this.markActivity(text))
+              : result;
+          };
+        }
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
   }
 
   /** Records query activity so the watchdog can tell a busy client from a leaked one. */
@@ -312,6 +423,9 @@ export class TenantAwareDBClient {
     text: string,
     params?: unknown[],
   ): Promise<QueryResult<T> & { rowCount: number }> {
+    if (!this.autoRelease && !isDataModifyingQuery(text)) {
+      return this.readOnSession<T>(text, params);
+    }
     return this.mutex.runExclusive(async () => {
       this.ensureNotDisposed();
       const client = await this.ensureSession();
@@ -334,6 +448,95 @@ export class TenantAwareDBClient {
         }
       }
     });
+  }
+
+  /**
+   * A read on the request's session, alongside any other reads in flight: the connection is in
+   * pipeline mode, so they go out without waiting for each other's results.
+   *
+   * A failed statement aborts the whole transaction, so the reads pipelined behind it fail too,
+   * with 25P02. The session is rolled back once, by whatever takes it next (see
+   * {@link sessionAborted}), and a read that failed only because of that is run again on a fresh
+   * session. The statement that failed for its own reason fails as before, so callers that expect
+   * and handle an error still see only their own. See {@link MAX_ABORTED_SESSION_RETRIES}.
+   *
+   * A write or `transaction()` that was already waiting for these reads goes first: the retry, and
+   * the failed read's own error, come after it.
+   */
+  private async readOnSession<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+    retries = 0,
+  ): Promise<QueryResult<T> & { rowCount: number }> {
+    const release = await this.mutex.acquireShared();
+    let generation: number | null = null;
+    let failure: unknown;
+    try {
+      this.ensureNotDisposed();
+      const client = await this.ensureSessionShared();
+      generation = this.sessionGeneration;
+      this.markActivity(text);
+      const result = await client.query<T>(text, params);
+      this.markActivity(text);
+      return { ...result, rowCount: result.rowCount ?? 0 };
+    } catch (error) {
+      failure = error;
+      if (generation !== null) {
+        // Recorded while this read still holds the lock: a write or transaction() that is already
+        // waiting takes the session before the rollback below gets its turn.
+        this.abortedGeneration = Math.max(this.abortedGeneration, generation);
+      }
+    } finally {
+      release();
+    }
+
+    if (generation !== null) {
+      // Readers take an open session as it is, so the retry below, or the next read to arrive,
+      // needs this rollback to have happened.
+      await this.mutex.runExclusive(async () => {
+        if (this.sessionAborted) {
+          await this.endSession('ROLLBACK');
+        }
+      });
+    }
+    if (retries < MAX_ABORTED_SESSION_RETRIES && isAbortedTransactionError(failure)) {
+      // The 25P02 stops here, so this is the only trace of it: the read runs again in full, and
+      // the statement that aborted the session is logged as its own request error.
+      log('warn', 'db-read-retried-after-aborted-session', {
+        attempt: retries + 1,
+        maxAttempts: MAX_ABORTED_SESSION_RETRIES,
+        ...this.logFields,
+      });
+      return this.readOnSession<T>(text, params, retries + 1);
+    }
+    throw failure;
+  }
+
+  /**
+   * {@link ensureSession} for a holder of the shared lock: concurrent reads that find no open
+   * session wait for one opening instead of each opening their own. Nothing can close the session
+   * meanwhile, since closing it needs the lock exclusively.
+   */
+  private ensureSessionShared(): Promise<PoolClient> {
+    if (this.activeClient && this.sessionOpen) {
+      return Promise.resolve(this.activeClient);
+    }
+    this.sessionOpening ??= this.ensureSession().finally(() => {
+      this.sessionOpening = null;
+    });
+    return this.sessionOpening;
+  }
+
+  /**
+   * Whether a read has failed on the open session, which leaves its transaction aborted: Postgres
+   * refuses every further statement on it with 25P02.
+   *
+   * The failed read asks for a rollback, but only after it lets go of the lock, so a write or
+   * `transaction()` that was already waiting is served first. That is why {@link ensureSession}
+   * rolls an aborted session back before handing it to anyone.
+   */
+  private get sessionAborted(): boolean {
+    return this.sessionOpen && this.abortedGeneration === this.sessionGeneration;
   }
 
   /**
@@ -371,20 +574,25 @@ export class TenantAwareDBClient {
     try {
       let result: T;
 
+      // The callback queries the raw connection, bypassing query(), so its
+      // statements must record activity too: otherwise a long transaction looks
+      // idle to the watchdog from its first statement on.
+      const trackedClient = this.withActivityTracking(client);
+
       // Use a savepoint for all nested scopes (depth > 1) to isolate failures
       // and allow partial success/failure within the shared transaction.
       if (this.transactionDepth > 1) {
         const savepointName = `sp_${this.transactionDepth}`;
         try {
           await client.query(`SAVEPOINT ${savepointName}`);
-          result = await fn(client);
+          result = await fn(trackedClient);
           await client.query(`RELEASE SAVEPOINT ${savepointName}`);
         } catch (error) {
           await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`);
           throw error;
         }
       } else {
-        result = await fn(client);
+        result = await fn(trackedClient);
         // Outermost scope: commit promptly — explicit transactions are used by
         // mutations whose success response must reflect durable state.
         await this.endSession('COMMIT');
@@ -413,9 +621,15 @@ export class TenantAwareDBClient {
   /**
    * Ensure the request-scoped session is open: one pooled connection for the
    * whole request, with an open transaction carrying the RLS variables.
-   * Always called while holding the mutex.
+   * Called holding the lock exclusively, or shared through {@link ensureSessionShared}.
    */
   private async ensureSession(): Promise<PoolClient> {
+    if (this.sessionAborted) {
+      // Only ever true for an exclusive holder: readers are handed an open session as it is, by
+      // ensureSessionShared, and never get here with one.
+      await this.endSession('ROLLBACK');
+    }
+
     if (!this.activeClient) {
       const client = await this.dbProvider.pool.connect();
 
@@ -425,8 +639,17 @@ export class TenantAwareDBClient {
       // `idle_in_transaction_session_timeout` — emits an unhandled 'error'
       // event, which surfaces as an uncaughtException and takes down the whole
       // process. Absorb it and let the pool discard the connection instead.
-      const onClientError = (error: Error) => {
-        console.error('[db] Error on checked-out client, discarding connection:', error);
+      const onClientError = (error: Error & { code?: string }) => {
+        // One line, no pg stack: the stack says nothing about who held the
+        // connection, while the operation and last query do.
+        log('error', 'db-checked-out-client-error', {
+          detail: 'discarding connection',
+          code: error.code ?? null,
+          message: error.message,
+          idleMs: Date.now() - this.lastActivityAt,
+          lastQuery: this.lastQuery ?? null,
+          ...this.logFields,
+        });
         this.sessionOpen = false;
         // Hand the connection back to the pool as destroyed. Merely dropping
         // our own reference would leave the pool counting it as checked out
@@ -436,6 +659,9 @@ export class TenantAwareDBClient {
       };
       client.on('error', onClientError);
       this.clientErrorListener = onClientError;
+      // A request's reads overlap on its connection. Per-query sessions (autoRelease) await each
+      // query in turn, so they keep the ordinary mode.
+      setPipelineMode(client, !this.autoRelease);
       this.activeClient = client;
       connectionHolders.add(this);
     }
@@ -446,6 +672,7 @@ export class TenantAwareDBClient {
         await client.query('BEGIN');
         await this.setRLSVariables(client);
         this.sessionOpen = true;
+        this.sessionGeneration++;
       } catch (error) {
         // A failed BEGIN/RLS setup leaves the connection in an unknown state —
         // discard it entirely rather than returning it to the pool.
@@ -475,7 +702,11 @@ export class TenantAwareDBClient {
     try {
       await this.activeClient.query(mode);
     } catch (error) {
-      console.error(`Failed to ${mode} transaction:`, error);
+      log('error', 'db-end-session-failed', {
+        mode,
+        error: serializeError(error),
+        ...this.logFields,
+      });
       this.releaseClient(true);
     }
   }
@@ -488,9 +719,10 @@ export class TenantAwareDBClient {
         this.clientErrorListener = null;
       }
       try {
+        setPipelineMode(this.activeClient, false);
         this.activeClient.release(destroy);
       } catch (e) {
-        console.error('Error releasing client:', e);
+        log('error', 'db-release-client-failed', { error: serializeError(e), ...this.logFields });
       }
       this.activeClient = null;
     }
@@ -613,7 +845,10 @@ export class TenantAwareDBClient {
     }
     this.disposalRequested = false;
     void this.dispose().catch(error => {
-      console.error('Deferred TenantAwareDBClient disposal failed:', error);
+      log('error', 'db-deferred-dispose-failed', {
+        error: serializeError(error),
+        ...this.logFields,
+      });
     });
   }
 
@@ -644,10 +879,11 @@ export class TenantAwareDBClient {
         ),
       ]);
     } catch (e) {
-      console.warn(
-        'Timeout acquiring mutex during TenantAwareDBClient disposal. Connection may be in use.',
-        e,
-      );
+      log('warn', 'db-dispose-mutex-timeout', {
+        detail: 'connection may be in use; cleanup deferred until it is released',
+        error: serializeError(e),
+        ...this.logFields,
+      });
       // Mark disposed to prevent further usage, and schedule cleanup for when
       // the in-flight operation finishes — otherwise the held connection would
       // leak from the pool.
@@ -658,7 +894,10 @@ export class TenantAwareDBClient {
           this.releaseClient();
         })
         .catch(e2 => {
-          console.error('Deferred TenantAwareDBClient cleanup failed:', e2);
+          log('error', 'db-deferred-cleanup-failed', {
+            error: serializeError(e2),
+            ...this.logFields,
+          });
         });
       return;
     }

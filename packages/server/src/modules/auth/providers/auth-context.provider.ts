@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { GraphQLError } from 'graphql';
-import { Inject, Injectable, Scope } from 'graphql-modules';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
+import { createRemoteJWKSet, errors as joseErrors, jwtVerify } from 'jose';
 import type { RawAuth } from '../../../plugins/auth-plugin.js';
 import {
   narrowReadScope,
@@ -58,6 +58,7 @@ export async function handleDevBypassAuth(
   const memberships: BusinessMembership[] = rows.map(row => ({
     businessId: row.business_id,
     roleId: row.role_id,
+    userId: row.user_id,
   }));
 
   return {
@@ -96,6 +97,8 @@ export class AuthContextProvider {
     @Inject(ENVIRONMENT) private env: Environment,
     @Inject(RAW_AUTH) private rawAuth: RawAuth,
     @Inject(DBProvider) private db: DBProvider,
+    // Optional: absent when the provider is built directly (tests, scripts).
+    @Optional() @Inject(CONTEXT) private requestContext?: GraphQLModules.GlobalContext,
   ) {}
 
   /**
@@ -168,26 +171,41 @@ export class AuthContextProvider {
     }
 
     if (this.rawAuth.authType === 'jwt') {
-      this.handlingAuth = this.handleJwtAuth();
+      this.handlingAuth = this.recordingIdentity(this.handleJwtAuth());
       return this.handlingAuth;
     }
 
     if (this.rawAuth.authType === 'apiKey') {
-      this.handlingAuth = this.handleApiKeyAuth();
+      this.handlingAuth = this.recordingIdentity(this.handleApiKeyAuth());
       return this.handlingAuth;
     }
 
     if (this.rawAuth.authType === 'devBypass') {
-      this.handlingAuth = this.handleDevBypassAuth();
+      this.handlingAuth = this.recordingIdentity(this.handleDevBypassAuth());
       return this.handlingAuth;
     }
 
     if (this.rawAuth.authType === 'gatewayControlPlane') {
-      this.handlingAuth = this.handleGatewayControlPlaneAuth();
+      this.handlingAuth = this.recordingIdentity(this.handleGatewayControlPlaneAuth());
       return this.handlingAuth;
     }
 
     return null;
+  }
+
+  /**
+   * Records who the operation runs as on the request log (`requestLogPlugin`), once auth resolves.
+   * Internal IDs only: never the email or the token.
+   */
+  private recordingIdentity(pending: Promise<AuthContext | null>): Promise<AuthContext | null> {
+    return pending.then(context => {
+      const state = this.requestContext?.requestLog;
+      if (state && context) {
+        state.userId = context.user?.userId ?? null;
+        state.businessId = context.tenant.businessId || null;
+      }
+      return context;
+    });
   }
 
   /**
@@ -243,17 +261,30 @@ export class AuthContextProvider {
     const targetMembership = writeTargetId
       ? memberships.find(m => m.businessId === writeTargetId)
       : undefined;
-    const tenant =
-      writeTargetId && writeTargetId !== context.tenant.businessId
-        ? {
-            ...context.tenant,
-            businessId: writeTargetId,
-            roleId: targetMembership?.roleId ?? context.tenant.roleId,
-            businessName: targetMembership?.businessName,
-          }
-        : context.tenant;
+    if (!writeTargetId || writeTargetId === context.tenant.businessId) {
+      return { ...context, activeReadScope: narrowed };
+    }
 
-    return { ...context, tenant, activeReadScope: narrowed };
+    const tenant = {
+      ...context.tenant,
+      businessId: writeTargetId,
+      roleId: targetMembership?.roleId ?? context.tenant.roleId,
+      businessName: targetMembership?.businessName,
+    };
+
+    // The user acts through their membership in the write-target business too. Its role is what
+    // authorization checks must see, and its local user id is the one `business_users` holds for
+    // that business: one Auth0 subject can map to a different user id per business, and the audit
+    // log and invitation foreign keys reference the (user, business) pair.
+    const user = context.user
+      ? {
+          ...context.user,
+          userId: targetMembership?.userId ?? context.user.userId,
+          roleId: targetMembership?.roleId ?? context.user.roleId,
+        }
+      : context.user;
+
+    return { ...context, user, tenant, activeReadScope: narrowed };
   }
 
   private async handleDevBypassAuth(): Promise<AuthContext | null> {
@@ -507,6 +538,14 @@ export class AuthContextProvider {
       if (error instanceof GraphQLError) {
         throw error;
       }
+      if (error instanceof joseErrors.JOSEError) {
+        // jose errors carry the token's claims (`payload`, and again under `cause`), so only the
+        // code and message are logged. An expired token is routine and isn't logged at all.
+        if (!(error instanceof joseErrors.JWTExpired)) {
+          console.warn('AuthContext: Rejected JWT', { code: error.code, message: error.message });
+        }
+        return null;
+      }
       console.error('AuthContext: Failed to process authentication token', error);
       return null;
     }
@@ -564,6 +603,7 @@ export class AuthContextProvider {
       const memberships: BusinessMembership[] = rows.map(row => ({
         businessId: row.business_id,
         roleId: row.role_id,
+        userId: row.user_id,
       }));
       return {
         userId: primary.user_id,

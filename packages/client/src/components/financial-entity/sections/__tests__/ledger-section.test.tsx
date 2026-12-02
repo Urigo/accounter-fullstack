@@ -1,0 +1,183 @@
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
+import { LEDGER_SECTION_LIMIT, LedgerSection } from '../ledger-section.js';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const { useQueryMock, tableMock } = vi.hoisted(() => ({
+  useQueryMock: vi.fn<(options: { variables: Record<string, unknown> }) => unknown>(),
+  tableMock: vi.fn<(props: { ledgerRecordsData: unknown[] }) => void>(),
+}));
+
+vi.mock('urql', () => ({ useQuery: useQueryMock }));
+
+vi.mock('../../../ledger-table/index.js', () => ({
+  LedgerTable: (props: { ledgerRecordsData: unknown[] }): ReactNode => {
+    tableMock(props);
+    return <div data-testid="ledger-table">{props.ledgerRecordsData.length}</div>;
+  },
+}));
+
+const userWithScope = (activeReadScope: string[]): UserInfo =>
+  ({
+    username: 'user',
+    context: { adminBusinessId: activeReadScope[0] ?? '', activeReadScope },
+  }) as unknown as UserInfo;
+
+const userContext = userWithScope(['admin-business']);
+
+const records = (count: number): { id: string }[] =>
+  Array.from({ length: count }, (_, index) => ({ id: `record-${index}` }));
+
+const queryResult = (ledgerRecords: unknown[]) => [
+  { data: { ledgerRecordsByFilters: ledgerRecords }, fetching: false },
+  vi.fn(),
+];
+
+describe('LedgerSection', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    useQueryMock.mockReset().mockReturnValue(queryResult(records(2)));
+    tableMock.mockReset();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = (
+    user: UserInfo | null = userContext,
+    url = '/businesses/entity-1',
+    defaultYear: number | 'all' = 'all',
+  ): void =>
+    act(() =>
+      root.render(
+        <MemoryRouter initialEntries={[url]}>
+          <UserContext.Provider value={{ userContext: user, setUserContext: vi.fn() }}>
+            <LedgerSection entityId="entity-1" defaultYear={defaultYear} />
+          </UserContext.Provider>
+        </MemoryRouter>,
+      ),
+    );
+
+  const lastVariables = (): Record<string, unknown> => useQueryMock.mock.calls.at(-1)![0].variables;
+  const notice = (): Element | null => container.querySelector('[data-testid="ledger-truncation"]');
+
+  it('asks for the entity, the single scoped business as owner, the explicit limit, and no dates for all years', () => {
+    render();
+
+    expect(lastVariables()).toEqual({
+      financialEntityIds: ['entity-1'],
+      ownerIds: ['admin-business'],
+      limit: LEDGER_SECTION_LIMIT,
+      fromAnyDate: undefined,
+      toAnyDate: undefined,
+    });
+  });
+
+  it('asks for the whole default year when the URL has none', () => {
+    render(userContext, '/tax-categories/entity-1', 2026);
+
+    expect(lastVariables()).toMatchObject({ fromAnyDate: '2026-01-01', toAnyDate: '2026-12-31' });
+  });
+
+  it('asks for the year in ?year=, over the default', () => {
+    render(userContext, '/tax-categories/entity-1?tab=ledger&year=2025', 2026);
+
+    expect(lastVariables()).toMatchObject({ fromAnyDate: '2025-01-01', toAnyDate: '2025-12-31' });
+  });
+
+  it('asks for no dates for ?year=all, over a default year', () => {
+    render(userContext, '/tax-categories/entity-1?year=all', 2026);
+
+    expect(lastVariables().fromAnyDate).toBeUndefined();
+    expect(lastVariables().toAnyDate).toBeUndefined();
+  });
+
+  it('asks again for the new year when the year changes, without a loader', () => {
+    render(userContext, '/tax-categories/entity-1', 2026);
+    const calls = useQueryMock.mock.calls.length;
+
+    act(() => {
+      const picker = container.querySelector('input')!;
+      picker.click();
+    });
+    const pick = [...document.body.querySelectorAll('[data-slot="year-picker"] button')].find(
+      button => button.textContent === '2025',
+    ) as HTMLButtonElement;
+    act(() => pick.click());
+
+    expect(useQueryMock.mock.calls.length).toBeGreaterThan(calls);
+    expect(lastVariables()).toMatchObject({ fromAnyDate: '2025-01-01', toAnyDate: '2025-12-31' });
+  });
+
+  it('shows the year filter with the selected year', () => {
+    render(userContext, '/tax-categories/entity-1?year=2025', 2026);
+
+    expect(container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')?.value).toBe('2025');
+  });
+
+  it('asks for every business in a multi-business read scope, not just the first', () => {
+    render(userWithScope(['business-a', 'business-b']));
+
+    expect(lastVariables().ownerIds).toEqual(['business-a', 'business-b']);
+  });
+
+  it('does not filter by owner before the user context is there', () => {
+    render(null);
+
+    expect(lastVariables().ownerIds).toBeUndefined();
+  });
+
+  it('does not filter by owner when the read scope is empty', () => {
+    render(userWithScope([]));
+
+    expect(lastVariables().ownerIds).toBeUndefined();
+  });
+
+  it('uses the server default as its explicit limit', () => {
+    expect(LEDGER_SECTION_LIMIT).toBe(10_000);
+  });
+
+  it('hands the records to the ledger table', () => {
+    useQueryMock.mockReturnValue(queryResult(records(3)));
+    render();
+
+    expect(container.querySelector('[data-testid="ledger-table"]')?.textContent).toBe('3');
+    expect(tableMock.mock.calls.at(-1)![0].ledgerRecordsData).toEqual(records(3));
+  });
+
+  it('shows the truncation notice when the result is exactly the limit', () => {
+    useQueryMock.mockReturnValue(queryResult(records(LEDGER_SECTION_LIMIT)));
+    render();
+
+    expect(notice()?.textContent).toContain('oldest 10,000 records');
+    expect(notice()?.textContent).toContain('newer records may be missing');
+  });
+
+  it('hides the notice below the limit', () => {
+    useQueryMock.mockReturnValue(queryResult(records(LEDGER_SECTION_LIMIT - 1)));
+    render();
+
+    expect(notice()).toBeNull();
+  });
+
+  it('shows a loading note while fetching', () => {
+    useQueryMock.mockReturnValue([{ data: undefined, fetching: true }, vi.fn()]);
+    render();
+
+    expect(container.textContent).toContain('Loading ledger records');
+    expect(container.querySelector('[data-testid="ledger-table"]')).toBeNull();
+    // The filter stays, so a year change does not close the picker the user is in
+    expect(container.querySelector('[data-testid="entity-year-filter"]')).not.toBeNull();
+  });
+});

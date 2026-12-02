@@ -1,8 +1,7 @@
-import { useContext, useState, type JSX } from 'react';
-import { Banknote, CircleCheckBig, FileDown, KeyRound, Shield, User2Icon } from 'lucide-react';
+import { useContext, useEffect, useState, type JSX } from 'react';
+import { CircleCheckBig, FileDown, KeyRound, Shield, User2Icon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
-import { useFetchDeelDocuments } from '../../hooks/use-fetch-deel-documents.js';
 import { useMyMemberships } from '../../hooks/use-my-memberships.js';
 import { UserContext } from '../../providers/index.js';
 import { getBusinessScopeIds, setBusinessScope } from '../../providers/urql.js';
@@ -12,6 +11,7 @@ import { MultiSelect } from '../common/inputs/multi-select.js';
 import { BalanceChargeModal } from '../common/modals/balance-charge-modal.js';
 import { SyncDocumentsModal } from '../common/modals/sync-green-invoice-documents-modal.js';
 import { Tooltip } from '../common/tooltip.js';
+import { canRunManualAutomations } from '../manual-automations/manual-automations-access.js';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar.js';
 import { Button } from '../ui/button.js';
 import {
@@ -23,14 +23,29 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
 
+/** Same businesses in the same order. Order counts: the server picks the write target by it. */
+function sameBusinessIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+type UserNavModal = 'balance-charge' | 'pull-documents';
+
+/**
+ * A modal picked by the same click that applied a pending business scope. Applying the scope
+ * remounts this component (see `applyPendingBusinessScope`), which would drop the modal with the
+ * old instance's state, so the next mount opens it from here instead.
+ */
+let modalAwaitingRemount: UserNavModal | null = null;
+
 export function UserNav(): JSX.Element | null {
   const { userContext } = useContext(UserContext);
   const { isAuthenticated, user } = useAuth0();
-  const [pullDocumentsOpened, setPullDocumentsOpened] = useState(false);
-  const [balanceChargeModalOpen, setBalanceChargeModalOpen] = useState(false);
+  const [openModal, setOpenModal] = useState<UserNavModal | null>(() => modalAwaitingRemount);
+  useEffect(() => {
+    // This mount has taken over any modal handed down across a scope change.
+    modalAwaitingRemount = null;
+  }, []);
   const [selectedBusinessIds, setSelectedBusinessIds] = useState<string[]>(getBusinessScopeIds);
-  const { fetching: fetchingDeelDocuments, fetchDocuments: fetchDeelDocuments } =
-    useFetchDeelDocuments();
   // Scope-independent: `userContext.memberships` is fetched under the active
   // business scope, so it names only the in-scope businesses — leaving the rest
   // of this very picker as bare UUIDs. Skipped entirely when the picker could
@@ -89,14 +104,44 @@ export function UserNav(): JSX.Element | null {
     description: m.businessId,
   }));
 
-  function handleBusinessScopeChange(ids: string[]): void {
-    setSelectedBusinessIds(ids);
-    setBusinessScope(ids);
+  // Toggling a business only edits `selectedBusinessIds`. Applying the scope swaps the urql
+  // client, and `UserProvider` then reads the user context again for the new scope, with its
+  // loader in place of the whole app, so this menu unmounts with it. Applied on each toggle, that
+  // closed the menu after every click; instead the scope is applied once, when the picker or the
+  // menu closes.
+  // Returns whether it applied anything.
+  function applyPendingBusinessScope(): boolean {
+    if (sameBusinessIds(selectedBusinessIds, getBusinessScopeIds())) {
+      return false;
+    }
+    setBusinessScope(selectedBusinessIds);
+    return true;
+  }
+
+  function applyBusinessScopeOnClose(open: boolean): void {
+    if (!open) {
+      applyPendingBusinessScope();
+    }
+  }
+
+  // Picking a modal closes the menu, and a pending scope applied then would remount this component
+  // and drop the modal. Applied here first, the modal is handed to the next mount instead.
+  function showModal(modal: UserNavModal): void {
+    setOpenModal(modal);
+    if (applyPendingBusinessScope()) {
+      modalAwaitingRemount = modal;
+    }
+  }
+
+  function closeModal(): void {
+    setOpenModal(null);
+    modalAwaitingRemount = null;
   }
 
   return (
     <>
-      <DropdownMenu>
+      {/* Closing the menu can unmount an open picker before it reports its own close. */}
+      <DropdownMenu onOpenChange={applyBusinessScopeOnClose}>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="relative h-8 w-8 rounded-full">
             <Avatar className="h-8 w-8 items-center flex flex-row justify-center">
@@ -123,7 +168,8 @@ export function UserNav(): JSX.Element | null {
                 <MultiSelect
                   options={businessOptions}
                   defaultValue={selectedBusinessIds}
-                  onValueChange={handleBusinessScopeChange}
+                  onValueChange={setSelectedBusinessIds}
+                  onOpenChange={applyBusinessScopeOnClose}
                   placeholder="All businesses"
                   maxCount={2}
                   className="text-xs"
@@ -154,54 +200,42 @@ export function UserNav(): JSX.Element | null {
             </>
           )}
           <DropdownMenuItem asChild>
-            <Button variant="ghost" onClick={() => setBalanceChargeModalOpen(true)}>
+            <Button variant="ghost" onClick={() => showModal('balance-charge')}>
               Add Balance Charge
             </Button>
           </DropdownMenuItem>
-          <Tooltip content="Pull Deel Documents">
-            <DropdownMenuItem asChild>
-              <Button
-                variant="ghost"
-                disabled={fetchingDeelDocuments}
-                onClick={() => fetchDeelDocuments()}
-              >
-                <Banknote className="size-4" />
-                <span className="hidden sm:inline">Pull Deel Documents</span>
-              </Button>
-            </DropdownMenuItem>
-          </Tooltip>
           <DropdownMenuItem>
             <Tooltip content="Pull Green Invoice Documents">
               <Button
                 variant="ghost"
                 size="icon"
                 className="size-7.5"
-                onClick={() => setPullDocumentsOpened(true)}
+                onClick={() => showModal('pull-documents')}
               >
                 <FileDown className="size-5" />
               </Button>
             </Tooltip>
           </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to={ROUTES.CHARGES.CRON_JOBS}>
-              <CircleCheckBig className="size-4" />
-              <span className="hidden sm:inline">Cron Jobs</span>
-            </Link>
-          </DropdownMenuItem>
+          {canRunManualAutomations(userContext?.context) && (
+            <Tooltip content="Run data fix-ups on demand: flag fees, merge charges, fill debit dates, pull Deel documents">
+              <DropdownMenuItem asChild>
+                <Link to={ROUTES.CHARGES.MANUAL_AUTOMATIONS}>
+                  <CircleCheckBig className="size-4" />
+                  <span className="hidden sm:inline">Manual Automations</span>
+                </Link>
+              </DropdownMenuItem>
+            </Tooltip>
+          )}
           <DropdownMenuItem>
             <LogoutButton />
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <SyncDocumentsModal
-        close={() => setPullDocumentsOpened(false)}
-        opened={pullDocumentsOpened}
-      />
+      <SyncDocumentsModal close={closeModal} opened={openModal === 'pull-documents'} />
 
       <BalanceChargeModal
-        open={balanceChargeModalOpen}
-        onOpenChange={setBalanceChargeModalOpen}
-        onClose={() => setBalanceChargeModalOpen(false)}
+        open={openModal === 'balance-charge'}
+        onOpenChange={open => (open ? setOpenModal('balance-charge') : closeModal())}
       />
     </>
   );

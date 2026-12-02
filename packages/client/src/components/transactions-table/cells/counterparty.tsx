@@ -1,12 +1,10 @@
 import { useCallback, useContext, useMemo, useState, type ReactElement } from 'react';
 import { CheckIcon } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { ROUTES } from '@/router/routes.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useGetSecurityBusinesses } from '../../../hooks/use-get-security-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
 import { UserContext } from '../../../providers/user-provider.js';
-import { SelectWithSearch, Tooltip } from '../../common/index.js';
+import { FinancialEntityLink, SelectWithSearch, Tooltip } from '../../common/index.js';
 import { InsertBusiness } from '../../common/modals/insert-business.js';
 import { SimilarTransactionsModal } from '../../common/modals/similar-transactions-modal.js';
 import { Button } from '../../ui/button.js';
@@ -37,10 +35,7 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
   const isSecurityTrade = chargeType === 'ForeignSecuritiesCharge' && !isFee;
 
   const hasSuggestion = !!missingInfoSuggestions?.business && enableEdit;
-  const suggestedName = hasSuggestion ? missingInfoSuggestions?.business?.name : 'Missing';
   const suggestedId = hasSuggestion ? missingInfoSuggestions?.business?.id : null;
-
-  const name = counterparty?.name ?? suggestedName;
 
   const [similarTransactionsOpen, setSimilarTransactionsOpen] = useState(false);
 
@@ -96,15 +91,7 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
     <>
       <div className="flex flex-wrap flex-col justify-center">
         {counterparty?.id ? (
-          <Link
-            to={ROUTES.BUSINESSES.DETAIL(counterparty.id)}
-            target="_blank"
-            rel="noreferrer"
-            onClick={event => event.stopPropagation()}
-            className="inline-flex items-center font-semibold"
-          >
-            {name}
-          </Link>
+          <FinancialEntityLink entity={counterparty} />
         ) : (
           <>
             <SelectWithSearch

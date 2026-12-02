@@ -1,0 +1,224 @@
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ManualAutomationStep, ManualAutomationStepState } from '../../../gql/graphql.js';
+import { UserContext, type UserInfo } from '../../../providers/index.js';
+import { ROUTES } from '../../../router/routes.js';
+import type { ManualAutomationsRunEvent } from '../manual-automations-events.js';
+import { ManualAutomations } from '../index.js';
+
+const { useRunManualAutomationsMock } = vi.hoisted(() => ({ useRunManualAutomationsMock: vi.fn() }));
+
+vi.mock('../../../hooks/use-run-manual-automations.js', () => ({
+  useRunManualAutomations: useRunManualAutomationsMock,
+}));
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+async function renderManualAutomations(
+  state: { running: boolean; events: ManualAutomationsRunEvent[] },
+  {
+    adminBusinessId = 'business-admin',
+    role = 'business_owner',
+  }: { adminBusinessId?: string; role?: string } = {},
+) {
+  useRunManualAutomationsMock.mockReturnValue({ ...state, error: undefined, runJobs: vi.fn() });
+  container = document.createElement('div');
+  document.body.append(container);
+  await act(async () => {
+    root = createRoot(container!);
+    const userContext = {
+      context: {
+        adminBusinessId,
+        activeReadScope: [adminBusinessId],
+        memberships: [{ businessId: adminBusinessId, role }],
+      },
+    } as unknown as UserInfo;
+    root.render(
+      <UserContext.Provider value={{ userContext, setUserContext: () => void 0 }}>
+        <MemoryRouter>{React.createElement(ManualAutomations)}</MemoryRouter>
+      </UserContext.Provider>,
+    );
+  });
+  return container;
+}
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+const events: ManualAutomationsRunEvent[] = [
+  {
+    __typename: 'ManualAutomationStepStatus',
+    step: ManualAutomationStep.FlagForeignFees,
+    state: ManualAutomationStepState.Succeeded,
+    affectedCount: 0,
+    errors: null,
+  },
+  {
+    __typename: 'ManualAutomationStepStatus',
+    step: ManualAutomationStep.MergeChargesByReference,
+    state: ManualAutomationStepState.Running,
+    affectedCount: null,
+    errors: null,
+  },
+  {
+    __typename: 'ChargesMergedByReference',
+    reference: 'REF-123',
+    baseCharge: {
+      id: 'charge-a',
+      userDescription: 'Supplier payment',
+      minEventDate: '2026-01-10',
+      totalAmount: { formatted: '₪ -100.00' },
+      counterparty: { id: 'business-1', name: 'Acme Ltd' },
+    },
+    mergedCharges: [
+      {
+        id: 'charge-b',
+        description: 'Transfer fee',
+        date: '2026-01-10',
+        amount: { formatted: '₪ -5.00' },
+      },
+    ],
+  },
+];
+
+describe('ManualAutomations screen', () => {
+  it('shows an empty state before the first run', async () => {
+    const page = await renderManualAutomations({ running: false, events: [] });
+
+    expect(page.textContent).toContain('No run yet');
+    expect(page.querySelectorAll('table')).toHaveLength(0);
+  });
+
+  it('renders each step as its events stream in', async () => {
+    const page = await renderManualAutomations({ running: true, events });
+
+    // done, with nothing to do
+    expect(page.textContent).toContain('Nothing to update');
+    // the merge that already arrived, linked to the charge that was kept
+    const chargeLink = page.querySelector(`a[href="${ROUTES.CHARGES.DETAIL('charge-a')}"]`);
+    expect(chargeLink?.textContent).toContain('Acme Ltd');
+    expect(page.textContent).toContain('REF-123');
+    expect(page.textContent).toContain('+1');
+    // not started yet
+    expect(page.textContent).toContain('Waiting for previous steps');
+    // no summary while running
+    expect(page.textContent).not.toContain('fees flagged');
+  });
+
+  it('shows step errors and the run summary once done', async () => {
+    const page = await renderManualAutomations({
+      running: false,
+      events: [
+        ...events,
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.MergeChargesByReference,
+          state: ManualAutomationStepState.CompletedWithErrors,
+          affectedCount: 1,
+          errors: ['Failed to merge reference "REF-9"'],
+        },
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.FillCreditcardDebitDates,
+          state: ManualAutomationStepState.Failed,
+          affectedCount: null,
+          errors: ['DB is down'],
+        },
+      ],
+    });
+
+    expect(page.textContent).toContain('Some items failed');
+    expect(page.textContent).toContain('Failed to merge reference "REF-9"');
+    expect(page.textContent).toContain('Step failed');
+    expect(page.textContent).toContain('DB is down');
+    expect(page.textContent).toContain(
+      '1 charge merged · 0 fees flagged · 0 debit dates filled · 0 Deel charges pulled',
+    );
+  });
+
+  it('lists the charges the Deel step pulled', async () => {
+    const page = await renderManualAutomations({
+      running: false,
+      events: [
+        {
+          __typename: 'DeelChargeSynced',
+          isNew: true,
+          invoiceCount: 2,
+          charge: {
+            id: 'charge-deel',
+            userDescription: 'Deel payment for Dana',
+            minDocumentsDate: '2026-02-01',
+            totalAmount: { formatted: '$ -4,920.00' },
+            counterparty: { id: 'business-deel', name: 'Deel' },
+          },
+        },
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.FetchDeelDocuments,
+          state: ManualAutomationStepState.Succeeded,
+          affectedCount: 1,
+          errors: null,
+        },
+      ],
+    });
+
+    const chargeLink = page.querySelector(`a[href="${ROUTES.CHARGES.DETAIL('charge-deel')}"]`);
+    expect(chargeLink?.textContent).toContain('Deel');
+    expect(page.textContent).toContain('Deel payment for Dana');
+    expect(page.textContent).toContain('$ -4,920.00');
+    expect(page.textContent).toContain('New');
+  });
+
+  it('points to the Admin Config tab when Deel is not connected', async () => {
+    const page = await renderManualAutomations(
+      {
+        running: false,
+        events: [
+          {
+            __typename: 'ManualAutomationStepStatus',
+            step: ManualAutomationStep.FetchDeelDocuments,
+            state: ManualAutomationStepState.NotConfigured,
+            affectedCount: 0,
+            errors: null,
+          },
+        ],
+      },
+      { adminBusinessId: 'business-admin' },
+    );
+
+    expect(page.textContent).toContain("Deel isn't connected for this business.");
+    const setupLink = page.querySelector(
+      `a[href="${ROUTES.BUSINESSES.DETAIL('business-admin')}?tab=admin-config"]`,
+    );
+    expect(setupLink?.textContent).toBe('Connect it in Admin Config');
+    expect(page.querySelector('[aria-label="Not configured"]')).not.toBeNull();
+  });
+
+  it('explains instead of offering a run to a non-owner', async () => {
+    const page = await renderManualAutomations(
+      { running: false, events: [] },
+      { role: 'accountant' },
+    );
+
+    expect(page.textContent).toContain('Only business owners can run automations');
+    expect(page.textContent).not.toContain('Run automations');
+    expect(page.textContent).not.toContain('No run yet');
+  });
+
+  it('offers the run to a business owner', async () => {
+    const page = await renderManualAutomations({ running: false, events: [] });
+
+    expect(page.textContent).toContain('Run automations');
+    expect(page.textContent).not.toContain('Only business owners');
+  });
+});

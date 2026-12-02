@@ -14,6 +14,7 @@ import {
   corporateTaxRulingComplianceReport,
   corporateTaxRulingComplianceReportDifferences,
 } from './reports/corporate-tax-ruling-compliance-report.js';
+import { irsCodesReport } from './reports/irs-codes-report.resolver.js';
 import {
   profitAndLossReport,
   profitAndLossReportYearMapper,
@@ -31,6 +32,7 @@ export const reportsResolvers: ReportsModule.Resolvers = {
     taxReport,
     corporateTaxRulingComplianceReport,
     yearlyLedgerReport,
+    irsCodesReport,
     uniformFormat: async (_, { fromDate, toDate }, context, info) => {
       const { injector } = context;
       const accountsPromise = accountsForUniformFormat(context, info, fromDate, toDate).catch(
@@ -134,12 +136,12 @@ export const reportsResolvers: ReportsModule.Resolvers = {
         .get(AdminContextProvider)
         .getVerifiedAdminContext();
       return raw.localAmountBeforeVAT
-        ? formatFinancialIntAmount(raw.localAmountBeforeVAT, defaultLocalCurrency)
+        ? formatFinancialIntAmount(Math.round(raw.localAmountBeforeVAT), defaultLocalCurrency)
         : null;
     },
     taxReducedForeignAmount: raw =>
       raw.foreignAmountBeforeVAT
-        ? formatFinancialIntAmount(raw.foreignAmountBeforeVAT, raw.currencyCode)
+        ? formatFinancialIntAmount(Math.round(raw.foreignAmountBeforeVAT), raw.currencyCode)
         : null,
     localVat: async (raw, _, { injector }) => {
       const { defaultLocalCurrency } = await injector

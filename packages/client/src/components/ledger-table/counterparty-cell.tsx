@@ -1,16 +1,12 @@
 import { type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
-import { ROUTES } from '@/router/routes.js';
+import type { FinancialEntityRef } from '@/router/routes.js';
+import { FinancialEntityLink } from '../common/financial-entity-link.js';
+
+type Account = FinancialEntityRef & { name: string };
 
 type Props = {
-  account?: {
-    name: string;
-    id: string;
-  } | null;
-  diffAccount?: {
-    name: string;
-    id: string;
-  } | null;
+  account?: Account | null;
+  diffAccount?: Account | null;
 };
 
 export const CounterpartyCell = ({ account, diffAccount }: Props): ReactElement => {
@@ -21,27 +17,11 @@ export const CounterpartyCell = ({ account, diffAccount }: Props): ReactElement 
       {(account || isAccountDiff) && (
         <>
           {account && (
-            <Link
-              to={ROUTES.BUSINESSES.DETAIL(account.id)}
-              target="_blank"
-              rel="noreferrer"
-              onClick={event => event.stopPropagation()}
-              className={`inline-flex items-center font-semibold ${isAccountDiff ? 'line-through' : ''}`}
-            >
-              {account.name}
-            </Link>
+            <FinancialEntityLink entity={account} className={isAccountDiff ? 'line-through' : ''} />
           )}
           {isAccountDiff && diffAccount && (
             <div className="border-2 border-yellow-500 rounded-md">
-              <Link
-                to={ROUTES.BUSINESSES.DETAIL(diffAccount.id)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={event => event.stopPropagation()}
-                className="inline-flex items-center font-semibold"
-              >
-                {diffAccount.name}
-              </Link>
+              <FinancialEntityLink entity={diffAccount} />
             </div>
           )}
         </>

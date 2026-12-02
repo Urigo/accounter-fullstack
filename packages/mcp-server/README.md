@@ -35,12 +35,15 @@ at `GET /metrics`; and OpenTelemetry tracing exported to Grafana Tempo (opt-in),
 backend via `traceparent` and `X-Correlation-Id`.
 
 Phase 2 (write scope) has landed behind the `MCP_ENABLE_WRITE_TOOLS` flag, which is **off by
-default**: `accounter_update_charges_tags` and `accounter_upload_documents` first, then the six
-review/matching tools (`accounter_update_charge`, `accounter_merge_charges`,
-`accounter_update_transactions`, `accounter_update_document`, `accounter_delete_document`,
-`accounter_create_business`) that let a model act on what it finds in the missing-information views.
-See [Write tools](#write-tools) for the model, and [Known limitations](#known-limitations) for what
-is still out of scope.
+default**: `accounter_update_charges_tags` and `accounter_upload_documents` first (and
+`accounter_create_tag`, for a business that has no tags yet), then the six review/matching tools
+(`accounter_update_charge`, `accounter_merge_charges`, `accounter_update_transactions`,
+`accounter_update_document`, `accounter_delete_document`, `accounter_create_business`) that let a
+model act on what it finds in the missing-information views, and the two onboarding tools:
+`accounter_create_client`, which makes a directory business a client, and
+`accounter_create_contract`, which records a client's billing agreement. See
+[Write tools](#write-tools) for the model, and [Known limitations](#known-limitations) for what is
+still out of scope.
 
 ## Tools
 
@@ -292,6 +295,11 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   resolving them here would mean guessing which of several same-named tags was meant — the model
   resolves them with `accounter_list_tags` first. Incremental, not a replacement, and removals run
   before additions so an id in both lists ends up added. Requires `business_owner`/`accountant`.
+- **`accounter_create_tag`** — create a tag (`name`, optional `parentTagId` to nest it), so it can
+  then be put on charges. Upstream `addTag` returns no id and does not stop two tags sharing a name,
+  so the tool reads the tag list around the mutation: a name the business already has is refused
+  with the existing id, and the new tag's id is read back and returned as `tagId`. Requires
+  `business_owner`/`accountant`.
 - **`accounter_upload_documents`** — upload 1–10 documents, given either as `documentUrls`
   (preferred — the server fetches them, so there is no size limit) or as inline base64 `documents`;
   exactly one of the two per call. The target is explicit too: `chargeId` attaches them to an
@@ -346,8 +354,36 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   natural reaction to an error is to fix its input and call again — so the tool looks the name up
   first and refuses an exact match with the existing id in the error (`allowDuplicateName: true`
   overrides), and its description says to look the name up again after any upstream error.
+- **`accounter_create_client`** — make an existing directory business a **client**: the `clients`
+  row that `accounter_list_clients` enumerates and a contract is keyed on. Mirrors
+  `ClientInsertInput` (`businessId`, `emails`, the client-level default `generatedDocumentType`, and
+  the `integrations` ids `hiveId` / `linearId` / `slackChannelKey` / `notionId` / `workflowyUrl`).
+  `greenInvoiceId` is deliberately not accepted: upstream `insertClient` inserts the row, then
+  creates a **Green Invoice** customer from the business's directory record and stores the id it
+  gets back over anything passed in, then returns the client with that id, which the tool reports as
+  `greenInvoiceId`. The steps are not one transaction — a Green Invoice failure returns
+  `CommonError` with the `clients` row already inserted, and a retry would then fail on the
+  `business_id` primary key — so the tool reads the business first and refuses one that is already a
+  client (naming the half-created case, a client row with no Green Invoice id, separately), maps
+  upstream's error for an unknown id to a validation error, validates email format up front, and its
+  description says to check `accounter_list_clients` after any upstream error instead of calling
+  again.
+- **`accounter_create_contract`** — record a **client billing contract**, the row
+  `accounter_get_contracts` lists. Mirrors `CreateContractInput` field for field: `clientId` (a
+  client's business id), `startDate` / `endDate` (real calendar dates, end not before start),
+  `amount` `{ value, currency }` per `billingCycle` (MONTHLY / ANNUAL), the `documentType` issued
+  per billing, optional `product` (HIVE / STELLATE), `plan` (ENTERPRISE / PRO), `purchaseOrders`,
+  `remarks`, `msCloud` (link to the signed agreement), `operationsLimit` (the full monthly
+  operations count, e.g. `30000000000` for 30B a month — not millions; 0 when omitted), `isActive`
+  (default true) and `deactivateContractIds` (upstream `deactivateContracts`, the UI's renewal
+  path). The enums are validated locally and pinned to the schema by `schema-contract.test.ts`.
+  Upstream `createContract` deactivates the listed contracts **before** inserting the new row, does
+  not check that they belong to the client, and does not roll that back when the insert fails,
+  reporting only a generic error — so the tool pre-reads `contractsByClient` and refuses any id that
+  is not one of that client's contracts, and its description says to re-read with
+  `accounter_get_contracts` before retrying.
 
-All six require `business_owner`/`accountant`, target exactly one business, are audit-logged, and
+All eight require `business_owner`/`accountant`, target exactly one business, are audit-logged, and
 are never retried.
 
 ## Upstream GraphQL client
@@ -632,6 +668,10 @@ Environment variables are validated at startup with a strict schema
 ([`src/config/env.ts`](src/config/env.ts)). Missing required variables or malformed values cause the
 process to exit immediately with a clear error. Secrets are supplied via the environment only.
 
+For local development, copy [`.env.template`](.env.template) to `packages/mcp-server/.env` and fill
+in the required values. This package reads only its own `.env`, never the repo root one, and only at
+startup. The template documents every variable; the table below is the summary.
+
 | Variable                           | Required | Default                  | Description                                                        |
 | ---------------------------------- | -------- | ------------------------ | ------------------------------------------------------------------ |
 | `MCP_PUBLIC_BASE_URL`              | yes      | —                        | Public HTTPS origin of this MCP server (used in OAuth metadata)    |
@@ -640,12 +680,12 @@ process to exit immediately with a clear error. Secrets are supplied via the env
 | `GRAPHQL_UPSTREAM_URL`             | yes      | —                        | Base URL of the Accounter GraphQL server the tools call            |
 | `MCP_SERVER_PORT`                  | no       | `3100`                   | TCP port the HTTP transport listens on                             |
 | `MCP_ENABLED`                      | no       | `1`                      | Master kill-switch (`1` on / `0` off)                              |
-| `MCP_TOOL_ALLOWLIST`               | no       | `''` (none)              | Comma-separated tool names allowed (empty = least privilege)       |
+| `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
 | `MCP_ENABLE_WRITE_TOOLS`           | no       | `0`                      | Expose mutating (write) tools (`1` on / `0` off)                   |
 | `AUTH0_JWKS_URL`                   | no       | derived from issuer      | JWKS endpoint; defaults to `<issuer>/.well-known/jwks.json`        |
 | `GRAPHQL_UPSTREAM_TIMEOUT_MS`      | no       | `10000`                  | Upstream GraphQL request timeout budget (ms)                       |
 | `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS` | no       | `300000`                 | Budget for long-running calls (document ingestion, VAT report)     |
-| `MCP_RATE_LIMIT_CONFIG`            | no       | `''` (defaults)          | Optional rate-limit override spec (parsed by the limiter later)    |
+| `MCP_RATE_LIMIT_CONFIG`            | no       | 60 calls / 60 s          | Per-user, per-tool limit as JSON `{"windowMs": …, "max": …}`       |
 | `OTEL_ENABLED`                     | no       | `0`                      | Enable OpenTelemetry tracing (`1` on / `0` off)                    |
 | `OTEL_SERVICE_NAME`                | no       | `accounter-mcp-server`   | `service.name` resource attribute                                  |
 | `OTEL_SERVICE_NAMESPACE`           | no       | `accounter`              | `service.namespace` resource attribute                             |
@@ -655,6 +695,8 @@ process to exit immediately with a clear error. Secrets are supplied via the env
 | `OTEL_TRACES_SAMPLER`              | no       | `always_on`              | Sampler strategy (`always_on`, `parentbased_traceidratio`, …)      |
 | `OTEL_TRACES_SAMPLER_ARG`          | if ratio | —                        | Ratio `0`–`1` for the ratio-based samplers                         |
 | `OTEL_STARTUP_STRICT`              | no       | —                        | `true` ⇒ abort the process on a telemetry startup failure          |
+| `NODE_ENV`                         | no       | —                        | Default for `OTEL_DEPLOYMENT_ENV`; not validated                   |
+| `TEST_ENV_FILE`                    | no       | —                        | Load this file instead of `.env` (shell or test harness only)      |
 
 ## Scripts
 
@@ -756,11 +798,12 @@ The automated equivalent of steps 1–12 (with the Auth0 verifier and upstream m
 
 ## Write tools
 
-Eight mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
+Eleven mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
 
 | Tool                            | What it does                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
 | `accounter_update_charges_tags` | Adds and/or removes tags across one or more charges (tag **ids**, not names)             |
+| `accounter_create_tag`          | Creates a tag, optionally nested under another; refuses a name that already exists       |
 | `accounter_upload_documents`    | Uploads documents — by URL or inline base64 — to an existing charge or a new one         |
 | `accounter_update_charge`       | Edits a charge's description, type, optional-documents/VAT flags and business trip       |
 | `accounter_merge_charges`       | Folds charges into a base charge (transactions, documents and ledger move; rest deleted) |
@@ -768,12 +811,16 @@ Eight mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRIT
 | `accounter_update_document`     | Moves a document to another charge and/or fixes its extracted fields and parties         |
 | `accounter_delete_document`     | Deletes a document (and its charge, when the document was all it held)                   |
 | `accounter_create_business`     | Adds a business to the directory for use as a counterparty                               |
+| `accounter_create_client`       | Makes a directory business a client (and creates its Green Invoice customer)             |
+| `accounter_create_contract`     | Records a client billing contract (optionally retiring the previous term)                |
 
-The last six exist for one workflow: a model reviews the missing-information charges (no
+Six of them exist for one workflow: a model reviews the missing-information charges (no
 counterparty, no document, no tag, no transaction) with the read tools, proposes a fix per charge,
 and — once a person confirms — applies it through these rather than handing back a to-do list for
-the Accounter UI. They are deliberately thin: each wraps one existing upstream mutation and adds
-only input validation, result mapping and the shared write guards.
+the Accounter UI. `accounter_create_client` and `accounter_create_contract` serve the other,
+onboarding a signed customer: directory entry, then client, then the billing agreement against it.
+They are deliberately thin: each wraps one existing upstream mutation and adds only input
+validation, result mapping and the shared write guards.
 
 The default is off so that upgrading a running deployment never silently grants the model write
 access — an operator opts in per environment. `MCP_TOOL_ALLOWLIST` composes on top and can narrow

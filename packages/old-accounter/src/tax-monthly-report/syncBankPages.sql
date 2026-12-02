@@ -3,7 +3,7 @@ SELECT
 FROM
   merged_tables
 WHERE
-  account_number = '61066'
+  account_number = '100002'
   AND hashavshevet_id IS NULL
   AND event_date::TEXT::date >= '2019-12-31'
 ORDER BY

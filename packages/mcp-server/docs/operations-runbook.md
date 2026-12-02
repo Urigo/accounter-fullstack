@@ -245,6 +245,7 @@ carries document content, filenames, or URLs — a signed download link carries 
 | `uploadedCount` / `failedCount`               | `accounter_upload_documents`    | Per-file outcome — upstream reports success per document, so a batch can partially fail. |
 | `requestedChargeCount` / `updatedChargeCount` | `accounter_update_charges_tags` | Charges asked for vs. actually updated. A gap means ids that upstream could not resolve. |
 | `addedTagCount` / `removedTagCount`           | `accounter_update_charges_tags` | Size of each direction of the edit.                                                      |
+| `nested` / `resolvedTagId`                    | `accounter_create_tag`          | Whether a parent was given; whether the new tag's id could be read back after creation.  |
 
 Extraction recipes (pipe your platform's log stream in; `jq -c` on a file works the same):
 
@@ -375,8 +376,8 @@ functioning; the hosting tier is the lever.
 > **Note:** `MCP_TOOL_ALLOWLIST` is enforced (#4104) and can be used to disable a single misbehaving
 > tool without taking the connector down: set it to the tools you want to keep. **An empty value
 > means no restriction**, not "no tools" — to disable everything, use the kill-switch. Changing it
-> requires a process restart, and any allowlist you set should include `accounter_list_businesses`
-> or business discovery is lost.
+> requires a process restart, and any allowlist you set should include
+> `accounter_list_business_memberships` or business discovery is lost.
 
 ## 6. Configuration reference
 

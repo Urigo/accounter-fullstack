@@ -112,6 +112,7 @@ describe('tool descriptions document their own result', () => {
    */
   it.each([
     ['accounter_update_charges_tags', 'charges'],
+    ['accounter_create_tag', 'tags'],
     ['accounter_upload_documents', 'results'],
     ['accounter_update_charge', 'charges'],
     ['accounter_merge_charges', 'charges'],
@@ -119,6 +120,8 @@ describe('tool descriptions document their own result', () => {
     ['accounter_update_document', 'documents'],
     ['accounter_delete_document', 'documents'],
     ['accounter_create_business', 'businesses'],
+    ['accounter_create_contract', 'contracts'],
+    ['accounter_create_client', 'clients'],
   ])('%s documents its write result (`%s`)', (name, itemsKey) => {
     const description = describedBy(name);
 
