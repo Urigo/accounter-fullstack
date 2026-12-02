@@ -144,6 +144,18 @@ function dataFor(query: string): unknown {
   if (query.includes('deleteDocument')) {
     return { deleteDocument: { success: true, chargeId: 'c1', deletedChargeId: null } };
   }
+  if (query.includes('updateBusiness(')) {
+    return {
+      updateBusiness: {
+        __typename: 'LtdFinancialEntity',
+        id: 'b-1',
+        name: 'Vendor',
+        city: 'Seattle',
+        isActive: true,
+        country: { code: 'USA' },
+      },
+    };
+  }
   if (query.includes('mutation McpCreateTag')) return { addTag: true };
   if (query.includes('insertNewBusiness')) {
     return {
@@ -281,6 +293,7 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
   accounter_update_document: { memberBusinessId: B1, documentId: 'd1', chargeId: 'c1' },
   accounter_delete_document: { memberBusinessId: B1, documentId: 'd1' },
   accounter_create_business: { memberBusinessId: B1, name: 'Vendor', country: 'USA' },
+  accounter_update_business: { memberBusinessId: B1, businessId: 'b-1', city: 'Seattle' },
   accounter_create_tag: { memberBusinessId: B1, name: 'Groceries' },
   accounter_create_contract: {
     memberBusinessId: B1,

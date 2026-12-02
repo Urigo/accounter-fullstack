@@ -1,4 +1,4 @@
-import { createBusinessTool } from './businesses-write.js';
+import { createBusinessTool, updateBusinessTool } from './businesses-write.js';
 import { listBusinessMembershipsTool } from './businesses.js';
 import { getChargesTool } from './charge-details.js';
 import { mergeChargesTool, updateChargesTool, updateChargeTool } from './charges-write.js';
@@ -101,6 +101,7 @@ toolRegistry.register(updateTransactionsTool);
 toolRegistry.register(updateDocumentTool);
 toolRegistry.register(deleteDocumentTool);
 toolRegistry.register(createBusinessTool);
+toolRegistry.register(updateBusinessTool);
 // Recording a signed customer's billing agreement is the other write workflow;
 // it keys on a client, which the read tools above enumerate.
 toolRegistry.register(createContractTool);
