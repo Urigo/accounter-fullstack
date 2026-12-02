@@ -1,16 +1,20 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { getFragmentData } from '@/gql/fragment-masking.js';
 import { useStableValue } from '@/hooks/use-stable-value.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import { UserContext } from '@/providers/user-provider.js';
+import { ROUTES } from '@/router/routes.js';
 import {
   Currency,
   DepositTransactionFieldsFragmentDoc,
   SharedDepositTransactionsDocument,
 } from '../../gql/graphql.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
+import { Button } from '../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import { columns, type DepositTransactionRowType } from './columns.js';
 import { DepositReassignDialog } from './deposit-reassign-dialog.js';
@@ -78,6 +82,8 @@ import { buildDepositTableRows } from './utils.js';
 type Props = {
   depositId: string;
   enableReassign?: boolean;
+  /** Adds a per-row button that opens the row's charge in a new tab. */
+  enableChargeLink?: boolean;
   refetch?: () => void;
   /**
    * Bumped by the parent whenever any transaction is reassigned. Because the
@@ -91,6 +97,7 @@ type Props = {
 export function DepositsTransactionsTable({
   depositId,
   enableReassign = false,
+  enableChargeLink = false,
   refetch,
   reassignToken,
 }: Props): ReactElement {
@@ -145,25 +152,47 @@ export function DepositsTransactionsTable({
           : columns;
 
       const actionColumns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[] =
-        enableReassign
+        enableReassign || enableChargeLink
           ? [
               {
                 id: 'actions',
                 header: 'Actions',
-                cell: ({ row }) =>
-                  row.original.kind === 'transaction' ? (
-                    <DepositReassignDialog
-                      depositId={depositId}
-                      chargeId={row.original.chargeId}
-                      refetch={refetch}
-                    />
-                  ) : null,
+                cell: ({ row }) => (
+                  <div className="flex items-center gap-1">
+                    {enableChargeLink && row.original.chargeId ? (
+                      <Button variant="ghost" size="sm" asChild>
+                        <Link
+                          to={ROUTES.CHARGES.DETAIL(row.original.chargeId)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Charge
+                          <ExternalLink className="ml-1 size-3" />
+                        </Link>
+                      </Button>
+                    ) : null}
+                    {enableReassign && row.original.kind === 'transaction' ? (
+                      <DepositReassignDialog
+                        depositId={depositId}
+                        chargeId={row.original.chargeId}
+                        refetch={refetch}
+                      />
+                    ) : null}
+                  </div>
+                ),
               },
             ]
           : [];
 
       return [...baseColumns, ...actionColumns];
-    }, [enableReassign, depositId, refetch, data, userContext?.context.defaultLocalCurrency]);
+    }, [
+      enableReassign,
+      enableChargeLink,
+      depositId,
+      refetch,
+      data,
+      userContext?.context.defaultLocalCurrency,
+    ]);
 
   const table = useTable({
     features: tableFeaturesConfig,
