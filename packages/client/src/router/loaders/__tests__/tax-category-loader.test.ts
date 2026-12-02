@@ -21,8 +21,11 @@ function answer(result: unknown): void {
   queryMock.mockReturnValue({ toPromise: () => Promise.resolve(result) });
 }
 
-const runLoader = (params: Record<string, string | undefined>) =>
-  taxCategoryLoader({ params } as unknown as LoaderFunctionArgs);
+const runLoader = (params: Record<string, string | undefined>, path = '/tax-categories/x') =>
+  taxCategoryLoader({
+    params,
+    request: new Request(`http://localhost${path}`),
+  } as unknown as LoaderFunctionArgs);
 
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
   try {
@@ -101,17 +104,20 @@ describe('taxCategoryLoader', () => {
     expect(await rejection(runLoader({ taxCategoryId: 'tax-category-1' }))).toBe(error);
   });
 
-  it('throws a 404 response for the id of a business', async () => {
+  it('redirects the id of a business to the business page, without the tab', async () => {
     answer({
       data: {
         financialEntity: { __typename: 'LtdFinancialEntity', id: 'business-1', name: 'Acme' },
       },
     });
 
-    const thrown = await rejection(runLoader({ taxCategoryId: 'business-1' }));
+    const thrown = await rejection(
+      runLoader({ taxCategoryId: 'business-1' }, '/tax-categories/business-1?tab=details'),
+    );
 
     expect(thrown).toBeInstanceOf(Response);
-    expect((thrown as Response).status).toBe(404);
+    expect((thrown as Response).status).toBe(302);
+    expect((thrown as Response).headers.get('Location')).toBe('/businesses/business-1');
   });
 
   it('throws the error itself, not a 404, when the request failed', async () => {

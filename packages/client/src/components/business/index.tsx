@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import type { BusinessTab } from '@/router/routes.js';
 import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
@@ -57,22 +58,6 @@ import { TransactionsSection } from './transactions-section.js';
     ...BusinessAdminSection
   }
 `;
-
-type BusinessTab =
-  | 'contact'
-  | 'config'
-  | 'charges'
-  | 'transactions'
-  | 'documents'
-  | 'ledger'
-  | 'balance'
-  | 'security'
-  | 'contracts'
-  | 'integrations'
-  | 'charts'
-  | 'accounts'
-  | 'admin'
-  | 'admin-config';
 
 interface Props {
   data?: FragmentType<typeof BusinessPageFragmentDoc>;

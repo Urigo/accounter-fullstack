@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusinessScreen } from '../business.js';
 
@@ -12,8 +13,9 @@ const { useQueryMock, useLoaderDataMock, revalidateMock, businessPropsMock } = v
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
 
-vi.mock('react-router-dom', () => ({
-  useParams: () => ({ businessId: 'business-1' }),
+// Routing is real; only what needs a data router (loader data, revalidation) is stood in for.
+vi.mock('react-router-dom', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-router-dom')>()),
   useLoaderData: useLoaderDataMock,
   useRevalidator: () => ({ revalidate: revalidateMock, state: 'idle' }),
 }));
@@ -29,6 +31,12 @@ vi.mock('@/components/business/index.js', () => ({
 vi.mock('../../../common/index.js', () => ({ AccounterLoader: () => 'loading' }));
 
 type BusinessProps = { data: { id: string }; refetchBusiness: () => Promise<void> };
+
+/** Shows where the router is, as text */
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return `${pathname}${search}`;
+}
 
 const lastProps = (): BusinessProps => businessPropsMock.mock.lastCall![0] as BusinessProps;
 
@@ -54,19 +62,28 @@ describe('BusinessScreen', () => {
     container.remove();
   });
 
-  const render = (): void => {
-    act(() => root.render(<BusinessScreen />));
+  const render = (url = '/businesses/business-1'): void => {
+    act(() =>
+      root.render(
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route path="/businesses/:businessId" element={<BusinessScreen />} />
+            <Route path="*" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>,
+      ),
+    );
   };
 
   describe('with loader data', () => {
     beforeEach(() => {
-      useLoaderDataMock.mockReturnValue({ business: { id: 'from-loader' } });
+      useLoaderDataMock.mockReturnValue({ financialEntity: { __typename: 'LtdFinancialEntity', id: 'from-loader' } });
     });
 
     it('renders the loader data and does not fetch', () => {
       render();
 
-      expect(lastProps().data).toEqual({ id: 'from-loader' });
+      expect(lastProps().data).toEqual({ __typename: 'LtdFinancialEntity', id: 'from-loader' });
       expect(useQueryMock).toHaveBeenCalledWith(expect.objectContaining({ pause: true }));
     });
 
@@ -84,7 +101,7 @@ describe('BusinessScreen', () => {
     beforeEach(() => {
       useLoaderDataMock.mockReturnValue(undefined);
       useQueryMock.mockReturnValue([
-        { data: { business: { id: 'from-query' } }, fetching: false },
+        { data: { financialEntity: { __typename: 'LtdFinancialEntity', id: 'from-query' } }, fetching: false },
         fetchBusinessMock,
       ]);
     });
@@ -95,7 +112,7 @@ describe('BusinessScreen', () => {
       expect(useQueryMock).toHaveBeenCalledWith(
         expect.objectContaining({ pause: false, variables: { businessId: 'business-1' } }),
       );
-      expect(lastProps().data).toEqual({ id: 'from-query' });
+      expect(lastProps().data).toEqual({ __typename: 'LtdFinancialEntity', id: 'from-query' });
     });
 
     it('refetches through urql with network-only, not by revalidating', async () => {
@@ -105,6 +122,29 @@ describe('BusinessScreen', () => {
 
       expect(fetchBusinessMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
       expect(revalidateMock).not.toHaveBeenCalled();
+    });
+
+    it('goes to the tax category page when the id is a tax category', () => {
+      useQueryMock.mockReturnValue([
+        { data: { financialEntity: { __typename: 'TaxCategory', id: 'business-1' } }, fetching: false },
+        fetchBusinessMock,
+      ]);
+
+      render('/businesses/business-1?tab=details&page=2');
+
+      expect(container.textContent).toBe('/tax-categories/business-1?tab=details');
+      expect(businessPropsMock).not.toHaveBeenCalled();
+    });
+
+    it('drops a tab the tax category page does not have', () => {
+      useQueryMock.mockReturnValue([
+        { data: { financialEntity: { __typename: 'TaxCategory', id: 'business-1' } }, fetching: false },
+        fetchBusinessMock,
+      ]);
+
+      render('/businesses/business-1?tab=contact');
+
+      expect(container.textContent).toBe('/tax-categories/business-1');
     });
   });
 });
