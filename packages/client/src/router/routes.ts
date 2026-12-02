@@ -151,6 +151,9 @@ export type FinancialEntityTypename =
  */
 export type FinancialEntityRef = { id: string; __typename: FinancialEntityTypename | undefined };
 
+/** A financial entity to link to, with the name to show for it. */
+export type NamedFinancialEntityRef = FinancialEntityRef & { name: string };
+
 /** The page of a financial entity: a tax category has its own, every other entity is a business. */
 export function getFinancialEntityHref({ id, __typename }: FinancialEntityRef): string {
   return __typename === 'TaxCategory'
