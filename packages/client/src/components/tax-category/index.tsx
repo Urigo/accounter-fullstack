@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
-import { Info } from 'lucide-react';
+import { DollarSign, Info } from 'lucide-react';
 import type { TaxCategoryTab } from '@/router/routes.js';
 import { TaxCategoryPageFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
+import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
 import { DetailsSection } from './details-section.js';
 import { TaxCategoryHeader } from './tax-category-header.js';
 
@@ -31,6 +32,17 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
       label: 'Details',
       icon: Info,
       content: <DetailsSection data={taxCategory} onSaved={onSaved} />,
+    },
+    {
+      value: 'charges',
+      label: 'Charges',
+      icon: DollarSign,
+      content: (
+        <EntityChargesSection
+          entityId={taxCategory.id}
+          description="Charges whose transactions, documents or ledger records reference this tax category"
+        />
+      ),
     },
   ];
 

@@ -29,7 +29,9 @@ vi.mock('../admin/admin-business-section.js', () => ({ AdminBusinessSection: stu
 
 // Sections that read their own data and never save into the business payload
 vi.mock('../business-header.js', () => ({ BusinessHeader: stub('header') }));
-vi.mock('../charges-section.js', () => ({ ChargesSection: stub('charges') }));
+vi.mock('../../financial-entity/sections/charges-section.js', () => ({
+  EntityChargesSection: stub('charges'),
+}));
 vi.mock('../transactions-section.js', () => ({ TransactionsSection: stub('transactions') }));
 vi.mock('../documents-section.js', () => ({ DocumentsSection: stub('documents') }));
 vi.mock('../ledger-section.js', () => ({ LedgerSection: stub('ledger') }));

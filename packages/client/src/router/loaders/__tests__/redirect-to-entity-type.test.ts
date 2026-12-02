@@ -80,6 +80,17 @@ describe('redirectToEntityType', () => {
     );
   });
 
+  it('keeps the charges tab, which both pages have', () => {
+    expect(taxCategoryOpenedAs('/businesses/entity-1?tab=charges').headers.get('Location')).toBe(
+      '/tax-categories/entity-1?tab=charges',
+    );
+    expect(
+      thrownBy(() =>
+        redirectToEntityType(LTD, 'TaxCategory', requestFor('/tax-categories/entity-1?tab=charges')),
+      ).headers.get('Location'),
+    ).toBe('/businesses/entity-1?tab=charges');
+  });
+
   it('drops the tab when the target page does not have it', () => {
     const toBusiness = thrownBy(() =>
       redirectToEntityType(LTD, 'TaxCategory', requestFor('/tax-categories/entity-1?tab=details')),

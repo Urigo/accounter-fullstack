@@ -11,13 +11,19 @@ describe('ROUTES.TAX_CATEGORIES', () => {
     expect(ROUTES.TAX_CATEGORIES.DETAIL('tax-category-1')).toBe('/tax-categories/tax-category-1');
   });
 
+  it('adds the charges tab as a search param too', () => {
+    expect(ROUTES.TAX_CATEGORIES.DETAIL('tax-category-1', 'charges')).toBe(
+      '/tax-categories/tax-category-1?tab=charges',
+    );
+  });
+
   it('adds the tab as a search param when one is given', () => {
     expect(ROUTES.TAX_CATEGORIES.DETAIL('tax-category-1', 'details')).toBe(
       '/tax-categories/tax-category-1?tab=details',
     );
   });
 
-  it('lists the details tab', () => {
-    expect(TAX_CATEGORY_TABS).toEqual(['details']);
+  it('lists the details and charges tabs', () => {
+    expect(TAX_CATEGORY_TABS).toEqual(['details', 'charges']);
   });
 });
