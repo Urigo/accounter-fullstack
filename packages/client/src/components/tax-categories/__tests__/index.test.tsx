@@ -175,6 +175,15 @@ describe('TaxCategories screen', () => {
     expect(container.textContent).toContain('Page 1 of 2');
   });
 
+  it('links each name to the tax category page', () => {
+    act(() => root.render(<Harness />));
+
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/tax-categories/tax-category-0"]');
+
+    expect(link).not.toBeNull();
+    expect(link!.textContent).toBe('Tax Category 0');
+  });
+
   it('expands a row into links to the businesses it is the default for', () => {
     act(() => root.render(<Harness />));
 
