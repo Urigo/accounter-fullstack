@@ -23,7 +23,9 @@ services:
     volumes:
       - ./.accounter-dev/postgresql/db:/var/lib/postgresql
     ports:
-      - "5432:5432"
+      # Loopback only: the password is the well-known `postgres`, and the database may hold a
+      # local copy of production (scripts/fetch-prod-db.sh), so other machines must not reach it.
+      - "127.0.0.1:5432:5432"
 
 networks:
   stack: {}
