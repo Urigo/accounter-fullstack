@@ -57,10 +57,8 @@ describe('AdminOnboardingProvider.bootstrapNewClient', () => {
 
     await expect(provider.bootstrapNewClient(INPUT)).rejects.toBe(STOP);
 
-    const [adminId, businessOptions] = entityEnsure.ensureBusinessForEntity.mock.calls[0] as [
-      string,
-      { governmentId?: string; country?: string },
-    ];
+    const [adminId, businessOptions] = entityEnsure.ensureBusinessForEntity.mock
+      .calls[0] as unknown as [string, { governmentId?: string; country?: string }];
     expect(businessOptions).toMatchObject({ governmentId: '515555555', country: 'ISR' });
     expect(adminBusinesses.insertAdminBusiness).toHaveBeenCalledWith(adminId, client);
     expect(adminBusinesses.updateAdminBusiness).toHaveBeenCalledWith(
