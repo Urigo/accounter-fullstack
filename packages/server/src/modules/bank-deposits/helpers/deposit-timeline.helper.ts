@@ -20,7 +20,8 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
  *
  * C and the tax come from the bank's deposits tax-collection report when available
  * ("תשלום ריבית ל" rows); otherwise, once a deposit is closed (or over-withdrawn), the unexplained
- * residual is inferred and spread over the events by accrual weight.
+ * residual is inferred and spread over the events by accrual weight. An inferred figure never
+ * replaces a bank figure.
  *
  * Pure: no DI, no I/O. Rates and bank rows are resolved by `DepositTimelineProvider`.
  */
@@ -29,6 +30,20 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 export const CAPITALIZED_INTEREST_ACTION = 'תשלום ריבית ל';
 /** Interest realized on a deposit event and paid out with the withdrawal */
 export const PAID_OUT_INTEREST_ACTION = 'משיכה';
+/** Interest paid out when the deposit is redeemed at the end of its term */
+export const REDEMPTION_INTEREST_ACTION = 'פרעון';
+
+/** Descriptions of interest paid out to the account */
+const PAID_OUT_INTEREST_ACTIONS = new Set([PAID_OUT_INTEREST_ACTION, REDEMPTION_INTEREST_ACTION]);
+
+type TaxRowKind = 'PAID_OUT' | 'CAPITALIZED' | 'UNKNOWN';
+
+function classifyTaxRow(actionTypeDescription: string): TaxRowKind {
+  const description = actionTypeDescription.trim().replaceAll(/\s+/g, ' ');
+  if (PAID_OUT_INTEREST_ACTIONS.has(description)) return 'PAID_OUT';
+  if (description === CAPITALIZED_INTEREST_ACTION) return 'CAPITALIZED';
+  return 'UNKNOWN';
+}
 
 const EPSILON = 0.005;
 
@@ -70,6 +85,8 @@ export type DepositEventBankFigures = {
   rowIds: string[];
   /** Split among several deposits with an event on the same day */
   allocated: boolean;
+  /** Problems matching the rows, reported on the event */
+  warnings: string[];
 };
 
 export type DepositTimelineSource = 'BANK' | 'BANK_ALLOCATED' | 'INFERRED';
@@ -188,10 +205,14 @@ function toEvents(movements: readonly DepositMovement[]): DepositEvent[] {
  * Matches the bank's tax-collection rows of ONE bank account to the deposits held in it.
  *
  * Rows carry no deposit id. A row belongs to the deposit with a principal event on the row's date.
- * When several deposits have an event that day, a paid-out ("משיכה") row goes to the deposit whose
- * visible interest that day fits it best, and a capitalized row is split by each deposit's principal
- * before the event (flagged as allocated). Rows with no deposit event that day are unmatched —
- * usually a deposit charge not yet assigned to its deposit.
+ * When several deposits have an event that day, a paid-out ("משיכה" / "פרעון") row goes to the
+ * deposit whose visible interest that day fits it best, and a capitalized row is split by each
+ * deposit's principal before the event (flagged as allocated). Rows with no deposit event that day
+ * are unmatched — usually a deposit charge not yet assigned to its deposit.
+ *
+ * A row with an unknown description is taken as paid out when it lands on the event that empties
+ * the deposit (nothing is left to capitalize into), and as capitalized otherwise; either way the
+ * event is warned about.
  */
 export function matchDepositTaxEvents(
   rows: readonly DepositTaxEventRow[],
@@ -220,6 +241,7 @@ export function matchDepositTaxEvents(
       taxPaidOut: 0,
       rowIds: [],
       allocated: false,
+      warnings: [],
     };
     depositMap.set(date, created);
     return created;
@@ -233,9 +255,19 @@ export function matchDepositTaxEvents(
         principalBefore: d.events
           .filter(e => e.date < row.date)
           .reduce((sum, e) => sum + e.principalFlow, 0),
+        lastEvent: d.events.at(-1),
+        totalPrincipalFlow: d.events.reduce((sum, e) => sum + e.principalFlow, 0),
       }))
       .filter(
-        (c): c is { depositId: string; event: DepositEvent; principalBefore: number } => !!c.event,
+        (
+          c,
+        ): c is {
+          depositId: string;
+          event: DepositEvent;
+          principalBefore: number;
+          lastEvent: DepositEvent;
+          totalPrincipalFlow: number;
+        } => !!c.event,
       );
 
     if (candidates.length === 0) {
@@ -244,13 +276,26 @@ export function matchDepositTaxEvents(
     }
 
     const tax = row.debitAmount - row.crditAmount;
-    const isPaidOut = row.actionTypeDescription === PAID_OUT_INTEREST_ACTION;
+    const kind = classifyTaxRow(row.actionTypeDescription);
+    // the withdrawal that empties the deposit (the deposit's flows take out at least the principal
+    // put in; the excess is capitalized interest): the bank has nothing left to capitalize into.
+    // Independent of dates, since the event may have been matched through one of its alt dates.
+    const isClosingEvent = (c: (typeof candidates)[number]) =>
+      c.event === c.lastEvent && c.event.principalFlow < 0 && c.totalPrincipalFlow <= EPSILON;
+    const closingCandidates = candidates.filter(isClosingEvent);
+    const isPaidOut = kind === 'PAID_OUT' || (kind === 'UNKNOWN' && closingCandidates.length > 0);
+    const unknownWarning =
+      kind === 'UNKNOWN'
+        ? `Bank tax row on ${row.date} has an unknown description "${row.actionTypeDescription}"; taken as interest ${isPaidOut ? 'paid out' : 'capitalized into the deposit'}`
+        : null;
 
     if (candidates.length === 1 || isPaidOut) {
+      // an unknown row is paid out only on a closing event, so it can only land on one
+      const targets = kind === 'UNKNOWN' && isPaidOut ? closingCandidates : candidates;
       const target =
-        candidates.length === 1
-          ? candidates[0]
-          : candidates.reduce((best, c) =>
+        targets.length === 1
+          ? targets[0]
+          : targets.reduce((best, c) =>
               Math.abs(c.event.visibleInterest + tax - row.taxEventAmount) <
               Math.abs(best.event.visibleInterest + tax - row.taxEventAmount)
                 ? c
@@ -258,6 +303,7 @@ export function matchDepositTaxEvents(
             );
       const figures = figuresFor(target.depositId, target.event.date);
       figures.rowIds.push(row.id);
+      if (unknownWarning) figures.warnings.push(unknownWarning);
       if (isPaidOut) {
         figures.paidOutInterest += row.taxEventAmount;
         figures.taxPaidOut += tax;
@@ -287,6 +333,7 @@ export function matchDepositTaxEvents(
       figures.capitalizedInterest += amount;
       figures.taxCapitalized += taxShare;
       figures.allocated = true;
+      if (unknownWarning) figures.warnings.push(unknownWarning);
     }
   }
 
@@ -329,7 +376,6 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
         yearEndIndex++;
       }
 
-      const warnings: string[] = [];
       const pBefore = p;
       const lBefore = l;
 
@@ -338,6 +384,7 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
 
       const figures = consumedDates.has(event.date) ? undefined : bankFigures?.get(event.date);
       if (figures) consumedDates.add(event.date);
+      const warnings: string[] = [...(figures?.warnings ?? [])];
 
       const override = overrides.get(event.chargeId);
       let capitalizedInterest = 0;
@@ -415,7 +462,8 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
   let result = simulate(new Map());
 
   // Inference: once closed (or over-withdrawn), whatever principal is left unexplained is
-  // interest the bank capitalized without our having its figures.
+  // interest the bank capitalized without our having its figures. Only events without bank figures
+  // take it: the bank's figure for an event is final, and overriding it would only move the error.
   const residual = -result.p;
   if (Math.abs(residual) > EPSILON && (isClosed || result.p < -EPSILON) && events.length > 0) {
     const hasBankCapitalized = (step: DepositTimelineStep) =>
@@ -433,14 +481,13 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
       );
     if (candidates.length === 0) {
       const last = result.steps.at(-1)!;
-      candidates = unlocked(last) ? [{ step: last, index: result.steps.length - 1 }] : [];
+      candidates =
+        unlocked(last) && !hasBankCapitalized(last)
+          ? [{ step: last, index: result.steps.length - 1 }]
+          : [];
     }
 
-    if (candidates.length === 0) {
-      warnings.push(
-        `Deposit closes with ${round2(residual)} ${currency} unexplained principal, but every event is locked`,
-      );
-    } else {
+    if (candidates.length > 0) {
       const weights = candidates.map(({ step, index }) => {
         const previous = result.steps[index - 1];
         const days = previous ? Math.max(0, daysBetween(previous.date, step.date)) : 0;
@@ -461,6 +508,13 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
         `${round2(residual)} ${currency} of capitalized interest was inferred (no bank figures for those events)`,
       );
     }
+  }
+
+  if ((isClosed || result.p < -EPSILON) && Math.abs(result.p) > EPSILON) {
+    const message = `Deposit closes with ${round2(-result.p)} ${currency} unexplained principal: every event that could take it is locked or already has the bank's figures`;
+    warnings.push(message);
+    // the ledger reads step warnings only: flag the closing charge too
+    result.steps.at(-1)?.warnings.push(message);
   }
 
   const totalInterest = result.steps.reduce(
