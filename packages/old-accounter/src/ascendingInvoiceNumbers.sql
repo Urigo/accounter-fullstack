@@ -18,7 +18,7 @@ SELECT tax_invoice_number,
        event_date
 FROM accounter_schema.all_transactions
 WHERE
-      (account_number = 2733 OR account_number = 61066) AND
+      (account_number = 1001 OR account_number = 100002) AND
       event_amount > 0 AND
       financial_entity != 'Poalim' AND
       financial_entity != 'VAT' AND

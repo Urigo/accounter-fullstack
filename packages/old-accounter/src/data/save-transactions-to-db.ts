@@ -50,11 +50,11 @@ export async function saveTransactionsToDB<
   for (const transaction of transactions) {
     let oldContraAccountFieldNameLableAPI = false;
     // console.log(transaction.card);
-    if (transaction.card && transaction.card == '17 *') {
-      transaction.card = '9217';
+    if (transaction.card && transaction.card == '04 *') {
+      transaction.card = '1004';
     }
-    if (transaction.card && transaction.card == '70 *') {
-      transaction.card = '9270';
+    if (transaction.card && transaction.card == '09 *') {
+      transaction.card = '1009';
     }
     if (accountType == 'ils') {
       normalizeBeneficiaryDetailsData<Type>(transaction);

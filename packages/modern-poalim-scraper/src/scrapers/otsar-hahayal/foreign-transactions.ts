@@ -1,6 +1,6 @@
 import { format, parse as parseDate } from 'date-fns';
 import xlsx from 'node-xlsx';
-import { type Page } from 'playwright';
+import { type FrameLocator, type Page } from 'playwright';
 import { OtsarHahayalOptions } from './index.js';
 import {
   Currency,
@@ -161,6 +161,19 @@ function parseForeignXls(buffer: Buffer, subAccount: string): ForeignAccountData
   };
 }
 
+/**
+ * Fills a date input in the legacy frame and closes the calendar popup it opens.
+ *
+ * Focusing the input opens a calendar dialog that stays open while the input has focus,
+ * and while open it covers the export-format radio buttons, so the next click never
+ * lands. Blurring the input closes it.
+ */
+async function fillDateInput(frame: FrameLocator, selector: string, value: string) {
+  const input = frame.locator(selector);
+  await input.fill(value);
+  await input.blur();
+}
+
 export async function getForeignTransactions(page: Page, options: OtsarHahayalOptions) {
   const startDate = format(
     options.fromDate
@@ -194,8 +207,8 @@ export async function getForeignTransactions(page: Page, options: OtsarHahayalOp
 
   for (const foreignAccount of foreignAccounts) {
     await frame.locator('#IN-SCH-MTB').selectOption(foreignAccount.value);
-    await frame.locator('#fromDate').fill(startDate);
-    await frame.locator('#tillDate').fill(endDate);
+    await fillDateInput(frame, '#fromDate', startDate);
+    await fillDateInput(frame, '#tillDate', endDate);
 
     await frame
       .locator(

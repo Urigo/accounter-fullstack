@@ -746,7 +746,7 @@ export default gql`
     " Executing date, YYYY-MM-DD "
     executingDate: String!
     formattedExecutingDate: String
-    " e.g. 'תשלום ריבית ל' (interest capitalized into the deposit) or 'משיכה' (interest paid out on withdrawal) "
+    " e.g. 'תשלום ריבית ל' (interest capitalized into the deposit), 'משיכה' (interest paid out on withdrawal) or 'פרעון' (interest paid out on redemption) "
     actionTypeDescription: String!
     shortProductName: String
     taxActionTypeDescription: String

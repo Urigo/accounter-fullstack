@@ -15,7 +15,7 @@
   "author": "Gil Gardosh <gilgardosh@gmail.com>",
   "license": "MIT",
   "engines": {
-    "node": "^20.0.0 || >= 22"
+    "node": ">=22.15.0"
   },
   "main": "dist/cjs/index.js",
   "module": "dist/esm/index.js",
@@ -54,8 +54,8 @@
     "test": "node --import ../../scripts/register-esm.js ./dist/esm/dev-tests/e2e.js"
   },
   "dependencies": {
-    "@graphql-hive/logger": "1.2.0",
-    "@graphql-mesh/fusion-runtime": "1.14.0",
+    "@graphql-hive/logger": "2.0.0",
+    "@graphql-mesh/fusion-runtime": "2.0.0",
     "@graphql-mesh/transport-rest": "0.12.5",
     "graphql": "16.15.0"
   },
@@ -63,7 +63,7 @@
     "@graphql-codegen/cli": "8.0.0",
     "@graphql-codegen/typescript": "7.0.1",
     "@graphql-codegen/typescript-generic-sdk": "6.0.1",
-    "@graphql-codegen/typescript-operations": "7.0.1",
+    "@graphql-codegen/typescript-operations": "7.0.3",
     "@graphql-mesh/compose-cli": "1.8.4",
     "@graphql-tools/utils": "13.2.2",
     "@omnigraph/json-schema": "0.112.6",

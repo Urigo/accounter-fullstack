@@ -21,17 +21,14 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
         .then(res => res.filter(c => !!c.name));
     },
     taxCategory: async (_, { id }, { injector }) => {
-      try {
-        const res = await injector.get(TaxCategoriesProvider).taxCategoryByIdLoader.load(id);
-        if (!res) {
-          throw new Error('Nothing received from DB');
-        }
-        return res;
-      } catch (error) {
-        const message = `Tax category with ID="${id}" not found`;
-        console.error(`${message}: ${error}`);
-        throw new GraphQLError(message);
+      const res = await injector.get(TaxCategoriesProvider).taxCategoryByIdLoader.load(id);
+      if (!res) {
+        // A GraphQLError reaches the client as is; a plain Error is masked.
+        throw new GraphQLError(`Tax category with ID="${id}" not found`, {
+          extensions: { code: 'NOT_FOUND' },
+        });
       }
+      return res;
     },
     taxCategoryByBusinessId: async (_, args, { injector }) => {
       const { businessId } = args;
@@ -43,20 +40,22 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
   },
   Mutation: {
     updateTaxCategory: async (_, { taxCategoryId, fields }, { injector }) => {
-      if (hasFinancialEntitiesCoreProperties(fields)) {
-        await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
-          ...fields,
-          financialEntityId: taxCategoryId,
-          irsCode: fields.irsCode ?? null,
-          isActive: fields.isActive ?? true,
-        });
-      }
       const adjustedFields: IUpdateTaxCategoryParams = {
         hashavshevetName: fields.hashavshevetName,
         taxExcluded: fields.taxExcluded,
         taxCategoryId,
       };
       try {
+        if (hasFinancialEntitiesCoreProperties(fields)) {
+          await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
+            ...fields,
+            financialEntityId: taxCategoryId,
+            irsCode: fields.irsCode ?? null,
+            // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
+            isActive: fields.isActive ?? null,
+          });
+        }
+
         if (fields.hashavshevetName || fields.taxExcluded != null) {
           await injector
             .get(TaxCategoriesProvider)
