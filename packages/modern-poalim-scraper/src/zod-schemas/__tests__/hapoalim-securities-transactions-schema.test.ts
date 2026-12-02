@@ -135,7 +135,7 @@ const dividend = {
   ForeignTaxValueSettlementCurrency: 6.75,
 };
 
-// A two-sided deposit transfer. Account 615-466803 files these under the
+// A two-sided deposit transfer. One account files these under the
 // `העברות` transaction type, while another account files the one-sided variants
 // under `תשלומים ואירועי חברה` — which is why the schema no longer ties a
 // non-trading TradeType to one particular TransactionType.

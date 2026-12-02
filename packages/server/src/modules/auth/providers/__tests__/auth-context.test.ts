@@ -1,11 +1,14 @@
+import { inspect } from 'node:util';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import * as jose from 'jose';
 import { GraphQLError } from 'graphql';
 import { AuthContextProvider, handleDevBypassAuth } from '../auth-context.provider.js';
 import type { DBProvider } from '../../../app-providers/db.provider.js';
 
-vi.mock('jose', async () => {
+vi.mock('jose', async importOriginal => {
     return {
+        // Keep the real error classes: the provider tells them apart with `instanceof`
+        errors: (await importOriginal<typeof import('jose')>()).errors,
         createRemoteJWKSet: vi.fn(),
         jwtVerify: vi.fn(),
     }
@@ -173,7 +176,7 @@ describe('AuthContextProvider', () => {
            businessId: 'b-1',
            roleId: 'admin',
          },
-         memberships: [{ businessId: 'b-1', roleId: 'admin' }],
+         memberships: [{ businessId: 'b-1', roleId: 'admin', userId: 'u-1' }],
          activeReadScope: { businessIds: ['b-1'] },
          accessTokenExpiresAt: 1234567890,
        });
@@ -274,8 +277,8 @@ describe('AuthContextProvider', () => {
             roleId: 'employee',
           },
           memberships: [
-            { businessId: 'b-42', roleId: 'employee' },
-            { businessId: 'b-99', roleId: 'accountant' },
+            { businessId: 'b-42', roleId: 'employee', userId: 'u-42' },
+            { businessId: 'b-99', roleId: 'accountant', userId: 'u-42' },
           ],
           activeReadScope: { businessIds: ['b-42', 'b-99'] },
           accessTokenExpiresAt: 1234567890,
@@ -334,6 +337,35 @@ describe('AuthContextProvider read-scope resolution', () => {
     // tenant.businessId directly do not operate on the out-of-scope primary
     expect(result?.tenant.businessId).toBe('b-2');
     expect(result?.tenant.roleId).toBe('accountant');
+  });
+
+  it('re-points the user to their membership in the scoped business', async () => {
+    // One Auth0 subject, a different local user id in each business.
+    const rows = [
+      { user_id: 'u-1', business_id: 'b-1', role_id: 'accountant' },
+      { user_id: 'u-2', business_id: 'b-2', role_id: 'business_owner' },
+    ];
+    const result = await makeJwtProvider(rows, {
+      kind: 'valid',
+      businessIds: ['b-2'],
+    }).getAuthContext();
+    expect(result?.tenant.businessId).toBe('b-2');
+    expect(result?.user?.userId).toBe('u-2');
+    expect(result?.user?.roleId).toBe('business_owner');
+  });
+
+  it('keeps the primary user when the tenant is not re-pointed', async () => {
+    const rows = [
+      { user_id: 'u-1', business_id: 'b-1', role_id: 'business_owner' },
+      { user_id: 'u-2', business_id: 'b-2', role_id: 'accountant' },
+    ];
+    const result = await makeJwtProvider(rows, {
+      kind: 'valid',
+      businessIds: ['b-1', 'b-2'],
+    }).getAuthContext();
+    expect(result?.tenant.businessId).toBe('b-1');
+    expect(result?.user?.userId).toBe('u-1');
+    expect(result?.user?.roleId).toBe('business_owner');
   });
 
   it('keeps the primary tenant when it remains within a multi-business scope', async () => {
@@ -455,7 +487,7 @@ describe('handleDevBypassAuth', () => {
         businessId: 'biz-456',
         roleId: 'business_owner',
       },
-      memberships: [{ businessId: 'biz-456', roleId: 'business_owner' }],
+      memberships: [{ businessId: 'biz-456', roleId: 'business_owner', userId: 'user-123' }],
       activeReadScope: { businessIds: ['biz-456'] },
     });
   });
@@ -495,8 +527,8 @@ describe('handleDevBypassAuth', () => {
     expect(query).toHaveBeenCalledWith(expect.not.stringContaining('LIMIT 1'), ['user-1']);
     expect(result?.tenant.businessId).toBe('biz-1');
     expect(result?.memberships).toEqual([
-      { businessId: 'biz-1', roleId: 'business_owner' },
-      { businessId: 'biz-2', roleId: 'accountant' },
+      { businessId: 'biz-1', roleId: 'business_owner', userId: 'user-1' },
+      { businessId: 'biz-2', roleId: 'accountant', userId: 'user-1' },
     ]);
   });
 });
@@ -533,8 +565,63 @@ describe('AuthContextProvider membership resolution', () => {
     );
     expect(result?.tenant.businessId).toBe('b-1');
     expect(result?.memberships).toEqual([
-      { businessId: 'b-1', roleId: 'admin' },
-      { businessId: 'b-2', roleId: 'accountant' },
+      { businessId: 'b-1', roleId: 'admin', userId: 'u-1' },
+      { businessId: 'b-2', roleId: 'accountant', userId: 'u-1' },
     ]);
+  });
+});
+
+// jose errors carry the token's claims under `payload` and again under `cause`; a rejected or
+// expired token must not put them in the logs.
+describe('AuthContextProvider JWT rejection logging', () => {
+  const SUBJECT = 'auth0|log-marker-4870';
+  const payload = { sub: SUBJECT, azp: 'client-marker', scope: 'openid profile' };
+
+
+  async function authenticateWith(error: Error) {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(method =>
+      vi.spyOn(console, method).mockImplementation(() => {}),
+    );
+    vi.mocked(jose.createRemoteJWKSet).mockReturnValue({} as any);
+    vi.mocked(jose.jwtVerify).mockRejectedValue(error);
+    const provider = new AuthContextProvider(
+      { auth0: { domain: 'jwt-logging.auth0.com', audience: 'aud' } } as any,
+      { authType: 'jwt', token: 'some-token' } as any,
+      { query: vi.fn() } as any,
+    );
+    const result = await provider.getAuthContext();
+    // Rendered the way console renders it, so nested `payload` / `cause` fields show up
+    const calls = spies.flatMap(spy => spy.mock.calls);
+    const output = calls.map(args => args.map(arg => inspect(arg, { depth: 10 })).join(' ')).join('\n');
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+    return { result, callCount: calls.length, output };
+  }
+
+  it('does not log an expired token', async () => {
+    const { result, callCount } = await authenticateWith(
+      new jose.errors.JWTExpired('"exp" claim timestamp check failed', payload, 'exp', 'check_failed'),
+    );
+
+    expect(result).toBeNull();
+    expect(callCount).toBe(0);
+  });
+
+  it('logs only the code and message of other JWT failures', async () => {
+    const { result, output } = await authenticateWith(
+      new jose.errors.JWTClaimValidationFailed(
+        'unexpected "aud" claim value',
+        payload,
+        'aud',
+        'check_failed',
+      ),
+    );
+
+    expect(result).toBeNull();
+    expect(output).toContain('ERR_JWT_CLAIM_VALIDATION_FAILED');
+    expect(output).not.toContain(SUBJECT);
+    expect(output).toContain('unexpected "aud" claim value');
+    expect(output).not.toContain('client-marker');
   });
 });

@@ -5,6 +5,7 @@ import type { Optional, TimelessDateString } from '../../../shared/types/index.j
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   accountant_status,
+  charge_type,
   IBatchUpdateChargesParams,
   IBatchUpdateChargesQuery,
   IDeleteChargesByIdsParams,
@@ -23,6 +24,8 @@ import type {
   IUpdateAccountantApprovalQuery,
   IUpdateChargeParams,
   IUpdateChargeQuery,
+  IUpdateChargesDescriptionAndTypeParams,
+  IUpdateChargesDescriptionAndTypeQuery,
 } from '../types.js';
 import { ChargesAuthorizationProvider } from './charges-authorization.provider.js';
 
@@ -157,6 +160,24 @@ const batchUpdateCharges = sql<IBatchUpdateChargesQuery>`
   RETURNING *;
 `;
 
+/**
+ * Per-charge description and type, one statement for the whole list. The three arrays are read
+ * position by position; a NULL entry keeps that charge's stored value.
+ */
+const updateChargesDescriptionAndType = sql<IUpdateChargesDescriptionAndTypeQuery>`
+  UPDATE accounter_schema.charges c
+  SET
+    user_description = COALESCE(u.user_description, c.user_description),
+    type = COALESCE(u.type, c.type)
+  FROM unnest(
+    $chargeIds::uuid[],
+    $userDescriptions::text[],
+    $types::accounter_schema.charge_type[]
+  ) AS u(id, user_description, type)
+  WHERE c.id = u.id
+  RETURNING c.*;
+`;
+
 const updateAccountantApproval = sql<IUpdateAccountantApprovalQuery>`
   UPDATE accounter_schema.charges
   SET
@@ -207,6 +228,11 @@ export function toNumericSearchText(text: string | null): string | null {
  * which would otherwise drop the charges that have none of the excluded thing.
  * `excludedFreeText` works the other way round, as an `excluded_matches` CTE the
  * charge must not appear in.
+ *
+ * Paging: `$limit` / `$offset` page the sorted result, and NULL for either means every row
+ * (Postgres reads `LIMIT NULL` as no limit and `OFFSET NULL` as 0), so callers that need the
+ * whole set pass neither. `total_count` is `COUNT(*) OVER ()`, taken before LIMIT/OFFSET: the
+ * number of matching charges, identical on every row of the page.
  */
 const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   WITH search_matches AS (
@@ -609,15 +635,14 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
            string_agg(COALESCE(d.description, '') || ' ' || COALESCE(d.remarks, '') || ' ' || COALESCE(d.serial_number, ''), ' ') AS search_text
     FROM accounter_schema.documents d
     JOIN filtered_charges fc ON fc.id = d.charge_id
+    -- The counterparty is whichever side of the document is not the owner. Written as an equality
+    -- (not "creditor = owner AND debtor = business OR ...") so Postgres can use a hash/index join
+    -- instead of a nested loop over every (document, business) pair.
     LEFT JOIN accounter_schema.businesses
-      ON (
-        d.creditor_id = fc.owner_id
-        AND d.debtor_id = businesses.id
-      )
-      OR (
-        d.creditor_id = businesses.id
-        AND d.debtor_id = fc.owner_id
-      )
+      ON businesses.id = CASE
+        WHEN d.creditor_id = fc.owner_id THEN d.debtor_id
+        WHEN d.debtor_id = fc.owner_id THEN d.creditor_id
+      END
     LEFT JOIN accounter_schema.documents_issued doc_issued ON d.id = doc_issued.id
     GROUP BY d.charge_id
   ),
@@ -800,6 +825,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       dbc.invalid_documents,
       dbc.open_docs_flag,
       bbc.business_array,
+      bbc.filtered_business_array AS main_business_array,
       b.id AS business_id,
       COALESCE(b.can_settle_with_receipt, false) AS can_settle_with_receipt,
       tgc.tags_array AS tags,
@@ -840,7 +866,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   )
   SELECT
     ec.*,
-    ABS(ec.event_amount) as abs_event_amount
+    ABS(ec.event_amount) as abs_event_amount,
+    COUNT(*) OVER () AS total_count
   FROM enriched_charges ec
   WHERE
   ($isBusinessIds = 0 OR ec.business_array && $businessIds)
@@ -872,7 +899,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   CASE WHEN $asc = false AND $sortColumn = 'event_amount' THEN (ec.event_amount, ec.id) END DESC,
   CASE WHEN $asc = true AND $sortColumn = 'abs_event_amount' THEN ABS(cast(ec.event_amount as DECIMAL)) END ASC,
   CASE WHEN $asc = false AND $sortColumn = 'abs_event_amount' THEN ABS(cast(ec.event_amount as DECIMAL)) END DESC,
-  ec.id;
+  ec.id
+  LIMIT $limit OFFSET $offset;
   `;
 
 const getSimilarCharges = sql<IGetSimilarChargesQuery>`
@@ -1317,6 +1345,33 @@ export class ChargesProvider {
     return charges;
   }
 
+  /**
+   * Sets each listed charge's own description and/or type. `chargeIds`, `userDescriptions` and
+   * `types` are parallel arrays; a null entry leaves that field as it is. Returns the charges that
+   * exist (and that the caller may see); a missing id simply has no row.
+   */
+  public async updateChargesDescriptionAndType(params: {
+    chargeIds: string[];
+    userDescriptions: Array<string | null>;
+    types: Array<charge_type | null>;
+  }) {
+    await this.auth.canWriteCharge();
+
+    for (const chargeId of params.chargeIds) {
+      this.invalidateCharge(chargeId);
+    }
+    // pgtyped types array elements as non-null, but `pg` sends a JS null element as SQL NULL,
+    // which is exactly the "keep this field" the query's COALESCE reads.
+    const charges = await updateChargesDescriptionAndType.run(
+      params as IUpdateChargesDescriptionAndTypeParams,
+      this.db,
+    );
+    for (const charge of charges) {
+      this.getChargeByIdLoader.prime(charge.id, charge);
+    }
+    return charges;
+  }
+
   public async updateAccountantApproval(params: IUpdateAccountantApprovalParams) {
     await this.auth.canWriteCharge();
 
@@ -1406,6 +1461,9 @@ export class ChargesProvider {
       freeTextNumeric: toNumericSearchText(freeText),
       excludedFreeText,
       excludedFreeTextNumeric: toNumericSearchText(excludedFreeText),
+      // Unset means every matching charge; only the paged lists pass these.
+      limit: params.limit ?? null,
+      offset: params.offset ?? null,
     };
     return getChargesByFilters.run(fullParams, this.db).then(charges => {
       // The enriched rows are supersets of the plain charge rows — prime the

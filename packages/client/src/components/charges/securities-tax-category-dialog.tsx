@@ -59,25 +59,37 @@ export const SECURITIES_TAX_CATEGORY_LABELS: Record<SecuritiesTaxCategoryKey, st
   LOCAL_BOND_WITHHOLDING_TAX: 'Local bond withholding tax',
   FOREIGN_SECURITIES_SALE_GAIN: 'Gain from sale of foreign securities',
   FOREIGN_SECURITIES_SALE_LOSS: 'Loss from sale of foreign securities',
+  FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN: 'Exchange rate gain on sale of foreign securities',
+  FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS: 'Exchange rate loss on sale of foreign securities',
+  FINANCIAL_CONSULTANCY: 'Financial consultancy',
 };
 
 type Mode = 'existing' | 'new';
 
 type Props = {
   taxCategoryKey: SecuritiesTaxCategoryKey;
-  /** The charge whose ledger asked for the category; its ledger is regenerated once it is set */
-  chargeId: string;
+  /**
+   * The charge whose ledger asked for the category; its ledger is regenerated once it is set.
+   * Omitted when no ledger is waiting on it (a report asked).
+   */
+  chargeId?: string;
+  /** The trigger button's text; `Set <label>` by default. */
+  triggerLabel?: string;
+  /** The tab the dialog opens on; choosing an existing tax category by default. */
+  defaultMode?: Mode;
   onDone?: () => void;
 };
 
 /**
- * Sets one of the tenant's securities tax categories, from a ledger error: pick an existing tax
- * category, or create one under the securities sort code. The choice is stored for every future
- * securities ledger, and the charge's ledger is regenerated with it.
+ * Sets one of the tenant's securities tax categories, from a ledger error or a report issue: pick
+ * an existing tax category, or create one under the securities sort code. The choice is stored for
+ * every future securities ledger, and the asking charge's ledger, if any, is regenerated with it.
  */
 export function SecuritiesTaxCategoryDialog({
   taxCategoryKey,
   chargeId,
+  triggerLabel,
+  defaultMode = 'existing',
   onDone,
 }: Props): ReactElement {
   const label = SECURITIES_TAX_CATEGORY_LABELS[taxCategoryKey];
@@ -87,7 +99,7 @@ export function SecuritiesTaxCategoryDialog({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          Set {label}
+          {triggerLabel ?? `Set ${label}`}
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg" onClick={event => event.stopPropagation()}>
@@ -95,13 +107,15 @@ export function SecuritiesTaxCategoryDialog({
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>
             The tax category securities ledgers book &quot;{label}&quot; to. It is saved for all
-            future securities charges, and this charge&apos;s ledger is regenerated with it.
+            future securities charges
+            {chargeId ? ", and this charge's ledger is regenerated with it" : ''}.
           </DialogDescription>
         </DialogHeader>
         {/* mounted only while open, so a closed button queries nothing and reopening starts fresh */}
         <SecuritiesTaxCategoryForm
           taxCategoryKey={taxCategoryKey}
           chargeId={chargeId}
+          defaultMode={defaultMode}
           onSaved={() => {
             setOpen(false);
             onDone?.();
@@ -115,10 +129,14 @@ export function SecuritiesTaxCategoryDialog({
 function SecuritiesTaxCategoryForm({
   taxCategoryKey,
   chargeId,
+  defaultMode,
   onSaved,
-}: Omit<Props, 'onDone'> & { onSaved: () => void }): ReactElement {
+}: Omit<Props, 'onDone' | 'triggerLabel' | 'defaultMode'> & {
+  defaultMode: Mode;
+  onSaved: () => void;
+}): ReactElement {
   const label = SECURITIES_TAX_CATEGORY_LABELS[taxCategoryKey];
-  const [mode, setMode] = useState<Mode>('existing');
+  const [mode, setMode] = useState<Mode>(defaultMode);
   const [selectedTaxCategoryId, setSelectedTaxCategoryId] = useState<string | null>(null);
   const [rememberSortCode, setRememberSortCode] = useState(true);
   const [fetchingSortCodes, setFetchingSortCodes] = useState(false);
@@ -159,8 +177,7 @@ function SecuritiesTaxCategoryForm({
       return;
     }
     // stay open on failure, so the user can retry; the hook already reported the error
-    const regenerated = await regenerateLedgerRecords([chargeId]);
-    if (!regenerated) {
+    if (chargeId && !(await regenerateLedgerRecords([chargeId]))) {
       return;
     }
     onSaved();

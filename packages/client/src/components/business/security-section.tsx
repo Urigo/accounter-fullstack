@@ -1,19 +1,25 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { BusinessSecuritySectionDocument } from '@/gql/graphql.js';
+import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
   formatSecurityDate,
   formatSecurityDecimal,
   SecurityExecutionsTable,
 } from '../securities/security-executions-table.js';
+import { SecurityHeading } from '../securities/security-heading.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query BusinessSecuritySection($businessId: UUID!) {
-    securityBusinessHistory(businessId: $businessId) {
+  query BusinessSecuritySection($businessId: UUID!, $financialAccountId: UUID) {
+    securityBusinessHistory(businessId: $businessId, financialAccountId: $financialAccountId) {
       id
+      accounts {
+        id
+        name
+      }
       security {
         id
         isin
@@ -68,12 +74,15 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
 );
 
 export function SecuritySection({ businessId }: Props): ReactElement {
+  const [accountId, setAccountId] = useState<string | null>(null);
   const [{ data, fetching }] = useQuery({
     query: BusinessSecuritySectionDocument,
-    variables: { businessId },
+    variables: { businessId, financialAccountId: accountId },
   });
 
-  if (fetching) {
+  // Only the first load replaces the section: a refetch for another account keeps the picker
+  // mounted and the previous numbers in place until the new ones land.
+  if (fetching && !data) {
     return <div>Loading security history...</div>;
   }
 
@@ -82,7 +91,8 @@ export function SecuritySection({ businessId }: Props): ReactElement {
     return <div>No security details found for this business</div>;
   }
 
-  const { security, position, executions } = history;
+  const { security, position, executions, accounts } = history;
+  const accountName = accounts.find(account => account.id === accountId)?.name;
   const poalimKeys = security.identifiers
     .filter(identifier => identifier.type === 'POALIM_SECURITY_KEY')
     .map(identifier => identifier.value);
@@ -90,15 +100,15 @@ export function SecuritySection({ businessId }: Props): ReactElement {
   return (
     <div className="flex flex-col gap-6">
       <Card>
-        <CardHeader>
-          <div className="flex flex-col gap-2">
-            <CardTitle>
-              {security.engName ?? security.isin}
-              {security.symbol && <span className="text-gray-500"> ({security.symbol})</span>}
-            </CardTitle>
-            {security.hebName && <CardDescription>{security.hebName}</CardDescription>}
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-4 space-y-0">
+          <SecurityHeading
+            name={security.engName ?? security.isin}
+            symbol={security.symbol}
+            hebName={security.hebName}
+          >
             <SecurityDescriptorBadges security={security} />
-          </div>
+          </SecurityHeading>
+          <SecurityAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -109,6 +119,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             <Stat label="Total sold" value={position.totalSold?.formatted ?? '—'} />
           </div>
           <div className="text-xs text-gray-400">
+            {accountName && `In ${accountName} only. `}
             {position.historyStartDate
               ? `Added up from the scraped trades since ${formatSecurityDate(position.historyStartDate)}` +
                 (position.lastExecutionDate
@@ -124,7 +135,11 @@ export function SecuritySection({ businessId }: Props): ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Execution history</CardTitle>
-          <CardDescription>Every ingested action in this security, oldest first</CardDescription>
+          <CardDescription>
+            {accountName
+              ? `Every ingested action in this security in ${accountName}, oldest first`
+              : 'Every ingested action in this security, oldest first'}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="rounded-md border">

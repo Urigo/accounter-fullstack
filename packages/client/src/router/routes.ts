@@ -7,6 +7,8 @@
  */
 
 import type { z } from 'zod';
+import { BUSINESSES_FILTER_PARAM } from '@/components/businesses/businesses-filters/constants.js';
+import type { BusinessesPageFilter } from '@/components/businesses/businesses-filters/schema.js';
 import type { DynamicReportFiltersType } from '@/components/reports/dynamic-report/index.js';
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
@@ -116,6 +118,46 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
   return queryParams;
 }
 
+/** The `?tab=` values of the tax category page */
+export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance', 'businesses'] as const;
+export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
+
+/** The `?tab=` values of the business page */
+export const BUSINESS_TABS = [
+  'contact',
+  'config',
+  'charges',
+  'transactions',
+  'documents',
+  'ledger',
+  'balance',
+  'security',
+  'contracts',
+  'integrations',
+  'charts',
+  'accounts',
+  'admin',
+  'admin-config',
+] as const;
+export type BusinessTab = (typeof BUSINESS_TABS)[number];
+
+export type FinancialEntityTypename =
+  'LtdFinancialEntity' | 'PersonalFinancialEntity' | 'TaxCategory';
+
+/**
+ * What it takes to link to a financial entity. `__typename` is required but may be `undefined` on
+ * purpose: a query that forgets to select it is a type error, and an unknown type falls back to the
+ * business page (which redirects a tax category to its own page).
+ */
+export type FinancialEntityRef = { id: string; __typename: FinancialEntityTypename | undefined };
+
+/** The page of a financial entity: a tax category has its own, every other entity is a business. */
+export function getFinancialEntityHref({ id, __typename }: FinancialEntityRef): string {
+  return __typename === 'TaxCategory'
+    ? ROUTES.TAX_CATEGORIES.DETAIL(id)
+    : ROUTES.BUSINESSES.DETAIL(id);
+}
+
 export const ROUTES = {
   /** Public landing page. Logged-out visitors land here; see `LandingRoute`. */
   HOME: '/',
@@ -138,7 +180,7 @@ export const ROUTES = {
     MISSING_INFO: '/charges/missing-info',
     LEDGER_VALIDATION: '/charges/ledger-validation',
     MATCHING: '/charges/matching',
-    CRON_JOBS: '/charges/cron-jobs',
+    MANUAL_AUTOMATIONS: '/charges/manual-automations',
     DETAIL: (chargeId: string) => `/charges/${chargeId}`,
   },
 
@@ -147,8 +189,18 @@ export const ROUTES = {
     ALL: '/businesses',
     LEDGER: '/businesses/ledger',
     CONTRACTS: '/businesses/contracts',
+    /** The directory opened with `filter` already applied */
+    FILTERED: (filter: BusinessesPageFilter): string => {
+      const encoded = encodeFilters(normalizeFilter(filter));
+      // Like the other filter links, the page reads this param as an `encodeFilters` string, so
+      // `URLSearchParams` encodes it a second time on purpose
+      return encoded
+        ? `/businesses?${new URLSearchParams({ [BUSINESSES_FILTER_PARAM]: encoded })}`
+        : '/businesses';
+    },
     DETAIL: (businessId: string) => `/businesses/${businessId}`,
     DETAIL_LEDGER: (businessId: string) => `/businesses/${businessId}/ledger`,
+    DETAIL_TAB: (businessId: string, tab: string) => `/businesses/${businessId}?tab=${tab}`,
     AUTH_MANAGEMENT: (businessId: string) => `/businesses/${businessId}/auth-management`,
   },
 
@@ -184,6 +236,8 @@ export const ROUTES = {
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
+    FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
     CORPORATE_TAX_RULING_COMPLIANCE: (year?: number) =>
@@ -192,6 +246,7 @@ export const ROUTES = {
         : '/reports/corporate-tax-ruling-compliance',
     BALANCE: '/reports/balance',
     CPI_CALCULATOR: '/reports/cpi-calculator',
+    SECURITIES_SEMI_ANNUAL: '/reports/securities-semi-annual',
     VALIDATE_REPORTS: '/reports/validate-reports',
   },
 
@@ -210,8 +265,22 @@ export const ROUTES = {
   SALARIES: '/salaries',
   SECURITIES: '/securities',
   TAGS: '/tags',
-  TAX_CATEGORIES: '/tax-categories',
+  TAX_CATEGORIES: {
+    ROOT: '/tax-categories',
+    ALL: '/tax-categories',
+    DETAIL: (taxCategoryId: string, tab?: TaxCategoryTab) =>
+      `/tax-categories/${taxCategoryId}${tab ? `?tab=${tab}` : ''}`,
+    DETAIL_LEDGER: (taxCategoryId: string) => `/tax-categories/${taxCategoryId}/ledger`,
+  },
+  FINANCIAL_ENTITIES: {
+    DETAIL: (entity: FinancialEntityRef) => getFinancialEntityHref(entity),
+  },
   SORT_CODES: '/sort-codes',
+
+  ADMIN: {
+    /** Super-admin only: create a client tenant and its owner's invitation. */
+    CREATE_TENANT: '/admin/create-tenant',
+  },
 } as const;
 
 /**

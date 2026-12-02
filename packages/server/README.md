@@ -23,9 +23,10 @@ The build config exists because the test helpers under `src/__tests__` import
 
 ### Build the workspace generators first
 
-The server imports four sibling packages by name:
+The server imports five sibling packages by name:
 
 - `@accounter/green-invoice-graphql`
+- `@accounter/opcn1214-generator`
 - `@accounter/pcn874-generator`
 - `@accounter/shaam6111-generator`
 - `@accounter/shaam-uniform-format-generator`
@@ -38,7 +39,7 @@ both read the same module resolution. Either one, run against unbuilt generators
 came from a generator).
 
 Every pipeline already orders this correctly — root `yarn build` runs `build:tools` before
-`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the four explicitly.
+`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the five explicitly.
 Only hand-run commands in a fresh clone need care:
 
 ```bash
@@ -49,7 +50,7 @@ yarn workspace @accounter/server typecheck
 
 ### The dev loop and the generators
 
-`yarn dev` watches the server's own `src` **and** the four generators' `dist` directories, so the
+`yarn dev` watches the server's own `src` **and** the five generators' `dist` directories, so the
 loop differs depending on what you edit:
 
 | You edit                 | What happens                                                            |
@@ -62,12 +63,22 @@ yarn workspace @accounter/pcn874-generator build # server rebuilds and restarts 
 ```
 
 There is no watch on the generators' _source_: `bob build` has no watch mode, and rebuilding all
-four on every server-source save would cost more than it saves. Watching their build output instead
+five on every server-source save would cost more than it saves. Watching their build output instead
 means one explicit generator build is all it takes.
 
 Note that nodemon's `--ignore` patterns are **not** anchored to the package directory — an
 `--ignore 'dist/**'` here would also silently swallow `../<generator>/dist/**` and break these
 watches. The server's own `dist` needs no ignore rule, as it is not under any `--watch` path.
+
+The trailing `|| exit 1` on the `--exec` command is load-bearing. `tsc` exits with code **2** on
+type errors, and nodemon reserves code 2: an exit with it less than 500 ms after the last watched
+file event reads to nodemon as a broken `--exec` command, and nodemon quits for good instead of
+waiting for the next change. Running `yarn generate:watch` alongside `yarn dev` produces exactly
+that timing. Codegen rewrites the `__generated__` files under `src` while a build is still running,
+each write resets nodemon's 500 ms clock, and `--delay 1` holds the restart back long enough for the
+half-regenerated build to fail first. Mapping every failure to exit code 1 makes it an ordinary
+crash: nodemon prints "app crashed - waiting for file changes", and the pending restart rebuilds
+against the finished types.
 
 ## Super-Admin & Client Onboarding
 
@@ -166,8 +177,8 @@ DB-backed tests including:
 
 **Prerequisites:**
 
-- PostgreSQL running
-- Migrations applied (see below)
+- PostgreSQL running on a local host. The tests use their own database on it, which the test setup
+  creates and migrates (see [The test database](#the-test-database))
 
 ### 3. Demo Seed E2E (`yarn test:demo-seed`)
 
@@ -179,12 +190,16 @@ Full seed-and-validate pipeline test that:
 
 **Prerequisites:**
 
-- PostgreSQL running
-- Migrations applied
-- `ALLOW_DEMO_SEED=1` environment variable
+- PostgreSQL running on a local host. The test always refuses a remote one: it checks its target
+  before it starts the seed, and it strips `ALLOW_REMOTE_DB` from the seed's environment, so there
+  is no opt-in
+- `ALLOW_DEMO_SEED=1` environment variable; without it the test is skipped. The test passes it
+  through to the seed script and never sets it itself
 
-**Graceful Failure**: If migrations are stale, the test fails with a clear error message directing
-you to run migrations, rather than hanging or producing cryptic errors.
+It seeds and resets the test database, `accounter_test`, never the database `POSTGRES_DB` names.
+
+**Graceful Failure**: If the test database could not be brought to the latest migration, the test
+fails with a pointer to the setup's output, rather than hanging or producing cryptic errors.
 
 ### Running Tests
 
@@ -208,19 +223,29 @@ This package includes a Vitest-friendly PostgreSQL test harness with:
 - Admin context seeding (`seedAdminCore`) for domain fixtures
 - Diagnostics when `DEBUG=accounter:test` (pool metrics + lifecycle logs)
 
-### Prerequisite: Latest DB Migrations
+### The test database
 
-Tests assume the database schema is at the latest migration. Tests DO NOT run migrations
-automatically (to avoid corrupting populated databases or violating FKs).
+The tests have a database of their own, `accounter_test`, on the server that `POSTGRES_HOST` and
+`POSTGRES_PORT` name. They never use the database `POSTGRES_DB` names. That one is your dev
+database, and tests commit migrations and reference data, while the demo seed test resets what it
+reaches.
 
-Bring your DB to the latest migration using the migrations workspace:
+There is nothing to prepare. Before any test runs, the vitest global setup
+(`scripts/vitest-global-setup.ts`):
 
-- Fresh DB and migrate up: `yarn workspace @accounter-helper/migrations db:init`
+1. creates `accounter_test` when a local server does not have it yet
+   (`src/__tests__/helpers/ensure-test-database.ts`);
+2. brings it to the latest migration;
+3. writes the countries reference data.
 
-- Migrate existing DB up: `yarn workspace @accounter-helper/migrations migration:run`
+The database is only ever created on a local server. When Postgres is not running, the setup prints
+a warning with the reason and the tests that need no database still run.
 
-If the smoke test fails with "is at latest migration (schema ready)", your DB is behind. Run the
-commands above, then re-run tests.
+To start over, drop `accounter_test` (for example `dropdb -h localhost -U postgres accounter_test`);
+the next run creates it again.
+
+If the smoke test fails with "is at latest migration (schema ready)", the setup could not migrate
+the test database. Its reason is in the `[test-setup]` lines at the top of the run.
 
 ### Running tests with diagnostics
 
@@ -259,7 +284,8 @@ that can be seeded with deterministic UUIDs for stable demo data across deployme
 ### Quick Start
 
 ```bash
-# Seed demo data (staging/local only - requires explicit flag)
+# Seed demo data (staging/local only - requires explicit flag,
+# see docs/demo-staging-guide.md#safety-guards)
 ALLOW_DEMO_SEED=1 yarn seed:staging-demo
 
 # Validate seeded data integrity
@@ -273,7 +299,9 @@ ALLOW_DEMO_SEED=1 yarn seed:staging-demo && yarn validate:demo
 
 - **Deterministic UUIDs**: Stable entity IDs via UUID v5 generation
 - **Modular Registry**: Self-contained use-case fixtures with metadata
-- **Production Safeguards**: Hard refusal to run in production environments
+- **Production Safeguards**: The seed truncates the domain tables, so it refuses a non-local host
+  without an explicit opt-in, a database whose name says production whatever is set, and any other
+  database that is not a demo database (see [Database safety](../../README.md#database-safety))
 - **Comprehensive Validation**: Ledger balance checks, entity reconciliation
 
 ### Documentation

@@ -210,3 +210,48 @@
     --chart-5: 340 75% 55%;
   }
 }
+
+/*
+ * Printing (and "Save as PDF"): A4 pages with a print margin, on white. The app chrome (header,
+ * sidebar, footer) opts out with `print:hidden`; a page that prints a document of its own
+ * styles it with `print:` variants.
+ */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+/*
+ * Form 1342 (depreciation, `depreciation-report/form-1342.tsx`) prints on landscape A4 like the
+ * official form, with a narrower margin for its 11 columns. A named page, so only the element that
+ * opts in with `page: form1342` turns landscape and every other report keeps the portrait default.
+ */
+@page form1342 {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  /*
+   * `!important` because MUI's `CssBaseline` emits its own unlayered `body` background (see the
+   * `@layer base` note above), and emotion appends it after this stylesheet, so it would win on
+   * source order and print the theme's background instead of white.
+   */
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  [data-sonner-toaster] {
+    display: none;
+  }
+
+  /*
+   * While form 1342 is on the page, the whole printed document takes its landscape page, not just
+   * the form: a box printed before it, even an empty one such as the toaster's region, would
+   * otherwise open the print on a blank portrait page.
+   */
+  body:has(.form-1342) {
+    page: form1342;
+  }
+}

@@ -17,7 +17,7 @@ export default gql`
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
-  " the tax categories securities income, withheld tax and redemption gains are booked to "
+  " the tax categories securities income, withheld tax and sale and redemption gains are booked to "
   enum SecuritiesTaxCategoryKey {
     FOREIGN_SECURITIES_FEES
     FOREIGN_DIVIDEND_INCOME
@@ -30,6 +30,10 @@ export default gql`
     LOCAL_BOND_WITHHOLDING_TAX
     FOREIGN_SECURITIES_SALE_GAIN
     FOREIGN_SECURITIES_SALE_LOSS
+    FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN
+    FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS
+    " investment advice and portfolio management; counted with the fees as securities expenses "
+    FINANCIAL_CONSULTANCY
   }
 
   " the tenant's securities ledger configuration "
@@ -93,7 +97,11 @@ export default gql`
     rndDepreciationExpensesTaxCategoryId: UUID
     gnmDepreciationExpensesTaxCategoryId: UUID
     marketingDepreciationExpensesTaxCategoryId: UUID
+    depreciationDisposalGainTaxCategoryId: UUID
+    depreciationDisposalLossTaxCategoryId: UUID
+    depreciationCorrectionTaxCategoryId: UUID
     bankDepositInterestIncomeTaxCategoryId: UUID
+    bankDepositWithholdingTaxCategoryId: UUID
     businessTripTaxCategoryId: UUID
     businessTripTagId: UUID
     expensesToPayTaxCategoryId: UUID
@@ -169,7 +177,13 @@ export default gql`
     rndDepreciationExpensesTaxCategory: TaxCategory
     gnmDepreciationExpensesTaxCategory: TaxCategory
     marketingDepreciationExpensesTaxCategory: TaxCategory
+    depreciationDisposalGainTaxCategory: TaxCategory
+    depreciationDisposalLossTaxCategory: TaxCategory
+    " Ordinary income from cost refunds of depreciated assets (the depreciation they reverse) "
+    depreciationCorrectionTaxCategory: TaxCategory
     bankDepositInterestIncomeTaxCategory: TaxCategory
+    " Withholding tax receivable for tax the bank withholds on deposit interest "
+    bankDepositWithholdingTaxCategory: TaxCategory
     businessTripTaxCategory: TaxCategory
     businessTripTag: Tag
     expensesToPayTaxCategory: TaxCategory!

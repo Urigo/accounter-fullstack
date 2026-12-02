@@ -3,6 +3,7 @@ import { Currency, SecurityTradeType } from '../../../shared/enums.js';
 import { formatCurrency } from '../../../shared/helpers/index.js';
 import type { StrictLedgerProto } from '../../../shared/types/index.js';
 import { executionAmountInCurrency } from '../../foreign-securities/helpers/match-security-executions.helper.js';
+import { getExecutionBankRate } from '../../foreign-securities/helpers/security-disposal.helper.js';
 import {
   currencyOfSecurityLabel,
   isCancelledExecution,
@@ -11,15 +12,19 @@ import {
 } from '../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { extractTransactionSecurityKeys } from '../../foreign-securities/helpers/security-key.helper.js';
 import type { SecurityLocality } from '../../foreign-securities/helpers/security-locality.helper.js';
+import {
+  getWithheldTaxParts,
+  toAmount,
+} from '../../foreign-securities/helpers/security-withheld-tax.helper.js';
 import type { SecurityExecutionRow } from '../../foreign-securities/types.js';
 import { LedgerError } from './utils.helper.js';
 
-export { isDividendInKindDistribution };
+export { isDividendInKindDistribution, toAmount };
 
 /**
  * Building blocks of the foreign-securities ledger. The base entry of a cash movement books the
  * bank account against the securities account; once the matched execution says what the movement
- * was, income and redemptions are reshaped from it here.
+ * was, income, sales and redemptions are reshaped from it here.
  */
 
 /** Below this, an amount is float noise rather than a line worth storing */
@@ -28,7 +33,7 @@ const MIN_AMOUNT = 0.005;
 /** How far apart the reported and the deduced withheld tax may be before it is flagged */
 const TAX_TOLERANCE = 0.01;
 
-export type SecuritiesExecutionKind = 'DIVIDEND' | 'INTEREST' | 'REDEMPTION' | 'OTHER';
+export type SecuritiesExecutionKind = 'DIVIDEND' | 'INTEREST' | 'SALE' | 'REDEMPTION' | 'OTHER';
 
 /** What the ledger does with a cash movement, by the execution behind it */
 export function classifySecurityExecution(
@@ -39,6 +44,8 @@ export function classifySecurityExecution(
       return 'DIVIDEND';
     case SecurityTradeType.InterestPayment:
       return 'INTEREST';
+    case SecurityTradeType.Sell:
+      return 'SALE';
     case SecurityTradeType.Redemption:
       return 'REDEMPTION';
     default:
@@ -63,7 +70,8 @@ export const WITHHOLDING_TAX_CATEGORY_KEYS = {
   // tax withheld on a redemption is withheld on a bond
   REDEMPTION: { LOCAL: 'LOCAL_BOND_WITHHOLDING_TAX', FOREIGN: 'FOREIGN_BOND_WITHHOLDING_TAX' },
 } as const satisfies Record<
-  Exclude<SecuritiesExecutionKind, 'OTHER'>,
+  // tax withheld on a sale is not booked yet
+  Exclude<SecuritiesExecutionKind, 'OTHER' | 'SALE'>,
   Record<SecurityLocality, SecuritiesTaxCategoryKey>
 >;
 
@@ -78,12 +86,8 @@ export type WithheldTaxExecution = Pick<
   | 'foreign_tax_value_settlement_currency'
   | 'israel_tax_value_by_payments_settlement_currency'
   | 'capital_tax_value_settlement_currency'
+  | 'is_cancel_transaction'
 >;
-
-export function toAmount(value: string | null | undefined): number {
-  const amount = Number(value ?? 0);
-  return Number.isFinite(amount) ? amount : 0;
-}
 
 export const currencyOfLabel = currencyOfSecurityLabel;
 
@@ -95,6 +99,9 @@ export const currencyOfLabel = currencyOfSecurityLabel;
  * too. Its capital tax column restates the Israeli tax rather than adding to it, so it only stands
  * in when the Israeli column is empty. That reported amount is what gets booked; gross minus net is
  * the same figure worked out from the values, and `isConsistent` says whether the two agree.
+ *
+ * A cancellation reverses the cash: the bank keeps its gross positive but reports its net and tax
+ * negated, so the deduced figure is negated too, to compare with the reported one.
  */
 export function getWithheldTax(
   execution: WithheldTaxExecution,
@@ -108,10 +115,8 @@ export function getWithheldTax(
     );
   }
 
-  const israelTax =
-    toAmount(execution.israel_tax_value_by_payments_settlement_currency) ||
-    toAmount(execution.capital_tax_value_settlement_currency);
-  const withheld = toAmount(execution.foreign_tax_value_settlement_currency) + israelTax;
+  const { foreign, israeli } = getWithheldTaxParts(execution);
+  const withheld = foreign + israeli;
 
   const net = executionAmountInCurrency(execution, cashCurrency);
   const deduced =
@@ -119,7 +124,8 @@ export function getWithheldTax(
     net == null ||
     currencyOfLabel(execution.trade_currency) !== cashCurrency
       ? null
-      : toAmount(execution.trade_gross_value_trade_currency) - Math.abs(toAmount(net));
+      : (isCancelledExecution(execution) ? -1 : 1) *
+        (Math.abs(toAmount(execution.trade_gross_value_trade_currency)) - Math.abs(toAmount(net)));
 
   return {
     withheld,
@@ -220,8 +226,126 @@ export function buildIncomeEntry(
   );
 }
 
-/** Gross proceeds (net received plus tax withheld) less what the redeemed units cost */
-export function calculateRedemptionGain(
+/** The same entry seen from the other side: every debit becomes a credit and vice versa */
+function mirrorEntry(entry: StrictLedgerProto): StrictLedgerProto {
+  return {
+    ...entry,
+    debitAccountID1: entry.creditAccountID1,
+    debitAmount1: entry.creditAmount1,
+    localCurrencyDebitAmount1: entry.localCurrencyCreditAmount1,
+    debitAccountID2: entry.creditAccountID2,
+    debitAmount2: entry.creditAmount2,
+    localCurrencyDebitAmount2: entry.localCurrencyCreditAmount2,
+    creditAccountID1: entry.debitAccountID1,
+    creditAmount1: entry.debitAmount1,
+    localCurrencyCreditAmount1: entry.localCurrencyDebitAmount1,
+    creditAccountID2: entry.debitAccountID2,
+    creditAmount2: entry.debitAmount2,
+    localCurrencyCreditAmount2: entry.localCurrencyDebitAmount2,
+    isCreditorCounterparty: !entry.isCreditorCounterparty,
+  };
+}
+
+/**
+ * A cancelled dividend or bond interest payment: the mirror of the income entry it reverses. The
+ * bank is credited with the net paid back, the income is debited with the gross, and the withheld
+ * tax — reported negated on the cancellation — is credited back on a second line.
+ */
+export function buildIncomeReversalEntry(
+  base: StrictLedgerProto,
+  params: {
+    incomeTaxCategoryId: string;
+    withholdingTaxCategoryId?: string;
+    /** As the bank reports it on the cancellation: negative when it reverses withheld tax */
+    withheldTax: number;
+  },
+): StrictLedgerProto {
+  if (base.isCreditorCounterparty) {
+    throw new LedgerError(
+      `Expected money going out for the cancellation "${base.description ?? base.id}", but it came in`,
+    );
+  }
+  return mirrorEntry(
+    buildIncomeEntry(mirrorEntry(base), { ...params, withheldTax: -params.withheldTax }),
+  );
+}
+
+/**
+ * Prices a foreign-currency base entry at the given rate instead of its own day's: both sides of
+ * its line are revalued from their foreign amounts, and the entry carries the pricing it took. Its
+ * value date stays, so it is still booked on the day the cash moved.
+ */
+export function priceEntryAtRate(
+  entry: StrictLedgerProto,
+  rate: number,
+  pricing: Pick<StrictLedgerProto, 'exchangeRateDate' | 'currencyRate'>,
+): StrictLedgerProto {
+  if (entry.debitAmount1 == null || entry.creditAmount1 == null) {
+    throw new LedgerError(
+      `Cannot reprice "${entry.description ?? entry.id}": it has no foreign-currency amounts`,
+    );
+  }
+  return {
+    ...entry,
+    localCurrencyDebitAmount1: entry.debitAmount1 * rate,
+    localCurrencyCreditAmount1: entry.creditAmount1 * rate,
+    exchangeRateDate: pricing.exchangeRateDate,
+    currencyRate: pricing.currencyRate,
+  };
+}
+
+export type CancelledPaymentExecution = Pick<
+  SecurityExecutionRow,
+  | 'id'
+  | 'security'
+  | 'trade_type'
+  | 'trade_date'
+  | 'trade_gross_value_trade_currency'
+  | 'is_cancel_transaction'
+>;
+
+/**
+ * The payment a cancelled execution cancels, among the executions it is booked with, or null when
+ * none of them is it.
+ *
+ * The bank reports a cancellation as a row of its own with the original's security, trade type and
+ * gross. It is paired with the latest such live execution at or before it, as a cancelled
+ * distribution is (`findDistributionCancellation`); of two on the same day, with the later one.
+ */
+export function findCancelledPayment<T extends CancelledPaymentExecution>(
+  cancellation: T,
+  candidates: readonly T[],
+): T | null {
+  const gross = Math.abs(toAmount(cancellation.trade_gross_value_trade_currency));
+  let original: T | null = null;
+  for (const candidate of candidates) {
+    if (
+      candidate.id === cancellation.id ||
+      isCancelledExecution(candidate) ||
+      candidate.security !== cancellation.security ||
+      candidate.trade_type !== cancellation.trade_type ||
+      Math.abs(Math.abs(toAmount(candidate.trade_gross_value_trade_currency)) - gross) >=
+        MIN_AMOUNT ||
+      candidate.trade_date > cancellation.trade_date
+    ) {
+      continue;
+    }
+    if (
+      !original ||
+      candidate.trade_date > original.trade_date ||
+      (candidate.trade_date === original.trade_date && candidate.id > original.id)
+    ) {
+      original = candidate;
+    }
+  }
+  return original;
+}
+
+/**
+ * The price PnL of a disposal (a sale or a redemption), in the cash currency: gross proceeds (net
+ * received plus tax withheld) less what the units cost
+ */
+export function calculateDisposalGain(
   base: StrictLedgerProto,
   params: { costForeign: number; withheldTax: number },
 ): number {
@@ -229,12 +353,15 @@ export function calculateRedemptionGain(
 }
 
 /**
- * Bond redemption: the bank debit stays as it is, the securities account is credited with the
- * FIFO purchase cost (in the cash currency, at the redemption day's rate) and the difference is a
- * gain (second credit) or a loss (second debit). Tax withheld from the proceeds is a second debit,
- * so it cannot be booked together with a loss.
+ * A disposal — a sale, or a bond redemption: the bank debit stays as it is, the securities account
+ * is credited with the FIFO purchase cost (in the cash currency, at the cash leg's rate) and the
+ * difference is the price gain (second credit) or loss (second debit). Tax withheld from the
+ * proceeds is a second debit, so it cannot be booked together with a loss.
+ *
+ * Crediting the cost at the cash leg's rate leaves the securities account's local balance off by
+ * the rate PnL from purchase to sale; `buildSaleRevaluationEntry` books that.
  */
-export function buildRedemptionEntry(
+export function buildDisposalEntry(
   base: StrictLedgerProto,
   params: {
     costForeign: number;
@@ -245,7 +372,7 @@ export function buildRedemptionEntry(
   },
 ): StrictLedgerProto {
   const withholding = withholdingLine(params.withheldTax, params.withholdingTaxCategoryId);
-  const gain = calculateRedemptionGain(base, {
+  const gain = calculateDisposalGain(base, {
     costForeign: params.costForeign,
     withheldTax: withholding.debit2?.amount ?? -(withholding.credit2?.amount ?? 0),
   });
@@ -253,12 +380,12 @@ export function buildRedemptionEntry(
   let gainOrLoss: { debit2?: SecondaryLine; credit2?: SecondaryLine } = {};
   if (gain >= MIN_AMOUNT) {
     if (!params.gainTaxCategoryId) {
-      throw new LedgerError('A gain tax category is required to book a redemption gain');
+      throw new LedgerError('A gain tax category is required to book a disposal gain');
     }
     gainOrLoss = { credit2: { accountId: params.gainTaxCategoryId, amount: gain } };
   } else if (gain <= -MIN_AMOUNT) {
     if (!params.lossTaxCategoryId) {
-      throw new LedgerError('A loss tax category is required to book a redemption loss');
+      throw new LedgerError('A loss tax category is required to book a disposal loss');
     }
     gainOrLoss = { debit2: { accountId: params.lossTaxCategoryId, amount: -gain } };
   }
@@ -270,6 +397,62 @@ export function buildRedemptionEntry(
   }
 
   return withSecondaryLines(base, base.creditAccountID1, { ...withholding, ...gainOrLoss });
+}
+
+/**
+ * The rate PnL of a disposal: the disposal entry credits the securities account with the units'
+ * cost at the cash leg's rate, while they were booked into the account at their purchase rate. This
+ * local-currency entry books the difference, so the account gives up what the units were booked at
+ * (any year-end revaluation of them in between is reversed by the next year-end revaluation):
+ * - a gain (the cost is worth more now): Dr securities account, Cr exchange gain
+ * - a loss: Dr exchange loss, Cr securities account
+ *
+ * Null when there is nothing worth booking.
+ */
+export function buildSaleRevaluationEntry(
+  /** The disposal entry, whose first credit is the securities account */
+  disposal: StrictLedgerProto,
+  params: {
+    /** Σ lot cost × (cash leg's rate − lot's purchase rate) */
+    ratePnL: number;
+    exchangeGainTaxCategoryId?: string;
+    exchangeLossTaxCategoryId?: string;
+    localCurrency: Currency;
+    description: string;
+  },
+): StrictLedgerProto | null {
+  const { ratePnL } = params;
+  if (Math.abs(ratePnL) < MIN_AMOUNT) {
+    return null;
+  }
+  const isGain = ratePnL > 0;
+  const exchangeAccountId = isGain
+    ? params.exchangeGainTaxCategoryId
+    : params.exchangeLossTaxCategoryId;
+  if (!exchangeAccountId) {
+    throw new LedgerError(
+      `An exchange ${isGain ? 'gain' : 'loss'} tax category is required to book the rate PnL of "${disposal.description ?? disposal.id}"`,
+    );
+  }
+  const securitiesAccountId = disposal.creditAccountID1;
+  const amount = Math.abs(ratePnL);
+
+  return {
+    id: `${disposal.id}|sale-revaluation`, // NOTE: this field is dummy
+    invoiceDate: disposal.invoiceDate,
+    valueDate: disposal.valueDate,
+    currency: params.localCurrency,
+    debitAccountID1: isGain ? securitiesAccountId : exchangeAccountId,
+    localCurrencyDebitAmount1: amount,
+    creditAccountID1: isGain ? exchangeAccountId : securitiesAccountId,
+    localCurrencyCreditAmount1: amount,
+    description: params.description,
+    reference: disposal.reference,
+    // the securities account is the counterparty, credited on a loss
+    isCreditorCounterparty: !isGain,
+    ownerId: disposal.ownerId,
+    chargeId: disposal.chargeId,
+  };
 }
 
 export type CommissionExecution = Pick<
@@ -412,10 +595,8 @@ export type DistributionExecution = Pick<
  * columns hold the commission rather than what was received, so gross minus net says nothing.
  */
 export function getDistributionWithheldTax(execution: DistributionExecution): number {
-  const israelTax =
-    toAmount(execution.israel_tax_value_by_payments_settlement_currency) ||
-    toAmount(execution.capital_tax_value_settlement_currency);
-  return toAmount(execution.foreign_tax_value_settlement_currency) + israelTax;
+  const { foreign, israeli } = getWithheldTaxParts(execution);
+  return foreign + israeli;
 }
 
 /** The date a distribution is booked on: its value date, or the trade date when there is none */
@@ -486,24 +667,6 @@ const RATE_TOLERANCE = 0.0005;
 const AMOUNT_ROUNDING = 0.005;
 
 /**
- * The bank's rate from the trade currency to the local one, as it priced a distribution: its own
- * rate column when reported (it writes -1 for "no rate"), or else its local value over its
- * trade-currency value — `derived`, since both of those amounts are rounded. Null when neither is
- * usable.
- */
-export function getBankDistributionRate(
-  execution: DistributionExecution,
-): { rate: number; derived: boolean } | null {
-  const personalRate = toAmount(execution.personal_currency_rate);
-  if (personalRate > 0) {
-    return { rate: personalRate, derived: false };
-  }
-  const gross = toAmount(execution.trade_gross_value_trade_currency);
-  const grossLocal = toAmount(execution.trade_gross_value_nis);
-  return gross > 0 && grossLocal > 0 ? { rate: grossLocal / gross, derived: true } : null;
-}
-
-/**
  * Whether the ledger priced a foreign-currency distribution at a different rate than the bank
  * did. Rates are compared rather than local amounts: the bank works its local value out from the
  * unrounded units times price, so its amount differs from gross times rate by a few agorot even
@@ -517,7 +680,7 @@ export function getBankRateMismatch(
   execution: DistributionExecution,
   ledgerRate: number,
 ): { ledgerRate: number; bankRate: number } | null {
-  const bankRate = getBankDistributionRate(execution);
+  const bankRate = getExecutionBankRate(execution);
   if (bankRate == null) {
     return null;
   }

@@ -1,13 +1,13 @@
 import React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { CheckIcon, ChevronDown, WandSparkles, XCircle, XIcon } from 'lucide-react';
+import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import {
   Command,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -66,6 +66,14 @@ interface MultiSelectProps
    */
   onValueChange: (value: string[]) => void;
 
+  /**
+   * Callback function triggered when the options popover opens or closes.
+   * Lets a caller that defers acting on the selection apply it once, when the user is done.
+   * Not called if the component unmounts while the popover is open, so such a caller needs its
+   * own fallback for that case (`UserNav` uses the menu's close).
+   */
+  onOpenChange?: (open: boolean) => void;
+
   /** The default selected values when the component mounts. */
   defaultValue?: string[];
 
@@ -118,6 +126,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
     {
       options,
       onValueChange,
+      onOpenChange,
       variant,
       defaultValue = [],
       placeholder = 'Select options',
@@ -141,7 +150,27 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
     const portalContainer = usePortalContainer();
     const [selectedValues, setSelectedValues] = React.useState<string[]>(defaultValue);
     const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
+    // The last open state reported to `onOpenChange`. A trigger click toggles the popover twice
+    // over (the button's own handler and Radix's), so reports are deduplicated against this.
+    const reportedOpenRef = React.useRef(false);
+    const setPopoverOpen = (open: boolean) => {
+      setIsPopoverOpen(open);
+      if (reportedOpenRef.current !== open) {
+        reportedOpenRef.current = open;
+        onOpenChange?.(open);
+      }
+    };
     const [isAnimating, setIsAnimating] = React.useState(false);
+    // The search lives here, outside the popover content, so it is cleared whenever the popover
+    // opens or closes (adjusting state during render, as React recommends over an effect) — the
+    // same fresh start the uncontrolled input used to get from remounting.
+    const [search, setSearch] = React.useState('');
+    const [searchOpenState, setSearchOpenState] = React.useState(isPopoverOpen);
+    if (searchOpenState !== isPopoverOpen) {
+      setSearchOpenState(isPopoverOpen);
+      setSearch('');
+    }
+    const listRef = useCommandListScrollReset(search);
     // Snapshot of the selection taken when the popover opens, used to order the
     // option list (selected first) without reshuffling while the user toggles items.
     const [orderSnapshot, setOrderSnapshot] = React.useState<string[]>(defaultValue);
@@ -154,9 +183,15 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
       ];
     }, [options, orderSnapshot]);
 
+    const rankedOptions = React.useMemo(
+      () => rankOptions(orderedOptions, search, option => [option.label, option.description]),
+      [orderedOptions, search],
+    );
+    const isSearching = search.trim() !== '';
+
     const handleInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
       if (event.key === 'Enter') {
-        setIsPopoverOpen(true);
+        setPopoverOpen(true);
       } else if (event.key === 'Backspace' && !event.currentTarget.value) {
         const newSelectedValues = [...selectedValues];
         newSelectedValues.pop();
@@ -179,7 +214,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
     };
 
     const handleTogglePopover = () => {
-      setIsPopoverOpen(prev => !prev);
+      setPopoverOpen(!isPopoverOpen);
     };
 
     const clearExtraOptions = () => {
@@ -205,7 +240,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
           if (open) {
             setOrderSnapshot(selectedValues);
           }
-          setIsPopoverOpen(open);
+          setPopoverOpen(open);
         }}
         modal={modalPopover || !!portalContainer}
       >
@@ -319,31 +354,47 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
           className="w-auto p-0"
           align="start"
           container={portalContainer}
-          onEscapeKeyDown={() => setIsPopoverOpen(false)}
+          onEscapeKeyDown={() => setPopoverOpen(false)}
         >
-          <Command>
-            <CommandInput placeholder="Search..." onKeyDown={handleInputKeyDown} />
-            <CommandList>
-              <CommandEmpty>No results found.</CommandEmpty>
+          {/* Filtering and ordering happen in `rankOptions`; see there for why cmdk's own
+              filter isn't used. */}
+          <Command shouldFilter={false}>
+            <CommandInput
+              placeholder="Search..."
+              onKeyDown={handleInputKeyDown}
+              value={search}
+              onValueChange={setSearch}
+            />
+            <CommandList ref={listRef}>
+              {/* Not `CommandEmpty`: the Close item below is always mounted, so cmdk's count of
+                  items never reaches zero. */}
+              {isSearching && rankedOptions.length === 0 && (
+                <div className="py-6 text-center text-sm">No results found.</div>
+              )}
               <CommandGroup>
-                <CommandItem key="all" onSelect={toggleAll} className="cursor-pointer">
-                  <div
-                    className={cn(
-                      'mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
-                      selectedValues.length === options.length
-                        ? 'bg-gray-900 text-gray-50'
-                        : 'opacity-50 [&_svg]:invisible',
-                    )}
-                  >
-                    <CheckIcon className="h-4 w-4" />
-                  </div>
-                  <span>(Select All)</span>
-                </CommandItem>
-                {orderedOptions.map(option => {
+                {/* "Select All" selects every option, not just the matches, so it is hidden
+                    while a search narrows the list. */}
+                {!isSearching && (
+                  <CommandItem key="all" onSelect={toggleAll} className="cursor-pointer">
+                    <div
+                      className={cn(
+                        'mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
+                        selectedValues.length === options.length
+                          ? 'bg-gray-900 text-gray-50'
+                          : 'opacity-50 [&_svg]:invisible',
+                      )}
+                    >
+                      <CheckIcon className="h-4 w-4" />
+                    </div>
+                    <span>(Select All)</span>
+                  </CommandItem>
+                )}
+                {rankedOptions.map(option => {
                   const isSelected = selectedValues.includes(option.value);
                   return (
                     <CommandItem
                       key={option.value}
+                      value={option.value}
                       onSelect={() => toggleOption(option.value)}
                       className="cursor-pointer"
                     >
@@ -379,7 +430,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                     </>
                   )}
                   <CommandItem
-                    onSelect={() => setIsPopoverOpen(false)}
+                    onSelect={() => setPopoverOpen(false)}
                     className="flex-1 justify-center cursor-pointer max-w-full"
                   >
                     Close

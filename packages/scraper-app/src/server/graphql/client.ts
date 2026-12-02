@@ -10,8 +10,10 @@ import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import type { CurrencyRatesPayload } from '../payload-schemas/currency-rates.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
+import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
+import type { LeumiCreditCardData, LeumiForeignData, LeumiIlsData } from '../scrapers/leumi.js';
 import type {
   ForeignAccountData,
   OtsarHahayalCreditCardData,
@@ -24,10 +26,14 @@ import {
   currencyRatesVars,
   discountVars,
   isracardVars,
+  leumiCreditCardVars,
+  leumiForeignVars,
+  leumiIlsVars,
   maxVars,
   otsarCreditCardVars,
   otsarForeignVars,
   otsarIlsVars,
+  poalimDepositTaxEventsVars,
   poalimForeignVars,
   poalimIlsVars,
   poalimSecuritiesInfoVars,
@@ -38,10 +44,14 @@ import {
   UPLOAD_CURRENCY_RATES,
   UPLOAD_DISCOUNT,
   UPLOAD_ISRACARD,
+  UPLOAD_LEUMI_CREDITCARD,
+  UPLOAD_LEUMI_FOREIGN,
+  UPLOAD_LEUMI_ILS,
   UPLOAD_MAX,
   UPLOAD_OTSAR_CREDITCARD,
   UPLOAD_OTSAR_FOREIGN,
   UPLOAD_OTSAR_ILS,
+  UPLOAD_POALIM_DEPOSIT_TAX_EVENTS,
   UPLOAD_POALIM_FOREIGN,
   UPLOAD_POALIM_ILS,
   UPLOAD_POALIM_SECURITIES,
@@ -132,6 +142,17 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
       );
     },
 
+    async uploadPoalimDepositTaxEvents(
+      payload: PoalimDepositsTaxEventsPayload,
+      bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number },
+    ): Promise<ScraperUploadResult> {
+      return request(
+        UPLOAD_POALIM_DEPOSIT_TAX_EVENTS,
+        poalimDepositTaxEventsVars(payload, bankAccount),
+        'uploadPoalimDepositTaxEvents',
+      );
+    },
+
     async uploadIsracard(payloads: IsracardCardsTransactionsList[]): Promise<ScraperUploadResult> {
       return request(UPLOAD_ISRACARD, isracardVars(payloads), 'uploadIsracardTransactions');
     },
@@ -175,6 +196,28 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
         UPLOAD_OTSAR_CREDITCARD,
         otsarCreditCardVars(creditCardData),
         'uploadOtsarHahayalCreditCardTransactions',
+      );
+    },
+
+    async uploadLeumiIls(ilsData: LeumiIlsData[]): Promise<ScraperUploadResult> {
+      return request(UPLOAD_LEUMI_ILS, leumiIlsVars(ilsData), 'uploadLeumiIlsTransactions');
+    },
+
+    async uploadLeumiForeign(foreignData: LeumiForeignData[]): Promise<ScraperUploadResult> {
+      return request(
+        UPLOAD_LEUMI_FOREIGN,
+        leumiForeignVars(foreignData),
+        'uploadLeumiForeignTransactions',
+      );
+    },
+
+    async uploadLeumiCreditCard(
+      creditCardData: LeumiCreditCardData[],
+    ): Promise<ScraperUploadResult> {
+      return request(
+        UPLOAD_LEUMI_CREDITCARD,
+        leumiCreditCardVars(creditCardData),
+        'uploadLeumiCreditCardTransactions',
       );
     },
   };

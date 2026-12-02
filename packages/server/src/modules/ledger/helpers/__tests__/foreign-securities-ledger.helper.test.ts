@@ -4,14 +4,17 @@ import type { StrictLedgerProto, TimelessDateString } from '../../../../shared/t
 import {
   buildDistributionEntry,
   buildIncomeEntry,
-  buildRedemptionEntry,
+  buildDisposalEntry,
+  buildIncomeReversalEntry,
   classifySecurityExecution,
   getBankRateMismatch,
   getDistributionWithheldTax,
+  findCancelledPayment,
   findDistributionCancellation,
   getExpectedCommissionCharge,
   getWithheldTax,
   isDividendInKindDistribution,
+  priceEntryAtRate,
   validateSecurityCommissions,
   type CommissionExecution,
   type DistributionExecution,
@@ -80,6 +83,7 @@ function taxExecution(overrides: Partial<WithheldTaxExecution> = {}): WithheldTa
     foreign_tax_value_settlement_currency: '0',
     israel_tax_value_by_payments_settlement_currency: '0',
     capital_tax_value_settlement_currency: '0',
+    is_cancel_transaction: 'לא',
     ...overrides,
   };
 }
@@ -90,7 +94,7 @@ describe('classifySecurityExecution', () => {
     ['ריבית תשלום', 'INTEREST'],
     ['פדיון', 'REDEMPTION'],
     ['קניה', 'OTHER'],
-    ['מכירה', 'OTHER'],
+    ['מכירה', 'SALE'],
     ['העברה לזכות הפקדון', 'OTHER'],
     ['something the bank never sent', 'OTHER'],
   ])('reads trade type "%s" as %s', (tradeType, kind) => {
@@ -216,6 +220,38 @@ describe('getWithheldTax', () => {
     expect(result.withheld).toBeCloseTo(125, 6);
     expect(result.isConsistent).toBe(true);
   });
+
+  it('reads the negated tax of a cancellation as consistent with its reversed cash', () => {
+    const result = getWithheldTax(
+      taxExecution({
+        trade_gross_value_trade_currency: '1000',
+        net_value_trade_currency: '-700',
+        net_value_settlement_currency: '-700',
+        foreign_tax_value_settlement_currency: '-300',
+        is_cancel_transaction: 'כן',
+      }),
+      Currency.Usd,
+    );
+
+    expect(result.withheld).toBeCloseTo(-300, 6);
+    expect(result.deduced).toBeCloseTo(-300, 6);
+    expect(result.isConsistent).toBe(true);
+  });
+
+  it('flags a cancellation whose tax does not match its reversed cash', () => {
+    const result = getWithheldTax(
+      taxExecution({
+        trade_gross_value_trade_currency: '1000',
+        net_value_trade_currency: '-700',
+        net_value_settlement_currency: '-700',
+        foreign_tax_value_settlement_currency: '-250',
+        is_cancel_transaction: 'כן',
+      }),
+      Currency.Usd,
+    );
+
+    expect(result.isConsistent).toBe(false);
+  });
 });
 
 describe('buildIncomeEntry', () => {
@@ -316,9 +352,230 @@ describe('buildIncomeEntry', () => {
   });
 });
 
-describe('buildRedemptionEntry', () => {
+describe('buildIncomeReversalEntry', () => {
+  /** What `ledgerEntryFromMainTransaction` builds for money going out: securities debit, bank credit */
+  const cashOutEntry = (amount: number) =>
+    baseEntry({
+      isCreditorCounterparty: false,
+      debitAccountID1: SECURITIES_USD,
+      debitAmount1: amount,
+      localCurrencyDebitAmount1: amount * RATE,
+      creditAccountID1: BANK_USD,
+      creditAmount1: amount,
+      localCurrencyCreditAmount1: amount * RATE,
+    });
+
+  it('debits the income with the gross and credits the bank and the withheld tax back', () => {
+    const entry = buildIncomeReversalEntry(cashOutEntry(700), {
+      incomeTaxCategoryId: DIVIDEND_INCOME,
+      withholdingTaxCategoryId: WITHHOLDING,
+      withheldTax: -300,
+    });
+
+    expect(entry.isCreditorCounterparty).toBe(false);
+    expect(entry.debitAccountID1).toBe(DIVIDEND_INCOME);
+    expect(entry.debitAmount1).toBeCloseTo(1000, 6);
+    expect(entry.localCurrencyDebitAmount1).toBeCloseTo(3500, 6);
+    expect(entry.debitAccountID2).toBeUndefined();
+    expect(entry.creditAccountID1).toBe(BANK_USD);
+    expect(entry.creditAmount1).toBe(700);
+    expect(entry.localCurrencyCreditAmount1).toBeCloseTo(2450, 6);
+    expect(entry.creditAccountID2).toBe(WITHHOLDING);
+    expect(entry.creditAmount2).toBeCloseTo(300, 6);
+    expect(entry.localCurrencyCreditAmount2).toBeCloseTo(1050, 6);
+    expect(entry.localCurrencyDebitAmount1).toBe(
+      entry.localCurrencyCreditAmount1 + entry.localCurrencyCreditAmount2!,
+    );
+  });
+
+  it('mirrors the income entry it reverses', () => {
+    const income = buildIncomeEntry(baseEntry({ debitAmount1: 700, localCurrencyDebitAmount1: 700 * RATE }), {
+      incomeTaxCategoryId: DIVIDEND_INCOME,
+      withholdingTaxCategoryId: WITHHOLDING,
+      withheldTax: 300,
+    });
+    const reversal = buildIncomeReversalEntry(cashOutEntry(700), {
+      incomeTaxCategoryId: DIVIDEND_INCOME,
+      withholdingTaxCategoryId: WITHHOLDING,
+      withheldTax: -300,
+    });
+
+    expect(reversal).toMatchObject({
+      debitAccountID1: income.creditAccountID1,
+      debitAmount1: income.creditAmount1,
+      localCurrencyDebitAmount1: income.localCurrencyCreditAmount1,
+      creditAccountID1: income.debitAccountID1,
+      creditAmount1: income.debitAmount1,
+      creditAccountID2: income.debitAccountID2,
+      creditAmount2: income.debitAmount2,
+      localCurrencyCreditAmount1: income.localCurrencyDebitAmount1,
+      localCurrencyCreditAmount2: income.localCurrencyDebitAmount2,
+    });
+  });
+
+  it('works for a shekel cancellation, with no foreign amounts', () => {
+    const entry = buildIncomeReversalEntry(
+      {
+        ...ilsBaseEntry(375),
+        isCreditorCounterparty: false,
+        debitAccountID1: SECURITIES_USD,
+        creditAccountID1: BANK_USD,
+      },
+      {
+        incomeTaxCategoryId: DIVIDEND_INCOME,
+        withholdingTaxCategoryId: WITHHOLDING,
+        withheldTax: -125,
+      },
+    );
+
+    expect(entry.currency).toBe(Currency.Ils);
+    expect(entry).toMatchObject({
+      debitAccountID1: DIVIDEND_INCOME,
+      debitAmount1: undefined,
+      creditAccountID1: BANK_USD,
+      creditAmount1: undefined,
+      localCurrencyCreditAmount1: 375,
+      creditAccountID2: WITHHOLDING,
+      creditAmount2: undefined,
+    });
+    expect(entry.localCurrencyDebitAmount1).toBeCloseTo(500, 6);
+    expect(entry.localCurrencyCreditAmount2).toBeCloseTo(125, 6);
+  });
+
+  it('debits the withholding when the cancelled payment refunded tax', () => {
+    // the original paid 1,050 on a 1,000 gross, 50 of it a tax refund; its cancellation reports
+    // that refund back as positive tax
+    const entry = buildIncomeReversalEntry(cashOutEntry(1050), {
+      incomeTaxCategoryId: DIVIDEND_INCOME,
+      withholdingTaxCategoryId: WITHHOLDING,
+      withheldTax: 50,
+    });
+
+    expect(entry.creditAccountID2).toBeUndefined();
+    expect(entry.debitAccountID1).toBe(DIVIDEND_INCOME);
+    expect(entry.debitAmount1).toBeCloseTo(1000, 6);
+    expect(entry.debitAccountID2).toBe(WITHHOLDING);
+    expect(entry.debitAmount2).toBeCloseTo(50, 6);
+    expect(entry.creditAccountID1).toBe(BANK_USD);
+    expect(entry.creditAmount1).toBe(1050);
+    expect(entry.localCurrencyDebitAmount1 + entry.localCurrencyDebitAmount2!).toBeCloseTo(
+      entry.localCurrencyCreditAmount1,
+      6,
+    );
+  });
+
+  it('has no second line when nothing was withheld', () => {
+    const entry = buildIncomeReversalEntry(cashOutEntry(1000), {
+      incomeTaxCategoryId: DIVIDEND_INCOME,
+      withheldTax: 0,
+    });
+
+    expect(entry).toMatchObject({
+      debitAccountID1: DIVIDEND_INCOME,
+      debitAmount1: 1000,
+      creditAccountID1: BANK_USD,
+      creditAmount1: 1000,
+    });
+    expect(entry.debitAccountID2).toBeUndefined();
+    expect(entry.creditAccountID2).toBeUndefined();
+  });
+
+  it('refuses money coming in', () => {
+    expect(() =>
+      buildIncomeReversalEntry(baseEntry(), { incomeTaxCategoryId: DIVIDEND_INCOME, withheldTax: 0 }),
+    ).toThrow(LedgerError);
+  });
+});
+
+describe('priceEntryAtRate', () => {
+  it('revalues both sides from their foreign amounts and carries the pricing', () => {
+    const entry = priceEntryAtRate(baseEntry({ valueDate: '2025-03-19' }), 3.4, {
+      exchangeRateDate: '2025-03-12',
+      currencyRate: 3.41,
+    });
+
+    expect(entry).toMatchObject({
+      valueDate: '2025-03-19',
+      exchangeRateDate: '2025-03-12',
+      currencyRate: 3.41,
+      debitAmount1: 1000,
+      creditAmount1: 1000,
+    });
+    expect(entry.localCurrencyDebitAmount1).toBeCloseTo(3400, 6);
+    expect(entry.localCurrencyCreditAmount1).toBeCloseTo(3400, 6);
+  });
+
+  it('refuses an entry with no foreign amounts', () => {
+    expect(() => priceEntryAtRate(ilsBaseEntry(400), 3.4, {})).toThrow(LedgerError);
+  });
+});
+
+describe('findCancelledPayment', () => {
+  const payment = (
+    id: string,
+    tradeDate: TimelessDateString,
+    overrides: Partial<{
+      security: string;
+      trade_type: string;
+      trade_gross_value_trade_currency: string;
+      is_cancel_transaction: string;
+    }> = {},
+  ) => ({
+    id,
+    security: '1234567',
+    trade_type: 'דבידנד תשלום',
+    trade_date: tradeDate,
+    trade_gross_value_trade_currency: '1250',
+    is_cancel_transaction: 'לא',
+    ...overrides,
+  });
+  const cancellation = payment('c1', '2025-03-19', { is_cancel_transaction: 'כן' });
+
+  it('pairs a cancellation with the payment of the same security, kind and gross', () => {
+    const original = payment('p1', '2025-03-12');
+    const replacement = payment('p2', '2025-03-19', { trade_gross_value_trade_currency: '1240' });
+    const otherSecurity = payment('p3', '2025-03-12', { security: '7654321' });
+    const interest = payment('p4', '2025-03-12', { trade_type: 'ריבית תשלום' });
+
+    expect(
+      findCancelledPayment(cancellation, [
+        replacement,
+        otherSecurity,
+        interest,
+        cancellation,
+        original,
+      ]),
+    ).toBe(original);
+  });
+
+  it('matches the gross by its absolute value', () => {
+    const original = payment('p1', '2025-03-12', { trade_gross_value_trade_currency: '-1250' });
+
+    expect(findCancelledPayment(cancellation, [original])).toBe(original);
+  });
+
+  it('takes the latest payment at or before the cancellation', () => {
+    const earlier = payment('p1', '2025-01-12');
+    const later = payment('p2', '2025-03-12');
+    const afterwards = payment('p3', '2025-04-12');
+
+    expect(findCancelledPayment(cancellation, [later, afterwards, earlier])).toBe(later);
+  });
+
+  it('ignores other cancellations', () => {
+    const otherCancellation = payment('c0', '2025-03-12', { is_cancel_transaction: 'כן' });
+
+    expect(findCancelledPayment(cancellation, [otherCancellation, cancellation])).toBeNull();
+  });
+
+  it('finds nothing when the cancelled payment is not among the candidates', () => {
+    expect(findCancelledPayment(cancellation, [])).toBeNull();
+  });
+});
+
+describe('buildDisposalEntry', () => {
   it('credits the securities account with the purchase cost and books the gain', () => {
-    const entry = buildRedemptionEntry(baseEntry(), {
+    const entry = buildDisposalEntry(baseEntry(), {
       costForeign: 900,
       withheldTax: 0,
       gainTaxCategoryId: GAIN,
@@ -341,7 +598,7 @@ describe('buildRedemptionEntry', () => {
   });
 
   it('books a loss as a second debit', () => {
-    const entry = buildRedemptionEntry(baseEntry(), {
+    const entry = buildDisposalEntry(baseEntry(), {
       costForeign: 1150,
       withheldTax: 0,
       gainTaxCategoryId: GAIN,
@@ -359,7 +616,7 @@ describe('buildRedemptionEntry', () => {
   });
 
   it('has no secondary line at break-even', () => {
-    const entry = buildRedemptionEntry(baseEntry(), {
+    const entry = buildDisposalEntry(baseEntry(), {
       costForeign: 1000,
       withheldTax: 0,
       gainTaxCategoryId: GAIN,
@@ -374,7 +631,7 @@ describe('buildRedemptionEntry', () => {
 
   it('computes the gain on gross proceeds when tax was withheld', () => {
     // received 1,000 after 50 withheld: gross 1,050, cost 900, gain 150
-    const entry = buildRedemptionEntry(baseEntry(), {
+    const entry = buildDisposalEntry(baseEntry(), {
       costForeign: 900,
       withheldTax: 50,
       gainTaxCategoryId: GAIN,
@@ -390,7 +647,7 @@ describe('buildRedemptionEntry', () => {
 
   it('refuses a loss together with withheld tax, which needs a third debit', () => {
     expect(() =>
-      buildRedemptionEntry(baseEntry(), {
+      buildDisposalEntry(baseEntry(), {
         costForeign: 1200,
         withheldTax: 50,
         lossTaxCategoryId: LOSS,
@@ -400,7 +657,7 @@ describe('buildRedemptionEntry', () => {
   });
 
   it('carries no foreign amounts for a shekel redemption', () => {
-    const entry = buildRedemptionEntry(ilsBaseEntry(1000), {
+    const entry = buildDisposalEntry(ilsBaseEntry(1000), {
       costForeign: 800,
       withheldTax: 0,
       gainTaxCategoryId: GAIN,
@@ -495,6 +752,22 @@ describe('validateSecurityCommissions', () => {
         [commissionFee({ amount: '15.30' })],
       ),
     ).toEqual([]);
+  });
+
+  it('counts the bank’s refund of a cancelled execution’s commission', () => {
+    // a payment charged 15.30, cancelled (its commission refunded) and paid again for 15.10
+    const executions = [
+      commissionExecution(),
+      commissionExecution({ trade_commission_value_nis: '-15.30' }),
+      commissionExecution({ trade_commission_value_nis: '15.10' }),
+    ];
+    const fees = [
+      commissionFee(),
+      commissionFee({ amount: '15.30', source_description: 'ביטול עמלה ני"ע CANC SEC FEE' }),
+      commissionFee({ amount: '-15.10' }),
+    ];
+
+    expect(validateSecurityCommissions(executions, fees)).toEqual([]);
   });
 
   it('expects no fee when there is no commission', () => {
