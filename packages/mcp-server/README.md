@@ -20,27 +20,29 @@ Phase 1 (read-only) is feature-complete. The server provides: strict startup env
 transport with `/health`, `/metrics`, the OAuth protected-resource metadata endpoint, and the MCP
 route (`POST /mcp`, JSON-RPC 2.0) with graceful shutdown; Auth0 bearer-token verification; identity
 mapping to an internal user + business-membership context with memberships resolved from the
-Accounter GraphQL server; a curated registry of seventeen read-only tools
+Accounter GraphQL server; a curated registry of nineteen read-only tools
 (`accounter_list_business_memberships`, `accounter_explain_terminology`, `accounter_search_charges`,
-`accounter_get_charges`, `accounter_get_transactions`, `accounter_get_documents`,
-`accounter_get_ledger_records`, `accounter_list_clients`, `accounter_get_contracts`,
-`accounter_list_security_holdings`, `accounter_get_security_executions`, `accounter_list_tags`,
-`accounter_list_tax_categories`, `accounter_list_sort_codes`, `accounter_list_businesses`,
-`accounter_balance_report`, `accounter_vat_report`) each gated by strict input validation, a
-per-tool authorization policy, and business-scope narrowing forwarded upstream as
-`x-business-scope`; a hardened upstream GraphQL client (timeout, bounded retries, header
+`accounter_get_charges`, `accounter_get_transactions`, `accounter_get_account_balances`,
+`accounter_get_documents`, `accounter_get_ledger_records`, `accounter_list_clients`,
+`accounter_get_contracts`, `accounter_list_security_holdings`, `accounter_get_security_executions`,
+`accounter_list_tags`, `accounter_list_tax_categories`, `accounter_list_sort_codes`,
+`accounter_list_businesses`, `accounter_balance_report`, `accounter_vat_report`) each gated by
+strict input validation, a per-tool authorization policy, and business-scope narrowing forwarded
+upstream as `x-business-scope`; a hardened upstream GraphQL client (timeout, bounded retries, header
 propagation, sanitized errors); a unified error taxonomy; per-`tools/call` rate limiting; in-process
 operational metrics (request/outcome counters, a latency histogram, auth-failure counters) exposed
 at `GET /metrics`; and OpenTelemetry tracing exported to Grafana Tempo (opt-in), correlated with the
 backend via `traceparent` and `X-Correlation-Id`.
 
 Phase 2 (write scope) has landed behind the `MCP_ENABLE_WRITE_TOOLS` flag, which is **off by
-default**: `accounter_update_charges_tags` and `accounter_upload_documents` first, then the six
-review/matching tools (`accounter_update_charge`, `accounter_merge_charges`,
-`accounter_update_transactions`, `accounter_update_document`, `accounter_delete_document`,
-`accounter_create_business`) that let a model act on what it finds in the missing-information views,
-and the two onboarding tools: `accounter_create_client`, which makes a directory business a client,
-and `accounter_create_contract`, which records a client's billing agreement. See
+default**: `accounter_update_charges_tags` and `accounter_upload_documents` first (and
+`accounter_create_tag`, for a business that has no tags yet), then the six review/matching tools
+(`accounter_update_charge`, `accounter_merge_charges`, `accounter_update_transactions`,
+`accounter_update_document`, `accounter_delete_document`, `accounter_create_business`) that let a
+model act on what it finds in the missing-information views, `accounter_update_charges` for a
+categorisation pass over many charges, `accounter_update_business` to fill in a business's details
+after it exists, and the two onboarding tools: `accounter_create_client`, which makes a directory
+business a client, and `accounter_create_contract`, which records a client's billing agreement. See
 [Write tools](#write-tools) for the model, and [Known limitations](#known-limitations) for what is
 still out of scope.
 
@@ -175,6 +177,17 @@ scope, because it _is_ the scope.
   counterparty, account, and `ownerId`. A transaction whose owner falls outside the resolved scope
   is dropped as defense-in-depth on top of RLS — possible only since `Transaction.ownerId` was added
   upstream.
+- **`accounter_list_uncategorized_transaction_groups`** — one business's transactions with **no
+  counterparty**, grouped upstream (`uncategorizedTransactionGroups`, one SQL `GROUP BY`) by a
+  normalised source description: lower case, whitespace collapsed, runs of 4+ digits replaced by
+  `#`. Each group has `key`, `sampleDescription`, `transactionCount`, `chargeCount`, per-currency
+  `totals`, `firstDate` / `lastDate` and up to `sampleSize` (default 5, max 200) `transactionIds`
+  and `chargeIds`; largest group first, paged with `limit` / `offset`, with `totalGroups` and
+  `totalTransactions` across all pages. Passing `keys` returns only those groups, so a second call
+  with a large `sampleSize` gets every id of the groups about to be updated. Single-business
+  (required `memberBusinessId`), because a group's aggregates have no per-row `ownerId`. Built for
+  categorising a freshly imported business a few hundred groups at a time instead of paging
+  thousands of rows.
 - **`accounter_get_documents`** — read-only **documents** by id (`documentIds`) or by `filters`
   (every `DocumentsFilters` field: business/owner/charge ids, date range, type, unmatched,
   missing-counterparty/info flags, free text). Each row carries `documentType`, serial number, date,
@@ -205,6 +218,15 @@ scope, because it _is_ the scope.
   owner filter and is forwarded as the upstream `filters.ownerIds`; there is no separate owner input
   to drift from it. Each row reports its `ownerId` plus the client, period, amount, billing cycle,
   document type, product/plan, and purchase orders.
+- **`accounter_get_account_balances`** — the **bank balance** of each bank account, per currency, as
+  the bank reported it. Banks report balances differently — Poalim and Discount on every movement,
+  Otsar Hahayal once per day, and some rows (SWIFT fees, deposits) not at all — so upstream counts
+  only the rows a bank positively reported a balance on and returns the newest per account and
+  currency. Every row says which day it is from (`asOfDate`, `daysOld`), which bank feed it was read
+  from (`source`) and which transaction carries it, so a quiet account's stale balance is visible
+  rather than silent; `asOfDate` in the input gives the balance at the end of a past day. Credit
+  cards are excluded, and deposits and securities are not part of a bank balance. Amounts are never
+  converted: the response carries per-currency `byCurrency` totals and a `caveats` array.
 - **`accounter_list_security_holdings`** — the **securities portfolio**: one row per security with
   units held, weighted average cost per unit bought, totals bought and sold, and the span of the
   ingested trade history. `includeClosed` also returns securities traded but no longer held;
@@ -294,6 +316,11 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   resolving them here would mean guessing which of several same-named tags was meant — the model
   resolves them with `accounter_list_tags` first. Incremental, not a replacement, and removals run
   before additions so an id in both lists ends up added. Requires `business_owner`/`accountant`.
+- **`accounter_create_tag`** — create a tag (`name`, optional `parentTagId` to nest it), so it can
+  then be put on charges. Upstream `addTag` returns no id and does not stop two tags sharing a name,
+  so the tool reads the tag list around the mutation: a name the business already has is refused
+  with the existing id, and the new tag's id is read back and returned as `tagId`. Requires
+  `business_owner`/`accountant`.
 - **`accounter_upload_documents`** — upload 1–10 documents, given either as `documentUrls`
   (preferred — the server fetches them, so there is no size limit) or as inline base64 `documents`;
   exactly one of the two per call. The target is explicit too: `chargeId` attaches them to an
@@ -314,6 +341,13 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   (the field exists on `UpdateChargeInput` but the resolver ignores it), so the schema rejects it
   and points at the two tools below. The echo's `chargeType` uses the same typename map as the read
   tools (`chargeTypeFromTypename`), so PAYROLL / INTERNAL / VAT read back as sent.
+- **`accounter_update_charges`** — set `userDescription` and/or `type` on 1–50 charges in one
+  upstream mutation (`updateChargesFields`), each charge with its own values: `updates` is a list of
+  `{ chargeId, userDescription?, type? }`. This is the categorisation-pass counterpart of
+  `accounter_update_charge`, which takes one charge per call; the other charge fields stay there. An
+  entry with neither field or a charge listed twice is refused before any round trip; upstream
+  refuses the whole list, writing nothing, when an id does not resolve. A type change re-flags an
+  approved charge for review (as `accounter_update_charge` does); a description change does not.
 - **`accounter_merge_charges`** — fold 1–20 charges into a base charge: their transactions,
   documents and ledger records move onto it and they are deleted. This is the "receipt in its own
   charge ↔ card row in another" fix; the base should be the charge holding the transaction. Refuses
@@ -377,8 +411,16 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   is not one of that client's contracts, and its description says to re-read with
   `accounter_get_contracts` before retrying.
 
-All eight require `business_owner`/`accountant`, target exactly one business, are audit-logged, and
-are never retried.
+- **`accounter_update_business`** — edit an existing business: mirrors `UpdateBusinessInput` field
+  for field (the same fields as create, all optional, plus the required `businessId`), sending only
+  what was passed, with the write target as `ownerId`. Upstream writes every column as
+  `COALESCE($new, column)`, so a field cannot be cleared and the tool exposes no `null`; each
+  `suggestions` list given replaces the stored list; a new `sortCode` does not refill `irsCode` (it
+  does on insert); and for a client linked to Green Invoice the helper pushes address, city, zip,
+  country and phone there too. A call that changes nothing is refused before any round trip.
+
+All of them require `business_owner`/`accountant`, target exactly one business, are audit-logged,
+and are never retried.
 
 ## Upstream GraphQL client
 
@@ -639,6 +681,37 @@ Desktop as a custom connector — HTTPS tunnel, Auth0 application, connector fie
 troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note that
 Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
 
+### Local dev-auth mode (no Auth0)
+
+To drive the tools against a GraphQL server on your own machine without an Auth0 token, for example
+from a local agent, set `MCP_LOCAL_DEV_AUTH_USER_ID` to a `business_users.user_id`. Every
+`POST /mcp` request is then served as that user with **no token check**. The membership lookup and
+every tool call go upstream with `X-Dev-Auth: <user id>` instead of `Authorization`; anything the
+caller sends in `Authorization` is ignored and never forwarded.
+
+It is off by default, and the server refuses to start with it unless all of these hold:
+
+- `GRAPHQL_UPSTREAM_URL` is on `localhost`, `127.0.0.0/8` or `::1`, so the header never leaves the
+  machine;
+- `MCP_PUBLIC_BASE_URL` is on one of those hosts too, so the server is not published as a connector;
+- `NODE_ENV` is not `production`.
+
+With it on, the server listens on `127.0.0.1` only and logs a warning plus a banner at startup. The
+upstream honours `X-Dev-Auth` only when it runs with `ALLOW_DEV_AUTH=1`. `yarn local:tenant` (repo
+root) creates a local tenant and prints a user id and the command to start that server.
+
+```bash
+MCP_PUBLIC_BASE_URL=http://localhost:3100 GRAPHQL_UPSTREAM_URL=http://localhost:4000/graphql \
+  AUTH0_ISSUER_URL=https://unused.invalid/ AUTH0_AUDIENCE=unused \
+  MCP_LOCAL_DEV_AUTH_USER_ID=1bb10fc7-90de-5fe9-9e2a-102fb80b9bee \
+  yarn workspace @accounter/mcp-server dev
+curl -sX POST http://127.0.0.1:3100/mcp -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"accounter_list_business_memberships","arguments":{}}}'
+```
+
+The Auth0 variables are still required by the configuration schema, but nothing contacts Auth0 in
+this mode, so any well-formed values do.
+
 ### MCP endpoint
 
 The transport lives at `POST /mcp` and accepts JSON-RPC 2.0. Requests **must** carry a valid Auth0
@@ -662,6 +735,10 @@ Environment variables are validated at startup with a strict schema
 ([`src/config/env.ts`](src/config/env.ts)). Missing required variables or malformed values cause the
 process to exit immediately with a clear error. Secrets are supplied via the environment only.
 
+For local development, copy [`.env.template`](.env.template) to `packages/mcp-server/.env` and fill
+in the required values. This package reads only its own `.env`, never the repo root one, and only at
+startup. The template documents every variable; the table below is the summary.
+
 | Variable                           | Required | Default                  | Description                                                        |
 | ---------------------------------- | -------- | ------------------------ | ------------------------------------------------------------------ |
 | `MCP_PUBLIC_BASE_URL`              | yes      | —                        | Public HTTPS origin of this MCP server (used in OAuth metadata)    |
@@ -670,12 +747,13 @@ process to exit immediately with a clear error. Secrets are supplied via the env
 | `GRAPHQL_UPSTREAM_URL`             | yes      | —                        | Base URL of the Accounter GraphQL server the tools call            |
 | `MCP_SERVER_PORT`                  | no       | `3100`                   | TCP port the HTTP transport listens on                             |
 | `MCP_ENABLED`                      | no       | `1`                      | Master kill-switch (`1` on / `0` off)                              |
-| `MCP_TOOL_ALLOWLIST`               | no       | `''` (none)              | Comma-separated tool names allowed (empty = least privilege)       |
+| `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
 | `MCP_ENABLE_WRITE_TOOLS`           | no       | `0`                      | Expose mutating (write) tools (`1` on / `0` off)                   |
 | `AUTH0_JWKS_URL`                   | no       | derived from issuer      | JWKS endpoint; defaults to `<issuer>/.well-known/jwks.json`        |
+| `MCP_LOCAL_DEV_AUTH_USER_ID`       | no       | — (off)                  | Local only: act as this user, send `X-Dev-Auth` upstream (below)   |
 | `GRAPHQL_UPSTREAM_TIMEOUT_MS`      | no       | `10000`                  | Upstream GraphQL request timeout budget (ms)                       |
 | `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS` | no       | `300000`                 | Budget for long-running calls (document ingestion, VAT report)     |
-| `MCP_RATE_LIMIT_CONFIG`            | no       | `''` (defaults)          | Optional rate-limit override spec (parsed by the limiter later)    |
+| `MCP_RATE_LIMIT_CONFIG`            | no       | 60 calls / 60 s          | Per-user, per-tool limit as JSON `{"windowMs": …, "max": …}`       |
 | `OTEL_ENABLED`                     | no       | `0`                      | Enable OpenTelemetry tracing (`1` on / `0` off)                    |
 | `OTEL_SERVICE_NAME`                | no       | `accounter-mcp-server`   | `service.name` resource attribute                                  |
 | `OTEL_SERVICE_NAMESPACE`           | no       | `accounter`              | `service.namespace` resource attribute                             |
@@ -685,6 +763,8 @@ process to exit immediately with a clear error. Secrets are supplied via the env
 | `OTEL_TRACES_SAMPLER`              | no       | `always_on`              | Sampler strategy (`always_on`, `parentbased_traceidratio`, …)      |
 | `OTEL_TRACES_SAMPLER_ARG`          | if ratio | —                        | Ratio `0`–`1` for the ratio-based samplers                         |
 | `OTEL_STARTUP_STRICT`              | no       | —                        | `true` ⇒ abort the process on a telemetry startup failure          |
+| `NODE_ENV`                         | no       | —                        | Default for `OTEL_DEPLOYMENT_ENV`; not validated                   |
+| `TEST_ENV_FILE`                    | no       | —                        | Load this file instead of `.env` (shell or test harness only)      |
 
 ## Scripts
 
@@ -786,22 +866,25 @@ The automated equivalent of steps 1–12 (with the Auth0 verifier and upstream m
 
 ## Write tools
 
-Ten mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
+Thirteen mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
 
 | Tool                            | What it does                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
 | `accounter_update_charges_tags` | Adds and/or removes tags across one or more charges (tag **ids**, not names)             |
+| `accounter_create_tag`          | Creates a tag, optionally nested under another; refuses a name that already exists       |
 | `accounter_upload_documents`    | Uploads documents — by URL or inline base64 — to an existing charge or a new one         |
 | `accounter_update_charge`       | Edits a charge's description, type, optional-documents/VAT flags and business trip       |
+| `accounter_update_charges`      | Sets description and/or type on up to 50 charges, each with its own values               |
 | `accounter_merge_charges`       | Folds charges into a base charge (transactions, documents and ledger move; rest deleted) |
 | `accounter_update_transactions` | Sets counterparty, charge and/or fee flag on a batch of bank/card rows                   |
 | `accounter_update_document`     | Moves a document to another charge and/or fixes its extracted fields and parties         |
 | `accounter_delete_document`     | Deletes a document (and its charge, when the document was all it held)                   |
 | `accounter_create_business`     | Adds a business to the directory for use as a counterparty                               |
+| `accounter_update_business`     | Edits an existing business's contact details, identifiers and bookkeeping attributes     |
 | `accounter_create_client`       | Makes a directory business a client (and creates its Green Invoice customer)             |
 | `accounter_create_contract`     | Records a client billing contract (optionally retiring the previous term)                |
 
-Six of them exist for one workflow: a model reviews the missing-information charges (no
+Seven of them exist for one workflow: a model reviews the missing-information charges (no
 counterparty, no document, no tag, no transaction) with the read tools, proposes a fix per charge,
 and — once a person confirms — applies it through these rather than handing back a to-do list for
 the Accounter UI. `accounter_create_client` and `accounter_create_contract` serve the other,

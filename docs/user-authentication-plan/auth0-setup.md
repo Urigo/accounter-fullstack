@@ -24,9 +24,10 @@ Auth0 is the identity provider for user authentication.
 
 Create or verify the following objects in the Auth0 tenant.
 
-### 2.1 Regular Web Application (Frontend Login)
+### 2.1 Single Page Application (Frontend Login)
 
-Create an Auth0 Application of type `Regular Web Application`.
+Create an Auth0 Application of type `Single Page Application`. The client signs in with
+`@auth0/auth0-react`, a browser PKCE flow with no client secret.
 
 Configure:
 
@@ -105,13 +106,19 @@ This is required because backend invitation flow creates blocked users with:
 
 Auth0 configuration is read from `packages/server/src/environment.ts`.
 
-Set the following env vars (typically in your root `.env` that server loads):
+`AUTH0_DOMAIN` and `AUTH0_AUDIENCE` are shared with the client, so set them once, in the root `.env`
+(the server falls back to it). Don't also set them in `packages/server/.env`: a value there
+overrides the root one for the server only.
 
 ```bash
-# JWT verification
-AUTH0_DOMAIN=<tenant>.auth0.com
+# Root .env: JWT verification (shared with the client)
+AUTH0_DOMAIN= < tenant > .auth0.com
 AUTH0_AUDIENCE=https://api.accounter.com
+```
 
+Set the rest in `packages/server/.env` (see `packages/server/.env.template`):
+
+```bash
 # Management API credentials (M2M app)
 AUTH0_CLIENT_ID=<m2m-client-id>
 AUTH0_CLIENT_SECRET=<m2m-client-secret>
@@ -131,12 +138,12 @@ Notes:
 
 Auth0 frontend config is used in `packages/client/src/index.tsx`.
 
-Set in `packages/client/.env`:
+`AUTH0_DOMAIN` and `AUTH0_AUDIENCE` come from the root `.env` (section 3, shared with the server).
+Set the client ID in `packages/client/.env` (see `packages/client/.env.template`). `build-env.ts`
+inlines all three into the app as `VITE_AUTH0_*`:
 
 ```bash
-VITE_AUTH0_DOMAIN=<tenant>.auth0.com
-VITE_AUTH0_FRONTEND_CLIENT_ID=<regular-web-app-client-id>
-VITE_AUTH0_AUDIENCE=https://api.accounter.com
+AUTH0_FRONTEND_CLIENT_ID=<spa-client-id>
 ```
 
 Notes:
@@ -183,7 +190,7 @@ Operational implications:
 Use this checklist after configuration:
 
 - [ ] Auth0 tenant exists and is reachable
-- [ ] Regular Web App configured with correct callback/logout/origin URLs
+- [ ] Single Page Application configured with correct callback/logout/origin URLs
 - [ ] Callback/logout/web origins/cors values exactly match frontend URL (scheme/host/port, no
       mismatch)
 - [ ] Refresh Token Rotation enabled with absolute + inactivity expiration configured
@@ -193,7 +200,7 @@ Use this checklist after configuration:
 - [ ] M2M app exists and has required Management API scopes
 - [ ] `Username-Password-Authentication` connection enabled
 - [ ] Server Auth0 env vars set (`AUTH0_*`)
-- [ ] Client Auth0 env vars set (`VITE_AUTH0_*`)
+- [ ] Client Auth0 env vars set (`AUTH0_DOMAIN`, `AUTH0_FRONTEND_CLIENT_ID`, `AUTH0_AUDIENCE`)
 - [ ] Local user mapping exists in `business_users.auth0_user_id`
 
 ## 8. Validation Steps
@@ -233,8 +240,8 @@ Use this checklist after configuration:
     - Verify `Refresh Token Rotation` is enabled with valid expiration settings
     - Verify API `Allow Offline Access` is enabled
     - Verify callback/logout/web origins/cors values exactly match current frontend URL
-    - Verify client env values (`VITE_AUTH0_DOMAIN`, `VITE_AUTH0_FRONTEND_CLIENT_ID`,
-      `VITE_AUTH0_AUDIENCE`) match tenant configuration
+    - Verify client env values (`AUTH0_DOMAIN`, `AUTH0_FRONTEND_CLIENT_ID`, `AUTH0_AUDIENCE`) match
+      tenant configuration
     - Force a clean interactive login (logout + clear local session artifacts) to mint a new refresh
       token after config changes
     - Check Auth0 logs (`Monitoring -> Logs`) for the exact failure reason (`invalid_grant`,

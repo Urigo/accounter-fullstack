@@ -34,12 +34,13 @@ const getAllAdminBusinesses = sql<IGetAllAdminBusinessesQuery>`
     INNER JOIN accounter_schema.financial_entities fe
       USING (id);`;
 
+// For the tax_* text columns, a NULL parameter keeps the stored value and an empty string clears it.
 const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     UPDATE accounter_schema.businesses_admin
     SET
-    business_registration_start_date = COALESCE(
-      $businessRegistrationStartDate,
-      business_registration_start_date
+    registration_date = COALESCE(
+      $registrationDate,
+      registration_date
     ),
     company_tax_id = COALESCE(
       $companyTaxId,
@@ -60,7 +61,19 @@ const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     withholding_tax_annual_ids = COALESCE(
       $withholdingTaxAnnualIds,
       withholding_tax_annual_ids
-    )
+    ),
+    tax_assessing_office = CASE
+      WHEN $taxAssessingOffice::TEXT IS NULL THEN tax_assessing_office
+      ELSE NULLIF($taxAssessingOffice, '')
+    END,
+    tax_representative_name = CASE
+      WHEN $taxRepresentativeName::TEXT IS NULL THEN tax_representative_name
+      ELSE NULLIF($taxRepresentativeName, '')
+    END,
+    tax_representative_license = CASE
+      WHEN $taxRepresentativeLicense::TEXT IS NULL THEN tax_representative_license
+      ELSE NULLIF($taxRepresentativeLicense, '')
+    END
     WHERE
       id = $id
     RETURNING *;`;
@@ -115,9 +128,10 @@ export class AdminBusinessesProvider {
 
   public async updateAdminBusiness(
     params: IUpdateAdminBusinessesParams,
+    client?: PoolClient,
   ): Promise<IUpdateAdminBusinessesResult> {
     const inputParams = adminBusinessUpdateSchema.parse(params);
-    const [result] = await updateAdminBusinesses.run(inputParams, this.db);
+    const [result] = await updateAdminBusinesses.run(inputParams, client ?? this.db);
     this.clearCache();
     return result;
   }

@@ -1,5 +1,5 @@
 # /packages/email-ingestion-gateway/Dockerfile
-FROM mcr.microsoft.com/playwright:v1.65.0 AS builder
+FROM mcr.microsoft.com/playwright:v1.65.1 AS builder
 
 WORKDIR /app
 
@@ -22,6 +22,7 @@ COPY packages/kraken-scraper/package.json ./packages/kraken-scraper/
 COPY packages/migrations/package.json ./packages/migrations/
 COPY packages/mcp-server/package.json ./packages/mcp-server/
 COPY packages/modern-poalim-scraper/package.json ./packages/modern-poalim-scraper/
+COPY packages/opcn1214-generator/package.json ./packages/opcn1214-generator/
 COPY packages/payper-mesh/package.json ./packages/payper-mesh/
 COPY packages/pcn874-generator/package.json ./packages/pcn874-generator/
 COPY packages/scraper-app/package.json ./packages/scraper-app/
@@ -42,7 +43,7 @@ RUN yarn workspace @accounter/email-ingestion-gateway build
 RUN yarn workspaces focus @accounter/email-ingestion-gateway --production
 
 # --- Production Stage ---
-FROM mcr.microsoft.com/playwright:v1.65.0
+FROM mcr.microsoft.com/playwright:v1.65.1
 
 WORKDIR /app
 ENV NODE_ENV=production

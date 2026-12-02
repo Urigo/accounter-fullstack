@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
-import type { Injector } from 'graphql-modules';
+import { CONTEXT, type Injector } from 'graphql-modules';
 import type { QueryVatReportArgs } from '../../../__generated__/types.js';
+import { log, serializeError } from '../../../observability/log.js';
 import { DocumentType } from '../../../shared/enums.js';
 import {
   allSettledOrThrow,
@@ -18,6 +19,7 @@ import { BusinessesProvider } from '../../financial-entities/providers/businesse
 import { isRefundCharge } from '../../ledger/helpers/common-charge-ledger.helper.js';
 import {
   adjustTaxRecord,
+  getVatReportDocumentMissingFields,
   isVatReportRelevantDocument,
   type RawVatReportRecord,
   type VatReportRecordSources,
@@ -51,6 +53,14 @@ export const getVatRecords = async (
     authorities: { vatReportExcludedBusinessNames },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
+  // Every document whose record fails, not only the first one `allSettledOrThrow` rethrows.
+  const failedRecords: Array<{ documentId: string; error: unknown }> = [];
+  const adjust = (rawRecord: VatReportRecordSources) =>
+    adjustTaxRecord(rawRecord, injector).catch((error: unknown) => {
+      failedRecords.push({ documentId: rawRecord.doc.id, error });
+      throw error;
+    });
+
   try {
     const response: VatReportRecords = {
       income: [],
@@ -58,6 +68,7 @@ export const getVatRecords = async (
       missingInfo: [],
       differentMonthDoc: [],
       businessTrips: [],
+      incompleteDocuments: [],
     };
 
     const docsChargesIDs = new Set<string>();
@@ -184,7 +195,9 @@ export const getVatRecords = async (
         (doc.type === DocumentType.CreditInvoice
           ? doc.debtor_id === reportIssuerId
           : doc.creditor_id === reportIssuerId) &&
-        Number(doc.total_amount) > 0 &&
+        // A missing amount still makes it a candidate, so the completeness check below lists it
+        // instead of the month silently leaving it out (#4946).
+        (doc.total_amount == null || Number(doc.total_amount) > 0) &&
         !isReimbursement
       ) {
         includedChargeIDs.add(charge.id);
@@ -194,16 +207,32 @@ export const getVatRecords = async (
       }
     });
 
-    if (incomeRecords.length + expenseRecords.length > 0) {
+    // A document without an amount, currency or date cannot be tax-adjusted. That is a data
+    // problem with one document, not a report failure: set it aside and list its charge under
+    // `missingInfo`, so the rest of the month still renders (#4946).
+    const incompleteChargeIDs = new Set<string>();
+    const isComplete = ({ doc, charge }: VatReportRecordSources) => {
+      const missingFields = getVatReportDocumentMissingFields(doc);
+      if (missingFields.length === 0) {
+        return true;
+      }
+      response.incompleteDocuments.push({ documentId: doc.id, chargeId: charge.id, missingFields });
+      incompleteChargeIDs.add(charge.id);
+      return false;
+    };
+    const completeIncomeRecords = incomeRecords.filter(isComplete);
+    const completeExpenseRecords = expenseRecords.filter(isComplete);
+
+    if (completeIncomeRecords.length + completeExpenseRecords.length > 0) {
       // TODO: what if no exchange dates found?
       await allSettledOrThrow([
-        ...incomeRecords.map(async rawRecord =>
-          adjustTaxRecord(rawRecord, injector).then(res => {
+        ...completeIncomeRecords.map(async rawRecord =>
+          adjust(rawRecord).then(res => {
             response.income.push(res);
           }),
         ),
-        ...expenseRecords.map(async rawRecord =>
-          adjustTaxRecord(rawRecord, injector).then(res => {
+        ...completeExpenseRecords.map(async rawRecord =>
+          adjust(rawRecord).then(res => {
             response.expenses.push(res);
           }),
         ),
@@ -231,7 +260,11 @@ export const getVatRecords = async (
       );
 
       for (const { charge, isValid, businessTripId } of validatedCharges) {
-        if (businessTripId) {
+        if (incompleteChargeIDs.has(charge.id)) {
+          // One of its documents was left out of income/expenses above, so it needs fixing
+          // whatever the charge-level validation says.
+          response.missingInfo.push(charge);
+        } else if (businessTripId) {
           // If valid and has business trip, add to business trips
           response.businessTrips.push(charge);
         } else if (isValid) {
@@ -253,7 +286,33 @@ export const getVatRecords = async (
 
     return response;
   } catch (e) {
-    console.error('Error fetching vat report records:', e);
+    // The only line with the stack: the error is rethrown as a plain `GraphQLError` so the user sees
+    // its message, which the request log records as an expected error. `warn`, not `error`: most
+    // failures here are the user's data to fix, such as a missing VAT rate or a property charge
+    // without depreciation records. A document missing an amount, currency or date no longer gets
+    // here: it is set aside above and listed in `incompleteDocuments` (#4946).
+    log('warn', 'vat-report-records-failed', {
+      failedRecordCount: failedRecords.length,
+      failedRecords: failedRecords.slice(0, MAX_LOGGED_FAILED_RECORDS).map(failure => ({
+        documentId: failure.documentId,
+        message: failure.error instanceof Error ? failure.error.message : String(failure.error),
+      })),
+      error: serializeError(e),
+      requestId: requestIdFrom(injector),
+    });
     throw new GraphQLError((e as Error)?.message ?? 'Error fetching vat report records');
   }
 };
+
+/** Failing documents listed on the `vat-report-records-failed` line; the count covers the rest. */
+const MAX_LOGGED_FAILED_RECORDS = 20;
+
+/** The request id of the operation `injector` belongs to, when it belongs to one. */
+function requestIdFrom(injector: Injector): string | null {
+  try {
+    return (injector.get(CONTEXT) as GraphQLModules.GlobalContext).requestLog?.requestId ?? null;
+  } catch {
+    // Not an operation injector (a script or test): there is no request.
+    return null;
+  }
+}

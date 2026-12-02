@@ -29,6 +29,7 @@
       raw
     }
     counterparty {
+      __typename
       name
       id
     }
@@ -50,6 +51,7 @@
     }
     ... on ForeignSecuritiesCharge {
       counterparties {
+        __typename
         id
         name
       }

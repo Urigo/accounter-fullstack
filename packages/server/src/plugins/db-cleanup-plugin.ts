@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { Kind, type DocumentNode } from 'graphql';
-import { Plugin } from 'graphql-yoga';
-import { isSpanContextValid, trace } from '@opentelemetry/api';
+import { isAsyncIterable, Plugin } from 'graphql-yoga';
+import { log, serializeError } from '../observability/log.js';
 import type { AccounterContext, DbRequestState } from '../shared/types/index.js';
+import { requestIdOf } from './correlation-id-plugin.js';
 
 export function dbCleanupPlugin(): Plugin<AccounterContext> {
   return {
@@ -17,7 +17,7 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         clientsToDispose: [],
         executionInFlight: false,
         disposed: false,
-        requestId: currentRequestId(),
+        requestId: requestIdOf(accounterContext.request),
         operationName: null,
       };
       accounterContext.dbRequest = state;
@@ -106,6 +106,23 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
         },
       };
     },
+    onResultProcess({ result, resultProcessor }) {
+      // A streamed (`@defer`) result Yoga can't send, because the request's `Accept` header has no
+      // streaming type, is answered with a 406 and dropped unread. Its end never comes, so the
+      // wrapper above never ends execution, and nothing aborts the request either: the 406 response
+      // finished normally. The request's client would keep its connection, transaction open, until
+      // the watchdog reclaimed it as a leak. Cancelling the stream ends execution through that
+      // wrapper. Yoga picks its result processor before user plugins run, so a missing one here
+      // means the 406.
+      if (resultProcessor || !isAsyncIterable(result)) {
+        return;
+      }
+      void result[Symbol.asyncIterator]()
+        .return?.()
+        ?.catch(error => {
+          log('error', 'db-refused-stream-cancel-failed', { error: serializeError(error) });
+        });
+    },
   };
 }
 
@@ -120,12 +137,6 @@ async function endExecution(state: DbRequestState | undefined) {
   // registered client, so TenantAwareDBClient must not hold a connection.
   state.disposed = true;
   await disposeClients(state);
-}
-
-/** The OTel trace id when tracing is on (so a log line pivots to the trace), else a random id. */
-function currentRequestId(): string {
-  const spanContext = trace.getActiveSpan()?.spanContext();
-  return spanContext && isSpanContextValid(spanContext) ? spanContext.traceId : randomUUID();
 }
 
 function operationNameOf(document: DocumentNode | undefined): string | undefined {

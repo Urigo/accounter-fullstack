@@ -39,13 +39,13 @@ import {
     sourceDescription
     referenceKey
     counterparty {
+      __typename
       name
       id
     }
     missingInfoSuggestions {
       business {
         id
-        name
       }
     }
   }

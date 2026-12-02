@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { makeUUID } from '../../../shared/helpers/deterministic-uuid.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -9,6 +10,7 @@ import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.p
 import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
 import { InvitationsProvider } from '../../auth/providers/invitations.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
+import { getCountryByCode, seedCountries } from '../../countries/helpers/seed-countries.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { EntityEnsureProvider } from '../../financial-entities/providers/entity-ensure.provider.js';
 import type {
@@ -22,6 +24,8 @@ import type {
 
 export interface BootstrapClientInput {
   businessName: string;
+  governmentId: string;
+  registrationDate: TimelessDateString;
   countryCode: string;
   locality?: string | null;
   dateEstablished?: string | null;
@@ -91,6 +95,8 @@ export class AdminOnboardingProvider {
     return this.db.transaction(async client => {
       const {
         businessName,
+        governmentId: rawGovernmentId,
+        registrationDate,
         countryCode,
         locality,
         dateEstablished,
@@ -99,8 +105,26 @@ export class AdminOnboardingProvider {
         ownerRole,
       } = input;
 
-      // 0. Ensure country reference data (no RLS on countries table)
-      await this.entityEnsure.ensureCountry(countryCode, countryCode, client);
+      // The admin record exposes both as non-null, and every report keyed on the business needs
+      // them, so a tenant is never created without them.
+      const governmentId = rawGovernmentId.trim();
+      if (!governmentId) {
+        throw new GraphQLError('A government ID is required to create a business', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+
+      // 0. Ensure country reference data (no RLS on countries table). The whole list, not only
+      // the tenant's own country: the table is what `businesses.country` references and what
+      // the country pickers read, and nothing else fills it on a database that was never
+      // seeded by script. Without it the tenant could not record a foreign business.
+      await seedCountries(client);
+      // A code outside the CountryCode enum still gets its row, as before.
+      await this.entityEnsure.ensureCountry(
+        countryCode,
+        getCountryByCode(countryCode)?.name ?? countryCode,
+        client,
+      );
 
       // 1. Determine the new admin entity's deterministic ID so we can set RLS context before inserting
       const adminEntityId = makeUUID('business', businessName);
@@ -124,6 +148,7 @@ export class AdminOnboardingProvider {
         {
           ownerId: adminEntityId,
           country: countryCode,
+          governmentId,
         },
         client,
       );
@@ -133,6 +158,10 @@ export class AdminOnboardingProvider {
 
       // Register as an admin-managed business (required for business_users FK)
       await this.adminBusinessesProvider.insertAdminBusiness(adminEntityId, client);
+      await this.adminBusinessesProvider.updateAdminBusiness(
+        { id: adminEntityId, registrationDate },
+        client,
+      );
 
       // 2. Authority businesses
       const authorityBusinessIds: Record<string, string> = {};

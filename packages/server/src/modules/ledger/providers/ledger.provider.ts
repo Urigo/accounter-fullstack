@@ -42,10 +42,10 @@ const getLedgerRecordsByChargesIds = sql<IGetLedgerRecordsByChargesIdsQuery>`
 const getLedgerRecordsByFinancialEntityIds = sql<IGetLedgerRecordsByFinancialEntityIdsQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE debit_entity1 IN $$financialEntityIds
+    WHERE (debit_entity1 IN $$financialEntityIds
       OR debit_entity2 IN $$financialEntityIds
       OR credit_entity1 IN $$financialEntityIds
-      OR credit_entity1 IN $$financialEntityIds
+      OR credit_entity2 IN $$financialEntityIds)
       AND owner_id = $ownerId;`;
 
 const getLedgerRecordsByDates = sql<IGetLedgerRecordsByDatesQuery>`

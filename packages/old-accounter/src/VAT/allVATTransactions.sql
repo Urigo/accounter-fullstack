@@ -18,7 +18,7 @@ FROM formatted_merged_tables
 WHERE
   vat IS NOT NULL AND
   vat <> 0 AND
-  (account_number = 2733 OR account_number = 61066) AND
+  (account_number = 1001 OR account_number = 100002) AND
       event_date::text::date >= '2019-01-01'
 --           AND event_date::text::date <= '2019-12-31'
       OR event_date IS NULL

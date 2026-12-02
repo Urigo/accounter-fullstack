@@ -364,13 +364,16 @@ async function callTool(name: string, args: JsonRecord, token: string) {
 /** Every mutating tool: all hidden unless `MCP_ENABLE_WRITE_TOOLS=1`. */
 const WRITE_TOOLS = [
   'accounter_update_charges_tags',
+  'accounter_create_tag',
   'accounter_upload_documents',
   'accounter_update_charge',
+  'accounter_update_charges',
   'accounter_merge_charges',
   'accounter_update_transactions',
   'accounter_update_document',
   'accounter_delete_document',
   'accounter_create_business',
+  'accounter_update_business',
   'accounter_create_contract',
   'accounter_create_client',
 ];
@@ -427,6 +430,7 @@ describe('authenticated tool invocation', () => {
         'accounter_vat_report',
         'accounter_list_security_holdings',
         'accounter_get_security_executions',
+        'accounter_get_account_balances',
         'accounter_list_clients',
       ]),
     );

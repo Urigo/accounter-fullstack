@@ -1,0 +1,13 @@
+diff --git a/dist/factories/createPgDriverFactory.js b/dist/factories/createPgDriverFactory.js
+index 6d29b8b555fda8daebf500020d2f46566acd331d..ed03bcf44a445e48fe95f3d627a3f4a52e7d295e 100644
+--- a/dist/factories/createPgDriverFactory.js
++++ b/dist/factories/createPgDriverFactory.js
+@@ -327,7 +327,7 @@ export const createPgDriverFactory = () => {
+                             stopWaiting?.();
+                         }
+                         if (Array.isArray(result)) {
+-                            throw new InvalidInputError("Must not use multiple statements in a single query.");
++                            result = result[result.length - 1];
+                         }
+                         return {
+                             command: result.command,

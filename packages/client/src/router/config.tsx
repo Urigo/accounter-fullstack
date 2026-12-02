@@ -2,10 +2,19 @@ import { lazy, Suspense, type ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
+import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
-import { businessLoader, chargeLoader } from './loaders/index.js';
+import {
+  allChargesLoader,
+  businessLoader,
+  chargeLoader,
+  loadAllChargesScreen,
+  shouldRevalidateAllCharges,
+  shouldRevalidateEntityScreen,
+  taxCategoryLoader,
+} from './loaders/index.js';
 import { ROUTES } from './routes.js';
 
 /**
@@ -14,9 +23,7 @@ import { ROUTES } from './routes.js';
  */
 
 // Charges
-const AllCharges = lazy(() =>
-  import('../components/screens/charges/all-charges.js').then(m => ({ default: m.AllCharges })),
-);
+const AllCharges = lazy(() => loadAllChargesScreen().then(m => ({ default: m.AllCharges })));
 const MissingInfoCharges = lazy(() =>
   import('../components/screens/charges/missing-info-charges.js').then(m => ({
     default: m.MissingInfoCharges,
@@ -35,8 +42,8 @@ const ChargeMatchingReviewScreen = lazy(() =>
     default: m.ChargeMatchingReviewScreen,
   })),
 );
-const CronJobs = lazy(() =>
-  import('../components/cron-jobs/index.js').then(m => ({ default: m.CronJobs })),
+const ManualAutomations = lazy(() =>
+  import('../components/manual-automations/index.js').then(m => ({ default: m.ManualAutomations })),
 );
 
 // Businesses
@@ -64,6 +71,12 @@ const ContractsScreen = lazy(() =>
 const AuthManagement = lazy(() =>
   import('../components/admin-settings/auth-management/index.js').then(m => ({
     default: m.AuthManagement,
+  })),
+);
+
+const CreateTenantScreen = lazy(() =>
+  import('../components/screens/admin/create-tenant.js').then(m => ({
+    default: m.CreateTenantScreen,
   })),
 );
 
@@ -141,6 +154,16 @@ const Shaam6111Report = lazy(() =>
     default: m.Shaam6111Report,
   })),
 );
+const Form1214Report = lazy(() =>
+  import('../components/screens/reports/form-1214-report/index.js').then(m => ({
+    default: m.Form1214Report,
+  })),
+);
+const IrsCodesReport = lazy(() =>
+  import('../components/screens/reports/irs-codes-report/index.js').then(m => ({
+    default: m.IrsCodesReport,
+  })),
+);
 const YearlyLedgerReport = lazy(() =>
   import('../components/reports/yearly-ledger/index.js').then(m => ({
     default: m.YearlyLedgerReport,
@@ -196,6 +219,16 @@ const TagsManager = lazy(() =>
 );
 const TaxCategories = lazy(() =>
   import('../components/tax-categories/index.js').then(m => ({ default: m.TaxCategories })),
+);
+const TaxCategoryScreen = lazy(() =>
+  import('../components/screens/tax-categories/tax-category.js').then(m => ({
+    default: m.TaxCategoryScreen,
+  })),
+);
+const TaxCategoryLedger = lazy(() =>
+  import('../components/screens/tax-categories/tax-category-ledger.js').then(m => ({
+    default: m.TaxCategoryLedger,
+  })),
 );
 const SortCodes = lazy(() =>
   import('../components/screens/sort-codes/index.js').then(m => ({ default: m.SortCodes })),
@@ -316,6 +349,9 @@ export const routes: RouteObject[] = [
             children: [
               {
                 index: true,
+                // Starts the list query without waiting for the screen; see the loader.
+                loader: allChargesLoader,
+                shouldRevalidate: shouldRevalidateAllCharges,
                 element: withSuspense(AllCharges, <TableSkeleton />),
                 handle: { title: 'All Charges' },
               },
@@ -344,11 +380,11 @@ export const routes: RouteObject[] = [
                 },
               },
               {
-                path: 'cron-jobs',
-                element: withSuspense(CronJobs, <PageSkeleton />),
+                path: 'manual-automations',
+                element: withSuspense(ManualAutomations, <PageSkeleton />),
                 handle: {
-                  title: 'Cron Jobs',
-                  breadcrumb: 'Cron Jobs',
+                  title: 'Manual Automations',
+                  breadcrumb: 'Manual Automations',
                 },
               },
               {
@@ -384,6 +420,8 @@ export const routes: RouteObject[] = [
               {
                 path: ':businessId',
                 loader: businessLoader,
+                // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
+                shouldRevalidate: shouldRevalidateEntityScreen,
                 element: withSuspense(BusinessScreen),
                 handle: {
                   title: 'Business Details',
@@ -595,6 +633,22 @@ export const routes: RouteObject[] = [
                 },
               },
               {
+                path: '1214',
+                element: withSuspense(Form1214Report, <ReportSkeleton />),
+                handle: {
+                  title: 'Form 1214 Report',
+                  breadcrumb: 'Form 1214',
+                },
+              },
+              {
+                path: 'irs-codes',
+                element: withSuspense(IrsCodesReport, <ReportSkeleton />),
+                handle: {
+                  title: 'IRS Codes Report',
+                  breadcrumb: 'IRS Codes',
+                },
+              },
+              {
                 path: 'yearly-ledger',
                 element: withSuspense(YearlyLedgerReport, <ReportSkeleton />),
                 handle: {
@@ -714,13 +768,45 @@ export const routes: RouteObject[] = [
           },
           {
             path: 'tax-categories',
-            element: withSuspense(TaxCategories),
-            handle: { title: 'Tax Categories', breadcrumb: 'Tax Categories' },
+            handle: { breadcrumb: 'Tax Categories' },
+            children: [
+              {
+                index: true,
+                element: withSuspense(TaxCategories),
+                handle: { title: 'Tax Categories' },
+              },
+              {
+                path: ':taxCategoryId',
+                loader: taxCategoryLoader,
+                // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
+                shouldRevalidate: shouldRevalidateEntityScreen,
+                element: withSuspense(TaxCategoryScreen),
+                handle: {
+                  // `data` is undefined when the loader threw: the failed match is still listed.
+                  title: (data?: TaxCategoryScreenQuery) =>
+                    data?.financialEntity?.name ?? 'Tax Category',
+                  breadcrumb: 'Details',
+                },
+              },
+              {
+                path: ':taxCategoryId/ledger',
+                element: withSuspense(TaxCategoryLedger, <TableSkeleton />),
+                handle: {
+                  title: 'Tax Category Ledger',
+                  breadcrumb: 'Ledger',
+                },
+              },
+            ],
           },
           {
             path: 'sort-codes',
             element: withSuspense(SortCodes),
             handle: { title: 'Sort Codes', breadcrumb: 'Sort Codes' },
+          },
+          {
+            path: 'admin/create-tenant',
+            element: withSuspense(CreateTenantScreen),
+            handle: { title: 'Create Tenant', breadcrumb: 'Create Tenant' },
           },
 
           // 404 catch-all

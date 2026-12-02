@@ -9,9 +9,13 @@ import {
   MaxTransactionInput,
   UploadAmexTransactionsMutationVariables,
   UploadIsracardTransactionsMutationVariables,
+  UploadLeumiCreditCardTransactionsMutationVariables,
+  UploadLeumiForeignTransactionsMutationVariables,
+  UploadLeumiIlsTransactionsMutationVariables,
   UploadOtsarHahayalCreditCardTransactionsMutationVariables,
   UploadOtsarHahayalForeignTransactionsMutationVariables,
   UploadOtsarHahayalIlsTransactionsMutationVariables,
+  UploadPoalimDepositTaxEventsMutationVariables,
   UploadPoalimForeignTransactionsMutationVariables,
   UploadPoalimIlsTransactionsMutationVariables,
   UploadPoalimSecuritiesMutationVariables,
@@ -22,8 +26,10 @@ import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import type { CurrencyRatesPayload } from '../payload-schemas/currency-rates.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
+import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
+import type { LeumiCreditCardData, LeumiForeignData, LeumiIlsData } from '../scrapers/leumi.js';
 import type {
   ForeignAccountData,
   OtsarHahayalCreditCardData,
@@ -291,6 +297,31 @@ export const UPLOAD_POALIM_SECURITIES = /* GraphQL */ `
 export const UPLOAD_POALIM_SECURITIES_TRANSACTIONS = /* GraphQL */ `
   mutation UploadPoalimSecuritiesTransactions($transactions: [PoalimSecurityTransactionInput!]!) {
     uploadPoalimSecuritiesTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+export const UPLOAD_POALIM_DEPOSIT_TAX_EVENTS = /* GraphQL */ `
+  mutation UploadPoalimDepositTaxEvents($events: [PoalimDepositTaxEventInput!]!) {
+    uploadPoalimDepositTaxEvents(events: $events) {
       inserted
       skipped
       insertedIds
@@ -615,6 +646,7 @@ export function poalimSwiftVars(
     referenceNumber: s.referenceNumber,
     transferCatenatedId: s.transferCatenatedId,
     dataOriginCode: s.dataOriginCode.toString(),
+    documentTypeCode: s.documentTypeCode,
 
     swiftIsnSerialNumber: s.details.swiftBankDetails.swiftIsnSerialNumber,
     swiftBankCode: s.details.swiftBankDetails.swiftBankCode,
@@ -1090,6 +1122,176 @@ export function maxVars(payload: MaxPayload) {
   return { transactions };
 }
 
+export const UPLOAD_LEUMI_ILS = /* GraphQL */ `
+  mutation UploadLeumiIlsTransactions($transactions: [LeumiIlsTransactionInput!]!) {
+    uploadLeumiIlsTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+export const UPLOAD_LEUMI_FOREIGN = /* GraphQL */ `
+  mutation UploadLeumiForeignTransactions($transactions: [LeumiForeignTransactionInput!]!) {
+    uploadLeumiForeignTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+export const UPLOAD_LEUMI_CREDITCARD = /* GraphQL */ `
+  mutation UploadLeumiCreditCardTransactions($transactions: [LeumiCreditCardTransactionInput!]!) {
+    uploadLeumiCreditCardTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+/** `24/11/2026` or `24/11/26` → `2026-11-24`. */
+function leumiSlashDate(value: string): string {
+  const match = /^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/.exec(value);
+  if (!match) throw new Error(`Not a Leumi date: "${value}"`);
+  const [, day, month, year] = match;
+  return `${year!.length === 2 ? `20${year}` : year}-${month}-${day}`;
+}
+
+const ISRAEL_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' });
+
+/**
+ * The bank sends card dates as the UTC instant of midnight in Israel
+ * (`2026-10-05T21:00:00.003Z` is 6 October). The calendar day is read in Israel time, so it
+ * does not depend on where this app runs.
+ */
+function leumiIsraelDate(instant: string): string {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) throw new Error(`Not a Leumi timestamp: "${instant}"`);
+  return ISRAEL_DATE.format(date);
+}
+
+/** `1,234.56` → `1234.56`; an empty cell is 0. */
+function leumiAmount(value: string): number {
+  if (value === '') return 0;
+  if (!/^-?\d{1,3}(,\d{3})*\.\d{2}$/.test(value)) throw new Error(`Not a Leumi amount: "${value}"`);
+  return Number(value.replace(/,/g, ''));
+}
+
+export function leumiIlsVars(ilsData: LeumiIlsData[]): UploadLeumiIlsTransactionsMutationVariables {
+  const transactions = ilsData.flatMap(({ accountNumber, transactions: txns }) =>
+    txns.map(t => ({
+      accountNumber,
+      date: leumiSlashDate(t.DateSO),
+      effectiveDate: leumiSlashDate(t.EffectiveDateSO),
+      amount: t.Amount,
+      credit: t.Credit,
+      debit: t.Debit,
+      description: t.Description,
+      additionalData: t.AdditionalData ?? undefined,
+      runningBalance: t.RunningBalance,
+      referenceNumber: String(t.ReferenceNumberLong),
+      checkNumber: String(t.CheckNumberLong),
+      fitid: t.FITID,
+      typeCode: t.TypeInt,
+      additionalActivityType: t.AdditionalActivityTypeInt,
+      extensionTypeCode: t.ExtensionTypeCode,
+      segmentationFlag: t.SegmentationFlagInt,
+      creditCardIndex: t.CreditCardIndex,
+      ifLink: t.IfLinkInt,
+    })),
+  );
+  return { transactions };
+}
+
+export function leumiForeignVars(
+  foreignData: LeumiForeignData[],
+): UploadLeumiForeignTransactionsMutationVariables {
+  const transactions = foreignData.flatMap(({ accountNumber, activity }) =>
+    activity.transactions.map(t => ({
+      accountNumber,
+      currency: activity.currency,
+      date: leumiSlashDate(t.date),
+      description: t.description,
+      reference: t.reference,
+      debit: leumiAmount(t.debit),
+      credit: leumiAmount(t.credit),
+      balance: leumiAmount(t.balance),
+    })),
+  );
+  return { transactions };
+}
+
+export function leumiCreditCardVars(
+  creditCardData: LeumiCreditCardData[],
+): UploadLeumiCreditCardTransactionsMutationVariables {
+  const transactions = creditCardData.flatMap(card =>
+    card.transactions.map(({ chargeCurrency, tableId, transaction: t }) => ({
+      cardLast4: card.cardLast4,
+      relatedAccountNumber: card.relatedAccountNumber,
+      cardTransactionId: t.CardTransactionId,
+      dealDate: leumiIsraelDate(t.DateDealUTC),
+      debitDate: leumiIsraelDate(t.DebitCardDebitPeriodUTC),
+      merchantName: t.DebitCardFirmName.trim(),
+      dealDescription: t.DealDescription,
+      dealAmount: t.AmountDouble,
+      dealCurrencyCode: t.TransactionCurrency,
+      chargeAmount: t.NextPaymentAmountDouble,
+      chargeCurrency,
+      transactionType: t.TypeOfTransaction,
+      tableId,
+    })),
+  );
+  return { transactions };
+}
+
 export function otsarIlsVars(
   ilsData: OtsarHahayalIlsData[],
 ): UploadOtsarHahayalIlsTransactionsMutationVariables {
@@ -1198,4 +1400,39 @@ export function currencyRatesVars(payload: CurrencyRatesPayload) {
     sek: cols['sek'],
   }));
   return { rates };
+}
+
+/**
+ * Maps `savingsAndCurrentProductsTaxEvents[]` 1:1 onto upload rows. The rows carry
+ * no account, so the requested account is stamped on; `executingDate` (yyyymmdd)
+ * becomes an ISO date. Field names are the bank's own, `crditAmount` included.
+ */
+export function poalimDepositTaxEventsVars(
+  payload: PoalimDepositsTaxEventsPayload,
+  bankAccount: {
+    bankNumber: number;
+    branchNumber: number;
+    accountNumber: number;
+  },
+): UploadPoalimDepositTaxEventsMutationVariables {
+  const events = payload.savingsAndCurrentProductsTaxEvents.map(e => {
+    const d = String(e.executingDate);
+    return {
+      bankNumber: bankAccount.bankNumber,
+      branchNumber: bankAccount.branchNumber,
+      accountNumber: bankAccount.accountNumber,
+      eventSerialNumber: e.eventSerialNumber,
+      executingDate: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`,
+      formattedExecutingDate: e.formattedExecutingDate ?? null,
+      actionTypeDescription: e.actionTypeDescription,
+      shortProductName: e.shortProductName ?? null,
+      taxActionTypeDescription: e.taxActionTypeDescription ?? null,
+      taxEventAmount: e.taxEventAmount,
+      debitCurrencyShortedDescription: e.debitCurrencyShortedDescription ?? null,
+      debitAmount: e.debitAmount,
+      crditAmount: e.crditAmount,
+      additionalInformationExistenceSwitch: e.additionalInformationExistenceSwitch ?? null,
+    };
+  });
+  return { events } satisfies UploadPoalimDepositTaxEventsMutationVariables;
 }

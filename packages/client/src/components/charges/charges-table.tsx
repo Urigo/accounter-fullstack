@@ -70,6 +70,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
       raw
     }
     counterparty {
+      __typename
       name
       id
     }
@@ -91,6 +92,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
     }
     ... on ForeignSecuritiesCharge {
       counterparties {
+        __typename
         id
         name
       }
@@ -121,6 +123,11 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 export interface ChargeRow {
   id: string;
   onChange: () => void;
+  /**
+   * `onChange`, plus a refresh of the charge's expansion in expand-all mode. For actions that
+   * change what the expansion shows, such as a document upload.
+   */
+  onChangeWithExpansion: () => void;
   /** Drops this charge's row from the table after it was deleted on the server. */
   onDelete: () => void;
   type: ChargeType;
@@ -132,7 +139,7 @@ export interface ChargeRow {
   tags: Omit<TagsProps, 'onChange'>;
   taxCategory?: TaxCategoryProps;
   businessTrip?: BusinessTripProps;
-  moreInfo: MoreInfoProps;
+  moreInfo: Omit<MoreInfoProps, 'onChange'>;
   accountantApproval: AccountantStatus;
 }
 
@@ -150,6 +157,7 @@ export function convertChargeFragmentToTableRow(
   return {
     id: fragmentData.id,
     onChange: () => {},
+    onChangeWithExpansion: () => {},
     onDelete: () => {},
     type: fragmentData.__typename as ChargeType,
     date: getDateProps({
@@ -183,13 +191,18 @@ export function convertChargeFragmentToTableRow(
       ? {
           counterparty: fragmentData.counterparty
             ? {
+                __typename: fragmentData.counterparty.__typename,
                 name: fragmentData.counterparty.name,
                 id: fragmentData.counterparty.id,
               }
             : undefined,
           counterparties:
             fragmentData.__typename === 'ForeignSecuritiesCharge'
-              ? fragmentData.counterparties.map(({ id, name }) => ({ id, name }))
+              ? fragmentData.counterparties.map(({ __typename, id, name }) => ({
+                  __typename,
+                  id,
+                  name,
+                }))
               : undefined,
           type: fragmentData.__typename as ChargeType,
           isMissing: fragmentData.validationData?.missingInfo.includes(
