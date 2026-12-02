@@ -39,11 +39,11 @@ default**: `accounter_update_charges_tags` and `accounter_upload_documents` firs
 `accounter_create_tag`, for a business that has no tags yet), then the six review/matching tools
 (`accounter_update_charge`, `accounter_merge_charges`, `accounter_update_transactions`,
 `accounter_update_document`, `accounter_delete_document`, `accounter_create_business`) that let a
-model act on what it finds in the missing-information views, and the two onboarding tools:
-`accounter_create_client`, which makes a directory business a client, and
-`accounter_create_contract`, which records a client's billing agreement. See
-[Write tools](#write-tools) for the model, and [Known limitations](#known-limitations) for what is
-still out of scope.
+model act on what it finds in the missing-information views, `accounter_update_charges` for a
+categorisation pass over many charges, and the two onboarding tools: `accounter_create_client`,
+which makes a directory business a client, and `accounter_create_contract`, which records a client's
+billing agreement. See [Write tools](#write-tools) for the model, and
+[Known limitations](#known-limitations) for what is still out of scope.
 
 ## Tools
 
@@ -320,6 +320,13 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   (the field exists on `UpdateChargeInput` but the resolver ignores it), so the schema rejects it
   and points at the two tools below. The echo's `chargeType` uses the same typename map as the read
   tools (`chargeTypeFromTypename`), so PAYROLL / INTERNAL / VAT read back as sent.
+- **`accounter_update_charges`** — set `userDescription` and/or `type` on 1–50 charges in one
+  upstream mutation (`updateChargesFields`), each charge with its own values: `updates` is a list of
+  `{ chargeId, userDescription?, type? }`. This is the categorisation-pass counterpart of
+  `accounter_update_charge`, which takes one charge per call; the other charge fields stay there. An
+  entry with neither field or a charge listed twice is refused before any round trip; upstream
+  refuses the whole list, writing nothing, when an id does not resolve. A type change re-flags an
+  approved charge for review (as `accounter_update_charge` does); a description change does not.
 - **`accounter_merge_charges`** — fold 1–20 charges into a base charge: their transactions,
   documents and ledger records move onto it and they are deleted. This is the "receipt in its own
   charge ↔ card row in another" fix; the base should be the charge holding the transaction. Refuses
@@ -645,6 +652,37 @@ Desktop as a custom connector — HTTPS tunnel, Auth0 application, connector fie
 troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note that
 Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
 
+### Local dev-auth mode (no Auth0)
+
+To drive the tools against a GraphQL server on your own machine without an Auth0 token, for example
+from a local agent, set `MCP_LOCAL_DEV_AUTH_USER_ID` to a `business_users.user_id`. Every
+`POST /mcp` request is then served as that user with **no token check**. The membership lookup and
+every tool call go upstream with `X-Dev-Auth: <user id>` instead of `Authorization`; anything the
+caller sends in `Authorization` is ignored and never forwarded.
+
+It is off by default, and the server refuses to start with it unless all of these hold:
+
+- `GRAPHQL_UPSTREAM_URL` is on `localhost`, `127.0.0.0/8` or `::1`, so the header never leaves the
+  machine;
+- `MCP_PUBLIC_BASE_URL` is on one of those hosts too, so the server is not published as a connector;
+- `NODE_ENV` is not `production`.
+
+With it on, the server listens on `127.0.0.1` only and logs a warning plus a banner at startup. The
+upstream honours `X-Dev-Auth` only when it runs with `ALLOW_DEV_AUTH=1`. `yarn local:tenant` (repo
+root) creates a local tenant and prints a user id and the command to start that server.
+
+```bash
+MCP_PUBLIC_BASE_URL=http://localhost:3100 GRAPHQL_UPSTREAM_URL=http://localhost:4000/graphql \
+  AUTH0_ISSUER_URL=https://unused.invalid/ AUTH0_AUDIENCE=unused \
+  MCP_LOCAL_DEV_AUTH_USER_ID=1bb10fc7-90de-5fe9-9e2a-102fb80b9bee \
+  yarn workspace @accounter/mcp-server dev
+curl -sX POST http://127.0.0.1:3100/mcp -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"accounter_list_business_memberships","arguments":{}}}'
+```
+
+The Auth0 variables are still required by the configuration schema, but nothing contacts Auth0 in
+this mode, so any well-formed values do.
+
 ### MCP endpoint
 
 The transport lives at `POST /mcp` and accepts JSON-RPC 2.0. Requests **must** carry a valid Auth0
@@ -683,6 +721,7 @@ startup. The template documents every variable; the table below is the summary.
 | `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
 | `MCP_ENABLE_WRITE_TOOLS`           | no       | `0`                      | Expose mutating (write) tools (`1` on / `0` off)                   |
 | `AUTH0_JWKS_URL`                   | no       | derived from issuer      | JWKS endpoint; defaults to `<issuer>/.well-known/jwks.json`        |
+| `MCP_LOCAL_DEV_AUTH_USER_ID`       | no       | — (off)                  | Local only: act as this user, send `X-Dev-Auth` upstream (below)   |
 | `GRAPHQL_UPSTREAM_TIMEOUT_MS`      | no       | `10000`                  | Upstream GraphQL request timeout budget (ms)                       |
 | `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS` | no       | `300000`                 | Budget for long-running calls (document ingestion, VAT report)     |
 | `MCP_RATE_LIMIT_CONFIG`            | no       | 60 calls / 60 s          | Per-user, per-tool limit as JSON `{"windowMs": …, "max": …}`       |
@@ -798,7 +837,7 @@ The automated equivalent of steps 1–12 (with the Auth0 verifier and upstream m
 
 ## Write tools
 
-Eleven mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
+Twelve mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
 
 | Tool                            | What it does                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -806,6 +845,7 @@ Eleven mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRI
 | `accounter_create_tag`          | Creates a tag, optionally nested under another; refuses a name that already exists       |
 | `accounter_upload_documents`    | Uploads documents — by URL or inline base64 — to an existing charge or a new one         |
 | `accounter_update_charge`       | Edits a charge's description, type, optional-documents/VAT flags and business trip       |
+| `accounter_update_charges`      | Sets description and/or type on up to 50 charges, each with its own values               |
 | `accounter_merge_charges`       | Folds charges into a base charge (transactions, documents and ledger move; rest deleted) |
 | `accounter_update_transactions` | Sets counterparty, charge and/or fee flag on a batch of bank/card rows                   |
 | `accounter_update_document`     | Moves a document to another charge and/or fixes its extracted fields and parties         |
@@ -814,7 +854,7 @@ Eleven mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRI
 | `accounter_create_client`       | Makes a directory business a client (and creates its Green Invoice customer)             |
 | `accounter_create_contract`     | Records a client billing contract (optionally retiring the previous term)                |
 
-Six of them exist for one workflow: a model reviews the missing-information charges (no
+Seven of them exist for one workflow: a model reviews the missing-information charges (no
 counterparty, no document, no tag, no transaction) with the read tools, proposes a fix per charge,
 and — once a person confirms — applies it through these rather than handing back a to-do list for
 the Accounter UI. `accounter_create_client` and `accounter_create_contract` serve the other,

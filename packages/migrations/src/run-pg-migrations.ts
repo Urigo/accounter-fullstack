@@ -229,6 +229,7 @@ import migration_2026_11_24T11_00_00_depreciation_local_amount from './actions/2
 import migration_2026_11_24T11_30_00_depreciation_disposal_original_amount from './actions/2026-11-24T11-30-00.depreciation-disposal-original-amount.js';
 import migration_2026_11_24T12_00_00_depreciation_asset_tax_category from './actions/2026-11-24T12-00-00.depreciation-asset-tax-category.js';
 import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from './actions/2026-11-25T12-00-00.report-1214-profile-and-shareholders.js';
+import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26T12-00-00.add-leumi-tables.js';
 import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
 import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
 import { runMigrations } from './pg-migrator.js';
@@ -466,6 +467,7 @@ export const MIGRATIONS = [
   migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders,
   migration_2026_11_29T12_00_00_admin_business_tax_representative,
   migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable,
+  migration_2026_11_26T12_00_00_add_leumi_tables,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
