@@ -105,9 +105,10 @@ export function UserNav(): JSX.Element | null {
   }));
 
   // Toggling a business only edits `selectedBusinessIds`. Applying the scope swaps the urql
-  // client, which refetches every query — including the one `OnboardingGuard` holds the whole app
-  // shell back on, so this menu unmounts with it. Applied on each toggle, that closed the menu
-  // after every click; instead the scope is applied once, when the picker or the menu closes.
+  // client, and `UserProvider` then reads the user context again for the new scope, with its
+  // loader in place of the whole app, so this menu unmounts with it. Applied on each toggle, that
+  // closed the menu after every click; instead the scope is applied once, when the picker or the
+  // menu closes.
   // Returns whether it applied anything.
   function applyPendingBusinessScope(): boolean {
     if (sameBusinessIds(selectedBusinessIds, getBusinessScopeIds())) {

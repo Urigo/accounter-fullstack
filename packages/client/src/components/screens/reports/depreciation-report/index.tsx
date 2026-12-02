@@ -1,15 +1,18 @@
 import { Fragment, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { Printer } from 'lucide-react';
 import { useQuery } from 'urql';
 import {
   DepreciationReportScreenDocument,
   type DepreciationReportFilter,
 } from '../../../../gql/graphql.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-provider.js';
-import { AccounterLoader, PrintToPdfButton } from '../../../common/index.js';
+import { AccounterLoader } from '../../../common/index.js';
 import { PageLayout } from '../../../layout/page-layout.js';
+import { Button } from '../../../ui/button.js';
 import {
   Table,
   TableBody,
@@ -18,10 +21,18 @@ import {
   TableHeader,
   TableRow,
 } from '../../../ui/table.js';
+import { DepreciationCostRefundsTable } from './depreciation-cost-refunds-table.js';
+import { DepreciationDisposalsTable } from './depreciation-disposals-table.js';
 import { DepreciationRecordRow } from './depreciation-record-row.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from './depreciation-report-filters-utils.js';
 import { DepreciationReportFilters } from './depreciation-report-filters.js';
 import { DepreciationSummaryRow } from './depreciation-summary-row.js';
+import { DepreciationXlsxDownloadButton } from './download-xlsx-button.js';
+import { Form1342 } from './form-1342.js';
+import { useReportLabels } from './i18n.js';
+import { Ltr } from './ltr.js';
+import { ReportLangToggle } from './report-lang-toggle.js';
+import { useReportLang } from './use-report-lang.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -29,11 +40,17 @@ import { DepreciationSummaryRow } from './depreciation-summary-row.js';
     id
     originalCost
     reportYearDelta
+    reportYearDisposedCost
+    reportYearRefundedCost
     totalDepreciableCosts
     reportYearClaimedDepreciation
     pastYearsAccumulatedDepreciation
+    reportYearDisposedDepreciation
+    reportYearDepreciationCorrection
     totalDepreciation
     netValue
+    reportYearDisposalProceeds
+    reportYearDisposalGainLoss
   }
 `;
 
@@ -58,7 +75,10 @@ import { DepreciationSummaryRow } from './depreciation-summary-row.js';
           activationDate
           statutoryDepreciationRate
           claimedDepreciationRate
+          disposalDate
           ...DepreciationReportRecordCore
+          ...DepreciationReportDisposals
+          ...DepreciationReportCostRefunds
         }
         summary {
           id
@@ -69,6 +89,9 @@ import { DepreciationSummaryRow } from './depreciation-summary-row.js';
         id
         ...DepreciationReportRecordCore
       }
+      form1342 {
+        ...DepreciationForm1342Print
+      }
     }
   }
 `;
@@ -77,6 +100,8 @@ export const DepreciationReport = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const { userContext } = useContext(UserContext);
   const { get } = useUrlQuery();
+  const [lang, setLang] = useReportLang();
+  const t = useReportLabels(lang);
   const initialFilters = useMemo((): DepreciationReportFilter => {
     const defaultFilters: DepreciationReportFilter = {
       financialEntityId: userContext?.context.adminBusinessId,
@@ -101,89 +126,127 @@ export const DepreciationReport = (): ReactElement => {
     },
   });
 
+  const report = data?.depreciationReport;
+
+  // "Save as PDF" names the file after the report shown, which lags the filter while a year loads
+  usePrintDocumentTitle(`1342_depreciation_${report?.year ?? filter.year ?? ''}`);
+
   useEffect(() => {
     setFiltersContext(
       <div className="flex flex-row gap-x-5">
-        <DepreciationReportFilters filter={filter} setFilter={setFilter} />
+        <DepreciationReportFilters filter={filter} setFilter={setFilter} lang={lang} />
       </div>,
     );
-  }, [filter, setFiltersContext, setFilter]);
+  }, [filter, setFiltersContext, setFilter, lang]);
 
   const description = useMemo(() => {
-    return `Depreciation Report for ${filter.year}`;
-  }, [filter.year]);
+    return t('pageDescription', { year: filter.year ?? '' });
+  }, [filter.year, t]);
 
   return (
     <PageLayout
-      title="Depreciation Report"
+      title={t('pageTitle')}
       description={description}
-      headerActions={<PrintToPdfButton filename={`depreciation_report_${filter.year ?? ''}`} />}
+      hideHeaderInPrint
+      headerActions={
+        <div className="flex items-center gap-2 print:hidden">
+          <ReportLangToggle lang={lang} setLang={setLang} label={t('languageToggle')} />
+          <Button onClick={() => window.print()} disabled={fetching || !report}>
+            <Printer className="size-4" />
+            {t('printForm1342')}
+          </Button>
+          <DepreciationXlsxDownloadButton filters={filter} disabled={fetching || !report} t={t} />
+        </div>
+      }
     >
-      {fetching ? (
-        <AccounterLoader />
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow className="font-bold text-xl">
-              <TableHead colSpan={6} className="text-center border-x">
-                List of Assets and Costs
-              </TableHead>
-              <TableHead colSpan={5} className="text-center border-x">
-                Depreciation
-              </TableHead>
-              <TableHead className="text-center border-x">Remaining</TableHead>
-              <TableHead className="print:hidden" />
-            </TableRow>
-            <TableRow className="border-b border-black">
-              <TableHead className="whitespace-normal">Assets List and Descriptions</TableHead>
-              <TableHead className="whitespace-normal">Date of Purchase</TableHead>
-              <TableHead className="whitespace-normal">Activation Date</TableHead>
-              <TableHead className="whitespace-normal">Original Cost</TableHead>
-              <TableHead className="whitespace-normal">Changes During the Year</TableHead>
-              <TableHead className="whitespace-normal">Total Depreciable Assets</TableHead>
-              <TableHead className="whitespace-normal">Statutory Depreciation Rate</TableHead>
-              <TableHead className="whitespace-normal">Claimed Depreciation Rate</TableHead>
-              <TableHead className="whitespace-normal">Depreciation Claimed This Year</TableHead>
-              <TableHead className="whitespace-normal">
-                Previous Tax Years Accumulated Depreciation
-              </TableHead>
-              <TableHead className="whitespace-normal">Total Depreciation</TableHead>
-              <TableHead className="whitespace-normal">Net Book Value</TableHead>
-              <TableHead className="whitespace-normal print:hidden">Charge</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {data?.depreciationReport && (
-              <>
-                {data.depreciationReport.categories.map((category, index) => (
-                  <Fragment key={category.id}>
-                    <TableRow className="font-bold">
-                      <TableCell>{`Category ${index + 1}`}</TableCell>
-                      <TableCell colSpan={2}>{category.category.name}</TableCell>
-                      <TableCell colSpan={3} />
-                      <TableCell>
-                        {formatStringifyAmount(category.category.percentage, 0)}%
-                      </TableCell>
-                      <TableCell colSpan={5} />
-                      <TableCell className="print:hidden" />
-                    </TableRow>
-                    {category.records
-                      .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate))
-                      .map(record => (
-                        <DepreciationRecordRow key={record.id} record={record} />
-                      ))}
-                    <DepreciationSummaryRow
-                      data={category.summary}
-                      groupName={category.category.name}
-                    />
-                  </Fragment>
-                ))}
-                <DepreciationSummaryRow data={data.depreciationReport.summary} />
-              </>
-            )}
-          </TableBody>
-        </Table>
-      )}
+      {/* Printed instead of the screen content: form 1342, always in Hebrew */}
+      {report && <Form1342 data={report.form1342} />}
+      <div className="print:hidden" {...(lang === 'he' ? { dir: 'rtl', lang: 'he' } : {})}>
+        {fetching ? (
+          <AccounterLoader />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="font-bold text-xl">
+                <TableHead colSpan={8} className="text-center border-x">
+                  {t('listOfAssetsAndCosts')}
+                </TableHead>
+                <TableHead colSpan={7} className="text-center border-x">
+                  {t('depreciation')}
+                </TableHead>
+                <TableHead className="text-center border-x">{t('remaining')}</TableHead>
+                <TableHead className="print:hidden" />
+              </TableRow>
+              <TableRow className="border-b border-black">
+                <TableHead className="whitespace-normal">{t('assetsList')}</TableHead>
+                <TableHead className="whitespace-normal">{t('purchaseDate')}</TableHead>
+                <TableHead className="whitespace-normal">{t('activationDate')}</TableHead>
+                <TableHead className="whitespace-normal">{t('originalCost')}</TableHead>
+                <TableHead className="whitespace-normal">{t('yearChanges')}</TableHead>
+                <TableHead className="whitespace-normal">{t('yearDisposals')}</TableHead>
+                <TableHead className="whitespace-normal">{t('yearCostRefunds')}</TableHead>
+                <TableHead className="whitespace-normal">{t('totalDepreciableAssets')}</TableHead>
+                <TableHead className="whitespace-normal">{t('statutoryRate')}</TableHead>
+                <TableHead className="whitespace-normal">{t('claimedRate')}</TableHead>
+                <TableHead className="whitespace-normal">{t('yearClaimedDepreciation')}</TableHead>
+                <TableHead className="whitespace-normal">
+                  {t('pastYearsAccumulatedDepreciation')}
+                </TableHead>
+                <TableHead className="whitespace-normal">{t('disposalsDepreciation')}</TableHead>
+                <TableHead className="whitespace-normal">{t('depreciationCorrection')}</TableHead>
+                <TableHead className="whitespace-normal">{t('totalDepreciation')}</TableHead>
+                <TableHead className="whitespace-normal">{t('netBookValue')}</TableHead>
+                <TableHead className="whitespace-normal print:hidden">{t('charge')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data?.depreciationReport && (
+                <>
+                  {data.depreciationReport.categories.map((category, index) => (
+                    <Fragment key={category.id}>
+                      <TableRow className="font-bold">
+                        <TableCell>{t('category', { n: index + 1 })}</TableCell>
+                        <TableCell colSpan={2}>
+                          <bdi>{category.category.name}</bdi>
+                        </TableCell>
+                        <TableCell colSpan={5} />
+                        <TableCell>
+                          <Ltr>{formatStringifyAmount(category.category.percentage, 1)}%</Ltr>
+                        </TableCell>
+                        <TableCell colSpan={7} />
+                        <TableCell className="print:hidden" />
+                      </TableRow>
+                      {category.records
+                        .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate))
+                        .map(record => (
+                          <DepreciationRecordRow key={record.id} record={record} t={t} />
+                        ))}
+                      <DepreciationSummaryRow
+                        data={category.summary}
+                        groupName={category.category.name}
+                        t={t}
+                      />
+                    </Fragment>
+                  ))}
+                  <DepreciationSummaryRow data={data.depreciationReport.summary} t={t} />
+                </>
+              )}
+            </TableBody>
+          </Table>
+        )}
+        {!fetching && data?.depreciationReport && (
+          <>
+            <DepreciationDisposalsTable
+              records={data.depreciationReport.categories.flatMap(category => category.records)}
+              lang={lang}
+            />
+            <DepreciationCostRefundsTable
+              records={data.depreciationReport.categories.flatMap(category => category.records)}
+              lang={lang}
+            />
+          </>
+        )}
+      </div>
     </PageLayout>
   );
 };

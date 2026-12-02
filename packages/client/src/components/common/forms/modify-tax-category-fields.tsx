@@ -108,11 +108,28 @@ export function ModifyTaxCategoryFields({
               <FormLabel>Tax excluded category</FormLabel>
             </div>
             <FormControl>
-              <Switch onCheckedChange={field.onChange} checked={field.value ?? undefined} />
+              <Switch onCheckedChange={field.onChange} checked={!!field.value} />
             </FormControl>
           </FormItem>
         )}
       />
+
+      {!isInsert && (
+        <FormField
+          control={control}
+          name="isActive"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-center justify-between">
+              <div className="space-y-0.5">
+                <FormLabel>Active</FormLabel>
+              </div>
+              <FormControl>
+                <Switch onCheckedChange={field.onChange} checked={!!field.value} />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      )}
     </>
   );
 }
