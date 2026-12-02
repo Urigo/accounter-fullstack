@@ -455,8 +455,53 @@ type ContractInfo = {
   contractor_unique_identifier: string;
 };
 
+const CONTRACT_INFO_FIELDS = [
+  'contract_country',
+  'contract_start_date',
+  'contract_type',
+  'contractor_email',
+  'contractor_employee_name',
+  'contractor_unique_identifier',
+] as const satisfies readonly (keyof ContractInfo)[];
+
+function contractInfoFromMatch(match: DeelInvoiceMatch): ContractInfo {
+  return {
+    contract_country: match.breakdown_contract_country,
+    contract_start_date: match.breakdown_contract_start_date,
+    contract_type: match.breakdown_contract_type,
+    contractor_email: match.breakdown_contractor_email,
+    contractor_employee_name: match.breakdown_contractor_employee_name,
+    contractor_unique_identifier: match.breakdown_contractor_unique_identifier,
+  };
+}
+
+/**
+ * Describes two conflicting versions of the same contract, one line per field, marking the fields
+ * that differ, so the person reading the error can see what Deel reported differently.
+ */
+function describeInconsistentContract(
+  contractId: string,
+  current: { info: ContractInfo; invoiceId: string },
+  received: { info: ContractInfo; invoiceId: string },
+): string {
+  const lines = CONTRACT_INFO_FIELDS.map(field => {
+    const currentValue = JSON.stringify(current.info[field]);
+    const receivedValue = JSON.stringify(received.info[field]);
+    return current.info[field] === received.info[field]
+      ? `  ${field}: ${currentValue}`
+      : `  ${field}: ${currentValue} → ${receivedValue} (differs)`;
+  });
+  return [
+    `Inconsistent contract info for contract_id [${contractId}]`,
+    `Current (from invoice [${current.invoiceId}]) → received (from invoice [${received.invoiceId}]):`,
+    ...lines,
+  ].join('\n');
+}
+
 export function getContractsFromPaymentBreakdowns(matches: DeelInvoiceMatch[]) {
   const contractsMap = new Map<string, ContractInfo>();
+  // the invoice each contract's info was first taken from, to point at it on a conflict
+  const sourceInvoiceIds = new Map<string, string>();
   for (const match of matches) {
     if (!match.contract_id) {
       continue;
@@ -468,25 +513,19 @@ export function getContractsFromPaymentBreakdowns(matches: DeelInvoiceMatch[]) {
         continue;
       }
       // verify consistency
-      if (
-        existing.contract_country !== match.breakdown_contract_country ||
-        existing.contract_start_date !== match.breakdown_contract_start_date ||
-        existing.contract_type !== match.breakdown_contract_type ||
-        existing.contractor_email !== match.breakdown_contractor_email ||
-        existing.contractor_employee_name !== match.breakdown_contractor_employee_name ||
-        existing.contractor_unique_identifier !== match.breakdown_contractor_unique_identifier
-      ) {
-        throw new Error(`Inconsistent contract info for contract_id [${match.contract_id}]`);
+      const received = contractInfoFromMatch(match);
+      if (CONTRACT_INFO_FIELDS.some(field => existing[field] !== received[field])) {
+        throw new Error(
+          describeInconsistentContract(
+            match.contract_id,
+            { info: existing, invoiceId: sourceInvoiceIds.get(match.contract_id)! },
+            { info: received, invoiceId: match.id },
+          ),
+        );
       }
     } else {
-      contractsMap.set(match.contract_id, {
-        contract_country: match.breakdown_contract_country,
-        contract_start_date: match.breakdown_contract_start_date,
-        contract_type: match.breakdown_contract_type,
-        contractor_email: match.breakdown_contractor_email,
-        contractor_employee_name: match.breakdown_contractor_employee_name,
-        contractor_unique_identifier: match.breakdown_contractor_unique_identifier,
-      });
+      contractsMap.set(match.contract_id, contractInfoFromMatch(match));
+      sourceInvoiceIds.set(match.contract_id, match.id);
     }
   }
   return contractsMap;
