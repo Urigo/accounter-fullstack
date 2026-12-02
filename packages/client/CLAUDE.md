@@ -15,6 +15,10 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
+- Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
+  build rewrites those imports so each document ships with the screen that uses it
+  (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
+  not rewritten and would put every document back in the entry chunk.
 - Queries: use `useQuery` from urql directly in components.
 - Mutations: wrap in a custom hook under `src/hooks/` that handles `useMutation`, error handling via
   `handleCommonErrors`, and toast notifications. Components consume the simplified return value.
