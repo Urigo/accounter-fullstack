@@ -123,6 +123,8 @@ export type SecurityBusinessHistoryProto = {
   security: SecurityBusinessRow;
   position: SecurityPositionWithIdProto;
   executions: SecurityHistoryExecutionProto[];
+  /** Every execution of the security, before any account filter — what `accounts` lists from. */
+  allExecutions: readonly SecurityExecutionRow[];
 };
 
 export type ChargeSecurityProto = {
