@@ -1,15 +1,18 @@
 import { useCallback, useContext, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from 'urql';
 import type { RowSelectionState } from '@tanstack/react-table';
+import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { BusinessChargesSectionDocument, ChargeSortByField } from '@/gql/graphql.js';
+import { ChargeSortByField, FinancialEntityChargesSectionDocument } from '@/gql/graphql.js';
 import { UserContext } from '@/providers/user-provider.js';
-import { ChargesTable } from '../charges/charges-table.js';
-import { MergeChargesButton, Pagination } from '../common/index.js';
+import { ROUTES } from '@/router/routes.js';
+import { ChargesTable } from '../../charges/charges-table.js';
+import { MergeChargesButton, Pagination } from '../../common/index.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query BusinessChargesSection($page: Int, $limit: Int, $filters: ChargeFilter) {
+  query FinancialEntityChargesSection($page: Int, $limit: Int, $filters: ChargeFilter) {
     allCharges(page: $page, limit: $limit, filters: $filters) {
       nodes {
         id
@@ -23,10 +26,13 @@ import { MergeChargesButton, Pagination } from '../common/index.js';
 `;
 
 interface Props {
-  businessId: string;
+  /** Any financial entity: a business or a tax category */
+  entityId: string;
+  description: string;
 }
 
-export function ChargesSection({ businessId }: Props) {
+/** The charges that reference the entity (on the charge or in its ledger), newest first */
+export function EntityChargesSection({ entityId, description }: Props) {
   const { userContext } = useContext(UserContext);
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -35,19 +41,23 @@ export function ChargesSection({ businessId }: Props) {
     setRowSelection({});
   }, []);
 
-  const [{ data, fetching }, refetchCharges] = useQuery({
-    query: BusinessChargesSectionDocument,
-    variables: {
-      filters: {
-        byOwners: userContext?.context.adminBusinessId
-          ? [userContext.context.adminBusinessId]
-          : undefined,
-        sortBy: {
-          field: ChargeSortByField.Date,
-          asc: false,
-        },
-        byBusinesses: [businessId],
+  const adminBusinessId = userContext?.context.adminBusinessId;
+  const filters = useMemo(
+    () => ({
+      byBusinesses: [entityId],
+      byOwners: adminBusinessId ? [adminBusinessId] : undefined,
+      sortBy: {
+        field: ChargeSortByField.Date,
+        asc: false,
       },
+    }),
+    [adminBusinessId, entityId],
+  );
+
+  const [{ data, fetching }, refetchCharges] = useQuery({
+    query: FinancialEntityChargesSectionDocument,
+    variables: {
+      filters,
       page: activePageIndex,
       limit: 10,
     },
@@ -81,10 +91,13 @@ export function ChargesSection({ businessId }: Props) {
         <div className="flex items-center justify-between">
           <div>
             <CardTitle>Charges</CardTitle>
-            <CardDescription>Recurring and one-time charges for this business</CardDescription>
+            <CardDescription>{description}</CardDescription>
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to={ROUTES.CHARGES.ALL(filters)}>Open in All Charges</Link>
+          </Button>
           {totalPages > 1 && (
             <Pagination
               className="flex-fit w-fit mx-0"

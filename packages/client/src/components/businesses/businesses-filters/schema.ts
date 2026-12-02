@@ -1,9 +1,6 @@
 import { z } from 'zod';
 import type { BusinessFilter } from '../../../gql/graphql.js';
 
-/** URL query parameter the applied filter is persisted under. */
-export const BUSINESSES_FILTER_PARAM = 'businessesFilters';
-
 /**
  * Option value standing for "has none" in the tax category and sort code selects. The server
  * takes that as a separate `without*` flag, OR-ed with the selected ids.

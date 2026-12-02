@@ -61,16 +61,10 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
     },
   },
   {
-    accessorKey: 'businessName',
+    id: 'businessName',
+    accessorFn: row => row.business?.name,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Main Business" />,
-    cell: ({ row }) => (
-      <Business
-        business={{
-          id: row.original.businessId,
-          name: row.original.businessName,
-        }}
-      />
-    ),
+    cell: ({ row }) => <Business business={row.original.business} />,
   },
   {
     accessorKey: 'description',
