@@ -9,7 +9,6 @@ import type {
 } from '../../../../__generated__/types.js';
 import type { Currency } from '../../../../shared/enums.js';
 import { formatStringifyAmount } from '../../../../shared/helpers/amount.js';
-import { dateToTimelessDateString } from '../../../../shared/helpers/index.js';
 import type {
   LedgerProto,
   StrictLedgerProto,
@@ -34,7 +33,6 @@ import {
   costBasisProblem,
   describeSecurity,
   getExecutionBankRate,
-  lastRevaluationOver,
   type BankProfitLossMismatch,
 } from '../../../foreign-securities/helpers/security-disposal.helper.js';
 import { isCancelledExecution } from '../../../foreign-securities/helpers/security-execution-enums.helper.js';
@@ -81,8 +79,6 @@ import {
   updateLedgerBalanceByEntry,
   validateTransactionBasicVariables,
 } from '../../helpers/utils.helper.js';
-import { LedgerProvider } from '../../providers/ledger.provider.js';
-import { REVALUATION_LEDGER_DESCRIPTION } from './financial-ledger-generation/revaluation-ledger-generation.resolver.js';
 
 /** Below this, an amount is float noise rather than something to book */
 const MIN_AMOUNT = 0.005;
@@ -203,48 +199,33 @@ function bankProfitLossProblems(params: {
 }
 
 /**
- * The dates an acquisition was booked on:
- * - `rateDate`: the point the ledger priced its cost at, which is the rate the securities account
- *   took the units in at — a dividend in kind's value date (`distributionValueDate`, as
- *   `buildDistributionEntry` books it), a purchase's cash transaction's
- *   (`transactionExchangeRateDate`, as the purchase's base entry books it).
- * - `ledgerDate`: the invoice date of the record that booked it, which is what the year-end
- *   revaluation decides by whether it counted the lot — a dividend in kind's trade date (as
- *   `buildDistributionEntry` books it), a purchase's cash transaction's event date (as
- *   `ledgerEntryFromMainTransaction` books it). A booked purchase always has an event date, since
- *   the base entry's invoice date is taken from it; the fall back to the rate date's day only
- *   covers the nullable column type.
+ * The date an acquisition's cost was priced at, which is the rate the securities account took the
+ * units in at: a dividend in kind's value date (`distributionValueDate`, as `buildDistributionEntry`
+ * books it), a purchase's cash transaction's (`transactionExchangeRateDate`, as the purchase's base
+ * entry books it).
  *
  * Null for a purchase whose cash movement was not found.
  */
-function acquisitionDates(
+function acquisitionRateDate(
   acquisition: SecurityExecutionRow,
-  transaction:
-    | (Parameters<typeof transactionExchangeRateDate>[0] & {
-        event_date: TimelessDateString | null;
-      })
-    | undefined,
-): { rateDate: TimelessDateString | Date; ledgerDate: TimelessDateString } | null {
+  transaction: Parameters<typeof transactionExchangeRateDate>[0] | undefined,
+): TimelessDateString | Date | null {
   if (isDividendInKindDistribution(acquisition)) {
-    return { rateDate: distributionValueDate(acquisition), ledgerDate: acquisition.trade_date };
+    return distributionValueDate(acquisition);
   }
-  const rateDate = transaction ? transactionExchangeRateDate(transaction) : null;
-  if (!transaction || !rateDate) {
-    return null;
-  }
-  return {
-    rateDate,
-    ledgerDate:
-      transaction.event_date ??
-      (rateDate instanceof Date ? dateToTimelessDateString(rateDate) : rateDate),
-  };
+  return transaction ? transactionExchangeRateDate(transaction) : null;
 }
 
 /**
  * The sale revaluation entry of a foreign-currency disposal (`buildSaleRevaluationEntry`): each
- * lot's cost × (the cash leg's rate − the rate the securities account carries the lot at). The
- * carrying rate is the one the lot was booked at, or the one the last revaluation it was held over
- * moved it to.
+ * lot's cost × (the cash leg's rate − the rate the lot was booked at), so the charge shows the
+ * disposal's whole rate PnL, from purchase to sale.
+ *
+ * A year-end revaluation the lot was held over already moved its carrying value to that year-end's
+ * rate, so measuring from the purchase rate leaves the securities account with a local-currency
+ * difference and no units behind it: what that revaluation booked. The next year-end revaluation
+ * reverses it, since it books the account's local balance against its foreign one at the closing
+ * rate.
  *
  * Null after recording why it cannot be booked. The disposal entry is booked either way, and the
  * year-end revaluation takes up the rate PnL this leaves out.
@@ -268,50 +249,31 @@ async function saleRevaluationEntry(params: {
 
   try {
     const historyById = new Map(params.history.map(row => [row.id, row]));
-    const securitiesAccountId = disposalEntry.creditAccountID1;
-    const [transactionsByExecutionId, securitiesAccountRecords] = await Promise.all([
-      injector
-        .get(ForeignSecuritiesProvider)
-        .getSecurityOwnerTransactionsByExecutionId(execution, params.ownerId),
-      injector
-        .get(LedgerProvider)
-        .getLedgerRecordsByFinancialEntityIdLoader.load(securitiesAccountId),
-    ]);
-    const revaluationDates = securitiesAccountRecords
-      .filter(record => record.description?.includes(REVALUATION_LEDGER_DESCRIPTION))
-      .map(record => record.invoice_date);
+    const transactionsByExecutionId = await injector
+      .get(ForeignSecuritiesProvider)
+      .getSecurityOwnerTransactionsByExecutionId(execution, params.ownerId);
 
-    const carryingRates = await Promise.all(
+    const purchaseRates = await Promise.all(
       costBasis.lots.map(async lot => {
         const acquisition = historyById.get(lot.executionId);
-        const booked =
+        const rateDate =
           acquisition &&
-          acquisitionDates(acquisition, transactionsByExecutionId.get(lot.executionId));
-        if (!booked) {
+          acquisitionRateDate(acquisition, transactionsByExecutionId.get(lot.executionId));
+        if (!rateDate) {
           throw new LedgerError(
-            `the cash movement of the purchase of ${lot.units} units on ${lot.tradeDate} was not found, so the rate the securities account carries them at is unknown`,
+            `the cash movement of the purchase of ${lot.units} units on ${lot.tradeDate} was not found, so the rate they were bought at is unknown`,
           );
         }
-        // The revaluation counts records by their invoice date, not the date they were priced at
-        const revaluedOn = lastRevaluationOver(
-          booked.ledgerDate,
-          disposalEntry.invoiceDate,
-          revaluationDates,
-        );
         return injector
           .get(ExchangeProvider)
-          .getExchangeRates(
-            disposalEntry.currency,
-            defaultLocalCurrency,
-            revaluedOn ?? booked.rateDate,
-          );
+          .getExchangeRates(disposalEntry.currency, defaultLocalCurrency, rateDate);
       }),
     );
 
     const { ratePnL } = calculateDisposalPnL({
       proceedsForeign: params.proceedsForeign,
       saleRate: disposalEntry.localCurrencyDebitAmount1 / disposalEntry.debitAmount1!,
-      lots: costBasis.lots.map((lot, index) => ({ ...lot, rate: carryingRates[index]! })),
+      lots: costBasis.lots.map((lot, index) => ({ ...lot, rate: purchaseRates[index]! })),
     });
     if (Math.abs(ratePnL) < MIN_AMOUNT) {
       return null;
