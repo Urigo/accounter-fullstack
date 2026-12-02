@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { ACME, GLOBEX, MERGEABLE, PAGE_SIZE } from './data.js';
+import { ACME, EDITABLE, GLOBEX, MERGEABLE, PAGE_SIZE } from './data.js';
 import {
+  chargeRow,
   chargesUrl,
   errorToasts,
   expectCharges,
@@ -14,6 +15,7 @@ import {
   shownCharges,
   startHoldingProxy,
   trackAllCharges,
+  trackOperations,
   urlState,
 } from './helpers.js';
 
@@ -288,5 +290,108 @@ test.describe(() => {
 
     await expectCharges(page, [MERGEABLE.descriptions[0]!]);
     expect(calls.length).toBeGreaterThan(before);
+  });
+});
+
+/**
+ * Edits made in a row. The list is in the client's normalized cache (`providers/urql-cache.ts`), so
+ * a row shows an edit from the save's own result. Each test checks the row and the operations the
+ * page sent for the edit.
+ */
+test.describe('edits in a row', () => {
+  // These change their charges and the database is seeded once per run, so a retry would start
+  // from the changed data.
+  test.describe.configure({ retries: 0 });
+
+  // No date range: the empty charge has no transaction, so it has no date for one to match. In
+  // date order it comes last.
+  const EDITABLE_FILTER = { freeText: EDITABLE.search, sortBy: { asc: true, field: 'DATE' } };
+  const [FIRST, SECOND] = EDITABLE.descriptions as [string, string];
+  const [EMPTY] = EDITABLE.empty as [string];
+
+  async function setAccountantStatus(page: Page, description: string, status: string) {
+    const trigger = chargeRow(page, description).locator('[data-accountant-status-trigger]');
+    await trigger.click();
+    await page.getByRole('menuitem', { name: status, exact: true }).click();
+    await expect(trigger).toHaveAttribute('aria-label', status);
+  }
+
+  test('setting the accountant status sends the mutation and nothing else', async ({ page }) => {
+    trackAllCharges(page);
+    const operations = trackOperations(page);
+    await page.goto(chargesUrl(EDITABLE_FILTER));
+    await expectCharges(page, [FIRST, SECOND, EMPTY]);
+    await settle(page);
+    const before = operations.length;
+
+    await setAccountantStatus(page, FIRST, 'Approved');
+
+    await settle(page);
+    // The cache writes the new status onto the charge: the row is not refetched, nor is the list.
+    expect(operations.slice(before)).toEqual(['UpdateChargeAccountantApproval']);
+    await expectCharges(page, [FIRST, SECOND, EMPTY]);
+  });
+
+  /**
+   * The list's deferred part can take seconds, and its last part carries every row as it was when
+   * the list was read. A status set while it is still arriving must not go back to that when the
+   * rest lands, and the edit must not make the page ask for the list again. The proxy holds the
+   * deferred part back until the edit is done, which makes the order deterministic.
+   */
+  test('an edit made while the list is still arriving stays when the rest lands', async ({
+    page,
+  }) => {
+    const proxy = await startHoldingProxy();
+    try {
+      let heldRequest: Request | undefined;
+      await page.route('**/graphql**', async route => {
+        if (!heldRequest && isAllCharges(route.request())) {
+          heldRequest = route.request();
+          const target = new URL(route.request().url());
+          await route.continue({ url: `${proxy.url}${target.pathname}${target.search}` });
+          return;
+        }
+        await route.continue();
+      });
+      const calls = trackAllCharges(page);
+      await page.goto(chargesUrl(EDITABLE_FILTER));
+      await proxy.firstPartSent;
+      await expect(chargeRow(page, SECOND)).toBeVisible();
+
+      await setAccountantStatus(page, SECOND, 'Approved');
+
+      const done = requestDone(page, heldRequest!);
+      proxy.release();
+      await done;
+      await settle(page);
+      await expect(
+        chargeRow(page, SECOND).locator('[data-accountant-status-trigger]'),
+      ).toHaveAttribute('aria-label', 'Approved');
+      expect(calls).toHaveLength(1);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  test('a deleted charge stays out of the list when another row is edited', async ({ page }) => {
+    trackAllCharges(page);
+    const operations = trackOperations(page);
+    await page.goto(chargesUrl(EDITABLE_FILTER));
+    await expectCharges(page, [FIRST, SECOND, EMPTY]);
+    await settle(page);
+    const before = operations.length;
+
+    await chargeRow(page, EMPTY).getByRole('button', { name: 'Charge actions' }).click();
+    await page.getByRole('menuitem', { name: 'Delete Charge' }).click();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expectCharges(page, [FIRST, SECOND]);
+
+    // An edit to another row makes the cache hand the whole list to the screen again. The list it
+    // hands over must no longer hold the deleted charge.
+    await setAccountantStatus(page, SECOND, 'Pending');
+
+    await settle(page);
+    await expectCharges(page, [FIRST, SECOND]);
+    expect(operations.slice(before)).toEqual(['DeleteCharge', 'UpdateChargeAccountantApproval']);
   });
 });

@@ -21,6 +21,12 @@ export type ChargeGroup = {
   firstDate: string;
   /** Tag added to every `taggedEvery`-th charge. */
   tag?: { name: string; every: number };
+  /**
+   * Descriptions of extra charges with no transaction. The server deletes a charge only while
+   * nothing is linked to it, so these are the ones a test can delete. With no transaction they
+   * have no date: a date filter leaves them out, and a date sort puts them last.
+   */
+  empty?: string[];
 };
 
 const numbered = (prefix: string, count: number, width: number): string[] =>
@@ -52,7 +58,16 @@ export const MERGEABLE: ChargeGroup = {
   firstDate: '2025-08-01',
 };
 
-export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE] as const;
+/** For the tests that edit rows, which change these charges; no other test reads them. */
+export const EDITABLE: ChargeGroup = {
+  search: 'editable',
+  counterparty: 'Hooli Rentals',
+  descriptions: ['Editable charge A', 'Editable charge B'],
+  firstDate: '2025-09-01',
+  empty: ['Editable charge C (empty)'],
+};
+
+export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE] as const;
 
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);

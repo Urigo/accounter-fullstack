@@ -136,6 +136,7 @@ export const AllCharges = (): ReactElement => {
             onRowSelectionChange={setRowSelection}
             isAllOpened={isAllOpened}
             showExport
+            cached
           />
         </div>
       ) : (
