@@ -10,6 +10,9 @@ import { useApiMutation } from './use-api-mutation.js';
   mutation UpdateAdminBusiness($adminBusinessId: UUID!, $fields: UpdateAdminBusinessInput!) {
     updateAdminBusiness(businessId: $adminBusinessId, fields: $fields) {
       id
+      taxAssessingOffice
+      taxRepresentativeName
+      taxRepresentativeLicense
     }
   }
 `;
