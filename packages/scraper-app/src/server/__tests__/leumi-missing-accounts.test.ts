@@ -39,6 +39,7 @@ const STUB_VAULT = {
   calAccounts: [],
   maxAccounts: [],
   otsarHahayalAccounts: [],
+  payoneerAccounts: [],
   leumiAccounts: [{ id: 'leumi-1', username: 'u', password: 'p' }],
   accountRecords: [
     record('111', 'leumi'),

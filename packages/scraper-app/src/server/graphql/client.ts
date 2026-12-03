@@ -23,6 +23,7 @@ import type {
   OtsarHahayalCreditCardData,
   OtsarHahayalIlsData,
 } from '../scrapers/otsar-hahayal.js';
+import type { PayoneerData } from '../scrapers/payoneer.js';
 import type { DecoratedSwiftTransactions } from '../scrapers/poalim.js';
 import {
   amexVars,
@@ -37,6 +38,7 @@ import {
   otsarCreditCardVars,
   otsarForeignVars,
   otsarIlsVars,
+  payoneerVars,
   poalimDepositTaxEventsVars,
   poalimForeignVars,
   poalimIlsVars,
@@ -56,6 +58,7 @@ import {
   UPLOAD_OTSAR_CREDITCARD,
   UPLOAD_OTSAR_FOREIGN,
   UPLOAD_OTSAR_ILS,
+  UPLOAD_PAYONEER,
   UPLOAD_POALIM_DEPOSIT_TAX_EVENTS,
   UPLOAD_POALIM_FOREIGN,
   UPLOAD_POALIM_ILS,
@@ -241,6 +244,10 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
         leumiCreditCardVars(creditCardData),
         'uploadLeumiCreditCardTransactions',
       );
+    },
+
+    async uploadPayoneer(data: PayoneerData): Promise<ScraperUploadResult> {
+      return request(UPLOAD_PAYONEER, payoneerVars(data), 'uploadPayoneerTransactions');
     },
   };
 }

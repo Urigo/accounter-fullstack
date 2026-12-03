@@ -41,6 +41,7 @@ const vault = {
   calAccounts: [],
   maxAccounts: [],
   otsarHahayalAccounts: [],
+  payoneerAccounts: [],
   leumiAccounts: [{ id: 'leumi-1', username: 'u', password: 'p' }],
   accountRecords: [] as ReturnType<typeof record>[],
   settings: {

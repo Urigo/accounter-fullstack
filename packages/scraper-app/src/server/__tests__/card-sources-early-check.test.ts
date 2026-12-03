@@ -30,6 +30,7 @@ const vault = {
   calAccounts: [{ id: 'cal-1', username: 'u', password: 'p', last4Digits: '4321' }],
   maxAccounts: [{ id: 'max-1', username: 'u', password: 'p' }],
   otsarHahayalAccounts: [],
+  payoneerAccounts: [],
   leumiAccounts: [],
   accountRecords: [] as Record[],
   settings: {

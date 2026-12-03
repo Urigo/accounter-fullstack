@@ -43,6 +43,7 @@ import {
 import { leumiProgressId, scrapeLeumi, type LeumiFound } from './scrapers/leumi.js';
 import { scrapeMax } from './scrapers/max.js';
 import { scrapeOtsarHahayal } from './scrapers/otsar-hahayal.js';
+import { PAYONEER_PROGRESS_KEY, scrapePayoneer } from './scrapers/payoneer.js';
 import { scrapePoalim } from './scrapers/poalim.js';
 import { createSourceGate, type FoundAccounts } from './source-gate.js';
 import { getVault, isLocked } from './vault-store.js';
@@ -67,6 +68,7 @@ function collectSourceRefs(vault: Vault): SourceRef[] {
     ...vault.maxAccounts.map(a => ({ id: a.id, type: 'max' as const })),
     ...vault.otsarHahayalAccounts.map(a => ({ id: a.id, type: 'otsar-hahayal' as const })),
     ...vault.leumiAccounts.map(a => ({ id: a.id, type: 'leumi' as const })),
+    ...vault.payoneerAccounts.map(a => ({ id: a.id, type: 'payoneer' as const })),
   ];
 }
 
@@ -251,6 +253,50 @@ function buildTask(
           };
         } catch (err) {
           console.error({ err }, '[task] Otsar HaHayal scrape error');
+          throw err;
+        }
+      }
+
+      if (src.type === 'payoneer') {
+        try {
+          const creds = vault.payoneerAccounts.find(a => a.id === src.id);
+          if (!creds) throw new Error(`Payoneer account ${src.id} not found in vault`);
+
+          // Opens a visible browser whatever `headless` says: the person signing in enters the
+          // verification code Payoneer asks for there.
+          // The account is checked right after signing in, before any activity is read.
+          const data = await scrapePayoneer(creds, dateFrom, dateTo, emit, gate);
+          const ignored = await gate([
+            { sourceType: 'payoneer', payload: [{ accountId: data.accountId }] },
+          ]);
+
+          const emptyResult = {
+            inserted: 0,
+            skipped: 0,
+            insertedIds: [],
+            insertedTransactions: [],
+            changedTransactions: [],
+          };
+          if (ignored.has(data.accountId) || !uploadClient) return emptyResult;
+
+          emit({
+            type: 'task-month-uploading',
+            sourceId: src.id,
+            month: PAYONEER_PROGRESS_KEY,
+            transactionCount: data.items.length,
+          });
+          const result =
+            data.items.length > 0 ? await uploadClient.uploadPayoneer(data) : emptyResult;
+          emit({
+            type: 'task-month-uploaded',
+            sourceId: src.id,
+            month: PAYONEER_PROGRESS_KEY,
+            inserted: result.inserted,
+            skipped: result.skipped,
+          });
+          return result;
+        } catch (err) {
+          console.error({ err }, '[task] Payoneer scrape error');
           throw err;
         }
       }

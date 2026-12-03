@@ -31,7 +31,8 @@ ones in Accounter, then click "Check again" and the same session carries on to f
 its accounts and cards both in the Accounts tab and in Accounter before reading any transactions,
 and no longer reads accounts or cards the user ignores. Otsar HaHayal checks each kind of account
 as it lists it and skips ignored ones; Poalim and Cal check before reading; Isracard, Amex and
-Discount after the first month; Max after its single read. A paused task gives up by itself after
+Discount after the first month; Payoneer right after signing in;
+Max after its single read. A paused task gives up by itself after
 15 minutes.
 
 The server has a new `scraperAccountsSetUp` query for scraper API keys: which of the given

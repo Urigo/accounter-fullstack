@@ -99,6 +99,22 @@ export const LeumiAccountSchema = z.object({
   password: z.string(),
 });
 
+/**
+ * Payoneer sign-in. The email and password are filled in for the person, who completes the
+ * verification Payoneer asks for in the browser window the run opens.
+ *
+ * `profileDir`, when set, is a folder the run keeps its browser profile in, so Payoneer can
+ * recognise the device next time instead of asking for every check again. Unlike the vault it
+ * is not encrypted: it holds the Payoneer session's cookies.
+ */
+export const PayoneerAccountSchema = z.object({
+  id: z.string(),
+  nickname: z.string().optional(),
+  username: z.string(),
+  password: z.string(),
+  profileDir: z.string().optional(),
+});
+
 export const SettingsSchema = z.object({
   showBrowser: z.boolean().default(false),
   fetchBankOfIsraelRates: z.boolean().default(true),
@@ -136,6 +152,7 @@ export const AccountRecordSchema = z.object({
     'otsar-hahayal-credit-card',
     'leumi',
     'leumi-credit-card',
+    'payoneer',
   ]),
   accountNumber: z.string(),
   branchNumber: z.string().optional(),
@@ -153,6 +170,7 @@ export const VaultSchema = z.object({
   maxAccounts: z.array(MaxAccountSchema).default([]),
   otsarHahayalAccounts: z.array(OtsarHahayalAccountSchema).default([]),
   leumiAccounts: z.array(LeumiAccountSchema).default([]),
+  payoneerAccounts: z.array(PayoneerAccountSchema).default([]),
   accountRecords: z.array(AccountRecordSchema).default([]),
   settings: SettingsSchema.default({
     showBrowser: false,

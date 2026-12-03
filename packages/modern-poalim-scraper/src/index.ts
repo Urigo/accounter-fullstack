@@ -94,3 +94,13 @@ export {
   mapLeumiCurrencyLabel,
   parseLeumiAmount,
 } from './scrapers/leumi/index.js';
+// Payoneer runs on Playwright with its own browser, so it is not one of `init()`'s scrapers:
+// calling it does not start the shared Puppeteer browser.
+export type * from './scrapers/payoneer/index.js';
+export {
+  describeActivity as describePayoneerActivity,
+  PayoneerLoginError,
+  PayoneerRequestError,
+  payoneer,
+  toPayoneerDay,
+} from './scrapers/payoneer/index.js';

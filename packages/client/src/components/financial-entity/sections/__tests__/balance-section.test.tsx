@@ -111,6 +111,15 @@ describe('BalanceSection', () => {
     ).toEqual({ fromDate: '2025-01-01', toDate: '2025-12-31' });
   });
 
+  it('renders the full-screen button as one labelled link, with no button inside it', () => {
+    render('/tax-categories/entity-1', 2026);
+
+    const link = container.querySelector('a')!;
+    expect(link.getAttribute('aria-label')).toBe('Open full-screen ledger');
+    expect(link.querySelector('button')).toBeNull();
+    expect(container.querySelector('button a')).toBeNull();
+  });
+
   it('links the full-screen button without a filter for all years', () => {
     render('/tax-categories/entity-1?year=all', 2026);
 
