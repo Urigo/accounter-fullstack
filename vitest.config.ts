@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import relay from 'rolldown-plugin-relay';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { defaultExclude, defineConfig } from 'vitest/config';
 
@@ -37,7 +38,12 @@ const alias = [
 // to all projects are declared once here — repeating them per project would append
 // duplicates, since inherited arrays are merged rather than overridden.
 export default defineConfig({
-  plugins: [tsconfigPaths()],
+  plugins: [
+    tsconfigPaths(),
+    // The client's Relay documents (`packages/client/src/relay`): swaps each `graphql` tag for an
+    // import of its compiled artifact, as the client's Vite config does.
+    relay({ artifactDirectory: resolve(__dirname, 'packages/client/src/relay/__generated__') }),
+  ],
   resolve: { alias },
   test: {
     globals: true,

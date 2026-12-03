@@ -1,30 +1,33 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { ACME, EDITABLE, GLOBEX, MERGEABLE, PAGE_SIZE } from './data.js';
+import { ACME, EDITABLE, GLOBEX, MERGEABLE, WINDOW_SIZE } from './data.js';
 import {
   chargeRow,
+  chargesCount,
   chargesUrl,
   errorToasts,
   expectCharges,
+  firstWindows,
   groupFilter,
-  isAllCharges,
-  pageOf,
+  isChargesList,
   paginationOf,
   recordErrorToasts,
   requestDone,
+  scrollToEnd,
   settle,
   shownCharges,
   startHoldingProxy,
-  trackAllCharges,
+  trackChargesList,
   trackOperations,
-  urlState,
+  urlFilter,
 } from './helpers.js';
 
 /**
  * The All Charges screen (`/charges`) against the real server and database.
  *
- * Each test checks the rows on screen and the AllCharges requests the page sent: the screen takes
- * over the route loader's request on a cold load, refetches on every page and filter change, and
- * must never show rows for variables other than the current ones.
+ * The screen reads through Relay: the list is a cursor connection that loads a window at a time as
+ * it is scrolled. Each test checks the rows on screen and the requests the page sent for the list:
+ * a cold load takes over the route loader's request, a new filter fetches its first window, the
+ * end of the list coming into view fetches the next one, and nothing is asked for twice.
  */
 
 const ACME_FILTER = groupFilter(ACME);
@@ -42,16 +45,6 @@ test.afterEach(async ({ page }) => {
   expect(await errorToasts(page)).toEqual([]);
 });
 
-/**
- * KNOWN ISSUE, recorded here so the suite fails once it is fixed: applying a new filter while on a
- * later page first sends a request for the new filter on the *old* page, then the one for page 0.
- * `useUrlFilterState` sets the filter state at once but drops `?page=` only in the navigation its
- * effect makes afterwards, so for one render the screen holds the new filter with the old page.
- * The rows end up right; the first request is wasted. Remove this entry from the expected lists
- * when the two land in one update.
- */
-const STALE_PAGE_REQUEST = (search: string, page: number): [string, number] => [search, page];
-
 /** Opens the filters dialog; its trigger is labelled "Filters (N active)" for screen readers. */
 async function openFilters(page: Page): Promise<void> {
   await page.getByRole('button', { name: /Filters \(\d+ active\)/ }).click();
@@ -67,21 +60,28 @@ async function searchThroughDialog(page: Page, text: string): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
+/** The dots that pulse in a row while its deferred ledger check has not arrived. */
+function pendingChecks(page: Page, description: string) {
+  return chargeRow(page, description).locator('.animate-pulse');
+}
+
 test('a cold load with a filter in the URL sends one request, the route loader’s', async ({
   page,
 }) => {
-  const calls = trackAllCharges(page);
+  const calls = trackChargesList(page);
 
   await page.goto(chargesUrl(ACME_FILTER));
 
-  await expectCharges(page, pageOf(ACME, 0));
-  await expect(paginationOf(page).getByRole('button', { name: '2', exact: true })).toBeVisible();
+  await expectCharges(page, firstWindows(ACME, 1));
+  await expect(chargesCount(page)).toHaveText(`Showing ${WINDOW_SIZE} of 150 charges`);
+  // The list loads on scroll, so there is no pager.
+  await expect(paginationOf(page)).toBeHidden();
   await settle(page);
-  expect(calls).toEqual([{ page: 0, filters: ACME_FILTER }]);
+  expect(calls).toEqual([{ after: 0, first: WINDOW_SIZE, filters: ACME_FILTER }]);
 });
 
 test('a cold load with no filter sends nothing and asks for one', async ({ page }) => {
-  const calls = trackAllCharges(page);
+  const calls = trackChargesList(page);
 
   await page.goto(chargesUrl());
 
@@ -90,39 +90,46 @@ test('a cold load with no filter sends nothing and asks for one', async ({ page 
   expect(calls).toEqual([]);
 });
 
-test('next and previous page', async ({ page }) => {
-  const calls = trackAllCharges(page);
+test('scrolling to the end loads the next window, until the list is whole', async ({ page }) => {
+  const calls = trackChargesList(page);
   await page.goto(chargesUrl(ACME_FILTER));
-  await expectCharges(page, pageOf(ACME, 0));
+  await expectCharges(page, firstWindows(ACME, 1));
 
-  await paginationOf(page).getByLabel('Go to next page').click();
-  await expectCharges(page, pageOf(ACME, 1));
-  expect(urlState(page).page).toBe(1);
-
-  await paginationOf(page).getByLabel('Go to previous page').click();
-  await expectCharges(page, pageOf(ACME, 0));
-  expect(urlState(page).page).toBe(0);
+  for (let windows = 2; windows <= 5; windows++) {
+    await scrollToEnd(page);
+    await expectCharges(page, firstWindows(ACME, windows));
+  }
+  await expect(chargesCount(page)).toHaveText('Showing 150 of 150 charges');
+  await expect(page.getByRole('button', { name: 'Load more charges' })).toBeHidden();
 
   await settle(page);
-  expect(calls.map(call => call.page)).toEqual([0, 1, 0]);
+  // Each window once, each from where the one before it ended.
+  expect(calls.map(call => call.after)).toEqual([0, 30, 60, 90, 120]);
+  expect(calls.every(call => call.first === WINDOW_SIZE)).toBe(true);
+});
+
+test('a list that fits in one window has nothing more to load', async ({ page }) => {
+  const calls = trackChargesList(page);
+  await page.goto(chargesUrl(GLOBEX_FILTER));
+
+  await expectCharges(page, GLOBEX.descriptions);
+  await expect(chargesCount(page)).toHaveText('Showing 30 of 30 charges');
+  await scrollToEnd(page);
+  await settle(page);
+  expect(calls).toHaveLength(1);
 });
 
 /**
- * The bug found in review of PR 5120: the user leaves page 0 while the loader's request is still
- * streaming (its deferred part not yet in), the request then finishes, and the user comes back.
- * Nobody was following the request when it finished, so the loader still holds it, complete and
- * for exactly these variables. The screen must fetch page 0 again rather than take that request
- * over: taking it over sent nothing, and the screen kept showing urql's last result, page 1.
- *
- * The deferred part is held back by a proxy until the screen is on page 1, which makes the order
- * deterministic.
+ * The slow fields of a row (its ledger check, its suggestions) are deferred: the rows show from the
+ * response's first part and fill in when the rest arrives. The proxy holds the rest back, which
+ * makes the order deterministic.
  */
-test('page 0 → 1 → 0 when the loader’s deferred response lands on page 1', async ({ page }) => {
+test('rows show before their deferred fields, which fill in when they arrive', async ({ page }) => {
   const proxy = await startHoldingProxy();
   try {
     let heldRequest: Request | undefined;
     await page.route('**/graphql**', async route => {
-      if (!heldRequest && isAllCharges(route.request())) {
+      if (!heldRequest && isChargesList(route.request())) {
         heldRequest = route.request();
         const target = new URL(route.request().url());
         await route.continue({ url: `${proxy.url}${target.pathname}${target.search}` });
@@ -130,59 +137,79 @@ test('page 0 → 1 → 0 when the loader’s deferred response lands on page 1',
       }
       await route.continue();
     });
-    const calls = trackAllCharges(page);
+    const calls = trackChargesList(page);
+    const [first] = GLOBEX.descriptions as [string];
 
-    await page.goto(chargesUrl(ACME_FILTER));
+    await page.goto(chargesUrl(GLOBEX_FILTER));
     await proxy.firstPartSent;
-    // The first part carries the rows and the page count; the deferred fields are still held.
-    await expectCharges(page, pageOf(ACME, 0));
+    await expectCharges(page, GLOBEX.descriptions);
+    await expect(pendingChecks(page, first)).not.toHaveCount(0);
 
-    await paginationOf(page).getByLabel('Go to next page').click();
-    await expectCharges(page, pageOf(ACME, 1));
-
-    // Now let the loader's response finish, while the screen shows page 1.
     const done = requestDone(page, heldRequest!);
     proxy.release();
     await done;
+    await expect(pendingChecks(page, first)).toHaveCount(0);
     await settle(page);
-    await expectCharges(page, pageOf(ACME, 1));
-
-    await paginationOf(page).getByLabel('Go to previous page').click();
-    await expectCharges(page, pageOf(ACME, 0));
-    await settle(page);
-    expect(calls.map(call => call.page)).toEqual([0, 1, 0]);
+    expect(calls).toHaveLength(1);
   } finally {
     await proxy.close();
   }
 });
 
 test('filter A → B → A', async ({ page }) => {
-  const calls = trackAllCharges(page);
-  await page.goto(chargesUrl(ACME_FILTER, 1));
-  await expectCharges(page, pageOf(ACME, 1));
+  const calls = trackChargesList(page);
+  await page.goto(chargesUrl(ACME_FILTER));
+  await expectCharges(page, firstWindows(ACME, 1));
+  await scrollToEnd(page);
+  await expectCharges(page, firstWindows(ACME, 2));
 
   await searchThroughDialog(page, GLOBEX.search);
   await expectCharges(page, GLOBEX.descriptions);
-  // A new filter starts over from the first page, and a single page needs no pagination.
-  expect(urlState(page)).toMatchObject({ page: 0, filter: { freeText: GLOBEX.search } });
-  await expect(paginationOf(page)).toBeHidden();
+  expect(urlFilter(page)).toMatchObject({ freeText: GLOBEX.search });
 
+  // A filter the screen showed a moment ago comes back as it was left, with no request.
   await searchThroughDialog(page, ACME.search);
-  await expectCharges(page, pageOf(ACME, 0));
-  expect(urlState(page)).toMatchObject({ page: 0, filter: { freeText: ACME.search } });
-  await expect(paginationOf(page).getByRole('button', { name: '2', exact: true })).toBeVisible();
+  await expectCharges(page, firstWindows(ACME, 2));
+  expect(urlFilter(page)).toMatchObject({ freeText: ACME.search });
 
   await settle(page);
-  expect(calls.map(call => [call.filters.freeText, call.page])).toEqual([
-    [ACME.search, 1],
-    STALE_PAGE_REQUEST(GLOBEX.search, 1),
-    [GLOBEX.search, 0],
+  expect(calls.map(call => [call.filters.freeText, call.after])).toEqual([
     [ACME.search, 0],
+    [ACME.search, 30],
+    [GLOBEX.search, 0],
   ]);
 });
 
+test('a filter shown a while ago comes back at once, then loads all its rows again', async ({
+  page,
+}) => {
+  // The screen decides by the clock whether rows it already has are old enough to load again.
+  await page.clock.install();
+  const calls = trackChargesList(page);
+  await page.goto(chargesUrl(ACME_FILTER));
+  await expectCharges(page, firstWindows(ACME, 1));
+  await scrollToEnd(page);
+  await expectCharges(page, firstWindows(ACME, 2));
+  await searchThroughDialog(page, GLOBEX.search);
+  await expectCharges(page, GLOBEX.descriptions);
+
+  await page.clock.fastForward('01:00');
+  await searchThroughDialog(page, ACME.search);
+  await expectCharges(page, firstWindows(ACME, 2));
+
+  await settle(page);
+  // One request for both windows, not one that would cut the list back to its first.
+  expect(calls.map(call => [call.filters.freeText, call.after, call.first])).toEqual([
+    [ACME.search, 0, WINDOW_SIZE],
+    [ACME.search, 30, WINDOW_SIZE],
+    [GLOBEX.search, 0, WINDOW_SIZE],
+    [ACME.search, 0, 2 * WINDOW_SIZE],
+  ]);
+  await expectCharges(page, firstWindows(ACME, 2));
+});
+
 test('clearing the filter shows every charge, newest first', async ({ page }) => {
-  const calls = trackAllCharges(page);
+  const calls = trackChargesList(page);
   await page.goto(chargesUrl(GLOBEX_FILTER));
   await expectCharges(page, GLOBEX.descriptions);
 
@@ -192,76 +219,102 @@ test('clearing the filter shows every charge, newest first', async ({ page }) =>
   await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect(dialog).toBeHidden();
 
-  // Only the sort order is left, so nothing narrows the list: a full first page, newest first.
-  // The mergeable charges are the newest, but the merge test may already have merged them, so
-  // the assertion is on the other groups.
-  await expect.poll(async () => (await shownCharges(page)).length).toBe(PAGE_SIZE);
+  // Only the sort order is left, so nothing narrows the list: a full first window, newest first.
+  // The mergeable and editable charges are the newest, but their tests may already have changed
+  // them, so the assertion is on the other groups.
+  // The previous filter's rows stay on screen until the new ones are in, and they too are one
+  // full window. The total is what tells the two apart.
+  await expect(chargesCount(page)).not.toHaveText('Showing 30 of 30 charges');
+  await expect.poll(async () => (await shownCharges(page)).length).toBe(WINDOW_SIZE);
   const shown = await shownCharges(page);
-  expect(shown.filter(name => name.startsWith('Globex'))).toEqual(
-    [...GLOBEX.descriptions].reverse(),
-  );
-  const acme = shown.filter(name => name.startsWith('Acme'));
-  expect(acme).toEqual([...ACME.descriptions].reverse().slice(0, acme.length));
-  expect(urlState(page).filter).toEqual({ sortBy: { asc: false, field: 'DATE' } });
-  await expect(paginationOf(page)).toBeVisible();
+  const globex = shown.filter(name => name.startsWith('Globex'));
+  expect(globex.length).toBeGreaterThan(20);
+  expect(globex).toEqual([...GLOBEX.descriptions].reverse().slice(0, globex.length));
+  expect(urlFilter(page)).toEqual({ sortBy: { asc: false, field: 'DATE' } });
 
   await settle(page);
   expect(calls).toEqual([
-    { page: 0, filters: GLOBEX_FILTER },
-    { page: 0, filters: { sortBy: { asc: false, field: 'DATE' } } },
+    { after: 0, first: WINDOW_SIZE, filters: GLOBEX_FILTER },
+    { after: 0, first: WINDOW_SIZE, filters: { sortBy: { asc: false, field: 'DATE' } } },
   ]);
 });
 
 test('browser back and forward', async ({ page }) => {
-  const calls = trackAllCharges(page);
+  const calls = trackChargesList(page);
   await page.goto(chargesUrl(ACME_FILTER));
-  await expectCharges(page, pageOf(ACME, 0));
-  await paginationOf(page).getByLabel('Go to next page').click();
-  await expectCharges(page, pageOf(ACME, 1));
+  await expectCharges(page, firstWindows(ACME, 1));
   await searchThroughDialog(page, GLOBEX.search);
   await expectCharges(page, GLOBEX.descriptions);
 
   await page.goBack();
-  await expectCharges(page, pageOf(ACME, 1));
-  expect(urlState(page)).toMatchObject({ page: 1, filter: ACME_FILTER });
-
-  await page.goBack();
-  await expectCharges(page, pageOf(ACME, 0));
-  expect(urlState(page)).toMatchObject({ page: 0, filter: ACME_FILTER });
-
-  await page.goForward();
-  await expectCharges(page, pageOf(ACME, 1));
+  await expectCharges(page, firstWindows(ACME, 1));
+  expect(urlFilter(page)).toEqual(ACME_FILTER);
 
   await page.goForward();
   await expectCharges(page, GLOBEX.descriptions);
+  expect(urlFilter(page)).toMatchObject({ freeText: GLOBEX.search });
 
   await settle(page);
-  expect(calls.map(call => [call.filters.freeText, call.page])).toEqual([
+  // Each move shows what the screen fetched a moment ago, with no request.
+  expect(calls.map(call => [call.filters.freeText, call.after])).toEqual([
     [ACME.search, 0],
-    [ACME.search, 1],
-    STALE_PAGE_REQUEST(GLOBEX.search, 1),
-    [GLOBEX.search, 0],
-    [ACME.search, 1],
-    [ACME.search, 0],
-    [ACME.search, 1],
     [GLOBEX.search, 0],
   ]);
 });
 
-test('an out-of-range page in the URL still shows the page count', async ({ page }) => {
-  const calls = trackAllCharges(page);
+test('a page number left in an old link is ignored', async ({ page }) => {
+  const calls = trackChargesList(page);
   await page.goto(chargesUrl(ACME_FILTER, 7));
 
-  const pagination = paginationOf(page);
-  await expect(pagination.getByRole('button', { name: '2', exact: true })).toBeVisible();
+  await expectCharges(page, firstWindows(ACME, 1));
   await settle(page);
-  expect(await shownCharges(page)).toEqual([]);
-  expect(calls).toEqual([{ page: 7, filters: ACME_FILTER }]);
+  expect(calls).toEqual([{ after: 0, first: WINDOW_SIZE, filters: ACME_FILTER }]);
+});
 
-  // The count is there to go back with.
-  await pagination.getByRole('button', { name: '1', exact: true }).click();
-  await expectCharges(page, pageOf(ACME, 0));
-  expect(urlState(page).page).toBe(0);
+test('a list that fails to load says so, and loads on a second try', async ({ page }) => {
+  let fail = true;
+  await page.route('**/graphql**', async route => {
+    if (fail && isChargesList(route.request())) {
+      await route.fulfill({ json: { errors: [{ message: 'The list is unavailable' }] } });
+      return;
+    }
+    await route.continue();
+  });
+  const calls = trackChargesList(page);
+
+  await page.goto(chargesUrl(GLOBEX_FILTER));
+  const alert = page.getByRole('alert').filter({ hasText: 'The charges could not be loaded' });
+  await expect(alert).toBeVisible();
+  // The failure also raises the app's error toast, which this test expects.
+  await expect.poll(() => errorToasts(page)).not.toEqual([]);
+  await page.evaluate(() => window.__e2eErrorToasts?.splice(0));
+
+  fail = false;
+  await alert.getByRole('button', { name: 'Try again' }).click();
+
+  await expectCharges(page, GLOBEX.descriptions);
+  await settle(page);
+  // The loader's request and the screen's own failed (one request when the screen was in time to
+  // join the loader's), then the second try.
+  expect(calls.length).toBeGreaterThanOrEqual(2);
+  expect(calls.length).toBeLessThanOrEqual(3);
+});
+
+test('expanding a row shows the charge’s details under it', async ({ page }) => {
+  trackChargesList(page);
+  await page.goto(chargesUrl(GLOBEX_FILTER));
+  await expectCharges(page, GLOBEX.descriptions);
+  const [first, second] = GLOBEX.descriptions as [string, string];
+
+  // The last button of the row; its tooltip reads "Expand info".
+  await chargeRow(page, first).getByRole('button').last().click();
+
+  // The details open in a row of their own, right under the charge and above the next one.
+  const details = page.locator('table tbody > tr').nth(1);
+  await expect(details.getByRole('button', { name: 'Transactions' })).toBeVisible();
+  await expect(details).not.toContainText(second);
+  await settle(page);
+  await expectCharges(page, GLOBEX.descriptions);
 });
 
 test.describe(() => {
@@ -270,7 +323,7 @@ test.describe(() => {
   test.describe.configure({ retries: 0 });
 
   test('the list refreshes after merging two charges', async ({ page }) => {
-    const calls = trackAllCharges(page);
+    const calls = trackChargesList(page);
     await page.goto(chargesUrl(groupFilter(MERGEABLE)));
     await expectCharges(page, MERGEABLE.descriptions);
     await settle(page);
@@ -289,14 +342,17 @@ test.describe(() => {
     await expect(dialog).toBeHidden();
 
     await expectCharges(page, [MERGEABLE.descriptions[0]!]);
-    expect(calls.length).toBeGreaterThan(before);
+    await expect(chargesCount(page)).toHaveText('Showing 1 of 1 charges');
+    await settle(page);
+    // One request for the list, however many charges were merged.
+    expect(calls.length).toBe(before + 1);
   });
 });
 
 /**
- * Edits made in a row. The list is in the client's normalized cache (`providers/urql-cache.ts`), so
- * a row shows an edit from the save's own result. Each test checks the row and the operations the
- * page sent for the edit.
+ * Edits made in a row. The cells save through the shared mutation hooks, and the row then reads
+ * its charge again from the server, by id. Each test checks the row and the operations the page
+ * sent for the edit: the list itself is never asked for again.
  */
 test.describe('edits in a row', () => {
   // These change their charges and the database is seeded once per run, so a retry would start
@@ -316,8 +372,10 @@ test.describe('edits in a row', () => {
     await expect(trigger).toHaveAttribute('aria-label', status);
   }
 
-  test('setting the accountant status sends the mutation and nothing else', async ({ page }) => {
-    trackAllCharges(page);
+  test('setting the accountant status sends the mutation and reads that row again', async ({
+    page,
+  }) => {
+    const calls = trackChargesList(page);
     const operations = trackOperations(page);
     await page.goto(chargesUrl(EDITABLE_FILTER));
     await expectCharges(page, [FIRST, SECOND, EMPTY]);
@@ -327,16 +385,22 @@ test.describe('edits in a row', () => {
     await setAccountantStatus(page, FIRST, 'Approved');
 
     await settle(page);
-    // The cache writes the new status onto the charge: the row is not refetched, nor is the list.
-    expect(operations.slice(before)).toEqual(['UpdateChargeAccountantApproval']);
+    expect(operations.slice(before)).toEqual([
+      'UpdateChargeAccountantApproval',
+      'ChargeRowsRefetchQuery',
+    ]);
+    expect(calls).toHaveLength(1);
     await expectCharges(page, [FIRST, SECOND, EMPTY]);
+    await expect(
+      chargeRow(page, FIRST).locator('[data-accountant-status-trigger]'),
+    ).toHaveAttribute('aria-label', 'Approved');
   });
 
   /**
-   * The list's deferred part can take seconds, and its last part carries every row as it was when
-   * the list was read. A status set while it is still arriving must not go back to that when the
-   * rest lands, and the edit must not make the page ask for the list again. The proxy holds the
-   * deferred part back until the edit is done, which makes the order deterministic.
+   * The list's deferred part can take seconds, and it was computed before the edit. A status set
+   * while it is still arriving must not go back when the rest lands, and the edit must not make
+   * the page ask for the list again. The proxy holds the deferred part back until the edit is
+   * done, which makes the order deterministic.
    */
   test('an edit made while the list is still arriving stays when the rest lands', async ({
     page,
@@ -345,7 +409,7 @@ test.describe('edits in a row', () => {
     try {
       let heldRequest: Request | undefined;
       await page.route('**/graphql**', async route => {
-        if (!heldRequest && isAllCharges(route.request())) {
+        if (!heldRequest && isChargesList(route.request())) {
           heldRequest = route.request();
           const target = new URL(route.request().url());
           await route.continue({ url: `${proxy.url}${target.pathname}${target.search}` });
@@ -353,7 +417,7 @@ test.describe('edits in a row', () => {
         }
         await route.continue();
       });
-      const calls = trackAllCharges(page);
+      const calls = trackChargesList(page);
       await page.goto(chargesUrl(EDITABLE_FILTER));
       await proxy.firstPartSent;
       await expect(chargeRow(page, SECOND)).toBeVisible();
@@ -374,7 +438,7 @@ test.describe('edits in a row', () => {
   });
 
   test('a deleted charge stays out of the list when another row is edited', async ({ page }) => {
-    trackAllCharges(page);
+    const calls = trackChargesList(page);
     const operations = trackOperations(page);
     await page.goto(chargesUrl(EDITABLE_FILTER));
     await expectCharges(page, [FIRST, SECOND, EMPTY]);
@@ -385,13 +449,19 @@ test.describe('edits in a row', () => {
     await page.getByRole('menuitem', { name: 'Delete Charge' }).click();
     await page.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expectCharges(page, [FIRST, SECOND]);
+    await expect(chargesCount(page)).toHaveText('Showing 2 of 2 charges');
 
-    // An edit to another row makes the cache hand the whole list to the screen again. The list it
-    // hands over must no longer hold the deleted charge.
+    // An edit to another row changes the store, and the list is read from it again. What it reads
+    // must no longer hold the deleted charge.
     await setAccountantStatus(page, SECOND, 'Pending');
 
     await settle(page);
     await expectCharges(page, [FIRST, SECOND]);
-    expect(operations.slice(before)).toEqual(['DeleteCharge', 'UpdateChargeAccountantApproval']);
+    expect(operations.slice(before)).toEqual([
+      'DeleteCharge',
+      'UpdateChargeAccountantApproval',
+      'ChargeRowsRefetchQuery',
+    ]);
+    expect(calls).toHaveLength(1);
   });
 });

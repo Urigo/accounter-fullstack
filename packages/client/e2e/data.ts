@@ -8,8 +8,8 @@
  * name, and nothing else in the database contains it).
  */
 
-/** Page size of the All Charges list (`ALL_CHARGES_PAGE_SIZE`). */
-export const PAGE_SIZE = 100;
+/** How many charges the All Charges list asks for at a time (`CHARGES_WINDOW_SIZE`). */
+export const WINDOW_SIZE = 30;
 
 export type ChargeGroup = {
   /** Free text that selects exactly this group. */
@@ -32,7 +32,7 @@ export type ChargeGroup = {
 const numbered = (prefix: string, count: number, width: number): string[] =>
   Array.from({ length: count }, (_, i) => `${prefix} ${String(i + 1).padStart(width, '0')}`);
 
-/** Over two pages: 150 charges, so page 0 holds 1–100 and page 1 holds 101–150. */
+/** Five windows of the list: 150 charges. */
 export const ACME: ChargeGroup = {
   search: 'acme',
   counterparty: 'Acme Supplies',
@@ -41,7 +41,7 @@ export const ACME: ChargeGroup = {
   tag: { name: 'Office', every: 10 },
 };
 
-/** One page. */
+/** Exactly one window. */
 export const GLOBEX: ChargeGroup = {
   search: 'globex',
   counterparty: 'Globex Media',

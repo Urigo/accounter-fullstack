@@ -1,6 +1,7 @@
 # Client Package
 
-React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
+React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. One screen, All Charges,
+reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) below.
 
 ## Directory Structure
 
@@ -9,6 +10,8 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
 - `src/providers/` — React context providers
 - `src/router/` — routing configuration
 - `src/gql/` — generated GraphQL types (git-ignored)
+- `src/relay/` — everything that uses Relay, with its compiled artifacts in `__generated__/`
+  (git-ignored)
 - `src/helpers/` — utility functions
 - `src/lib/` — shared library code
 
@@ -42,6 +45,20 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
   identical variables is blocked. Leave it off for updates, toggles and deletes: they are safe to
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
+
+## Relay (the All Charges screen)
+
+- All Charges (`src/relay/all-charges`) reads the server through Relay. Every other screen uses urql
+  as described above. `src/relay/README.md` has the rules; read it before touching that folder.
+- A Relay document is a `graphql` tag from `react-relay`, and it must live under `src/relay`:
+  `graphql-codegen` skips that folder and the Relay compiler reads nothing else.
+- `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
+  source files, so without them `tsc`, the tests and the build all fail to resolve
+  `__generated__/*.graphql.js`.
+- The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
+  connection). There is no page number, in the screen or in the URL.
+- The cells and their mutation hooks are the shared urql ones. After an edit the row reads its
+  charge again from the server by id (`node(id:)`); nothing writes a urql result into Relay's store.
 
 ## Tables (TanStack Table v9)
 
@@ -86,8 +103,8 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
 - Uses the happy-dom environment (the vitest `client` project sets it, so the per-file
   `// @vitest-environment happy-dom` pragmas are redundant).
 - There is no `@testing-library` in this package — tests render by hand with `createRoot` + `act`.
-- Run `yarn generate` first. `src/gql/` is git-ignored, and every test that imports a generated
-  document fails to resolve without it.
+- Run `yarn generate` first. `src/gql/` and `src/relay/__generated__/` are git-ignored, and every
+  test that imports a generated document or a Relay artifact fails to resolve without them.
 - **A green `yarn test:client` does not mean the package builds.** `build` is `tsc && vite build`,
   and `tsc` type-checks tests that vitest runs happily — an untyped `vi.fn()` factory makes
   `.mock.calls[0][0]` an empty tuple, which vitest ignores and `tsc` rejects. A failing `tsc` also

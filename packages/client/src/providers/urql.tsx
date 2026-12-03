@@ -72,6 +72,20 @@ let businessScope: string | null = (() => {
 })();
 let onClientReset: ((client: Client) => void) | null = null;
 
+const clientResetListeners = new Set<() => void>();
+
+/**
+ * Calls `listener` whenever the GraphQL client is discarded: the user or the business scope
+ * changed, so nothing fetched before is valid any more. For a second client that must follow the
+ * same rule (the Relay environment of the screens that use Relay). Returns the unsubscribe.
+ */
+export function onGraphqlClientReset(listener: () => void): () => void {
+  clientResetListeners.add(listener);
+  return () => {
+    clientResetListeners.delete(listener);
+  };
+}
+
 let markTokenProviderRegistered: () => void = () => {};
 /**
  * Settles once a token provider is first registered. The router starts its loaders while the
@@ -236,6 +250,82 @@ function redirectToLogin(): void {
   }
 }
 
+const isDevAuthEnabled = import.meta.env.VITE_DEV_AUTH === '1';
+const devAuthUserId = import.meta.env.VITE_DEV_AUTH_USER_ID?.trim() ?? '';
+
+/** Whether a response is the server saying the credentials it was sent are not valid (any more). */
+export function hasUnauthenticatedError(
+  errors: readonly { extensions?: Record<string, unknown> | null }[] | null | undefined,
+): boolean {
+  return errors?.some(error => error.extensions?.code === 'UNAUTHENTICATED') ?? false;
+}
+
+let authRefresh: Promise<void> | null = null;
+
+/**
+ * Gets a fresh token after the server answered UNAUTHENTICATED: silently when the session allows
+ * it, otherwise through the in-place re-login, and as a last resort the login page. Callers that
+ * ask while a refresh is running share it, so two clients never open two re-login prompts.
+ */
+export function refreshAuth(): Promise<void> {
+  authRefresh ??= refreshBearerToken().finally(() => {
+    authRefresh = null;
+  });
+  return authRefresh;
+}
+
+async function refreshBearerToken(): Promise<void> {
+  if (isDevAuthEnabled) {
+    return;
+  }
+
+  const refreshedToken = await getAccessToken({ cacheMode: 'off' });
+
+  if (refreshedToken.status === 'error') {
+    // Preserve current bearer token on transient provider failures.
+    throw toError(refreshedToken.error);
+  }
+
+  if (refreshedToken.status === 'unauthenticated') {
+    bearerToken = null;
+
+    // Offer in-place re-authentication (modal + Auth0 popup) so queued operations
+    // can resume without losing page state. Falls back to a full-page redirect.
+    const outcome = await requestInteractiveReauth();
+    if (outcome === 'authenticated') {
+      const fresh = await getAccessToken({ cacheMode: 'off' });
+      if (fresh.status === 'token') {
+        loginRedirectInProgress = false;
+        bearerToken = `Bearer ${fresh.token}`;
+        return;
+      }
+    }
+
+    redirectToLogin();
+    return;
+  }
+
+  loginRedirectInProgress = false;
+  bearerToken = `Bearer ${refreshedToken.token}`;
+}
+
+/**
+ * The credentials and business scope of a request, as urql's auth exchange adds them to its own
+ * operations. For a client that does its own fetching (the Relay network layer), so both send the
+ * same headers. Empty when there is no session.
+ */
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const scope: Record<string, string> = businessScope ? { 'x-business-scope': businessScope } : {};
+  if (isDevAuthEnabled) {
+    return devAuthUserId ? { 'X-Dev-Auth': devAuthUserId, ...scope } : {};
+  }
+  if (!bearerToken) {
+    const token = await getAccessToken();
+    bearerToken = token.status === 'token' ? `Bearer ${token.token}` : null;
+  }
+  return bearerToken ? { Authorization: bearerToken, ...scope } : {};
+}
+
 /**
  * The GraphQL endpoint for this build.
  *
@@ -247,7 +337,7 @@ function redirectToLogin(): void {
  *
  * Without it, the per-`MODE` defaults below apply, unchanged.
  */
-function resolveGraphQLUrl(): string {
+export function resolveGraphQLUrl(): string {
   const configured = import.meta.env.VITE_GRAPHQL_URL?.trim();
   if (configured) {
     return configured;
@@ -273,9 +363,6 @@ export function getUrqlClient(): Client {
   if (globalClient) {
     return globalClient;
   }
-
-  const isDevAuthEnabled = import.meta.env.VITE_DEV_AUTH === '1';
-  const devAuthUserId = import.meta.env.VITE_DEV_AUTH_USER_ID?.trim() ?? '';
 
   const url = resolveGraphQLUrl();
 
@@ -338,44 +425,9 @@ export function getUrqlClient(): Client {
             return utils.appendHeaders(operation, headers);
           },
           didAuthError(error): boolean {
-            return (
-              error.graphQLErrors?.some(e => e.extensions?.code === 'UNAUTHENTICATED') ?? false
-            );
+            return hasUnauthenticatedError(error.graphQLErrors);
           },
-          async refreshAuth(): Promise<void> {
-            if (isDevAuthEnabled) {
-              return;
-            }
-
-            const refreshedToken = await getAccessToken({ cacheMode: 'off' });
-
-            if (refreshedToken.status === 'error') {
-              // Preserve current bearer token on transient provider failures.
-              throw toError(refreshedToken.error);
-            }
-
-            if (refreshedToken.status === 'unauthenticated') {
-              bearerToken = null;
-
-              // Offer in-place re-authentication (modal + Auth0 popup) so queued operations
-              // can resume without losing page state. Falls back to a full-page redirect.
-              const outcome = await requestInteractiveReauth();
-              if (outcome === 'authenticated') {
-                const fresh = await getAccessToken({ cacheMode: 'off' });
-                if (fresh.status === 'token') {
-                  loginRedirectInProgress = false;
-                  bearerToken = `Bearer ${fresh.token}`;
-                  return;
-                }
-              }
-
-              redirectToLogin();
-              return;
-            }
-
-            loginRedirectInProgress = false;
-            bearerToken = `Bearer ${refreshedToken.token}`;
-          },
+          refreshAuth,
         };
       }),
       // After `authExchange`, deliberately: auth then sees a single settled result
@@ -421,6 +473,9 @@ export function resetUrqlClientAndNotify(): void {
   // A new scope or user: an identical mutation is no longer a duplicate of the last one.
   resetMutationDedupe();
   onClientReset?.(getUrqlClient());
+  for (const listener of clientResetListeners) {
+    listener();
+  }
 }
 
 export function UrqlProvider({ children }: { children?: ReactNode }): ReactNode {

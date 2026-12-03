@@ -1,0 +1,74 @@
+# Relay in the client
+
+One screen reads the server through [Relay](https://relay.dev): All Charges. Every other screen uses
+urql, as described in `packages/client/CLAUDE.md`. The two live side by side: each has its own
+documents, its own compiler and its own store, and they share the endpoint, the session and the
+business scope.
+
+Everything Relay lives in this folder.
+
+```
+src/relay/
+  network.ts          one POST per operation; reads @defer responses part by part
+  environment.tsx     the store, and <RelayProvider> for a screen that uses it
+  all-charges/        the All Charges screen
+  __generated__/      compiled artifacts (git-ignored)
+```
+
+## Compiling
+
+A `graphql` tag (from `react-relay`) is compiled by the Relay compiler into an artifact under
+`__generated__/`, which holds the operation and its TypeScript types. The compiler reads
+`relay.config.json` and the root `schema.graphql`, so the schema is printed first.
+
+```bash
+yarn generate       # repo root: GraphQL codegen, then the Relay compiler
+yarn generate:relay # the Relay compiler alone (the schema must already be printed)
+```
+
+The dev server recompiles when a file with a `graphql` tag changes (`relay-compiler-plugin.ts`). A
+build and the tests read the artifacts that `yarn generate` wrote.
+
+`graphql-codegen` skips this folder (`codegen.ts`), and the Relay compiler reads nothing outside it.
+Keep it that way: a Relay document outside `src/relay` is not compiled, and one that codegen picks
+up fails its validation on Relay's own directives.
+
+## Rules
+
+1. **Names start with the file's name**, as the compiler requires: `charges-list.tsx` holds
+   `ChargesList_query` and `ChargesListPaginationQuery`. Names are global.
+2. **A screen is one query**, read with `useLazyLoadQuery` under a `<Suspense>`. Its route loader
+   starts the same query with the same variables (`preloadAllCharges`), so the screen joins that
+   request. Build the variables with one shared function.
+3. **A list is a connection**: `usePaginationFragment` on a `Query` fragment with `@connection` and
+   `@refetchable`. Ask for `__id` on the connection when a row can be removed from it.
+4. **Slow fields are deferred.** Put them in a fragment of their own and spread it with `@defer`.
+   Reading a deferred fragment suspends until it arrives, so read it in a component the rest of the
+   screen does not wait for (`DeferredRowParts`).
+5. **An object that is fetched again by id implements `Node`** on the server, and is fetched with
+   `node(id:)`. Only charges do today. Relay still files every object that has an `id` under that
+   id, `Node` or not, so the same tag or business is one record wherever it appears.
+6. **Wrap the screen in `<RelayProvider>`**, not the app. Relay then ships in the chunks of the
+   screens that use it, and the store follows the user and the business scope: it is replaced
+   whenever urql's client is.
+7. **Types come from the artifacts** (`__generated__/X.graphql.js`). Relay data is read-only.
+
+## What is shared with the urql screens
+
+- The table cells and columns of `components/charges`. They take plain props, so the Relay list
+  builds the same `ChargeRow` objects from its own fragment (`all-charges/charge-rows.ts`).
+- The mutation hooks in `src/hooks`. A cell still saves through urql, and urql's result does not
+  reach Relay's store. So after an edit the row reads its charge again, by id
+  (`ChargeRowsRefetchQuery`). A mutation that ran through Relay would update the row from its own
+  response and save that request.
+- The expanded charge details (`ChargeExtendedInfo`), which fetch through urql.
+
+## The network layer
+
+`network.ts` sends what urql sends: the same URL, the same `Authorization` or dev-auth header, the
+same `x-business-scope`. A refused token is refreshed once through the same code path as urql's
+(`refreshAuth`), and a query that got no answer is sent again twice; a mutation never is.
+
+The server answers an operation with deferred parts as `multipart/mixed`. Each part is passed to
+Relay with the `path` and `label` the server gave it, which is how Relay knows which fragment of
+which object it fills.

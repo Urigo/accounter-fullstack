@@ -11,6 +11,8 @@ const config: CodegenConfig = {
     './packages/client/src/hooks/**/*.ts',
     './packages/client/src/providers/**/*.tsx',
     './packages/client/**/*.graphql.ts',
+    // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
+    '!./packages/client/src/relay/**',
     './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',

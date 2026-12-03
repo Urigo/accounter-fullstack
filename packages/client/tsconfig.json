@@ -23,11 +23,15 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
+  // Replaces the root list, which leaves out every `__generated__` folder: the Relay artifacts in
+  // `src/relay/__generated__` are imported by source files, and a composite project must list them.
+  "exclude": ["**/node_modules", "**/dist"],
   "include": [
     "src",
     "vite.config.ts",
     "build-env.ts",
     "split-graphql-documents.ts",
+    "relay-compiler-plugin.ts",
     ".storybook/**/*"
   ]
 }

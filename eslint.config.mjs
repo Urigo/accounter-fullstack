@@ -56,6 +56,9 @@ export default [
       'packages/hashavshevet-mesh/',
       'packages/payper-mesh/',
       '**/__generated__/',
+      // The documents the GraphQL processor extracts from the Relay screens. The Relay compiler
+      // validates them, with its own directives and naming rules (packages/client/src/relay).
+      'packages/client/src/relay/**/*.graphql',
       '**/schema.graphql',
       '**/__tests__/',
       '**/tests/',
