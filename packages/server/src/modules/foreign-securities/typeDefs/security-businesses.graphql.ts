@@ -29,7 +29,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Mark a security tradable (סחיר) or not. A non-tradable security's holding is booked to the foreign_securities_non_tradable financial account; regenerate the ledger of its charges to apply the change "
+    " Mark a security tradable (סחיר) or not. A non-tradable security's holding is booked to its securities account's non-tradable tax category for the currency; regenerate the ledger of its charges to apply the change "
     updateSecurityBusinessTradability(businessId: UUID!, isTradable: Boolean!): SecurityBusiness!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -126,7 +126,7 @@ export default gql`
     isEtf: Boolean
     isForeign: Boolean
     issuerCountryCode: String
-    " Tradable (סחיר) or not: picks the securities account its holding is booked to "
+    " Tradable (סחיר) or not: picks which of its securities account's tax categories its holding is booked to "
     isTradable: Boolean!
   }
 

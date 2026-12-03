@@ -234,7 +234,7 @@ import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26
 import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
 import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
 import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026-12-02T14-00-00.rls-scope-leumi-tables.js';
-import migration_2026_12_03T12_00_00_securities_is_tradable from './actions/2026-12-03T12-00-00.securities-is-tradable.js';
+import migration_2026_12_03T14_00_00_securities_tradability from './actions/2026-12-03T14-00-00.securities-tradability.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -473,7 +473,7 @@ export const MIGRATIONS = [
   migration_2026_11_26T12_00_00_add_leumi_tables,
   migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables,
   migration_2026_12_02T14_00_00_rls_scope_leumi_tables,
-  migration_2026_12_03T12_00_00_securities_is_tradable,
+  migration_2026_12_03T14_00_00_securities_tradability,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

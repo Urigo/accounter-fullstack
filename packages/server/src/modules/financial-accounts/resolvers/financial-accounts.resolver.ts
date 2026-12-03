@@ -155,6 +155,7 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                 financialAccountId: account.id,
                 currency: c.currency,
                 taxCategoryId: c.taxCategoryId,
+                nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
               })),
             });
         }
@@ -249,6 +250,10 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                       financialAccountId: account.id,
                       currency: inputTaxCategory.currency,
                       taxCategoryId: inputTaxCategory.taxCategoryId,
+                      nonTradableTaxCategoryId:
+                        inputTaxCategory.nonTradableTaxCategoryId === undefined
+                          ? currentTaxCategory.non_tradable_tax_category_id
+                          : inputTaxCategory.nonTradableTaxCategoryId,
                     }),
                 );
               } else {
@@ -258,6 +263,7 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                   financialAccountId: account.id,
                   currency: inputTaxCategory.currency,
                   taxCategoryId: inputTaxCategory.taxCategoryId,
+                  nonTradableTaxCategoryId: inputTaxCategory.nonTradableTaxCategoryId ?? null,
                 });
               }
             });
@@ -282,6 +288,7 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                   financialAccountId: account.id,
                   currency: c.currency,
                   taxCategoryId: c.taxCategoryId,
+                  nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
                 })),
               });
           }

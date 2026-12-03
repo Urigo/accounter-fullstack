@@ -408,6 +408,30 @@ export async function getFinancialAccountTaxCategoryId(
   return taxCategory.id;
 }
 
+/**
+ * The tax category a securities account holds non-tradable (לא סחיר) securities under in a
+ * currency, next to the account's usual (tradable) one
+ */
+export async function getFinancialAccountNonTradableTaxCategoryId(
+  injector: Injector,
+  transaction: Pick<IGetTransactionsByChargeIdsResult, 'account_id' | 'currency'>,
+): Promise<string> {
+  const taxCategory = await injector
+    .get(TaxCategoriesProvider)
+    .taxCategoryByFinancialAccountIdsAndCurrenciesLoader.load({
+      financialAccountId: transaction.account_id,
+      currency: transaction.currency as Currency,
+    });
+
+  if (!taxCategory?.non_tradable_tax_category_id) {
+    throw new LedgerError(
+      `Account id "${transaction.account_id}", with currency ${transaction.currency} is missing a non-tradable tax category`,
+    );
+  }
+
+  return taxCategory.non_tradable_tax_category_id;
+}
+
 export async function multipleForeignCurrenciesBalanceEntries(
   injector: Injector,
   defaultLocalCurrency: Currency,

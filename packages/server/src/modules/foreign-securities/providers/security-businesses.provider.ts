@@ -480,8 +480,8 @@ export class SecurityBusinessesProvider {
   }
 
   /**
-   * Marks a security tradable (סחיר) or not, which picks the securities account its holding is
-   * booked to. Ledgers already stored are left as they are.
+   * Marks a security tradable (סחיר) or not, which picks which of its securities account's tax
+   * categories its holding is booked to. Ledgers already stored are left as they are.
    */
   public async updateIsTradable(
     businessId: string,

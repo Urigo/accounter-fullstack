@@ -72,6 +72,7 @@ import {
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
 import {
+  getFinancialAccountNonTradableTaxCategoryId,
   getFinancialAccountTaxCategoryId,
   getLedgerBalanceInfo,
   LedgerError,
@@ -91,31 +92,49 @@ const MIN_AMOUNT = 0.005;
 const FOREIGN_SECURITIES_ACCOUNT_NUMBER = 'foreign_securities';
 
 /**
- * The same for non-tradable (לא סחיר) securities, which are kept under tax categories of their own:
- * a second FOREIGN_SECURITIES financial account, set up by the tenant with a tax category per
- * currency.
+ * Whether an execution's security is marked non-tradable (לא סחיר). A cash movement with no matched
+ * execution, or a security ingestion has not created a business for yet, counts as tradable.
  */
-const NON_TRADABLE_SECURITIES_ACCOUNT_NUMBER = 'foreign_securities_non_tradable';
-
-/**
- * The number of the securities account an execution's security is held in: the non-tradable one
- * when its security business is marked so, the tradable one otherwise — including a cash movement
- * with no matched execution, or a security ingestion has not created a business for yet.
- */
-async function securitiesAccountNumberOf(
+async function isNonTradable(
   injector: Injector,
   ownerId: string,
   execution: SecurityExecutionRow | undefined,
-): Promise<string> {
+): Promise<boolean> {
   if (!execution) {
-    return FOREIGN_SECURITIES_ACCOUNT_NUMBER;
+    return false;
   }
   const security = await injector
     .get(SecurityBusinessesProvider)
     .getSecurityBusinessOfExecution(ownerId, execution);
-  return security?.is_tradable === false
-    ? NON_TRADABLE_SECURITIES_ACCOUNT_NUMBER
-    : FOREIGN_SECURITIES_ACCOUNT_NUMBER;
+  return security?.is_tradable === false;
+}
+
+/**
+ * The tax category a security is held under in a currency: the securities account's usual one, or
+ * its non-tradable one when the security is marked so
+ */
+async function securitiesTaxCategoryIdOf(
+  injector: Injector,
+  ownerId: string,
+  securitiesAccount: Pick<IGetTransactionsByChargeIdsResult, 'account_id' | 'currency'>,
+  execution: SecurityExecutionRow | undefined,
+): Promise<string> {
+  return (await isNonTradable(injector, ownerId, execution))
+    ? getFinancialAccountNonTradableTaxCategoryId(injector, securitiesAccount)
+    : getFinancialAccountTaxCategoryId(injector, securitiesAccount);
+}
+
+/**
+ * A main transaction's entry with the security held under another tax category. The holding is the
+ * entry's counterparty side: credited when the entry is creditor-counterparty, debited otherwise.
+ */
+function withHoldingTaxCategory(
+  entry: StrictLedgerProto,
+  taxCategoryId: string,
+): StrictLedgerProto {
+  return entry.isCreditorCounterparty
+    ? { ...entry, creditAccountID1: taxCategoryId }
+    : { ...entry, debitAccountID1: taxCategoryId };
 }
 
 /** How a ledger error names a cash movement, so the user can find it in the charge */
@@ -602,8 +621,8 @@ async function distributionLedgerEntry(params: {
   locality: string;
   defaultLocalCurrency: Currency;
   execution: SecurityExecutionRow;
-  /** The owner's securities account of this number, null when the owner has none */
-  getSecuritiesAccountId: (accountNumber: string) => string | null;
+  /** The owner's foreign-securities account */
+  securitiesAccountId: string;
   /** The executions of the distribution's security in its account, shared across distributions */
   getHistory: (execution: SecurityExecutionRow) => Promise<SecurityExecutionRow[]>;
   taxCategories: SecuritiesTaxCategoryIds;
@@ -656,17 +675,12 @@ async function distributionLedgerEntry(params: {
       return null;
     }
 
-    const accountNumber = await securitiesAccountNumberOf(injector, ownerId, execution);
-    const securitiesAccountId = params.getSecuritiesAccountId(accountNumber);
-    if (!securitiesAccountId) {
-      throw new LedgerError(
-        `Cannot book ${distribution}: the securities account "${accountNumber}" is missing`,
-      );
-    }
-    const securitiesTaxCategoryId = await getFinancialAccountTaxCategoryId(injector, {
-      account_id: securitiesAccountId,
-      currency,
-    });
+    const securitiesTaxCategoryId = await securitiesTaxCategoryIdOf(
+      injector,
+      ownerId,
+      { account_id: params.securitiesAccountId, currency },
+      execution,
+    );
 
     const rate =
       currency === params.defaultLocalCurrency
@@ -780,23 +794,13 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
       execution => execution.owner_id === charge.owner_id,
     );
 
-    const securitiesAccounts = financialAccounts.filter(
+    const foreignSecuritiesAccountId = financialAccounts.find(
       account => account.type === 'FOREIGN_SECURITIES',
-    );
-    if (!securitiesAccounts.length) {
+    )?.id;
+
+    if (!foreignSecuritiesAccountId) {
       throw new GraphQLError('Foreign securities account is missing');
     }
-    // The tradable side falls back to any securities account that is not the non-tradable one, as
-    // distributions were booked before the two were told apart.
-    const getSecuritiesAccountId = (accountNumber: string): string | null =>
-      (
-        securitiesAccounts.find(account => account.account_number === accountNumber) ??
-        (accountNumber === FOREIGN_SECURITIES_ACCOUNT_NUMBER
-          ? securitiesAccounts.find(
-              account => account.account_number !== NON_TRADABLE_SECURITIES_ACCOUNT_NUMBER,
-            )
-          : undefined)
-      )?.id ?? null;
 
     const entriesPromises: Array<Promise<unknown>> = [];
     const financialAccountLedgerEntries: StrictLedgerProto[] = [];
@@ -865,15 +869,23 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
       let baseEntry: StrictLedgerProto;
       try {
         baseEntry = await ledgerEntryFromMainTransaction(
-          {
-            ...transaction,
-            source_reference: await securitiesAccountNumberOf(injector, charge.owner_id, execution),
-          },
+          { ...transaction, source_reference: FOREIGN_SECURITIES_ACCOUNT_NUMBER },
           injector,
           chargeId,
           charge.owner_id,
           mainBusinessId ?? undefined,
         );
+        if (await isNonTradable(injector, charge.owner_id, execution)) {
+          // the entry holds the security under the account's usual tax category: move it to the
+          // non-tradable one
+          baseEntry = withHoldingTaxCategory(
+            baseEntry,
+            await getFinancialAccountNonTradableTaxCategoryId(injector, {
+              account_id: foreignSecuritiesAccountId,
+              currency: transaction.currency,
+            }),
+          );
+        }
       } catch (e) {
         if (e instanceof LedgerError) {
           errors.add(e.message);
@@ -1009,7 +1021,7 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
         defaultLocalCurrency,
         execution,
         // owner-scoped, unlike a lookup by account number across the request's business scope
-        getSecuritiesAccountId,
+        securitiesAccountId: foreignSecuritiesAccountId,
         getHistory,
         taxCategories,
         errors,

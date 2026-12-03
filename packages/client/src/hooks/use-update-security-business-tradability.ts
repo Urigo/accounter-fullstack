@@ -32,7 +32,7 @@ export const useUpdateSecurityBusinessTradability = (): UseUpdateSecurityBusines
     select: data => data.updateSecurityBusinessTradability.isTradable,
     successToast: {
       description:
-        'Security tradability updated. Regenerate the ledger of its charges to book it to the other securities account.',
+        'Security tradability updated. Regenerate the ledger of its charges to book it under the other tax category.',
     },
   });
 
