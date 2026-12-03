@@ -1,6 +1,11 @@
 import type { ReactElement } from 'react';
 import { Building2, ChartLine, DollarSign, Info, Notebook } from 'lucide-react';
-import { ROUTES, type TaxCategoryTab } from '@/router/routes.js';
+import {
+  ROUTES,
+  TAX_CATEGORY_DEFAULT_TAB,
+  TAX_CATEGORY_TAB_LABELS,
+  type TaxCategoryTab,
+} from '@/router/routes.js';
 import { TaxCategoryPageFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
@@ -36,13 +41,13 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
   const tabs: EntityTab<TaxCategoryTab>[] = [
     {
       value: 'details',
-      label: 'Details',
+      label: TAX_CATEGORY_TAB_LABELS.details,
       icon: Info,
       content: <DetailsSection data={taxCategory} onSaved={onSaved} />,
     },
     {
       value: 'charges',
-      label: 'Charges',
+      label: TAX_CATEGORY_TAB_LABELS.charges,
       icon: DollarSign,
       content: (
         <EntityChargesSection
@@ -53,14 +58,14 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
     },
     {
       value: 'ledger',
-      label: 'Ledger',
+      label: TAX_CATEGORY_TAB_LABELS.ledger,
       icon: Notebook,
       // A category collects records for years on end, so it opens on the current year
       content: <LedgerSection entityId={taxCategory.id} defaultYear={new Date().getFullYear()} />,
     },
     {
       value: 'balance',
-      label: 'Balance',
+      label: TAX_CATEGORY_TAB_LABELS.balance,
       icon: ChartLine,
       // Like the ledger, it opens on the current year: the balance loads every matching charge
       content: (
@@ -73,7 +78,7 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
     },
     {
       value: 'businesses',
-      label: `Businesses (${taxCategory.businesses.length})`,
+      label: `${TAX_CATEGORY_TAB_LABELS.businesses} (${taxCategory.businesses.length})`,
       icon: Building2,
       content: (
         <BusinessesSection taxCategoryId={taxCategory.id} businesses={taxCategory.businesses} />
@@ -85,7 +90,7 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
     <EntityPageLayout
       header={<TaxCategoryHeader data={taxCategory} />}
       tabs={tabs}
-      defaultTab="details"
+      defaultTab={TAX_CATEGORY_DEFAULT_TAB}
     />
   );
 }
