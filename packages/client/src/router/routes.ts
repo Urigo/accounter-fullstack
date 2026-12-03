@@ -122,6 +122,18 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
 export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance', 'businesses'] as const;
 export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
 
+/** The tab the tax category page shows for a missing or unknown `?tab=` */
+export const TAX_CATEGORY_DEFAULT_TAB: TaxCategoryTab = 'details';
+
+/** What the tax category page's tabs and its breadcrumb call each tab */
+export const TAX_CATEGORY_TAB_LABELS: Record<TaxCategoryTab, string> = {
+  details: 'Details',
+  charges: 'Charges',
+  ledger: 'Ledger',
+  balance: 'Balance',
+  businesses: 'Businesses',
+};
+
 /** The `?tab=` values of the business page */
 export const BUSINESS_TABS = [
   'contact',
@@ -141,6 +153,27 @@ export const BUSINESS_TABS = [
 ] as const;
 export type BusinessTab = (typeof BUSINESS_TABS)[number];
 
+/** The tab the business page shows for a missing, unknown or disabled `?tab=` */
+export const BUSINESS_DEFAULT_TAB: BusinessTab = 'contact';
+
+/** What the business page's tabs and its breadcrumb call each tab */
+export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
+  contact: 'Contact',
+  config: 'Config',
+  charges: 'Charges',
+  transactions: 'Transactions',
+  documents: 'Documents',
+  ledger: 'Ledger',
+  balance: 'Balance',
+  security: 'Security',
+  contracts: 'Contracts',
+  integrations: 'Integrations',
+  charts: 'Charts',
+  accounts: 'Accounts',
+  admin: 'Admin',
+  'admin-config': 'Admin Config',
+};
+
 export type FinancialEntityTypename =
   'LtdFinancialEntity' | 'PersonalFinancialEntity' | 'TaxCategory';
 
@@ -150,6 +183,9 @@ export type FinancialEntityTypename =
  * business page (which redirects a tax category to its own page).
  */
 export type FinancialEntityRef = { id: string; __typename: FinancialEntityTypename | undefined };
+
+/** A financial entity to link to, with the name to show for it. */
+export type NamedFinancialEntityRef = FinancialEntityRef & { name: string };
 
 /** The page of a financial entity: a tax category has its own, every other entity is a business. */
 export function getFinancialEntityHref({ id, __typename }: FinancialEntityRef): string {

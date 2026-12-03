@@ -1,3 +1,4 @@
+import { getMembershipRole } from '../../helpers/memberships.js';
 import type { UserInfo } from '../../providers/index.js';
 
 /** The only role `runCronJobs` accepts (`@requiresRole(role: "business_owner")`). */
@@ -23,8 +24,6 @@ export function canRunManualAutomations(context: UserInfo['context'] | null | un
     return false;
   }
   return scope.every(
-    businessId =>
-      context.memberships.find(membership => membership.businessId === businessId)?.role ===
-      MANUAL_AUTOMATIONS_ROLE,
+    businessId => getMembershipRole(context, businessId) === MANUAL_AUTOMATIONS_ROLE,
   );
 }

@@ -27,6 +27,7 @@ export const LEDGER_SECTION_LIMIT = 10_000;
         fromAnyDate: $fromAnyDate
         toAnyDate: $toAnyDate
         limit: $limit
+        newestFirst: true
       }
     ) {
       id
@@ -68,7 +69,13 @@ export function LedgerSection({ entityId, defaultYear }: Props) {
     variables,
   });
 
-  const records = data?.ledgerRecordsByFilters ?? [];
+  // The query asks for newest first, so that a result capped at the limit leaves out the oldest
+  // records rather than the newest. The table shows rows in the order it gets them, so they are
+  // turned back to oldest first, the order the tab has always shown.
+  const records = useMemo(
+    () => [...(data?.ledgerRecordsByFilters ?? [])].reverse(),
+    [data?.ledgerRecordsByFilters],
+  );
 
   return (
     <Card>

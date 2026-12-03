@@ -222,11 +222,22 @@ describe('uploadLeumiIlsTransactions', () => {
     expect(await transactionsOf(businessA)).toHaveLength(1);
   });
 
-  it('refuses a row for an account that is not set up, naming the account', async () => {
-    await expect(
-      providerFor(businessA).uploadLeumiIlsTransactions([{ ...ilsTx, accountNumber: '111' }]),
-    ).rejects.toThrow(/No bank account 111 is set up/);
+  it('refuses an account that is not set up before storing anything, naming it', async () => {
+    const upload = providerFor(businessA).uploadLeumiIlsTransactions([
+      ilsTx,
+      { ...ilsTx, accountNumber: '111' },
+    ]);
+    await expect(upload).rejects.toThrow('Leumi account 111 is not set up in Accounter');
+    await expect(upload).rejects.toMatchObject({
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['111'] },
+    });
     expect(await transactionsOf(businessA)).toHaveLength(0);
+  });
+
+  it('does not take a credit card with the same number for the bank account', async () => {
+    await expect(
+      providerFor(businessA).uploadLeumiIlsTransactions([{ ...ilsTx, accountNumber: CARD }]),
+    ).rejects.toMatchObject({ extensions: { code: 'ACCOUNT_NOT_SET_UP' } });
   });
 });
 
@@ -249,6 +260,18 @@ describe('uploadLeumiForeignTransactions', () => {
     await providerFor(businessA).uploadLeumiForeignTransactions([foreignTx]);
     const again = await providerFor(businessA).uploadLeumiForeignTransactions([foreignTx]);
     expect(again).toMatchObject({ inserted: 0, skipped: 1 });
+  });
+
+  it('refuses an account that is not set up, naming it', async () => {
+    await expect(
+      providerFor(businessA).uploadLeumiForeignTransactions([
+        { ...foreignTx, accountNumber: '222' },
+      ]),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('Leumi account 222 is not set up in Accounter'),
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['222'] },
+    });
+    expect(await transactionsOf(businessA)).toHaveLength(0);
   });
 });
 
@@ -286,5 +309,17 @@ describe('uploadLeumiCreditCardTransactions', () => {
     expect(first).toMatchObject({ inserted: 2, skipped: 0 });
     const again = await provider.uploadLeumiCreditCardTransactions([cardTx]);
     expect(again).toMatchObject({ inserted: 0, skipped: 1 });
+  });
+
+  it('refuses a card that is not set up, naming it', async () => {
+    await expect(
+      providerFor(businessA).uploadLeumiCreditCardTransactions([
+        { ...cardTx, cardLast4: '3333' },
+      ]),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('Leumi card ending 3333 is not set up in Accounter'),
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['3333'] },
+    });
+    expect(await transactionsOf(businessA)).toHaveLength(0);
   });
 });

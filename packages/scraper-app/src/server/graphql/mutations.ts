@@ -8,6 +8,7 @@ import { parseLeumiAmount } from '@accounter/modern-poalim-scraper';
 import {
   IsracardTransactionInput,
   MaxTransactionInput,
+  PayoneerTransactionInput,
   UploadAmexTransactionsMutationVariables,
   UploadIsracardTransactionsMutationVariables,
   UploadLeumiCreditCardTransactionsMutationVariables,
@@ -16,6 +17,7 @@ import {
   UploadOtsarHahayalCreditCardTransactionsMutationVariables,
   UploadOtsarHahayalForeignTransactionsMutationVariables,
   UploadOtsarHahayalIlsTransactionsMutationVariables,
+  UploadPayoneerTransactionsMutationVariables,
   UploadPoalimDepositTaxEventsMutationVariables,
   UploadPoalimForeignTransactionsMutationVariables,
   UploadPoalimIlsTransactionsMutationVariables,
@@ -36,6 +38,7 @@ import type {
   OtsarHahayalCreditCardData,
   OtsarHahayalIlsData,
 } from '../scrapers/otsar-hahayal.js';
+import type { PayoneerActivityItem, PayoneerData } from '../scrapers/payoneer.js';
 import { DecoratedSwiftTransactions } from '../scrapers/poalim.js';
 import {
   convertNumberDateToString,
@@ -1434,4 +1437,64 @@ export function poalimDepositTaxEventsVars(
     };
   });
   return { events } satisfies UploadPoalimDepositTaxEventsMutationVariables;
+}
+
+export const UPLOAD_PAYONEER = /* GraphQL */ `
+  mutation UploadPayoneerTransactions($transactions: [PayoneerTransactionInput!]!) {
+    uploadPayoneerTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+/**
+ * One Payoneer activity item as the server stores it. `amount` is the change to the balance,
+ * fee included, and `fee` is what Payoneer took out of it, always as a deduction: the details
+ * report it negative on the main data but positive on some screens.
+ */
+export function toPayoneerTransactionInput(item: PayoneerActivityItem): PayoneerTransactionInput {
+  const main = item.details.activityMainData;
+  const details = item.details.activityDetails ?? {};
+  return {
+    accountId: String(main.EntityId),
+    transactionId: String(main.ActivityItemId),
+    activityType: main.ActivityTypeId,
+    status: main.ActivityItemStatus ?? null,
+    activityDate: main.ActivityDate,
+    currency: main.Currency,
+    amount: main.Amount,
+    fee: main.Fee ? -Math.abs(main.Fee) : 0,
+    balance: main.Balance ?? null,
+    description: item.description,
+    counterpartyName: details.InitiatorName ?? details.DisplayName ?? null,
+    paymentDescription:
+      details.PaymentDescription ?? details.UserDescription ?? main.UserDescription ?? null,
+    receivingAccount: details.PseudoAccount ?? main.GLPSAccountNumber ?? null,
+    transferId: details.LoadId ?? null,
+    targetAccount: details.AccountNumber ?? null,
+    grossAmount: details.SourceAmount ?? null,
+    amountSent: details.AmountLoaded ?? null,
+    rawData: JSON.stringify(item.details),
+  };
+}
+
+export function payoneerVars(data: PayoneerData): UploadPayoneerTransactionsMutationVariables {
+  return { transactions: data.items.map(toPayoneerTransactionInput) };
 }

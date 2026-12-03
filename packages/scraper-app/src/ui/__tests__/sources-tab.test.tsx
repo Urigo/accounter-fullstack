@@ -94,6 +94,30 @@ describe('SourcesTab', () => {
     });
   });
 
+  it('adds a payoneer source, explaining the verification step', async () => {
+    const fetchMock = mockFetch([]);
+    render(<SourcesTab />);
+    await waitFor(() => screen.getByText(/no sources/i));
+
+    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'payoneer');
+    await userEvent.click(screen.getByRole('button', { name: /add source/i }));
+
+    expect(screen.getByText(/verification code/i)).toBeTruthy();
+    await userEvent.type(screen.getByLabelText(/email/i), 'someone@example.com');
+    await userEvent.type(screen.getByLabelText(/^password/i), 'pass456');
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^save$/i })).toBeNull();
+    });
+    const post = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
+    expect(JSON.parse(post![1]!.body as string)).toMatchObject({
+      type: 'payoneer',
+      username: 'someone@example.com',
+      password: 'pass456',
+    });
+  });
+
   it('opens edit form with existing values', async () => {
     const sources: SourceConfig[] = [
       { id: 's1', type: 'max', username: 'maxuser', password: 'pw', nickname: 'Max Account' },

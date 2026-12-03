@@ -1,12 +1,10 @@
 import { type ReactElement } from 'react';
-import type { FinancialEntityRef } from '@/router/routes.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { FinancialEntityLink } from '../common/financial-entity-link.js';
 
-type Account = FinancialEntityRef & { name: string };
-
 type Props = {
-  account?: Account | null;
-  diffAccount?: Account | null;
+  account?: NamedFinancialEntityRef | null;
+  diffAccount?: NamedFinancialEntityRef | null;
 };
 
 export const CounterpartyCell = ({ account, diffAccount }: Props): ReactElement => {
