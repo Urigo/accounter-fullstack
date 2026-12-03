@@ -32,6 +32,7 @@
     "build-env.ts",
     "split-graphql-documents.ts",
     "relay-compiler-plugin.ts",
+    "mirror-charge-expansion.ts",
     ".storybook/**/*"
   ]
 }
