@@ -4,6 +4,7 @@ import type {
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
+import { parseLeumiAmount } from '@accounter/modern-poalim-scraper';
 import {
   IsracardTransactionInput,
   MaxTransactionInput,
@@ -1220,9 +1221,7 @@ function leumiIsraelDate(instant: string): string {
 
 /** `1,234.56` → `1234.56`; an empty cell is 0. */
 function leumiAmount(value: string): number {
-  if (value === '') return 0;
-  if (!/^-?\d{1,3}(,\d{3})*\.\d{2}$/.test(value)) throw new Error(`Not a Leumi amount: "${value}"`);
-  return Number(value.replace(/,/g, ''));
+  return value === '' ? 0 : parseLeumiAmount(value);
 }
 
 export function leumiIlsVars(ilsData: LeumiIlsData[]): UploadLeumiIlsTransactionsMutationVariables {

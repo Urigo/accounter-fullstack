@@ -88,3 +88,9 @@ export async function init({
 export * from './zod-schemas/types.js';
 export { HapoalimOptions } from './scrapers/hapoalim.js';
 export type * from './scrapers/leumi/index.js';
+export {
+  LeumiLoginError,
+  LeumiRequestError,
+  mapLeumiCurrencyLabel,
+  parseLeumiAmount,
+} from './scrapers/leumi/index.js';
