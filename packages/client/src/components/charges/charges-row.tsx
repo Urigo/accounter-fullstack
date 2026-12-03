@@ -103,6 +103,7 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
   // the re-threading below has to happen on every render — not just on mount.
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onChange = refetchCharge;
+  // No store to write the saved charge into, so the row is loaded again.
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onSaved = refetchCharge;
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation

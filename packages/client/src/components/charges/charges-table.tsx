@@ -28,6 +28,7 @@ import {
   ChargesTableVatFieldsFragmentDoc,
   MissingChargeInfo,
   type ChargeForChargesTableFieldsFragment,
+  type ChargeMutationResultFieldsFragmentDoc,
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import type { ChargeType } from '../../helpers/index.js';
@@ -111,16 +112,26 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
   }
 `;
 
+/** What a charge mutation hands back: the fields of a charges-table row. */
+export type SavedCharge = FragmentType<typeof ChargeMutationResultFieldsFragmentDoc>;
+
 export interface ChargeRow {
   id: string;
   /** Loads the charge again from the server. For an action that did not hand back the row. */
   onChange: () => void;
   /**
-   * For an edit whose mutation result already carried the row's fields (see `ChargesTableRowFields`).
-   * No table reads a mutation's result today, so every table loads the charge again, as `onChange`
-   * does. The two stay apart so that a table that does read it can skip that request.
+   * For an edit whose mutation result carried the row's fields (see `ChargesTableRowFields`), which
+   * the caller passes along as `saved`. A table whose rows come from a store (All Charges, on
+   * Relay) writes them into it, and sends nothing. The urql tables have no store, so they load the
+   * charge again, as `onChange` does; so does any table when `saved` is not given.
    */
-  onSaved: () => void;
+  onSaved: (saved?: SavedCharge) => void;
+  /**
+   * For a change of the accountant status, which the mutation answers with the new status alone.
+   * A table whose rows come from a store sets this and writes the status into it. Where it is not
+   * set, the row is loaded again through `onSaved`.
+   */
+  onApprovalSaved?: (status: AccountantStatus) => void;
   /**
    * `onChange`, plus a refresh of the charge's expansion in expand-all mode. For actions that
    * change what the expansion shows, such as a document upload.

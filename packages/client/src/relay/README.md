@@ -111,10 +111,13 @@ place in its parent. Add to that list before selecting another field whose items
 
 - The table cells and columns of `components/charges`. They take plain props, so the Relay list
   builds the same `ChargeRow` objects from its own fragment (`all-charges/charge-rows.ts`).
-- The mutation hooks in `src/hooks`. A cell still saves through urql, and urql's result does not
-  reach Relay's store. So after an edit the row reads its charge again, by id
-  (`ChargeRowsRefetchQuery`). A mutation that ran through Relay would update the row from its own
-  response and save that request.
+- The mutation hooks in `src/hooks`. Every edit still saves through urql. What happens next depends
+  on what the mutation hands back:
+  - **The row's fields** (`UpdateCharge`, used by the tags cell): the cell passes the charge to
+    `onSaved`, and `writeSavedCharge` files it into the store. No request. A test checks that the
+    mutation returns every field the row fragment reads.
+  - **The new accountant status**: `writeAccountantApproval` sets it on the charge. No request.
+  - **Anything else**: the row reads its charge again by id (`ChargeRowsRefetchQuery`).
 - The sections of the expanded details (see above).
 
 ## The network layer

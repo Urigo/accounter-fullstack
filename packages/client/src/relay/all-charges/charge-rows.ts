@@ -1,9 +1,10 @@
-import { graphql } from 'react-relay';
+import { commitLocalUpdate, graphql } from 'react-relay';
+import { createOperationDescriptor, getRequest, type Environment } from 'relay-runtime';
 import type { ChargeRows_charges$data } from '../__generated__/ChargeRows_charges.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
 import type { CounterpartyProps } from '../../components/charges/cells/counterparty.js';
 import { getDateProps } from '../../components/charges/cells/date.js';
-import type { ChargeRow } from '../../components/charges/charges-table.js';
+import type { ChargeRow, SavedCharge } from '../../components/charges/charges-table.js';
 import {
   shouldHaveCounterparty,
   shouldHaveTaxCategory,
@@ -114,12 +115,49 @@ export const chargeRowRefetchQuery = graphql`
   }
 `;
 
+/**
+ * Only ever written, never fetched: its shape is how a charge that a urql mutation handed back
+ * (the fields of a row, see `ChargeMutationResultFields`) is filed into the store. `Query.charge`
+ * returns a `Charge`, the type the row fragment is on, so the payload needs nothing but the charge.
+ */
+const chargeRowWriteQuery = graphql`
+  query ChargeRowsWriteQuery($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      ...ChargeRows_charges
+    }
+  }
+`;
+
+/**
+ * Writes a charge that a mutation handed back into the store, so its row shows the edit with no
+ * request. The mutation ran through urql; its result carries the fields `ChargeRows_charges`
+ * selects, which a test keeps true.
+ */
+export function writeSavedCharge(environment: Environment, saved: SavedCharge): void {
+  const charge = saved as unknown as { id: string };
+  environment.commitPayload(
+    createOperationDescriptor(getRequest(chargeRowWriteQuery), { chargeId: charge.id }),
+    { charge },
+  );
+}
+
+/** Writes a charge's new accountant status into the store. */
+export function writeAccountantApproval(
+  environment: Environment,
+  chargeId: string,
+  status: ChargeData['accountantApproval'],
+): void {
+  commitLocalUpdate(environment, store => {
+    store.get(chargeId)?.setValue(status, 'accountantApproval');
+  });
+}
+
 type ChargeData = ChargeRows_charges$data[number];
 
 /** What a row's cells call after they changed the charge (see `ChargeRow` in the charges table). */
 export type ChargeRowHandlers = Pick<
   ChargeRow,
-  'onChange' | 'onSaved' | 'onChangeWithExpansion' | 'onDelete'
+  'onChange' | 'onSaved' | 'onApprovalSaved' | 'onChangeWithExpansion' | 'onDelete'
 >;
 
 /**
