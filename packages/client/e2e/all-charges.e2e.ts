@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { ACME, EDITABLE, GLOBEX, MERGEABLE, WINDOW_SIZE } from './data.js';
+import { ACME, EDITABLE, GLOBEX, MERGEABLE, TAGGABLE, WINDOW_SIZE } from './data.js';
 import {
   chargeRow,
   chargesCount,
@@ -654,6 +654,51 @@ test.describe('edits in a row', () => {
     } finally {
       await proxy.close();
     }
+  });
+
+  /**
+   * Accepting the tags a row suggests saves them, and the saved charge is written into the store.
+   * A write that left out what marks the charge as a Charge once made the open details of every
+   * charge of its type read as "not a charge", and show an error.
+   */
+  test('accepting the suggested tags updates the row and keeps its open details', async ({
+    page,
+  }) => {
+    const [TAGGED] = TAGGABLE.descriptions as [string];
+    const calls = trackChargesList(page);
+    const operations = trackOperations(page);
+    await page.goto(
+      chargesUrl({ freeText: TAGGABLE.search, sortBy: { asc: true, field: 'DATE' } }),
+    );
+    await expectCharges(page, [TAGGED]);
+    const row = chargeRow(page, TAGGED).first();
+    await row.getByRole('button').last().click();
+    await expect(page.getByText('Reference#')).toBeVisible();
+    // The suggestion arrives with the row's deferred part.
+    const accept = row.locator('button:has(svg.lucide-check)');
+    await expect(accept).toBeVisible();
+    await settle(page);
+    const before = operations.length;
+
+    await accept.click();
+
+    // The row shows the tag as its own: nothing is left to accept.
+    await expect(accept).toBeHidden();
+    await expect(row).toContainText(TAGGABLE.suggestedTag!);
+    await settle(page);
+    // The save offers to tag similar charges too; that dialog is not what this test is about.
+    const dialog = page.getByRole('dialog');
+    if (await dialog.isVisible()) {
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    }
+
+    await expect(page.getByText('Reference#')).toBeVisible();
+    await expect(page.getByText('Error fetching extended information')).toBeHidden();
+    // The saved charge goes into the store: neither the row nor the list is read again.
+    const sent = ofTheEdit(operations.slice(before)).filter(name => name !== 'SimilarCharges');
+    expect(sent).toEqual(['UpdateCharge']);
+    expect(calls).toHaveLength(1);
   });
 
   test('a deleted charge stays out of the list when another row is edited', async ({ page }) => {
