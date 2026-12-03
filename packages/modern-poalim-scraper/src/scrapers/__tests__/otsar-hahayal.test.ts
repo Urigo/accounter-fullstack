@@ -1,16 +1,52 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { launch, newContext, newPage, browserClose, loginAndGetUserData } = vi.hoisted(() => {
-  const browserClose = vi.fn(async () => undefined);
-  const newPage = vi.fn(async () => ({}));
-  const newContext = vi.fn(async (_options?: Record<string, unknown>) => ({ newPage }));
-  const launch = vi.fn(async (_options?: Record<string, unknown>) => ({
-    newContext,
-    close: browserClose,
-  }));
-  const loginAndGetUserData = vi.fn(async (): Promise<Record<string, string>> => ({}));
-  return { launch, newContext, newPage, browserClose, loginAndGetUserData };
-});
+const {
+  launch,
+  newContext,
+  newPage,
+  browserClose,
+  loginAndGetUserData,
+  page,
+  newCDPSession,
+  cdpSend,
+  evaluate,
+} = vi.hoisted(() => {
+    const browserClose = vi.fn(async () => undefined);
+    const loginAndGetUserData = vi.fn(async (): Promise<Record<string, string>> => ({}));
+    const cdpSend = vi.fn(async (_method: string, _params: unknown) => undefined);
+    const newCDPSession = vi.fn(async (_page: unknown) => ({ send: cdpSend }));
+    const evaluate = vi.fn(
+      async () =>
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.7000.1 Safari/537.36',
+    );
+    const context = {
+      on: vi.fn(),
+      newCDPSession,
+      browser: () => ({ version: () => '158.0.7000.1' }),
+    };
+    const page = { evaluate, context: () => context, isClosed: () => false };
+    const newPage = vi.fn(async () => page);
+    const newContext = vi.fn(async (_options?: Record<string, unknown>) => ({
+      ...context,
+      newPage,
+    }));
+    const launch = vi.fn(async (_options?: Record<string, unknown>) => ({
+      newContext,
+      close: browserClose,
+      version: () => '158.0.7000.1',
+    }));
+    return {
+      launch,
+      newContext,
+      newPage,
+      browserClose,
+      loginAndGetUserData,
+      page,
+      newCDPSession,
+      cdpSend,
+      evaluate,
+    };
+  });
 
 vi.mock('playwright', () => ({ chromium: { launch } }));
 vi.mock('../otsar-hahayal/login-fetch-user-data.js', () => ({ loginAndGetUserData }));
@@ -65,6 +101,36 @@ describe('otsarHahayal browser launch', () => {
     await run({}, { headless: true });
     expect(newContext).toHaveBeenCalledWith({ acceptDownloads: true });
     expect(newContext.mock.calls[0]?.[0]).not.toHaveProperty('userAgent');
+  });
+
+  it('applies the user-agent override to the page before logging in', async () => {
+    await run({}, { userAgent: 'UA/1.0' });
+
+    expect(newCDPSession).toHaveBeenCalledWith(page);
+    expect(cdpSend).toHaveBeenCalledWith(
+      'Network.setUserAgentOverride',
+      expect.objectContaining({
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.7000.1 Safari/537.36',
+        platform: 'Win32',
+      }),
+    );
+    expect(loginAndGetUserData).toHaveBeenCalledWith(credentials, page);
+    expect(cdpSend.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(loginAndGetUserData).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it('still runs when the override cannot be applied', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    evaluate.mockRejectedValueOnce(new Error('page crashed'));
+
+    await run();
+
+    expect(warn).toHaveBeenCalledWith('Failed to set user agent override:', expect.any(Error));
+    expect(loginAndGetUserData).toHaveBeenCalledTimes(1);
+    expect(browserClose).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });
 
