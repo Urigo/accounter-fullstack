@@ -9,10 +9,19 @@ import type {
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { IsracardAmexScraperIngestionProvider } from '../isracard-amex-scraper-ingestion.provider.js';
+import {
+  createTestBusiness,
+  removeAccountsOf,
+  setUpAccount,
+  uniqueNumber,
+  unusedNumber,
+} from './financial-accounts.fixtures.js';
 
 let pool: Pool;
 let provider: IsracardAmexScraperIngestionProvider;
+let businessId: string;
 
 const TRIGGER_TABLES = [
   'isracard_creditcard_transactions',
@@ -44,7 +53,15 @@ beforeAll(async () => {
   await runMigrationsIfNeeded(pool);
   const dbProvider = new DBProvider(pool);
   const dbClient = new TenantAwareDBClient(dbProvider, createMockAuthContextProvider());
-  provider = new IsracardAmexScraperIngestionProvider(dbClient);
+  provider = new IsracardAmexScraperIngestionProvider(
+    dbClient,
+    new ScraperAccountSetupProvider(dbClient),
+  );
+
+  businessId = await createTestBusiness(pool, `Isracard Amex Ingestion ${uniqueNumber(6)}`);
+  for (const card of ['1234', '5678']) {
+    await setUpAccount(pool, { accountNumber: card, type: 'CREDIT_CARD', ownerId: businessId });
+  }
 
   // Disable triggers so inserts don't cascade into charges/transactions,
   // which require financial_accounts and owner_id to be set up.
@@ -54,6 +71,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (businessId) await removeAccountsOf(pool, businessId);
   for (const table of TRIGGER_TABLES) {
     await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
   }
@@ -68,6 +86,13 @@ async function truncate(table: string) {
   // empties those for every integration suite running concurrently (and takes ACCESS EXCLUSIVE
   // locks on them). Triggers are disabled in beforeAll, so no dependent rows exist here.
   await pool.query(`DELETE FROM accounter_schema.${table}`);
+}
+
+async function countRows(table: string): Promise<number> {
+  const { rows } = await pool.query<{ count: string }>(
+    `SELECT count(*) FROM accounter_schema.${table}`,
+  );
+  return Number(rows[0].count);
 }
 
 // ── Isracard ──────────────────────────────────────────────────────────────────
@@ -141,6 +166,44 @@ describe('uploadIsracardTransactions', () => {
       },
     ]);
   });
+
+  it('refuses a card that is not set up before storing anything, naming it', async () => {
+    const missing = String(await unusedNumber(pool, 4));
+    const upload = provider.uploadIsracardTransactions([
+      baseTx,
+      { ...baseTx, card: missing, voucherNumber: 9003 },
+    ]);
+    await expect(upload).rejects.toThrow(
+      `Isracard card ending ${missing} is not set up in Accounter`,
+    );
+    await expect(upload).rejects.toMatchObject({
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [missing] },
+    });
+    expect(await countRows('isracard_creditcard_transactions')).toBe(0);
+  });
+
+  it('looks a card up as the trigger does, by its number as an integer', async () => {
+    const card = await unusedNumber(pool, 3);
+    await setUpAccount(pool, { accountNumber: card, type: 'CREDIT_CARD', ownerId: businessId });
+    const result = await provider.uploadIsracardTransactions([{ ...baseTx, card: `0${card}` }]);
+    expect(result.inserted).toBe(1);
+  });
+
+  it('takes summary rows of a card that is not set up, which the trigger skips', async () => {
+    const missing = String(await unusedNumber(pool, 4));
+    const result = await provider.uploadIsracardTransactions([
+      { ...baseTx, card: missing, voucherNumber: 9004, supplierName: 'סך חיוב בש"ח:' },
+      {
+        ...baseTx,
+        card: missing,
+        voucherNumber: 9005,
+        supplierName: null,
+        fullSupplierNameOutbound: 'TOTAL FOR DATE',
+      },
+      { ...baseTx, card: missing, voucherNumber: 9006, supplierName: 'דמי כרטיס הנחה', paymentSum: '0.00' },
+    ]);
+    expect(result.inserted).toBe(3);
+  });
 });
 
 // ── Amex ──────────────────────────────────────────────────────────────────────
@@ -173,5 +236,18 @@ describe('uploadAmexTransactions', () => {
     const result = await provider.uploadAmexTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
+  });
+
+  it('refuses a card that is not set up before storing anything, naming it', async () => {
+    const missing = String(await unusedNumber(pool, 4));
+    const upload = provider.uploadAmexTransactions([
+      baseTx,
+      { ...baseTx, card: missing, voucherNumber: 8002 },
+    ]);
+    await expect(upload).rejects.toThrow(`Amex card ending ${missing} is not set up in Accounter`);
+    await expect(upload).rejects.toMatchObject({
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [missing] },
+    });
+    expect(await countRows('amex_creditcard_transactions')).toBe(0);
   });
 });

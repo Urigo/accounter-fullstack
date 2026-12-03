@@ -9,6 +9,7 @@ import type {
   ScraperUploadResult,
 } from '../../../__generated__/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { isracardAmexLooksUpCard } from '../helpers/account-setup.helper.js';
 import { formatValue } from '../helpers/utils.helper.js';
 import { validateIsracardAmexTransactions } from '../helpers/validators.helper.js';
 import type {
@@ -23,6 +24,7 @@ import type {
   IUploadIsracardTransactionsQuery,
   IUploadIsracardTransactionsResult,
 } from '../types.js';
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 const fetchIsracardByCards = sql<IFetchIsracardByCardsQuery>`
   SELECT
@@ -525,7 +527,26 @@ function toInsertedTransactionSummary(
   global: true,
 })
 export class IsracardAmexScraperIngestionProvider {
-  constructor(private db: TenantAwareDBClient) {}
+  constructor(
+    private db: TenantAwareDBClient,
+    private accountSetup: ScraperAccountSetupProvider,
+  ) {}
+
+  /**
+   * The triggers look the card up by `card::TEXT`, but only for rows that are not summary rows
+   * (totals, a zero card fee), which they store without a transaction.
+   */
+  private async assertCardsSetUp(
+    source: string,
+    validated: ReturnType<typeof validateIsracardAmexTransactions>,
+  ): Promise<void> {
+    await this.accountSetup.assertAccountsSetUp(
+      { source, kind: 'card' },
+      validated
+        .filter(t => isracardAmexLooksUpCard(t))
+        .map(t => ({ number: t.card == null ? null : String(t.card) })),
+    );
+  }
 
   async uploadIsracardTransactions(
     transactions: readonly IsracardTransactionInput[],
@@ -540,6 +561,7 @@ export class IsracardAmexScraperIngestionProvider {
       };
 
     const validated = validateIsracardAmexTransactions(transactions);
+    await this.assertCardsSetUp('Isracard', validated);
 
     const cards = [
       ...new Set(validated.map(t => t.card).filter((c): c is number => Number.isFinite(c))),
@@ -608,6 +630,7 @@ export class IsracardAmexScraperIngestionProvider {
       };
 
     const validated = validateIsracardAmexTransactions(transactions);
+    await this.assertCardsSetUp('Amex', validated);
 
     const cards = [
       ...new Set(validated.map(t => t.card).filter((c): c is number => Number.isFinite(c))),

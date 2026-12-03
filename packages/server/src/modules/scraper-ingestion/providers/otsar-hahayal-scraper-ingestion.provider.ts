@@ -13,6 +13,7 @@ import { instantToTimelessDate } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import { BANK_CODES } from '../helpers/account-setup.helper.js';
 import { formatValue, toCalendarDate } from '../helpers/utils.helper.js';
 import type {
   IFetchOtsarHahayalCreditCardByKeysQuery,
@@ -28,6 +29,7 @@ import type {
   IUploadOtsarHahayalIlsTransactionsQuery,
   IUploadOtsarHahayalIlsTransactionsResult,
 } from '../types.js';
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 // The three dedup lookups below filter on `owner_id`, the uploading business. RLS reads these
 // tables through the request's scope, so without it a multi-business scope would also return
@@ -394,6 +396,7 @@ export class OtsarHahayalScraperIngestionProvider {
   constructor(
     private db: TenantAwareDBClient,
     private authContextProvider: AuthContextProvider,
+    private accountSetup: ScraperAccountSetupProvider,
   ) {}
 
   private async getBusinessId() {
@@ -428,6 +431,17 @@ export class OtsarHahayalScraperIngestionProvider {
     const branchNumbers = transactions
       .map(t => t.branchNumber ?? null)
       .filter((n): n is number => n !== null);
+
+    // The trigger looks the account up by `account_number::TEXT` among bank accounts, and needs
+    // it to have an owner.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Otsar HaHayal', kind: 'bank', type: 'BANK_ACCOUNT', legacyOwner: 'not-null' },
+      transactions.map(t => ({
+        number: String(t.accountNumber),
+        bankNumber: BANK_CODES.OTSAR_HAHAYAL,
+        branchNumber: t.branchNumber,
+      })),
+    );
 
     const businessId = await this.getBusinessId();
 
@@ -551,6 +565,17 @@ export class OtsarHahayalScraperIngestionProvider {
       .map(t => t.reference ?? null)
       .filter((r): r is string => r !== null);
 
+    // The trigger looks the account up by `account::TEXT` among bank accounts, and needs it to have
+    // an owner.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Otsar HaHayal', kind: 'bank', type: 'BANK_ACCOUNT', legacyOwner: 'not-null' },
+      transactions.map(t => ({
+        number: String(t.account),
+        bankNumber: BANK_CODES.OTSAR_HAHAYAL,
+        branchNumber: t.branch,
+      })),
+    );
+
     const businessId = await this.getBusinessId();
 
     const existing = await fetchOtsarHahayalForeignByKeys.run(
@@ -645,6 +670,13 @@ export class OtsarHahayalScraperIngestionProvider {
     const resourceIds = [...new Set(transactions.map(t => t.resourceId))];
     const cardTypes = [...new Set(transactions.map(t => t.cardType))];
     const dates = transactions.map(t => toCalendarDate(t.date));
+
+    // The trigger looks the card up by `masked_pan` among credit cards, and needs it to have an
+    // owner.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Otsar HaHayal', kind: 'card', type: 'CREDIT_CARD', legacyOwner: 'not-null' },
+      transactions.map(t => ({ number: t.maskedPan })),
+    );
 
     const businessId = await this.getBusinessId();
 
