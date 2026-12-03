@@ -7,6 +7,10 @@ import { ClientError } from 'graphql-request';
  * transaction in the variables — in its message, which buries the one line that
  * matters (the server's error) under kilobytes of JSON. This keeps the server's
  * message and code, and nothing of the payload.
+ *
+ * Nor is the `ClientError` kept as the `cause`: it holds that same request, so any log
+ * that prints the error with its cause (`console.error({ err })` does) would write every
+ * uploaded transaction (account numbers, amounts, balances, descriptions) to the log.
  */
 export class UploadError extends Error {
   override name = 'UploadError';
@@ -35,14 +39,11 @@ function describeClientError(error: ClientError, operation: string): UploadError
     return new UploadError(
       `Accounter server rejected the API key (HTTP ${status}) while running ${operation}`,
       'Check the API key in the scraper settings.',
-      { cause: error },
     );
   }
 
   if (!errors?.length) {
-    return new UploadError(`Accounter server returned HTTP ${status} for ${operation}`, undefined, {
-      cause: error,
-    });
+    return new UploadError(`Accounter server returned HTTP ${status} for ${operation}`);
   }
 
   const message = errors.map(e => e.message).join('; ');
@@ -59,7 +60,6 @@ function describeClientError(error: ClientError, operation: string): UploadError
     // The server already prefixes its own messages with the operation name.
     message.startsWith(operation) ? message : `${operation} failed: ${message}`,
     details.size > 0 ? [...details].join('\n') : undefined,
-    { cause: error },
   );
 }
 

@@ -246,7 +246,8 @@ export function useRunSocket(): UseRunSocketResult {
           case 'task-accounts-found': {
             const state = get(msg.sourceId);
             const accountSteps: AccountStep[] = msg.accounts.map(a => ({
-              accountId: `${a.branchNumber}-${a.accountNumber}`,
+              accountId:
+                a.branchNumber === null ? a.accountNumber : `${a.branchNumber}-${a.accountNumber}`,
             }));
             next.set(msg.sourceId, { ...state, accountSteps });
             break;
