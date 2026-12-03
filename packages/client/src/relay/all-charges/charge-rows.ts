@@ -98,13 +98,18 @@ export const chargeRowDeferredFragment = graphql`
   }
 `;
 
-/** One charge again from the server: its row, then its deferred parts. For after an edit. */
+/**
+ * One charge again from the server, for after an edit: its row, then the row's deferred parts, and
+ * with `withDetails` its expanded details too (`charge-expansion.ts`), so that a charge whose
+ * details are open is brought up to date in one request.
+ */
 export const chargeRowRefetchQuery = graphql`
-  query ChargeRowsRefetchQuery($id: ID!) {
+  query ChargeRowsRefetchQuery($id: ID!, $withDetails: Boolean!) {
     node(id: $id) {
       # An alias each, as Relay asks for a fragment on Charge under a field that returns any Node.
       ...ChargeRows_charges @alias(as: "row")
       ...ChargeRowsDeferred_charge @alias(as: "deferred") @defer
+      ...ChargeExpansion_charge @alias(as: "details") @include(if: $withDetails)
     }
   }
 `;

@@ -9,6 +9,7 @@ import {
   firstWindows,
   groupFilter,
   isChargesList,
+  isOperation,
   paginationOf,
   recordErrorToasts,
   requestDone,
@@ -17,6 +18,7 @@ import {
   shownCharges,
   startHoldingProxy,
   trackChargesList,
+  trackOperationCalls,
   trackOperations,
   urlFilter,
 } from './helpers.js';
@@ -300,21 +302,136 @@ test('a list that fails to load says so, and loads on a second try', async ({ pa
   expect(calls.length).toBeLessThanOrEqual(3);
 });
 
-test('expanding a row shows the charge’s details under it', async ({ page }) => {
-  trackChargesList(page);
-  await page.goto(chargesUrl(GLOBEX_FILTER));
-  await expectCharges(page, GLOBEX.descriptions);
+/**
+ * The details under an expanded row. They are read through Relay too: one request for the charge
+ * (`ChargeExpansionQuery`), each section deferred, kept in the store once fetched.
+ */
+test.describe('expanding a row', () => {
   const [first, second] = GLOBEX.descriptions as [string, string];
 
-  // The last button of the row; its tooltip reads "Expand info".
-  await chargeRow(page, first).getByRole('button').last().click();
+  /** The row under a charge's row, which holds its details while it is expanded. */
+  function detailsOf(page: Page, description: string) {
+    return page
+      .locator('table tbody > tr')
+      .filter({ hasText: description })
+      .locator('xpath=following-sibling::tr[1]');
+  }
 
-  // The details open in a row of their own, right under the charge and above the next one.
-  const details = page.locator('table tbody > tr').nth(1);
-  await expect(details.getByRole('button', { name: 'Transactions' })).toBeVisible();
-  await expect(details).not.toContainText(second);
-  await settle(page);
-  await expectCharges(page, GLOBEX.descriptions);
+  /** The last button of a row; its tooltip reads "Expand info". */
+  function expandButton(page: Page, description: string) {
+    return chargeRow(page, description).first().getByRole('button').last();
+  }
+
+  test('shows the details under the row, with one request', async ({ page }) => {
+    trackChargesList(page);
+    const calls = trackOperationCalls(page, 'ChargeExpansion');
+    await page.goto(chargesUrl(GLOBEX_FILTER));
+    await expectCharges(page, GLOBEX.descriptions);
+
+    await expandButton(page, first).click();
+
+    const details = detailsOf(page, first);
+    await expect(details.getByRole('button', { name: 'Transactions' })).toBeVisible();
+    // The section's own table, which arrives with a deferred part.
+    await expect(details.getByText('Reference#')).toBeVisible();
+    await expect(details).not.toContainText(second);
+    await settle(page);
+    expect(calls.map(call => call.name)).toEqual(['ChargeExpansionQuery']);
+    await expectCharges(page, GLOBEX.descriptions);
+  });
+
+  test('shows them at once the second time, and brings them up to date', async ({ page }) => {
+    trackChargesList(page);
+    const calls = trackOperationCalls(page, 'ChargeExpansion');
+    await page.goto(chargesUrl(GLOBEX_FILTER));
+    await expectCharges(page, GLOBEX.descriptions);
+    await expandButton(page, first).click();
+    await expect(detailsOf(page, first).getByText('Reference#')).toBeVisible();
+    await settle(page);
+
+    await expandButton(page, first).click();
+    await expect(page.getByText('Reference#')).toBeHidden();
+
+    // Held back, so that what shows now can only have come from what the page already had.
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/graphql**', async route => {
+      if (isOperation(route.request(), 'ChargeExpansionQuery')) {
+        await held;
+      }
+      await route.continue();
+    });
+    await expandButton(page, first).click();
+    await expect(detailsOf(page, first).getByText('Reference#')).toBeVisible();
+    release();
+
+    await settle(page);
+    expect(calls.map(call => call.name)).toEqual(['ChargeExpansionQuery', 'ChargeExpansionQuery']);
+  });
+
+  test('shows the details before their deferred sections, which fill in as they arrive', async ({
+    page,
+  }) => {
+    const proxy = await startHoldingProxy();
+    try {
+      await page.route('**/graphql**', async route => {
+        if (isOperation(route.request(), 'ChargeExpansionQuery')) {
+          const target = new URL(route.request().url());
+          await route.continue({ url: `${proxy.url}${target.pathname}${target.search}` });
+          return;
+        }
+        await route.continue();
+      });
+      trackChargesList(page);
+      await page.goto(chargesUrl(GLOBEX_FILTER));
+      await expectCharges(page, GLOBEX.descriptions);
+
+      await expandButton(page, first).click();
+      await proxy.firstPartSent;
+
+      // The first part says the charge has transactions, so the section is there; its table is
+      // one of the deferred parts.
+      const details = detailsOf(page, first);
+      await expect(details.getByRole('button', { name: 'Transactions' })).toBeVisible();
+      await expect(details.getByText('Reference#')).toBeHidden();
+
+      proxy.release();
+      await expect(details.getByText('Reference#')).toBeVisible();
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  test('with every row expanded, one request brings the details of a whole window', async ({
+    page,
+  }) => {
+    trackChargesList(page);
+    const calls = trackOperationCalls(page, 'ChargeExpansion');
+    await page.goto(chargesUrl(ACME_FILTER));
+    await expectCharges(page, firstWindows(ACME, 1));
+
+    await page.locator('button:has(svg.lucide-panel-top-open)').last().click();
+
+    await expect(page.getByText('Reference#')).toHaveCount(WINDOW_SIZE);
+    await settle(page);
+    expect(calls.map(call => call.name)).toEqual(['ChargeExpansionBatchQuery']);
+    expect(calls[0]!.variables.ids).toHaveLength(WINDOW_SIZE);
+
+    // The rows of the next window are expanded as they load, with one more request for just them.
+    await scrollToEnd(page);
+    await expectCharges(page, firstWindows(ACME, 2));
+    await expect(page.getByText('Reference#')).toHaveCount(2 * WINDOW_SIZE);
+    await settle(page);
+    expect(calls.map(call => call.name)).toEqual([
+      'ChargeExpansionBatchQuery',
+      'ChargeExpansionBatchQuery',
+    ]);
+    const [firstIds, secondIds] = calls.map(call => call.variables.ids as string[]);
+    expect(secondIds).toHaveLength(WINDOW_SIZE);
+    expect(secondIds!.filter(id => firstIds!.includes(id))).toEqual([]);
+  });
 });
 
 test.describe(() => {

@@ -11,6 +11,7 @@ Everything Relay lives in this folder.
 src/relay/
   network.ts          one POST per operation; reads @defer responses part by part
   environment.tsx     the store, and <RelayProvider> for a screen that uses it
+  path-keyed.ts       the objects the store must not file under their id
   all-charges/        the All Charges screen
   __generated__/      compiled artifacts (git-ignored)
 ```
@@ -53,6 +54,47 @@ up fails its validation on Relay's own directives.
    whenever urql's client is.
 7. **Types come from the artifacts** (`__generated__/X.graphql.js`). Relay data is read-only.
 
+## The expanded details of a charge
+
+The details under an expanded row are fetched through Relay (`ChargeExpansionQuery`, one charge by
+`node(id:)`, every section deferred) and shown by the section components the other screens use
+(`ChargeExtendedInfoView`). Those components read the fields the urql fragment
+`ChargeExpansionFields` names, so the Relay fragments must select exactly those fields.
+
+They are not written by hand. `all-charges/charge-expansion.ts` is a copy of that urql fragment,
+written by a command:
+
+```bash
+yarn workspace @accounter/client mirror:expansion
+```
+
+```bash
+yarn generate:relay
+```
+
+Run both after adding a field to a section, or removing one. `charge-expansion.test.ts` fails while
+the copy is out of date, and says so. `mirror-charge-expansion.ts` explains what the copy changes
+and why.
+
+- **Each deferred fragment is a "part"**, read by its own `PartReader`, which suspends until the
+  part arrives. `expansion-data.ts` merges the parts read so far into the one growing object the
+  sections expect.
+- **With every row expanded**, one `ChargeExpansionBatchQuery` (`nodes(ids:)`) brings the details of
+  a whole window of the list, and each row reads its charge from that.
+- **After an action in the details**, the charge is read again with its row in one request
+  (`ChargeRowsRefetchQuery` with `withDetails`). The store takes the answer; the open details follow
+  the store, with no spinner and no section collapsing while the new data arrives.
+- Four sections fetch their own data by charge id and still do so through urql: depreciation, asset
+  disposals, the bank deposit and the charge matches.
+
+## Ids that are not an object's own
+
+Relay keeps one record per `id`. `LedgerValidation.differences` breaks that: each row carries the id
+of the stored ledger record it would replace, and every new row the same all-zero id. Filed by id, a
+difference would overwrite the record it is compared with. `path-keyed.ts` lists such lists; the
+copy command adds an aliased field to their rows, and the store files a row that carries it by its
+place in its parent. Add to that list before selecting another field whose items reuse ids.
+
 ## What is shared with the urql screens
 
 - The table cells and columns of `components/charges`. They take plain props, so the Relay list
@@ -61,7 +103,7 @@ up fails its validation on Relay's own directives.
   reach Relay's store. So after an edit the row reads its charge again, by id
   (`ChargeRowsRefetchQuery`). A mutation that ran through Relay would update the row from its own
   response and save that request.
-- The expanded charge details (`ChargeExtendedInfo`), which fetch through urql.
+- The sections of the expanded details (see above).
 
 ## The network layer
 

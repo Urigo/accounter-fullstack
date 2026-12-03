@@ -27,6 +27,7 @@ import {
   type RowSelectionState,
   type SortingState,
 } from '@tanstack/react-table';
+import type { ChargeExpansion_charge$key } from '../__generated__/ChargeExpansion_charge.graphql.js';
 import type { ChargeRows_charges$key } from '../__generated__/ChargeRows_charges.graphql.js';
 import type {
   ChargeRowsDeferred_charge$data,
@@ -35,8 +36,6 @@ import type {
 import type { ChargeRowsRefetchQuery } from '../__generated__/ChargeRowsRefetchQuery.graphql.js';
 import type { ChargesList_query$key } from '../__generated__/ChargesList_query.graphql.js';
 import type { ChargesListPaginationQuery } from '../__generated__/ChargesListPaginationQuery.graphql.js';
-import { ChargeExtendedInfo } from '../../components/charges/charge-extended-info.js';
-import { BatchChargesExtendedInfoProvider } from '../../components/charges/charges-extended-info-loader.js';
 import type { ChargeRow } from '../../components/charges/charges-table.js';
 import { columns } from '../../components/charges/columns.js';
 import { DownloadChargesCsv } from '../../components/charges/download-charges-csv.js';
@@ -62,6 +61,9 @@ import {
   chargeRowsFragment,
   toChargeRow,
 } from './charge-rows.js';
+import { ExpandAllDetails, RowExpansion, type BatchDetails } from './row-expansion.js';
+
+const NO_DETAILS: BatchDetails = new Map();
 
 /** How many charges one request asks for: the first window, and each one loaded on scroll. */
 export const CHARGES_WINDOW_SIZE = 30;
@@ -137,29 +139,16 @@ export function ChargesList({
     );
   }, []);
 
-  // Charges whose row is being fetched again, so their open expansion reloads with them.
-  const [refetching, setRefetching] = useState<ReadonlySet<string>>(new Set());
-
-  const refetchRow = useCallback(
-    (chargeId: string) => {
-      setRefetching(current => new Set(current).add(chargeId));
-      const done = (): void =>
-        setRefetching(current => {
-          const next = new Set(current);
-          next.delete(chargeId);
-          return next;
-        });
+  // Reads a charge again from the server after an edit: its row, and its details as well when
+  // they are open. The store takes the answer, and whatever shows the charge follows the store.
+  const refreshCharge = useCallback(
+    (chargeId: string, withDetails: boolean) => {
       fetchQuery<ChargeRowsRefetchQuery>(
         environment,
         chargeRowRefetchQuery,
-        { id: chargeId },
+        { id: chargeId, withDetails },
         { fetchPolicy: 'network-only' },
-      ).subscribe({
-        // The row and the store are up to date once the first part is in; the deferred part
-        // follows on its own.
-        next: done,
-        error: done,
-      });
+      ).subscribe({});
     },
     [environment],
   );
@@ -191,21 +180,37 @@ export function ChargesList({
     [environment, connectionId, onRowSelectionChange],
   );
 
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [expanded, setExpanded] = useState<ExpandedState>({});
+  useEffect(() => {
+    setExpanded(isAllOpened || {});
+  }, [isAllOpened]);
+
   const charges = useMemo(
     () =>
       rowsData.map(charge => {
-        const refresh = (): void => refetchRow(charge.id);
+        const refresh = (): void => refreshCharge(charge.id, false);
         return toChargeRow(charge, deferredById.get(charge.id), {
           onChange: refresh,
           // The edits that hand back the row still do so to urql, which this list does not read,
           // so the row is fetched again like after any other edit.
           onSaved: refresh,
-          onChangeWithExpansion: refresh,
+          // An action on the row that changes what its details show (a document dropped on it).
+          onChangeWithExpansion: () =>
+            refreshCharge(charge.id, expanded === true || !!expanded[charge.id]),
           onDelete: () => removeRow(charge.id),
         });
       }),
-    [rowsData, deferredById, refetchRow, removeRow],
+    [rowsData, deferredById, expanded, refreshCharge, removeRow],
   );
+
+  // With every row expanded, the details of all of them come from batched requests.
+  const [batchDetails, setBatchDetails] = useState<BatchDetails>(NO_DETAILS);
+  const addBatchDetails = useCallback((details: BatchDetails) => {
+    setBatchDetails(current => new Map([...current, ...details]));
+  }, []);
+  const clearBatchDetails = useCallback(() => setBatchDetails(NO_DETAILS), []);
 
   const [, startTransition] = useTransition();
   const loaded = charges.length;
@@ -236,13 +241,6 @@ export function ChargesList({
     }
   }, [hasNext, isLoadingNext, loadNext]);
   const endRef = useNearViewport(loadMore, loaded);
-
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [expanded, setExpanded] = useState<ExpandedState>({});
-  useEffect(() => {
-    setExpanded(isAllOpened || {});
-  }, [isAllOpened]);
 
   const table = useTable({
     features: paginatedTableFeaturesConfig,
@@ -275,7 +273,13 @@ export function ChargesList({
 
   return (
     <ChargeRefreshProvider>
-      <BatchChargesExtendedInfoProvider chargeIds={chargeIds} active={isAllOpened}>
+      <>
+        <ExpandAllDetails
+          active={isAllOpened}
+          chargeIds={chargeIds}
+          onDetails={addBatchDetails}
+          onClear={clearBatchDetails}
+        />
         {nodes.map(node => (
           <Suspense key={node.id} fallback={null}>
             <DeferredRowParts charge={node} onRead={onDeferred} />
@@ -310,7 +314,9 @@ export function ChargesList({
                     <ChargesListRow
                       key={row.id}
                       row={row}
-                      refetching={refetching.has(row.id)}
+                      expandAll={isAllOpened}
+                      batchDetails={isAllOpened ? batchDetails.get(row.id) : undefined}
+                      refreshCharge={refreshCharge}
                       removeRow={removeRow}
                     />
                   ))
@@ -336,7 +342,7 @@ export function ChargesList({
             </div>
           )}
         </div>
-      </BatchChargesExtendedInfoProvider>
+      </>
     </ChargeRefreshProvider>
   );
 }
@@ -361,13 +367,23 @@ function DeferredRowParts({
 
 function ChargesListRow({
   row,
-  refetching,
+  expandAll,
+  batchDetails,
+  refreshCharge,
   removeRow,
 }: {
   row: Row<PaginatedTableFeaturesConfig, ChargeRow>;
-  refetching: boolean;
+  expandAll: boolean;
+  batchDetails: ChargeExpansion_charge$key | undefined;
+  refreshCharge: (chargeId: string, withDetails: boolean) => void;
   removeRow: (chargeId: string) => void;
 }): ReactElement {
+  const chargeId = row.original.id;
+  const refreshWithDetails = useCallback(
+    () => refreshCharge(chargeId, true),
+    [refreshCharge, chargeId],
+  );
+
   // A mutation elsewhere on the screen that touched several charges refreshes each through this.
   useRegisterChargeRefresh(row.original.id, row.original.onChange);
 
@@ -386,11 +402,12 @@ function ChargesListRow({
             {/* `w-0 min-w-full` keeps the wide panel from stretching the table sideways. */}
             <div className="w-0 min-w-full overflow-x-auto [&_th]:whitespace-normal [&_td]:whitespace-normal">
               <Card className="w-full shadow-lg">
-                <ChargeExtendedInfo
-                  chargeID={row.original.id}
-                  onChange={row.original.onChange}
+                <RowExpansion
+                  chargeId={chargeId}
+                  expandAll={expandAll}
+                  batchDetails={batchDetails}
+                  onChange={refreshWithDetails}
                   onChargeDeleted={removeRow}
-                  fetching={refetching}
                 />
               </Card>
             </div>

@@ -139,6 +139,29 @@ export function trackOperations(page: Page): string[] {
   return names;
 }
 
+/** One GraphQL operation the page sent. */
+export type OperationCall = { name: string; variables: Record<string, unknown> };
+
+/**
+ * Records every GraphQL operation the page sends from now on whose name starts with `prefix`, with
+ * its variables, in order.
+ */
+export function trackOperationCalls(page: Page, prefix: string): OperationCall[] {
+  const calls: OperationCall[] = [];
+  page.on('request', request => {
+    const operation = graphqlOperation(request);
+    if (operation?.operationName?.startsWith(prefix)) {
+      calls.push({ name: operation.operationName, variables: operation.variables ?? {} });
+    }
+  });
+  return calls;
+}
+
+/** Whether the request carries the operation with this name. */
+export function isOperation(request: Request, name: string): boolean {
+  return graphqlOperation(request)?.operationName === name;
+}
+
 const CHARGE_DESCRIPTION = /^(Acme|Globex|Mergeable|Editable) charge/;
 
 /** The table row showing the charge with this description. */

@@ -23,6 +23,7 @@
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:typecheck": "tsc -p e2e/tsconfig.json",
     "generate": "yarn generate:graphql",
+    "mirror:expansion": "node --import ../../scripts/register-esm.js mirror-charge-expansion.ts",
     "preview": "vite preview",
     "relay": "mkdir -p src/relay/__generated__ && relay-compiler",
     "storybook": "storybook dev -p 6006",

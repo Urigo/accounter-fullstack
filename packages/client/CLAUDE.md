@@ -47,6 +47,11 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   `__generated__/*.graphql.js`.
 - The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
   connection). There is no page number, in the screen or in the URL.
+- The expanded details of a charge are fetched through Relay too and shown by the shared section
+  components. Their Relay fragments (`charge-expansion.ts`) are a generated copy of the urql
+  fragment `ChargeExpansionFields`: after changing the fields of a section, run
+  `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
+  `charge-expansion.test.ts` fails.
 - The cells and their mutation hooks are the shared urql ones. After an edit the row reads its
   charge again from the server by id (`node(id:)`); nothing writes a urql result into Relay's store.
 
