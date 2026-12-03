@@ -7,12 +7,14 @@ import {
   useRelayEnvironment,
   type PreloadedQuery,
 } from 'react-relay';
+import { getRequest } from 'relay-runtime';
 import type { ChargeExpansion_charge$key } from '../__generated__/ChargeExpansion_charge.graphql.js';
 import type { ChargeExpansionBatchQuery } from '../__generated__/ChargeExpansionBatchQuery.graphql.js';
 import type { ChargeExpansionQuery } from '../__generated__/ChargeExpansionQuery.graphql.js';
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.js';
 import { Button } from '../../components/ui/button.js';
+import { wasSentRecently } from '../network.js';
 import { ChargeExpansionPanel } from './charge-expansion-panel.js';
 import { chargeExpansionBatchQuery, chargeExpansionQuery } from './charge-expansion.js';
 
@@ -36,8 +38,8 @@ type RowExpansionProps = {
 
 /**
  * The details under an expanded row. Mounted while the row is expanded: it starts the request when
- * it mounts, and what the store already has of the charge (it was expanded before) shows at once
- * while that request brings it up to date.
+ * it mounts, and what the store already has of the charge shows at once (it was fetched as the
+ * pointer came near, or the row was open before).
  */
 export function RowExpansion({
   chargeId,
@@ -48,7 +50,12 @@ export function RowExpansion({
 }: RowExpansionProps): ReactElement {
   const [queryRef, load] = useQueryLoader<ChargeExpansionQuery>(chargeExpansionQuery);
   const loadDetails = useCallback(() => {
-    load({ id: chargeId }, { fetchPolicy: 'store-and-network' });
+    const variables = { id: chargeId };
+    // Fetched a moment ago, by the pointer's approach to the row or by an earlier opening: what
+    // the store has is shown as it is, and a request still in flight is joined. Otherwise the
+    // store's copy shows while a request brings it up to date.
+    const fresh = wasSentRecently(getRequest(chargeExpansionQuery).params.name, variables);
+    load(variables, { fetchPolicy: fresh ? 'store-or-network' : 'store-and-network' });
   }, [load, chargeId]);
   useEffect(() => {
     if (!expandAll) {

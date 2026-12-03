@@ -340,7 +340,30 @@ test.describe('expanding a row', () => {
     await expectCharges(page, GLOBEX.descriptions);
   });
 
-  test('shows them at once the second time, and brings them up to date', async ({ page }) => {
+  test('shows them as they were when opened again a moment later, with no request', async ({
+    page,
+  }) => {
+    trackChargesList(page);
+    const calls = trackOperationCalls(page, 'ChargeExpansion');
+    await page.goto(chargesUrl(GLOBEX_FILTER));
+    await expectCharges(page, GLOBEX.descriptions);
+    await expandButton(page, first).click();
+    await expect(detailsOf(page, first).getByText('Reference#')).toBeVisible();
+
+    await expandButton(page, first).click();
+    await expect(page.getByText('Reference#')).toBeHidden();
+    await expandButton(page, first).click();
+    await expect(detailsOf(page, first).getByText('Reference#')).toBeVisible();
+
+    await settle(page);
+    expect(calls.map(call => call.name)).toEqual(['ChargeExpansionQuery']);
+  });
+
+  test('shows them at once when opened again later, and brings them up to date', async ({
+    page,
+  }) => {
+    // The row decides by the clock whether the details it already has are old enough to load again.
+    await page.clock.install();
     trackChargesList(page);
     const calls = trackOperationCalls(page, 'ChargeExpansion');
     await page.goto(chargesUrl(GLOBEX_FILTER));
@@ -351,6 +374,7 @@ test.describe('expanding a row', () => {
 
     await expandButton(page, first).click();
     await expect(page.getByText('Reference#')).toBeHidden();
+    await page.clock.fastForward('01:00');
 
     // Held back, so that what shows now can only have come from what the page already had.
     let release!: () => void;
@@ -434,6 +458,79 @@ test.describe('expanding a row', () => {
   });
 });
 
+/**
+ * A charge's details are fetched when the pointer heads for its row, so that they are in the store
+ * by the time the row is opened.
+ */
+test.describe('approaching a row', () => {
+  // The first row: with the default viewport, the bar at the bottom of the screen covers the target.
+  const target = GLOBEX.descriptions[0]!;
+
+  /** A point in the row of a charge, `fraction` of the way across it. */
+  async function pointIn(page: Page, description: string, fraction: number) {
+    const box = (await chargeRow(page, description).first().boundingBox())!;
+    return { x: box.x + box.width * fraction, y: box.y + box.height / 2 };
+  }
+
+  test('fetches its details, and opening it then shows them with no further request', async ({
+    page,
+  }) => {
+    trackChargesList(page);
+    const calls = trackOperationCalls(page, 'ChargeExpansion');
+    await page.goto(chargesUrl(GLOBEX_FILTER));
+    await expectCharges(page, GLOBEX.descriptions);
+    await settle(page);
+
+    // Into the row, then along it towards the button at its end, at the pace of a hand: about
+    // 25 px every 40 ms.
+    for (const fraction of [0.5, 0.52, 0.54, 0.56, 0.58, 0.6, 0.62, 0.64]) {
+      const point = await pointIn(page, target, fraction);
+      await page.mouse.move(point.x, point.y);
+      await page.waitForTimeout(40);
+    }
+    await settle(page);
+    expect(calls.map(call => call.name)).toEqual(['ChargeExpansionQuery']);
+
+    await chargeRow(page, target).first().getByRole('button').last().click();
+
+    await expect(page.getByText('Reference#')).toBeVisible();
+    await settle(page);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('fetches nothing for the rows a fast sweep passes over', async ({ page }) => {
+    trackChargesList(page);
+    const calls = trackOperationCalls(page, 'ChargeExpansion');
+    await page.goto(chargesUrl(GLOBEX_FILTER));
+    await expectCharges(page, GLOBEX.descriptions);
+    await settle(page);
+
+    // From the heading above the table to the bar below it, across every row in view.
+    const heading = (await page.getByRole('heading', { name: 'All Charges' }).boundingBox())!;
+    const bar = (await page.getByRole('button', { name: /Filters \(\d+ active\)/ }).boundingBox())!;
+    const column = (await pointIn(page, target, 0.5)).x;
+    await page.mouse.move(column, heading.y);
+    await page.waitForTimeout(300);
+    await page.mouse.move(column, bar.y + bar.height / 2, { steps: 8 });
+
+    await settle(page);
+    expect(calls).toEqual([]);
+  });
+
+  test('fetches the details when the keyboard reaches the row', async ({ page }) => {
+    trackChargesList(page);
+    const calls = trackOperationCalls(page, 'ChargeExpansion');
+    await page.goto(chargesUrl(GLOBEX_FILTER));
+    await expectCharges(page, GLOBEX.descriptions);
+    await settle(page);
+
+    await chargeRow(page, target).first().getByRole('button').last().focus();
+
+    await settle(page);
+    expect(calls.map(call => call.name)).toEqual(['ChargeExpansionQuery']);
+  });
+});
+
 test.describe(() => {
   // The merge can't be undone and the database is seeded once per run (a retry gets the same web
   // servers), so a retry would find one charge and fail for that instead of the real reason.
@@ -482,6 +579,14 @@ test.describe('edits in a row', () => {
   const [FIRST, SECOND] = EDITABLE.descriptions as [string, string];
   const [EMPTY] = EDITABLE.empty as [string];
 
+  /**
+   * The operations an edit itself sent. The pointer rests on the row while it is edited, which
+   * fetches the row's details ahead of its being opened (see "approaching a row"); that request is
+   * not the edit's.
+   */
+  const ofTheEdit = (names: string[]): string[] =>
+    names.filter(name => name !== 'ChargeExpansionQuery');
+
   async function setAccountantStatus(page: Page, description: string, status: string) {
     const trigger = chargeRow(page, description).locator('[data-accountant-status-trigger]');
     await trigger.click();
@@ -502,7 +607,7 @@ test.describe('edits in a row', () => {
     await setAccountantStatus(page, FIRST, 'Approved');
 
     await settle(page);
-    expect(operations.slice(before)).toEqual([
+    expect(ofTheEdit(operations.slice(before))).toEqual([
       'UpdateChargeAccountantApproval',
       'ChargeRowsRefetchQuery',
     ]);
@@ -574,7 +679,7 @@ test.describe('edits in a row', () => {
 
     await settle(page);
     await expectCharges(page, [FIRST, SECOND]);
-    expect(operations.slice(before)).toEqual([
+    expect(ofTheEdit(operations.slice(before))).toEqual([
       'DeleteCharge',
       'UpdateChargeAccountantApproval',
       'ChargeRowsRefetchQuery',
