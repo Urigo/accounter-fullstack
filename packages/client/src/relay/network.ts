@@ -141,6 +141,14 @@ export function lastSentAt(name: string, variables: Variables): number | undefin
   return sentTimes.get(sentKey(name, variables));
 }
 
+/** Data fetched less than this long ago is shown as it is, without asking the server again. */
+export const FRESH_MS = 30_000;
+
+/** Whether the operation was sent with these variables less than `FRESH_MS` ago. */
+export function wasSentRecently(name: string, variables: Variables): boolean {
+  return Date.now() - (lastSentAt(name, variables) ?? 0) <= FRESH_MS;
+}
+
 /** Records that what the operation returns for these variables has just been fetched another way. */
 export function noteFetched(name: string, variables: Variables): void {
   sentTimes.set(sentKey(name, variables), Date.now());
@@ -148,8 +156,15 @@ export function noteFetched(name: string, variables: Variables): void {
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
-export const fetchGraphQL: FetchFunction = (request, variables) =>
+/**
+ * `networkCacheConfig` for a request nobody is waiting for (a prefetch): its failure raises no
+ * toast. Whoever reads the data later asks again, and that request reports.
+ */
+export const QUIET_REQUEST = { metadata: { quiet: true } } as const;
+
+export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
   Observable.create<GraphQLResponse>(sink => {
+    const quiet = cacheConfig?.metadata?.quiet === true;
     const abort = new AbortController();
     // Set once the whole response was handed over. Relay then ends its subscription, which must
     // not abort the request: the browser may still be reading the response's closing bytes, and
@@ -188,7 +203,9 @@ export const fetchGraphQL: FetchFunction = (request, variables) =>
               retry = true;
               break;
             }
-            reportGraphQLErrors(errors, request.operationKind === 'mutation');
+            if (!quiet) {
+              reportGraphQLErrors(errors, request.operationKind === 'mutation');
+            }
             const responses = toRelayResponses(part);
             if (responses.length > 0) {
               emitted = true;
@@ -211,7 +228,9 @@ export const fetchGraphQL: FetchFunction = (request, variables) =>
             await sleep(RETRY_DELAY_MS * networkFailures);
             continue;
           }
-          reportNetworkError(error);
+          if (!quiet) {
+            reportNetworkError(error);
+          }
           sink.error(error instanceof Error ? error : new Error(String(error)));
           return;
         }

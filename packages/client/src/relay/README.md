@@ -87,6 +87,18 @@ and why.
 - Four sections fetch their own data by charge id and still do so through urql: depreciation, asset
   disposals, the bank deposit and the charge matches.
 
+### Fetched before the row is opened
+
+`prefetch-on-approach.ts` fetches a charge's details when the pointer heads for its row: it looks
+150 ms ahead along the pointer's motion, and treats a pointer that stopped for 80 ms as resting on
+the row under it. A press on the row (touch) and focus moving into it (keyboard) count too. A
+pointer moving faster than 1.2 px per ms is crossing the list, and fetches nothing. At most two
+prefetches wait for their first part at a time, and a charge is not fetched again within 30 seconds.
+A prefetch that fails raises no toast; opening the row asks again and reports.
+
+The row then opens from the store. Details fetched less than 30 seconds ago are shown as they are (a
+request still in flight is joined); older ones show at once while a request brings them up to date.
+
 ## Ids that are not an object's own
 
 Relay keeps one record per `id`. `LedgerValidation.differences` breaks that: each row carries the id

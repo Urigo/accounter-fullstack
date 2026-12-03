@@ -32,7 +32,7 @@ import type { ChargeFilter } from '../../gql/graphql.js';
 import { isObjectEmpty } from '../../helpers/form.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { getRelayEnvironment, RelayProvider } from '../environment.js';
-import { lastSentAt, noteFetched } from '../network.js';
+import { noteFetched, wasSentRecently } from '../network.js';
 import { CHARGES_WINDOW_SIZE, ChargesList, type ChargesListHandle } from './charges-list.js';
 
 const allChargesQuery = graphql`
@@ -50,9 +50,6 @@ export function allChargesVariables(
 
 /** How long a preloaded result is kept for a screen that has not mounted yet. */
 const PRELOAD_HOLD_MS = 30_000;
-
-/** A list read from the store is shown as it is when it was fetched less than this long ago. */
-const STALE_MS = 30_000;
 
 /**
  * Starts the screen's query before the screen renders, for the route loader. The screen reads the
@@ -230,7 +227,7 @@ function FilteredCharges({
   const environment = useRelayEnvironment();
   useEffect(() => {
     const { name } = getRequest(allChargesQuery).params;
-    if (Date.now() - (lastSentAt(name, variables) ?? 0) > STALE_MS) {
+    if (!wasSentRecently(name, variables)) {
       noteFetched(name, variables);
       list.current?.refetch();
     }

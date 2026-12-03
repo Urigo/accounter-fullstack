@@ -61,6 +61,7 @@ import {
   chargeRowsFragment,
   toChargeRow,
 } from './charge-rows.js';
+import { usePrefetchChargeDetails, usePrefetchOnApproach } from './prefetch-on-approach.js';
 import { ExpandAllDetails, RowExpansion, type BatchDetails } from './row-expansion.js';
 
 const NO_DETAILS: BatchDetails = new Map();
@@ -205,6 +206,19 @@ export function ChargesList({
     [rowsData, deferredById, expanded, refreshCharge, removeRow],
   );
 
+  // A charge's details are fetched as the pointer heads for its row, so they are there when it is
+  // opened. Not for a row that is open already, nor when every row is: those have theirs.
+  const prefetchDetails = usePrefetchChargeDetails();
+  const prefetchClosedRow = useCallback(
+    (chargeId: string) => {
+      if (expanded !== true && !expanded[chargeId]) {
+        prefetchDetails(chargeId);
+      }
+    },
+    [expanded, prefetchDetails],
+  );
+  const approach = usePrefetchOnApproach(prefetchClosedRow);
+
   // With every row expanded, the details of all of them come from batched requests.
   const [batchDetails, setBatchDetails] = useState<BatchDetails>(NO_DETAILS);
   const addBatchDetails = useCallback((details: BatchDetails) => {
@@ -292,7 +306,7 @@ export function ChargesList({
             </span>
             <DownloadChargesCsv chargeIds={exportIds} />
           </div>
-          <div className="overflow-hidden rounded-md border w-full">
+          <div className="overflow-hidden rounded-md border w-full" {...approach}>
             <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:whitespace-normal">
               <TableHeader>
                 {table.getHeaderGroups().map(headerGroup => (
