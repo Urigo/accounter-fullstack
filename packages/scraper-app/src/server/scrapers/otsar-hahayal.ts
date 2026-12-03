@@ -78,7 +78,6 @@ export async function scrapeOtsarHahayal(
     {
       fromDate: dateFrom.toISOString(),
       toDate: dateTo.toISOString(),
-      headless,
     },
   );
 

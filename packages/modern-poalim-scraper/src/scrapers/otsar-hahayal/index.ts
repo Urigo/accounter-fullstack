@@ -23,6 +23,12 @@ export interface OtsarHahayalOptions {
   headless?: boolean;
 }
 
+/** Browser settings `init()` shares with every scraper. */
+export interface OtsarHahayalBrowserSettings {
+  headless?: boolean;
+  userAgent?: string | undefined;
+}
+
 const DEFAULT_OPTIONS: OtsarHahayalOptions = {
   fetchIlsTransactions: true,
   fetchForeignTransactions: true,
@@ -31,9 +37,28 @@ const DEFAULT_OPTIONS: OtsarHahayalOptions = {
   validateSchema: false,
 };
 
+/**
+ * Decides how the browser starts. An explicit `options.headless` wins, then `init()`'s value, then
+ * headless. A `userAgent` is applied to the browser context (Playwright's equivalent of the
+ * `--user-agent` launch arg the Puppeteer scrapers get in `init()`).
+ */
+export function resolveOtsarLaunchOptions(
+  options?: Pick<OtsarHahayalOptions, 'headless'>,
+  browserSettings?: OtsarHahayalBrowserSettings,
+) {
+  return {
+    headless: options?.headless ?? browserSettings?.headless ?? true,
+    contextOptions: {
+      acceptDownloads: true,
+      ...(browserSettings?.userAgent ? { userAgent: browserSettings.userAgent } : {}),
+    },
+  };
+}
+
 export async function otsarHahayal(
   credentials: OtsarHahayalCredentials,
   userOptions?: OtsarHahayalOptions,
+  browserSettings?: OtsarHahayalBrowserSettings,
 ) {
   const now = new Date();
   const fromDate = new Date(
@@ -43,8 +68,9 @@ export async function otsarHahayal(
   ).toISOString();
   const options = { ...DEFAULT_OPTIONS, fromDate, toDate: now.toISOString(), ...userOptions };
 
-  const browser = await chromium.launch({ headless: options.headless === true });
-  const context = await browser.newContext({ acceptDownloads: true });
+  const { headless, contextOptions } = resolveOtsarLaunchOptions(options, browserSettings);
+  const browser = await chromium.launch({ headless });
+  const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
 
   // after 5 min close the browser to prevent hanging in case of unforeseen issues

@@ -77,7 +77,7 @@ export async function init({
       return leumi(page, credentials, options);
     },
     otsarHahayal: async (credentials: OtsarHahayalCredentials, options?: OtsarHahayalOptions) => {
-      return otsarHahayal(credentials, options);
+      return otsarHahayal(credentials, options, { headless, userAgent });
     },
     close: () => {
       return browser.close();
