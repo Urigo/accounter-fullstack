@@ -24,6 +24,23 @@ vi.mock('../../../financial-accounts/modify-financial-account-dialog.js', () => 
   }),
 }));
 
+vi.mock('../../../financial-accounts/financial-account-card.js', () => ({
+  FinancialAccountCard: (): null => null,
+}));
+
+// All IDs and names below are made up.
+const broker = {
+  id: 'account-broker',
+  __typename: 'ForeignSecuritiesFinancialAccount',
+  name: 'Broker',
+  number: 'U1234567',
+  type: 'FOREIGN_SECURITIES',
+  privateOrBusiness: 'BUSINESS',
+  accountTaxCategories: [
+    { id: 'atc-1', currency: 'ILS', taxCategory: { id: 'tc-ils', name: 'Broker ILS' } },
+  ],
+};
+
 let currentSearch = '';
 function LocationProbe(): null {
   currentSearch = useLocation().search;
@@ -34,14 +51,21 @@ describe('FinancialAccountsSection', () => {
   let container: HTMLDivElement;
   let root: Root;
 
+  const mockAccounts = (accounts: (typeof broker)[] | undefined): void => {
+    useQueryMock.mockReturnValue([
+      {
+        data: accounts ? { financialAccountsByOwner: accounts } : undefined,
+        fetching: !accounts,
+      },
+      vi.fn(),
+    ]);
+  };
+
   beforeEach(() => {
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
-    useQueryMock.mockReturnValue([
-      { data: { financialAccountsByOwner: [] }, fetching: false },
-      vi.fn(),
-    ]);
+    mockAccounts([]);
     openMock.mockReset();
   });
 
@@ -81,5 +105,40 @@ describe('FinancialAccountsSection', () => {
     expect(openMock).not.toHaveBeenCalled();
     expect(currentSearch).toBe('?tab=accounts');
   });
-});
 
+  it('opens the linked account with its missing currency, once, and drops the link params', (): void => {
+    mockAccounts([broker]);
+    render('?tab=accounts&editAccount=account-broker&currencies=USD');
+
+    expect(openMock).toHaveBeenCalledTimes(1);
+    const [account, prefill] = openMock.mock.calls[0];
+    expect(account?.id).toBe('account-broker');
+    expect(account?.currencies).toEqual([
+      { currency: Currency.Ils, taxCategory: { id: 'tc-ils', name: 'Broker ILS' } },
+    ]);
+    expect(prefill).toEqual({ currencies: [Currency.Usd] });
+    expect(currentSearch).toBe('?tab=accounts');
+  });
+
+  it('keeps an edit link until the accounts are in', (): void => {
+    mockAccounts(undefined);
+    render('?tab=accounts&editAccount=account-broker&currencies=USD');
+
+    expect(openMock).not.toHaveBeenCalled();
+    expect(currentSearch).toBe('?tab=accounts&editAccount=account-broker&currencies=USD');
+
+    mockAccounts([broker]);
+    render('?tab=accounts&editAccount=account-broker&currencies=USD');
+
+    expect(openMock).toHaveBeenCalledTimes(1);
+    expect(currentSearch).toBe('?tab=accounts');
+  });
+
+  it('opens nothing for an account it does not list, and drops the link params', (): void => {
+    mockAccounts([broker]);
+    render('?tab=accounts&editAccount=account-unknown&currencies=USD');
+
+    expect(openMock).not.toHaveBeenCalled();
+    expect(currentSearch).toBe('?tab=accounts');
+  });
+});

@@ -197,6 +197,26 @@ describe('ModifyFinancialAccountModal', () => {
     expect(document.body.textContent).toContain('USD is already listed');
   });
 
+  it('edits an account with a row added for each currency it has no tax category for', () => {
+    act(() =>
+      ref.current?.open(
+        {
+          id: 'account-broker',
+          name: 'Broker',
+          number: 'U1234567',
+          type: FinancialAccountType.ForeignSecurities,
+          currencies: [{ currency: Currency.Ils, taxCategory: { id: 'tc-ils', name: 'Broker ILS' } }],
+        },
+        { currencies: [Currency.Ils, Currency.Usd] },
+      ),
+    );
+
+    expect(input('name').value).toBe('Broker');
+    expect(document.querySelectorAll('[aria-label^="Remove currency"]')).toHaveLength(2);
+    expect(document.querySelector('[aria-label="Remove currency ILS"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Remove currency USD"]')).not.toBeNull();
+  });
+
   it('opens empty for a plain new account after a prefilled one', () => {
     openWithPrefill();
     act(() => ref.current?.open());
