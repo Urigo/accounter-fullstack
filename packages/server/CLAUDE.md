@@ -57,9 +57,10 @@ in the provider when the steps belong to one provider. Do it in the resolver
   what an earlier step created as a compensating step: a cleanup can fail too, and other requests
   see the half-done state until it runs.
 - **Lock what you read and then act on.** Rows a statement inserts or updates stay locked until
-  commit. A plain `SELECT` locks nothing, so when a decision depends on rows you read (a balance, a
-  status, "does it already exist"), read them with `SELECT … FOR UPDATE` inside the same scope. For
-  examples, see `admin-context.provider.ts` and `accept-invitations.provider.ts`.
+  commit. Use `SELECT … FOR UPDATE` inside the same scope when a decision depends on existing rows
+  (a balance or status). It cannot lock a missing row: absence checks need a unique constraint with
+  conflict handling, a stable parent-row lock, or serializable isolation with retries. For examples
+  of locking existing rows, see `admin-context.provider.ts` and `accept-invitations.provider.ts`.
 - **Pass the scope's `client` to every write.** Give provider write methods an optional
   `client?: PoolClient` and run on `client ?? this.db` (the type-only `pg` import needs
   `// eslint-disable-next-line no-restricted-imports`, as in the other providers). Don't write
