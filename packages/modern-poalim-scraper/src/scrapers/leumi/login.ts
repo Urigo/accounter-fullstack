@@ -1,4 +1,5 @@
 import type { Page } from 'puppeteer';
+import { sleep } from '../../utils/sleep.js';
 import { captureSessionId, LEUMI_BASE_URL, LEUMI_HOME_URL } from './broker.js';
 
 const LOGIN_URL = `${LEUMI_BASE_URL}/authenticate/logon`;
@@ -6,7 +7,11 @@ const USERNAME_SELECTOR = 'input[placeholder="שם משתמש"]';
 const PASSWORD_SELECTOR = 'input[placeholder="סיסמה"]';
 const SUBMIT_SELECTOR = 'button[type="submit"]';
 const CHANGE_PASSWORD_SELECTOR = 'form input[name="newPwd"]';
-const INVALID_CREDENTIALS_TEXT = 'אחד או יותר מפרטי ההזדהות שמסרת שגויים';
+/** The bank words the rejection more than one way. */
+const INVALID_CREDENTIALS_TEXTS = [
+  'אחד או יותר מפרטי ההזדהות שמסרת שגויים',
+  'אחד או יותר מפרטי ההזדהות שהוקלדו שגויים',
+];
 const BLOCKED_TEXT = 'המנוי חסום';
 
 /** The site this scraper reads: the single-page app at `/eBanking/SO/SPA.aspx`. */
@@ -29,6 +34,7 @@ export class LeumiLoginError extends Error {
       | 'ACCOUNT_BLOCKED'
       | 'CHANGE_PASSWORD_REQUIRED'
       | 'UNSUPPORTED_SITE'
+      | 'FORM_NOT_READY'
       | 'TIMEOUT',
     message: string,
   ) {
@@ -58,12 +64,23 @@ export async function login(
       await page.waitForSelector(PASSWORD_SELECTOR, { visible: true, timeout: 60_000 });
 
       if (credentials) {
-        // The form is a React app: it only registers real key events, so the fields are
-        // typed into rather than assigned.
-        await page.click(USERNAME_SELECTOR);
-        await page.type(USERNAME_SELECTOR, credentials.username, { delay: 40 });
-        await page.click(PASSWORD_SELECTOR);
-        await page.type(PASSWORD_SELECTOR, credentials.password, { delay: 40 });
+        // The inputs are in the DOM before the app has finished loading. Typing then loses
+        // keystrokes (a re-render resets the field or takes the focus), and the bank
+        // rejects the cut-short username.
+        await waitForPageToSettle(page);
+        await typeInto(page, USERNAME_SELECTOR, credentials.username, 'username');
+        await typeInto(page, PASSWORD_SELECTOR, credentials.password, 'password');
+        // A late re-render can still clear a field that was right a moment ago. A failed
+        // sign-in counts towards the bank's lock-out, so submit only what was meant.
+        if (
+          !(await hasValue(page, USERNAME_SELECTOR, credentials.username)) ||
+          !(await hasValue(page, PASSWORD_SELECTOR, credentials.password))
+        ) {
+          throw new LeumiLoginError(
+            'FORM_NOT_READY',
+            'The Leumi sign-in form changed after it was filled in; nothing was submitted',
+          );
+        }
         await page.click(SUBMIT_SELECTOR);
       }
 
@@ -109,6 +126,49 @@ export async function attachToSignedInPage(page: Page): Promise<string> {
   });
 }
 
+/**
+ * Gives the sign-in page a moment to finish loading: a short quiet spell on the network,
+ * capped at a few seconds. The page keeps background requests going (its device check,
+ * analytics), so the cap is usually what ends the wait; `typeInto` catches what is left.
+ */
+async function waitForPageToSettle(page: Page): Promise<void> {
+  await page.waitForNetworkIdle({ idleTime: 300, timeout: 3000 }).catch(() => undefined);
+}
+
+async function hasValue(page: Page, selector: string, value: string): Promise<boolean> {
+  const current = await page.$eval(selector, el => (el as HTMLInputElement).value);
+  return current === value;
+}
+
+/**
+ * Types `value` into the field and reads it back, retrying when keystrokes were lost.
+ * The form is a React app: it only registers real key events, so the field is typed into
+ * rather than assigned, and cleared with a key press too.
+ */
+async function typeInto(
+  page: Page,
+  selector: string,
+  value: string,
+  field: 'username' | 'password',
+): Promise<void> {
+  const attempts = 3;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    await page.click(selector);
+    await page.$eval(selector, el => (el as HTMLInputElement).select());
+    await page.keyboard.press('Backspace');
+    await page.type(selector, value, { delay: 40 });
+    // Let a re-render that the typing set off land before reading the field back.
+    await sleep(150);
+    if (await hasValue(page, selector, value)) return;
+    await sleep(500);
+  }
+  // The values themselves are never put in the message.
+  throw new LeumiLoginError(
+    'FORM_NOT_READY',
+    `The Leumi sign-in form did not keep the ${field} after ${attempts} tries; nothing was submitted`,
+  );
+}
+
 async function waitForOutcome(page: Page, timeoutMs: number): Promise<LoginOutcome> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -118,15 +178,15 @@ async function waitForOutcome(page: Page, timeoutMs: number): Promise<LoginOutco
 
     const seen = await page
       .evaluate(
-        (changePasswordSelector, invalidText, blockedText) => {
+        (changePasswordSelector, invalidTexts, blockedText) => {
           if (document.querySelector(changePasswordSelector)) return 'change-password';
           const text = document.body?.innerText ?? '';
-          if (text.includes(invalidText)) return 'invalid';
+          if (invalidTexts.some(invalidText => text.includes(invalidText))) return 'invalid';
           if (text.includes(blockedText)) return 'blocked';
           return null;
         },
         CHANGE_PASSWORD_SELECTOR,
-        INVALID_CREDENTIALS_TEXT,
+        INVALID_CREDENTIALS_TEXTS,
         BLOCKED_TEXT,
       )
       // The page navigates mid-check while signing in; look again on the next round.
