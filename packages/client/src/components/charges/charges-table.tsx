@@ -75,8 +75,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 `;
 
 // What a row shows as soon as the charge loads: one fragment per cell. A charge mutation returns
-// exactly this (`ChargeMutationResultFields`, hooks/charge-mutation-result.graphql.ts), which is
-// how the client cache updates a row from the mutation's result, with no refetch.
+// exactly this (`ChargeMutationResultFields`, hooks/charge-mutation-result.graphql.ts).
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableRowFields on Charge {
@@ -118,8 +117,8 @@ export interface ChargeRow {
   onChange: () => void;
   /**
    * For an edit whose mutation result already carried the row's fields (see `ChargesTableRowFields`).
-   * In a table whose list is in the client cache (the table's `cached` prop) this shows the charge
-   * as the cache now has it, with no request. In any other table it is `onChange`.
+   * No table reads a mutation's result today, so every table loads the charge again, as `onChange`
+   * does. The two stay apart so that a table that does read it can skip that request.
    */
   onSaved: () => void;
   /**
@@ -324,13 +323,6 @@ interface Props {
    * Defaults to hidden. Exports the selected rows when a selection is active, otherwise all rows.
    */
   showExport?: boolean;
-  /**
-   * True when `data` is the result of a query the client cache holds (`CACHED_OPERATIONS` in
-   * providers/urql-cache.ts): today, the All Charges list. The cache is then what the table shows,
-   * so a row takes an edit straight from it (`onSaved`). Leave it off everywhere else: the cache
-   * may hold an older copy of a charge than such a table shows.
-   */
-  cached?: boolean;
 }
 
 export const ChargesTable = ({
@@ -339,7 +331,6 @@ export const ChargesTable = ({
   onRowSelectionChange,
   isAllOpened = false,
   showExport = false,
-  cached = false,
 }: Props): ReactElement => {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -374,9 +365,6 @@ export const ChargesTable = ({
   // Drop a deleted charge's row from the table. The charge no longer exists on the server, so
   // refetching it (the usual `onChange` path) would only fail and leave a stale row behind.
   // Its selection entry goes with it, so batch actions can't target a deleted charge.
-  // In a `cached` table the client cache drops the charge from the list as well (`deleteCharge` in
-  // providers/urql-cache.ts); otherwise the list would bring the row back the next time the cache
-  // hands it over.
   const removeCharge = useCallback(
     (chargeId: string) => {
       setCharges(old => old.filter(row => row.id !== chargeId));
@@ -493,7 +481,6 @@ export const ChargesTable = ({
                         row={row}
                         updateCharge={updateCharge}
                         removeCharge={removeCharge}
-                        cached={cached}
                       />
                     ))
                 ) : (

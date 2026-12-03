@@ -62,7 +62,6 @@
     "@eslint/js": "10.0.1",
     "@graphql-codegen/cli": "8.0.0",
     "@graphql-codegen/client-preset": "7.0.0",
-    "@graphql-codegen/fragment-matcher": "8.0.0",
     "@graphql-codegen/graphql-modules-preset": "7.0.0",
     "@graphql-codegen/schema-ast": "7.0.0",
     "@graphql-codegen/typescript": "7.0.1",

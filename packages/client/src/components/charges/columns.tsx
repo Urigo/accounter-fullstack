@@ -49,7 +49,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
         <UpdateAccountantStatus
           chargeId={row.original.id}
           value={row.original.accountantApproval}
-          // Approving changes the status alone, and the client cache writes it onto the charge.
+          // Approving changes the status alone, and the save's result carries the row.
           onChange={row.original.onSaved}
           // Once the accountant status is set, the charge is handled — collapse its detail panel so
           // the table returns to the next charge that still needs attention.
