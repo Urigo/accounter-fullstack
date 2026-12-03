@@ -126,6 +126,9 @@ describe('tool descriptions document their own result', () => {
     ['accounter_update_business', 'businesses'],
     ['accounter_create_contract', 'contracts'],
     ['accounter_create_client', 'clients'],
+    ['accounter_create_tax_category', 'taxCategories'],
+    ['accounter_create_financial_account', 'financialAccounts'],
+    ['accounter_update_admin_context', 'fields'],
   ])('%s documents its write result (`%s`)', (name, itemsKey) => {
     const description = describedBy(name);
 

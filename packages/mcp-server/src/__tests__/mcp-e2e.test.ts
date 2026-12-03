@@ -376,6 +376,9 @@ const WRITE_TOOLS = [
   'accounter_update_business',
   'accounter_create_contract',
   'accounter_create_client',
+  'accounter_create_tax_category',
+  'accounter_create_financial_account',
+  'accounter_update_admin_context',
 ];
 
 describe('discovery and the 401 challenge', () => {
