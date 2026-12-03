@@ -43,6 +43,34 @@ tags, transactions, vat, workspace-settings
 - Access providers via `injector.get(ProviderClass)`.
 - Import resolver types from `__generated__/types`.
 
+## Multi-step mutations: one transaction
+
+Outside a `transaction()` scope, `TenantAwareDBClient` commits each data-modifying statement on its
+own. A mutation that writes more than once has no rollback unless it opens a scope: if a later step
+fails, the earlier writes stay. So wrap every mutation that writes more than one statement, or reads
+rows and then writes based on them, in `TenantAwareDBClient.transaction(async client => …)`. Do this
+in the provider when the steps belong to one provider. Do it in the resolver
+(`injector.get(TenantAwareDBClient).transaction(...)`) when they span providers. For examples, see
+`createSecurityBusiness` (`foreign-securities`) and `insertNewBusiness` (`financial-entities`).
+
+- **Roll back, don't clean up.** Throw inside the scope and the whole scope rolls back. Never delete
+  what an earlier step created as a compensating step: a cleanup can fail too, and other requests
+  see the half-done state until it runs.
+- **Lock what you read and then act on.** Rows a statement inserts or updates stay locked until
+  commit. A plain `SELECT` locks nothing, so when a decision depends on rows you read (a balance, a
+  status, "does it already exist"), read them with `SELECT … FOR UPDATE` inside the same scope. For
+  examples, see `admin-context.provider.ts` and `accept-invitations.provider.ts`.
+- **Pass the scope's `client` to every write.** Give provider write methods an optional
+  `client?: PoolClient` and run on `client ?? this.db` (the type-only `pg` import needs
+  `// eslint-disable-next-line no-restricted-imports`, as in the other providers). Don't write
+  through a DataLoader inside a scope: its batch runs on a later tick and can mix in loads from
+  outside the transaction.
+- **Keep the scope short.** Run independent reads, validation and external calls (HTTP, Green
+  Invoice, file uploads) before the scope opens, not inside it. The connection and its locks are
+  held until commit.
+- A nested `transaction()` becomes a savepoint, so a provider can open a scope whether or not its
+  caller already has one.
+
 ## Auth
 
 Modules under `src/modules/auth/` handle authentication and authorization.

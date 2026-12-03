@@ -1,18 +1,22 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { BusinessesProvider } from '../../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
+import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { businessesResolvers, describeBusinessInsertError } from '../businesses.resolver.js';
 
 /**
- * `insertNewBusiness` inserts the financial entity and then the business row, in two statements.
- * When the second fails, the entity must not be left behind, and the caller must learn why when
- * the cause is one it can fix (a country the database does not know).
+ * `insertNewBusiness` writes the financial entity, the business row and (optionally) the tax
+ * category match. All of them run in one transaction on its client, so a failure in any rolls all
+ * back, and the caller learns why when the cause is one it can fix (a country the database does
+ * not know).
  */
 
 const OWNER_ID = 'aa000000-0000-4000-8000-000000000001';
 const ENTITY_ID = 'bb000000-0000-4000-8000-000000000001';
+const TAX_CATEGORY_ID = 'cc000000-0000-4000-8000-000000000001';
 
 function callInsertNewBusiness(injector: Injector, fields: Record<string, unknown>) {
   const resolver = businessesResolvers.Mutation?.insertNewBusiness as unknown;
@@ -24,19 +28,38 @@ function callInsertNewBusiness(injector: Injector, fields: Record<string, unknow
 }
 
 describe('insertNewBusiness', () => {
+  const txClient = { query: vi.fn() };
+  const transactionOutcome = vi.fn();
+  const transaction = vi.fn(async (fn: (client: unknown) => Promise<unknown>) => {
+    try {
+      const result = await fn(txClient);
+      transactionOutcome('commit');
+      return result;
+    } catch (error) {
+      transactionOutcome('rollback');
+      throw error;
+    }
+  });
   const insertFinancialEntity = vi.fn();
   const deleteFinancialEntityById = vi.fn();
   const insertBusiness = vi.fn();
+  const insertBusinessTaxCategory = vi.fn();
   const injector = {
     get: (token: unknown) => {
       if (token === AdminContextProvider) {
         return { getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }) };
       }
+      if (token === TenantAwareDBClient) {
+        return { transaction };
+      }
       if (token === FinancialEntitiesProvider) {
         return { insertFinancialEntity, deleteFinancialEntityById };
       }
       if (token === BusinessesProvider) {
-        return { insertBusinessLoader: { load: insertBusiness } };
+        return { insertBusiness };
+      }
+      if (token === TaxCategoriesProvider) {
+        return { insertBusinessTaxCategory };
       }
       throw new Error(`Unexpected provider ${String(token)}`);
     },
@@ -44,23 +67,44 @@ describe('insertNewBusiness', () => {
 
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    transaction.mockClear();
+    transactionOutcome.mockReset();
     insertFinancialEntity
       .mockReset()
       .mockResolvedValue([{ id: ENTITY_ID, owner_id: OWNER_ID, name: 'Vendor' }]);
-    deleteFinancialEntityById.mockReset().mockResolvedValue(undefined);
+    deleteFinancialEntityById.mockReset();
     insertBusiness.mockReset();
+    insertBusinessTaxCategory.mockReset().mockResolvedValue([{ business_id: ENTITY_ID }]);
   });
 
-  it('returns the created business', async () => {
+  it('returns the created business, with every insert on the transaction client', async () => {
     insertBusiness.mockResolvedValue({ id: ENTITY_ID, country: 'USA' });
 
     await expect(
-      callInsertNewBusiness(injector, { name: 'Vendor', country: 'USA' }),
+      callInsertNewBusiness(injector, {
+        name: 'Vendor',
+        country: 'USA',
+        taxCategory: TAX_CATEGORY_ID,
+      }),
     ).resolves.toMatchObject({ id: ENTITY_ID, name: 'Vendor', country: 'USA' });
-    expect(deleteFinancialEntityById).not.toHaveBeenCalled();
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(transactionOutcome).toHaveBeenCalledWith('commit');
+    expect(insertFinancialEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: OWNER_ID, name: 'Vendor', type: 'business' }),
+      txClient,
+    );
+    expect(insertBusiness).toHaveBeenCalledWith(
+      expect.objectContaining({ id: ENTITY_ID, country: 'USA' }),
+      txClient,
+    );
+    expect(insertBusinessTaxCategory).toHaveBeenCalledWith(
+      { businessId: ENTITY_ID, ownerId: OWNER_ID, taxCategoryId: TAX_CATEGORY_ID },
+      txClient,
+    );
   });
 
-  it('removes the entity and names the country when the country is unknown', async () => {
+  it('rolls back and names the country when the country is unknown', async () => {
     insertBusiness.mockRejectedValue(
       Object.assign(new Error('violates foreign key constraint'), {
         constraint: 'businesses_countries_code_fk',
@@ -73,12 +117,27 @@ describe('insertNewBusiness', () => {
       __typename: 'CommonError',
       message: 'Failed to create business: country "USA" is not in the countries table',
     });
-    expect(deleteFinancialEntityById).toHaveBeenCalledWith(ENTITY_ID);
+    expect(transactionOutcome).toHaveBeenCalledWith('rollback');
+    expect(deleteFinancialEntityById).not.toHaveBeenCalled();
   });
 
-  it('still answers when the cleanup itself fails', async () => {
+  it('rolls back when the tax category cannot be attached', async () => {
+    insertBusiness.mockResolvedValue({ id: ENTITY_ID, country: 'USA' });
+    insertBusinessTaxCategory.mockRejectedValue(new Error('fk violation'));
+
+    await expect(
+      callInsertNewBusiness(injector, {
+        name: 'Vendor',
+        country: 'USA',
+        taxCategory: TAX_CATEGORY_ID,
+      }),
+    ).resolves.toMatchObject({ __typename: 'CommonError' });
+    expect(transactionOutcome).toHaveBeenCalledWith('rollback');
+    expect(deleteFinancialEntityById).not.toHaveBeenCalled();
+  });
+
+  it('keeps unexpected database errors generic', async () => {
     insertBusiness.mockRejectedValue(new Error('duplicate key value: (secret row values)'));
-    deleteFinancialEntityById.mockRejectedValue(new Error('cannot delete'));
 
     const result = (await callInsertNewBusiness(injector, { name: 'Vendor', country: 'USA' })) as {
       message: string;
@@ -88,13 +147,22 @@ describe('insertNewBusiness', () => {
     expect(result.message).not.toContain('secret');
   });
 
-  it('does not try to remove anything when the entity was never created', async () => {
+  it('rolls back without inserting a business when the entity was not created', async () => {
     insertFinancialEntity.mockResolvedValue([]);
 
     await expect(
       callInsertNewBusiness(injector, { name: 'Vendor', country: 'USA' }),
     ).resolves.toMatchObject({ __typename: 'CommonError' });
-    expect(deleteFinancialEntityById).not.toHaveBeenCalled();
+    expect(insertBusiness).not.toHaveBeenCalled();
+    expect(transactionOutcome).toHaveBeenCalledWith('rollback');
+  });
+
+  it('opens no transaction when the country is missing', async () => {
+    await expect(callInsertNewBusiness(injector, { name: 'Vendor' })).resolves.toEqual({
+      __typename: 'CommonError',
+      message: 'Failed to create business: Country is required to create a new business',
+    });
+    expect(transaction).not.toHaveBeenCalled();
   });
 });
 
