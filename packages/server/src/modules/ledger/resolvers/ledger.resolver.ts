@@ -262,6 +262,53 @@ async function regenerateSingleChargeLedgerRecords(
   }
 }
 
+/**
+ * What a ledger record shows, which a stored record (`LedgerRecord`) and one that generating the
+ * ledger again would write (`ProposedLedgerRecord`) resolve alike: both are the same row shape.
+ */
+const ledgerRecordValueResolvers = {
+  debitAmount1: DbLedgerRecord =>
+    DbLedgerRecord.debit_foreign_amount1 == null
+      ? null
+      : formatFinancialAmount(DbLedgerRecord.debit_foreign_amount1, DbLedgerRecord.currency),
+  debitAmount2: DbLedgerRecord =>
+    DbLedgerRecord.debit_foreign_amount2 == null
+      ? null
+      : formatFinancialAmount(DbLedgerRecord.debit_foreign_amount2, DbLedgerRecord.currency),
+  creditAmount1: DbLedgerRecord =>
+    DbLedgerRecord.credit_foreign_amount1 == null
+      ? null
+      : formatFinancialAmount(DbLedgerRecord.credit_foreign_amount1, DbLedgerRecord.currency),
+  creditAmount2: DbLedgerRecord =>
+    DbLedgerRecord.credit_foreign_amount2 == null
+      ? null
+      : formatFinancialAmount(DbLedgerRecord.credit_foreign_amount2, DbLedgerRecord.currency),
+  localCurrencyDebitAmount1: async (DbLedgerRecord, _, { injector }) => {
+    const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
+    return formatFinancialAmount(DbLedgerRecord.debit_local_amount1, defaultLocalCurrency);
+  },
+  localCurrencyDebitAmount2: async (DbLedgerRecord, _, { injector }) => {
+    const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
+    return DbLedgerRecord.debit_local_amount2 == null
+      ? null
+      : formatFinancialAmount(DbLedgerRecord.debit_local_amount2, defaultLocalCurrency);
+  },
+  localCurrencyCreditAmount1: async (DbLedgerRecord, _, { injector }) => {
+    const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
+    return formatFinancialAmount(DbLedgerRecord.credit_local_amount1, defaultLocalCurrency);
+  },
+  localCurrencyCreditAmount2: async (DbLedgerRecord, _, { injector }) => {
+    const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
+    return DbLedgerRecord.credit_local_amount2 == null
+      ? null
+      : formatFinancialAmount(DbLedgerRecord.credit_local_amount2, defaultLocalCurrency);
+  },
+  invoiceDate: DbLedgerRecord => DbLedgerRecord.invoice_date,
+  valueDate: DbLedgerRecord => DbLedgerRecord.value_date,
+  description: DbLedgerRecord => DbLedgerRecord.description ?? null,
+  reference: DbLedgerRecord => DbLedgerRecord.reference1 ?? null,
+} satisfies Partial<LedgerModule.LedgerRecordResolvers>;
+
 export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'GeneratedLedgerRecords'> = {
   Query: {
     chargesWithLedgerChanges: async (_, { filters, limit }, context, info) => {
@@ -478,50 +525,18 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       }
     },
   },
+  ProposedLedgerRecord: {
+    // A record that would be added has no stored record to replace; the generation marks it with
+    // the all-zero id.
+    replacesRecordId: DbLedgerRecord =>
+      DbLedgerRecord.id === EMPTY_UUID ? null : DbLedgerRecord.id,
+    ...ledgerRecordValueResolvers,
+  },
   LedgerRecord: {
     id: DbLedgerRecord => DbLedgerRecord.id,
     ownerId: DbLedgerRecord => DbLedgerRecord.owner_id ?? null,
     chargeId: DbLedgerRecord => DbLedgerRecord.charge_id,
-    debitAmount1: DbLedgerRecord =>
-      DbLedgerRecord.debit_foreign_amount1 == null
-        ? null
-        : formatFinancialAmount(DbLedgerRecord.debit_foreign_amount1, DbLedgerRecord.currency),
-    debitAmount2: DbLedgerRecord =>
-      DbLedgerRecord.debit_foreign_amount2 == null
-        ? null
-        : formatFinancialAmount(DbLedgerRecord.debit_foreign_amount2, DbLedgerRecord.currency),
-    creditAmount1: DbLedgerRecord =>
-      DbLedgerRecord.credit_foreign_amount1 == null
-        ? null
-        : formatFinancialAmount(DbLedgerRecord.credit_foreign_amount1, DbLedgerRecord.currency),
-    creditAmount2: DbLedgerRecord =>
-      DbLedgerRecord.credit_foreign_amount2 == null
-        ? null
-        : formatFinancialAmount(DbLedgerRecord.credit_foreign_amount2, DbLedgerRecord.currency),
-    localCurrencyDebitAmount1: async (DbLedgerRecord, _, { injector }) => {
-      const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
-      return formatFinancialAmount(DbLedgerRecord.debit_local_amount1, defaultLocalCurrency);
-    },
-    localCurrencyDebitAmount2: async (DbLedgerRecord, _, { injector }) => {
-      const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
-      return DbLedgerRecord.debit_local_amount2 == null
-        ? null
-        : formatFinancialAmount(DbLedgerRecord.debit_local_amount2, defaultLocalCurrency);
-    },
-    localCurrencyCreditAmount1: async (DbLedgerRecord, _, { injector }) => {
-      const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
-      return formatFinancialAmount(DbLedgerRecord.credit_local_amount1, defaultLocalCurrency);
-    },
-    localCurrencyCreditAmount2: async (DbLedgerRecord, _, { injector }) => {
-      const defaultLocalCurrency = await recordLocalCurrency(injector, DbLedgerRecord.owner_id);
-      return DbLedgerRecord.credit_local_amount2 == null
-        ? null
-        : formatFinancialAmount(DbLedgerRecord.credit_local_amount2, defaultLocalCurrency);
-    },
-    invoiceDate: DbLedgerRecord => DbLedgerRecord.invoice_date,
-    valueDate: DbLedgerRecord => DbLedgerRecord.value_date,
-    description: DbLedgerRecord => DbLedgerRecord.description ?? null,
-    reference: DbLedgerRecord => DbLedgerRecord.reference1 ?? null,
+    ...ledgerRecordValueResolvers,
   },
   Ledger: {
     records: parent => parent.records,
@@ -590,6 +605,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
         return {
           isValid: true,
           differences: [],
+          proposedRecords: [],
           matches: records.map(r => r.id),
           errors: [],
           missingSecuritiesTaxCategories: [],
@@ -608,6 +624,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           return {
             isValid: false,
             differences: [],
+            proposedRecords: [],
             matches: [],
             errors: [...currencyDiffErrors],
             missingSecuritiesTaxCategories: [],
@@ -623,6 +640,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           return {
             isValid: currencyDiffErrors.length === 0,
             differences: [],
+            proposedRecords: [],
             matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
             errors: [...generated.errors, ...currencyDiffErrors],
             missingSecuritiesTaxCategories,
@@ -640,6 +658,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             generated.errors.length === 0 &&
             currencyDiffErrors.length === 0,
           differences: toUpdate,
+          proposedRecords: toUpdate,
           matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
           errors: [...generated.errors, ...currencyDiffErrors],
           missingSecuritiesTaxCategories,
@@ -649,6 +668,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
         return {
           isValid: false,
           differences: [],
+          proposedRecords: [],
           matches: [],
           errors: [...currencyDiffErrors],
           missingSecuritiesTaxCategories: [],
