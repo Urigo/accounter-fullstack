@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
@@ -330,10 +332,10 @@ export class TaxCategoriesProvider {
     });
   }
 
-  public insertBusinessTaxCategory(params: IInsertBusinessTaxCategoryParams) {
+  public insertBusinessTaxCategory(params: IInsertBusinessTaxCategoryParams, client?: PoolClient) {
     this.businessIdsByTaxCategoryIdLoader.clearAll();
     this.taxCategoryByBusinessIDsLoader.clearAll();
-    return insertBusinessTaxCategory.run(params, this.db);
+    return insertBusinessTaxCategory.run(params, client ?? this.db);
   }
 
   public deleteBusinessTaxCategory(params: IDeleteBusinessTaxCategoryParams) {

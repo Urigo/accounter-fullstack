@@ -3,6 +3,7 @@ import type { Resolvers } from '../../../__generated__/types.js';
 import { UUID_REGEX } from '../../../shared/constants.js';
 import type { CountryCode } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
@@ -96,13 +97,11 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       }
     },
     insertNewBusiness: async (_, { fields }, { injector }) => {
-      // Set once the financial entity exists: the business row is inserted separately, so a
-      // failure after this point has to remove the entity again or it is left without one.
-      let createdEntityId: string | undefined;
       try {
         if (!fields.country) {
           throw new GraphQLError(`Country is required to create a new business`);
         }
+        const country = fields.country;
 
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
@@ -115,28 +114,6 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
             irsCode = sortCode.default_irs_code;
           }
         }
-        const [financialEntity] = await injector
-          .get(FinancialEntitiesProvider)
-          .insertFinancialEntity({
-            ownerId,
-            name: fields.name,
-            sortCode: fields.sortCode,
-            type: 'business',
-            irsCode,
-            isActive: fields.isActive ?? true,
-          })
-          .catch((e: Error) => {
-            console.error(e);
-            return [];
-          });
-
-        if (!financialEntity) {
-          return {
-            __typename: 'CommonError',
-            message: `Failed to create core financial entity`,
-          };
-        }
-        createdEntityId = financialEntity.id;
 
         const suggestions: SuggestionData | undefined = fields.suggestions
           ? normalizeSuggestionListData({
@@ -160,64 +137,77 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
             })
           : undefined;
 
-        const business = await injector.get(BusinessesProvider).insertBusinessLoader.load({
-          id: financialEntity.id,
-          ownerId: financialEntity.owner_id,
-          address: fields.address,
-          city: fields.city,
-          zipCode: fields.zipCode,
-          email: fields.email,
-          exemptDealer: fields.exemptDealer ?? false,
-          governmentId: fields.governmentId,
-          hebrewName: fields.hebrewName,
-          phoneNumber: fields.phoneNumber,
-          website: fields.website,
-          optionalVat: fields.optionalVAT ?? false,
-          isReceiptEnough: fields.isReceiptEnough ?? false,
-          isDocumentsOptional: fields.isDocumentsOptional ?? false,
-          country: fields.country,
-          suggestions,
-          pcn874RecordTypeOverride: fields.pcn874RecordType,
-        });
+        // The financial entity, the business row and the tax category match are one transaction:
+        // if any of them fails, all are rolled back, so no entity is left without its business.
+        // The inserts take the transaction's client directly (not the batching loaders), so they
+        // run on its connection.
+        return await injector.get(TenantAwareDBClient).transaction(async client => {
+          const [financialEntity] = await injector
+            .get(FinancialEntitiesProvider)
+            .insertFinancialEntity(
+              {
+                ownerId,
+                name: fields.name,
+                sortCode: fields.sortCode,
+                type: 'business',
+                irsCode,
+                isActive: fields.isActive ?? true,
+              },
+              client,
+            );
+          if (!financialEntity) {
+            throw new Error(`Failed to create core financial entity`);
+          }
 
-        if (!business) {
-          throw new Error(`Failed to create core business`);
-        }
+          const business = await injector.get(BusinessesProvider).insertBusiness(
+            {
+              id: financialEntity.id,
+              ownerId: financialEntity.owner_id,
+              address: fields.address,
+              city: fields.city,
+              zipCode: fields.zipCode,
+              email: fields.email,
+              exemptDealer: fields.exemptDealer ?? false,
+              governmentId: fields.governmentId,
+              hebrewName: fields.hebrewName,
+              phoneNumber: fields.phoneNumber,
+              website: fields.website,
+              optionalVat: fields.optionalVAT ?? false,
+              isReceiptEnough: fields.isReceiptEnough ?? false,
+              isDocumentsOptional: fields.isDocumentsOptional ?? false,
+              country,
+              suggestions,
+              pcn874RecordTypeOverride: fields.pcn874RecordType,
+            },
+            client,
+          );
+          if (!business) {
+            throw new Error(`Failed to create core business`);
+          }
 
-        if (fields.taxCategory) {
-          const taxCategoryParams: IUpdateBusinessTaxCategoryParams = {
-            businessId: financialEntity.id,
-            ownerId,
-            taxCategoryId: fields.taxCategory,
+          if (fields.taxCategory) {
+            const taxCategoryParams: IUpdateBusinessTaxCategoryParams = {
+              businessId: financialEntity.id,
+              ownerId,
+              taxCategoryId: fields.taxCategory,
+            };
+            await injector
+              .get(TaxCategoriesProvider)
+              .insertBusinessTaxCategory(taxCategoryParams, client)
+              .catch((e: Error) => {
+                const message = `Error updating tax category for business ID="${financialEntity.id}"`;
+                console.error(`${message}: ${e}`);
+                throw new Error(message);
+              });
+          }
+
+          return {
+            ...financialEntity,
+            ...business,
           };
-          await injector
-            .get(TaxCategoriesProvider)
-            .insertBusinessTaxCategory(taxCategoryParams)
-            .then(res => res[0])
-            .catch((e: Error) => {
-              const message = `Error updating tax category for business ID="${financialEntity.id}"`;
-              console.error(`${message}: ${e}`);
-              throw new Error(message);
-            });
-        }
-
-        return {
-          ...financialEntity,
-          ...business,
-        };
+        });
       } catch (e) {
         console.error(e);
-        if (createdEntityId) {
-          await injector
-            .get(FinancialEntitiesProvider)
-            .deleteFinancialEntityById(createdEntityId)
-            .catch(cleanupError => {
-              console.error(
-                `Failed to remove financial entity ID="${createdEntityId}" after a failed business insert`,
-                cleanupError,
-              );
-            });
-        }
         return {
           __typename: 'CommonError',
           message: `Failed to create business: ${describeBusinessInsertError(e, fields.country)}`,
