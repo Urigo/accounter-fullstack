@@ -149,7 +149,8 @@ export function filterPayload(
     case 'otsar-hahayal-credit-card':
     case 'leumi':
     case 'leumi-credit-card':
-      // Otsar HaHayal and Leumi accounts are filtered at scrape time by the caller, which checks each
+    case 'payoneer':
+      // Otsar HaHayal, Leumi and Payoneer accounts are filtered at scrape time by the caller, which checks each
       // discovered account against the vault before uploading — nothing to filter here.
       return payload;
   }

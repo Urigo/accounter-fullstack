@@ -138,7 +138,6 @@ runs:
           packages/email-ingestion-gateway/src/gql
           packages/mcp-server/src/gql
           packages/scraper-app/src/server/gql
-          scripts/gql
         # The key mirrors `schema` + `documents` in codegen.ts, so keep the two in sync.
         # `hashFiles` has no brace expansion: list each extension separately, or the
         # pattern matches nothing and a client-only change reuses stale generated types.
@@ -151,7 +150,7 @@ runs:
           'packages/scraper-app/src/server/graphql/mutations.ts',
           'packages/email-ingestion-gateway/src/graphql/mutations.ts',
           'packages/mcp-server/src/tools/*.ts', 'packages/mcp-server/src/tools/reports/*.ts',
-          'packages/mcp-server/src/upstream/*.ts', 'scripts/payoneer-import.ts') }}
+          'packages/mcp-server/src/upstream/*.ts') }}
         restore-keys: |
           graphql-codegen-${{ runner.os }}-
 

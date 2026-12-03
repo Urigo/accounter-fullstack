@@ -89,6 +89,14 @@ export type LeumiSource = {
   password: string;
 };
 
+export type PayoneerSource = {
+  id: string;
+  type: 'payoneer';
+  nickname?: string;
+  username: string;
+  password: string;
+};
+
 export type SourceConfig =
   | PoalimSource
   | DiscountSource
@@ -97,7 +105,8 @@ export type SourceConfig =
   | CalSource
   | MaxSource
   | OtsarHahayalSource
-  | LeumiSource;
+  | LeumiSource
+  | PayoneerSource;
 
 export type { SourceType } from '../../../shared/source-types.js';
 
@@ -117,6 +126,7 @@ export const CONFIGURABLE_SOURCE_TYPES = [
   'max',
   'otsar-hahayal',
   'leumi',
+  'payoneer',
 ] as const satisfies readonly ConfigurableSourceType[];
 
 export const SOURCE_LABELS: Record<SourceType, string> = {
@@ -130,4 +140,5 @@ export const SOURCE_LABELS: Record<SourceType, string> = {
   'otsar-hahayal-credit-card': 'Otsar HaHayal - Credit Card',
   leumi: 'Bank Leumi',
   'leumi-credit-card': 'Bank Leumi - Credit Card',
+  payoneer: 'Payoneer',
 };

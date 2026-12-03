@@ -99,6 +99,17 @@ export const LeumiAccountSchema = z.object({
   password: z.string(),
 });
 
+/**
+ * Payoneer sign-in. The email and password are filled in for the person, who completes the
+ * verification Payoneer asks for in the browser window the run opens.
+ */
+export const PayoneerAccountSchema = z.object({
+  id: z.string(),
+  nickname: z.string().optional(),
+  username: z.string(),
+  password: z.string(),
+});
+
 export const SettingsSchema = z.object({
   showBrowser: z.boolean().default(false),
   fetchBankOfIsraelRates: z.boolean().default(true),
@@ -128,6 +139,7 @@ export const AccountRecordSchema = z.object({
     'otsar-hahayal-credit-card',
     'leumi',
     'leumi-credit-card',
+    'payoneer',
   ]),
   accountNumber: z.string(),
   branchNumber: z.string().optional(),
@@ -145,6 +157,7 @@ export const VaultSchema = z.object({
   maxAccounts: z.array(MaxAccountSchema).default([]),
   otsarHahayalAccounts: z.array(OtsarHahayalAccountSchema).default([]),
   leumiAccounts: z.array(LeumiAccountSchema).default([]),
+  payoneerAccounts: z.array(PayoneerAccountSchema).default([]),
   accountRecords: z.array(AccountRecordSchema).default([]),
   settings: SettingsSchema.default({
     showBrowser: false,

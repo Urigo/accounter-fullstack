@@ -8,6 +8,7 @@ import type {
   LeumiSource,
   MaxSource,
   OtsarHahayalSource,
+  PayoneerSource,
   PoalimSource,
   SourceConfig,
 } from './source-types.js';
@@ -592,6 +593,59 @@ export function LeumiForm({ initial = {}, onSave, onCancel }: LeumiFormProps): R
   );
 }
 
+type PayoneerFormProps = {
+  initial?: Partial<PayoneerSource>;
+  onSave(data: Omit<PayoneerSource, 'id' | 'type'>): void;
+  onCancel(): void;
+};
+
+export function PayoneerForm({ initial = {}, onSave, onCancel }: PayoneerFormProps): ReactElement {
+  const [fields, setFields] = useState({
+    nickname: initial.nickname ?? '',
+    username: initial.username ?? '',
+    password: initial.password ?? '',
+  });
+
+  function set(e: ChangeEvent<HTMLInputElement>) {
+    setFields(f => ({ ...f, [e.target.name]: e.target.value }));
+  }
+
+  return (
+    <form
+      onSubmit={e => {
+        e.preventDefault();
+        onSave({
+          nickname: fields.nickname || undefined,
+          username: fields.username,
+          password: fields.password,
+        });
+      }}
+    >
+      <p style={{ marginTop: 0 }}>
+        A Payoneer run always opens a browser window, even with &quot;Show browser&quot; off. The
+        email and password are filled in for you; enter the verification code Payoneer asks for in
+        that window.
+      </p>
+      <Field label="Nickname" name="nickname" value={fields.nickname} onChange={set} />
+      <Field label="Email" name="username" value={fields.username} required onChange={set} />
+      <Field
+        label="Password"
+        name="password"
+        value={fields.password}
+        required
+        password
+        onChange={set}
+      />
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button type="submit">Save</button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 type SourceFormProps = {
   sourceType: ConfigurableSourceType;
   initial?: Partial<SourceConfig>;
@@ -643,6 +697,14 @@ export function SourceForm({
     case 'leumi':
       return (
         <LeumiForm initial={initial as Partial<LeumiSource>} onSave={onSave} onCancel={onCancel} />
+      );
+    case 'payoneer':
+      return (
+        <PayoneerForm
+          initial={initial as Partial<PayoneerSource>}
+          onSave={onSave}
+          onCancel={onCancel}
+        />
       );
     case 'otsar-hahayal':
       return (
