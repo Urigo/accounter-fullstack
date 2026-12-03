@@ -103,10 +103,30 @@ describe('otsarHahayal browser launch', () => {
     expect(newContext.mock.calls[0]?.[0]).not.toHaveProperty('userAgent');
   });
 
-  it('applies the user-agent override to the page before logging in', async () => {
+  it('applies the override built from the configured user agent before logging in', async () => {
     await run({}, { userAgent: 'UA/1.0' });
 
+    // Built from the configured value, not from what the page reports; no `evaluate` is needed.
+    expect(evaluate).not.toHaveBeenCalled();
     expect(newCDPSession).toHaveBeenCalledWith(page);
+    expect(cdpSend).toHaveBeenCalledWith(
+      'Network.setUserAgentOverride',
+      expect.objectContaining({
+        userAgent: 'UA/1.0',
+        platform: 'Win32',
+        userAgentMetadata: expect.objectContaining({ fullVersion: '158.0.7000.1' }),
+      }),
+    );
+    expect(loginAndGetUserData).toHaveBeenCalledWith(credentials, page);
+    expect(cdpSend.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(loginAndGetUserData).mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("applies the override built from the browser's real user agent when none is configured", async () => {
+    await run();
+
+    expect(evaluate).toHaveBeenCalledTimes(1);
     expect(cdpSend).toHaveBeenCalledWith(
       'Network.setUserAgentOverride',
       expect.objectContaining({
@@ -114,10 +134,6 @@ describe('otsarHahayal browser launch', () => {
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.7000.1 Safari/537.36',
         platform: 'Win32',
       }),
-    );
-    expect(loginAndGetUserData).toHaveBeenCalledWith(credentials, page);
-    expect(cdpSend.mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(loginAndGetUserData).mock.invocationCallOrder[0] as number,
     );
   });
 

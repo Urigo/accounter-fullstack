@@ -1,6 +1,7 @@
 import type { Browser, Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newScraperPage, playwrightUserAgentOverride } from '../playwright-browser.js';
+import { buildUserAgentOverride } from '../user-agent-params.js';
 
 const HEADLESS_LINUX_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.7000.1 Safari/537.36';
@@ -26,6 +27,7 @@ function fakeBrowser({ browserVersion = '158.0.7000.1' } = {}) {
       return session;
     }),
     newPage: vi.fn(),
+    close: vi.fn(async () => undefined),
   };
 
   /** A page of the context whose real user agent is `userAgent`. */
@@ -39,7 +41,7 @@ function fakeBrowser({ browserVersion = '158.0.7000.1' } = {}) {
   const firstPage = makePage();
   context.newPage.mockResolvedValue(firstPage);
   const newContext = vi.fn(async (_options?: Record<string, unknown>) => context);
-  const browser = { newContext } as unknown as Browser;
+  const browser = { newContext, version: () => browserVersion } as unknown as Browser;
 
   return { browser, newContext, context, firstPage, makePage, sessions, pageHandlers };
 }
@@ -95,6 +97,17 @@ describe('newScraperPage: context and page', () => {
       expect(newContext.mock.calls[0]?.[0]).toEqual({ acceptDownloads: true });
     },
   );
+
+  it('gives the context the rewritten form of a configured user agent', async () => {
+    const { browser, newContext } = fakeBrowser();
+
+    await newScraperPage(browser, { userAgent: CONFIGURED_LINUX_UA });
+
+    expect(newContext).toHaveBeenCalledWith({
+      acceptDownloads: true,
+      userAgent: CONFIGURED_LINUX_UA.replace('X11; Linux x86_64', 'Windows NT 10.0; Win64; x64'),
+    });
+  });
 
   it('adds the extra context options', async () => {
     const { browser, newContext } = fakeBrowser();
@@ -203,6 +216,85 @@ describe('newScraperPage: user-agent override on every page', () => {
   });
 });
 
+describe('newScraperPage: failure and configured user agent', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  it('closes the context it created and rethrows when the page cannot be opened', async () => {
+    const { browser, context } = fakeBrowser();
+    const failure = new Error('no page');
+    context.newPage.mockRejectedValueOnce(failure);
+
+    await expect(newScraperPage(browser)).rejects.toBe(failure);
+
+    expect(context.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('still rethrows the original error when closing the context fails too', async () => {
+    const { browser, context } = fakeBrowser();
+    const failure = new Error('no page');
+    context.newPage.mockRejectedValueOnce(failure);
+    context.close.mockRejectedValueOnce(new Error('already closed'));
+
+    await expect(newScraperPage(browser)).rejects.toBe(failure);
+  });
+
+  it('leaves the context open on success: the caller owns it', async () => {
+    const { browser, context } = fakeBrowser();
+
+    await newScraperPage(browser);
+
+    expect(context.close).not.toHaveBeenCalled();
+  });
+
+  it('computes the override from the configured user agent without asking the page', async () => {
+    const { browser, sessions, firstPage } = fakeBrowser({ browserVersion: '158.0.7000.1' });
+
+    await newScraperPage(browser, { userAgent: CONFIGURED_LINUX_UA });
+
+    expect(firstPage.evaluate).not.toHaveBeenCalled();
+    expect(overrideSentTo(sessions, firstPage)).toEqual(
+      expect.objectContaining({
+        userAgent: CONFIGURED_LINUX_UA.replace('X11; Linux x86_64', 'Windows NT 10.0; Win64; x64'),
+        userAgentMetadata: expect.objectContaining({ fullVersion: '100.0.0.0' }),
+      }),
+    );
+  });
+
+  it('sends the same up-front override to a popup, again without asking the page', async () => {
+    const { browser, sessions, pageHandlers, makePage, firstPage } = fakeBrowser();
+    await newScraperPage(browser, { userAgent: CONFIGURED_LINUX_UA });
+
+    const popup = makePage();
+    pageHandlers[0]?.(popup);
+    await vi.waitFor(() => expect(sessions.has(popup)).toBe(true));
+
+    expect(popup.evaluate).not.toHaveBeenCalled();
+    expect(overrideSentTo(sessions, popup)).toEqual(overrideSentTo(sessions, firstPage));
+  });
+
+  it("uses the browser's version for a configured user agent without a Chrome token", async () => {
+    const { browser, newContext, sessions, firstPage } = fakeBrowser({ browserVersion: '141.0.1.2' });
+
+    await newScraperPage(browser, { userAgent: 'UA/1.0' });
+
+    expect(newContext).toHaveBeenCalledWith({ acceptDownloads: true, userAgent: 'UA/1.0' });
+    expect(overrideSentTo(sessions, firstPage)).toEqual(
+      expect.objectContaining({
+        userAgent: 'UA/1.0',
+        userAgentMetadata: expect.objectContaining({ fullVersion: '141.0.1.2' }),
+      }),
+    );
+  });
+});
+
 describe('playwrightUserAgentOverride', () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
@@ -271,6 +363,17 @@ describe('playwrightUserAgentOverride', () => {
         userAgentMetadata: expect.objectContaining({ fullVersion: '141.0.1.2' }),
       }),
     );
+  });
+
+  it('sends a given override as it is, without asking the page', async () => {
+    const { makePage, sessions } = fakeBrowser();
+    const page = makePage();
+    const override = buildUserAgentOverride(CONFIGURED_LINUX_UA, '');
+
+    await playwrightUserAgentOverride(page, override);
+
+    expect(page.evaluate).not.toHaveBeenCalled();
+    expect(overrideSentTo(sessions, page)).toEqual(override);
   });
 
   it('keeps the CDP session attached, since detaching would drop the override', async () => {
