@@ -26,6 +26,7 @@ const LIST_TOOLS: ReadonlyArray<readonly [tool: string, itemsKey: string]> = [
   ['accounter_list_uncategorized_transaction_groups', 'groups'],
   ['accounter_get_documents', 'documents'],
   ['accounter_get_ledger_records', 'ledgerRecords'],
+  ['accounter_get_misc_expenses', 'miscExpenses'],
   ['accounter_list_clients', 'clients'],
   ['accounter_get_contracts', 'contracts'],
   ['accounter_list_security_holdings', 'holdings'],
@@ -129,6 +130,8 @@ describe('tool descriptions document their own result', () => {
     ['accounter_create_tax_category', 'taxCategories'],
     ['accounter_create_financial_account', 'financialAccounts'],
     ['accounter_update_admin_context', 'fields'],
+    ['accounter_delete_misc_expense', 'miscExpenses'],
+    ['accounter_regenerate_ledger', 'charges'],
   ])('%s documents its write result (`%s`)', (name, itemsKey) => {
     const description = describedBy(name);
 

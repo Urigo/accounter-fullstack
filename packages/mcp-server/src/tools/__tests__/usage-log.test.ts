@@ -48,6 +48,19 @@ function authContext(): McpAuthContext {
 }
 
 /** Upstream payloads keyed by the operation each tool issues. */
+function miscExpenseFixture() {
+  return {
+    id: 'm1',
+    chargeId: 'c1',
+    amount: { raw: 10, currency: 'USD' },
+    creditor: { id: 'b1', name: 'Vendor' },
+    debtor: { id: 'b2', name: 'Bank' },
+    description: 'fee',
+    invoiceDate: '2026-10-28',
+    valueDate: '2026-10-27T00:00:00.000Z',
+  };
+}
+
 function dataFor(query: string): unknown {
   if (query.includes('McpUncategorizedTransactionGroups')) {
     return {
@@ -186,6 +199,32 @@ function dataFor(query: string): unknown {
         iban: null,
         swiftCode: null,
       },
+    };
+  }
+  if (query.includes('mutation McpDeleteMiscExpense')) return { deleteMiscExpense: true };
+  if (query.includes('query McpMiscExpenseCharge')) {
+    return { node: { __typename: 'CommonCharge', id: 'c1', miscExpenses: [miscExpenseFixture()] } };
+  }
+  if (query.includes('query McpGetMiscExpenses')) {
+    return {
+      nodes: [
+        { __typename: 'CommonCharge', id: 'c1', owner: { id: B1 }, miscExpenses: [miscExpenseFixture()] },
+      ],
+    };
+  }
+  if (query.includes('mutation McpRegenerateLedgerRecords')) {
+    return { regenerateLedgerRecords: [{ __typename: 'Ledger' }] };
+  }
+  if (query.includes('query McpLedgerState')) {
+    return {
+      nodes: [
+        {
+          __typename: 'CommonCharge',
+          id: 'c1',
+          metadata: { ledgerCount: 2, invalidLedger: 'VALID' },
+          ledger: { balance: { isBalanced: true, unbalancedEntities: [] }, validate: { isValid: true, errors: [] } },
+        },
+      ],
     };
   }
   if (query.includes('updateAdminContext(')) {
@@ -349,6 +388,9 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
     bankAccountDetails: { bankNumber: 0, branchNumber: 0 },
   },
   accounter_update_admin_context: { memberBusinessId: B1, swiftBusinessId: 'b-1' },
+  accounter_get_misc_expenses: { chargeIds: ['c1'] },
+  accounter_delete_misc_expense: { memberBusinessId: B1, chargeId: 'c1', miscExpenseId: 'm1' },
+  accounter_regenerate_ledger: { memberBusinessId: B1, chargeIds: ['c1'] },
 };
 
 interface UsageLine {

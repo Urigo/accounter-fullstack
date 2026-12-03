@@ -1,9 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import { UpstreamGraphQLClient } from '../../upstream/graphql-client.js';
+import { describe, expect, it } from 'vitest';
 import { updateAdminContextTool } from '../admin-context-write.js';
 import { createFinancialAccountTool } from '../financial-accounts-write.js';
 import { createTaxCategoryTool } from '../tax-categories-write.js';
-import { authContext, B1, B2, runTool, type CapturedCall } from './review-write-harness.js';
+import { authContext, B1, B2, operationClient, runTool } from './review-write-harness.js';
 
 /**
  * The account-setup tools: `accounter_create_tax_category`, `accounter_create_financial_account`
@@ -14,36 +13,6 @@ import { authContext, B1, B2, runTool, type CapturedCall } from './review-write-
 const TC1 = 'cc100000-0000-4000-8000-000000000001';
 const FA1 = 'fa100000-0000-4000-8000-000000000001';
 const BIZ = 'bb100000-0000-4000-8000-000000000001';
-
-/**
- * A fake upstream answering each operation by the root field it selects (with or without
- * arguments — `taxCategories` takes none), and recording every call.
- */
-function fakeUpstream(table: Record<string, unknown>) {
-  const captured: CapturedCall[] = [];
-  const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
-    const body = JSON.parse(init.body as string) as {
-      query: string;
-      variables: Record<string, unknown>;
-    };
-    captured.push({
-      query: body.query,
-      variables: body.variables,
-      headers: init.headers as Record<string, string>,
-    });
-    const operationBody = body.query.replace(/^\s*(query|mutation)\s+\w+\s*(\([^)]*\))?\s*\{/, '');
-    const rootField = (operationBody.match(/\b(\w+)\s*[({]/) ?? [])[1] ?? '';
-    const data = rootField in table ? { [rootField]: table[rootField] } : {};
-    return { ok: true, status: 200, json: async () => ({ data }) } as unknown as Response;
-  });
-  const client = new UpstreamGraphQLClient({
-    endpoint: 'http://localhost:4000/graphql',
-    timeoutMs: 1000,
-    fetchImpl: fetchImpl as unknown as typeof fetch,
-  });
-  const mutations = () => captured.filter(call => call.query.trimStart().startsWith('mutation'));
-  return { client, captured, mutations };
-}
 
 type ErrorResult = { code: string; message: string; issues: Array<{ path: string; message: string }> };
 
@@ -59,7 +28,7 @@ describe('accounter_create_tax_category', () => {
   };
 
   it('creates the category with only the fields passed and echoes it', async () => {
-    const { client, captured, mutations } = fakeUpstream({
+    const { client, captured, mutations } = operationClient({
       taxCategories: [],
       insertTaxCategory: created,
     });
@@ -85,7 +54,7 @@ describe('accounter_create_tax_category', () => {
   });
 
   it('refuses a name the business already has, whatever its case', async () => {
-    const { client, mutations } = fakeUpstream({
+    const { client, mutations } = operationClient({
       taxCategories: [{ id: 'tc-existing', name: 'platform 100001 usd', ownerId: B1 }],
       insertTaxCategory: created,
     });
@@ -99,7 +68,7 @@ describe('accounter_create_tax_category', () => {
   });
 
   it('ignores a same-named category of another business', async () => {
-    const { client, mutations } = fakeUpstream({
+    const { client, mutations } = operationClient({
       taxCategories: [{ id: 'tc-other', name: 'Platform 100001 USD', ownerId: B2 }],
       insertTaxCategory: created,
     });
@@ -139,7 +108,7 @@ describe('accounter_create_financial_account', () => {
   };
 
   it('creates the account for the write target and echoes it with its currencies', async () => {
-    const { client, captured, mutations } = fakeUpstream({
+    const { client, captured, mutations } = operationClient({
       financialAccountsByOwner: [],
       createFinancialAccount: created,
     });
@@ -177,7 +146,7 @@ describe('accounter_create_financial_account', () => {
   });
 
   it('refuses a bank account without bank details before any upstream call', async () => {
-    const { client, captured } = fakeUpstream({});
+    const { client, captured } = operationClient({});
     const { bankAccountDetails: _omitted, ...withoutDetails } = args;
     const result = await runTool(createFinancialAccountTool, withoutDetails, client);
 
@@ -187,7 +156,7 @@ describe('accounter_create_financial_account', () => {
   });
 
   it('refuses a currency listed twice', async () => {
-    const { client, captured } = fakeUpstream({});
+    const { client, captured } = operationClient({});
     const result = await runTool(
       createFinancialAccountTool,
       {
@@ -205,7 +174,7 @@ describe('accounter_create_financial_account', () => {
   });
 
   it('refuses a number the business already has for the same type', async () => {
-    const { client, mutations } = fakeUpstream({
+    const { client, mutations } = operationClient({
       financialAccountsByOwner: [
         { id: 'fa-existing', name: 'Old', number: '100001', type: 'BANK_ACCOUNT' },
       ],
@@ -219,7 +188,7 @@ describe('accounter_create_financial_account', () => {
   });
 
   it('allows the same number on an account of another type', async () => {
-    const { client, mutations } = fakeUpstream({
+    const { client, mutations } = operationClient({
       financialAccountsByOwner: [
         { id: 'fa-card', name: 'Card', number: '100001', type: 'CREDIT_CARD' },
       ],
@@ -236,7 +205,7 @@ describe('accounter_update_admin_context', () => {
   const owner = authContext([B1], 'business_owner');
 
   it('sends the owner and only the fields set, and reads them back', async () => {
-    const { client, mutations } = fakeUpstream({
+    const { client, mutations } = operationClient({
       updateAdminContext: {
         id: 'ctx',
         ownerId: B1,
@@ -270,7 +239,7 @@ describe('accounter_update_admin_context', () => {
   });
 
   it('refuses a call that sets nothing before any upstream call', async () => {
-    const { client, captured } = fakeUpstream({});
+    const { client, captured } = operationClient({});
     const result = await runTool(updateAdminContextTool, {}, client, owner);
 
     expect(result.isError).toBe(true);
@@ -279,7 +248,7 @@ describe('accounter_update_admin_context', () => {
   });
 
   it('refuses an impossible ledger lock date', async () => {
-    const { client, captured } = fakeUpstream({});
+    const { client, captured } = operationClient({});
     const result = await runTool(
       updateAdminContextTool,
       { ledgerLock: '2025-02-31' },
@@ -292,7 +261,7 @@ describe('accounter_update_admin_context', () => {
   });
 
   it('is refused for an accountant, as upstream would refuse it', async () => {
-    const { client, captured } = fakeUpstream({});
+    const { client, captured } = operationClient({});
     const result = await runTool(
       updateAdminContextTool,
       { payoneerBusinessId: BIZ },
