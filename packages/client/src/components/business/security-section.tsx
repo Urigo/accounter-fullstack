@@ -1,7 +1,10 @@
 import { useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { Label } from '@/components/ui/label.js';
+import { Switch } from '@/components/ui/switch.js';
 import { BusinessSecuritySectionDocument } from '@/gql/graphql.js';
+import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
@@ -26,6 +29,7 @@ import { SecurityHeading } from '../securities/security-heading.js';
         symbol
         engName
         hebName
+        isTradable
         ...SecurityDescriptorFields
         identifiers {
           id
@@ -75,10 +79,12 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
 
 export function SecuritySection({ businessId }: Props): ReactElement {
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [{ data, fetching }] = useQuery({
+  const [{ data, fetching }, refetch] = useQuery({
     query: BusinessSecuritySectionDocument,
     variables: { businessId, financialAccountId: accountId },
   });
+  const { fetching: updatingTradability, updateSecurityBusinessTradability } =
+    useUpdateSecurityBusinessTradability();
 
   // Only the first load replaces the section: a refetch for another account keeps the picker
   // mounted and the previous numbers in place until the new ones land.
@@ -108,7 +114,21 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           >
             <SecurityDescriptorBadges security={security} />
           </SecurityHeading>
-          <SecurityAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="security-is-tradable"
+                checked={security.isTradable}
+                disabled={updatingTradability}
+                onCheckedChange={async isTradable => {
+                  await updateSecurityBusinessTradability({ businessId, isTradable });
+                  refetch({ requestPolicy: 'network-only' });
+                }}
+              />
+              <Label htmlFor="security-is-tradable">Tradable (סחיר)</Label>
+            </div>
+            <SecurityAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -11,6 +11,7 @@ import { FinancialAccountsProvider } from '../../../../financial-accounts/provid
 import { FinancialEntitiesProvider } from '../../../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../../../financial-entities/providers/tax-categories.provider.js';
 import { ForeignSecuritiesProvider } from '../../../../foreign-securities/providers/foreign-securities.provider.js';
+import { SecurityBusinessesProvider } from '../../../../foreign-securities/providers/security-businesses.provider.js';
 import type { SecurityExecutionRow } from '../../../../foreign-securities/types.js';
 import { MiscExpensesProvider } from '../../../../misc-expenses/providers/misc-expenses.provider.js';
 import { TransactionsProvider } from '../../../../transactions/providers/transactions.provider.js';
@@ -52,6 +53,7 @@ const OWNER_ID = 'owner-business';
 
 const BANK_ACCOUNT_ID = 'account-bank';
 const SECURITIES_ACCOUNT_ID = 'account-foreign-securities';
+const NON_TRADABLE_SECURITIES_ACCOUNT_ID = 'account-foreign-securities-non-tradable';
 const SECURITY_BUSINESS_ID = 'business-security';
 const BANK_BUSINESS_ID = 'business-bank';
 
@@ -101,6 +103,7 @@ const BANK_USD = accountTaxCategoryId(BANK_ACCOUNT_ID, Currency.Usd);
 const BANK_ILS = accountTaxCategoryId(BANK_ACCOUNT_ID, Currency.Ils);
 const SECURITIES_USD = accountTaxCategoryId(SECURITIES_ACCOUNT_ID, Currency.Usd);
 const SECURITIES_ILS = accountTaxCategoryId(SECURITIES_ACCOUNT_ID, Currency.Ils);
+const NON_TRADABLE_USD = accountTaxCategoryId(NON_TRADABLE_SECURITIES_ACCOUNT_ID, Currency.Usd);
 
 function buildTransaction(
   input: Partial<Omit<TransactionInput, 'chargeId' | 'ownerId'>> &
@@ -286,6 +289,10 @@ type Scenario = {
   otherBusinessAccountByNumber?: boolean;
   /** Entities the balance check treats as businesses; defaults to the bank only */
   businessIds?: string[];
+  /** Securities (by the bank's key) whose security business is marked non-tradable */
+  nonTradableSecurities?: string[];
+  /** Whether the owner has no non-tradable securities account set up */
+  withoutNonTradableAccount?: boolean;
 };
 
 function makeInjector(scenario: Scenario) {
@@ -353,18 +360,39 @@ function makeInjector(scenario: Scenario) {
           getFinancialAccountsByOwnerIdLoader: {
             load: async () => [
               { id: BANK_ACCOUNT_ID, type: 'BANK_ACCOUNT' },
-              { id: SECURITIES_ACCOUNT_ID, type: 'FOREIGN_SECURITIES' },
+              {
+                id: SECURITIES_ACCOUNT_ID,
+                type: 'FOREIGN_SECURITIES',
+                account_number: 'foreign_securities',
+              },
+              ...(scenario.withoutNonTradableAccount
+                ? []
+                : [
+                    {
+                      id: NON_TRADABLE_SECURITIES_ACCOUNT_ID,
+                      type: 'FOREIGN_SECURITIES',
+                      account_number: 'foreign_securities_non_tradable',
+                    },
+                  ]),
             ],
           },
           getFinancialAccountByAccountNumberLoader: {
-            load: async (accountNumber: string) =>
-              accountNumber === 'foreign_securities'
-                ? {
-                    id: scenario.otherBusinessAccountByNumber
-                      ? 'account-other-business-securities'
-                      : SECURITIES_ACCOUNT_ID,
-                  }
-                : null,
+            load: async (accountNumber: string) => {
+              if (accountNumber === 'foreign_securities') {
+                return {
+                  id: scenario.otherBusinessAccountByNumber
+                    ? 'account-other-business-securities'
+                    : SECURITIES_ACCOUNT_ID,
+                };
+              }
+              if (
+                accountNumber === 'foreign_securities_non_tradable' &&
+                !scenario.withoutNonTradableAccount
+              ) {
+                return { id: NON_TRADABLE_SECURITIES_ACCOUNT_ID };
+              }
+              return null;
+            },
           },
         },
       ],
@@ -389,6 +417,18 @@ function makeInjector(scenario: Scenario) {
         makeFinancialEntitiesProvider(scenario.businessIds ?? [BANK_BUSINESS_ID]),
       ],
       [ForeignSecuritiesProvider, foreignSecuritiesProvider],
+      [
+        SecurityBusinessesProvider,
+        {
+          getSecurityBusinessOfExecution: async (
+            _ownerId: string,
+            execution: Pick<SecurityExecutionRow, 'security'>,
+          ) => ({
+            id: SECURITY_BUSINESS_ID,
+            is_tradable: !scenario.nonTradableSecurities?.includes(execution.security),
+          }),
+        },
+      ],
     ]),
   );
 
@@ -1069,6 +1109,112 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(summarize(records[0]!)).toMatchObject({ debit1: SECURITIES_USD, credit1: BANK_USD });
       expect(errors).toEqual([
         expect.stringContaining('reverses a cancelled sale of MOCK (US0000000001)'),
+      ]);
+    });
+  });
+
+  describe('non-tradable securities', () => {
+    const NON_TRADABLE = ['7654321'];
+    const LOT_DAY: TimelessDateString = '2025-01-15';
+    const SALE_RATES: MockRate[] = [...RATES, [Currency.Usd, LOT_DAY, 3.7]];
+
+    it('books a buy against the non-tradable securities account', async () => {
+      const transaction = buildTransaction({ id: 'transaction-buy', amount: '-1000' });
+
+      const { records, errors } = await generate({
+        transactions: [transaction],
+        executions: { [transaction.id]: buyExecution('execution-buy', DAY, 10, 1000) },
+        nonTradableSecurities: NON_TRADABLE,
+      });
+
+      expect(errors).toEqual([]);
+      expect(records.map(summarize)).toEqual([
+        { ...baseCashInRecord(1000), debit1: NON_TRADABLE_USD, credit1: BANK_USD },
+      ]);
+    });
+
+    it('books a sale and its rate PnL out of the non-tradable securities account', async () => {
+      const transaction = buildTransaction({ id: 'transaction-sale', amount: '1100' });
+      const sale = saleExecution(10, 1100);
+
+      const { records, errors } = await generate({
+        transactions: [transaction],
+        executions: { [transaction.id]: sale },
+        history: [buyExecution('execution-buy', LOT_DAY, 10, 1000), sale],
+        rates: SALE_RATES,
+        nonTradableSecurities: NON_TRADABLE,
+      });
+
+      expect(errors).toEqual([]);
+      const local = netByEntity(records, 'local');
+      expect(local.has(SECURITIES_USD)).toBe(false);
+      // gives up what it carried the lot at: 1,000 × 3.70
+      expect(local.get(NON_TRADABLE_USD)).toBeCloseTo(-3700, 6);
+    });
+
+    it('books a stock distribution to the non-tradable securities account', async () => {
+      vi.mocked(getChargeBusinesses).mockResolvedValue({ mainBusinessId: null } as never);
+      const distribution = buildExecution({
+        id: 'execution-distribution',
+        trade_type: 'הטבה חלוקת מניות',
+        payment_type: 'דיבידנד בעין',
+        nv: '10',
+        trade_price: '100',
+        trade_gross_value_trade_currency: '1000',
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+        trade_commission_value_trade_currency: '0',
+        trade_gross_value_nis: String(1000 * USD_RATE),
+        personal_currency_rate: String(USD_RATE),
+      });
+
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [distribution],
+        nonTradableSecurities: NON_TRADABLE,
+      });
+
+      expect(errors).toEqual([]);
+      expect(records.map(record => record.debit_entity1)).toEqual([NON_TRADABLE_USD]);
+    });
+
+    it('keeps a tradable security in the tradable account beside a non-tradable one', async () => {
+      const tradable = buildTransaction({ id: 'transaction-tradable', amount: '-1000' });
+      const nonTradable = buildTransaction({ id: 'transaction-non-tradable', amount: '-500' });
+
+      const { records, errors } = await generate({
+        transactions: [tradable, nonTradable],
+        executions: {
+          [tradable.id]: buildExecution({
+            ...buyExecution('execution-tradable', DAY, 10, 1000),
+            security: '1111111',
+          }),
+          [nonTradable.id]: buyExecution('execution-non-tradable', DAY, 5, 500),
+        },
+        nonTradableSecurities: NON_TRADABLE,
+      });
+
+      expect(errors).toEqual([]);
+      expect(records.map(record => record.debit_entity1)).toEqual([
+        SECURITIES_USD,
+        NON_TRADABLE_USD,
+      ]);
+    });
+
+    it('reports a missing non-tradable securities account', async () => {
+      const transaction = buildTransaction({ id: 'transaction-buy', amount: '-1000' });
+
+      const { records, errors } = await generate({
+        transactions: [transaction],
+        executions: { [transaction.id]: buyExecution('execution-buy', DAY, 10, 1000) },
+        nonTradableSecurities: NON_TRADABLE,
+        withoutNonTradableAccount: true,
+      });
+
+      expect(records).toEqual([]);
+      expect(errors).toEqual([
+        expect.stringContaining('"foreign_securities_non_tradable" is missing account'),
       ]);
     });
   });

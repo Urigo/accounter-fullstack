@@ -41,6 +41,7 @@ import {
   type SecurityLocality,
 } from '../../../foreign-securities/helpers/security-locality.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
+import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
@@ -88,6 +89,34 @@ const MIN_AMOUNT = 0.005;
  * every cash movement is booked to, through its tax category in the movement's currency.
  */
 const FOREIGN_SECURITIES_ACCOUNT_NUMBER = 'foreign_securities';
+
+/**
+ * The same for non-tradable (לא סחיר) securities, which are kept under tax categories of their own:
+ * a second FOREIGN_SECURITIES financial account, set up by the tenant with a tax category per
+ * currency.
+ */
+const NON_TRADABLE_SECURITIES_ACCOUNT_NUMBER = 'foreign_securities_non_tradable';
+
+/**
+ * The number of the securities account an execution's security is held in: the non-tradable one
+ * when its security business is marked so, the tradable one otherwise — including a cash movement
+ * with no matched execution, or a security ingestion has not created a business for yet.
+ */
+async function securitiesAccountNumberOf(
+  injector: Injector,
+  ownerId: string,
+  execution: SecurityExecutionRow | undefined,
+): Promise<string> {
+  if (!execution) {
+    return FOREIGN_SECURITIES_ACCOUNT_NUMBER;
+  }
+  const security = await injector
+    .get(SecurityBusinessesProvider)
+    .getSecurityBusinessOfExecution(ownerId, execution);
+  return security?.is_tradable === false
+    ? NON_TRADABLE_SECURITIES_ACCOUNT_NUMBER
+    : FOREIGN_SECURITIES_ACCOUNT_NUMBER;
+}
 
 /** How a ledger error names a cash movement, so the user can find it in the charge */
 function describeTransaction(transaction: IGetTransactionsByChargeIdsResult): string {
@@ -573,8 +602,8 @@ async function distributionLedgerEntry(params: {
   locality: string;
   defaultLocalCurrency: Currency;
   execution: SecurityExecutionRow;
-  /** The owner's foreign-securities account */
-  securitiesAccountId: string;
+  /** The owner's securities account of this number, null when the owner has none */
+  getSecuritiesAccountId: (accountNumber: string) => string | null;
   /** The executions of the distribution's security in its account, shared across distributions */
   getHistory: (execution: SecurityExecutionRow) => Promise<SecurityExecutionRow[]>;
   taxCategories: SecuritiesTaxCategoryIds;
@@ -627,8 +656,15 @@ async function distributionLedgerEntry(params: {
       return null;
     }
 
+    const accountNumber = await securitiesAccountNumberOf(injector, ownerId, execution);
+    const securitiesAccountId = params.getSecuritiesAccountId(accountNumber);
+    if (!securitiesAccountId) {
+      throw new LedgerError(
+        `Cannot book ${distribution}: the securities account "${accountNumber}" is missing`,
+      );
+    }
     const securitiesTaxCategoryId = await getFinancialAccountTaxCategoryId(injector, {
-      account_id: params.securitiesAccountId,
+      account_id: securitiesAccountId,
       currency,
     });
 
@@ -744,13 +780,23 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
       execution => execution.owner_id === charge.owner_id,
     );
 
-    const foreignSecuritiesAccountId = financialAccounts.find(
+    const securitiesAccounts = financialAccounts.filter(
       account => account.type === 'FOREIGN_SECURITIES',
-    )?.id;
-
-    if (!foreignSecuritiesAccountId) {
+    );
+    if (!securitiesAccounts.length) {
       throw new GraphQLError('Foreign securities account is missing');
     }
+    // The tradable side falls back to any securities account that is not the non-tradable one, as
+    // distributions were booked before the two were told apart.
+    const getSecuritiesAccountId = (accountNumber: string): string | null =>
+      (
+        securitiesAccounts.find(account => account.account_number === accountNumber) ??
+        (accountNumber === FOREIGN_SECURITIES_ACCOUNT_NUMBER
+          ? securitiesAccounts.find(
+              account => account.account_number !== NON_TRADABLE_SECURITIES_ACCOUNT_NUMBER,
+            )
+          : undefined)
+      )?.id ?? null;
 
     const entriesPromises: Array<Promise<unknown>> = [];
     const financialAccountLedgerEntries: StrictLedgerProto[] = [];
@@ -815,10 +861,14 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
     // Each resolves to its entries (the main one, then a sale's revaluation) rather than pushing
     // them, so the entries keep the transactions' order however the lookups interleave.
     const mainTransactionsPromises = mainTransactions.map(async transaction => {
+      const execution = executionsByTransactionId.get(transaction.id);
       let baseEntry: StrictLedgerProto;
       try {
         baseEntry = await ledgerEntryFromMainTransaction(
-          { ...transaction, source_reference: FOREIGN_SECURITIES_ACCOUNT_NUMBER },
+          {
+            ...transaction,
+            source_reference: await securitiesAccountNumberOf(injector, charge.owner_id, execution),
+          },
           injector,
           chargeId,
           charge.owner_id,
@@ -839,7 +889,7 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
         defaultLocalCurrency,
         transaction,
         baseEntry,
-        execution: executionsByTransactionId.get(transaction.id),
+        execution,
         cancelledPaymentOf,
         taxCategories,
         errors,
@@ -959,7 +1009,7 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
         defaultLocalCurrency,
         execution,
         // owner-scoped, unlike a lookup by account number across the request's business scope
-        securitiesAccountId: foreignSecuritiesAccountId,
+        getSecuritiesAccountId,
         getHistory,
         taxCategories,
         errors,
