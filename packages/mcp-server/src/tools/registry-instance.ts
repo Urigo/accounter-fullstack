@@ -1,4 +1,5 @@
 import { getAccountBalancesTool } from './account-balances.js';
+import { updateAdminContextTool } from './admin-context-write.js';
 import { createBusinessTool, updateBusinessTool } from './businesses-write.js';
 import { listBusinessMembershipsTool } from './businesses.js';
 import { getChargesTool } from './charge-details.js';
@@ -11,6 +12,7 @@ import { getContractsTool } from './contracts.js';
 import { getDocumentsTool } from './document-details.js';
 import { deleteDocumentTool, updateDocumentTool } from './documents-edit-write.js';
 import { uploadDocumentsTool } from './documents-write.js';
+import { createFinancialAccountTool } from './financial-accounts-write.js';
 import { getLedgerRecordsTool } from './ledger.js';
 import {
   listBusinessesTool,
@@ -23,6 +25,7 @@ import { balanceReportTool } from './reports/balance-report.js';
 import { vatReportTool } from './reports/vat-report.js';
 import { getSecurityExecutionsTool, listSecurityHoldingsTool } from './securities.js';
 import { createTagTool, updateChargesTagsTool } from './tags-write.js';
+import { createTaxCategoryTool } from './tax-categories-write.js';
 import { explainTerminologyTool } from './terminology.js';
 import { getTransactionsTool } from './transaction-details.js';
 import { uncategorizedTransactionGroupsTool } from './transaction-groups.js';
@@ -112,3 +115,8 @@ toolRegistry.register(createContractTool);
 // Onboarding a customer continues from the directory: once the business exists,
 // this makes it a client, which is what a billing contract is keyed on.
 toolRegistry.register(createClientTool);
+// Setting up a new account source, in the order it needs: the tax category its balance is booked
+// to, the account the source's rows attach to, and the admin context role of its business.
+toolRegistry.register(createTaxCategoryTool);
+toolRegistry.register(createFinancialAccountTool);
+toolRegistry.register(updateAdminContextTool);
