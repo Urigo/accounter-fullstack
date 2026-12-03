@@ -569,6 +569,10 @@ describe('upload error messages', () => {
     );
     expect(error.message).not.toContain('variables');
     expect(error.stack ?? '').not.toContain('"transactions"');
+    // The request travels with graphql-request's own error; a log that prints the
+    // cause chain would write every uploaded row.
+    expect(error.cause).toBeUndefined();
+    expect(JSON.stringify(error)).not.toContain('"transactions"');
   });
 
   it('prefixes the operation name when the server message lacks it', async () => {
@@ -592,6 +596,7 @@ describe('upload error messages', () => {
 
     const error = await uploadError();
     expect(error.message).toContain('rejected the API key (HTTP 401)');
+    expect(error.cause).toBeUndefined();
   });
 
   it('names the server when it cannot be reached', async () => {
