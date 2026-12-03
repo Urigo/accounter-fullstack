@@ -1,0 +1,240 @@
+import { graphql } from 'react-relay';
+import type { ChargeRows_charges$data } from '../__generated__/ChargeRows_charges.graphql.js';
+import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
+import type { CounterpartyProps } from '../../components/charges/cells/counterparty.js';
+import { getDateProps } from '../../components/charges/cells/date.js';
+import type { ChargeRow } from '../../components/charges/charges-table.js';
+import {
+  shouldHaveCounterparty,
+  shouldHaveTaxCategory,
+  shouldHaveVat,
+} from '../../components/charges/utils.js';
+
+/**
+ * What a row of the charges table shows as soon as the charge loads. One fragment for the whole
+ * row, not one per cell: the cells are the shared, plain-props ones of `components/charges/cells`,
+ * and the table needs every row's values at once to sort by a column.
+ */
+export const chargeRowsFragment = graphql`
+  fragment ChargeRows_charges on Charge @relay(plural: true) {
+    __typename
+    id
+    accountantApproval
+    minEventDate
+    minDebitDate
+    minDocumentsDate
+    maxEventDate
+    maxDebitDate
+    maxDocumentsDate
+    totalAmount {
+      raw
+      currency
+    }
+    ... on CreditcardBankCharge {
+      validCreditCardAmount
+    }
+    vat {
+      raw
+    }
+    counterparty {
+      __typename
+      id
+      name
+    }
+    ... on ForeignSecuritiesCharge {
+      counterparties {
+        __typename
+        id
+        name
+      }
+    }
+    userDescription
+    tags {
+      id
+      name
+      namePath
+    }
+    taxCategory {
+      id
+      name
+    }
+    ... on BusinessTripCharge {
+      businessTrip {
+        id
+        name
+      }
+    }
+    metadata {
+      transactionsCount
+      documentsCount
+      ledgerCount
+      miscExpensesCount
+      depreciationRecordsCount
+    }
+    validationData {
+      missingInfo
+    }
+  }
+`;
+
+/**
+ * The two parts of a row that are slow to compute, the ledger validation and the suggestions. The
+ * list spreads this with `@defer`, so the rows show without waiting for them.
+ */
+export const chargeRowDeferredFragment = graphql`
+  fragment ChargeRowsDeferred_charge on Charge {
+    id
+    metadata {
+      invalidLedger
+    }
+    missingInfoSuggestions {
+      description
+      tags {
+        id
+        name
+        namePath
+      }
+    }
+  }
+`;
+
+/** One charge again from the server: its row, then its deferred parts. For after an edit. */
+export const chargeRowRefetchQuery = graphql`
+  query ChargeRowsRefetchQuery($id: ID!) {
+    node(id: $id) {
+      # An alias each, as Relay asks for a fragment on Charge under a field that returns any Node.
+      ...ChargeRows_charges @alias(as: "row")
+      ...ChargeRowsDeferred_charge @alias(as: "deferred") @defer
+    }
+  }
+`;
+
+type ChargeData = ChargeRows_charges$data[number];
+
+/** What a row's cells call after they changed the charge (see `ChargeRow` in the charges table). */
+export type ChargeRowHandlers = Pick<
+  ChargeRow,
+  'onChange' | 'onSaved' | 'onChangeWithExpansion' | 'onDelete'
+>;
+
+/**
+ * The cells' props for one charge. `deferred` is the charge's deferred part once it has arrived;
+ * until then the row shows without a suggestion or a ledger verdict.
+ */
+export function toChargeRow(
+  charge: ChargeData,
+  deferred: ChargeRowsDeferred_charge$data | undefined,
+  handlers: ChargeRowHandlers,
+): ChargeRow {
+  const type = charge.__typename as ChargeRow['type'];
+  const missing = (info: ChargeMissingInfo): boolean | undefined =>
+    charge.validationData?.missingInfo.includes(info);
+  const suggestions = deferred?.missingInfoSuggestions;
+
+  return {
+    id: charge.id,
+    ...handlers,
+    type,
+    date: getDateProps({
+      minDebitDate: charge.minDebitDate,
+      minEventDate: charge.minEventDate,
+      minDocumentsDate: charge.minDocumentsDate,
+      maxDebitDate: charge.maxDebitDate,
+      maxEventDate: charge.maxEventDate,
+      maxDocumentsDate: charge.maxDocumentsDate,
+    }),
+    amount: charge.totalAmount
+      ? {
+          value: charge.totalAmount.raw,
+          currency: charge.totalAmount.currency,
+          shouldValidate: charge.__typename === 'CreditcardBankCharge',
+          isValid:
+            charge.__typename === 'CreditcardBankCharge'
+              ? (charge.validCreditCardAmount ?? undefined)
+              : undefined,
+        }
+      : undefined,
+    vat: shouldHaveVat(type)
+      ? {
+          value: charge.vat?.raw,
+          currency: charge.totalAmount?.currency,
+          missingInfo: missing('VAT'),
+          amountValue: charge.totalAmount?.raw,
+        }
+      : undefined,
+    counterparty: shouldHaveCounterparty(type)
+      ? {
+          counterparty: charge.counterparty ? toEntity(charge.counterparty) : undefined,
+          counterparties:
+            charge.__typename === 'ForeignSecuritiesCharge'
+              ? charge.counterparties?.map(toEntity)
+              : undefined,
+          type,
+          isMissing: missing('COUNTERPARTY'),
+        }
+      : undefined,
+    description: {
+      chargeId: charge.id,
+      value: charge.userDescription?.trim() ?? undefined,
+      isMissing: missing('DESCRIPTION'),
+      suggestedDescription: suggestions?.description?.trim() ?? undefined,
+    },
+    tags: {
+      chargeId: charge.id,
+      tags: charge.tags.map(tag => ({
+        id: tag.id,
+        name: tag.name,
+        namePath: tag.namePath ? [...tag.namePath] : undefined,
+      })),
+      suggestedTags:
+        suggestions?.tags.map(tag => ({
+          id: tag.id,
+          name: tag.name,
+          namePath: tag.namePath ? [...tag.namePath] : undefined,
+        })) ?? [],
+      isMissing: missing('TAGS'),
+    },
+    taxCategory: shouldHaveTaxCategory(type)
+      ? {
+          taxCategory: charge.taxCategory
+            ? { id: charge.taxCategory.id, name: charge.taxCategory.name }
+            : undefined,
+          isMissing: missing('TAX_CATEGORY'),
+        }
+      : undefined,
+    businessTrip:
+      charge.__typename === 'BusinessTripCharge' && charge.businessTrip
+        ? { id: charge.businessTrip.id, name: charge.businessTrip.name }
+        : undefined,
+    moreInfo: {
+      chargeId: charge.id,
+      type,
+      isTransactionsMissing: missing('TRANSACTIONS'),
+      isDocumentsMissing: missing('DOCUMENTS'),
+      info: charge.metadata
+        ? {
+            transactionsCount: charge.metadata.transactionsCount,
+            documentsCount: charge.metadata.documentsCount,
+            ledgerCount: charge.metadata.ledgerCount,
+            miscExpensesCount: charge.metadata.miscExpensesCount,
+            depreciationRecordsCount: charge.metadata.depreciationRecordsCount,
+            invalidLedger: deferred?.metadata?.invalidLedger,
+          }
+        : undefined,
+    },
+    accountantApproval: charge.accountantApproval,
+  };
+}
+
+type Entity = NonNullable<CounterpartyProps['counterparty']>;
+
+/** Relay types the `__typename` of an interface field as a string; the cell wants the union. */
+function toEntity(entity: { __typename: string; id: string; name: string }): Entity {
+  return {
+    __typename: entity.__typename as Entity['__typename'],
+    id: entity.id,
+    name: entity.name,
+  };
+}
+
+type ChargeMissingInfo = NonNullable<ChargeData['validationData']>['missingInfo'][number];

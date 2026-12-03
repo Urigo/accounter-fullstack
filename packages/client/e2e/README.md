@@ -51,10 +51,13 @@ Useful while iterating:
 
 ## Writing tests
 
-- Name the rows a test expects through `data.ts` (`pageOf(ACME, 1)`), and wait for them with
+- Name the rows a test expects through `data.ts` (`firstWindows(ACME, 2)`), and wait for them with
   `expectCharges`.
-- Count requests with `trackAllCharges`, and call `settle` before asserting a request was _not_ sent
-  (it waits for GraphQL traffic to stay quiet for 500 ms, so it needs `trackAllCharges`).
+- The list loads a window of 30 charges at a time. `scrollToEnd` brings its end into view, which is
+  what loads the next one.
+- Count the list's requests with `trackChargesList`, and call `settle` before asserting a request
+  was _not_ sent (it waits for GraphQL traffic to stay quiet for 500 ms, so it needs
+  `trackChargesList`).
 - The database is seeded once per run. A test that writes must only touch its own data (as the merge
   test does with the `MERGEABLE` group, and the row-edit tests with `EDITABLE`), and should not be
   retried (`test.describe.configure({ retries: 0 })`): a retry starts from the changed data.

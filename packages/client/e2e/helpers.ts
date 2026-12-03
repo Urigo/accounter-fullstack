@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Page, type Request } from '@playwright/test';
-import { PAGE_SIZE, type ChargeGroup } from './data.js';
+import { WINDOW_SIZE, type ChargeGroup } from './data.js';
 import { SERVER_URL } from './env.js';
 
 export type ChargesFilter = Record<string, unknown>;
@@ -16,7 +16,10 @@ export function groupFilter(group: ChargeGroup): ChargesFilter {
   };
 }
 
-/** The All Charges URL for a filter and zero-based page, encoded the way the app encodes it. */
+/**
+ * The All Charges URL for a filter, encoded the way the app encodes it. `page` adds the `?page=`
+ * the screen had before it loaded on scroll, as an old link or bookmark still carries it.
+ */
 export function chargesUrl(filter?: ChargesFilter, page = 0): string {
   const params = new URLSearchParams();
   if (page) {
@@ -29,19 +32,33 @@ export function chargesUrl(filter?: ChargesFilter, page = 0): string {
   return `/charges${search ? `?${search}` : ''}`;
 }
 
-/** The descriptions of `group` that page `page` (zero-based) shows, oldest first. */
-export function pageOf(group: ChargeGroup, page: number): string[] {
-  return group.descriptions.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+/** The descriptions of `group` the list shows once `windows` windows are loaded, oldest first. */
+export function firstWindows(group: ChargeGroup, windows: number): string[] {
+  return group.descriptions.slice(0, windows * WINDOW_SIZE);
 }
 
-export type AllChargesCall = {
-  page: number;
+/** One request for a window of the list. */
+export type ChargesListCall = {
+  /** How many charges were already loaded when it was sent; 0 for the first window. */
+  after: number;
+  first: number;
   filters: ChargesFilter;
 };
 
+/** The screen's query, and the one that loads each further window. */
+const LIST_OPERATIONS = new Set(['AllChargesScreenQuery', 'ChargesListPaginationQuery']);
+
+/** The position a list cursor names (see `encodeChargeCursor` on the server). */
+function positionOf(cursor: unknown): number {
+  if (typeof cursor !== 'string') {
+    return -1;
+  }
+  return Number(Buffer.from(cursor, 'base64url').toString('utf8').split(':')[1]);
+}
+
 type GraphQLOperation = { operationName?: string; variables?: Record<string, unknown> };
 
-/** The GraphQL operation a request carries, whether urql sent it as a GET or a POST. */
+/** The GraphQL operation a request carries, whether it was sent as a GET or a POST. */
 export function graphqlOperation(request: Request): GraphQLOperation | null {
   const url = new URL(request.url());
   if (!url.pathname.endsWith('/graphql')) {
@@ -64,8 +81,8 @@ export function graphqlOperation(request: Request): GraphQLOperation | null {
   return null;
 }
 
-export function isAllCharges(request: Request): boolean {
-  return graphqlOperation(request)?.operationName === 'AllCharges';
+export function isChargesList(request: Request): boolean {
+  return LIST_OPERATIONS.has(graphqlOperation(request)?.operationName ?? '');
 }
 
 /** GraphQL traffic on a page: how many requests are open, and when that last changed. */
@@ -74,12 +91,12 @@ type GraphQLActivity = { inFlight: number; lastChange: number };
 const activityByPage = new WeakMap<Page, GraphQLActivity>();
 
 /**
- * Records every AllCharges request the page sends from now on. Read the array at any point; it
+ * Records every request for a window of the list the page sends from now on. Read the array at any point; it
  * keeps growing. Also starts the GraphQL activity count `settle` waits on, so call it before the
  * first navigation.
  */
-export function trackAllCharges(page: Page): AllChargesCall[] {
-  const calls: AllChargesCall[] = [];
+export function trackChargesList(page: Page): ChargesListCall[] {
+  const calls: ChargesListCall[] = [];
   const activity: GraphQLActivity = { inFlight: 0, lastChange: Date.now() };
   activityByPage.set(page, activity);
   const isGraphQL = (request: Request) => new URL(request.url()).pathname.endsWith('/graphql');
@@ -97,9 +114,10 @@ export function trackAllCharges(page: Page): AllChargesCall[] {
     activity.inFlight += 1;
     activity.lastChange = Date.now();
     const operation = graphqlOperation(request);
-    if (operation?.operationName === 'AllCharges') {
+    if (operation && LIST_OPERATIONS.has(operation.operationName ?? '')) {
       calls.push({
-        page: Number(operation.variables?.page ?? 0),
+        after: positionOf(operation.variables?.after) + 1,
+        first: Number(operation.variables?.first),
         filters: (operation.variables?.filters ?? {}) as ChargesFilter,
       });
     }
@@ -145,16 +163,16 @@ const QUIET_MS = 500;
 /**
  * Waits until no GraphQL request is open and none has started or ended for `QUIET_MS`, so a test
  * can assert that a request was *not* sent: anything the page was going to send has been sent by
- * then. Needs `trackAllCharges` on the page.
+ * then. Needs `trackChargesList` on the page.
  *
  * Not `waitForLoadState('networkidle')`: that state is per document and is reached once, so after a
- * page's first quiet spell it returns at once, and paging, filtering and history moves here are all
- * same-document navigations.
+ * page's first quiet spell it returns at once, and scrolling, filtering and history moves here all
+ * stay in one document.
  */
 export async function settle(page: Page): Promise<void> {
   const activity = activityByPage.get(page);
   if (!activity) {
-    throw new Error('settle() needs trackAllCharges(page) to have been called first.');
+    throw new Error('settle() needs trackChargesList(page) to have been called first.');
   }
   await expect
     .poll(() => activity.inFlight === 0 && Date.now() - activity.lastChange >= QUIET_MS, {
@@ -166,10 +184,8 @@ export async function settle(page: Page): Promise<void> {
 }
 
 /**
- * Resolves once the browser has stopped reading `request`'s response. urql cancels the read right
- * after a multipart response's last part (`hasNext: false`), before the closing delimiter, so the
- * browser reports a deferred query as failed (`net::ERR_ABORTED`) rather than finished; either way,
- * the client has handled every part by then.
+ * Resolves once the browser has stopped reading `request`'s response, whether it finished or was
+ * given up: either way, the client has handled every part it is going to by then.
  */
 export function requestDone(page: Page, request: Request): Promise<unknown> {
   return Promise.race([
@@ -209,14 +225,20 @@ export async function errorToasts(page: Page): Promise<string[]> {
   return page.evaluate(() => window.__e2eErrorToasts ?? []);
 }
 
-/** The current URL's page index and filter, as the app reads them. */
-export function urlState(page: Page): { page: number; filter: ChargesFilter | null } {
-  const params = new URL(page.url()).searchParams;
-  const raw = params.get('chargesFilters');
-  return {
-    page: Number(params.get('page') ?? 0),
-    filter: raw ? (JSON.parse(decodeURIComponent(raw)) as ChargesFilter) : null,
-  };
+/** The current URL's filter, as the app reads it. */
+export function urlFilter(page: Page): ChargesFilter | null {
+  const raw = new URL(page.url()).searchParams.get('chargesFilters');
+  return raw ? (JSON.parse(decodeURIComponent(raw)) as ChargesFilter) : null;
+}
+
+/** The list's own line about how much of it is loaded: "Showing 30 of 150 charges". */
+export function chargesCount(page: Page) {
+  return page.getByTestId('charges-count');
+}
+
+/** Brings the end of the list into view, which is what makes the list load its next window. */
+export async function scrollToEnd(page: Page): Promise<void> {
+  await page.locator('table tbody tr').last().scrollIntoViewIfNeeded();
 }
 
 export function paginationOf(page: Page) {
@@ -227,8 +249,8 @@ export function paginationOf(page: Page) {
  * A pass-through proxy to the GraphQL server that can hold a multipart (`@defer`) response open
  * after its first part.
  *
- * Playwright's `route.fulfill` sends a whole body at once, and urql treats a multipart stream that
- * ends early as complete, so neither can keep a deferred response pending. Routing the request here
+ * Playwright's `route.fulfill` sends a whole body at once, so it cannot keep a deferred response
+ * pending. Routing the request here
  * instead (`route.continue({ url })`) keeps the browser's real network stack, and with it a stream
  * that is still open: the client has the first part and is waiting for the rest.
  */

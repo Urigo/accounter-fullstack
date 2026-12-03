@@ -50,8 +50,9 @@ vi.mock('../guards/auth-guards.js', () => ({
 }));
 
 // The page the user clicks from in the history tests.
-vi.mock('../../components/screens/charges/all-charges.js', () => ({
+vi.mock('../../relay/all-charges/all-charges-screen.js', () => ({
   AllCharges: () => <p>All charges page</p>,
+  preloadAllCharges: vi.fn(),
 }));
 
 // The browser's address bar is what the real check reads, and a memory router never moves it. The
