@@ -6,15 +6,9 @@ export default gql`
     chargesByIDs(chargeIDs: [UUID!]!): [Charge!]! @requiresAuth
     allCharges(filters: ChargeFilter, page: Int = 0, limit: Int = 999999): PaginatedCharges!
       @requiresAuth
-    """
-    The charges that match the filters, as a cursor connection: ask for the first rows, then for
-    the rows after the last cursor received. At most 500 rows per request.
-    """
+    " the charges that match the filters, as a cursor connection: ask for the first rows, then for the rows after the last cursor received (at most 500 rows per request) "
     charges(filters: ChargeFilter, first: Int = 30, after: String): ChargeConnection! @requiresAuth
-    """
-    One object by its id, whatever its type. Charges are the only objects that can be fetched this
-    way today; any other id, or a charge outside the read scope, gives null.
-    """
+    " one object by its id, whatever its type; charges are the only objects that can be fetched this way today, and any other id, or a charge outside the read scope, gives null "
     node(id: ID!): Node @requiresAuth
     " several objects by id, in the order asked; null where node would give null "
     nodes(ids: [ID!]!): [Node]! @requiresAuth

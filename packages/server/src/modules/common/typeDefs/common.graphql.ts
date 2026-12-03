@@ -97,18 +97,12 @@ export default gql`
     USDC
   }
 
-  """
-  An object a client can fetch again by its id alone, with Query.node.
-  The id is unique across every type.
-  """
+  " an object a client can fetch again by its id alone, with Query.node; the id is unique across every type "
   interface Node {
     id: ID!
   }
 
-  """
-  Where a window of a cursor connection sits in its list: the PageInfo of the GraphQL Cursor
-  Connections specification. It has a name of its own because PageInfo is the page-number lists.
-  """
+  " where a window of a cursor connection sits in its list: the PageInfo of the GraphQL Cursor Connections specification, under a name of its own because PageInfo is the type of the page-number lists "
   type ConnectionPageInfo {
     hasNextPage: Boolean!
     hasPreviousPage: Boolean!
