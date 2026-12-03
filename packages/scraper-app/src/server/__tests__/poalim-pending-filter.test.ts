@@ -77,6 +77,7 @@ const STUB_VAULT = {
   maxAccounts: [],
   otsarHahayalAccounts: [],
   leumiAccounts: [],
+  payoneerAccounts: [],
   accountRecords: [
     {
       sourceType: 'poalim',

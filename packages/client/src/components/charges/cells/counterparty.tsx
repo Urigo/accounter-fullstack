@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 import { Layers } from 'lucide-react';
-import type { FinancialEntityRef } from '@/router/routes.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { Indicator } from '../../ui/indicator.js';
@@ -30,15 +30,13 @@ import { shouldHaveCounterparty } from '../utils.js';
   }
 `;
 
-type CounterpartyEntity = FinancialEntityRef & { name: string };
-
 export type CounterpartyProps = {
-  counterparty: CounterpartyEntity | undefined;
+  counterparty: NamedFinancialEntityRef | undefined;
   /**
    * The charge's main-counterparty candidates, where the server reports them. More than one, with
    * no single counterparty, means a charge spanning several securities.
    */
-  counterparties?: CounterpartyEntity[];
+  counterparties?: NamedFinancialEntityRef[];
   type: ChargeType;
   isMissing?: boolean;
 };
@@ -74,7 +72,7 @@ export const Counterparty = ({
 const MultipleSecurities = ({
   counterparties,
 }: {
-  counterparties: CounterpartyEntity[];
+  counterparties: NamedFinancialEntityRef[];
 }): ReactElement => (
   <Popover>
     <PopoverTrigger asChild>

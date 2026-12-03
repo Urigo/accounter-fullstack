@@ -1,31 +1,11 @@
 import { act, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import { FinancialEntityLink } from '../financial-entity-link.js';
 
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 describe('FinancialEntityLink', () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-
   function render(element: ReactElement): HTMLAnchorElement {
-    act(() => {
-      root.render(<MemoryRouter>{element}</MemoryRouter>);
-    });
-    return container.querySelector('a')!;
+    return renderWithRouter(element).container.querySelector('a')!;
   }
 
   it.each([
@@ -79,20 +59,16 @@ describe('FinancialEntityLink', () => {
 
   it('does not let a click reach a parent onClick', () => {
     const onParentClick = vi.fn();
+    const link = render(
+      <div onClick={onParentClick}>
+        <FinancialEntityLink
+          entity={{ id: 'e', __typename: 'LtdFinancialEntity', name: 'Acme' }}
+          newTab={false}
+        />
+      </div>,
+    );
     act(() => {
-      root.render(
-        <MemoryRouter>
-          <div onClick={onParentClick}>
-            <FinancialEntityLink
-              entity={{ id: 'e', __typename: 'LtdFinancialEntity', name: 'Acme' }}
-              newTab={false}
-            />
-          </div>
-        </MemoryRouter>,
-      );
-    });
-    act(() => {
-      container.querySelector('a')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(onParentClick).not.toHaveBeenCalled();
   });

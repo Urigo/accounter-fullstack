@@ -20,14 +20,16 @@ const CURRENCY_BY_BANK_CODE: Record<string, string> = { '1': 'USD', '49': 'EUR',
 export type LeumiIlsData = {
   /** Full account number: what the financial account in Accounter is set up with. */
   accountNumber: string;
-  branchNumber: number;
+  /** For the progress view only; `null` when the bank's masked number has none to read. */
+  branchNumber: number | null;
   transactions: LeumiIlsTransaction[];
 };
 
 export type LeumiForeignData = {
   /** Full number of the foreign-currency account; each currency has its own. */
   accountNumber: string;
-  branchNumber: number;
+  /** For the progress view only; `null` when the bank's masked number has none to read. */
+  branchNumber: number | null;
   activity: LeumiForeignAccountActivity;
 };
 
@@ -59,7 +61,7 @@ export type LeumiCreditCardData = {
   }[];
 };
 
-type LeumiAccount = { accountIndex: number; number: string; branchNumber: number };
+type LeumiAccount = { accountIndex: number; number: string; branchNumber: number | null };
 
 export type LeumiScraperResult = {
   ilsData: LeumiIlsData[];
@@ -94,8 +96,22 @@ function unwrap<T>(what: string, result: LeumiResult<T>): T {
  * The ID the progress view keys an account's steps by. It builds the same string from the
  * `task-accounts-found` message, so the per-account messages must use it too.
  */
-export function leumiProgressId(branchNumber: number, accountNumber: string): string {
-  return `${branchNumber}-${accountNumber}`;
+export function leumiProgressId(branchNumber: number | null, accountNumber: string): string {
+  return branchNumber === null ? accountNumber : `${branchNumber}-${accountNumber}`;
+}
+
+/**
+ * The branch, read off the bank's masked account number (`700-…`). A foreign-currency
+ * account's own masked number does not start with it, so its parent account's masked
+ * number is tried next. `null` when neither has one: the branch is only shown, never
+ * uploaded, so a missing one is left out rather than guessed.
+ */
+export function leumiBranchNumber(...maskedNumbers: (string | null)[]): number | null {
+  for (const masked of maskedNumbers) {
+    const branch = masked?.match(/(?<!\d)(\d{1,3})-/)?.[1];
+    if (branch) return Number(branch);
+  }
+  return null;
 }
 
 /** First-of-month cycle dates from `from` through the month after `to`, newest last. */
@@ -137,15 +153,18 @@ export async function scrapeLeumi(
     const groups = unwrap('accounts', await scraper.getAllAccounts()).RequestsItems;
     const accountsOf = (group: string): LeumiAccount[] =>
       (groups.find(item => item.requestDescription === group)?.AccountsItems ?? []).map(account => {
-        // Both are there for real accounts; the bank leaves them empty only on the
-        // client-number entries, which are not asked for here.
-        if (!account.number || !account.maskedNumber) {
+        // There for real accounts; the bank leaves it empty only on the client-number
+        // entries, which are not asked for here.
+        if (!account.number) {
           throw new Error(`Leumi reported an account without a number in ${group}`);
         }
         return {
           accountIndex: account.accountIndex,
           number: account.number,
-          branchNumber: Number(account.maskedNumber.split('-')[0]),
+          branchNumber: leumiBranchNumber(
+            account.maskedNumber,
+            account.maskedParentForeignAccNumber,
+          ),
         };
       });
     const checking = accountsOf('CheckingAccounts');
@@ -187,7 +206,7 @@ export async function scrapeLeumi(
 
       const cards = unwrap('credit cards', await scraper.getCreditCards(account.accountIndex));
       // Cards of other issuers only debit this account; the bank has no transactions for them.
-      for (const card of cards.CreditCardsItems) {
+      for (const card of cards.CreditCardsItems ?? []) {
         const data: LeumiCreditCardData = {
           cardLast4: card.CardLast4Digits,
           relatedAccountNumber: card.RelatedAccountNumber,
