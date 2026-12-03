@@ -575,6 +575,71 @@ describe('upload error messages', () => {
     expect(JSON.stringify(error)).not.toContain('"transactions"');
   });
 
+  it('reads the accounts the server says are not set up', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          data: null,
+          errors: [
+            {
+              message: 'Leumi accounts 111, 222 are not set up in Accounter for this business.',
+              extensions: {
+                code: 'ACCOUNT_NOT_SET_UP',
+                accountNumbers: ['111', '222'],
+                accountType: 'BANK_ACCOUNT',
+                businessId: 'business-1',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.details).toBe('Code: ACCOUNT_NOT_SET_UP');
+    expect(error.missingAccounts).toEqual({
+      businessId: 'business-1',
+      accounts: [
+        {
+          type: 'BANK_ACCOUNT',
+          number: '111',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: [],
+          suggestedName: 'Account 111',
+        },
+        {
+          type: 'BANK_ACCOUNT',
+          number: '222',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: [],
+          suggestedName: 'Account 222',
+        },
+      ],
+    });
+  });
+
+  it('leaves the missing accounts out when the extensions are not the expected shape', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          errors: [
+            {
+              message: 'not set up',
+              // No business: nothing could be linked to.
+              extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['111'] },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.details).toBe('Code: ACCOUNT_NOT_SET_UP');
+    expect(error.missingAccounts).toBeUndefined();
+  });
+
   it('prefixes the operation name when the server message lacks it', async () => {
     server.use(
       graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>

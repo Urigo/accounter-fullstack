@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import type { MissingAccount } from '../../shared/ws-protocol.js';
+import { buildCreateAccountUrl } from '../lib/accounter-link.js';
+
+const bankAccount: MissingAccount = {
+  type: 'BANK_ACCOUNT',
+  number: '12345',
+  bankNumber: 10,
+  branchNumber: 800,
+  currencies: ['ILS', 'USD'],
+  suggestedName: 'Leumi 12345',
+};
+
+describe('buildCreateAccountUrl', () => {
+  it("links to the business's accounts tab with the new account form filled in", () => {
+    const url = new URL(buildCreateAccountUrl('http://localhost:3001', 'biz-1', bankAccount)!);
+    expect(url.origin + url.pathname).toBe('http://localhost:3001/businesses/biz-1');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      tab: 'accounts',
+      newAccount: '1',
+      type: 'BANK_ACCOUNT',
+      number: '12345',
+      name: 'Leumi 12345',
+      bankNumber: '10',
+      branchNumber: '800',
+      currencies: 'ILS,USD',
+    });
+  });
+
+  it('leaves out what the scraper does not know', () => {
+    const url = new URL(
+      buildCreateAccountUrl('https://accounter.example', 'biz-1', {
+        type: 'CREDIT_CARD',
+        number: '1234',
+        bankNumber: null,
+        branchNumber: null,
+        currencies: [],
+        suggestedName: 'Card 1234',
+      })!,
+    );
+    expect([...url.searchParams.keys()]).toEqual(['tab', 'newAccount', 'type', 'number', 'name']);
+  });
+
+  it('keeps a sub-path the web app is served under', () => {
+    expect(buildCreateAccountUrl('https://example.com/accounter/', 'biz-1', bankAccount)).toMatch(
+      /^https:\/\/example\.com\/accounter\/businesses\/biz-1\?/,
+    );
+    expect(buildCreateAccountUrl('https://example.com/accounter', 'biz-1', bankAccount)).toMatch(
+      /^https:\/\/example\.com\/accounter\/businesses\/biz-1\?/,
+    );
+  });
+
+  it('is null for an address that is not http(s)', () => {
+    expect(buildCreateAccountUrl('javascript:alert(1)', 'biz-1', bankAccount)).toBeNull();
+    expect(buildCreateAccountUrl('not a url', 'biz-1', bankAccount)).toBeNull();
+  });
+});

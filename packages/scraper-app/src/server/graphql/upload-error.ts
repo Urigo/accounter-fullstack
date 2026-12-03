@@ -1,4 +1,6 @@
 import { ClientError } from 'graphql-request';
+import { z } from 'zod';
+import type { MissingAccount, MissingAccounts } from '../../shared/ws-protocol.js';
 
 /**
  * A failed upload to the Accounter server, with a message meant for the task row.
@@ -15,14 +17,62 @@ import { ClientError } from 'graphql-request';
 export class UploadError extends Error {
   override name = 'UploadError';
 
+  /** The accounts the server refused the upload for because they aren't set up in Accounter. */
+  readonly missingAccounts?: MissingAccounts;
+
   constructor(
     message: string,
     /** Supporting lines (error code, server hint, affected table); no payload data. */
     readonly details?: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; missingAccounts?: MissingAccounts },
   ) {
-    super(message, options);
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
+    if (options?.missingAccounts) this.missingAccounts = options.missingAccounts;
   }
+}
+
+/** The extensions the server sends with `ACCOUNT_NOT_SET_UP`. */
+const AccountNotSetUpExtensionsSchema = z.object({
+  code: z.literal('ACCOUNT_NOT_SET_UP'),
+  accountNumbers: z.array(z.string()).min(1),
+  accountType: z.enum(['BANK_ACCOUNT', 'CREDIT_CARD']),
+  businessId: z.string().min(1),
+});
+
+/**
+ * What the server's `ACCOUNT_NOT_SET_UP` errors say is missing. Only the number and type are known
+ * here; a scraper that has the account's bank, branch and currencies fills them in afterwards.
+ */
+function missingAccountsOf(
+  errors: readonly { extensions?: unknown }[],
+): MissingAccounts | undefined {
+  let businessId: string | undefined;
+  const accounts: MissingAccount[] = [];
+  for (const e of errors) {
+    const parsed = AccountNotSetUpExtensionsSchema.safeParse(e.extensions);
+    if (!parsed.success) continue;
+    businessId ??= parsed.data.businessId;
+    for (const number of parsed.data.accountNumbers) {
+      if (accounts.some(a => a.number === number && a.type === parsed.data.accountType)) continue;
+      accounts.push({
+        type: parsed.data.accountType,
+        number,
+        bankNumber: null,
+        branchNumber: null,
+        currencies: [],
+        suggestedName:
+          parsed.data.accountType === 'CREDIT_CARD' ? `Card ${number}` : `Account ${number}`,
+      });
+    }
+  }
+  return businessId && accounts.length > 0 ? { businessId, accounts } : undefined;
+}
+
+/** Whether `error` is an upload refused for accounts that aren't set up in Accounter. */
+export function isAccountNotSetUp(
+  error: unknown,
+): error is UploadError & { missingAccounts: MissingAccounts } {
+  return error instanceof UploadError && error.missingAccounts !== undefined;
 }
 
 type ServerErrorExtensions = {
@@ -56,10 +106,12 @@ function describeClientError(error: ClientError, operation: string): UploadError
     if (typeof ext.constraint === 'string') details.add(`Constraint: ${ext.constraint}`);
   }
 
+  const missingAccounts = missingAccountsOf(errors);
   return new UploadError(
     // The server already prefixes its own messages with the operation name.
     message.startsWith(operation) ? message : `${operation} failed: ${message}`,
     details.size > 0 ? [...details].join('\n') : undefined,
+    missingAccounts ? { missingAccounts } : undefined,
   );
 }
 

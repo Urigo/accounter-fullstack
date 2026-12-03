@@ -229,7 +229,12 @@ describe('uploadLeumiIlsTransactions', () => {
     ]);
     await expect(upload).rejects.toThrow('Leumi account 111 is not set up in Accounter');
     await expect(upload).rejects.toMatchObject({
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['111'] },
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accountNumbers: ['111'],
+        accountType: 'BANK_ACCOUNT',
+        businessId: businessA,
+      },
     });
     expect(await transactionsOf(businessA)).toHaveLength(0);
   });
@@ -269,7 +274,12 @@ describe('uploadLeumiForeignTransactions', () => {
       ]),
     ).rejects.toMatchObject({
       message: expect.stringContaining('Leumi account 222 is not set up in Accounter'),
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['222'] },
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accountNumbers: ['222'],
+        accountType: 'BANK_ACCOUNT',
+        businessId: businessA,
+      },
     });
     expect(await transactionsOf(businessA)).toHaveLength(0);
   });
@@ -318,7 +328,12 @@ describe('uploadLeumiCreditCardTransactions', () => {
       ]),
     ).rejects.toMatchObject({
       message: expect.stringContaining('Leumi card ending 3333 is not set up in Accounter'),
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['3333'] },
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accountNumbers: ['3333'],
+        accountType: 'CREDIT_CARD',
+        businessId: businessA,
+      },
     });
     expect(await transactionsOf(businessA)).toHaveLength(0);
   });

@@ -48,3 +48,108 @@ describe('TaskRow — completed run details', () => {
     expect(screen.queryByText('Coffee')).toBeNull();
   });
 });
+
+describe('TaskRow — accounts not set up in Accounter', () => {
+  const missingState = {
+    status: 'error',
+    error: '2 accounts are not set up in Accounter for this business.',
+    details: 'Code: ACCOUNT_NOT_SET_UP',
+    missingAccounts: {
+      businessId: 'biz-1',
+      accounts: [
+        {
+          type: 'BANK_ACCOUNT',
+          number: '12345',
+          bankNumber: 10,
+          branchNumber: 800,
+          currencies: ['ILS'],
+          suggestedName: 'Leumi 12345',
+        },
+        {
+          type: 'CREDIT_CARD',
+          number: '1234',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: ['ILS', 'USD'],
+          suggestedName: 'Leumi card 1234',
+        },
+      ],
+    },
+  } as TaskState;
+
+  it('lists each missing account with a link that creates it in Accounter', () => {
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={missingState}
+        accounterWebUrl="http://localhost:3001"
+      />,
+    );
+
+    expect(screen.getByText('Bank account 12345, bank 10, branch 800')).toBeTruthy();
+    expect(screen.getByText('Card ending 1234')).toBeTruthy();
+    const links = screen.getAllByRole('link', { name: /create in accounter/i });
+    expect(links).toHaveLength(2);
+    expect(links[1]!.getAttribute('href')).toBe(
+      'http://localhost:3001/businesses/biz-1?tab=accounts&newAccount=1&type=CREDIT_CARD&number=1234&name=Leumi+card+1234&currencies=ILS%2CUSD',
+    );
+    expect(links[1]!.getAttribute('target')).toBe('_blank');
+    expect(links[1]!.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.getByText(/the ledger needs one/i)).toBeTruthy();
+  });
+
+  it('points to Settings when the Accounter address is not set', async () => {
+    let navigated = false;
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={missingState}
+        onNavigateSettings={() => {
+          navigated = true;
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: /create in accounter/i })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(navigated).toBe(true);
+  });
+
+  it('runs the source again', async () => {
+    let reruns = 0;
+    const { rerender } = render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={missingState}
+        onRerun={() => {
+          reruns += 1;
+        }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /run this source again/i }));
+    expect(reruns).toBe(1);
+
+    rerender(
+      <TaskRow sourceId="leumi-1" nickname="Leumi" state={missingState} onRerun={() => {}} rerunDisabled />,
+    );
+    expect(
+      (screen.getByRole('button', { name: /run this source again/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('shows no panel for any other error', () => {
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={{ status: 'error', error: 'boom' } as TaskState}
+        onRerun={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/not set up in accounter/i)).toBeNull();
+  });
+});

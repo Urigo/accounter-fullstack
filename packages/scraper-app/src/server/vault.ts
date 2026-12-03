@@ -110,6 +110,14 @@ export const SettingsSchema = z.object({
   historyFilePath: z.string().default('./history.json'),
   serverUrl: z.string().optional(),
   apiKey: z.string().optional(),
+  /**
+   * The Accounter web app's address (e.g. `http://localhost:3001`), for links into it, such as
+   * creating an account the server doesn't have. An empty string clears it.
+   */
+  accounterWebUrl: z
+    .union([z.literal(''), z.url({ protocol: /^https?$/ })])
+    .transform(value => value || undefined)
+    .optional(),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;

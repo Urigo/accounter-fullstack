@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientMessage, RunCompleteMessage } from '../../shared/ws-protocol.js';
+import type {
+  ClientMessage,
+  MissingAccounts,
+  RunCompleteMessage,
+} from '../../shared/ws-protocol.js';
 import { ServerMessageSchema } from '../../shared/ws-protocol.js';
 
 export type TaskStatus = 'pending' | 'running' | 'done' | 'error' | 'blocked' | 'otp-required';
@@ -59,6 +63,8 @@ export type TaskState = {
   error?: string;
   stack?: string;
   details?: string;
+  /** Accounts the upload was refused for because they aren't set up in Accounter. */
+  missingAccounts?: MissingAccounts;
   blockedAccounts?: string[];
   otpSourceId?: string;
   insertedTransactions?: InsertedTransactionSummary[];
@@ -158,14 +164,20 @@ export function useRunSocket(): UseRunSocketResult {
               changedTransactions: msg.changedTransactions,
             });
             break;
-          case 'task-error':
+          case 'task-error': {
+            // The steps stay: the accounts that did upload before the error are still shown.
+            const { accountSteps, monthSteps } = get(msg.sourceId);
             next.set(msg.sourceId, {
               status: 'error',
               error: msg.message,
               stack: msg.stack,
               details: msg.details,
+              missingAccounts: msg.missingAccounts,
+              accountSteps,
+              monthSteps,
             });
             break;
+          }
           case 'task-blocked':
             next.set(msg.sourceId, {
               status: 'blocked',

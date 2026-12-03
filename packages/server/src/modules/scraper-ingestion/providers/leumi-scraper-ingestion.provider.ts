@@ -1,4 +1,3 @@
-import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import type {
@@ -10,6 +9,10 @@ import type {
 } from '../../../__generated__/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import {
+  accountNotSetUpError,
+  type MissingAccountType,
+} from '../helpers/account-not-set-up.helper.js';
 import { toCalendarDate } from '../helpers/utils.helper.js';
 import type {
   IGetLeumiFinancialAccountsQuery,
@@ -194,7 +197,7 @@ export class LeumiScraperIngestionProvider {
   private async assertAccountsSetUp(
     ownerId: string | null,
     numbers: readonly string[],
-    type: 'BANK_ACCOUNT' | 'CREDIT_CARD',
+    type: MissingAccountType,
   ): Promise<void> {
     // Without a business the insert is refused by row-level security anyway.
     if (!ownerId) return;
@@ -210,8 +213,10 @@ export class LeumiScraperIngestionProvider {
       type === 'CREDIT_CARD'
         ? `Leumi card${missing.length > 1 ? 's' : ''} ending ${list} ${missing.length > 1 ? 'are' : 'is'} not set up in Accounter for this business. Add ${missing.length > 1 ? 'them' : 'it'} as a credit card, then run the scrape again.`
         : `Leumi account${missing.length > 1 ? 's' : ''} ${list} ${missing.length > 1 ? 'are' : 'is'} not set up in Accounter for this business. Add ${missing.length > 1 ? 'them' : 'it'} as a bank account, then run the scrape again.`;
-    throw new GraphQLError(message, {
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: missing },
+    throw accountNotSetUpError(message, {
+      accountNumbers: missing,
+      accountType: type,
+      businessId: ownerId,
     });
   }
 
