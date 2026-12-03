@@ -3,6 +3,7 @@ import type { RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
+import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
@@ -340,480 +341,494 @@ export const routes: RouteObject[] = [
             <DashboardLayoutRoute />
           </ProtectedRoute>
         ),
+        // Errors thrown by the layout itself (or its guard) replace the whole shell.
         errorElement: <ErrorBoundary />,
         children: [
-          // Charges section
+          // Pathless boundary route: a page or loader error (an unknown entity id, a failed
+          // request) replaces only this outlet, so the sidebar and header stay mounted.
           {
-            path: 'charges',
-            handle: { breadcrumb: 'Charges' },
+            errorElement: <ErrorBoundary variant="content" />,
             children: [
+              // Charges section
               {
-                index: true,
-                // Starts the list query without waiting for the screen; see the loader.
-                loader: allChargesLoader,
-                shouldRevalidate: shouldRevalidateAllCharges,
-                element: withSuspense(AllCharges, <TableSkeleton />),
-                handle: { title: 'All Charges' },
-              },
-              {
-                path: 'missing-info',
-                element: withSuspense(MissingInfoCharges, <TableSkeleton />),
-                handle: {
-                  title: 'Missing Info Charges',
-                  breadcrumb: 'Missing Info',
-                },
-              },
-              {
-                path: 'ledger-validation',
-                element: withSuspense(ChargesLedgerValidation, <TableSkeleton />),
-                handle: {
-                  title: 'Ledger Validation',
-                  breadcrumb: 'Ledger Validation',
-                },
-              },
-              {
-                path: 'matching',
-                element: withSuspense(ChargeMatchingReviewScreen, <PageSkeleton />),
-                handle: {
-                  title: 'Charge Matching',
-                  breadcrumb: 'Matching',
-                },
-              },
-              {
-                path: 'manual-automations',
-                element: withSuspense(ManualAutomations, <PageSkeleton />),
-                handle: {
-                  title: 'Manual Automations',
-                  breadcrumb: 'Manual Automations',
-                },
-              },
-              {
-                path: ':chargeId',
-                loader: chargeLoader,
-                element: withSuspense(Charge),
-                handle: {
-                  title: 'Charge Details',
-                  breadcrumb: 'Details',
-                },
-              },
-            ],
-          },
-
-          // Businesses section
-          {
-            path: 'businesses',
-            handle: { breadcrumb: 'Businesses' },
-            children: [
-              {
-                index: true,
-                element: withSuspense(Businesses, <TableSkeleton />),
-                handle: { title: 'All Businesses' },
-              },
-              {
-                path: 'ledger',
-                element: withSuspense(BusinessLedgerRecordsSummary, <TableSkeleton />),
-                handle: {
-                  title: 'Business Ledger Records Summary',
-                  breadcrumb: 'Ledger',
-                },
-              },
-              {
-                path: ':businessId',
-                loader: businessLoader,
-                // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
-                shouldRevalidate: shouldRevalidateEntityScreen,
-                element: withSuspense(BusinessScreen),
-                handle: {
-                  title: 'Business Details',
-                  breadcrumb: 'Details',
-                },
-              },
-              {
-                path: ':businessId/ledger',
-                element: withSuspense(BusinessLedgerRecordsSingle, <TableSkeleton />),
-                handle: {
-                  title: 'Business Ledger',
-                  breadcrumb: 'Ledger',
-                },
-              },
-              {
-                path: ':businessId/auth-management',
-                element: withSuspense(AuthManagement),
-                handle: {
-                  title: 'Access Management',
-                  breadcrumb: 'Access Management',
-                },
-              },
-              {
-                path: 'contracts',
-                element: withSuspense(ContractsScreen, <TableSkeleton />),
-                handle: {
-                  title: 'Clients Contracts',
-                  breadcrumb: 'Contracts',
-                },
-              },
-            ],
-          },
-
-          // Business Trips section
-          {
-            path: 'business-trips',
-            handle: { breadcrumb: 'Business Trips' },
-            children: [
-              {
-                index: true,
-                element: withSuspense(BusinessTrips, <TableSkeleton />),
-                handle: { title: 'Business Trips' },
-              },
-              {
-                path: ':businessTripId',
-                element: withSuspense(BusinessTrip),
-                handle: {
-                  title: 'Business Trip Details',
-                  breadcrumb: 'Details',
-                },
-              },
-            ],
-          },
-
-          // Charts section
-          {
-            path: 'charts',
-            handle: { breadcrumb: 'Charts' },
-            children: [
-              {
-                index: true,
-                element: withSuspense(ChartPage),
-                handle: { title: 'Charts' },
-              },
-              {
-                path: 'monthly-income-expense',
-                element: withSuspense(MonthlyIncomeExpenseChart),
-                handle: {
-                  title: 'Monthly Income/Expense',
-                  breadcrumb: 'Income/Expense',
-                },
-              },
-            ],
-          },
-
-          // Documents section
-          {
-            path: 'documents',
-            handle: { breadcrumb: 'Documents' },
-            children: [
-              {
-                index: true,
-                element: withSuspense(DocumentsReport, <TableSkeleton />),
-                handle: { title: 'All Documents' },
-              },
-              {
-                path: 'issue-document',
-                element: withSuspense(IssueDocumentScreen),
-                handle: {
-                  title: 'Issue Document',
-                  breadcrumb: 'Issue Document',
-                },
-              },
-              {
-                path: 'issue-documents',
-                element: withSuspense(IssueDocuments),
-                handle: {
-                  title: 'Issue Monthly Documents',
-                  breadcrumb: 'Issue Monthly Documents',
-                },
-              },
-            ],
-          },
-
-          // Reports section
-          {
-            path: 'reports',
-            handle: { breadcrumb: 'Reports' },
-            children: [
-              {
-                path: 'trial-balance',
-                element: withSuspense(TrialBalanceReport, <ReportSkeleton />),
-                handle: {
-                  title: 'Trial Balance Report',
-                  breadcrumb: 'Trial Balance',
-                },
-              },
-              {
-                path: 'dynamic-report',
-                handle: { breadcrumb: 'Dynamic Report' },
+                path: 'charges',
+                handle: { breadcrumb: 'Charges' },
                 children: [
                   {
                     index: true,
-                    element: withSuspense(DynamicReport, <ReportSkeleton />),
-                    handle: { title: 'Dynamic Report' },
+                    // Starts the list query without waiting for the screen; see the loader.
+                    loader: allChargesLoader,
+                    shouldRevalidate: shouldRevalidateAllCharges,
+                    element: withSuspense(AllCharges, <TableSkeleton />),
+                    handle: { title: 'All Charges' },
                   },
                   {
-                    path: ':templateName',
-                    element: withSuspense(DynamicReport, <ReportSkeleton />),
+                    path: 'missing-info',
+                    element: withSuspense(MissingInfoCharges, <TableSkeleton />),
                     handle: {
-                      title: 'Dynamic Report',
-                      breadcrumb: (data: { templateName?: string }) =>
-                        data?.templateName || 'Template',
+                      title: 'Missing Info Charges',
+                      breadcrumb: 'Missing Info',
+                    },
+                  },
+                  {
+                    path: 'ledger-validation',
+                    element: withSuspense(ChargesLedgerValidation, <TableSkeleton />),
+                    handle: {
+                      title: 'Ledger Validation',
+                      breadcrumb: 'Ledger Validation',
+                    },
+                  },
+                  {
+                    path: 'matching',
+                    element: withSuspense(ChargeMatchingReviewScreen, <PageSkeleton />),
+                    handle: {
+                      title: 'Charge Matching',
+                      breadcrumb: 'Matching',
+                    },
+                  },
+                  {
+                    path: 'manual-automations',
+                    element: withSuspense(ManualAutomations, <PageSkeleton />),
+                    handle: {
+                      title: 'Manual Automations',
+                      breadcrumb: 'Manual Automations',
+                    },
+                  },
+                  {
+                    path: ':chargeId',
+                    loader: chargeLoader,
+                    element: withSuspense(Charge),
+                    handle: {
+                      title: 'Charge Details',
+                      breadcrumb: 'Details',
                     },
                   },
                 ],
               },
+
+              // Businesses section
               {
-                path: 'vat-monthly',
-                element: withSuspense(VatMonthlyReport, <ReportSkeleton />),
-                handle: {
-                  title: 'VAT Monthly Report',
-                  breadcrumb: 'VAT Monthly',
-                },
-              },
-              {
-                path: 'profit-and-loss',
-                handle: { breadcrumb: 'Profit & Loss' },
+                path: 'businesses',
+                handle: { breadcrumb: 'Businesses' },
                 children: [
                   {
                     index: true,
-                    element: withSuspense(ProfitAndLossReport, <ReportSkeleton />),
-                    handle: { title: 'Profit & Loss Report' },
+                    element: withSuspense(Businesses, <TableSkeleton />),
+                    handle: { title: 'All Businesses' },
                   },
                   {
-                    path: ':year',
-                    element: withSuspense(ProfitAndLossReport, <ReportSkeleton />),
+                    path: 'ledger',
+                    element: withSuspense(BusinessLedgerRecordsSummary, <TableSkeleton />),
                     handle: {
-                      title: 'Profit & Loss Report',
-                      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loader data type varies by route
-                      breadcrumb: (data: any) => data?.year || 'Year',
+                      title: 'Business Ledger Records Summary',
+                      breadcrumb: 'Ledger',
+                    },
+                  },
+                  {
+                    path: ':businessId',
+                    loader: businessLoader,
+                    // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(BusinessScreen),
+                    handle: {
+                      title: 'Business Details',
+                      breadcrumb: businessTabBreadcrumb,
+                    },
+                  },
+                  {
+                    path: ':businessId/ledger',
+                    element: withSuspense(BusinessLedgerRecordsSingle, <TableSkeleton />),
+                    handle: {
+                      title: 'Business Ledger',
+                      breadcrumb: 'Ledger',
+                    },
+                  },
+                  {
+                    path: ':businessId/auth-management',
+                    element: withSuspense(AuthManagement),
+                    handle: {
+                      title: 'Access Management',
+                      breadcrumb: 'Access Management',
+                    },
+                  },
+                  {
+                    path: 'contracts',
+                    element: withSuspense(ContractsScreen, <TableSkeleton />),
+                    handle: {
+                      title: 'Clients Contracts',
+                      breadcrumb: 'Contracts',
                     },
                   },
                 ],
               },
+
+              // Business Trips section
               {
-                path: 'tax',
-                handle: { breadcrumb: 'Tax' },
+                path: 'business-trips',
+                handle: { breadcrumb: 'Business Trips' },
                 children: [
                   {
                     index: true,
-                    element: withSuspense(TaxReport, <ReportSkeleton />),
-                    handle: { title: 'Tax Report' },
+                    element: withSuspense(BusinessTrips, <TableSkeleton />),
+                    handle: { title: 'Business Trips' },
                   },
                   {
-                    path: ':year',
-                    element: withSuspense(TaxReport, <ReportSkeleton />),
+                    path: ':businessTripId',
+                    element: withSuspense(BusinessTrip),
                     handle: {
-                      title: 'Tax Report',
-                      breadcrumb: (data: { year?: string }) => {
-                        return data?.year || 'Year';
+                      title: 'Business Trip Details',
+                      breadcrumb: 'Details',
+                    },
+                  },
+                ],
+              },
+
+              // Charts section
+              {
+                path: 'charts',
+                handle: { breadcrumb: 'Charts' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(ChartPage),
+                    handle: { title: 'Charts' },
+                  },
+                  {
+                    path: 'monthly-income-expense',
+                    element: withSuspense(MonthlyIncomeExpenseChart),
+                    handle: {
+                      title: 'Monthly Income/Expense',
+                      breadcrumb: 'Income/Expense',
+                    },
+                  },
+                ],
+              },
+
+              // Documents section
+              {
+                path: 'documents',
+                handle: { breadcrumb: 'Documents' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(DocumentsReport, <TableSkeleton />),
+                    handle: { title: 'All Documents' },
+                  },
+                  {
+                    path: 'issue-document',
+                    element: withSuspense(IssueDocumentScreen),
+                    handle: {
+                      title: 'Issue Document',
+                      breadcrumb: 'Issue Document',
+                    },
+                  },
+                  {
+                    path: 'issue-documents',
+                    element: withSuspense(IssueDocuments),
+                    handle: {
+                      title: 'Issue Monthly Documents',
+                      breadcrumb: 'Issue Monthly Documents',
+                    },
+                  },
+                ],
+              },
+
+              // Reports section
+              {
+                path: 'reports',
+                handle: { breadcrumb: 'Reports' },
+                children: [
+                  {
+                    path: 'trial-balance',
+                    element: withSuspense(TrialBalanceReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Trial Balance Report',
+                      breadcrumb: 'Trial Balance',
+                    },
+                  },
+                  {
+                    path: 'dynamic-report',
+                    handle: { breadcrumb: 'Dynamic Report' },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(DynamicReport, <ReportSkeleton />),
+                        handle: { title: 'Dynamic Report' },
                       },
+                      {
+                        path: ':templateName',
+                        element: withSuspense(DynamicReport, <ReportSkeleton />),
+                        handle: {
+                          title: 'Dynamic Report',
+                          breadcrumb: (data: { templateName?: string }) =>
+                            data?.templateName || 'Template',
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    path: 'vat-monthly',
+                    element: withSuspense(VatMonthlyReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'VAT Monthly Report',
+                      breadcrumb: 'VAT Monthly',
+                    },
+                  },
+                  {
+                    path: 'profit-and-loss',
+                    handle: { breadcrumb: 'Profit & Loss' },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(ProfitAndLossReport, <ReportSkeleton />),
+                        handle: { title: 'Profit & Loss Report' },
+                      },
+                      {
+                        path: ':year',
+                        element: withSuspense(ProfitAndLossReport, <ReportSkeleton />),
+                        handle: {
+                          title: 'Profit & Loss Report',
+                          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loader data type varies by route
+                          breadcrumb: (data: any) => data?.year || 'Year',
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    path: 'tax',
+                    handle: { breadcrumb: 'Tax' },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(TaxReport, <ReportSkeleton />),
+                        handle: { title: 'Tax Report' },
+                      },
+                      {
+                        path: ':year',
+                        element: withSuspense(TaxReport, <ReportSkeleton />),
+                        handle: {
+                          title: 'Tax Report',
+                          breadcrumb: (data: { year?: string }) => {
+                            return data?.year || 'Year';
+                          },
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    path: 'depreciation',
+                    element: withSuspense(DepreciationReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Depreciation Report',
+                      breadcrumb: 'Depreciation',
+                    },
+                  },
+                  {
+                    path: 'annual-revenue',
+                    element: withSuspense(AnnualRevenueReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Annual Revenue Report',
+                      breadcrumb: 'Annual Revenue',
+                    },
+                  },
+                  {
+                    path: 'shaam-6111',
+                    element: withSuspense(Shaam6111Report, <ReportSkeleton />),
+                    handle: {
+                      title: 'Shaam 6111 Report',
+                      breadcrumb: 'Shaam 6111',
+                    },
+                  },
+                  {
+                    path: '1214',
+                    element: withSuspense(Form1214Report, <ReportSkeleton />),
+                    handle: {
+                      title: 'Form 1214 Report',
+                      breadcrumb: 'Form 1214',
+                    },
+                  },
+                  {
+                    path: 'irs-codes',
+                    element: withSuspense(IrsCodesReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'IRS Codes Report',
+                      breadcrumb: 'IRS Codes',
+                    },
+                  },
+                  {
+                    path: 'yearly-ledger',
+                    element: withSuspense(YearlyLedgerReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Yearly Ledger Report',
+                      breadcrumb: 'Yearly Ledger',
+                    },
+                  },
+                  {
+                    path: 'corporate-tax-ruling-compliance',
+                    handle: { breadcrumb: 'Tax Ruling' },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(
+                          CorporateTaxRulingComplianceReport,
+                          <ReportSkeleton />,
+                        ),
+                        handle: { title: 'Corporate Tax Ruling Compliance Report' },
+                      },
+                      {
+                        path: ':year',
+                        element: withSuspense(
+                          CorporateTaxRulingComplianceReport,
+                          <ReportSkeleton />,
+                        ),
+                        handle: {
+                          title: 'Corporate Tax Ruling Compliance Report',
+                          breadcrumb: (data: { year?: string }) => data?.year || 'Year',
+                        },
+                      },
+                    ],
+                  },
+                  {
+                    path: 'balance',
+                    element: withSuspense(BalanceReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Balance Report',
+                      breadcrumb: 'Balance',
+                    },
+                  },
+                  {
+                    path: 'cpi-calculator',
+                    element: withSuspense(PriceIndexCalculator),
+                    handle: {
+                      title: 'CPI Linkage Calculator',
+                      breadcrumb: 'CPI Calculator',
+                    },
+                  },
+                  {
+                    path: 'securities-semi-annual',
+                    element: withSuspense(SecuritiesSemiAnnualReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Securities Semi-Annual Report',
+                      breadcrumb: 'Securities Semi-Annual',
+                    },
+                  },
+                  {
+                    path: 'validate-reports',
+                    element: withSuspense(ValidateReportsScreen),
+                    handle: {
+                      title: 'Validate Reports',
+                      breadcrumb: 'Validate',
                     },
                   },
                 ],
               },
+
+              // Workflows section
               {
-                path: 'depreciation',
-                element: withSuspense(DepreciationReport, <ReportSkeleton />),
-                handle: {
-                  title: 'Depreciation Report',
-                  breadcrumb: 'Depreciation',
-                },
+                path: 'workflows',
+                handle: { breadcrumb: 'Workflows' },
+                children: [
+                  {
+                    path: 'annual-audit',
+                    handle: {
+                      breadcrumb: 'Annual Audit',
+                    },
+                    children: [
+                      {
+                        index: true,
+                        element: withSuspense(AnnualAudit),
+                        handle: { title: 'Annual Audit' },
+                      },
+                      {
+                        path: ':year',
+                        element: withSuspense(AnnualAudit),
+                        handle: {
+                          title: (data: { year?: string }) =>
+                            data?.year ? `${data.year} Annual Audit` : 'Annual Audit',
+                          breadcrumb: (data: { year?: string }) => data?.year || '',
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+
+              // Standalone routes
+              {
+                path: 'bank-deposits',
+                element: withSuspense(DepositsScreen, <TableSkeleton />),
+                handle: { title: 'Bank Deposits', breadcrumb: 'Bank Deposits' },
               },
               {
-                path: 'annual-revenue',
-                element: withSuspense(AnnualRevenueReport, <ReportSkeleton />),
-                handle: {
-                  title: 'Annual Revenue Report',
-                  breadcrumb: 'Annual Revenue',
-                },
+                path: 'accountant-approvals',
+                element: withSuspense(AccountantApprovals, <TableSkeleton />),
+                handle: { title: 'Accountant Approvals', breadcrumb: 'Accountant Approvals' },
               },
               {
-                path: 'shaam-6111',
-                element: withSuspense(Shaam6111Report, <ReportSkeleton />),
-                handle: {
-                  title: 'Shaam 6111 Report',
-                  breadcrumb: 'Shaam 6111',
-                },
+                path: 'salaries',
+                element: withSuspense(Salaries, <TableSkeleton />),
+                handle: { title: 'Salaries', breadcrumb: 'Salaries' },
               },
               {
-                path: '1214',
-                element: withSuspense(Form1214Report, <ReportSkeleton />),
-                handle: {
-                  title: 'Form 1214 Report',
-                  breadcrumb: 'Form 1214',
-                },
+                path: 'securities',
+                element: withSuspense(Securities, <TableSkeleton />),
+                handle: { title: 'Securities', breadcrumb: 'Securities' },
               },
               {
-                path: 'irs-codes',
-                element: withSuspense(IrsCodesReport, <ReportSkeleton />),
-                handle: {
-                  title: 'IRS Codes Report',
-                  breadcrumb: 'IRS Codes',
-                },
+                path: 'tags',
+                element: withSuspense(TagsManager),
+                handle: { title: 'Tags', breadcrumb: 'Tags' },
               },
               {
-                path: 'yearly-ledger',
-                element: withSuspense(YearlyLedgerReport, <ReportSkeleton />),
-                handle: {
-                  title: 'Yearly Ledger Report',
-                  breadcrumb: 'Yearly Ledger',
-                },
-              },
-              {
-                path: 'corporate-tax-ruling-compliance',
-                handle: { breadcrumb: 'Tax Ruling' },
+                path: 'tax-categories',
+                handle: { breadcrumb: 'Tax Categories' },
                 children: [
                   {
                     index: true,
-                    element: withSuspense(CorporateTaxRulingComplianceReport, <ReportSkeleton />),
-                    handle: { title: 'Corporate Tax Ruling Compliance Report' },
+                    element: withSuspense(TaxCategories),
+                    handle: { title: 'Tax Categories' },
                   },
                   {
-                    path: ':year',
-                    element: withSuspense(CorporateTaxRulingComplianceReport, <ReportSkeleton />),
+                    path: ':taxCategoryId',
+                    loader: taxCategoryLoader,
+                    // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
+                    shouldRevalidate: shouldRevalidateEntityScreen,
+                    element: withSuspense(TaxCategoryScreen),
                     handle: {
-                      title: 'Corporate Tax Ruling Compliance Report',
-                      breadcrumb: (data: { year?: string }) => data?.year || 'Year',
+                      // `data` is undefined when the loader threw: the failed match is still listed.
+                      title: (data?: TaxCategoryScreenQuery) =>
+                        data?.financialEntity?.name ?? 'Tax Category',
+                      breadcrumb: taxCategoryTabBreadcrumb,
+                    },
+                  },
+                  {
+                    path: ':taxCategoryId/ledger',
+                    element: withSuspense(TaxCategoryLedger, <TableSkeleton />),
+                    handle: {
+                      title: 'Tax Category Ledger',
+                      breadcrumb: 'Ledger',
                     },
                   },
                 ],
               },
               {
-                path: 'balance',
-                element: withSuspense(BalanceReport, <ReportSkeleton />),
-                handle: {
-                  title: 'Balance Report',
-                  breadcrumb: 'Balance',
-                },
+                path: 'sort-codes',
+                element: withSuspense(SortCodes),
+                handle: { title: 'Sort Codes', breadcrumb: 'Sort Codes' },
               },
               {
-                path: 'cpi-calculator',
-                element: withSuspense(PriceIndexCalculator),
-                handle: {
-                  title: 'CPI Linkage Calculator',
-                  breadcrumb: 'CPI Calculator',
-                },
+                path: 'admin/create-tenant',
+                element: withSuspense(CreateTenantScreen),
+                handle: { title: 'Create Tenant', breadcrumb: 'Create Tenant' },
               },
+
+              // 404 catch-all
               {
-                path: 'securities-semi-annual',
-                element: withSuspense(SecuritiesSemiAnnualReport, <ReportSkeleton />),
-                handle: {
-                  title: 'Securities Semi-Annual Report',
-                  breadcrumb: 'Securities Semi-Annual',
-                },
-              },
-              {
-                path: 'validate-reports',
-                element: withSuspense(ValidateReportsScreen),
-                handle: {
-                  title: 'Validate Reports',
-                  breadcrumb: 'Validate',
-                },
+                path: '*',
+                element: withSuspense(PageNotFound),
+                handle: { title: 'Page Not Found' },
               },
             ],
-          },
-
-          // Workflows section
-          {
-            path: 'workflows',
-            handle: { breadcrumb: 'Workflows' },
-            children: [
-              {
-                path: 'annual-audit',
-                handle: {
-                  breadcrumb: 'Annual Audit',
-                },
-                children: [
-                  {
-                    index: true,
-                    element: withSuspense(AnnualAudit),
-                    handle: { title: 'Annual Audit' },
-                  },
-                  {
-                    path: ':year',
-                    element: withSuspense(AnnualAudit),
-                    handle: {
-                      title: (data: { year?: string }) =>
-                        data?.year ? `${data.year} Annual Audit` : 'Annual Audit',
-                      breadcrumb: (data: { year?: string }) => data?.year || '',
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-
-          // Standalone routes
-          {
-            path: 'bank-deposits',
-            element: withSuspense(DepositsScreen, <TableSkeleton />),
-            handle: { title: 'Bank Deposits', breadcrumb: 'Bank Deposits' },
-          },
-          {
-            path: 'accountant-approvals',
-            element: withSuspense(AccountantApprovals, <TableSkeleton />),
-            handle: { title: 'Accountant Approvals', breadcrumb: 'Accountant Approvals' },
-          },
-          {
-            path: 'salaries',
-            element: withSuspense(Salaries, <TableSkeleton />),
-            handle: { title: 'Salaries', breadcrumb: 'Salaries' },
-          },
-          {
-            path: 'securities',
-            element: withSuspense(Securities, <TableSkeleton />),
-            handle: { title: 'Securities', breadcrumb: 'Securities' },
-          },
-          {
-            path: 'tags',
-            element: withSuspense(TagsManager),
-            handle: { title: 'Tags', breadcrumb: 'Tags' },
-          },
-          {
-            path: 'tax-categories',
-            handle: { breadcrumb: 'Tax Categories' },
-            children: [
-              {
-                index: true,
-                element: withSuspense(TaxCategories),
-                handle: { title: 'Tax Categories' },
-              },
-              {
-                path: ':taxCategoryId',
-                loader: taxCategoryLoader,
-                // The data depends on the path alone; `?tab=` clicks must not re-fetch it.
-                shouldRevalidate: shouldRevalidateEntityScreen,
-                element: withSuspense(TaxCategoryScreen),
-                handle: {
-                  // `data` is undefined when the loader threw: the failed match is still listed.
-                  title: (data?: TaxCategoryScreenQuery) =>
-                    data?.financialEntity?.name ?? 'Tax Category',
-                  breadcrumb: 'Details',
-                },
-              },
-              {
-                path: ':taxCategoryId/ledger',
-                element: withSuspense(TaxCategoryLedger, <TableSkeleton />),
-                handle: {
-                  title: 'Tax Category Ledger',
-                  breadcrumb: 'Ledger',
-                },
-              },
-            ],
-          },
-          {
-            path: 'sort-codes',
-            element: withSuspense(SortCodes),
-            handle: { title: 'Sort Codes', breadcrumb: 'Sort Codes' },
-          },
-          {
-            path: 'admin/create-tenant',
-            element: withSuspense(CreateTenantScreen),
-            handle: { title: 'Create Tenant', breadcrumb: 'Create Tenant' },
-          },
-
-          // 404 catch-all
-          {
-            path: '*',
-            element: withSuspense(PageNotFound),
-            handle: { title: 'Page Not Found' },
           },
         ],
       },

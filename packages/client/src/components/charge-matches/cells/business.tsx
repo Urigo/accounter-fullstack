@@ -1,9 +1,9 @@
 import { type ReactElement } from 'react';
-import type { FinancialEntityRef } from '@/router/routes.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 
 type Props = {
-  business?: (FinancialEntityRef & { name: string }) | null;
+  business?: NamedFinancialEntityRef | null;
 };
 
 export const Business = ({ business }: Props): ReactElement => {

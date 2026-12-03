@@ -65,11 +65,15 @@ export function BalanceSection({ entityId, fullscreenHref, defaultYear }: Props)
         </div>
         <div className="flex items-end gap-2">
           <EntityYearFilter year={year} onChange={setYear} />
-          <Link to={getFullscreenHref(fullscreenHref, range)}>
-            <Button variant="outline" size="icon">
+          {/* One focusable link styled as a button: a <button> inside an <a> is invalid HTML */}
+          <Button asChild variant="outline" size="icon">
+            <Link
+              to={getFullscreenHref(fullscreenHref, range)}
+              aria-label="Open full-screen ledger"
+            >
               <Fullscreen />
-            </Button>
-          </Link>
+            </Link>
+          </Button>
         </div>
       </CardHeader>
       <CardContent>

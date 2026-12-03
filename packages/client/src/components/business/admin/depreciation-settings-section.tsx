@@ -17,6 +17,7 @@ import {
   type AdminContextInput,
   type DepreciationSettingsSectionQuery,
 } from '@/gql/graphql.js';
+import { getMembershipRole } from '@/helpers/memberships.js';
 import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';
 import { cn } from '@/lib/utils.js';
@@ -125,9 +126,7 @@ type Props = {
 export function DepreciationSettingsSection({ adminBusinessId }: Props): ReactElement | null {
   const { userContext } = useContext(UserContext);
   const activeReadScope = userContext?.context.activeReadScope ?? [];
-  const role = userContext?.context.memberships.find(
-    membership => membership.businessId === adminBusinessId,
-  )?.role;
+  const role = getMembershipRole(userContext?.context, adminBusinessId);
 
   if (
     activeReadScope.length !== 1 ||

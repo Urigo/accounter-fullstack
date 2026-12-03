@@ -9,6 +9,7 @@ import {
   LeumiAccountSchema,
   MaxAccountSchema,
   OtsarHahayalAccountSchema,
+  PayoneerAccountSchema,
   PoalimAccountSchema,
   type Vault,
 } from './vault.js';
@@ -22,6 +23,7 @@ const SourceConfigSchema = z.discriminatedUnion('type', [
   MaxAccountSchema.extend({ type: z.literal('max') }),
   OtsarHahayalAccountSchema.extend({ type: z.literal('otsar-hahayal') }),
   LeumiAccountSchema.extend({ type: z.literal('leumi') }),
+  PayoneerAccountSchema.extend({ type: z.literal('payoneer') }),
 ]);
 
 export type SourceConfig = z.infer<typeof SourceConfigSchema>;
@@ -37,6 +39,7 @@ function collectSources(vault: Vault): SourceConfig[] {
     ...vault.maxAccounts.map(a => ({ ...a, type: 'max' as const })),
     ...vault.otsarHahayalAccounts.map(a => ({ ...a, type: 'otsar-hahayal' as const })),
     ...vault.leumiAccounts.map(a => ({ ...a, type: 'leumi' as const })),
+    ...vault.payoneerAccounts.map(a => ({ ...a, type: 'payoneer' as const })),
   ];
 }
 
@@ -77,6 +80,12 @@ function appendSource(vault: Vault, source: SourceConfig): Vault {
     case 'leumi':
       v.leumiAccounts = [...vault.leumiAccounts, rest as (typeof vault.leumiAccounts)[number]];
       break;
+    case 'payoneer':
+      v.payoneerAccounts = [
+        ...vault.payoneerAccounts,
+        rest as (typeof vault.payoneerAccounts)[number],
+      ];
+      break;
   }
   return v;
 }
@@ -91,6 +100,7 @@ type ArrayKey = Extract<
   | 'maxAccounts'
   | 'otsarHahayalAccounts'
   | 'leumiAccounts'
+  | 'payoneerAccounts'
 >;
 
 const typeToKey: Record<SourceType, ArrayKey> = {
@@ -102,6 +112,7 @@ const typeToKey: Record<SourceType, ArrayKey> = {
   max: 'maxAccounts',
   'otsar-hahayal': 'otsarHahayalAccounts',
   leumi: 'leumiAccounts',
+  payoneer: 'payoneerAccounts',
 };
 
 const typeToPatchSchema: Record<SourceType, z.ZodType> = {
@@ -113,6 +124,7 @@ const typeToPatchSchema: Record<SourceType, z.ZodType> = {
   max: MaxAccountSchema.omit({ id: true }).partial(),
   'otsar-hahayal': OtsarHahayalAccountSchema.omit({ id: true }).partial(),
   leumi: LeumiAccountSchema.omit({ id: true }).partial(),
+  payoneer: PayoneerAccountSchema.omit({ id: true }).partial(),
 };
 
 function findSourceKey(

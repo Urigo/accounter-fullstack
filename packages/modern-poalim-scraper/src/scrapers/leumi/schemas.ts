@@ -193,98 +193,111 @@ export const ilsTransactionsResponseSchema = z
     TotalCredit: z.number(),
     AsOfDateUTC: isoUtcDateTime,
     RequestType: z.string(),
+    /**
+     * Added by the bank late in 2026 and not in every response; seems to belong to the
+     * site's Excel export. Nothing here reads it.
+     */
+    OutputType_XlFile: neverObserved.optional(),
   })
   .strict();
 
+/**
+ * An account with no cards gets `null` for every list (not an empty one) and no
+ * `PilotFlag`.
+ */
 export const creditCardsInfoResponseSchema = z
   .object({
     SOStatus: soStatusSchema,
-    CreditCardsItems: z.array(
-      z
-        .object({
-          CreditCardCompanyCode: digits,
-          RelatedAccountNumber: digits,
-          CardLast4Digits: digits,
-          DisplayName: z.string(),
-          DisplayNameEnglish: neverObserved,
-          CardHolderNameHebrew: z.string(),
-          CardHolderNameEnglish: z.string(),
-          CurrentBalance: z.number(),
-          DatePaymentDueUTC: isoUtcDateTime,
-          AsOfDateUTC: isoUtcDateTime,
-          LastDebitSumSpecified: z.boolean(),
-          DatePaymentLastUTC: isoUtcDateTime,
-          PreviousDebitSumSpecified: z.boolean(),
-          PreviousDatePaymentDueUTC: isoUtcDateTime,
-          CardImg: z.string(),
-          CardTypeDesc: z.string(),
-          IndicationClub: z.number(),
-          CardIndex: z.number(),
-          RowIndex: z.number(),
-          TypeHebrowName: z.string(),
-          BlockCardStatus: z.number(),
-          BlockCardStatusSpecified: z.boolean(),
-          CreditcardActionsItems: z.array(
-            z
-              .object({
-                CreditCardActionID: z.number(),
-                CreditCardActionDescription: digits,
-                UrlCard: neverObserved,
-                IsExternalLink: z.boolean(),
-              })
-              .strict(),
-          ),
-          NextDebitEURO: z.number(),
-          NextDebitEUROSpecified: z.boolean(),
-          NextDebitUSD: z.number(),
-          NextDebitUSDSpecified: z.boolean(),
-        })
-        .strict(),
-    ),
-    CashCardsItems: z.array(z.never()),
-    OtherCreditCardsItems: z.array(
-      z
-        .object({
-          RelatedAccountNumber: digits,
-          CreditCardCompanyCode: digits,
-          CardLast4Digits: digits,
-          DisplayName: z.string(),
-          DisplayNameEnglish: neverObserved,
-          CardHolderNameHebrew: z.string(),
-          CardHolderNameEnglish: z.string(),
-          CurrentBalance: z.number(),
-          DatePaymentDueUTC: isoUtcDateTime,
-          AsOfDateUTC: isoUtcDateTime,
-          LastDebitSumSpecified: z.boolean(),
-          DatePaymentLastUTC: isoUtcDateTime,
-          PreviousDebitSumSpecified: z.boolean(),
-          DatePaymentPreviousUTC: neverObserved,
-          CardImg: z.string(),
-          CardTypeDesc: z.string(),
-          CardIndex: z.number(),
-          RowIndex: z.number(),
-          TypeHebrowName: z.string(),
-          CreditcardActionsItems: z.array(
-            z
-              .object({
-                CreditCardActionID: z.number(),
-                CreditCardActionDescription: digits,
-                UrlCard: neverObserved,
-                IsExternalLink: z.boolean(),
-              })
-              .strict(),
-          ),
-          NextDebitEURO: z.number(),
-          NextDebitEUROSpecified: z.boolean(),
-          NextDebitUSD: z.number(),
-          NextDebitUSDSpecified: z.boolean(),
-        })
-        .strict(),
-    ),
-    DebitCardsItems: z.array(z.never()),
+    CreditCardsItems: z
+      .array(
+        z
+          .object({
+            CreditCardCompanyCode: digits,
+            RelatedAccountNumber: digits,
+            CardLast4Digits: digits,
+            DisplayName: z.string(),
+            DisplayNameEnglish: neverObserved,
+            CardHolderNameHebrew: z.string(),
+            CardHolderNameEnglish: z.string(),
+            CurrentBalance: z.number(),
+            DatePaymentDueUTC: isoUtcDateTime,
+            AsOfDateUTC: isoUtcDateTime,
+            LastDebitSumSpecified: z.boolean(),
+            DatePaymentLastUTC: isoUtcDateTime,
+            PreviousDebitSumSpecified: z.boolean(),
+            PreviousDatePaymentDueUTC: isoUtcDateTime,
+            CardImg: z.string(),
+            CardTypeDesc: z.string(),
+            IndicationClub: z.number(),
+            CardIndex: z.number(),
+            RowIndex: z.number(),
+            TypeHebrowName: z.string(),
+            BlockCardStatus: z.number(),
+            BlockCardStatusSpecified: z.boolean(),
+            CreditcardActionsItems: z.array(
+              z
+                .object({
+                  CreditCardActionID: z.number(),
+                  CreditCardActionDescription: digits,
+                  UrlCard: neverObserved,
+                  IsExternalLink: z.boolean(),
+                })
+                .strict(),
+            ),
+            NextDebitEURO: z.number(),
+            NextDebitEUROSpecified: z.boolean(),
+            NextDebitUSD: z.number(),
+            NextDebitUSDSpecified: z.boolean(),
+          })
+          .strict(),
+      )
+      .nullable(),
+    CashCardsItems: z.array(z.never()).nullable(),
+    OtherCreditCardsItems: z
+      .array(
+        z
+          .object({
+            RelatedAccountNumber: digits,
+            CreditCardCompanyCode: digits,
+            CardLast4Digits: digits,
+            DisplayName: z.string(),
+            DisplayNameEnglish: neverObserved,
+            CardHolderNameHebrew: z.string(),
+            CardHolderNameEnglish: z.string(),
+            CurrentBalance: z.number(),
+            DatePaymentDueUTC: isoUtcDateTime,
+            AsOfDateUTC: isoUtcDateTime,
+            LastDebitSumSpecified: z.boolean(),
+            DatePaymentLastUTC: isoUtcDateTime,
+            PreviousDebitSumSpecified: z.boolean(),
+            DatePaymentPreviousUTC: neverObserved,
+            CardImg: z.string(),
+            CardTypeDesc: z.string(),
+            CardIndex: z.number(),
+            RowIndex: z.number(),
+            TypeHebrowName: z.string(),
+            CreditcardActionsItems: z.array(
+              z
+                .object({
+                  CreditCardActionID: z.number(),
+                  CreditCardActionDescription: digits,
+                  UrlCard: neverObserved,
+                  IsExternalLink: z.boolean(),
+                })
+                .strict(),
+            ),
+            NextDebitEURO: z.number(),
+            NextDebitEUROSpecified: z.boolean(),
+            NextDebitUSD: z.number(),
+            NextDebitUSDSpecified: z.boolean(),
+          })
+          .strict(),
+      )
+      .nullable(),
+    DebitCardsItems: z.array(z.never()).nullable(),
     OtherCreditCardStatus: neverObserved,
     DisplayExcelExportLink: z.number(),
-    PilotFlag: z.boolean(),
+    PilotFlag: z.boolean().optional(),
     PilotFlagSpecified: z.boolean(),
   })
   .strict();

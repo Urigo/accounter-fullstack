@@ -72,8 +72,16 @@ export function parseYearParam(params: Params): number | undefined {
   return year;
 }
 
+/** What a breadcrumb function gets besides the route's params */
+export interface BreadcrumbContext {
+  /** The route's loader data. Undefined when the loader threw: the failed match is still listed. */
+  data: unknown;
+  /** The search params of the current location, e.g. a detail page's `?tab=` */
+  searchParams: URLSearchParams;
+}
+
 export interface RouteHandle {
-  breadcrumb?: string | ((data?: unknown) => string);
+  breadcrumb?: string | ((params: Params, context: BreadcrumbContext) => string);
   title?: string | ((data?: unknown) => string);
   [key: string]: unknown;
 }
