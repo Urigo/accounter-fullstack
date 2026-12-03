@@ -12,7 +12,7 @@ describe('readDocuments', () => {
     const documents = readDocuments(generated);
     expect(exported.length).toBeGreaterThan(100);
     expect(documents.size).toBe(exported.length);
-    expect(JSON.parse(documents.get('AllChargesDocument')!)).toMatchObject({ kind: 'Document' });
+    expect(JSON.parse(documents.get('FetchChargeDocument')!)).toMatchObject({ kind: 'Document' });
   });
 
   it('keeps the deferred-fields metadata of a fragment', () => {
