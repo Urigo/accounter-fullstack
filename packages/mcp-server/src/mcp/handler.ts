@@ -671,6 +671,22 @@ async function authenticate(
   // for a verified token; the upstream client sends X-Dev-Auth instead of a bearer token. A
   // failed lookup throws (5xx) rather than degrading into an empty scope.
   if (env.localDevAuth) {
+    // With no token check, a page open in the developer's browser could call tools as this user:
+    // a text/plain POST needs no CORS preflight, and DNS rebinding makes the response readable.
+    // Browsers always send `Origin` on those requests and non-browser MCP clients send none, so
+    // enforce here what the check in `mcpHttpHandler` only logs.
+    const { origin } = req.headers;
+    if (origin !== undefined && origin !== env.server.publicBaseUrl) {
+      log('warn', 'mcp origin refused in local dev-auth mode', {
+        event: MCP_UNEXPECTED_ORIGIN_EVENT,
+        origin,
+        expected: env.server.publicBaseUrl,
+        enforced: true,
+        correlationId,
+      });
+      sendJson(res, 403, failure(null, JsonRpcErrorCode.InvalidRequest, 'Origin not allowed'));
+      return null;
+    }
     const principal = localDevPrincipal(env.localDevAuth.userId);
     setAuthPrincipal(req, principal);
     const membershipSource = createUpstreamMembershipSource({
