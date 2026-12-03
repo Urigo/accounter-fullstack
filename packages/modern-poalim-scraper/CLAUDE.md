@@ -11,8 +11,8 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
 - **New scrapers use Playwright.** Follow `src/scrapers/otsar-hahayal/`: it launches its own
   `chromium` browser and context inside `otsarHahayal()` and does not use the shared Puppeteer
   browser that `init()` creates, but it takes `init()`'s `headless` and `userAgent`
-  (`ScraperBrowserSettings`, passed as its third argument). New Playwright scrapers should do the
-  same.
+  (`ScraperBrowserSettings`, passed as its third argument). Until `init()` owns a Playwright
+  browser, new Playwright scrapers take `init()`'s `ScraperBrowserSettings` the same way.
 - **Still on Puppeteer:** `hapoalim`, `isracard`, `amex`, `cal`, `discount`, `max` and `leumi/`
   (added in Urigo/accounter-fullstack#5205), plus the helpers they share: the `puppeteer-extra`
   browser with the stealth plugin in `src/index.ts`, and `src/utils/browser-util.ts`, `fetch.ts` and

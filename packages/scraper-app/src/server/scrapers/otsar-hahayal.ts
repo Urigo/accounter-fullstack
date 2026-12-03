@@ -164,7 +164,10 @@ export async function scrapeOtsarHahayal(
 
     return { ilsData, foreignData, creditCardData };
   } finally {
-    await scraper?.close();
-    await close();
+    try {
+      await scraper?.close();
+    } finally {
+      await close();
+    }
   }
 }
