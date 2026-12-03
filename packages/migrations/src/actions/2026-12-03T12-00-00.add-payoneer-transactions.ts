@@ -22,10 +22,11 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * The Payoneer account is a `BANK_ACCOUNT` financial account whose `account_number` is the
  * Payoneer account holder ID; it is matched within the uploading owner.
  *
- * RLS follows `2026-10-21T14-00-00.charges-securities-executions`.
+ * RLS follows `2026-10-21T14-00-00.charges-securities-executions` (reads across the request's
+ * business scope, writes on the write target only).
  */
 export default {
-  name: '2026-11-22T14-00-00.add-payoneer-transactions.sql',
+  name: '2026-12-03T12-00-00.add-payoneer-transactions.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.payoneer_transactions (
       id                  UUID        NOT NULL DEFAULT uuidv7() PRIMARY KEY,
@@ -127,6 +128,9 @@ export default {
         (otsar_hahayal_ils_id            IS NOT NULL)::integer +
         (otsar_hahayal_foreign_id        IS NOT NULL)::integer +
         (otsar_hahayal_creditcard_id     IS NOT NULL)::integer +
+        (leumi_ils_id                    IS NOT NULL)::integer +
+        (leumi_foreign_id                IS NOT NULL)::integer +
+        (leumi_creditcard_id             IS NOT NULL)::integer +
         (payoneer_id                     IS NOT NULL)::integer = 1
       );
 

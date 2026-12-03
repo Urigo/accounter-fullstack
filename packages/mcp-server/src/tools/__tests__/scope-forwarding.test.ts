@@ -77,6 +77,27 @@ function dataFor(query: string): unknown {
       },
     };
   }
+  if (query.includes('McpUncategorizedTransactionGroups')) {
+    return {
+      uncategorizedTransactionGroups: {
+        totalGroups: 1,
+        totalTransactions: 2,
+        groups: [
+          {
+            key: 'acme #',
+            sampleDescription: 'ACME 1234',
+            transactionCount: 2,
+            chargeCount: 2,
+            totals: [{ currency: 'ILS', amount: -10, transactionCount: 2 }],
+            minEventDate: '2026-01-01',
+            maxEventDate: '2026-02-01',
+            transactionIds: ['t1', 't2'],
+            chargeIds: ['c1', 'c2'],
+          },
+        ],
+      },
+    };
+  }
   if (query.includes('mutation McpBatchUpdateChargesFields')) {
     return {
       updateChargesFields: {
@@ -151,6 +172,18 @@ function dataFor(query: string): unknown {
   if (query.includes('deleteDocument')) {
     return { deleteDocument: { success: true, chargeId: 'c1', deletedChargeId: null } };
   }
+  if (query.includes('updateBusiness(')) {
+    return {
+      updateBusiness: {
+        __typename: 'LtdFinancialEntity',
+        id: 'b-1',
+        name: 'Vendor',
+        city: 'Seattle',
+        isActive: true,
+        country: { code: 'USA' },
+      },
+    };
+  }
   if (query.includes('mutation McpCreateTag')) return { addTag: true };
   if (query.includes('insertNewBusiness')) {
     return {
@@ -215,6 +248,7 @@ function dataFor(query: string): unknown {
   if (query.includes('allTags')) return { allTags: [] };
   if (query.includes('allClients')) return { allClients: [] };
   if (query.includes('securityHoldings')) return { securityHoldings: [] };
+  if (query.includes('financialAccountBalances')) return { financialAccountBalances: [] };
   if (query.includes('securityExecutions')) {
     return { securityExecutions: { nodes: [], pageInfo: { totalPages: 0, totalRecords: 0 } } };
   }
@@ -268,6 +302,7 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
     documents: [{ filename: 'a.pdf', mimeType: 'application/pdf', contentBase64: 'eA==' }],
   },
   accounter_update_charge: { memberBusinessId: B1, chargeId: 'c1', userDescription: 'x' },
+  accounter_list_uncategorized_transaction_groups: { memberBusinessId: B1 },
   accounter_update_charges: {
     memberBusinessId: B1,
     updates: [{ chargeId: 'c1', userDescription: 'x' }],
@@ -277,6 +312,7 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
   accounter_update_document: { memberBusinessId: B1, documentId: 'd1', chargeId: 'c1' },
   accounter_delete_document: { memberBusinessId: B1, documentId: 'd1' },
   accounter_create_business: { memberBusinessId: B1, name: 'Vendor', country: 'USA' },
+  accounter_update_business: { memberBusinessId: B1, businessId: 'b-1', city: 'Seattle' },
   accounter_create_tag: { memberBusinessId: B1, name: 'Groceries' },
   accounter_create_contract: {
     memberBusinessId: B1,

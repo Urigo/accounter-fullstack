@@ -5,6 +5,7 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { clientBuildEnvDefines } from './build-env.js';
+import { splitGraphqlDocuments } from './split-graphql-documents.js';
 
 // Fills `process.env` for `clientBuildEnvDefines`: `packages/client/.env` first, then the root `.env`.
 dotenv({
@@ -16,6 +17,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    splitGraphqlDocuments(),
     nodePolyfills({
       include: ['path', 'stream', 'util'],
       exclude: ['http'],
@@ -41,12 +43,9 @@ export default defineConfig({
   },
   build: {
     // Vite's default 500 kB budget measures *uncompressed* output, which is a poor proxy here.
-    // Two chunks sit above it for reasons that are not worth splitting further:
-    //   - the generated GraphQL documents (`src/gql/graphql.ts`): ~820 kB raw but ~47 kB gzipped,
-    //     since document ASTs compress extremely well. It is a single generated module, so it
-    //     cannot be split; shrinking it means switching codegen to `documentMode: 'string'`.
-    //   - the jsPDF + html2canvas bundle behind `PrintToPdfButton`: ~650 kB, but it is loaded
-    //     on demand and never reaches the initial page load.
+    // The jsPDF + html2canvas bundle behind `PrintToPdfButton` sits above it (~650 kB), but it is
+    // loaded on demand and never reaches the initial page load. The generated GraphQL documents
+    // no longer weigh on the entry chunk: `splitGraphqlDocuments` above gives each its own module.
     // The limit is kept low enough to still flag a genuine regression.
     chunkSizeWarningLimit: 900,
   },

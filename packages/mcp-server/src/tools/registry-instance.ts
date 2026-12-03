@@ -1,4 +1,5 @@
-import { createBusinessTool } from './businesses-write.js';
+import { getAccountBalancesTool } from './account-balances.js';
+import { createBusinessTool, updateBusinessTool } from './businesses-write.js';
 import { listBusinessMembershipsTool } from './businesses.js';
 import { getChargesTool } from './charge-details.js';
 import { mergeChargesTool, updateChargesTool, updateChargeTool } from './charges-write.js';
@@ -24,6 +25,7 @@ import { getSecurityExecutionsTool, listSecurityHoldingsTool } from './securitie
 import { createTagTool, updateChargesTagsTool } from './tags-write.js';
 import { explainTerminologyTool } from './terminology.js';
 import { getTransactionsTool } from './transaction-details.js';
+import { uncategorizedTransactionGroupsTool } from './transaction-groups.js';
 import { updateTransactionsTool } from './transactions-write.js';
 
 /**
@@ -50,6 +52,11 @@ toolRegistry.register(searchChargesTool);
 // into specific charges — which nest their transactions and documents.
 toolRegistry.register(getChargesTool);
 toolRegistry.register(getTransactionsTool);
+// Balances right after transactions: each balance is read off the newest
+// transaction of an account, and its `transactionId` drills straight back there.
+toolRegistry.register(getAccountBalancesTool);
+// The grouped view of the same rows: what is still missing a counterparty, one group per merchant.
+toolRegistry.register(uncategorizedTransactionGroupsTool);
 toolRegistry.register(getDocumentsTool);
 // Ledger records are the accounting layer under a charge, so they follow the
 // charge/transaction/document drill-down rather than sitting with the lookups.
@@ -98,6 +105,7 @@ toolRegistry.register(updateTransactionsTool);
 toolRegistry.register(updateDocumentTool);
 toolRegistry.register(deleteDocumentTool);
 toolRegistry.register(createBusinessTool);
+toolRegistry.register(updateBusinessTool);
 // Recording a signed customer's billing agreement is the other write workflow;
 // it keys on a client, which the read tools above enumerate.
 toolRegistry.register(createContractTool);

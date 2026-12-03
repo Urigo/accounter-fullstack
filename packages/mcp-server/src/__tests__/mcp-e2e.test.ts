@@ -373,6 +373,7 @@ const WRITE_TOOLS = [
   'accounter_update_document',
   'accounter_delete_document',
   'accounter_create_business',
+  'accounter_update_business',
   'accounter_create_contract',
   'accounter_create_client',
 ];
@@ -429,6 +430,7 @@ describe('authenticated tool invocation', () => {
         'accounter_vat_report',
         'accounter_list_security_holdings',
         'accounter_get_security_executions',
+        'accounter_get_account_balances',
         'accounter_list_clients',
       ]),
     );

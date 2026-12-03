@@ -29,6 +29,10 @@ import type {
   IUploadOtsarHahayalIlsTransactionsResult,
 } from '../types.js';
 
+// The three dedup lookups below filter on `owner_id`, the uploading business. RLS reads these
+// tables through the request's scope, so without it a multi-business scope would also return
+// other businesses' rows, and one with the same key would be reported as an existing row of
+// this upload.
 const fetchOtsarHahayalIlsByKeys = sql<IFetchOtsarHahayalIlsByKeysQuery>`
   SELECT
     id,
@@ -64,6 +68,7 @@ const fetchOtsarHahayalIlsByKeys = sql<IFetchOtsarHahayalIlsByKeysQuery>`
   WHERE account_number = ANY($accountNumbers!)
     AND branch_number = ANY($branchNumbers!)
     AND date_of_registration = ANY($dateOfRegistrations!)
+    AND owner_id = $ownerId
 `;
 
 const uploadOtsarHahayalIlsTransactions = sql<IUploadOtsarHahayalIlsTransactionsQuery>`
@@ -157,6 +162,7 @@ const fetchOtsarHahayalForeignByKeys = sql<IFetchOtsarHahayalForeignByKeysQuery>
     AND branch = ANY($branches!)
     AND date = ANY($dates!)
     AND reference = ANY($references!)
+    AND owner_id = $ownerId
 `;
 
 const uploadOtsarHahayalForeignTransactions = sql<IUploadOtsarHahayalForeignTransactionsQuery>`
@@ -219,6 +225,7 @@ const fetchOtsarHahayalCreditCardByKeys = sql<IFetchOtsarHahayalCreditCardByKeys
   WHERE resource_id = ANY($resourceIds!)
     AND card_type = ANY($cardTypes!)
     AND date = ANY($dates!)
+    AND owner_id = $ownerId
 `;
 
 const uploadOtsarHahayalCreditCardTransactions = sql<IUploadOtsarHahayalCreditCardTransactionsQuery>`
@@ -422,8 +429,10 @@ export class OtsarHahayalScraperIngestionProvider {
       .map(t => t.branchNumber ?? null)
       .filter((n): n is number => n !== null);
 
+    const businessId = await this.getBusinessId();
+
     const existing = await fetchOtsarHahayalIlsByKeys.run(
-      { accountNumbers, branchNumbers, dateOfRegistrations },
+      { accountNumbers, branchNumbers, dateOfRegistrations, ownerId: businessId },
       this.db,
     );
 
@@ -441,8 +450,6 @@ export class OtsarHahayalScraperIngestionProvider {
       ].join('_');
       existingByKey.set(key, row);
     }
-
-    const businessId = await this.getBusinessId();
 
     const params = transactions.map(t => ({
       accountNumber: t.accountNumber,
@@ -544,8 +551,10 @@ export class OtsarHahayalScraperIngestionProvider {
       .map(t => t.reference ?? null)
       .filter((r): r is string => r !== null);
 
+    const businessId = await this.getBusinessId();
+
     const existing = await fetchOtsarHahayalForeignByKeys.run(
-      { accounts, branches, dates, references },
+      { accounts, branches, dates, references, ownerId: businessId },
       this.db,
     );
 
@@ -561,8 +570,6 @@ export class OtsarHahayalScraperIngestionProvider {
       ].join('_');
       existingByKey.set(key, row);
     }
-
-    const businessId = await this.getBusinessId();
 
     const params = transactions.map(t => ({
       account: t.account,
@@ -639,8 +646,10 @@ export class OtsarHahayalScraperIngestionProvider {
     const cardTypes = [...new Set(transactions.map(t => t.cardType))];
     const dates = transactions.map(t => toCalendarDate(t.date));
 
+    const businessId = await this.getBusinessId();
+
     const existing = await fetchOtsarHahayalCreditCardByKeys.run(
-      { resourceIds, cardTypes, dates },
+      { resourceIds, cardTypes, dates, ownerId: businessId },
       this.db,
     );
 
@@ -659,8 +668,6 @@ export class OtsarHahayalScraperIngestionProvider {
       ].join('|');
       existingByKey.set(key, row);
     }
-
-    const businessId = await this.getBusinessId();
 
     const params = transactions.map(t => ({
       resourceId: t.resourceId,

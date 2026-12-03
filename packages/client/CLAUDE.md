@@ -15,9 +15,27 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
+- Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
+  build rewrites those imports so each document ships with the screen that uses it
+  (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
+  not rewritten and would put every document back in the entry chunk.
 - Queries: use `useQuery` from urql directly in components.
 - Mutations: wrap in a custom hook under `src/hooks/` that handles `useMutation`, error handling via
   `handleCommonErrors`, and toast notifications. Components consume the simplified return value.
+- Client cache: there is one, a normalized cache (Graphcache), but only for the operations listed in
+  `CACHED_OPERATIONS` in `src/providers/urql-cache.ts` (the All Charges list and the charge edits
+  made from a row). Every other operation is uncached: a query always goes to the network, and a
+  screen refetches after its own mutations. That file says what an operation needs before it is
+  added. Charge mutations return `ChargeMutationResultFields`, which is how a row updates without a
+  refetch.
+  - A cached list is live: the cache hands it to its screen again whenever one of its entities
+    changes. Whatever a screen changes in such a list on its own (dropping a deleted row) must reach
+    the cache as well, through `updates` in that file, or the next hand-over undoes it.
+  - A charges table reads an edit from the cache only when its own list is cached: pass `cached` to
+    `ChargesTable` then, and only then. Elsewhere the cache may hold an older copy of a charge than
+    the table shows.
+  - A `@defer` response reaches the cache when its last part is in; the earlier parts go straight to
+    the screen. So while a list is still arriving, its rows behave as they do without a cache.
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
   Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
   to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
@@ -75,6 +93,9 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
   `.mock.calls[0][0]` an empty tuple, which vitest ignores and `tsc` rejects. A failing `tsc` also
   skips `vite build` silently, leaving a stale `dist` behind for anything that inspects the bundle.
   Run `tsc --noEmit` alongside the suite.
+- Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
+  real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
+  and ports 4000 and 4183 free. See `e2e/README.md`.
 - **A green run does not prove a test still exists.** When rebasing or restacking, check that the
   test count did not drop: a dropped commit takes its tests with it and the suite still reports
   success.

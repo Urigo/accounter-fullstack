@@ -20,15 +20,15 @@ Phase 1 (read-only) is feature-complete. The server provides: strict startup env
 transport with `/health`, `/metrics`, the OAuth protected-resource metadata endpoint, and the MCP
 route (`POST /mcp`, JSON-RPC 2.0) with graceful shutdown; Auth0 bearer-token verification; identity
 mapping to an internal user + business-membership context with memberships resolved from the
-Accounter GraphQL server; a curated registry of seventeen read-only tools
+Accounter GraphQL server; a curated registry of nineteen read-only tools
 (`accounter_list_business_memberships`, `accounter_explain_terminology`, `accounter_search_charges`,
-`accounter_get_charges`, `accounter_get_transactions`, `accounter_get_documents`,
-`accounter_get_ledger_records`, `accounter_list_clients`, `accounter_get_contracts`,
-`accounter_list_security_holdings`, `accounter_get_security_executions`, `accounter_list_tags`,
-`accounter_list_tax_categories`, `accounter_list_sort_codes`, `accounter_list_businesses`,
-`accounter_balance_report`, `accounter_vat_report`) each gated by strict input validation, a
-per-tool authorization policy, and business-scope narrowing forwarded upstream as
-`x-business-scope`; a hardened upstream GraphQL client (timeout, bounded retries, header
+`accounter_get_charges`, `accounter_get_transactions`, `accounter_get_account_balances`,
+`accounter_get_documents`, `accounter_get_ledger_records`, `accounter_list_clients`,
+`accounter_get_contracts`, `accounter_list_security_holdings`, `accounter_get_security_executions`,
+`accounter_list_tags`, `accounter_list_tax_categories`, `accounter_list_sort_codes`,
+`accounter_list_businesses`, `accounter_balance_report`, `accounter_vat_report`) each gated by
+strict input validation, a per-tool authorization policy, and business-scope narrowing forwarded
+upstream as `x-business-scope`; a hardened upstream GraphQL client (timeout, bounded retries, header
 propagation, sanitized errors); a unified error taxonomy; per-`tools/call` rate limiting; in-process
 operational metrics (request/outcome counters, a latency histogram, auth-failure counters) exposed
 at `GET /metrics`; and OpenTelemetry tracing exported to Grafana Tempo (opt-in), correlated with the
@@ -40,10 +40,11 @@ default**: `accounter_update_charges_tags` and `accounter_upload_documents` firs
 (`accounter_update_charge`, `accounter_merge_charges`, `accounter_update_transactions`,
 `accounter_update_document`, `accounter_delete_document`, `accounter_create_business`) that let a
 model act on what it finds in the missing-information views, `accounter_update_charges` for a
-categorisation pass over many charges, and the two onboarding tools: `accounter_create_client`,
-which makes a directory business a client, and `accounter_create_contract`, which records a client's
-billing agreement. See [Write tools](#write-tools) for the model, and
-[Known limitations](#known-limitations) for what is still out of scope.
+categorisation pass over many charges, `accounter_update_business` to fill in a business's details
+after it exists, and the two onboarding tools: `accounter_create_client`, which makes a directory
+business a client, and `accounter_create_contract`, which records a client's billing agreement. See
+[Write tools](#write-tools) for the model, and [Known limitations](#known-limitations) for what is
+still out of scope.
 
 ## Tools
 
@@ -176,6 +177,17 @@ scope, because it _is_ the scope.
   counterparty, account, and `ownerId`. A transaction whose owner falls outside the resolved scope
   is dropped as defense-in-depth on top of RLS — possible only since `Transaction.ownerId` was added
   upstream.
+- **`accounter_list_uncategorized_transaction_groups`** — one business's transactions with **no
+  counterparty**, grouped upstream (`uncategorizedTransactionGroups`, one SQL `GROUP BY`) by a
+  normalised source description: lower case, whitespace collapsed, runs of 4+ digits replaced by
+  `#`. Each group has `key`, `sampleDescription`, `transactionCount`, `chargeCount`, per-currency
+  `totals`, `firstDate` / `lastDate` and up to `sampleSize` (default 5, max 200) `transactionIds`
+  and `chargeIds`; largest group first, paged with `limit` / `offset`, with `totalGroups` and
+  `totalTransactions` across all pages. Passing `keys` returns only those groups, so a second call
+  with a large `sampleSize` gets every id of the groups about to be updated. Single-business
+  (required `memberBusinessId`), because a group's aggregates have no per-row `ownerId`. Built for
+  categorising a freshly imported business a few hundred groups at a time instead of paging
+  thousands of rows.
 - **`accounter_get_documents`** — read-only **documents** by id (`documentIds`) or by `filters`
   (every `DocumentsFilters` field: business/owner/charge ids, date range, type, unmatched,
   missing-counterparty/info flags, free text). Each row carries `documentType`, serial number, date,
@@ -206,6 +218,15 @@ scope, because it _is_ the scope.
   owner filter and is forwarded as the upstream `filters.ownerIds`; there is no separate owner input
   to drift from it. Each row reports its `ownerId` plus the client, period, amount, billing cycle,
   document type, product/plan, and purchase orders.
+- **`accounter_get_account_balances`** — the **bank balance** of each bank account, per currency, as
+  the bank reported it. Banks report balances differently — Poalim and Discount on every movement,
+  Otsar Hahayal once per day, and some rows (SWIFT fees, deposits) not at all — so upstream counts
+  only the rows a bank positively reported a balance on and returns the newest per account and
+  currency. Every row says which day it is from (`asOfDate`, `daysOld`), which bank feed it was read
+  from (`source`) and which transaction carries it, so a quiet account's stale balance is visible
+  rather than silent; `asOfDate` in the input gives the balance at the end of a past day. Credit
+  cards are excluded, and deposits and securities are not part of a bank balance. Amounts are never
+  converted: the response carries per-currency `byCurrency` totals and a `caveats` array.
 - **`accounter_list_security_holdings`** — the **securities portfolio**: one row per security with
   units held, weighted average cost per unit bought, totals bought and sold, and the span of the
   ingested trade history. `includeClosed` also returns securities traded but no longer held;
@@ -390,8 +411,16 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   is not one of that client's contracts, and its description says to re-read with
   `accounter_get_contracts` before retrying.
 
-All eight require `business_owner`/`accountant`, target exactly one business, are audit-logged, and
-are never retried.
+- **`accounter_update_business`** — edit an existing business: mirrors `UpdateBusinessInput` field
+  for field (the same fields as create, all optional, plus the required `businessId`), sending only
+  what was passed, with the write target as `ownerId`. Upstream writes every column as
+  `COALESCE($new, column)`, so a field cannot be cleared and the tool exposes no `null`; each
+  `suggestions` list given replaces the stored list; a new `sortCode` does not refill `irsCode` (it
+  does on insert); and for a client linked to Green Invoice the helper pushes address, city, zip,
+  country and phone there too. A call that changes nothing is refused before any round trip.
+
+All of them require `business_owner`/`accountant`, target exactly one business, are audit-logged,
+and are never retried.
 
 ## Upstream GraphQL client
 
@@ -837,7 +866,7 @@ The automated equivalent of steps 1–12 (with the Auth0 verifier and upstream m
 
 ## Write tools
 
-Twelve mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
+Thirteen mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
 
 | Tool                            | What it does                                                                             |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -851,6 +880,7 @@ Twelve mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRI
 | `accounter_update_document`     | Moves a document to another charge and/or fixes its extracted fields and parties         |
 | `accounter_delete_document`     | Deletes a document (and its charge, when the document was all it held)                   |
 | `accounter_create_business`     | Adds a business to the directory for use as a counterparty                               |
+| `accounter_update_business`     | Edits an existing business's contact details, identifiers and bookkeeping attributes     |
 | `accounter_create_client`       | Makes a directory business a client (and creates its Green Invoice customer)             |
 | `accounter_create_contract`     | Records a client billing contract (optionally retiring the previous term)                |
 

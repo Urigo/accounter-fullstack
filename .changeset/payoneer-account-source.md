@@ -1,6 +1,5 @@
 ---
 '@accounter/server': patch
-'@accounter-helper/migrations': patch
 ---
 
 Payoneer as an account source: a `payoneer_transactions` table whose insert trigger books each
