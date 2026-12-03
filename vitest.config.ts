@@ -119,6 +119,7 @@ export default defineConfig({
             'packages/server/src/modules/**/*.integration.test.ts',
             'packages/email-ingestion-gateway/src/**/*.integration.test.ts',
             'packages/scraper-app/src/**/*.integration.test.ts',
+            'scripts/**/*.integration.test.ts',
           ],
           // Root-anchored `include` patterns cannot reach a nested checkout, so this project
           // never had the `unit` problem; the exclude is written at any depth to match it.

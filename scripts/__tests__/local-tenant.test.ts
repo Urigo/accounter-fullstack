@@ -10,6 +10,8 @@ import {
   LOCAL_TENANT_REFUSAL_REASON,
   parseLocalTenantArgs,
   resolveLocalConnection,
+  rotateApiKeyCommand,
+  shellQuote,
   startCommands,
 } from '../local-tenant-options.js';
 
@@ -153,6 +155,61 @@ describe('startCommands', () => {
 
     expect(commands.server).not.toContain('hunter2');
     expect(commands.server).toContain('POSTGRES_PASSWORD="$POSTGRES_PASSWORD"');
+  });
+
+  it('quotes connection values a shell would otherwise expand', () => {
+    const commands = startCommands(
+      resolveLocalConnection({ POSTGRES_DB: 'dev $db', POSTGRES_USER: "o'neil" }),
+      userId,
+    );
+
+    expect(commands.server).toContain(`POSTGRES_DB='dev $db'`);
+    expect(commands.server).toContain(`POSTGRES_USER='o'\\''neil'`);
+    expect(commands.server).toContain('POSTGRES_HOST=localhost');
+  });
+});
+
+describe('shellQuote', () => {
+  /** What a POSIX shell makes of the quoted value: it must be the value, byte for byte. */
+  function throughShell(value: string): string {
+    const result = spawnSync('sh', ['-c', `printf %s ${shellQuote(value)}`], { encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    return result.stdout;
+  }
+
+  it.each([
+    'Local Business',
+    'Price$Co',
+    'a`echo injected`b',
+    '$(echo injected)',
+    "O'Brien & Sons",
+    '=ls',
+    'x;y|z > out',
+    'tab\there',
+    'שלום בע"מ',
+    '',
+  ])('passes %j through a shell unchanged', value => {
+    expect(throughShell(value)).toBe(value);
+  });
+
+  it('leaves values with no shell-special characters as they are', () => {
+    expect(shellQuote('localhost')).toBe('localhost');
+    expect(shellQuote('127.0.0.1')).toBe('127.0.0.1');
+    expect(shellQuote('accounter_test')).toBe('accounter_test');
+  });
+});
+
+describe('rotateApiKeyCommand', () => {
+  it('names this tenant even when its name holds shell syntax', () => {
+    expect(rotateApiKeyCommand('Price$Co')).toBe(
+      `yarn local:tenant --name 'Price$Co' --rotate-api-key`,
+    );
+    const pasted = spawnSync(
+      'sh',
+      ['-c', `printf '%s\\n' ${rotateApiKeyCommand('a`b` $(c)').replace('yarn local:tenant ', '')}`],
+      { encoding: 'utf8' },
+    );
+    expect(pasted.stdout.split('\n')).toEqual(['--name', 'a`b` $(c)', '--rotate-api-key', '']);
   });
 });
 
