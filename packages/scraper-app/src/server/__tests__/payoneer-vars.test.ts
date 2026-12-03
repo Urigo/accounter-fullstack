@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isFinalPayoneerItem,
-  toPayoneerTransactionInput,
-  type PayoneerActivityExportItem,
-} from '../payoneer-import.js';
+import { checkAccounts, type AccountRecord } from '../check-accounts.js';
+import { payoneerVars, toPayoneerTransactionInput } from '../graphql/mutations.js';
+import type { PayoneerActivityItem } from '../scrapers/payoneer.js';
 
-const payment: PayoneerActivityExportItem = {
-  listDescription: 'Payment from ACME CORP - XX-000001 (TEST CO)',
+// Made-up values in the shapes Payoneer sends. No real account data.
+const payment: PayoneerActivityItem = {
+  description: 'Payment from ACME CORP - XX-000001 (TEST CO)',
   details: {
     activityMainData: {
       EntityId: '10000001',
@@ -17,7 +16,7 @@ const payment: PayoneerActivityExportItem = {
       Currency: 'USD',
       Amount: 990,
       Fee: -10,
-      Balance: 1_500,
+      Balance: 1500,
       IsFinal: true,
       GLPSAccountNumber: '70500000000000001',
     },
@@ -25,13 +24,13 @@ const payment: PayoneerActivityExportItem = {
       InitiatorName: 'ACME CORP',
       PaymentDescription: 'RMR*IV*90001**1000\\',
       PseudoAccount: '70500000000000001',
-      SourceAmount: 1_000,
+      SourceAmount: 1000,
     },
   },
 };
 
-const withdrawal: PayoneerActivityExportItem = {
-  listDescription: 'Withdrawal to Test Bank (0001)',
+const withdrawal: PayoneerActivityItem = {
+  description: 'Withdrawal to Test Bank (0001)',
   details: {
     activityMainData: {
       EntityId: '10000001',
@@ -67,14 +66,14 @@ describe('toPayoneerTransactionInput', () => {
       currency: 'USD',
       amount: 990,
       fee: -10,
-      balance: 1_500,
+      balance: 1500,
       description: 'Payment from ACME CORP - XX-000001 (TEST CO)',
       counterpartyName: 'ACME CORP',
       paymentDescription: 'RMR*IV*90001**1000\\',
       receivingAccount: '70500000000000001',
       transferId: null,
       targetAccount: null,
-      grossAmount: 1_000,
+      grossAmount: 1000,
       amountSent: null,
       rawData: JSON.stringify(payment.details),
     });
@@ -105,11 +104,34 @@ describe('toPayoneerTransactionInput', () => {
   });
 });
 
-describe('isFinalPayoneerItem', () => {
-  it('accepts completed items only', () => {
-    expect(isFinalPayoneerItem(payment)).toBe(true);
-    const pending = structuredClone(payment);
-    pending.details.activityMainData.IsFinal = false;
-    expect(isFinalPayoneerItem(pending)).toBe(false);
+describe('payoneerVars', () => {
+  it('sends every item of the account', () => {
+    const vars = payoneerVars({ accountId: '10000001', items: [payment, withdrawal] });
+    expect(vars.transactions).toHaveLength(2);
+  });
+});
+
+describe('checkAccounts for payoneer', () => {
+  const record = (status: AccountRecord['status']): AccountRecord => ({
+    id: 'record-1',
+    sourceType: 'payoneer',
+    sourceId: 'src-1',
+    accountNumber: '10000001',
+    status,
+  });
+
+  it('accepts a known account, and blocks an unknown one', () => {
+    expect(
+      checkAccounts('payoneer', [{ accountId: '10000001' }], [record('accepted')]),
+    ).toMatchObject({ unknown: [], ignored: [] });
+    expect(checkAccounts('payoneer', [{ accountId: '10000001' }], []).unknown).toEqual([
+      '10000001',
+    ]);
+  });
+
+  it('reports an ignored account', () => {
+    expect(
+      checkAccounts('payoneer', [{ accountId: '10000001' }], [record('ignored')]).ignored,
+    ).toEqual(['10000001']);
   });
 });
