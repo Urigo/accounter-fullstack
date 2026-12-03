@@ -105,7 +105,9 @@ export const LeumiAccountSchema = z.object({
  *
  * `profileDir`, when set, is a folder the run keeps its browser profile in, so Payoneer can
  * recognise the device next time instead of asking for every check again. Unlike the vault it
- * is not encrypted: it holds the Payoneer session's cookies.
+ * is not encrypted: it holds the Payoneer session's cookies. Saving a source stores it as an
+ * absolute path outside this checkout (`checkProfileDir`); the schema itself accepts any string,
+ * so a vault saved before that check still opens, and the run refuses such a folder instead.
  */
 export const PayoneerAccountSchema = z.object({
   id: z.string(),

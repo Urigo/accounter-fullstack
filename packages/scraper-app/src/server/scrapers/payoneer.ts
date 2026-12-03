@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { payoneer, toPayoneerDay } from '@accounter/modern-poalim-scraper';
 import type { PayoneerItemDetails, PayoneerResult } from '@accounter/modern-poalim-scraper';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
+import { checkProfileDir } from '../profile-dir.js';
 import type { PayoneerAccountSchema } from '../vault.js';
 
 export type PayoneerCreds = z.infer<typeof PayoneerAccountSchema>;
@@ -57,9 +58,20 @@ export async function scrapePayoneer(
   dateTo: Date,
   emit: (msg: ServerMessage) => void,
 ): Promise<PayoneerData> {
+  // Checked again here, not only when the source is saved: a vault saved before the check existed
+  // can hold a relative folder, which would put the Payoneer session inside this checkout.
+  let userDataDir: string | undefined;
+  if (creds.profileDir?.trim()) {
+    const checked = checkProfileDir(creds.profileDir);
+    if (!checked.ok) {
+      throw new Error(`${checked.message} Edit the Payoneer source in Config to fix it.`);
+    }
+    userDataDir = checked.path;
+  }
+
   const scraper = await payoneer(
     { username: creds.username, password: creds.password },
-    { headless: false, ...(creds.profileDir ? { userDataDir: creds.profileDir } : {}) },
+    { headless: false, ...(userDataDir ? { userDataDir } : {}) },
   );
 
   try {
