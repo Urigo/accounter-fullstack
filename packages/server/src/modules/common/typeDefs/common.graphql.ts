@@ -13,11 +13,19 @@ export default gql`
 
   # Directives
 
+  # With the arguments of the incremental delivery proposal. Declaring the directives here keeps
+  # the server from adding its own definitions, so without the label argument it would reject
+  # every operation that labels its deferred parts, as Relay does.
+
   " Defer directive "
-  directive @defer on FRAGMENT_SPREAD | INLINE_FRAGMENT
+  directive @defer(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
 
   " Stream directive "
-  directive @stream on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+  directive @stream(
+    if: Boolean! = true
+    label: String
+    initialCount: Int = 0
+  ) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
 
   # Scalars
 
