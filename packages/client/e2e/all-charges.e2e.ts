@@ -541,6 +541,74 @@ test.describe('approaching a row', () => {
   });
 });
 
+/**
+ * Finding a charge's matches takes a request of its own, behind the "Charge Matches" section of
+ * its details. It is sent when the pointer comes to rest by that section, so that the matches are
+ * there by the time it is opened.
+ */
+test.describe('approaching "Charge Matches" in the open details', () => {
+  const target = GLOBEX.descriptions[0]!;
+
+  /** Opens the details of the charge and returns the heading of their "Charge Matches" section. */
+  async function openDetails(page: Page) {
+    trackChargesList(page);
+    await page.goto(chargesUrl(GLOBEX_FILTER));
+    await expectCharges(page, GLOBEX.descriptions);
+    await chargeRow(page, target).first().getByRole('button').last().click();
+    const section = page.getByRole('button', { name: 'Charge Matches' });
+    await section.scrollIntoViewIfNeeded();
+    await settle(page);
+    return section;
+  }
+
+  test('fetches the matches, and opening the section then shows them with no further request', async ({
+    page,
+  }) => {
+    const calls = trackOperationCalls(page, 'ChargeMatches');
+    const section = await openDetails(page);
+    // Open details alone ask for no matches.
+    expect(calls).toEqual([]);
+
+    // Next to the heading, not on it: the strip of the section just above its text.
+    const box = (await section.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y - 12);
+    await page.mouse.move(box.x + box.width / 2, box.y - 4);
+    await expect.poll(() => calls.map(call => call.name)).toEqual(['ChargeMatches']);
+    await settle(page);
+
+    await section.click();
+
+    await expect(section).toHaveAttribute('aria-expanded', 'true');
+    await settle(page);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('fetches the matches when the keyboard reaches the section', async ({ page }) => {
+    const calls = trackOperationCalls(page, 'ChargeMatches');
+    const section = await openDetails(page);
+
+    await section.focus();
+
+    await expect.poll(() => calls.map(call => call.name)).toEqual(['ChargeMatches']);
+    await expect(section).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('fetches nothing for a pointer that crosses the details on its way elsewhere', async ({
+    page,
+  }) => {
+    const calls = trackOperationCalls(page, 'ChargeMatches');
+    const section = await openDetails(page);
+
+    // Down across the section and out of the details, in one stroke.
+    const box = (await section.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y - 150);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height + 150, { steps: 6 });
+
+    await settle(page);
+    expect(calls).toEqual([]);
+  });
+});
+
 test.describe(() => {
   // The merge can't be undone and the database is seeded once per run (a retry gets the same web
   // servers), so a retry would find one charge and fail for that instead of the real reason.

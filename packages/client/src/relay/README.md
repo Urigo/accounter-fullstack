@@ -84,7 +84,10 @@ and why.
   (`ChargeRowsRefetchQuery` with `withDetails`). The store takes the answer; the open details follow
   the store, with no spinner and no section collapsing while the new data arrives.
 - Four sections fetch their own data by charge id and still do so through urql: depreciation, asset
-  disposals, the bank deposit and the charge matches.
+  disposals, the bank deposit and the charge matches. The matches are asked for when their section
+  is opened, or already when the pointer comes to rest by it or the keyboard reaches it
+  (`usePointerNear` in `components/charges/extended-info/charge-matches.tsx`; that component is
+  shared, so every screen that shows a charge's details does the same).
 
 ### Fetched before the row is opened
 
