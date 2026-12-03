@@ -1,5 +1,5 @@
-import type { Page } from 'puppeteer';
-import { newPageByMonth } from '../utils/browser-util.js';
+import type { Page } from 'playwright';
+import { closePageBrowser, newPageByMonth } from '../utils/browser-util.js';
 import { getReportExpansionFixes } from '../utils/evaluation-functions.js';
 import { waitForSelectorPlus } from '../utils/page-util.js';
 import type { Config, Logger, ReportFixedInvoice } from '../utils/types.js';
@@ -29,14 +29,15 @@ export class MonthFixesHandler {
         logger,
       );
 
-      const button = await this.page
-        .waitForSelector('#ContentUsersPage_lnkHeshboniotBeforeTikun')
-        .catch(() => {
-          return;
-        });
+      const button = this.page.locator('#ContentUsersPage_lnkHeshboniotBeforeTikun');
+      const buttonFound = await button.waitFor({ state: 'attached' }).then(
+        () => true,
+        () => false,
+      );
 
-      if (!button) {
+      if (!buttonFound) {
         this.prompt.update(this.location, 'Done - no data found', logger);
+        await closePageBrowser(this.page);
         return undefined;
       }
 
@@ -48,15 +49,15 @@ export class MonthFixesHandler {
         '#ContentUsersPage_DgIskNosfu',
         logger,
       );
-      const fixes = (await fixesTable?.evaluate(getReportExpansionFixes)) ?? [];
+      const fixes = await fixesTable.evaluate(getReportExpansionFixes);
 
-      this.page.browser().close();
+      await closePageBrowser(this.page);
 
       this.prompt.update(this.location, 'Done', logger);
       return fixes;
     } catch (e) {
       this.prompt.addError(this.location, (e as Error)?.message || e, logger);
-      this.page?.browser().close();
+      await closePageBrowser(this.page);
       return undefined;
     }
   };

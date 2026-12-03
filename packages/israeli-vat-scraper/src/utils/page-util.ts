@@ -1,4 +1,4 @@
-import { ElementHandle, Page } from 'puppeteer';
+import type { Locator, Page } from 'playwright';
 import type { Logger } from './types.js';
 
 export const sleep = (ms: number): Promise<void> => {
@@ -7,22 +7,25 @@ export const sleep = (ms: number): Promise<void> => {
 
 export const waitAndClick = async (page: Page, selector: string, logger: Logger): Promise<void> => {
   const button = await waitForSelectorPlus(page, selector, logger);
-  if (!button) {
-    logger.error(`Error finding button by selector ${selector}`);
-    return;
-  }
   await button.click();
-  return;
 };
 
+/**
+ * Wait for the selector to be present in the DOM. If it doesn't show up in time, reload the page
+ * once and wait again (the VAT site is flaky). Rejects if the element is still missing.
+ */
 export const waitForSelectorPlus = async (
   page: Page,
   selector: string,
   logger: Logger,
-): Promise<ElementHandle<Element> | null> => {
-  return page.waitForSelector(selector).catch(async () => {
+): Promise<Locator> => {
+  const locator = page.locator(selector);
+  try {
+    await locator.waitFor({ state: 'attached' });
+  } catch {
     logger.debug(`Activating safety net for selector ${selector}`);
-    await page.reload({ waitUntil: ['networkidle0', 'domcontentloaded'] });
-    return page.waitForSelector(selector);
-  });
+    await page.reload({ waitUntil: 'networkidle' });
+    await locator.waitFor({ state: 'attached' });
+  }
+  return locator;
 };

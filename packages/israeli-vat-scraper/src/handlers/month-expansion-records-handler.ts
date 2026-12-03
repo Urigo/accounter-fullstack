@@ -1,5 +1,5 @@
-import type { Page } from 'puppeteer';
-import { newPageByMonth } from '../utils/browser-util.js';
+import type { Page } from 'playwright';
+import { closePageBrowser, newPageByMonth } from '../utils/browser-util.js';
 import {
   getReportExpansionInputRecordDetails,
   getReportExpansionInputRecords,
@@ -58,7 +58,7 @@ export class monthExpansionRecordsHandler {
       );
 
       const recordsTable = await waitForSelectorPlus(this.page, '#dgHeshboniot', logger);
-      const records = (await recordsTable?.evaluate(getReportExpansionInputRecords)) ?? [];
+      const records = await recordsTable.evaluate(getReportExpansionInputRecords);
 
       this.prompt.update(this.location, 'Fetching details', logger);
       for (let i = 0; i < records.length; i++) {
@@ -75,6 +75,8 @@ export class monthExpansionRecordsHandler {
     } catch (e) {
       this.prompt.addError(this.location, (e as Error)?.message || e, logger);
       return [];
+    } finally {
+      await closePageBrowser(this.page);
     }
   };
 
@@ -93,15 +95,11 @@ export class monthExpansionRecordsHandler {
 
         await waitAndClick(this.page, this.tabSelector, logger);
 
-        const button = await waitForSelectorPlus(
+        await waitAndClick(
           this.page,
           `#tblSikum > tbody > tr:nth-child(${this.index}) > td:nth-child(${this.secondaryIndex}) > a`,
           logger,
         );
-        if (!button) {
-          return undefined;
-        }
-        await button.click();
       }
 
       await waitAndClick(
@@ -116,7 +114,7 @@ export class monthExpansionRecordsHandler {
         logger,
       );
 
-      const details = await detailsTable?.evaluate(getReportExpansionInputRecordDetails);
+      const details = await detailsTable.evaluate(getReportExpansionInputRecordDetails);
 
       await waitAndClick(this.page, '#BtnCloseDlgPrtNsf', logger);
       return details;

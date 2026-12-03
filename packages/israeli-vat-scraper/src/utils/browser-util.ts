@@ -1,7 +1,18 @@
-import puppeteer, { Page } from 'puppeteer';
+import { chromium, type Browser, type Page } from 'playwright';
 import { login } from '../handlers/login-handler.js';
 import { waitAndClick, waitForSelectorPlus } from './page-util.js';
 import type { Logger } from './types.js';
+
+export const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/68.0.3419.0 Safari/537.36';
+
+const closeBrowser = async (browser: Browser | null | undefined): Promise<void> => {
+  await browser?.close().catch(() => undefined);
+};
+
+/** Best-effort close of the browser that owns the page (each page has a browser of its own). */
+export const closePageBrowser = (page: Page | null | undefined): Promise<void> =>
+  closeBrowser(page?.context().browser());
 
 const navigateYearToMonth = async (
   page: Page,
@@ -28,7 +39,12 @@ export const newPageByMonth = async (
   try {
     const page = await newPageByYear(showBrowser, year, logger);
 
-    await navigateYearToMonth(page, monthIndex, logger);
+    try {
+      await navigateYearToMonth(page, monthIndex, logger);
+    } catch (e) {
+      await closePageBrowser(page);
+      throw e;
+    }
 
     return page;
   } catch (e) {
@@ -42,9 +58,9 @@ export const navigateHomeToYear = async (
   logger: Logger,
 ): Promise<void> => {
   try {
-    await waitForSelectorPlus(page, '#ContentUsersPage_DdlTkufa', logger);
+    const yearSelect = await waitForSelectorPlus(page, '#ContentUsersPage_DdlTkufa', logger);
 
-    await page.select('#ContentUsersPage_DdlTkufa', year);
+    await yearSelect.selectOption({ value: year });
 
     return;
   } catch (e) {
@@ -60,7 +76,12 @@ export const newPageByYear = async (
   try {
     const page = await newHomePage(showBrowser, logger);
 
-    await navigateHomeToYear(page, year, logger);
+    try {
+      await navigateHomeToYear(page, year, logger);
+    } catch (e) {
+      await closePageBrowser(page);
+      throw e;
+    }
 
     return page;
   } catch (e) {
@@ -70,25 +91,25 @@ export const newPageByYear = async (
 
 export const newHomePage = async (showBrowser: boolean, logger: Logger): Promise<Page> => {
   try {
-    const browser = await puppeteer.launch({
+    const browser = await chromium.launch({
       headless: !showBrowser,
     });
-    const page = (await browser.pages())[0];
-    if (!page) {
-      throw new Error('Failed to get browser page');
+    try {
+      const context = await browser.newContext({ userAgent: USER_AGENT });
+      const page = await context.newPage();
+
+      await login(page, logger);
+
+      // Callers wait for the elements they need, so there is no need to wait for the network to settle
+      await page.goto('https://www.misim.gov.il/emdvhmfrt/wViewDuchot.aspx', {
+        waitUntil: 'domcontentloaded',
+      });
+
+      return page;
+    } catch (e) {
+      await closeBrowser(browser);
+      throw e;
     }
-    await page.setUserAgent({
-      userAgent:
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/68.0.3419.0 Safari/537.36',
-    });
-
-    await login(page, logger);
-
-    await page.goto('https://www.misim.gov.il/emdvhmfrt/wViewDuchot.aspx', {
-      waitUntil: ['networkidle2', 'domcontentloaded'],
-    });
-
-    return page;
   } catch (e) {
     throw new Error(`newHomePage - ${(e as Error)?.message}`, { cause: e });
   }
