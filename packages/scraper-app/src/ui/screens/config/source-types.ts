@@ -10,10 +10,6 @@ export type PoalimSource = {
     isBusinessAccount?: boolean;
     fetchSecurities?: boolean;
     fetchDepositsTaxEvents?: boolean;
-    acceptedAccountNumbers?: string[];
-    acceptedBranchNumbers?: string[];
-    ignoredAccountNumbers?: string[];
-    ignoredBranchNumbers?: string[];
   };
 };
 
@@ -34,8 +30,6 @@ export type IsracardSource = {
   password: string;
   last6Digits: string;
   options?: {
-    acceptedCardNumbers?: string[];
-    ignoredCardNumbers?: string[];
     cardNumberMapping?: Record<string, string>;
   };
 };
@@ -48,8 +42,6 @@ export type AmexSource = {
   password: string;
   last6Digits: string;
   options?: {
-    acceptedCardNumbers?: string[];
-    ignoredCardNumbers?: string[];
     cardNumberMapping?: Record<string, string>;
   };
 };
@@ -61,7 +53,6 @@ export type CalSource = {
   username: string;
   password: string;
   last4Digits: string;
-  options?: { acceptedCardNumbers?: string[]; ignoredCardNumbers?: string[] };
 };
 
 export type MaxSource = {
@@ -70,7 +61,6 @@ export type MaxSource = {
   nickname?: string;
   username: string;
   password: string;
-  options?: { acceptedCardNumbers?: string[]; ignoredCardNumbers?: string[] };
 };
 
 export type OtsarHahayalSource = {

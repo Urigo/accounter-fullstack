@@ -81,28 +81,36 @@ export function extractAccountIdentifiers(type: SourceType, payload: ValidatedPa
   }
 }
 
+/**
+ * The single classifier for an account identifier. `unknown` covers both "never seen" and
+ * "pending"; either one blocks the run until the user decides on the Accounts tab.
+ */
+export function accountStatus(
+  type: SourceType,
+  identifier: string,
+  known: AccountRecord[],
+): 'accepted' | 'ignored' | 'unknown' {
+  const record = known.find(a => a.sourceType === type && a.accountNumber === identifier);
+  if (record?.status === 'accepted') return 'accepted';
+  if (record?.status === 'ignored') return 'ignored';
+  // 'pending', a missing record, and any future unrecognized status all block the run
+  return 'unknown';
+}
+
 export function checkAccounts(
   type: SourceType,
   payload: ValidatedPayload,
   known: AccountRecord[],
 ): AccountCheckResult {
-  const identifiers = extractAccountIdentifiers(type, payload);
   const accepted: string[] = [];
   const ignored: string[] = [];
   const unknown: string[] = [];
 
-  for (const id of identifiers) {
-    const record = known.find(a => a.sourceType === type && a.accountNumber === id);
-    if (!record) {
-      unknown.push(id);
-    } else if (record.status === 'ignored') {
-      ignored.push(id);
-    } else if (record.status === 'accepted') {
-      accepted.push(id);
-    } else {
-      // 'pending' and any future unrecognized status blocks the run
-      unknown.push(id);
-    }
+  for (const id of extractAccountIdentifiers(type, payload)) {
+    const status = accountStatus(type, id, known);
+    if (status === 'accepted') accepted.push(id);
+    else if (status === 'ignored') ignored.push(id);
+    else unknown.push(id);
   }
 
   return { accepted, ignored, unknown };

@@ -1,11 +1,9 @@
+import type { IsracardCardsTransactionsList } from '@accounter/modern-poalim-scraper';
 import { describe, expect, it } from 'vitest';
-import { filterPayload } from '../filter-payload.js';
-import { makeMaxAccount } from './fixtures/max.js';
-import { makePoalimIlsPayload } from './fixtures/poalim.js';
+import { dropIgnoredAccounts } from '../filter-payload.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
-import type { PoalimIlsPayload } from '../payload-schemas/poalim-ils.schema.js';
-import type { IsracardCardsTransactionsList } from '@accounter/modern-poalim-scraper';
+import { makeMaxAccount } from './fixtures/max.js';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -18,7 +16,17 @@ function makeIsracardPayload(cards: string[]): IsracardCardsTransactionsList {
       CurrentCardTransactions: [
         {
           '@cardTransactions': card,
-          txnIsrael: [{ cardIndex: `${i}`, supplierName: 'Shop', dealSum: '100', fullPurchaseDate: '2024-01-01', purchaseDate: '2024-01-01', voucherNumber: '1', voucherNumberRatz: '1' }],
+          txnIsrael: [
+            {
+              cardIndex: `${i}`,
+              supplierName: 'Shop',
+              dealSum: '100',
+              fullPurchaseDate: '2024-01-01',
+              purchaseDate: '2024-01-01',
+              voucherNumber: '1',
+              voucherNumberRatz: '1',
+            },
+          ],
           txnAbroad: [],
         },
       ],
@@ -44,142 +52,98 @@ function makeCalPayload(cards: string[]): CalPayload {
   return cards.map(card => ({
     card,
     month: '2024-01',
-    transactions: [{ trnIntId: `${card}-1`, merchantName: 'Shop', trnPurchaseDate: '2024-01-01', trnAmt: 100, trnCurrencySymbol: 'ILS', trnType: 'normal', debCrdDate: '2024-01-05', amtBeforeConvAndIndex: 100, debCrdCurrencySymbol: 'ILS' }],
+    transactions: [
+      {
+        trnIntId: `${card}-1`,
+        merchantName: 'Shop',
+        trnPurchaseDate: '2024-01-01',
+        trnAmt: 100,
+        trnCurrencySymbol: 'ILS',
+        trnType: 'normal',
+        debCrdDate: '2024-01-05',
+        amtBeforeConvAndIndex: 100,
+        debCrdCurrencySymbol: 'ILS',
+      },
+    ],
   }));
 }
 
 function makeMaxPayload(accounts: string[]): MaxPayload {
-  return accounts.map(accountNumber => makeMaxAccount(accountNumber, [{ uid: `${accountNumber}-uid` }]));
+  return accounts.map(accountNumber =>
+    makeMaxAccount(accountNumber, [{ uid: `${accountNumber}-uid` }]),
+  );
 }
 
-const isracardCreds = (accepted?: string[], ignored?: string[]) => ({
-  id: 'a', ownerId: '123', password: 'pw', last6Digits: '123456',
-  options: { acceptedCardNumbers: accepted, ignoredCardNumbers: ignored },
-});
+const ignored = (...ids: string[]) => new Set(ids);
 
-const calCreds = (accepted?: string[], ignored?: string[]) => ({
-  id: 'a', username: 'u', password: 'pw', last4Digits: '1234',
-  options: { acceptedCardNumbers: accepted, ignoredCardNumbers: ignored },
-});
+// ── Isracard / Amex ────────────────────────────────────────────────────────────
 
-const maxCreds = (accepted?: string[], ignored?: string[]) => ({
-  id: 'a', username: 'u', password: 'pw',
-  options: { acceptedCardNumbers: accepted, ignoredCardNumbers: ignored },
-});
-
-const poalimCreds = (acceptedAcc?: string[], ignoredAcc?: string[], acceptedBranch?: string[], ignoredBranch?: string[]) => ({
-  id: 'a', userCode: 'u', password: 'pw',
-  options: { acceptedAccountNumbers: acceptedAcc, ignoredAccountNumbers: ignoredAcc, acceptedBranchNumbers: acceptedBranch, ignoredBranchNumbers: ignoredBranch },
-});
-
-// ── Isracard ───────────────────────────────────────────────────────────────────
-
-describe('filterPayload — isracard', () => {
-  it('keeps only accepted card', () => {
+describe('dropIgnoredAccounts — isracard', () => {
+  it('removes the Index entries of an ignored card', () => {
     const payload = makeIsracardPayload(['1234', '5678']);
-    const result = filterPayload('isracard', payload, isracardCreds(['1234']));
-    expect(getCardsInPayload(result as IsracardCardsTransactionsList)).toEqual(['1234']);
-  });
-
-  it('excludes ignored card when no accepted list', () => {
-    const payload = makeIsracardPayload(['1234', '5678']);
-    const result = filterPayload('isracard', payload, isracardCreds(undefined, ['1234']));
+    const result = dropIgnoredAccounts('isracard', payload, ignored('1234'));
     expect(getCardsInPayload(result as IsracardCardsTransactionsList)).toEqual(['5678']);
   });
 
-  it('accepted minus ignored — only 1234 survives', () => {
+  it('keeps everything when nothing is ignored', () => {
     const payload = makeIsracardPayload(['1234', '5678']);
-    const result = filterPayload('isracard', payload, isracardCreds(['1234', '5678'], ['5678']));
-    expect(getCardsInPayload(result as IsracardCardsTransactionsList)).toEqual(['1234']);
+    const result = dropIgnoredAccounts('isracard', payload, ignored());
+    expect(result).toBe(payload);
   });
 
-  it('empty accepted + empty ignored → all cards kept', () => {
+  it('keeps the header and the cardNumberList', () => {
     const payload = makeIsracardPayload(['1234', '5678']);
-    const result = filterPayload('isracard', payload, isracardCreds());
-    expect(getCardsInPayload(result as IsracardCardsTransactionsList)).toHaveLength(2);
+    const result = dropIgnoredAccounts(
+      'amex',
+      payload,
+      ignored('5678'),
+    ) as IsracardCardsTransactionsList;
+    expect(result.Header).toEqual(payload.Header);
+    expect(result.CardsTransactionsListBean.cardNumberList).toEqual(
+      payload.CardsTransactionsListBean.cardNumberList,
+    );
   });
 });
 
 // ── Cal ────────────────────────────────────────────────────────────────────────
 
-describe('filterPayload — cal', () => {
-  it('keeps only accepted card', () => {
+describe('dropIgnoredAccounts — cal', () => {
+  it('removes entries of an ignored card', () => {
     const payload = makeCalPayload(['1234', '5678']);
-    const result = filterPayload('cal', payload, calCreds(['1234'])) as CalPayload;
-    expect(result.map(e => e.card)).toEqual(['1234']);
-  });
-
-  it('excludes ignored card', () => {
-    const payload = makeCalPayload(['1234', '5678']);
-    const result = filterPayload('cal', payload, calCreds(undefined, ['1234'])) as CalPayload;
+    const result = dropIgnoredAccounts('cal', payload, ignored('1234')) as CalPayload;
     expect(result.map(e => e.card)).toEqual(['5678']);
   });
 
-  it('accepted minus ignored', () => {
+  it('keeps all entries when nothing is ignored', () => {
     const payload = makeCalPayload(['1234', '5678']);
-    const result = filterPayload('cal', payload, calCreds(['1234', '5678'], ['5678'])) as CalPayload;
-    expect(result.map(e => e.card)).toEqual(['1234']);
-  });
-
-  it('empty lists → all kept', () => {
-    const payload = makeCalPayload(['1234', '5678']);
-    const result = filterPayload('cal', payload, calCreds()) as CalPayload;
+    const result = dropIgnoredAccounts('cal', payload, ignored()) as CalPayload;
     expect(result).toHaveLength(2);
   });
 });
 
 // ── Max ────────────────────────────────────────────────────────────────────────
 
-describe('filterPayload — max', () => {
-  it('keeps only accepted account', () => {
+describe('dropIgnoredAccounts — max', () => {
+  it('removes entries of an ignored account', () => {
     const payload = makeMaxPayload(['ACC1', 'ACC2']);
-    const result = filterPayload('max', payload, maxCreds(['ACC1'])) as MaxPayload;
-    expect(result.map(e => e.accountNumber)).toEqual(['ACC1']);
-  });
-
-  it('excludes ignored account', () => {
-    const payload = makeMaxPayload(['ACC1', 'ACC2']);
-    const result = filterPayload('max', payload, maxCreds(undefined, ['ACC1'])) as MaxPayload;
+    const result = dropIgnoredAccounts('max', payload, ignored('ACC1')) as MaxPayload;
     expect(result.map(e => e.accountNumber)).toEqual(['ACC2']);
   });
 
-  it('empty lists → all kept', () => {
+  it('keeps all entries when nothing is ignored', () => {
     const payload = makeMaxPayload(['ACC1', 'ACC2']);
-    const result = filterPayload('max', payload, maxCreds()) as MaxPayload;
+    const result = dropIgnoredAccounts('max', payload, ignored()) as MaxPayload;
     expect(result).toHaveLength(2);
   });
 });
 
-// ── Poalim ILS ────────────────────────────────────────────────────────────────
+// ── Sources filtered elsewhere ─────────────────────────────────────────────────
 
-describe('filterPayload — poalim', () => {
-  it('keeps transactions when account is in accepted list', () => {
-    const payload = makePoalimIlsPayload(100000, 600);
-    const result = filterPayload('poalim', payload, poalimCreds(['100000'], undefined, ['600'])) as PoalimIlsPayload;
-    expect(result.transactions).toHaveLength(1);
-  });
-
-  it('zeros transactions when account not in accepted list', () => {
-    const payload = makePoalimIlsPayload(100000, 600);
-    const result = filterPayload('poalim', payload, poalimCreds(['999999'])) as PoalimIlsPayload;
-    expect(result.transactions).toHaveLength(0);
-  });
-
-  it('zeros transactions when account is in ignored list', () => {
-    const payload = makePoalimIlsPayload(100000, 600);
-    const result = filterPayload('poalim', payload, poalimCreds(undefined, ['100000'])) as PoalimIlsPayload;
-    expect(result.transactions).toHaveLength(0);
-  });
-
-  it('zeros transactions when branch not in accepted list', () => {
-    const payload = makePoalimIlsPayload(100000, 600);
-    const result = filterPayload('poalim', payload, poalimCreds(undefined, undefined, ['999'])) as PoalimIlsPayload;
-    expect(result.transactions).toHaveLength(0);
-  });
-
-  it('empty lists → all transactions kept', () => {
-    const payload = makePoalimIlsPayload(100000, 600);
-    const result = filterPayload('poalim', payload, poalimCreds()) as PoalimIlsPayload;
-    expect(result.transactions).toHaveLength(1);
+describe('dropIgnoredAccounts — sources filtered elsewhere', () => {
+  it('leaves poalim payloads alone (filtered in the scraper before fetch)', () => {
+    const payload = makeCalPayload(['1234']) as unknown as Parameters<
+      typeof dropIgnoredAccounts
+    >[1];
+    expect(dropIgnoredAccounts('poalim', payload, ignored('1234'))).toBe(payload);
   });
 });

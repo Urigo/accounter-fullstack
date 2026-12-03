@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scrypt } from 'node:crypto';
 import { z, ZodError } from 'zod';
 
 const ALGORITHM = 'aes-256-gcm';
@@ -27,10 +27,6 @@ export const PoalimAccountSchema = z.object({
       isBusinessAccount: z.boolean().optional(),
       fetchSecurities: z.boolean().optional(),
       fetchDepositsTaxEvents: z.boolean().optional(),
-      acceptedAccountNumbers: z.array(z.string()).optional(),
-      acceptedBranchNumbers: z.array(z.string()).optional(),
-      ignoredAccountNumbers: z.array(z.string()).optional(),
-      ignoredBranchNumbers: z.array(z.string()).optional(),
     })
     .optional(),
 });
@@ -51,8 +47,6 @@ export const IsracardAmexAccountSchema = z.object({
   last6Digits: z.string(),
   options: z
     .object({
-      acceptedCardNumbers: z.array(z.string()).optional(),
-      ignoredCardNumbers: z.array(z.string()).optional(),
       cardNumberMapping: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
@@ -64,12 +58,6 @@ export const CalAccountSchema = z.object({
   username: z.string(),
   password: z.string(),
   last4Digits: z.string(),
-  options: z
-    .object({
-      acceptedCardNumbers: z.array(z.string()).optional(),
-      ignoredCardNumbers: z.array(z.string()).optional(),
-    })
-    .optional(),
 });
 
 export const MaxAccountSchema = z.object({
@@ -77,12 +65,6 @@ export const MaxAccountSchema = z.object({
   nickname: z.string().optional(),
   username: z.string(),
   password: z.string(),
-  options: z
-    .object({
-      acceptedCardNumbers: z.array(z.string()).optional(),
-      ignoredCardNumbers: z.array(z.string()).optional(),
-    })
-    .optional(),
 });
 
 export const OtsarHahayalAccountSchema = z.object({
@@ -148,6 +130,109 @@ export const VaultSchema = z.object({
 
 export type Vault = z.infer<typeof VaultSchema>;
 
+type RawRecord = Record<string, unknown>;
+type RecordStatus = AccountRecord['status'];
+
+const CARD_SOURCE_KEYS = [
+  ['isracardAccounts', 'isracard'],
+  ['amexAccounts', 'amex'],
+  ['calAccounts', 'cal'],
+  ['maxAccounts', 'max'],
+] as const;
+
+function asStringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+/**
+ * Moves the legacy per-credential accepted/ignored lists (`options.acceptedCardNumbers`, ...)
+ * into `accountRecords`, so the Accounts tab is the only place that decides them.
+ *
+ * Runs on the raw decrypted JSON, before schema parsing strips the legacy keys:
+ * - Card sources: an explicit entry becomes a record with that status, unless a record for the
+ *   same account already exists with a decided status.
+ * - Poalim: lists hold account and branch numbers separately, while records are keyed by
+ *   `branch-account`. Only existing pending records are updated; nothing is created.
+ *
+ * Implicit exclusions (an accepted list excluding every account not on it) are not converted.
+ * Those accounts appear as pending and must be classified once.
+ */
+export function migrateLegacyAccountFilters(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const vault = raw as RawRecord;
+  const records: RawRecord[] = Array.isArray(vault.accountRecords)
+    ? (vault.accountRecords as RawRecord[])
+    : [];
+  let changed = false;
+
+  const statusOf = (r: RawRecord) => (r.status as RecordStatus | undefined) ?? 'pending';
+
+  const applyToCard = (
+    sourceId: string,
+    sourceType: string,
+    accountNumber: string,
+    status: 'accepted' | 'ignored',
+  ) => {
+    const existing = records.find(
+      r => r.sourceType === sourceType && r.accountNumber === accountNumber,
+    );
+    if (!existing) {
+      records.push({ id: randomUUID(), sourceId, sourceType, accountNumber, status });
+      changed = true;
+    } else if (statusOf(existing) === 'pending') {
+      existing.status = status;
+      changed = true;
+    }
+  };
+
+  for (const [key, sourceType] of CARD_SOURCE_KEYS) {
+    const accounts = Array.isArray(vault[key]) ? (vault[key] as RawRecord[]) : [];
+    for (const account of accounts) {
+      const options = account.options as RawRecord | undefined;
+      if (!options) continue;
+      // Ignored first, so a number listed in both lists ends up ignored.
+      for (const n of asStringList(options.ignoredCardNumbers)) {
+        applyToCard(String(account.id), sourceType, n, 'ignored');
+      }
+      for (const n of asStringList(options.acceptedCardNumbers)) {
+        applyToCard(String(account.id), sourceType, n, 'accepted');
+      }
+    }
+  }
+
+  const poalimAccounts = Array.isArray(vault.poalimAccounts)
+    ? (vault.poalimAccounts as RawRecord[])
+    : [];
+  for (const account of poalimAccounts) {
+    const options = account.options as RawRecord | undefined;
+    if (!options) continue;
+    const ignoredAccounts = new Set(asStringList(options.ignoredAccountNumbers));
+    const ignoredBranches = new Set(asStringList(options.ignoredBranchNumbers));
+    const acceptedAccounts = new Set(asStringList(options.acceptedAccountNumbers));
+    const acceptedBranches = new Set(asStringList(options.acceptedBranchNumbers));
+
+    for (const record of records) {
+      if (record.sourceType !== 'poalim' || statusOf(record) !== 'pending') continue;
+      const id = String(record.accountNumber);
+      const dash = id.indexOf('-');
+      if (dash === -1) continue;
+      const branch = id.slice(0, dash);
+      const accountNumber = id.slice(dash + 1);
+
+      if (ignoredAccounts.has(accountNumber) || ignoredBranches.has(branch)) {
+        record.status = 'ignored';
+        changed = true;
+      } else if (acceptedAccounts.has(accountNumber) || acceptedBranches.has(branch)) {
+        record.status = 'accepted';
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) return raw;
+  return { ...vault, accountRecords: records };
+}
+
 function deriveKey(
   password: string,
   salt: Buffer,
@@ -204,7 +289,7 @@ export async function decryptVault(blob: string, password: string): Promise<Vaul
     decipher.setAuthTag(authTag);
 
     const plaintext = Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
-    return VaultSchema.parse(JSON.parse(plaintext));
+    return VaultSchema.parse(migrateLegacyAccountFilters(JSON.parse(plaintext)));
   } catch (err) {
     if (err instanceof ZodError) {
       console.error('[vault] schema validation failed after decryption:', err.issues);

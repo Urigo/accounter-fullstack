@@ -8,8 +8,13 @@ import {
 import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
 import { registerDiscoveredAccounts } from './account-discovery.js';
-import { checkAccounts, type ValidatedPayload } from './check-accounts.js';
-import { filterPayload, type FilterableCreds } from './filter-payload.js';
+import {
+  accountStatus,
+  checkAccounts,
+  extractAccountIdentifiers,
+  type ValidatedPayload,
+} from './check-accounts.js';
+import { dropIgnoredAccounts } from './filter-payload.js';
 import {
   createUploadClient,
   type ChangedTransaction,
@@ -580,45 +585,35 @@ function buildTask(
           changedTransactions: [],
         };
 
-      // Apply per-source accepted/ignored filter after validation, before account check
-      let creds: FilterableCreds | undefined;
-      switch (src.type) {
-        case 'isracard':
-          creds = vault.isracardAccounts.find(a => a.id === src.id);
-          break;
-        case 'amex':
-          creds = vault.amexAccounts.find(a => a.id === src.id);
-          break;
-        case 'cal':
-          creds = vault.calAccounts.find(a => a.id === src.id);
-          break;
-        case 'max':
-          creds = vault.maxAccounts.find(a => a.id === src.id);
-          break;
-        case 'discount':
-          creds = vault.discountAccounts.find(a => a.id === src.id);
-          break;
-      }
-
-      if (creds) {
-        payloads = payloads.map(p => filterPayload(src.type, p, creds!) as ValidatedPayload);
-        isracardPayloads &&= isracardPayloads.map((p, i) => ({
-          ...p,
-          data: payloads[i] as (typeof p)['data'],
-        }));
-      }
-
-      // Register any newly discovered accounts as pending, then re-read to avoid stale closure
+      // Register any newly discovered accounts as pending, then classify every account in every
+      // payload. Unknown or pending accounts block the run. Ignored accounts are removed from the
+      // payloads before anything is uploaded.
       await registerDiscoveredAccounts(src.type, src.id, payloads);
-      const check = checkAccounts(src.type, payloads[0]!, getVault().accountRecords);
-      if (check.unknown.length > 0) {
+      const currentRecords = getVault().accountRecords;
+      const unknown: string[] = [];
+      const ignored = new Set<string>();
+      const identifiers = new Set(payloads.flatMap(p => extractAccountIdentifiers(src.type, p)));
+      for (const id of identifiers) {
+        const status = accountStatus(src.type, id, currentRecords);
+        if (status === 'unknown') unknown.push(id);
+        else if (status === 'ignored') ignored.add(id);
+      }
+      if (unknown.length > 0) {
         emit({
           type: 'task-blocked',
           sourceId: src.id,
           sourceType: src.type,
-          unknownAccounts: check.unknown,
+          unknownAccounts: unknown,
         });
-        throw new BlockedError(check.unknown);
+        throw new BlockedError(unknown);
+      }
+
+      if (ignored.size > 0) {
+        payloads = payloads.map(p => dropIgnoredAccounts(src.type, p, ignored));
+        isracardPayloads &&= isracardPayloads.map((p, i) => ({
+          ...p,
+          data: payloads[i] as (typeof p)['data'],
+        }));
       }
 
       if (!uploadClient)

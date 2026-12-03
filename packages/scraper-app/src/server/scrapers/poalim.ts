@@ -11,8 +11,7 @@ import {
 } from '@accounter/modern-poalim-scraper';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { registerDiscoveredAccounts } from '../account-discovery.js';
-import { checkAccounts } from '../check-accounts.js';
-import { effectiveSet } from '../filter-payload.js';
+import { accountStatus } from '../check-accounts.js';
 import type { OtpManager } from '../otp-manager.js';
 import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
@@ -146,48 +145,29 @@ export async function scrapePoalim(
       })),
     });
 
-    const opts = creds.options;
-    const filteredAccounts: HapoalimAccountData = [];
-    for (const account of accounts) {
-      const { accountNumber, branchNumber } = account;
-      const allAccounts = [String(accountNumber)];
-      const allBranches = [String(branchNumber)];
-      const allowedAccounts = effectiveSet(
-        opts?.acceptedAccountNumbers,
-        opts?.ignoredAccountNumbers,
-        allAccounts,
-      );
-      const allowedBranches = effectiveSet(
-        opts?.acceptedBranchNumbers,
-        opts?.ignoredBranchNumbers,
-        allBranches,
-      );
-      if (
-        !allowedAccounts.has(String(accountNumber)) ||
-        !allowedBranches.has(String(branchNumber))
-      ) {
-        continue;
-      }
-      filteredAccounts.push(account);
-    }
-
-    // Register any newly discovered accounts as pending, then re-read to avoid stale closure
-    await registerDiscoveredAccounts('poalim', creds.id, filteredAccounts);
+    // Register every discovered account (so it shows on the Accounts tab), then decide each one
+    // from its record. Ignored accounts are dropped here, before any of their transactions are
+    // fetched or uploaded. Re-read the records after registering to avoid a stale closure.
+    await registerDiscoveredAccounts('poalim', creds.id, accounts);
     const currentAccountRecords = getVault().accountRecords;
 
-    // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
+    const filteredAccounts: HapoalimAccountData = [];
     const allUnknown: string[] = [];
-    for (const account of filteredAccounts) {
-      const check = checkAccounts('poalim', account, currentAccountRecords);
-      allUnknown.push(...check.unknown);
-
-      // Emit vault-checked status based on whether account was excluded
+    for (const account of accounts) {
+      const accountId = `${account.branchNumber}-${account.accountNumber}`;
+      const status = accountStatus('poalim', accountId, currentAccountRecords);
       emit({
         type: 'task-account-vault-checked',
         sourceId: creds.id,
-        accountId: `${account.branchNumber}-${account.accountNumber}`,
-        status: 'accepted',
+        accountId,
+        status,
       });
+
+      if (status === 'unknown') {
+        allUnknown.push(accountId);
+      } else if (status === 'accepted') {
+        filteredAccounts.push(account);
+      }
     }
     if (allUnknown.length > 0) {
       emit({
