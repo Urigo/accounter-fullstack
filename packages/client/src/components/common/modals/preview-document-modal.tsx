@@ -346,20 +346,20 @@ export function PreviewDocumentModal({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {(!setExternalOpen || !!trigger) && (
-        <DialogTrigger onClick={e => e.stopPropagation()}>
-          <Tooltip>
-            <TooltipTrigger>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DialogTrigger asChild onClick={e => e.stopPropagation()}>
               {trigger ?? (
                 <Button className="size-7.5" variant="ghost">
                   <Receipt className="size-5" />
                 </Button>
               )}
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{tooltip || 'Issue new document'}</p>
-            </TooltipContent>
-          </Tooltip>
-        </DialogTrigger>
+            </DialogTrigger>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>{tooltip || 'Issue new document'}</p>
+          </TooltipContent>
+        </Tooltip>
       )}
       <DialogContent
         className="w-[90vw] sm:max-w-[95%] max-h-[90vh] overflow-y-auto"
