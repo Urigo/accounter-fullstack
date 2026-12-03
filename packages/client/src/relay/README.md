@@ -115,7 +115,9 @@ place in its parent. Add to that list before selecting another field whose items
   on what the mutation hands back:
   - **The row's fields** (`UpdateCharge`, used by the tags cell): the cell passes the charge to
     `onSaved`, and `writeSavedCharge` files it into the store. No request. A test checks that the
-    mutation returns every field the row fragment reads.
+    mutation returns every field the row fragment reads. The payload must also say that the charge
+    is a `Charge` (`__isCharge`): Relay keeps that per type, and a write without it makes
+    `node(id:)` read every charge of the type as not being one.
   - **The new accountant status**: `writeAccountantApproval` sets it on the charge. No request.
   - **Anything else**: the row reads its charge again by id (`ChargeRowsRefetchQuery`).
 - The sections of the expanded details (see above).
