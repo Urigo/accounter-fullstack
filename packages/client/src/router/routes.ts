@@ -134,6 +134,10 @@ export const TAX_CATEGORY_TAB_LABELS: Record<TaxCategoryTab, string> = {
   businesses: 'Businesses',
 };
 
+/** Search params of the business accounts tab that open an account's edit dialog */
+export const EDIT_ACCOUNT_PARAM = 'editAccount';
+export const ADD_CURRENCY_PARAM = 'addCurrency';
+
 /** The `?tab=` values of the business page */
 export const BUSINESS_TABS = [
   'contact',
@@ -237,6 +241,15 @@ export const ROUTES = {
     DETAIL: (businessId: string) => `/businesses/${businessId}`,
     DETAIL_LEDGER: (businessId: string) => `/businesses/${businessId}/ledger`,
     DETAIL_TAB: (businessId: string, tab: string) => `/businesses/${businessId}?tab=${tab}`,
+    /**
+     * The owner's accounts tab, opening the account's edit dialog. With `currency`, the dialog
+     * starts with a row for that currency, so only its tax category is left to choose.
+     */
+    EDIT_FINANCIAL_ACCOUNT: (businessId: string, accountId: string, currency?: string) => {
+      const params = new URLSearchParams({ tab: 'accounts', [EDIT_ACCOUNT_PARAM]: accountId });
+      if (currency) params.set(ADD_CURRENCY_PARAM, currency);
+      return `/businesses/${businessId}?${params}`;
+    },
     AUTH_MANAGEMENT: (businessId: string) => `/businesses/${businessId}/auth-management`,
   },
 

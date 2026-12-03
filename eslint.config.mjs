@@ -226,6 +226,7 @@ export default [
               'ManualAutomationStepStatus',
               'MergeChargeSuccessfulResult',
               'MergedCharge',
+              'MissingFinancialAccountTaxCategory',
               'NewDocumentInfo',
               'PageInfo',
               'PaginatedCharges',

@@ -137,8 +137,13 @@ interface ModalProps {
   onDone?: () => void;
 }
 
+export interface OpenFinancialAccountModalOptions {
+  /** Starts the edit with a row for this currency (when the account has none), its tax category unset */
+  addCurrency?: Currency;
+}
+
 export interface ModifyFinancialAccountModalRef {
-  open: (account?: FinancialAccount) => void;
+  open: (account?: FinancialAccount, options?: OpenFinancialAccountModalOptions) => void;
 }
 
 export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModalRef, ModalProps>(
@@ -179,10 +184,18 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
 
     const { control, handleSubmit: rhfHandleSubmit, watch, reset } = form;
 
-    const handleOpenModal = (account?: FinancialAccount): void => {
+    const handleOpenModal = (
+      account?: FinancialAccount,
+      options?: OpenFinancialAccountModalOptions,
+    ): void => {
       if (account) {
         setEditingAccount(account);
-        reset(convertToFinancialAccountForm(account));
+        const values = convertToFinancialAccountForm(account);
+        const { addCurrency } = options ?? {};
+        if (addCurrency && !values.currencies.some(row => row.currency === addCurrency)) {
+          values.currencies = [...values.currencies, { currency: addCurrency, taxCategoryId: '' }];
+        }
+        reset(values);
       } else {
         setEditingAccount(null);
         reset();

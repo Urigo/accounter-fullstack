@@ -1,15 +1,28 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ChargeErrors } from '../charge-errors.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function chargeData(errors: string[], missingSecuritiesTaxCategories: string[] = []) {
+type MissingAccountTaxCategory = {
+  currency: string;
+  ownerId: string;
+  account: { id: string; name: string };
+};
+
+function chargeData(
+  errors: string[],
+  missingSecuritiesTaxCategories: string[] = [],
+  missingFinancialAccountTaxCategories: MissingAccountTaxCategory[] = [],
+) {
   // fragment masking is type-only: the component reads the plain object
   return {
     id: 'charge-1',
-    errorsLedger: { validate: { errors, missingSecuritiesTaxCategories } },
+    errorsLedger: {
+      validate: { errors, missingSecuritiesTaxCategories, missingFinancialAccountTaxCategories },
+    },
   } as never;
 }
 
@@ -28,7 +41,14 @@ describe('ChargeErrors', () => {
     container.remove();
   });
 
-  const render = (data: never) => act(() => root.render(<ChargeErrors data={data} />));
+  const render = (data: never) =>
+    act(() =>
+      root.render(
+        <MemoryRouter>
+          <ChargeErrors data={data} />
+        </MemoryRouter>,
+      ),
+    );
   const buttons = () => Array.from(container.querySelectorAll('button')).map(b => b.textContent);
 
   it('renders nothing for a valid ledger', () => {
@@ -56,5 +76,21 @@ describe('ChargeErrors', () => {
       'Set Foreign dividend income',
       'Set Foreign dividend withholding tax',
     ]);
+  });
+
+  it("links to the account's settings to add each missing currency tax category", () => {
+    render(
+      chargeData(
+        ['Financial account "Broker" (U1234567) is missing a tax category for USD'],
+        [],
+        [{ currency: 'USD', ownerId: 'owner-1', account: { id: 'account-1', name: 'Broker' } }],
+      ),
+    );
+
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links.map(link => link.textContent)).toEqual(['Set USD tax category for Broker']);
+    expect(links[0].getAttribute('href')).toBe(
+      '/businesses/owner-1?tab=accounts&editAccount=account-1&addCurrency=USD',
+    );
   });
 });

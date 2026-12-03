@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import {
   AdminFinancialAccountsSectionDocument,
+  Currency,
   PrivateOrBusinessType,
   type AdminFinancialAccountsSectionQuery,
 } from '@/gql/graphql.js';
+import { ADD_CURRENCY_PARAM, EDIT_ACCOUNT_PARAM } from '@/router/routes.js';
 import { FinancialAccountCard } from '../../financial-accounts/financial-account-card.js';
 import {
   ModifyFinancialAccountModal,
@@ -118,6 +121,31 @@ export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   }, [data]);
 
   const modalRef = useRef<ModifyFinancialAccountModalRef>(null);
+
+  // A link to an account (see `ROUTES.BUSINESSES.EDIT_FINANCIAL_ACCOUNT`) opens its dialog once
+  // the accounts are in, then drops the params so a reload or going back does not reopen it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedAccountId = searchParams.get(EDIT_ACCOUNT_PARAM);
+  const requestedCurrency = searchParams.get(ADD_CURRENCY_PARAM);
+  useEffect(() => {
+    if (!requestedAccountId || !data?.financialAccountsByOwner) return;
+    const account = data.financialAccountsByOwner.find(
+      candidate => candidate.id === requestedAccountId,
+    );
+    if (account) {
+      const addCurrency = Object.values(Currency).find(currency => currency === requestedCurrency);
+      modalRef.current?.open(convertFinancialAccountDataToFormValues(account), { addCurrency });
+    }
+    setSearchParams(
+      current => {
+        const next = new URLSearchParams(current);
+        next.delete(EDIT_ACCOUNT_PARAM);
+        next.delete(ADD_CURRENCY_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [data, requestedAccountId, requestedCurrency, setSearchParams]);
 
   const handleOpenModal = (account?: FinancialAccount): void => {
     modalRef.current?.open(account);
