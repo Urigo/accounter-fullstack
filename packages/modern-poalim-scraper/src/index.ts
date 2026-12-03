@@ -24,17 +24,12 @@ import {
   IsracardCredentials,
   IsracardOptions,
 } from './scrapers/scrapers-index.js';
+import type { ScraperBrowserSettings } from './utils/browser-settings.js';
 import { newPage } from './utils/browser-util.js';
 
 puppeteer.use(StealthPlugin());
 
-export async function init({
-  headless = true,
-  userAgent,
-}: {
-  headless?: boolean;
-  userAgent?: string;
-} = {}) {
+export async function init({ headless = true, userAgent }: ScraperBrowserSettings = {}) {
   /* this initiates browser and returns every scraper as function */
   /* each scraper opens its own page                              */
   const browser = await puppeteer.launch({

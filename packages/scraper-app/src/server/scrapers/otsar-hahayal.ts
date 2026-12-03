@@ -73,15 +73,17 @@ export async function scrapeOtsarHahayal(
   emit: (msg: ServerMessage) => void,
 ): Promise<OtsarHahayalScraperResult> {
   const { otsarHahayal, close } = await init({ headless });
-  const scraper = await otsarHahayal(
-    { userCode: creds.userCode, password: creds.password },
-    {
-      fromDate: dateFrom.toISOString(),
-      toDate: dateTo.toISOString(),
-    },
-  );
+  let scraper: Scraper | undefined;
 
   try {
+    scraper = await otsarHahayal(
+      { userCode: creds.userCode, password: creds.password },
+      {
+        fromDate: dateFrom.toISOString(),
+        toDate: dateTo.toISOString(),
+      },
+    );
+
     const { data: accounts } = await scraper.getAccounts();
     if (!accounts || accounts.length === 0) {
       return { ilsData: [], foreignData: [], creditCardData: [] };
@@ -162,7 +164,7 @@ export async function scrapeOtsarHahayal(
 
     return { ilsData, foreignData, creditCardData };
   } finally {
-    await scraper.close();
+    await scraper?.close();
     await close();
   }
 }
