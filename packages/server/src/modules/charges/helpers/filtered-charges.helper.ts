@@ -16,10 +16,13 @@ type PaginatedChargesResult = {
   };
 };
 
-type FetchFilteredChargesParams = {
-  filters?: ChargeFilter | null;
+type FetchFilteredChargesParams = ChargesListParams & {
   page: number;
   limit: number;
+};
+
+type ChargesListParams = {
+  filters?: ChargeFilter | null;
   /**
    * Narrows the result to these charge ids (on top of `filters`). An empty
    * array means "no charge qualifies" and short-circuits — the provider reads
@@ -40,12 +43,6 @@ export async function fetchFilteredCharges(
   injector: Injector,
   { filters, page, limit, restrictToIds }: FetchFilteredChargesParams,
 ): Promise<PaginatedChargesResult> {
-  const emptyResult: PaginatedChargesResult = {
-    __typename: 'PaginatedCharges',
-    nodes: [],
-    pageInfo: { totalPages: 0, totalRecords: 0 },
-  };
-
   // Both reach SQL as OFFSET / LIMIT, where a negative value is a query error and a zero limit
   // would return no row to read the total from.
   if (page < 0 || limit < 1) {
@@ -54,8 +51,116 @@ export async function fetchFilteredCharges(
     });
   }
 
+  const { charges, totalRecords } = await fetchChargesWindow(injector, {
+    filters,
+    restrictToIds,
+    offset: page * limit,
+    limit,
+  });
+  return {
+    __typename: 'PaginatedCharges',
+    nodes: charges,
+    pageInfo: {
+      totalPages: Math.ceil(totalRecords / limit),
+      totalRecords,
+    },
+  };
+}
+
+/** The most charges one `Query.charges` request may ask for. */
+export const MAX_CHARGES_CONNECTION_SIZE = 500;
+
+type ChargesConnectionResult = {
+  edges: { cursor: string; node: IGetChargesByFiltersResult }[];
+  pageInfo: {
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+    startCursor: string | null;
+    endCursor: string | null;
+  };
+  totalCount: number;
+};
+
+type FetchChargesConnectionParams = ChargesListParams & {
+  first: number;
+  after?: string | null;
+};
+
+const CURSOR_PREFIX = 'charge-position:';
+
+/**
+ * A cursor names a position in the filtered, sorted list (0 is the first charge). It is opaque to
+ * clients. A position is not a row: when charges are added or removed between two requests, the
+ * next window can repeat or skip one, as the numbered pages of `allCharges` do.
+ */
+export function encodeChargeCursor(position: number): string {
+  return Buffer.from(`${CURSOR_PREFIX}${position}`, 'utf8').toString('base64url');
+}
+
+function decodeChargeCursor(cursor: string): number {
+  const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+  const position = decoded.startsWith(CURSOR_PREFIX)
+    ? Number(decoded.slice(CURSOR_PREFIX.length))
+    : Number.NaN;
+  if (!Number.isSafeInteger(position) || position < 0) {
+    throw new GraphQLError('`after` is not a cursor this list returned', {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+  return position;
+}
+
+/**
+ * The same listing as `fetchFilteredCharges`, as a cursor connection: the `first` charges after
+ * the `after` cursor (from the start without one).
+ */
+export async function fetchChargesConnection(
+  injector: Injector,
+  { filters, first, after, restrictToIds }: FetchChargesConnectionParams,
+): Promise<ChargesConnectionResult> {
+  if (!Number.isInteger(first) || first < 1 || first > MAX_CHARGES_CONNECTION_SIZE) {
+    throw new GraphQLError(`\`first\` must be between 1 and ${MAX_CHARGES_CONNECTION_SIZE}`, {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+  const offset = after == null ? 0 : decodeChargeCursor(after) + 1;
+
+  const { charges, totalRecords } = await fetchChargesWindow(injector, {
+    filters,
+    restrictToIds,
+    offset,
+    limit: first,
+  });
+  const edges = charges.map((node, index) => ({
+    cursor: encodeChargeCursor(offset + index),
+    node,
+  }));
+  return {
+    edges,
+    pageInfo: {
+      hasNextPage: offset + charges.length < totalRecords,
+      // A window past the end of the list still has charges before it.
+      hasPreviousPage: offset > 0 && totalRecords > 0,
+      startCursor: edges[0]?.cursor ?? null,
+      endCursor: edges.at(-1)?.cursor ?? null,
+    },
+    totalCount: totalRecords,
+  };
+}
+
+type ChargesWindow = {
+  charges: IGetChargesByFiltersResult[];
+  /** How many charges match, in the window or not. */
+  totalRecords: number;
+};
+
+/** `limit` matching charges starting at position `offset`, with the total. */
+async function fetchChargesWindow(
+  injector: Injector,
+  { filters, restrictToIds, offset, limit }: ChargesListParams & { offset: number; limit: number },
+): Promise<ChargesWindow> {
   if (restrictToIds?.length === 0) {
-    return emptyResult;
+    return { charges: [], totalRecords: 0 };
   }
 
   // handle sort column
@@ -75,7 +180,7 @@ export async function fetchFilteredCharges(
   // The concrete-type filter is decided per charge in memory, after the query, so it needs every
   // matching charge and pages them here. Otherwise the database returns just the page.
   const isTypeFiltered = !!filters?.byChargeTypes?.length;
-  const paging = isTypeFiltered ? {} : { limit, offset: page * limit };
+  const paging = isTypeFiltered ? {} : { limit, offset };
 
   const fetchCharges = (window: { limit?: number; offset?: number }) =>
     injector
@@ -130,13 +235,13 @@ export async function fetchFilteredCharges(
 
   if (!isTypeFiltered) {
     let totalRecords = charges.length ? Number(charges[0].total_count) : 0;
-    // The total rides on the page's rows, so a page past the end (a stale `?page=` in the URL)
-    // has none. Look the total up, so the list still shows its pages to go back to.
-    if (!charges.length && page > 0) {
+    // The total rides on the window's rows, so a window past the end (a stale `?page=` in the
+    // URL) has none. Look the total up, so the list still shows its pages to go back to.
+    if (!charges.length && offset > 0) {
       const [first] = await fetchCharges({ limit: 1, offset: 0 });
       totalRecords = first ? Number(first.total_count) : 0;
     }
-    return paginated(charges, totalRecords, limit);
+    return { charges, totalRecords };
   }
 
   // charge __typename is resolved dynamically, so filter by concrete type post-fetch
@@ -150,24 +255,8 @@ export async function fetchFilteredCharges(
   );
   const filteredCharges = charges.filter((_, index) => wantedTypes.has(chargeTypes[index]));
 
-  return paginated(
-    filteredCharges.slice(page * limit, (page + 1) * limit),
-    filteredCharges.length,
-    limit,
-  );
-}
-
-function paginated(
-  nodes: IGetChargesByFiltersResult[],
-  totalRecords: number,
-  limit: number,
-): PaginatedChargesResult {
   return {
-    __typename: 'PaginatedCharges',
-    nodes,
-    pageInfo: {
-      totalPages: Math.ceil(totalRecords / limit),
-      totalRecords,
-    },
+    charges: filteredCharges.slice(offset, offset + limit),
+    totalRecords: filteredCharges.length,
   };
 }
