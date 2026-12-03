@@ -13,6 +13,7 @@ import { getDocumentsTool } from './document-details.js';
 import { deleteDocumentTool, updateDocumentTool } from './documents-edit-write.js';
 import { uploadDocumentsTool } from './documents-write.js';
 import { createFinancialAccountTool } from './financial-accounts-write.js';
+import { regenerateLedgerTool } from './ledger-write.js';
 import { getLedgerRecordsTool } from './ledger.js';
 import {
   listBusinessesTool,
@@ -20,6 +21,8 @@ import {
   listTagsTool,
   listTaxCategoriesTool,
 } from './lookups.js';
+import { deleteMiscExpenseTool } from './misc-expenses-write.js';
+import { getMiscExpensesTool } from './misc-expenses.js';
 import { ToolRegistry } from './registry.js';
 import { balanceReportTool } from './reports/balance-report.js';
 import { vatReportTool } from './reports/vat-report.js';
@@ -64,6 +67,8 @@ toolRegistry.register(getDocumentsTool);
 // Ledger records are the accounting layer under a charge, so they follow the
 // charge/transaction/document drill-down rather than sitting with the lookups.
 toolRegistry.register(getLedgerRecordsTool);
+// Misc expenses are the hand-entered side of a charge's ledger, so they follow the records.
+toolRegistry.register(getMiscExpensesTool);
 // Clients immediately before contracts, for the same reason securities'
 // portfolio precedes its executions: a contract is filtered by `clientIds`, and
 // this is the only tool that enumerates them — so discovery is listed ahead of
@@ -120,3 +125,7 @@ toolRegistry.register(createClientTool);
 toolRegistry.register(createTaxCategoryTool);
 toolRegistry.register(createFinancialAccountTool);
 toolRegistry.register(updateAdminContextTool);
+// Closing a review: remove what a real row has replaced, then rewrite the ledger of every charge
+// the edits above touched — none of them regenerates it.
+toolRegistry.register(deleteMiscExpenseTool);
+toolRegistry.register(regenerateLedgerTool);
