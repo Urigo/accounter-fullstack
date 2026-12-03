@@ -9,7 +9,7 @@ export {
   allChargesLoader,
   loadAllChargesScreen,
   shouldRevalidateAllCharges,
-} from './all-charges-relay-loader.js';
+} from './all-charges-loader.js';
 
 export { shouldRevalidateEntityScreen } from './should-revalidate-entity-screen.js';
 
