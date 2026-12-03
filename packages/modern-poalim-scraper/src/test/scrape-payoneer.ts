@@ -8,6 +8,8 @@
 // PAYONEER_OUTPUT_DIR  write every response as JSON into this folder. Without it only counts
 //                      and validation results are printed — never account data.
 // PAYONEER_MONTHS      how many months back to read (default 12).
+// PAYONEER_PROFILE_DIR keep the browser profile in this folder between runs, so Payoneer can
+//                      recognise the device next time. It holds session cookies: keep it private.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { subMonths } from 'date-fns';
@@ -47,7 +49,11 @@ async function main() {
 
   const username = process.env['PAYONEER_USERNAME'];
   const password = process.env['PAYONEER_PASSWORD'];
-  const scraper = await payoneer(username && password ? { username, password } : undefined);
+  const profileDir = process.env['PAYONEER_PROFILE_DIR'];
+  const scraper = await payoneer(
+    username && password ? { username, password } : undefined,
+    profileDir ? { userDataDir: profileDir } : {},
+  );
 
   try {
     const now = new Date();

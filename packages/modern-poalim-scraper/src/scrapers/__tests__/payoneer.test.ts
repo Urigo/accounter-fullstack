@@ -6,6 +6,7 @@ import {
   type PayoneerDateRange,
 } from '../payoneer/activity.js';
 import type { PayoneerResult } from '../payoneer/api.js';
+import { payoneerApiBase } from '../payoneer/login.js';
 import {
   payoneerActivityListSchema,
   payoneerItemDetailsSchema,
@@ -188,5 +189,23 @@ describe('schemas', () => {
       activityDetails: null,
     });
     expect(details.success).toBe(false);
+  });
+});
+
+describe('payoneerApiBase', () => {
+  it('reads the gateway base off both hosts the app runs on', () => {
+    expect(
+      payoneerApiBase('https://account.payoneer.com/api-v1/gw-activity/api/activity/getMainTransactions?x=1'),
+    ).toBe('https://account.payoneer.com/api-v1');
+    expect(payoneerApiBase('https://myaccount.payoneer.com/gw-balance/API/Balances/v3')).toBe(
+      'https://myaccount.payoneer.com',
+    );
+  });
+
+  it('ignores anything that is not an API gateway call', () => {
+    expect(payoneerApiBase('https://login.payoneer.com/api/v2/internal/authorize')).toBeNull();
+    expect(payoneerApiBase('https://myaccount.payoneer.com/ma/')).toBeNull();
+    expect(payoneerApiBase('https://evil.example.com/gw-activity/api')).toBeNull();
+    expect(payoneerApiBase('https://payoneer.com.example.com/gw-activity/api')).toBeNull();
   });
 });

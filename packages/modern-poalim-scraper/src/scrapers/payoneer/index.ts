@@ -29,12 +29,19 @@ export type PayoneerOptions = {
    * in for a verification code, which they enter in that window.
    */
   headless?: boolean;
-  /** How long to wait for the sign-in, verification included. */
+  /** How long to wait for the sign-in, verification included. 15 minutes by default. */
   signInTimeoutMs?: number;
+  /**
+   * A folder to keep the browser profile in between runs. Payoneer asks a browser it does not
+   * know for several checks (a code, a picture check, an email confirmation); with a kept
+   * profile it can recognise the device next time. The folder holds the Payoneer session's
+   * cookies, so keep it private. Without it every run starts from a blank profile.
+   */
+  userDataDir?: string;
 };
 
 /** Closes a browser left open this long, in case a caller never calls `close`. */
-const MAX_SESSION_MS = 30 * 60_000;
+const MAX_SESSION_MS = 45 * 60_000;
 
 /**
  * Payoneer, read through the web app's own activity API (Payoneer has no API for account
@@ -52,21 +59,31 @@ export async function payoneer(
 ) {
   const validateSchema = options.validateSchema ?? true;
 
-  const browser = await chromium.launch({ headless: options.headless ?? false });
+  const headless = options.headless ?? false;
+  const context = options.userDataDir
+    ? await chromium.launchPersistentContext(options.userDataDir, { headless })
+    : await (await chromium.launch({ headless })).newContext();
+  const closeBrowser = async () => {
+    const browser = context.browser();
+    await context.close();
+    await browser?.close();
+  };
   const timeoutId = setTimeout(() => {
-    console.warn('Payoneer scraper still open after 30 minutes. Closing the browser.');
-    void browser.close();
+    console.warn('Payoneer scraper still open after 45 minutes. Closing the browser.');
+    void closeBrowser();
   }, MAX_SESSION_MS);
   const close = async () => {
     clearTimeout(timeoutId);
-    await browser.close();
+    await closeBrowser();
   };
 
   try {
-    const page = await (await browser.newContext()).newPage();
-    const session = await signIn(page, credentials, {
-      ...(options.signInTimeoutMs === undefined ? {} : { timeoutMs: options.signInTimeoutMs }),
-    });
+    const { session, page } = await signIn(
+      context,
+      context.pages()[0] ?? (await context.newPage()),
+      credentials,
+      options.signInTimeoutMs === undefined ? {} : { timeoutMs: options.signInTimeoutMs },
+    );
 
     const fetchListPage = async (range: PayoneerDateRange, pageSize: number) =>
       validate(

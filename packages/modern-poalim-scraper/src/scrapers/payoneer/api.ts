@@ -4,8 +4,8 @@ import type { $ZodIssue } from 'zod/v4/core';
 
 /** The signed-in web app; its API is served from the same origin. */
 export const PAYONEER_APP_URL = 'https://myaccount.payoneer.com/ma/';
-export const PAYONEER_API_ORIGIN = 'https://account.payoneer.com';
-export const PAYONEER_ACTIVITY_API = '/api-v1/gw-activity/api';
+/** Under the session's `apiBase`. */
+export const PAYONEER_ACTIVITY_API = '/gw-activity/api';
 
 /**
  * What every Payoneer fetcher returns: the response as Payoneer sent it, plus the outcome of
@@ -51,6 +51,13 @@ export type PayoneerSession = {
   authorization: string;
   /** The Payoneer account holder ID (`Payo_Entity_Id`), the account the session reads. */
   accountId: string;
+  /**
+   * Where the app calls its API gateways, taken from the call the session was read off: the
+   * page's own origin, plus `/api-v1` on `account.payoneer.com`
+   * (`https://account.payoneer.com/api-v1/gw-activity/…`) but not on `myaccount.payoneer.com`
+   * (`https://myaccount.payoneer.com/gw-activity/…`).
+   */
+  apiBase: string;
 };
 
 type InPageResponse = { status: number; text: string };
@@ -66,7 +73,7 @@ export async function getJson(
   path: string,
   query: Record<string, string>,
 ): Promise<unknown> {
-  const url = `${PAYONEER_API_ORIGIN}${path}?${new URLSearchParams(query).toString()}`;
+  const url = `${session.apiBase}${path}?${new URLSearchParams(query).toString()}`;
   const response = await page.evaluate(
     async ({ url, authorization }): Promise<InPageResponse> => {
       const result = await fetch(url, {

@@ -604,6 +604,7 @@ export function PayoneerForm({ initial = {}, onSave, onCancel }: PayoneerFormPro
     nickname: initial.nickname ?? '',
     username: initial.username ?? '',
     password: initial.password ?? '',
+    profileDir: initial.profileDir ?? '',
   });
 
   function set(e: ChangeEvent<HTMLInputElement>) {
@@ -618,13 +619,14 @@ export function PayoneerForm({ initial = {}, onSave, onCancel }: PayoneerFormPro
           nickname: fields.nickname || undefined,
           username: fields.username,
           password: fields.password,
+          profileDir: fields.profileDir.trim() || undefined,
         });
       }}
     >
       <p style={{ marginTop: 0 }}>
         A Payoneer run always opens a browser window, even with &quot;Show browser&quot; off. The
-        email and password are filled in for you; enter the verification code Payoneer asks for in
-        that window.
+        email and password are filled in for you; complete the checks Payoneer asks for (a
+        verification code, a picture check, an email confirmation) in that window.
       </p>
       <Field label="Nickname" name="nickname" value={fields.nickname} onChange={set} />
       <Field label="Email" name="username" value={fields.username} required onChange={set} />
@@ -636,6 +638,18 @@ export function PayoneerForm({ initial = {}, onSave, onCancel }: PayoneerFormPro
         password
         onChange={set}
       />
+      <Field
+        label="Browser profile folder (optional)"
+        name="profileDir"
+        value={fields.profileDir}
+        onChange={set}
+      />
+      <p style={{ fontSize: '0.9em', marginTop: 0 }}>
+        With a folder, the browser profile is kept there between runs, so Payoneer can recognise
+        this computer and skip most checks next time. The folder holds your Payoneer session and is
+        not encrypted like the vault: use a private folder. Leave it empty to start from a blank
+        browser every run.
+      </p>
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         <button type="submit">Save</button>
         <button type="button" onClick={onCancel}>

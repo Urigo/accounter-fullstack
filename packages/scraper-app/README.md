@@ -92,8 +92,12 @@ account holders, so a run signs in to the Payoneer web app and reads its activit
 does:
 
 - A Payoneer run always opens a browser window, even with **Show browser** off. The email and
-  password are filled in; enter the verification code Payoneer asks for in that window. The run
-  waits up to five minutes for the sign-in.
+  password are filled in; complete the checks Payoneer asks for in that window (a code by WhatsApp
+  or SMS, a picture check, an email confirmation). The run waits up to 15 minutes for the sign-in.
+- **Browser profile folder** (optional): a folder where the run keeps its browser profile between
+  runs, so Payoneer can recognise the computer and skip most of those checks next time. It holds the
+  Payoneer session and, unlike the vault, is not encrypted, so pick a private folder. Empty means a
+  blank browser, and every check, on every run.
 - The first run discovers the Payoneer account (by its account holder ID) for you to accept or
   ignore in **Config → Accounts**, like the banks' accounts. In Accounter, set the account up as a
   `BANK_ACCOUNT` financial account whose number is that ID, and set the Payoneer business in the

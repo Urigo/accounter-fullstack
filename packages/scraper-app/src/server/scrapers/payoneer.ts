@@ -59,7 +59,7 @@ export async function scrapePayoneer(
 ): Promise<PayoneerData> {
   const scraper = await payoneer(
     { username: creds.username, password: creds.password },
-    { headless: false },
+    { headless: false, ...(creds.profileDir ? { userDataDir: creds.profileDir } : {}) },
   );
 
   try {

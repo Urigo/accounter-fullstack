@@ -1,5 +1,5 @@
-import type { Page, Request } from 'playwright';
-import { PAYONEER_API_ORIGIN, PAYONEER_APP_URL, type PayoneerSession } from './api.js';
+import type { BrowserContext, Page, Request } from 'playwright';
+import { PAYONEER_APP_URL, type PayoneerSession } from './api.js';
 
 const USERNAME_SELECTOR = 'input[name="Username"]';
 const PASSWORD_SELECTOR = 'input[name="Password"]';
@@ -20,62 +20,102 @@ export class PayoneerLoginError extends Error {
   }
 }
 
-/** A web-app API call, made by the signed-in app, that carries the session's credential. */
-function isSignedInApiCall(request: Request): boolean {
-  if (!request.url().startsWith(`${PAYONEER_API_ORIGIN}/api-v1/gw-`)) return false;
-  const headers = request.headers();
-  return !!headers['authorization'] && !!headers['payo_entity_id'];
+/**
+ * The base of the web app's API gateways if `request` calls one, else `null`. The app calls
+ * `https://account.payoneer.com/api-v1/gw-…` or `https://myaccount.payoneer.com/gw-…`,
+ * depending on the host it runs on.
+ */
+export function payoneerApiBase(requestUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(requestUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || !/(^|\.)payoneer\.com$/.test(url.hostname)) return null;
+  const match = /^(\/api-v1)?\/gw-[\w-]+\//.exec(url.pathname);
+  return match ? `${url.origin}${match[1] ?? ''}` : null;
 }
 
 /**
- * Signs in and returns the session the API calls need.
+ * Signs in and returns the session the API calls need, and the page the signed-in app runs in.
  *
  * With `credentials`, the email and password are filled in and submitted. Whatever Payoneer
- * asks next (a verification code, a device check) is left to the person at the browser
- * window: nothing here answers it. Without `credentials` the whole sign-in is theirs. Either
- * way the session is read off the first API call the signed-in app makes, within `timeoutMs`.
+ * asks next (a WhatsApp or SMS code, a "turn the picture" check, an email confirmation) is left
+ * to the person at the browser window: nothing here answers it. Without `credentials` the whole
+ * sign-in is theirs.
+ *
+ * The session is read off the first API call the signed-in app makes, in any tab of the
+ * context (a verification step can open one), within `timeoutMs`. Its headers are read with
+ * `allHeaders()`: `headers()` leaves out the security-related ones.
  */
 export async function signIn(
+  context: BrowserContext,
   page: Page,
   credentials: PayoneerCredentials | undefined,
-  { timeoutMs = 5 * 60_000 }: { timeoutMs?: number } = {},
-): Promise<PayoneerSession> {
-  const signedIn = page.waitForRequest(isSignedInApiCall, { timeout: timeoutMs });
-  // Reported below; keep the rejection from surfacing as unhandled meanwhile.
-  signedIn.catch(() => undefined);
+  { timeoutMs = 15 * 60_000 }: { timeoutMs?: number } = {},
+): Promise<{ session: PayoneerSession; page: Page }> {
+  let onRequest: ((request: Request) => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const signedIn = new Promise<{ session: PayoneerSession; page: Page }>((resolve, reject) => {
+    timer = setTimeout(() => {
+      let at = 'an unknown page';
+      try {
+        const url = new URL(page.url());
+        at = `${url.host}${url.pathname}`;
+      } catch {
+        // keep the default
+      }
+      reject(
+        new PayoneerLoginError(
+          'TIMEOUT',
+          `Timed out after ${Math.round(timeoutMs / 60_000)} minutes waiting for the Payoneer sign-in to finish (the window is at ${at}). Complete the verification Payoneer asks for in the browser window the run opens.`,
+        ),
+      );
+    }, timeoutMs);
 
-  await page.goto(PAYONEER_APP_URL, { waitUntil: 'domcontentloaded' });
+    onRequest = request => {
+      const apiBase = payoneerApiBase(request.url());
+      if (!apiBase) return;
+      void request
+        .allHeaders()
+        .then(headers => {
+          const authorization = headers['authorization'];
+          const accountId = headers['payo_entity_id'];
+          if (authorization && accountId) {
+            resolve({
+              session: { authorization, accountId, apiBase },
+              page: request.frame().page(),
+            });
+          }
+        })
+        // A request whose page went away mid-check; the next one will do.
+        .catch(() => undefined);
+    };
+    context.on('request', onRequest);
+  });
 
-  if (credentials) {
-    // An already signed-in browser goes straight to the app, without a sign-in form.
-    const form = await page
-      .waitForSelector(USERNAME_SELECTOR, { state: 'visible', timeout: 60_000 })
-      .catch(() => null);
-    if (form) {
-      await page.locator(USERNAME_SELECTOR).fill(credentials.username);
-      await page.locator(PASSWORD_SELECTOR).fill(credentials.password);
-      await page.locator('button[type="submit"]', { hasText: 'Sign in' }).click();
-    }
-  }
-
-  let request: Request;
   try {
-    request = await signedIn;
-  } catch {
-    throw new PayoneerLoginError(
-      'TIMEOUT',
-      'Timed out waiting for the Payoneer sign-in to finish. Complete any verification Payoneer asks for in the browser window it opens.',
-    );
-  }
+    await page.goto(PAYONEER_APP_URL, { waitUntil: 'domcontentloaded' });
 
-  const headers = await request.allHeaders();
-  const authorization = headers['authorization'];
-  const accountId = headers['payo_entity_id'];
-  if (!authorization || !accountId) {
-    throw new PayoneerLoginError(
-      'NO_SESSION',
-      'Signed in, but the Payoneer app did not send the credential its API needs',
-    );
+    if (credentials) {
+      // A browser Payoneer still remembers goes straight to the app, without a sign-in form.
+      const form = await Promise.race([
+        page
+          .waitForSelector(USERNAME_SELECTOR, { state: 'visible', timeout: 60_000 })
+          .catch(() => null),
+        signedIn.then(() => null),
+      ]);
+      if (form) {
+        await page.locator(USERNAME_SELECTOR).fill(credentials.username);
+        await page.locator(PASSWORD_SELECTOR).fill(credentials.password);
+        await page.locator('button[type="submit"]', { hasText: 'Sign in' }).click();
+      }
+    }
+
+    return await signedIn;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (onRequest) context.off('request', onRequest);
   }
-  return { authorization, accountId };
 }

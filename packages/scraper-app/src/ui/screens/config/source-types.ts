@@ -95,6 +95,7 @@ export type PayoneerSource = {
   nickname?: string;
   username: string;
   password: string;
+  profileDir?: string;
 };
 
 export type SourceConfig =
