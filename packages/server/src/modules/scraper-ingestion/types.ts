@@ -33,3 +33,8 @@ export type {
   IUploadPayoneerTransactionsResult,
   IUploadPayoneerTransactionsQuery,
 } from './__generated__/payoneer-scraper-ingestion.types.js';
+export type {
+  IGetScraperUploadAccountsParams,
+  IGetScraperUploadAccountsResult,
+  IGetScraperUploadAccountsQuery,
+} from './__generated__/account-setup.types.js';
