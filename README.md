@@ -137,7 +137,11 @@ yarn local:tenant --name "Acme Ltd"
 - Running it again with the same `--name` reports the existing tenant. The API key cannot be shown
   again; `--rotate-api-key` revokes it and prints a new one.
 - The server honours the printed `X-Dev-Auth` header only when it is started with
-  `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
+  `ALLOW_DEV_AUTH=1`, as the printed command does, and then listens on `127.0.0.1` only. Never set
+  that on a deployed server.
+- The owner's user id is random, and under dev auth it is all a request needs, so treat it like a
+  password. Tenants created before owner ids were random have one derived from the business name;
+  the command warns about those. Re-create them before putting real data in.
 - It creates no bank accounts or credit cards; add those as in step 7 of
   [Getting started](#getting-started) or through the app.
 

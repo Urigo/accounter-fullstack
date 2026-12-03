@@ -34,6 +34,8 @@ const CLEANUP_SCHEDULE_MINUTE_UTC = 0;
 // either DST state
 const PRICE_INDEX_SYNC_HOUR_UTC = 17;
 const PRICE_INDEX_SYNC_MINUTE_UTC = 0;
+/** The only address the server listens on while `ALLOW_DEV_AUTH=1`: loopback, this machine. */
+const DEV_AUTH_LISTEN_HOST = '127.0.0.1';
 
 async function main() {
   // From SERVER_LOG_LEVEL (default `info`), never from `DEBUG`. One level for this server's own
@@ -313,12 +315,19 @@ async function main() {
     ),
   );
 
+  // With dev auth on, a request needs nothing but a business user's id in `X-Dev-Auth`, so the
+  // server accepts connections from this machine only, never from the rest of the network.
+  const host = env.devAuth.enabled ? DEV_AUTH_LISTEN_HOST : undefined;
   server.listen(
     {
       port: 4000,
+      host,
     },
     () => {
-      log('info', 'server-listening', { url: 'http://localhost:4000/graphql' });
+      log('info', 'server-listening', {
+        url: 'http://localhost:4000/graphql',
+        ...(host ? { host, devAuth: true } : {}),
+      });
     },
   );
 }
