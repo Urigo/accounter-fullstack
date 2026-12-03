@@ -22,6 +22,7 @@ import { getSecurityLocality } from '../../foreign-securities/helpers/security-l
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../../foreign-securities/providers/security-execution-charges.provider.js';
 import type { SecurityBusinessDescriptors } from '../../foreign-securities/types.js';
+import { BANK_CODES, poalimSwiftLooksUpAccount } from '../helpers/account-setup.helper.js';
 import {
   assignSecurityTransactionOccurrences,
   dropRepeatedSecurityTransactions,
@@ -68,6 +69,7 @@ import type {
   IUploadPoalimSwiftTransactionsQuery,
   IUploadPoalimSwiftTransactionsResult,
 } from '../types.js';
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 const fetchPoalimIlsByKeys = sql<IFetchPoalimIlsByKeysQuery>`
   SELECT
@@ -1580,7 +1582,29 @@ export class PoalimScraperIngestionProvider {
     private adminContextProvider: AdminContextProvider,
     private securityBusinessesProvider: SecurityBusinessesProvider,
     private securityExecutionChargesProvider: SecurityExecutionChargesProvider,
+    private accountSetup: ScraperAccountSetupProvider,
   ) {}
+
+  /**
+   * The ILS, foreign and SWIFT triggers look the account up by `account_number::TEXT` alone, of
+   * any type. Its bank and branch are compared too, against the account's bank details.
+   */
+  private async assertAccountsSetUp(
+    accounts: readonly {
+      accountNumber?: number | null | void;
+      bankNumber?: number | null | void;
+      branchNumber?: number | null | void;
+    }[],
+  ): Promise<void> {
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Poalim', kind: 'bank' },
+      accounts.map(a => ({
+        number: a.accountNumber == null ? null : String(a.accountNumber),
+        bankNumber: a.bankNumber ?? BANK_CODES.POALIM,
+        branchNumber: a.branchNumber ?? null,
+      })),
+    );
+  }
 
   /**
    * Give every security in the payload a business of its own, and record the Poalim key it is
@@ -1713,6 +1737,7 @@ export class PoalimScraperIngestionProvider {
       };
 
     const validated = validatePoalimIlsTransactions(transactions);
+    await this.assertAccountsSetUp(validated);
 
     const eventDates = validated
       .map(t => t.eventDate || null)
@@ -1785,6 +1810,7 @@ export class PoalimScraperIngestionProvider {
       };
 
     const validated = validatePoalimForeignTransactions(transactions);
+    await this.assertAccountsSetUp(validated);
 
     const executingDates = validated
       .map(t => t.executingDate || null)
@@ -1855,6 +1881,9 @@ export class PoalimScraperIngestionProvider {
       };
 
     const validated = validatePoalimSwiftTransactions(swifts);
+    // The trigger looks the account up only for a transfer whose fee is zero or more; it stores
+    // the others without a transaction.
+    await this.assertAccountsSetUp(validated.filter(t => poalimSwiftLooksUpAccount(t)));
 
     const transferCatenatedIds = validated
       .map(t => t.transferCatenatedId ?? null)
