@@ -496,6 +496,16 @@ test.describe('approaching a row', () => {
     await expect(page.getByText('Reference#')).toBeVisible();
     await settle(page);
     expect(calls).toHaveLength(1);
+    // The page's own count of how the prefetch is doing agrees.
+    const stats = await page.evaluate(() =>
+      (window as unknown as { accounterPrefetchStats?: () => unknown }).accounterPrefetchStats?.(),
+    );
+    expect(stats).toMatchObject({
+      prefetched: 1,
+      opened: 1,
+      openedAfterPrefetch: 1,
+      hitRate: 1,
+    });
   });
 
   test('fetches nothing for the rows a fast sweep passes over', async ({ page }) => {

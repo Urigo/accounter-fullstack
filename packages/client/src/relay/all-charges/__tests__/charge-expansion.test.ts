@@ -134,31 +134,6 @@ describe('mirrorChargeExpansion', () => {
     expect(parts[0]).toMatchObject({ name: 'DeferredBusinessTrip', parent: null, path: ['trip'] });
   });
 
-  it('marks the rows of a list whose items carry an id that is not their own', () => {
-    const { main } = mirrorChargeExpansion(
-      fragment(`
-        fragment ChargeExpansionFields on Charge {
-          ledger {
-            records { id }
-            validate { differences { id description } }
-          }
-        }
-      `),
-    );
-    expect(print(main)).toBe(
-      print(
-        fragment(`
-          fragment ChargeExpansion_charge on Charge {
-            ledger {
-              records { id }
-              validate { differences { relayKeyedByPath: __typename id description } }
-            }
-          }
-        `),
-      ),
-    );
-  });
-
   it('refuses two deferred parts that would share a name', () => {
     expect(() =>
       mirrorChargeExpansion(

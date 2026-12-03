@@ -15,7 +15,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { SavedCharge } from '../../../components/charges/charges-table.js';
 import { ChargeMutationResultFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getDataID } from '../../path-keyed.js';
 import type { ChargeExpansionQuery } from '../../__generated__/ChargeExpansionQuery.graphql.js';
 import { chargeExpansionQuery } from '../charge-expansion.js';
 import { writeAccountantApproval, writeSavedCharge } from '../charge-rows.js';
@@ -33,7 +32,6 @@ function environmentForWrites(): Environment {
     network: Network.create(() => Observable.create(() => undefined)),
     // Nothing holds the written data either, so the store must not collect it.
     store: new Store(new RecordSource(), { gcScheduler: () => undefined }),
-    getDataID: value => getDataID(value) as string,
   });
 }
 
@@ -148,7 +146,6 @@ describe('writeSavedCharge and the details of the charge', () => {
         }),
       ),
       store: new Store(new RecordSource(), { gcScheduler: () => undefined }),
-      getDataID: value => getDataID(value) as string,
     });
     await new Promise<void>((resolve, reject) => {
       fetchQuery<ChargeExpansionQuery>(environment, chargeExpansionQuery, variables).subscribe({

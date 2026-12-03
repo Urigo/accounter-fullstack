@@ -11,7 +11,6 @@ Everything Relay lives in this folder.
 src/relay/
   network.ts          one POST per operation; reads @defer responses part by part
   environment.tsx     the store, and <RelayProvider> for a screen that uses it
-  path-keyed.ts       the objects the store must not file under their id
   all-charges/        the All Charges screen
   __generated__/      compiled artifacts (git-ignored)
 ```
@@ -99,13 +98,22 @@ A prefetch that fails raises no toast; opening the row asks again and reports.
 The row then opens from the store. Details fetched less than 30 seconds ago are shown as they are (a
 request still in flight is joined); older ones show at once while a request brings them up to date.
 
-## Ids that are not an object's own
+Those thresholds were reasoned, not measured. To see what real use says about them, work on the
+screen for a while and run `accounterPrefetchStats()` in the browser console (`prefetch-stats.ts`).
+It reports how many opened rows had been prefetched (`hitRate`), how many prefetches were for rows
+nobody opened (`wasteRate`), and how long before the opening the prefetches started
+(`medianHeadStartMs`). A low hit rate or a head start of a few tens of milliseconds says the
+approach is seen too late: raise `LOOK_AHEAD_MS` or `TOO_FAST`. A high waste rate says the opposite.
 
-Relay keeps one record per `id`. `LedgerValidation.differences` breaks that: each row carries the id
-of the stored ledger record it would replace, and every new row the same all-zero id. Filed by id, a
-difference would overwrite the record it is compared with. `path-keyed.ts` lists such lists; the
-copy command adds an aliased field to their rows, and the store files a row that carries it by its
-place in its parent. Add to that list before selecting another field whose items reuse ids.
+## An id must be an object's own
+
+Relay keeps one record per `id`, so an object that carries another object's id overwrites it in the
+store. The API had one such case: `LedgerValidation.differences` gives each proposed record the id
+of the stored record it would replace, and every new one the same all-zero id. The schema now has
+`proposedRecords` for that list, of a type with no `id` (the stored record is named by
+`replacesRecordId`), which the store files by its place. `ledger-proposals.test.ts` runs both
+through Relay's store. Before selecting a field here, check that its objects have ids of their own
+or none.
 
 ## What is shared with the urql screens
 

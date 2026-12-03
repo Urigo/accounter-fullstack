@@ -17,6 +17,7 @@ import { Button } from '../../components/ui/button.js';
 import { wasSentRecently } from '../network.js';
 import { ChargeExpansionPanel } from './charge-expansion-panel.js';
 import { chargeExpansionBatchQuery, chargeExpansionQuery } from './charge-expansion.js';
+import { noteRowOpened } from './prefetch-stats.js';
 
 /** The details of charges that were fetched together, by charge id. */
 export type BatchDetails = ReadonlyMap<string, ChargeExpansion_charge$key>;
@@ -62,6 +63,14 @@ export function RowExpansion({
       loadDetails();
     }
   }, [expandAll, loadDetails]);
+  // For judging the prefetch on real use: was this row asked for before it was opened?
+  useEffect(() => {
+    if (!expandAll) {
+      noteRowOpened(chargeId);
+    }
+    // Once per opening: the row is mounted while it is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const spinner = <AccounterBarSpinner className="my-5 self-center text-gray-900" />;
   const panel = (charge: ChargeExpansion_charge$key): ReactElement => (
