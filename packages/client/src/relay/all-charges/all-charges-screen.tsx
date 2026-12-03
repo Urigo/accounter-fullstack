@@ -10,6 +10,7 @@ import {
   type ReactElement,
 } from 'react';
 import { PanelTopClose, PanelTopOpen } from 'lucide-react';
+import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { fetchQuery, graphql, useLazyLoadQuery, useRelayEnvironment } from 'react-relay';
 import { createOperationDescriptor, getRequest } from 'relay-runtime';
 import type { RowSelectionState } from '@tanstack/react-table';
@@ -24,6 +25,7 @@ import {
 import { MergeChargesButton, Tooltip } from '../../components/common/index.js';
 import { PageLayout } from '../../components/layout/page-layout.js';
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
+import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.js';
 import { Button } from '../../components/ui/button.js';
 import { LoadingOverlay } from '../../components/ui/overlay.js';
 import type { ChargeFilter } from '../../gql/graphql.js';
@@ -86,6 +88,7 @@ const AllChargesScreen = (): ReactElement => {
   // Nothing is fetched until a filter is applied: the list is too large to load unfiltered.
   const isFilterApplied = !isObjectEmpty(filter);
 
+  const [attempt, setAttempt] = useState(0);
   // The list on screen, for the actions in the bar above it.
   const [list, setList] = useState<ChargesListHandle | null>(null);
 
@@ -145,15 +148,24 @@ const AllChargesScreen = (): ReactElement => {
   return (
     <PageLayout title="All Charges" description="Manage charges">
       {isFilterApplied ? (
-        <Suspense fallback={<AccounterBarSpinner className="self-center" />}>
-          <FilteredCharges
-            filter={filter}
-            rowSelection={rowSelection}
-            onRowSelectionChange={setRowSelection}
-            isAllOpened={isAllOpened}
-            onListHandle={setList}
-          />
-        </Suspense>
+        // A list that failed to load says so in place, with a way to try again. A new filter
+        // clears it too.
+        <ErrorBoundary
+          resetKeys={[filter]}
+          onReset={() => setAttempt(current => current + 1)}
+          fallbackRender={ListError}
+        >
+          <Suspense fallback={<AccounterBarSpinner className="self-center" />}>
+            <FilteredCharges
+              filter={filter}
+              attempt={attempt}
+              rowSelection={rowSelection}
+              onRowSelectionChange={setRowSelection}
+              isAllOpened={isAllOpened}
+              onListHandle={setList}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : (
         <span>Please apply filters</span>
       )}
@@ -163,8 +175,23 @@ const AllChargesScreen = (): ReactElement => {
 
 const noPage = (): void => undefined;
 
+function ListError({ resetErrorBoundary }: FallbackProps): ReactElement {
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>The charges could not be loaded</AlertTitle>
+      <AlertDescription>
+        <Button variant="outline" size="sm" onClick={resetErrorBoundary}>
+          Try again
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 type FilteredChargesProps = {
   filter: ChargeFilter;
+  /** Counts the tries after a failure; a new number makes the screen ask the server again. */
+  attempt: number;
   rowSelection: RowSelectionState;
   onRowSelectionChange: React.Dispatch<React.SetStateAction<RowSelectionState>>;
   isAllOpened: boolean;
@@ -173,6 +200,7 @@ type FilteredChargesProps = {
 
 function FilteredCharges({
   filter,
+  attempt,
   onListHandle,
   ...listProps
 }: FilteredChargesProps): ReactElement {
@@ -184,6 +212,8 @@ function FilteredCharges({
   // once, with no request.
   const data = useLazyLoadQuery<AllChargesScreenQuery>(allChargesQuery, variables, {
     fetchPolicy: 'store-or-network',
+    // Relay keeps a failed read; a new key makes it read again.
+    fetchKey: attempt,
   });
 
   const list = useRef<ChargesListHandle | null>(null);

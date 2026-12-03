@@ -222,6 +222,9 @@ test('clearing the filter shows every charge, newest first', async ({ page }) =>
   // Only the sort order is left, so nothing narrows the list: a full first window, newest first.
   // The mergeable and editable charges are the newest, but their tests may already have changed
   // them, so the assertion is on the other groups.
+  // The previous filter's rows stay on screen until the new ones are in, and they too are one
+  // full window. The total is what tells the two apart.
+  await expect(chargesCount(page)).not.toHaveText('Showing 30 of 30 charges');
   await expect.poll(async () => (await shownCharges(page)).length).toBe(WINDOW_SIZE);
   const shown = await shownCharges(page);
   const globex = shown.filter(name => name.startsWith('Globex'));
@@ -266,6 +269,35 @@ test('a page number left in an old link is ignored', async ({ page }) => {
   await expectCharges(page, firstWindows(ACME, 1));
   await settle(page);
   expect(calls).toEqual([{ after: 0, first: WINDOW_SIZE, filters: ACME_FILTER }]);
+});
+
+test('a list that fails to load says so, and loads on a second try', async ({ page }) => {
+  let fail = true;
+  await page.route('**/graphql**', async route => {
+    if (fail && isChargesList(route.request())) {
+      await route.fulfill({ json: { errors: [{ message: 'The list is unavailable' }] } });
+      return;
+    }
+    await route.continue();
+  });
+  const calls = trackChargesList(page);
+
+  await page.goto(chargesUrl(GLOBEX_FILTER));
+  const alert = page.getByRole('alert').filter({ hasText: 'The charges could not be loaded' });
+  await expect(alert).toBeVisible();
+  // The failure also raises the app's error toast, which this test expects.
+  await expect.poll(() => errorToasts(page)).not.toEqual([]);
+  await page.evaluate(() => window.__e2eErrorToasts?.splice(0));
+
+  fail = false;
+  await alert.getByRole('button', { name: 'Try again' }).click();
+
+  await expectCharges(page, GLOBEX.descriptions);
+  await settle(page);
+  // The loader's request and the screen's own failed (one request when the screen was in time to
+  // join the loader's), then the second try.
+  expect(calls.length).toBeGreaterThanOrEqual(2);
+  expect(calls.length).toBeLessThanOrEqual(3);
 });
 
 test('expanding a row shows the charge’s details under it', async ({ page }) => {
