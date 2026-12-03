@@ -113,4 +113,11 @@ export const financialEntitiesResolvers: FinancialEntitiesModule.Resolvers &
     debitAccount1: ledgerCounterparty('DebitAccount1'),
     debitAccount2: ledgerCounterparty('DebitAccount2'),
   },
+  // A proposed record is the same row shape as a stored one, so its accounts resolve alike.
+  ProposedLedgerRecord: {
+    creditAccount1: ledgerCounterparty('CreditAccount1'),
+    creditAccount2: ledgerCounterparty('CreditAccount2'),
+    debitAccount1: ledgerCounterparty('DebitAccount1'),
+    debitAccount2: ledgerCounterparty('DebitAccount2'),
+  },
 };

@@ -4,6 +4,7 @@ import { createOperationDescriptor, getRequest } from 'relay-runtime';
 import type { ChargeExpansionQuery } from '../__generated__/ChargeExpansionQuery.graphql.js';
 import { QUIET_REQUEST, wasSentRecently } from '../network.js';
 import { chargeExpansionQuery } from './charge-expansion.js';
+import { notePrefetch } from './prefetch-stats.js';
 
 /**
  * Fetching a charge's details before its row is opened.
@@ -154,6 +155,7 @@ export function usePrefetchChargeDetails(): (chargeId: string) => void {
       const hold = environment.retain(createOperationDescriptor(request, variables));
       setTimeout(() => hold.dispose(), HOLD_MS);
 
+      notePrefetch(chargeId);
       pending.current.add(chargeId);
       const settled = (): void => {
         pending.current.delete(chargeId);

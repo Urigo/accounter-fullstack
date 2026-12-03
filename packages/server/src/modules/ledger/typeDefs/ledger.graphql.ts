@@ -80,6 +80,24 @@ export default gql`
     reference: String
   }
 
+  " a ledger record as generating the charge's ledger again would write it; it is not stored, so it has no id of its own "
+  type ProposedLedgerRecord {
+    " the stored record this one would replace; null for a record that would be added "
+    replacesRecordId: UUID
+    debitAmount1: FinancialAmount
+    debitAmount2: FinancialAmount
+    creditAmount1: FinancialAmount
+    creditAmount2: FinancialAmount
+    localCurrencyDebitAmount1: FinancialAmount!
+    localCurrencyDebitAmount2: FinancialAmount
+    localCurrencyCreditAmount1: FinancialAmount!
+    localCurrencyCreditAmount2: FinancialAmount
+    invoiceDate: TimelessDate!
+    valueDate: TimelessDate!
+    description: String
+    reference: String
+  }
+
   extend interface Charge {
     " ledger records linked to the charge "
     ledger: Ledger!
@@ -157,6 +175,11 @@ export default gql`
     isValid: Boolean!
     matches: [UUID!]!
     differences: [LedgerRecord!]!
+      @deprecated(
+        reason: "use proposedRecords: each of these carries the id of the stored record it would replace (or an all-zero id), not an id of its own"
+      )
+    " what generating the ledger again would change: a replacement for each stored record that differs, and each record that would be added "
+    proposedRecords: [ProposedLedgerRecord!]!
     errors: [String!]!
     " securities tax categories the tenant has yet to configure to generate this ledger "
     missingSecuritiesTaxCategories: [SecuritiesTaxCategoryKey!]!

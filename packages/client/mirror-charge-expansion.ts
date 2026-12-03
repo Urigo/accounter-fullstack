@@ -5,12 +5,10 @@ import {
   print,
   type DirectiveNode,
   type DocumentNode,
-  type FieldNode,
   type FragmentDefinitionNode,
   type SelectionNode,
   type SelectionSetNode,
 } from 'graphql';
-import { PATH_KEYED_ALIAS, PATH_KEYED_LISTS } from './src/relay/path-keyed.js';
 
 /**
  * Writes the Relay fragments of a charge's expanded details (`src/relay/all-charges/
@@ -32,8 +30,6 @@ import { PATH_KEYED_ALIAS, PATH_KEYED_LISTS } from './src/relay/path-keyed.js';
  * - Reading a deferred fragment suspends until it arrives, so everything deferred becomes a Relay
  *   fragment of its own (a "part"), read by its own component. That includes the inline fragments
  *   urql defers in place: they are moved into a fragment on the object they sit on.
- * - Relay files every object under its `id`. The few lists whose items carry an id that is not
- *   their own (`src/relay/path-keyed.ts`) get an extra aliased field that says so.
  */
 
 /** A deferred piece of the details: a fragment the screen reads on its own. */
@@ -73,21 +69,6 @@ function fragmentNode(
   };
 }
 
-/** `relayKeyedByPath: __typename`: marks an object for the store to file by its place. */
-const PATH_KEYED_FIELD: FieldNode = {
-  kind: Kind.FIELD,
-  alias: name(PATH_KEYED_ALIAS),
-  name: name('__typename'),
-};
-
-function isPathKeyed(fieldNames: string[]): boolean {
-  return PATH_KEYED_LISTS.some(
-    list =>
-      list.length <= fieldNames.length &&
-      list.every((fieldName, index) => fieldNames.at(index - list.length) === fieldName),
-  );
-}
-
 export function mirrorChargeExpansion(document: DocumentNode): MirroredExpansion {
   const fragments = new Map<string, FragmentDefinitionNode>();
   for (const definition of document.definitions) {
@@ -113,8 +94,6 @@ export function mirrorChargeExpansion(document: DocumentNode): MirroredExpansion
     owner: string | null,
     fieldPath: string[],
     splitDeferred: boolean,
-    // The names of the fields that lead here from the charge, whatever part they are in.
-    fieldNames: string[] = [],
   ): SelectionSetNode => ({
     kind: Kind.SELECTION_SET,
     selections: selectionSet.selections.map((selection): SelectionNode => {
@@ -123,19 +102,9 @@ export function mirrorChargeExpansion(document: DocumentNode): MirroredExpansion
           return selection;
         }
         const key = selection.alias?.value ?? selection.name.value;
-        const names = [...fieldNames, selection.name.value];
-        const copied = copy(
-          selection.selectionSet,
-          owner,
-          [...fieldPath, key],
-          splitDeferred,
-          names,
-        );
         return {
           ...selection,
-          selectionSet: isPathKeyed(names)
-            ? { ...copied, selections: [PATH_KEYED_FIELD, ...copied.selections] }
-            : copied,
+          selectionSet: copy(selection.selectionSet, owner, [...fieldPath, key], splitDeferred),
         };
       }
 
@@ -169,7 +138,7 @@ export function mirrorChargeExpansion(document: DocumentNode): MirroredExpansion
         part.fragment = fragmentNode(
           fragmentName,
           type,
-          copy(target.selectionSet, partName, [], isSpread, fieldNames),
+          copy(target.selectionSet, partName, [], isSpread),
         );
         return {
           kind: Kind.FRAGMENT_SPREAD,
@@ -182,7 +151,7 @@ export function mirrorChargeExpansion(document: DocumentNode): MirroredExpansion
         kind: Kind.INLINE_FRAGMENT,
         typeCondition: target.typeCondition,
         directives: directives.filter(directive => !isDefer(directive)),
-        selectionSet: copy(target.selectionSet, owner, fieldPath, splitDeferred, fieldNames),
+        selectionSet: copy(target.selectionSet, owner, fieldPath, splitDeferred),
       };
     }),
   });

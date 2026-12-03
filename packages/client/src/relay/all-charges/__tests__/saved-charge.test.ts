@@ -5,7 +5,6 @@ import { Environment, Network, Observable, RecordSource, Store } from 'relay-run
 import { describe, expect, it } from 'vitest';
 import type { SavedCharge } from '../../../components/charges/charges-table.js';
 import { ChargeMutationResultFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getDataID } from '../../path-keyed.js';
 import { writeAccountantApproval, writeSavedCharge } from '../charge-rows.js';
 
 /**
@@ -21,7 +20,6 @@ function environmentForWrites(): Environment {
     network: Network.create(() => Observable.create(() => undefined)),
     // Nothing holds the written data either, so the store must not collect it.
     store: new Store(new RecordSource(), { gcScheduler: () => undefined }),
-    getDataID: value => getDataID(value) as string,
   });
 }
 

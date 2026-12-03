@@ -237,6 +237,7 @@ export default [
               'PriceIndexLinkage',
               'PriceIndexSyncResult',
               'PriceIndexValue',
+              'ProposedLedgerRecord',
               'Report1214Amount',
               'Report1214AmountOverride',
               'Report1214Attachments',
