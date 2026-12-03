@@ -12,7 +12,7 @@ export const config = { visibleBrowser: false, expandData: true } as Config;
 
 export interface FakePage {
   page: { locator: Mock; reload: Mock; goto: Mock };
-  locator: { first: Mock; waitFor: Mock; click: Mock; fill: Mock; evaluate: Mock };
+  locator: { first: Mock; waitFor: Mock; click: Mock; fill: Mock; evaluate: Mock; count: Mock };
 }
 
 /**
@@ -26,6 +26,7 @@ export const createFakePage = (): FakePage => {
     click: vi.fn().mockResolvedValue(undefined),
     fill: vi.fn().mockResolvedValue(undefined),
     evaluate: vi.fn().mockResolvedValue({}),
+    count: vi.fn().mockResolvedValue(1),
   };
   locator.first.mockReturnValue(locator);
   const page = {

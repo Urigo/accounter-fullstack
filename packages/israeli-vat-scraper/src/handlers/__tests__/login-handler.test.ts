@@ -13,6 +13,10 @@ beforeEach(() => {
     events.push(`goto ${url}`);
     return null;
   });
+  fake.page.locator.mockImplementation((selector: string) => {
+    events.push(`locator ${selector}`);
+    return fake.locator;
+  });
   fake.locator.waitFor.mockImplementation(async () => {
     events.push('wait');
   });
@@ -30,10 +34,15 @@ describe('login', () => {
 
     expect(events).toEqual([
       'goto https://www.misim.gov.il/emdvhmfrt/wLogOnMaam.aspx',
+      'locator #LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit',
       'wait',
+      'locator #LogonMaam1_EmTwbCtlLogonMaam_TxtMisOsek',
       'fill 123456789',
+      'locator #LogonMaam1_EmTwbCtlLogonMaam_TxtKodUser',
       'fill user',
+      'locator #LogonMaam1_EmTwbCtlLogonMaam_TxtPassword',
       'fill secret',
+      'locator #LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit',
       'click',
     ]);
     expect(fake.page.goto).toHaveBeenCalledWith(expect.any(String), { waitUntil: 'load' });
