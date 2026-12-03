@@ -1,0 +1,12 @@
+{
+  // Typechecks the Payoneer import CLI against its generated operation types (`scripts/gql`),
+  // which the root tsconfig would also do but CI never runs it. Goes away with the script once
+  // the import moves into scraper-app (#5168).
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "tsBuildInfoFile": "../node_modules/.cache/tsbuildinfo/scripts-payoneer-import.tsbuildinfo"
+  },
+  "include": ["payoneer-import.ts", "__tests__/payoneer-import.test.ts"],
+  "exclude": []
+}

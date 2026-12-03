@@ -168,7 +168,9 @@ export class PayoneerScraperIngestionProvider {
       targetAccount: t.targetAccount ?? null,
       grossAmount: t.grossAmount ?? null,
       amountSent: t.amountSent ?? null,
-      rawData: t.rawData ? JSON.parse(t.rawData) : null,
+      // passed through as text for Postgres to parse into the JSONB column, like Otsar HaHayal's
+      // `drillDownData`: malformed JSON then fails as invalid data rather than a server error
+      rawData: t.rawData ?? null,
     }));
 
     const result = await uploadPayoneerTransactions.run({ transactions: params }, this.db);

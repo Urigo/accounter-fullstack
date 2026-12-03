@@ -101,6 +101,7 @@ jobs:
             packages/email-ingestion-gateway/src/gql
             packages/mcp-server/src/gql
             packages/scraper-app/src/server/gql
+            scripts/gql
           # The gateway's own GraphQL documents are a codegen input, so they belong in
           # the key now that its `src/gql` is in the cached paths. Without them, editing
           # only `graphql/mutations.ts` is a cache hit and the typecheck below validates
@@ -121,7 +122,7 @@ jobs:
             'packages/scraper-app/src/server/graphql/mutations.ts',
             'packages/email-ingestion-gateway/src/graphql/mutations.ts',
             'packages/mcp-server/src/tools/*.ts', 'packages/mcp-server/src/tools/reports/*.ts',
-            'packages/mcp-server/src/upstream/*.ts') }}
+            'packages/mcp-server/src/upstream/*.ts', 'scripts/payoneer-import.ts') }}
           restore-keys: |
             graphql-codegen-${{ runner.os }}-
 
@@ -142,6 +143,13 @@ jobs:
       # otherwise reach production unopposed.
       - name: Typecheck email-ingestion-gateway
         run: yarn workspace @accounter/email-ingestion-gateway typecheck
+
+      # The Payoneer import CLI posts its upload mutation with `fetch` and types it with the
+      # codegen output in `scripts/gql`. Nothing else compiles `scripts/`, so without this a
+      # schema change that adds a required input field would pass CI and fail only on import.
+      # Remove with the script once the import moves into scraper-app (#5168).
+      - name: Typecheck Payoneer import script
+        run: yarn payoneer:import:typecheck
 
       - name: Cache PgTyped Generated Types
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

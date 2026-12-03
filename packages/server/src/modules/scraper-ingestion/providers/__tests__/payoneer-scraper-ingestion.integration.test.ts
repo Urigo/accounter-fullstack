@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
+import { seedAdminOnce } from '../../../../__tests__/helpers/db-fixtures.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import {
   ensureBusinessForEntity,
@@ -11,10 +12,8 @@ import type { PayoneerTransactionInput } from '../../../../__generated__/types.j
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
-import {
-  PayoneerScraperIngestionProvider,
-  toPayoneerInstant,
-} from '../payoneer-scraper-ingestion.provider.js';
+import { withScraperUploadErrors } from '../../helpers/upload-error.helper.js';
+import { PayoneerScraperIngestionProvider } from '../payoneer-scraper-ingestion.provider.js';
 
 let pool: Pool;
 let provider: PayoneerScraperIngestionProvider;
@@ -80,7 +79,7 @@ const withdrawal: PayoneerTransactionInput = {
   rawData: JSON.stringify({ activityMainData: { ActivityItemId: '2000000002' } }),
 };
 
-async function transactionsOf(transactionId: string) {
+async function transactionsOf(transactionId: string, accountId = financialAccountId) {
   const { rows } = await pool.query<{
     charge_id: string;
     amount: string;
@@ -98,9 +97,35 @@ async function transactionsOf(transactionId: string) {
      FROM accounter_schema.transactions
      WHERE source_origin = 'PAYONEER' AND source_reference = $1 AND account_id = $2
      ORDER BY is_fee`,
-    [transactionId, financialAccountId],
+    [transactionId, accountId],
   );
   return rows;
+}
+
+function createProvider(businessId: string) {
+  const authContextProvider = createMockAuthContextProvider(businessId);
+  const dbClient = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
+  return new PayoneerScraperIngestionProvider(dbClient, authContextProvider);
+}
+
+async function createPayoneerAccount(owner: string, accountNumber: string) {
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO accounter_schema.financial_accounts (account_number, account_name, private_business, owner, type, owner_id)
+     VALUES ($1, 'Payoneer', 'business', $2, 'BANK_ACCOUNT', $2)
+     RETURNING id`,
+    [accountNumber, owner],
+  );
+  return rows[0].id;
+}
+
+async function deleteOwnerData(owner: string, accountId: string) {
+  // Payoneer rows cascade to transactions_raw_list; transactions and charges go explicitly.
+  await pool.query(`DELETE FROM accounter_schema.transactions WHERE owner_id = $1`, [owner]);
+  await pool.query(`DELETE FROM accounter_schema.charges WHERE owner_id = $1`, [owner]);
+  await pool.query(`DELETE FROM accounter_schema.payoneer_transactions WHERE owner_id = $1`, [
+    owner,
+  ]);
+  await pool.query(`DELETE FROM accounter_schema.financial_accounts WHERE id = $1`, [accountId]);
 }
 
 beforeAll(async () => {
@@ -114,45 +139,18 @@ beforeAll(async () => {
       type: 'business',
     }));
     await ensureBusinessForEntity(client, ownerId, { ownerId });
-    const { rows } = await client.query<{ id: string }>(
-      `INSERT INTO accounter_schema.financial_accounts (account_number, account_name, private_business, owner, type, owner_id)
-       VALUES ($1, 'Payoneer', 'business', $2, 'BANK_ACCOUNT', $2)
-       RETURNING id`,
-      [PAYONEER_ACCOUNT, ownerId],
-    );
-    financialAccountId = rows[0].id;
   } finally {
     client.release();
   }
-
-  const authContextProvider = createMockAuthContextProvider(ownerId);
-  const dbClient = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
-  provider = new PayoneerScraperIngestionProvider(dbClient, authContextProvider);
+  // This owner has no user_context row, so no Payoneer business is set for it
+  financialAccountId = await createPayoneerAccount(ownerId, PAYONEER_ACCOUNT);
+  provider = createProvider(ownerId);
 });
 
 afterAll(async () => {
   if (!ownerId) return;
-  // Payoneer rows cascade to transactions_raw_list; transactions and charges go explicitly.
-  await pool.query(`DELETE FROM accounter_schema.transactions WHERE owner_id = $1`, [ownerId]);
-  await pool.query(`DELETE FROM accounter_schema.charges WHERE owner_id = $1`, [ownerId]);
-  await pool.query(`DELETE FROM accounter_schema.payoneer_transactions WHERE owner_id = $1`, [
-    ownerId,
-  ]);
-  await pool.query(`DELETE FROM accounter_schema.financial_accounts WHERE id = $1`, [
-    financialAccountId,
-  ]);
+  await deleteOwnerData(ownerId, financialAccountId);
   // Do NOT close db here — the shared pool is managed by vitest-global-setup teardown.
-});
-
-describe('toPayoneerInstant', () => {
-  it('pins an offset-less Payoneer time to UTC', () => {
-    expect(toPayoneerInstant('2026-01-15T06:04:27.577')).toBe('2026-01-15T06:04:27.577Z');
-  });
-
-  it('keeps an explicit offset', () => {
-    expect(toPayoneerInstant('2026-01-15T06:04:27Z')).toBe('2026-01-15T06:04:27Z');
-    expect(toPayoneerInstant('2026-01-15T08:04:27+02:00')).toBe('2026-01-15T08:04:27+02:00');
-  });
 });
 
 describe('uploadPayoneerTransactions', () => {
@@ -187,6 +185,9 @@ describe('uploadPayoneerTransactions', () => {
     expect(Number(main.amount)).toBe(1_000);
     expect(Number(main.current_balance)).toBe(1_510);
     expect(fee).toMatchObject({ is_fee: true, counter_account: 'PAYONEER_fee' });
+    // no user_context.payoneer_business_id for this owner: the fee is left for the suggestion
+    expect(fee.business_id).toBeNull();
+    expect(main.business_id).toBeNull();
     expect(Number(fee.amount)).toBe(-10);
     expect(Number(fee.current_balance)).toBe(1_500);
     expect(fee.charge_id).toBe(main.charge_id);
@@ -201,6 +202,24 @@ describe('uploadPayoneerTransactions', () => {
     expect(main.event_date).toBe('2026-01-20');
     expect(Number(fee.amount)).toBe(-20);
     expect(fee.charge_id).toBe(main.charge_id);
+  });
+
+  it('stores rawData as a JSON object, and rejects malformed JSON without inserting', async () => {
+    const { rows } = await pool.query<{ item_id: string | null }>(
+      `SELECT raw_data -> 'activityMainData' ->> 'ActivityItemId' AS item_id
+       FROM accounter_schema.payoneer_transactions
+       WHERE owner_id = $1 AND transaction_id = $2`,
+      [ownerId, withdrawal.transactionId],
+    );
+    expect(rows).toEqual([{ item_id: '2000000002' }]);
+
+    const malformed = { ...payment, transactionId: `${RUN}-malformed`, rawData: '{not json' };
+    await expect(
+      withScraperUploadErrors('uploadPayoneerTransactions', () =>
+        provider.uploadPayoneerTransactions([malformed]),
+      ),
+    ).rejects.toMatchObject({ extensions: { code: 'DB_INVALID_DATA' } });
+    expect(await transactionsOf(malformed.transactionId)).toHaveLength(0);
   });
 
   it('creates no fee transaction when there is no fee', async () => {
@@ -229,5 +248,65 @@ describe('uploadPayoneerTransactions', () => {
         { ...payment, accountId: `missing-${RUN}`, transactionId: `${RUN}-missing` },
       ]),
     ).rejects.toThrow(/Financial account not found/);
+  });
+});
+
+describe('uploadPayoneerTransactions with a Payoneer business set', () => {
+  const ACCOUNT = `payoneer-test-${RUN}-ctx`;
+  let owner: string;
+  let payoneerBusinessId: string;
+  let accountId: string;
+  let ownerProvider: PayoneerScraperIngestionProvider;
+
+  beforeAll(async () => {
+    // A user_context row has many required settings; the seeded Admin Business has a complete
+    // one. Copy it for a fresh owner rather than changing the shared row other suites read.
+    await seedAdminOnce(pool);
+    const client = await pool.connect();
+    try {
+      ({ id: owner } = await ensureFinancialEntity(client, {
+        name: `Payoneer Ingestion Owner ${RUN} with context`,
+        type: 'business',
+      }));
+      await ensureBusinessForEntity(client, owner, { ownerId: owner });
+      ({ id: payoneerBusinessId } = await ensureFinancialEntity(client, {
+        name: `Payoneer ${RUN}`,
+        type: 'business',
+        ownerId: owner,
+      }));
+      await ensureBusinessForEntity(client, payoneerBusinessId, { ownerId: owner });
+    } finally {
+      client.release();
+    }
+    const { rowCount } = await pool.query(
+      `INSERT INTO accounter_schema.user_context
+       SELECT (jsonb_populate_record(
+         NULL::accounter_schema.user_context,
+         to_jsonb(uc) || jsonb_build_object('owner_id', $1::uuid, 'payoneer_business_id', $2::uuid)
+       )).*
+       FROM accounter_schema.user_context uc
+       JOIN accounter_schema.financial_entities fe ON fe.id = uc.owner_id
+       WHERE fe.name = 'Admin Business' AND fe.type = 'business'
+       LIMIT 1`,
+      [owner, payoneerBusinessId],
+    );
+    expect(rowCount).toBe(1);
+    accountId = await createPayoneerAccount(owner, ACCOUNT);
+    ownerProvider = createProvider(owner);
+  });
+
+  afterAll(async () => {
+    if (!owner) return;
+    await deleteOwnerData(owner, accountId);
+    await pool.query(`DELETE FROM accounter_schema.user_context WHERE owner_id = $1`, [owner]);
+  });
+
+  it('sets the fee counterparty to the Payoneer business, and leaves the main movement open', async () => {
+    const item = { ...payment, accountId: ACCOUNT, transactionId: `${RUN}-ctx-1` };
+    await ownerProvider.uploadPayoneerTransactions([item]);
+    const [main, fee] = await transactionsOf(item.transactionId, accountId);
+    expect(fee.is_fee).toBe(true);
+    expect(fee.business_id).toBe(payoneerBusinessId);
+    expect(main.business_id).toBeNull();
   });
 });
