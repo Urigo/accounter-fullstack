@@ -62,7 +62,7 @@ export class monthExpansionRecordsHandler {
 
       this.prompt.update(this.location, 'Fetching details', logger);
       for (let i = 0; i < records.length; i++) {
-        const details = await this.getRecordDetails(i, logger);
+        const details = await this.getRecordDetails(this.page, i, logger);
         if (!details) {
           throw new Error(`Failed to fetch details for record ${i + 1} of ${records.length}`);
         }
@@ -81,42 +81,22 @@ export class monthExpansionRecordsHandler {
   };
 
   private getRecordDetails = async (
+    page: Page,
     index: number,
     logger: Logger,
   ): Promise<ReportInputRecordDetails | undefined> => {
     try {
-      if (!this.page) {
-        this.page = await newPageByMonth(
-          this.config.visibleBrowser,
-          this.location[0] as string,
-          this.index,
-          logger,
-        );
-
-        await waitAndClick(this.page, this.tabSelector, logger);
-
-        await waitAndClick(
-          this.page,
-          `#tblSikum > tbody > tr:nth-child(${this.index}) > td:nth-child(${this.secondaryIndex}) > a`,
-          logger,
-        );
-      }
-
-      await waitAndClick(
-        this.page,
-        `#ContentUsersPage_dgHeshboniot_btnPratimNosafim_${index}`,
-        logger,
-      );
+      await waitAndClick(page, `#ContentUsersPage_dgHeshboniot_btnPratimNosafim_${index}`, logger);
 
       const detailsTable = await waitForSelectorPlus(
-        this.page,
+        page,
         '#ContentUsersPage_ucPratimNosafimHsb1_TblPerutHeshbonit',
         logger,
       );
 
       const details = await detailsTable.evaluate(getReportExpansionInputRecordDetails);
 
-      await waitAndClick(this.page, '#BtnCloseDlgPrtNsf', logger);
+      await waitAndClick(page, '#BtnCloseDlgPrtNsf', logger);
       return details;
     } catch (e) {
       this.prompt.addError([...this.location, 'Details'], (e as Error)?.message || e, logger);

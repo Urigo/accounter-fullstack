@@ -5,7 +5,6 @@ import {
   newHomePage,
   newPageByMonth,
   newPageByYear,
-  USER_AGENT,
 } from '../browser-util.js';
 import type { Logger } from '../types.js';
 
@@ -58,11 +57,13 @@ describe('newHomePage', () => {
     expect(mocks.launch).toHaveBeenCalledWith({ headless: false });
   });
 
-  it('sets the user agent on the browser context', async () => {
+  it('sets the user agent and the viewport on the browser context', async () => {
     await newHomePage(false, logger);
 
-    expect(mocks.browser.newContext).toHaveBeenCalledWith({ userAgent: USER_AGENT });
-    expect(USER_AGENT).toContain('Chrome/68.0.3419.0');
+    expect(mocks.browser.newContext).toHaveBeenCalledWith({
+      userAgent: expect.stringContaining('Chrome/68.0.3419.0'),
+      viewport: { width: 800, height: 600 },
+    });
   });
 
   it('logs in, then navigates to the reports page, and returns the page', async () => {
@@ -72,7 +73,7 @@ describe('newHomePage', () => {
     expect(mocks.login).toHaveBeenCalledWith(mocks.page, logger);
     expect(mocks.page.goto).toHaveBeenCalledWith(
       'https://www.misim.gov.il/emdvhmfrt/wViewDuchot.aspx',
-      { waitUntil: 'domcontentloaded' },
+      { waitUntil: 'load' },
     );
     expect(mocks.login.mock.invocationCallOrder[0]!).toBeLessThan(
       mocks.page.goto.mock.invocationCallOrder[0]!,
@@ -159,7 +160,7 @@ describe('newPageByMonth', () => {
     mocks.waitAndClick.mockRejectedValue(new Error('boom'));
 
     await expect(newPageByMonth(false, '2024', 0, logger)).rejects.toThrow(
-      'newPageByYear - navigateYearToMonth - boom',
+      'newPageByMonth - navigateYearToMonth - boom',
     );
     expect(mocks.browser.close).toHaveBeenCalledTimes(1);
   });

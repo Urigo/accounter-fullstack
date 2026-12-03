@@ -29,7 +29,7 @@ export class MonthFixesHandler {
         logger,
       );
 
-      const button = this.page.locator('#ContentUsersPage_lnkHeshboniotBeforeTikun');
+      const button = this.page.locator('#ContentUsersPage_lnkHeshboniotBeforeTikun').first();
       const buttonFound = await button.waitFor({ state: 'attached' }).then(
         () => true,
         () => false,

@@ -3,7 +3,7 @@ import { login } from '../handlers/login-handler.js';
 import { waitAndClick, waitForSelectorPlus } from './page-util.js';
 import type { Logger } from './types.js';
 
-export const USER_AGENT =
+const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/68.0.3419.0 Safari/537.36';
 
 const closeBrowser = async (browser: Browser | null | undefined): Promise<void> => {
@@ -48,7 +48,7 @@ export const newPageByMonth = async (
 
     return page;
   } catch (e) {
-    throw new Error(`newPageByYear - ${(e as Error)?.message}`, { cause: e });
+    throw new Error(`newPageByMonth - ${(e as Error)?.message}`, { cause: e });
   }
 };
 
@@ -95,14 +95,18 @@ export const newHomePage = async (showBrowser: boolean, logger: Logger): Promise
       headless: !showBrowser,
     });
     try {
-      const context = await browser.newContext({ userAgent: USER_AGENT });
+      const context = await browser.newContext({
+        userAgent: USER_AGENT,
+        // Puppeteer's default viewport
+        viewport: { width: 800, height: 600 },
+      });
       const page = await context.newPage();
 
       await login(page, logger);
 
-      // Callers wait for the elements they need, so there is no need to wait for the network to settle
+      // Wait for `load`: the page's onload scripts can reset form fields that are set right after
       await page.goto('https://www.misim.gov.il/emdvhmfrt/wViewDuchot.aspx', {
-        waitUntil: 'domcontentloaded',
+        waitUntil: 'load',
       });
 
       return page;

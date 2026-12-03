@@ -82,7 +82,12 @@ export class YearHandler {
 
       await waitForSelectorPlus(this.page, '#ContentUsersPage_TblDuhot', logger);
 
-      const reports = await this.page.locator('#dgDuchot').evaluate(getReportsTable);
+      // Fail at once when the table is missing, rather than waiting for the evaluate to time out
+      const reportsTable = this.page.locator('#dgDuchot').first();
+      if ((await reportsTable.count()) === 0) {
+        throw new Error('Reports table #dgDuchot not found');
+      }
+      const reports = await reportsTable.evaluate(getReportsTable);
 
       await closePageBrowser(this.page);
 

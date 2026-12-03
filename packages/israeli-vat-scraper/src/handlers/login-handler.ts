@@ -25,17 +25,17 @@ export const updateCredentials = (credentials: UserCredentials): void => {
 export const login = async (page: Page, logger: Logger): Promise<void> => {
   try {
     await page.goto('https://www.misim.gov.il/emdvhmfrt/wLogOnMaam.aspx', {
-      waitUntil: 'domcontentloaded',
+      waitUntil: 'load',
     });
     await waitForSelectorPlus(page, '#LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit', logger);
 
-    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtMisOsek').fill(_creds.vatNumber);
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtMisOsek').first().fill(_creds.vatNumber);
 
-    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtKodUser').fill(_creds.userCode);
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtKodUser').first().fill(_creds.userCode);
 
-    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtPassword').fill(_creds.userPass);
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtPassword').first().fill(_creds.userPass);
 
-    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit').click();
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit').first().click();
 
     return;
   } catch (e) {
