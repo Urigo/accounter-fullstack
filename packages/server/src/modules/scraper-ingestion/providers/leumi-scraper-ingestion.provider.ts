@@ -15,17 +15,11 @@ import {
 } from '../helpers/account-not-set-up.helper.js';
 import { toCalendarDate } from '../helpers/utils.helper.js';
 import type {
-  IGetLeumiFinancialAccountsQuery,
   IUploadLeumiCreditCardTransactionsQuery,
   IUploadLeumiForeignTransactionsQuery,
   IUploadLeumiIlsTransactionsQuery,
 } from '../types.js';
-
-/** The business's accounts among the given numbers, as the insert triggers look them up. */
-const getLeumiFinancialAccounts = sql<IGetLeumiFinancialAccountsQuery>`
-  SELECT account_number, type
-  FROM accounter_schema.financial_accounts
-  WHERE owner_id = $ownerId AND account_number IN $$accountNumbers;`;
+import { ScraperAccountsProvider } from './scraper-accounts.provider.js';
 
 const uploadLeumiIlsTransactions = sql<IUploadLeumiIlsTransactionsQuery>`
   INSERT INTO accounter_schema.leumi_ils_account_transactions (
@@ -162,6 +156,7 @@ export class LeumiScraperIngestionProvider {
   constructor(
     private db: TenantAwareDBClient,
     private authContextProvider: AuthContextProvider,
+    private scraperAccountsProvider: ScraperAccountsProvider,
   ) {}
 
   private async getBusinessId() {
@@ -201,11 +196,7 @@ export class LeumiScraperIngestionProvider {
   ): Promise<void> {
     // Without a business the insert is refused by row-level security anyway.
     if (!ownerId) return;
-    const accountNumbers = [...new Set(numbers)];
-    const found = await getLeumiFinancialAccounts.run({ ownerId, accountNumbers }, this.db);
-    const missing = accountNumbers.filter(
-      number => !found.some(a => a.account_number === number && a.type === type),
-    );
+    const missing = await this.scraperAccountsProvider.missingAccounts(ownerId, numbers, type);
     if (missing.length === 0) return;
 
     const list = missing.join(', ');

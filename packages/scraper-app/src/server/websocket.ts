@@ -7,8 +7,8 @@ import {
 } from '@accounter/modern-poalim-scraper';
 import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
-import { registerDiscoveredAccounts } from './account-discovery.js';
-import { checkAccounts, type ValidatedPayload } from './check-accounts.js';
+import { AccountsGate } from './accounts-gate.js';
+import type { ValidatedPayload } from './check-accounts.js';
 import { filterPayload, type FilterableCreds } from './filter-payload.js';
 import {
   createUploadClient,
@@ -22,6 +22,7 @@ import { appendRun, recordSessionRun } from './history.js';
 import {
   accountsNotSetUpError,
   combineMissingAccounts,
+  leumiAccounterCandidates,
   NOT_SET_UP_WARNING,
   withLeumiDetails,
 } from './missing-accounts.js';
@@ -29,7 +30,7 @@ import { OtpManager } from './otp-manager.js';
 import type { CalPayload } from './payload-schemas/cal.schema.js';
 import type { DiscountPayload } from './payload-schemas/discount.schema.js';
 import type { MaxPayload } from './payload-schemas/max.schema.js';
-import { BlockedError, ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
+import { ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
 import { scrapeAmex, type MonthlyIsracardPayload as MonthlyAmexPayload } from './scrapers/amex.js';
 import { scrapeCal } from './scrapers/cal.js';
 import { scrapeCurrencyRates } from './scrapers/currency-rates.js';
@@ -39,10 +40,11 @@ import {
   scrapeIsracard,
   type MonthlyIsracardPayload,
 } from './scrapers/isracard.js';
-import { leumiProgressId, scrapeLeumi } from './scrapers/leumi.js';
+import { leumiProgressId, scrapeLeumi, type LeumiFound } from './scrapers/leumi.js';
 import { scrapeMax } from './scrapers/max.js';
 import { scrapeOtsarHahayal } from './scrapers/otsar-hahayal.js';
 import { scrapePoalim } from './scrapers/poalim.js';
+import { createSourceGate, type FoundAccounts } from './source-gate.js';
 import { getVault, isLocked } from './vault-store.js';
 import type { Vault } from './vault.js';
 
@@ -68,11 +70,30 @@ function collectSourceRefs(vault: Vault): SourceRef[] {
   ];
 }
 
+/** A Leumi scrape's accounts and cards, as the Accounts tab lists them. */
+function leumiFoundAccounts(found: LeumiFound): FoundAccounts {
+  return [
+    {
+      sourceType: 'leumi',
+      payload: found.accounts.map(a => ({ accountNumber: a.accountNumber })),
+    },
+    ...(found.cards.length > 0
+      ? [
+          {
+            sourceType: 'leumi-credit-card' as const,
+            payload: found.cards.map(c => ({ cardLast4: c.cardLast4 })),
+          },
+        ]
+      : []),
+  ];
+}
+
 function buildTask(
   src: SourceRef,
   vault: Vault,
   emit: (msg: ServerMessage) => void,
   otpManager: OtpManager,
+  accountsGate: AccountsGate,
   uploadClient: UploadClient | null,
   dateFrom: Date,
   dateTo: Date,
@@ -83,6 +104,15 @@ function buildTask(
     type: src.type,
     run: async () => {
       const headless = !vault.settings.showBrowser;
+      // Checks accounts as soon as a scraper has listed them, and holds the task while any need
+      // the user, so they are dealt with before the slow part rather than after it.
+      const gate = createSourceGate({
+        gate: accountsGate,
+        sourceId: src.id,
+        sourceType: src.type,
+        emit,
+        uploadClient,
+      });
       if (src.type === 'otsar-hahayal') {
         try {
           const creds = vault.otsarHahayalAccounts.find(a => a.id === src.id);
@@ -94,10 +124,12 @@ function buildTask(
             dateTo,
             headless,
             emit,
+            gate,
           );
 
-          // Register discovered accounts and check they're approved
-          // Merge ILS and foreign accounts — both are identified by account-branch
+          // The scraper already held for these as it found them; this only catches an account
+          // that shows up in the data but was not listed. ILS and foreign accounts are both
+          // identified by account-branch.
           const foreignAccountEntries = foreignData.map(d => ({
             account: `${String(d.metadata.account)}-${d.metadata.subAccount}`,
             branch: String(d.metadata.branch),
@@ -106,57 +138,21 @@ function buildTask(
             ...ilsData.map(d => ({ account: d.account.account, branch: d.account.branch })),
             ...foreignAccountEntries,
           ];
-          await registerDiscoveredAccounts('otsar-hahayal', creds.id, [accountPayload]);
-          const check = checkAccounts('otsar-hahayal', accountPayload, getVault().accountRecords);
-          if (check.unknown.length > 0) {
-            emit({
-              type: 'task-blocked',
-              sourceId: src.id,
-              sourceType: 'otsar-hahayal',
-              unknownAccounts: check.unknown,
-            });
-            throw new BlockedError(check.unknown);
-          }
-
-          // Filter out ignored bank accounts before uploading
-          const ignoredAccountIds = new Set(check.ignored);
+          const creditCardPayload = creditCardData.map(d => ({ card: d.card }));
+          const ignored = await gate([
+            { sourceType: 'otsar-hahayal', payload: accountPayload },
+            ...(creditCardPayload.length > 0
+              ? [{ sourceType: 'otsar-hahayal-credit-card' as const, payload: creditCardPayload }]
+              : []),
+          ]);
           const acceptedIlsData = ilsData.filter(
-            d => !ignoredAccountIds.has(`${d.account.branch}-${d.account.account}`),
+            d => !ignored.has(`${d.account.branch}-${d.account.account}`),
           );
           const acceptedForeignData = foreignData.filter(
             d =>
-              !ignoredAccountIds.has(
-                `${d.metadata.branch}-${d.metadata.account}-${d.metadata.subAccount}`,
-              ),
+              !ignored.has(`${d.metadata.branch}-${d.metadata.account}-${d.metadata.subAccount}`),
           );
-
-          // Register and validate credit cards separately
-          const creditCardPayload = creditCardData.map(d => ({ card: d.card }));
-          let acceptedCreditCardData = creditCardData;
-          if (creditCardPayload.length > 0) {
-            await registerDiscoveredAccounts('otsar-hahayal-credit-card', creds.id, [
-              creditCardPayload,
-            ]);
-            const ccCheck = checkAccounts(
-              'otsar-hahayal-credit-card',
-              creditCardPayload,
-              getVault().accountRecords,
-            );
-            if (ccCheck.unknown.length > 0) {
-              emit({
-                type: 'task-blocked',
-                sourceId: src.id,
-                sourceType: 'otsar-hahayal',
-                unknownAccounts: ccCheck.unknown,
-              });
-              throw new BlockedError(ccCheck.unknown);
-            }
-            // Filter out ignored credit cards before uploading
-            const ignoredCards = new Set(ccCheck.ignored);
-            acceptedCreditCardData = creditCardData.filter(
-              d => !ignoredCards.has(d.card.maskedPan),
-            );
-          }
+          const acceptedCreditCardData = creditCardData.filter(d => !ignored.has(d.card.maskedPan));
 
           if (!uploadClient)
             return {
@@ -264,58 +260,45 @@ function buildTask(
           const creds = vault.leumiAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Leumi account ${src.id} not found in vault`);
 
+          // Leumi lists the accounts and cards first: they are checked, here and in Accounter,
+          // before any transactions are read.
           const { ilsData, foreignData, creditCardData } = await scrapeLeumi(
             creds,
             dateFrom,
             dateTo,
             headless,
             emit,
+            found => gate(leumiFoundAccounts(found), leumiAccounterCandidates(found)),
           );
 
-          // Register the discovered accounts and check that each one is approved. The shekel
-          // account and every foreign-currency account are separate accounts at Leumi.
-          const accountPayload = [
-            ...ilsData.map(d => ({ accountNumber: d.accountNumber })),
-            ...foreignData.map(d => ({ accountNumber: d.accountNumber })),
-          ];
-          await registerDiscoveredAccounts('leumi', creds.id, [accountPayload]);
-          const check = checkAccounts('leumi', accountPayload, getVault().accountRecords);
-          if (check.unknown.length > 0) {
-            emit({
-              type: 'task-blocked',
-              sourceId: src.id,
-              sourceType: 'leumi',
-              unknownAccounts: check.unknown,
-            });
-            throw new BlockedError(check.unknown);
-          }
-          const ignoredAccounts = new Set(check.ignored);
-          const acceptedIlsData = ilsData.filter(d => !ignoredAccounts.has(d.accountNumber));
-          const acceptedForeignData = foreignData.filter(
-            d => !ignoredAccounts.has(d.accountNumber),
+          // The scraper skipped what the user ignores; this catches only what it could not
+          // check before reading. The shekel account and every foreign-currency account are
+          // separate accounts at Leumi.
+          const ignored = await gate(
+            leumiFoundAccounts({
+              accounts: [
+                ...ilsData.map(d => ({
+                  accountNumber: d.accountNumber,
+                  branchNumber: d.branchNumber,
+                  kind: 'ils' as const,
+                  currency: 'ILS',
+                })),
+                ...foreignData.map(d => ({
+                  accountNumber: d.accountNumber,
+                  branchNumber: d.branchNumber,
+                  kind: 'foreign' as const,
+                  currency: null,
+                })),
+              ],
+              cards: creditCardData.map(d => ({
+                cardLast4: d.cardLast4,
+                relatedAccountNumber: d.relatedAccountNumber,
+              })),
+            }),
           );
-
-          const creditCardPayload = creditCardData.map(d => ({ cardLast4: d.cardLast4 }));
-          let acceptedCreditCardData = creditCardData;
-          if (creditCardPayload.length > 0) {
-            await registerDiscoveredAccounts('leumi-credit-card', creds.id, [creditCardPayload]);
-            const ccCheck = checkAccounts(
-              'leumi-credit-card',
-              creditCardPayload,
-              getVault().accountRecords,
-            );
-            if (ccCheck.unknown.length > 0) {
-              emit({
-                type: 'task-blocked',
-                sourceId: src.id,
-                sourceType: 'leumi',
-                unknownAccounts: ccCheck.unknown,
-              });
-              throw new BlockedError(ccCheck.unknown);
-            }
-            const ignoredCards = new Set(ccCheck.ignored);
-            acceptedCreditCardData = creditCardData.filter(d => !ignoredCards.has(d.cardLast4));
-          }
+          const acceptedIlsData = ilsData.filter(d => !ignored.has(d.accountNumber));
+          const acceptedForeignData = foreignData.filter(d => !ignored.has(d.accountNumber));
+          const acceptedCreditCardData = creditCardData.filter(d => !ignored.has(d.cardLast4));
 
           if (!uploadClient)
             return {
@@ -469,6 +452,7 @@ function buildTask(
             headless,
             otpManager,
             emit,
+            gate,
           );
 
           if (!uploadClient)
@@ -735,6 +719,36 @@ function buildTask(
         }
       }
 
+      // Each source's own card/account filter (its settings) applies before any account check.
+      let filterCreds: FilterableCreds | undefined;
+      switch (src.type) {
+        case 'isracard':
+          filterCreds = vault.isracardAccounts.find(a => a.id === src.id);
+          break;
+        case 'amex':
+          filterCreds = vault.amexAccounts.find(a => a.id === src.id);
+          break;
+        case 'cal':
+          filterCreds = vault.calAccounts.find(a => a.id === src.id);
+          break;
+        case 'max':
+          filterCreds = vault.maxAccounts.find(a => a.id === src.id);
+          break;
+        case 'discount':
+          filterCreds = vault.discountAccounts.find(a => a.id === src.id);
+          break;
+      }
+
+      // Checks what each month read as soon as it is read, so an account that needs the user
+      // holds the scrape after the first month rather than failing it after the last.
+      const monthGate = (payload: ValidatedPayload) =>
+        gate([
+          {
+            sourceType: src.type,
+            payload: filterCreds ? filterPayload(src.type, payload, filterCreds) : payload,
+          },
+        ]);
+
       // isracard/amex return one payload per month; other scrapers return a single payload
       let isracardPayloads: (MonthlyIsracardPayload | MonthlyAmexPayload)[] | null = null;
       let payloads: ValidatedPayload[];
@@ -743,27 +757,41 @@ function buildTask(
         case 'isracard': {
           const creds = vault.isracardAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Isracard account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeIsracard(creds, dateFrom, dateTo, emit, headless);
+          isracardPayloads = await scrapeIsracard(
+            creds,
+            dateFrom,
+            dateTo,
+            emit,
+            headless,
+            monthGate,
+          );
           payloads = isracardPayloads.map(p => p.data);
           break;
         }
         case 'amex': {
           const creds = vault.amexAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Amex account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeAmex(creds, dateFrom, dateTo, emit, headless);
+          isracardPayloads = await scrapeAmex(creds, dateFrom, dateTo, emit, headless, monthGate);
           payloads = isracardPayloads.map(p => p.data);
           break;
         }
         case 'cal': {
           const creds = vault.calAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Cal account ${src.id} not found in vault`);
+          // A Cal source with its card's digits set is known from its settings: checked before
+          // signing in. Without them it reads every card of the login, checked after the read.
+          if (creds.last4Digits) {
+            await monthGate([
+              { card: creds.last4Digits, month: '', transactions: [] },
+            ] satisfies CalPayload);
+          }
           payloads = [await scrapeCal(creds, dateFrom, dateTo, emit, headless)];
           break;
         }
         case 'discount': {
           const creds = vault.discountAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Discount account ${src.id} not found in vault`);
-          payloads = [await scrapeDiscount(creds, dateFrom, dateTo, emit, headless)];
+          payloads = [await scrapeDiscount(creds, dateFrom, dateTo, emit, headless, monthGate)];
           break;
         }
         case 'max': {
@@ -788,46 +816,17 @@ function buildTask(
           changedTransactions: [],
         };
 
-      // Apply per-source accepted/ignored filter after validation, before account check
-      let creds: FilterableCreds | undefined;
-      switch (src.type) {
-        case 'isracard':
-          creds = vault.isracardAccounts.find(a => a.id === src.id);
-          break;
-        case 'amex':
-          creds = vault.amexAccounts.find(a => a.id === src.id);
-          break;
-        case 'cal':
-          creds = vault.calAccounts.find(a => a.id === src.id);
-          break;
-        case 'max':
-          creds = vault.maxAccounts.find(a => a.id === src.id);
-          break;
-        case 'discount':
-          creds = vault.discountAccounts.find(a => a.id === src.id);
-          break;
-      }
-
-      if (creds) {
-        payloads = payloads.map(p => filterPayload(src.type, p, creds!) as ValidatedPayload);
+      if (filterCreds) {
+        payloads = payloads.map(p => filterPayload(src.type, p, filterCreds) as ValidatedPayload);
         isracardPayloads &&= isracardPayloads.map((p, i) => ({
           ...p,
           data: payloads[i] as (typeof p)['data'],
         }));
       }
 
-      // Register any newly discovered accounts as pending, then re-read to avoid stale closure
-      await registerDiscoveredAccounts(src.type, src.id, payloads);
-      const check = checkAccounts(src.type, payloads[0]!, getVault().accountRecords);
-      if (check.unknown.length > 0) {
-        emit({
-          type: 'task-blocked',
-          sourceId: src.id,
-          sourceType: src.type,
-          unknownAccounts: check.unknown,
-        });
-        throw new BlockedError(check.unknown);
-      }
+      // Every month's accounts, not only the first's. Most were checked as they were read; Max
+      // reads everything in one call, so this is where it holds.
+      await gate(payloads.map(payload => ({ sourceType: src.type, payload })));
 
       if (!uploadClient)
         return {
@@ -1015,6 +1014,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
 
       const emit = (msg: ServerMessage) => send(socket, msg);
       let activeOtpManager: OtpManager | null = null;
+      let activeAccountsGate: AccountsGate | null = null;
 
       socket.on('message', (raw: RawData) => {
         let parsed: unknown;
@@ -1072,12 +1072,22 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
                 );
 
             activeOtpManager = new OtpManager();
+            activeAccountsGate = new AccountsGate();
             const uploadClient =
               vault.settings.serverUrl && vault.settings.apiKey
                 ? createUploadClient(vault.settings.serverUrl, vault.settings.apiKey)
                 : null;
             const tasks: ScrapeTask[] = sources.map(src =>
-              buildTask(src, vault, emit, activeOtpManager!, uploadClient, runDateFrom, runDateTo),
+              buildTask(
+                src,
+                vault,
+                emit,
+                activeOtpManager!,
+                activeAccountsGate!,
+                uploadClient,
+                runDateFrom,
+                runDateTo,
+              ),
             );
 
             // Append currency-rates task if enabled
@@ -1145,6 +1155,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
               })
               .finally(() => {
                 activeOtpManager = null;
+                activeAccountsGate = null;
               });
             break;
           }
@@ -1155,10 +1166,18 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
             activeOtpManager?.submitOtp(msg.sourceId, msg.otp);
             app.log.info({ sourceId: msg.sourceId }, '[ws] otp-submit received');
             break;
+          case 'accounts-recheck':
+            activeAccountsGate?.recheck(msg.sourceId);
+            break;
+          case 'accounts-cancel':
+            activeAccountsGate?.cancel(msg.sourceId);
+            break;
         }
       });
 
       socket.on('close', () => {
+        // Nobody is left to answer a paused task: end it rather than hold the bank session.
+        activeAccountsGate?.cancelAll();
         app.log.info('[ws] client disconnected');
       });
     },

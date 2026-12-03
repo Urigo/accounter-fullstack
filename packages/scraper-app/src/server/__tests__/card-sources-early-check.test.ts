@@ -1,0 +1,156 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerWebSocketRoute } from '../websocket.js';
+import { startRun } from './helpers/ws-run.js';
+
+/**
+ * Card sources pause for accounts that need approving instead of failing after the whole scrape:
+ * Cal before it even signs in (its one card is in its settings), Max once its single read is done.
+ */
+
+const { uploadClient, scrapeCalMock, scrapeMaxMock } = vi.hoisted(() => ({
+  uploadClient: { uploadCal: vi.fn(), uploadMax: vi.fn(), accountsSetUp: vi.fn() },
+  scrapeCalMock: vi.fn(),
+  scrapeMaxMock: vi.fn(),
+}));
+
+type Record = {
+  id: string;
+  sourceId: string;
+  sourceType: 'cal' | 'max';
+  accountNumber: string;
+  status: 'accepted' | 'ignored' | 'pending';
+};
+
+const vault = {
+  poalimAccounts: [],
+  discountAccounts: [],
+  isracardAccounts: [],
+  amexAccounts: [],
+  calAccounts: [{ id: 'cal-1', username: 'u', password: 'p', last4Digits: '4321' }],
+  maxAccounts: [{ id: 'max-1', username: 'u', password: 'p' }],
+  otsarHahayalAccounts: [],
+  leumiAccounts: [],
+  accountRecords: [] as Record[],
+  settings: {
+    showBrowser: false,
+    fetchBankOfIsraelRates: false,
+    concurrentScraping: false,
+    persistHistory: false,
+    historyFilePath: './runs.json',
+    serverUrl: 'http://accounter.test/graphql',
+    apiKey: 'key',
+  },
+};
+
+vi.mock('../history.js', () => ({
+  appendRun: vi.fn(async () => undefined),
+  recordSessionRun: vi.fn(),
+}));
+vi.mock('../vault-store.js', () => ({ isLocked: () => false, getVault: () => vault }));
+vi.mock('../account-discovery.js', () => ({ registerDiscoveredAccounts: vi.fn(async () => {}) }));
+vi.mock('../graphql/client.js', () => ({ createUploadClient: () => uploadClient }));
+vi.mock('../scrapers/cal.js', () => ({ scrapeCal: scrapeCalMock }));
+vi.mock('../scrapers/max.js', () => ({ scrapeMax: scrapeMaxMock }));
+
+const ok = {
+  inserted: 1,
+  skipped: 0,
+  insertedIds: [],
+  insertedTransactions: [],
+  changedTransactions: [],
+};
+
+const record = (sourceType: 'cal' | 'max', accountNumber: string): Record => ({
+  id: `rec-${accountNumber}`,
+  sourceId: `${sourceType}-1`,
+  sourceType,
+  accountNumber,
+  status: 'accepted',
+});
+
+let app: FastifyInstance;
+
+beforeEach(async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vault.accountRecords = [];
+  scrapeCalMock.mockReset();
+  scrapeCalMock.mockResolvedValue([{ card: '4321', month: '2026-01', transactions: [] }]);
+  scrapeMaxMock.mockReset();
+  scrapeMaxMock.mockResolvedValue([{ accountNumber: '5555', txns: [] }]);
+  uploadClient.uploadCal.mockResolvedValue(ok);
+  uploadClient.uploadMax.mockResolvedValue(ok);
+
+  app = Fastify({ logger: false });
+  await registerWebSocketRoute(app);
+  await app.ready();
+});
+
+afterEach(async () => {
+  await app.close();
+  vi.restoreAllMocks();
+});
+
+describe('Cal', () => {
+  it('pauses for an unapproved card before signing in, and never signs in on cancel', async () => {
+    const run = await startRun(app, ['cal-1']);
+
+    const pending = await run.next('task-accounts-pending');
+    expect(pending.unknownAccounts).toEqual(['4321']);
+    expect(scrapeCalMock).not.toHaveBeenCalled();
+
+    run.send({ type: 'accounts-cancel', sourceId: 'cal-1' });
+    await run.next('task-blocked');
+    await run.next('run-complete');
+    run.close();
+
+    expect(scrapeCalMock).not.toHaveBeenCalled();
+  });
+
+  it('signs in and uploads once the card is approved', async () => {
+    const run = await startRun(app, ['cal-1']);
+    await run.next('task-accounts-pending');
+
+    vault.accountRecords = [record('cal', '4321')];
+    run.send({ type: 'accounts-recheck', sourceId: 'cal-1' });
+    await run.next('task-done');
+    run.close();
+
+    expect(scrapeCalMock).toHaveBeenCalledTimes(1);
+    expect(uploadClient.uploadCal).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks after the read when the source has no card digits set', async () => {
+    vault.calAccounts[0]!.last4Digits = '';
+    try {
+      const run = await startRun(app, ['cal-1']);
+      const pending = await run.next('task-accounts-pending');
+      run.send({ type: 'accounts-cancel', sourceId: 'cal-1' });
+      await run.next('run-complete');
+      run.close();
+
+      expect(scrapeCalMock).toHaveBeenCalledTimes(1);
+      expect(pending.unknownAccounts).toEqual(['4321']);
+    } finally {
+      vault.calAccounts[0]!.last4Digits = '4321';
+    }
+  });
+});
+
+describe('Max', () => {
+  it('pauses after its one read, then uploads without reading again', async () => {
+    const run = await startRun(app, ['max-1']);
+
+    const pending = await run.next('task-accounts-pending');
+    expect(pending.unknownAccounts).toEqual(['5555']);
+    expect(uploadClient.uploadMax).not.toHaveBeenCalled();
+
+    vault.accountRecords = [record('max', '5555')];
+    run.send({ type: 'accounts-recheck', sourceId: 'max-1' });
+    await run.next('task-done');
+    run.close();
+
+    expect(scrapeMaxMock).toHaveBeenCalledTimes(1);
+    expect(uploadClient.uploadMax).toHaveBeenCalledTimes(1);
+  });
+});

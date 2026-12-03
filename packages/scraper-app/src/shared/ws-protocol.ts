@@ -28,11 +28,25 @@ export const OtpSubmitSchema = z.object({
 
 export type OtpSubmitMessage = z.infer<typeof OtpSubmitSchema>;
 
+/** "Check again" on a task paused for accounts: re-reads the Accounts tab and Accounter. */
+export const AccountsRecheckSchema = z.object({
+  type: z.literal('accounts-recheck'),
+  sourceId: z.string(),
+});
+
+/** Gives up on a task paused for accounts; it ends blocked, or failed with the missing ones. */
+export const AccountsCancelSchema = z.object({
+  type: z.literal('accounts-cancel'),
+  sourceId: z.string(),
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   CancelScrapeSchema,
   PingSchema,
   RunStartSchema,
   OtpSubmitSchema,
+  AccountsRecheckSchema,
+  AccountsCancelSchema,
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -145,6 +159,28 @@ export const TaskBlockedSchema = z.object({
 });
 
 export type TaskBlockedMessage = z.infer<typeof TaskBlockedSchema>;
+
+/**
+ * The task stopped as soon as it found accounts that need the user, and waits with its browser
+ * session open: accounts to approve in the Accounts tab, accounts to create in Accounter, or
+ * both. `accounts-recheck` looks again; `accounts-cancel` gives up.
+ */
+export const TaskAccountsPendingSchema = z.object({
+  type: z.literal('task-accounts-pending'),
+  sourceId: z.string(),
+  /** Not approved in the Accounts tab yet. */
+  unknownAccounts: z.array(z.string()),
+  /** Approved, but not set up in Accounter, so their upload would be refused. */
+  missingAccounts: MissingAccountsSchema.optional(),
+});
+
+export type TaskAccountsPendingMessage = z.infer<typeof TaskAccountsPendingSchema>;
+
+/** A check found everything resolved: the paused task carries on. */
+export const TaskAccountsResolvedSchema = z.object({
+  type: z.literal('task-accounts-resolved'),
+  sourceId: z.string(),
+});
 
 export const OtpRequiredSchema = z.object({
   type: z.literal('otp-required'),
@@ -284,6 +320,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TaskDoneSchema,
   TaskErrorSchema,
   TaskBlockedSchema,
+  TaskAccountsPendingSchema,
+  TaskAccountsResolvedSchema,
   OtpRequiredSchema,
   RunCompleteSchema,
   RunErrorSchema,

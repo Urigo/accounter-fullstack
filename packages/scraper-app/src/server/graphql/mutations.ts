@@ -1435,3 +1435,17 @@ export function poalimDepositTaxEventsVars(
   });
   return { events } satisfies UploadPoalimDepositTaxEventsMutationVariables;
 }
+
+// ── Account set-up check ─────────────────────────────────────────────────────
+
+export const SCRAPER_ACCOUNTS_SET_UP = /* GraphQL */ `
+  query ScraperAccountsSetUp($accounts: [ScraperAccountInput!]!) {
+    scraperAccountsSetUp(accounts: $accounts) {
+      businessId
+      missing {
+        accountNumber
+        accountType
+      }
+    }
+  }
+`;

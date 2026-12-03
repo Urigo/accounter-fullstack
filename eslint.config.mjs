@@ -254,6 +254,8 @@ export default [
               'ReportCommentary',
               'ReportCommentaryRecord',
               'ReportCommentarySubRecord',
+              'ScraperAccount',
+              'ScraperAccountsSetUp',
               'ScraperUploadResult',
               'Shaam6111Header',
               'Shaam6111ReportEntry',

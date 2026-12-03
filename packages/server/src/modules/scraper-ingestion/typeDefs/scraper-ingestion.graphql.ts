@@ -834,6 +834,42 @@ export default gql`
     additionalInformationExistenceSwitch: Int
   }
 
+  # ── Account set-up check ─────────────────────────────────────────────────────
+
+  " The kind of financial account a scraper uploads to "
+  enum ScraperAccountType {
+    BANK_ACCOUNT
+    CREDIT_CARD
+  }
+
+  " An account or card a scraper found, as its upload would name it "
+  input ScraperAccountInput {
+    " The number exactly as the upload sends it "
+    accountNumber: String!
+    accountType: ScraperAccountType!
+  }
+
+  " An account or card, by number and kind "
+  type ScraperAccount {
+    accountNumber: String!
+    accountType: ScraperAccountType!
+  }
+
+  " Which of the given accounts the API key's business has not set up in Accounter "
+  type ScraperAccountsSetUp {
+    " The business the API key uploads for "
+    businessId: UUID!
+    " The accounts an upload would be refused for (ACCOUNT_NOT_SET_UP), in input order "
+    missing: [ScraperAccount!]!
+  }
+
+  extend type Query {
+    " Checks, without uploading, which accounts are not set up for the API key's business "
+    scraperAccountsSetUp(accounts: [ScraperAccountInput!]!): ScraperAccountsSetUp!
+      @requiresAuth
+      @requiresRole(role: "scraper")
+  }
+
   # ── Mutations ────────────────────────────────────────────────────────────────
 
   extend type Mutation {

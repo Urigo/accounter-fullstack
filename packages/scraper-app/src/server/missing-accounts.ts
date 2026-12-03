@@ -4,8 +4,10 @@ import {
   LEUMI_BANK_NUMBER,
   type LeumiCreditCardData,
   type LeumiForeignData,
+  type LeumiFound,
   type LeumiIlsData,
 } from './scrapers/leumi.js';
+import type { AccounterCandidate } from './source-gate.js';
 
 /** Shown on an account's step when its upload was refused because it isn't set up. */
 export const NOT_SET_UP_WARNING = 'Not set up in Accounter: nothing uploaded';
@@ -77,4 +79,37 @@ export function withLeumiDetails(
     };
   });
   return { ...missing, accounts };
+}
+
+/**
+ * What a Leumi scrape uploads to, as soon as Leumi has listed it: each account by its full
+ * number and each card by its last four digits, the numbers the uploads name. Cards get `ILS`
+ * only: their other currencies show in their transactions, which aren't read yet, and the form
+ * takes more.
+ */
+export function leumiAccounterCandidates(found: LeumiFound): AccounterCandidate[] {
+  return [
+    ...found.accounts.map(account => ({
+      id: account.accountNumber,
+      account: {
+        type: 'BANK_ACCOUNT' as const,
+        number: account.accountNumber,
+        bankNumber: LEUMI_BANK_NUMBER,
+        branchNumber: account.branchNumber,
+        currencies: account.currency ? [account.currency] : [],
+        suggestedName: `Leumi ${account.accountNumber}`,
+      },
+    })),
+    ...found.cards.map(card => ({
+      id: card.cardLast4,
+      account: {
+        type: 'CREDIT_CARD' as const,
+        number: card.cardLast4,
+        bankNumber: null,
+        branchNumber: null,
+        currencies: ['ILS'],
+        suggestedName: `Leumi card ${card.cardLast4}`,
+      },
+    })),
+  ];
 }

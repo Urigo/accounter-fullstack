@@ -15,6 +15,7 @@ import type { AuthContextProvider } from '../../../auth/providers/auth-context.p
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { LeumiScraperIngestionProvider } from '../leumi-scraper-ingestion.provider.js';
+import { ScraperAccountsProvider } from '../scraper-accounts.provider.js';
 
 // Made-up accounts. Both businesses hold the same numbers on purpose: an accountant and a
 // client, or two partners, can each scrape one shared account.
@@ -44,10 +45,8 @@ function providerFor(businessId: string): LeumiScraperIngestionProvider {
         },
       }),
   } as unknown as AuthContextProvider;
-  return new LeumiScraperIngestionProvider(
-    new TenantAwareDBClient(new DBProvider(pool), auth),
-    auth,
-  );
+  const db = new TenantAwareDBClient(new DBProvider(pool), auth);
+  return new LeumiScraperIngestionProvider(db, auth, new ScraperAccountsProvider(db, auth));
 }
 
 async function createBusiness(name: string): Promise<string> {

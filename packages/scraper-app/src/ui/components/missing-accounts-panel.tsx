@@ -10,6 +10,8 @@ type Props = {
   onNavigateSettings?: () => void;
   onRerun?: () => void;
   rerunDisabled?: boolean;
+  /** The task is paused waiting for these, rather than failed: it carries on after a check. */
+  paused?: boolean;
 };
 
 function describe(account: MissingAccount): string {
@@ -21,9 +23,9 @@ function describe(account: MissingAccount): string {
 }
 
 /**
- * The accounts an upload was refused for because Accounter doesn't have them yet, each with a
- * link that opens Accounter's "New Account" form filled in. Nothing is created from here: the user
- * reviews and submits that form, then runs the source again.
+ * The accounts Accounter doesn't have yet, each with a link that opens its "New Account" form
+ * filled in: found before the upload (the task is paused) or when it was refused (the task
+ * failed). Nothing is created from here: the user reviews and submits that form.
  */
 export function MissingAccountsPanel({
   missing,
@@ -31,6 +33,7 @@ export function MissingAccountsPanel({
   onNavigateSettings,
   onRerun,
   rerunDisabled,
+  paused,
 }: Props): ReactElement {
   return (
     <section
@@ -93,8 +96,8 @@ export function MissingAccountsPanel({
       )}
 
       <p style={{ margin: 0 }}>
-        Give each currency a tax category when you create the account: the ledger needs one. Then
-        run this source again.
+        Give each currency a tax category when you create the account: the ledger needs one. Then{' '}
+        {paused ? 'click Check again: the scrape carries on.' : 'run this source again.'}
       </p>
 
       {onRerun && (

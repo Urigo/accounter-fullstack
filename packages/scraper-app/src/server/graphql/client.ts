@@ -5,7 +5,11 @@ import type {
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
-import type { UploadPoalimIlsTransactionsMutation } from '../gql/index.js';
+import type {
+  ScraperAccountInput,
+  ScraperAccountsSetUpQuery,
+  UploadPoalimIlsTransactionsMutation,
+} from '../gql/index.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import type { CurrencyRatesPayload } from '../payload-schemas/currency-rates.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
@@ -39,6 +43,7 @@ import {
   poalimSecuritiesInfoVars,
   poalimSecuritiesTransactionsVars,
   poalimSwiftVars,
+  SCRAPER_ACCOUNTS_SET_UP,
   UPLOAD_AMEX,
   UPLOAD_CAL,
   UPLOAD_CURRENCY_RATES,
@@ -94,6 +99,23 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
   }
 
   return {
+    /**
+     * Which of the given accounts the API key's business hasn't set up in Accounter, asked
+     * before fetching their transactions. The same lookup refuses an upload for them later.
+     */
+    async accountsSetUp(
+      accounts: ScraperAccountInput[],
+    ): Promise<ScraperAccountsSetUpQuery['scraperAccountsSetUp']> {
+      try {
+        const data = await gql.request<ScraperAccountsSetUpQuery>(SCRAPER_ACCOUNTS_SET_UP, {
+          accounts,
+        });
+        return data.scraperAccountsSetUp;
+      } catch (error) {
+        throw toUploadError(error, 'scraperAccountsSetUp', serverUrl);
+      }
+    },
+
     async uploadPoalimIls(payload: HapoalimILSTransactions): Promise<ScraperUploadResult> {
       return request(UPLOAD_POALIM_ILS, poalimIlsVars(payload), 'uploadPoalimIlsTransactions');
     },

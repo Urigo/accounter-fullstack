@@ -4,10 +4,15 @@ import { LeumiScraperIngestionProvider } from '../providers/leumi-scraper-ingest
 import { OtsarHahayalScraperIngestionProvider } from '../providers/otsar-hahayal-scraper-ingestion.provider.js';
 import { PayoneerScraperIngestionProvider } from '../providers/payoneer-scraper-ingestion.provider.js';
 import { PoalimScraperIngestionProvider } from '../providers/poalim-scraper-ingestion.provider.js';
+import { ScraperAccountsProvider } from '../providers/scraper-accounts.provider.js';
 import { ScraperIngestionProvider } from '../providers/scraper-ingestion.provider.js';
 import type { ScraperIngestionModule } from '../types.js';
 
 export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
+  Query: {
+    scraperAccountsSetUp: (_, { accounts }, { injector }) =>
+      injector.get(ScraperAccountsProvider).accountsSetUp(accounts),
+  },
   Mutation: {
     uploadPoalimIlsTransactions: (_, { transactions }, { injector }) =>
       withScraperUploadErrors('uploadPoalimIlsTransactions', () =>

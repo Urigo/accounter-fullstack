@@ -61,6 +61,11 @@ export async function scrapeIsracard(
   dateTo: Date,
   emit: Emitter,
   headless = true,
+  /**
+   * Called after each month with what it read, so accounts the user hasn't approved stop the
+   * scrape early. It may hold the scrape open until the user deals with them.
+   */
+  gate?: (payload: IsracardCardsTransactionsList) => Promise<unknown>,
 ): Promise<MonthlyIsracardPayload[]> {
   const { isracard: isracardFn, close } = await init({ headless });
 
@@ -79,6 +84,7 @@ export async function scrapeIsracard(
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
+      let fetched: IsracardCardsTransactionsList | null = null;
       try {
         const { data, isValid } = await scraper.getMonthTransactions(month);
 
@@ -103,6 +109,7 @@ export async function scrapeIsracard(
           transactionCount: txnCount,
         });
         results.push({ month: monthStr, data: validated });
+        fetched = validated;
       } catch (err) {
         emit({
           type: 'task-month-error',
@@ -111,6 +118,8 @@ export async function scrapeIsracard(
           error: err instanceof Error ? err.message : String(err),
         });
       }
+      // Outside the try: a stop from the gate ends the scrape, not just this month.
+      if (fetched && gate) await gate(fetched);
     }
 
     if (results.length === 0) throw new Error('All months failed to scrape');

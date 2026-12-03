@@ -4,6 +4,7 @@ import { LeumiScraperIngestionProvider } from './providers/leumi-scraper-ingesti
 import { OtsarHahayalScraperIngestionProvider } from './providers/otsar-hahayal-scraper-ingestion.provider.js';
 import { PayoneerScraperIngestionProvider } from './providers/payoneer-scraper-ingestion.provider.js';
 import { PoalimScraperIngestionProvider } from './providers/poalim-scraper-ingestion.provider.js';
+import { ScraperAccountsProvider } from './providers/scraper-accounts.provider.js';
 import { ScraperIngestionProvider } from './providers/scraper-ingestion.provider.js';
 import { scraperIngestionResolvers } from './resolvers/scraper-ingestion.resolver.js';
 import scraperIngestion from './typeDefs/scraper-ingestion.graphql.js';
@@ -22,5 +23,6 @@ export const scraperIngestionModule = createModule({
     OtsarHahayalScraperIngestionProvider,
     LeumiScraperIngestionProvider,
     PayoneerScraperIngestionProvider,
+    ScraperAccountsProvider,
   ],
 });
