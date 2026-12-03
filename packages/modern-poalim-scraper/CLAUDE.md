@@ -9,10 +9,10 @@ against a zod schema and returned as `{ data, isValid, errors }`. Callers start 
 The package is moving from Puppeteer to Playwright, one scraper at a time.
 
 - **New scrapers use Playwright.** Follow `src/scrapers/otsar-hahayal/`: it launches its own
-  `chromium` browser and context inside `otsarHahayal()` and does not use the shared Puppeteer
-  browser that `init()` creates, but it takes `init()`'s `headless` and `userAgent`
-  (`ScraperBrowserSettings`, passed as its third argument). Until `init()` owns a Playwright
-  browser, new Playwright scrapers take `init()`'s `ScraperBrowserSettings` the same way.
+  `chromium` browser inside `otsarHahayal()` and does not use the shared Puppeteer browser that
+  `init()` creates, but it takes `init()`'s `headless` and `userAgent` (`ScraperBrowserSettings`,
+  passed as its third argument). Until `init()` owns a Playwright browser, new Playwright scrapers
+  take `init()`'s `ScraperBrowserSettings` the same way.
 - **Open Playwright pages with the shared helper.**
   `newScraperPage(browser, settings, extraContextOptions)` in `src/utils/playwright-browser.ts`
   takes an already-launched `Browser` (it never launches or closes one) and returns
