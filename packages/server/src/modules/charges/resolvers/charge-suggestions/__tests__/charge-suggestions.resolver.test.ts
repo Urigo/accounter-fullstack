@@ -6,6 +6,7 @@ import { BusinessesProvider } from '../../../../financial-entities/providers/bus
 import { ChargeTagsProvider } from '../../../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../../../tags/providers/tags.provider.js';
 import { TransactionsProvider } from '../../../../transactions/providers/transactions.provider.js';
+import { getChargeBusinesses } from '../../../helpers/common.helper.js';
 import { chargeSuggestionsResolvers, getPhraseSuggestions } from '../charge-suggestions.resolver.js';
 
 /**
@@ -31,6 +32,7 @@ function business(id: string, suggestionData: unknown) {
 }
 
 let businesses: ReturnType<typeof business>[];
+let financialAccounts: Record<string, string>;
 let transactionDescriptions: Record<string, string>;
 const loadTagById = vi.fn(async (id: string) => ({ id, name: `tag ${id.slice(-1)}` }));
 const loadTagByName = vi.fn(async (name: string) => ({ id: `id-${name}`, name }));
@@ -43,7 +45,7 @@ function makeInjector(): Injector {
       AdminContextProvider,
       {
         getVerifiedAdminContext: async () => ({
-          financialAccounts: {},
+          financialAccounts,
           defaultLocalCurrency: 'ILS',
         }),
       },
@@ -102,6 +104,7 @@ beforeEach(() => {
     business('b-3', { description: 'No phrases here', tags: [TAG_C] }),
   ];
   transactionDescriptions = {};
+  financialAccounts = {};
 });
 
 describe('missingInfoSuggestions phrase matching', () => {
@@ -183,5 +186,32 @@ describe('getPhraseSuggestions', () => {
     expect(getPhraseSuggestions([...(list as unknown[])] as never)).not.toBe(
       getPhraseSuggestions(list),
     );
+  });
+});
+
+describe('missingInfoSuggestions internal transfers', () => {
+  it('suggests a Payoneer to Poalim transfer, tagged financial', async () => {
+    financialAccounts = { poalimBusinessId: 'poalim', payoneerBusinessId: 'payoneer' };
+    vi.mocked(getChargeBusinesses).mockResolvedValueOnce({
+      allBusinessIds: ['poalim', 'payoneer', 'swift'],
+      mainBusinessId: null,
+    } as never);
+
+    const result = await suggest('c1', makeInjector());
+
+    expect(result?.description).toBe('Payoneer to Poalim transfer');
+    expect(result?.tags).toEqual([{ id: 'id-financial', name: 'financial' }]);
+  });
+
+  it('does not suggest it when no Payoneer business is set', async () => {
+    financialAccounts = { poalimBusinessId: 'poalim' };
+    vi.mocked(getChargeBusinesses).mockResolvedValueOnce({
+      allBusinessIds: ['poalim', 'payoneer'],
+      mainBusinessId: null,
+    } as never);
+
+    const result = await suggest('c1', makeInjector());
+
+    expect(result?.description).not.toBe('Payoneer to Poalim transfer');
   });
 });

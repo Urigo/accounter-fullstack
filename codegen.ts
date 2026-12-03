@@ -22,6 +22,10 @@ const config: CodegenConfig = {
     // needs listing explicitly — otherwise it is the one MCP document nothing
     // validates against the schema.
     './packages/mcp-server/src/upstream/*.ts',
+    // The Payoneer import CLI's upload mutation, so a schema change that breaks it fails
+    // codegen and its typecheck instead of the import. Goes away once the import moves into
+    // scraper-app (#5168).
+    './scripts/payoneer-import.ts',
   ],
   emitLegacyCommonJSImports: false,
   generates: {
@@ -322,6 +326,21 @@ const config: CodegenConfig = {
             input: 'string',
             output: 'string',
           },
+          UUID: {
+            input: 'string',
+            output: 'string',
+          },
+        },
+      },
+    },
+    // Operation types for the Payoneer import CLI (`scripts/payoneer-import.ts`), which posts
+    // with `fetch` and needs no SDK. Remove with the script once #5168 lands.
+    'scripts/gql/index.ts': {
+      plugins: ['typescript-operations'],
+      config: {
+        enumType: 'const',
+        useTypeImports: true,
+        scalars: {
           UUID: {
             input: 'string',
             output: 'string',
