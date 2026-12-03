@@ -9,7 +9,7 @@ import {
 import type { ChargeType } from '@/helpers/charges.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
-import type { FinancialEntityRef } from '@/router/routes.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { ChargeMatchesTableFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { MergeChargesButton } from '../common/index.js';
@@ -70,7 +70,7 @@ export interface ChargeMatchRow {
   amountFormatted?: string;
   vatAmountRaw?: number;
   vatAmountFormatted?: string;
-  business?: FinancialEntityRef & { name: string };
+  business?: NamedFinancialEntityRef;
   description?: string;
   tags: Array<{
     id: string;

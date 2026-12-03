@@ -1,3 +1,4 @@
+import { print, type DocumentNode } from 'graphql';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
@@ -148,20 +149,27 @@ describe('LedgerSection', () => {
     expect(LEDGER_SECTION_LIMIT).toBe(10_000);
   });
 
-  it('hands the records to the ledger table', () => {
+  it('asks the server for the newest records first, so a capped result drops the oldest', () => {
+    render();
+
+    const { query } = useQueryMock.mock.calls.at(-1)![0] as unknown as { query: DocumentNode };
+    expect(print(query)).toContain('newestFirst: true');
+  });
+
+  it('hands the records to the ledger table oldest first, reversing the newest-first result', () => {
     useQueryMock.mockReturnValue(queryResult(records(3)));
     render();
 
     expect(container.querySelector('[data-testid="ledger-table"]')?.textContent).toBe('3');
-    expect(tableMock.mock.calls.at(-1)![0].ledgerRecordsData).toEqual(records(3));
+    expect(tableMock.mock.calls.at(-1)![0].ledgerRecordsData).toEqual(records(3).reverse());
   });
 
   it('shows the truncation notice when the result is exactly the limit', () => {
     useQueryMock.mockReturnValue(queryResult(records(LEDGER_SECTION_LIMIT)));
     render();
 
-    expect(notice()?.textContent).toContain('oldest 10,000 records');
-    expect(notice()?.textContent).toContain('newer records may be missing');
+    expect(notice()?.textContent).toContain('newest 10,000 records');
+    expect(notice()?.textContent).toContain('older records may be missing');
   });
 
   it('hides the notice below the limit', () => {

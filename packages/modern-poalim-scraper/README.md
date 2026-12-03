@@ -16,7 +16,9 @@ I believe this project could be integrated into the original bank scrapers. Or a
 the additions above are optional with a config) or directly integrating the code.
 
 Currently this library supports Bank Hapoalim, Bank Hapoalim business (with SMS login), Bank Leumi
-(personal accounts), Discount, Otsar Hahayal, Isracard, Amex, CAL and Max.
+(personal accounts), Discount, Otsar Hahayal, Isracard, Amex, CAL, Max and Payoneer. Payoneer is
+read through its web app's own API from a signed-in browser (Payoneer has no API for account
+holders), and the person signing in enters the verification code Payoneer asks for.
 
 Should be easy to migrate more scrapers from
 [israeli-bank-scrapers](https://github.com/eshaham/israeli-bank-scrapers) into this new form.

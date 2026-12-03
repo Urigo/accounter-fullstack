@@ -55,6 +55,8 @@ export default gql`
     chargeIds: [UUID!]
     " cap the number of returned records. defaults to 10000 "
     limit: Int
+    " return the newest records first (invoice date, value date, id descending), so a capped result leaves out the oldest. defaults to false: oldest first "
+    newestFirst: Boolean
   }
 
   " represent atomic movement of funds "

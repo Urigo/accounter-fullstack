@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { checkAccounts, type AccountRecord } from '../check-accounts.js';
 import { leumiCreditCardVars, leumiForeignVars, leumiIlsVars } from '../graphql/mutations.js';
-import { leumiChargeCurrency, leumiCycleDates, type LeumiIlsData } from '../scrapers/leumi.js';
+import {
+  leumiBranchNumber,
+  leumiChargeCurrency,
+  leumiCycleDates,
+  leumiProgressId,
+  type LeumiIlsData,
+} from '../scrapers/leumi.js';
 
 // Made-up values in the shapes the bank sends. No real account data.
 const ilsTransaction: LeumiIlsData['transactions'][number] = {
@@ -217,5 +223,36 @@ describe('checkAccounts for Leumi', () => {
       [record('leumi', '9901', 'accepted')],
     );
     expect(result.unknown).toEqual(['9901']);
+  });
+});
+
+describe('leumiBranchNumber', () => {
+  it('reads the branch off a masked account number', () => {
+    expect(leumiBranchNumber('700-123456/78')).toBe(700);
+  });
+
+  it('finds the branch after a prefix', () => {
+    expect(leumiBranchNumber('$ 700-123456/78')).toBe(700);
+  });
+
+  it("falls back to the parent account's masked number", () => {
+    expect(leumiBranchNumber('**4001', '700-123456/78')).toBe(700);
+    expect(leumiBranchNumber(null, '700-123456/78')).toBe(700);
+  });
+
+  it('does not take the tail of a longer number for a branch', () => {
+    expect(leumiBranchNumber('123456-78')).toBeNull();
+  });
+
+  it('is null when no masked number has a branch', () => {
+    expect(leumiBranchNumber('**4001', null)).toBeNull();
+    expect(leumiBranchNumber(null, null)).toBeNull();
+  });
+});
+
+describe('leumiProgressId', () => {
+  it('leaves a missing branch out instead of printing it', () => {
+    expect(leumiProgressId(700, '9990001')).toBe('700-9990001');
+    expect(leumiProgressId(null, '9990001')).toBe('9990001');
   });
 });

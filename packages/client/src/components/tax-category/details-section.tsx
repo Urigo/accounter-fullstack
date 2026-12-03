@@ -1,4 +1,5 @@
 import { useContext, type ReactElement } from 'react';
+import { getMembershipRole } from '@/helpers/memberships.js';
 import { UserContext } from '@/providers/index.js';
 import { TaxCategoryFormFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
@@ -22,9 +23,7 @@ export function DetailsSection({ data, onSaved }: Props): ReactElement {
   // in the user's primary membership, so for a user in several businesses Save is an approximation:
   // the server stays authoritative.
   const ownerId = taxCategory.ownerId ?? userContext?.context.adminBusinessId;
-  const role = userContext?.context.memberships.find(
-    membership => membership.businessId === ownerId,
-  )?.role;
+  const role = getMembershipRole(userContext?.context, ownerId);
   const canEdit = !!role && EDITOR_ROLES.has(role);
 
   return (

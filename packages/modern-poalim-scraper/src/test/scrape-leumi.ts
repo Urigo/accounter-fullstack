@@ -147,9 +147,10 @@ async function main() {
       const cards = report(
         `${tag}-cards`,
         await scraper.getCreditCards(index),
-        d => `${d.CreditCardsItems.length} bank card(s), ${d.OtherCreditCardsItems.length} other`,
+        d =>
+          `${d.CreditCardsItems?.length ?? 0} bank card(s), ${d.OtherCreditCardsItems?.length ?? 0} other`,
       );
-      for (const card of cards.CreditCardsItems) {
+      for (const card of cards.CreditCardsItems ?? []) {
         const ref = { accountIndex: index, cardIndex: card.CardIndex };
         const cardTag = `${tag}-card-${card.CardIndex}`;
         report(`${cardTag}-totals`, await scraper.getCreditCardTotals(ref), () => 'ok');

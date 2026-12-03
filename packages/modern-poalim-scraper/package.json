@@ -25,7 +25,8 @@
     "test:isracard": "yarn build && concurrently \"tsc -w\" \"nodemon dist/test/scrape-isracard.js\"",
     "test:leumi": "yarn run -T tsx src/test/scrape-leumi.ts",
     "test:max": "yarn build && concurrently \"tsc -w\" \"nodemon dist/test/scrape-max.js\"",
-    "test:otsar-hahayal": "yarn build && concurrently \"tsc -w\" \"nodemon dist/test/scrape-otsar-hahayal.js\""
+    "test:otsar-hahayal": "yarn build && concurrently \"tsc -w\" \"nodemon dist/test/scrape-otsar-hahayal.js\"",
+    "test:payoneer": "yarn run -T tsx src/test/scrape-payoneer.ts"
   },
   "dependencies": {
     "date-fns": "4.4.0",
