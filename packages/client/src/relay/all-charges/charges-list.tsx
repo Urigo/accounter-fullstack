@@ -60,6 +60,8 @@ import {
   chargeRowRefetchQuery,
   chargeRowsFragment,
   toChargeRow,
+  writeAccountantApproval,
+  writeSavedCharge,
 } from './charge-rows.js';
 import { usePrefetchChargeDetails, usePrefetchOnApproach } from './prefetch-on-approach.js';
 import { ExpandAllDetails, RowExpansion, type BatchDetails } from './row-expansion.js';
@@ -194,16 +196,17 @@ export function ChargesList({
         const refresh = (): void => refreshCharge(charge.id, false);
         return toChargeRow(charge, deferredById.get(charge.id), {
           onChange: refresh,
-          // The edits that hand back the row still do so to urql, which this list does not read,
-          // so the row is fetched again like after any other edit.
-          onSaved: refresh,
+          // An edit whose mutation handed the row back: it goes into the store, and the row
+          // follows the store. The mutation itself ran through urql, like every other.
+          onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
+          onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
           // An action on the row that changes what its details show (a document dropped on it).
           onChangeWithExpansion: () =>
             refreshCharge(charge.id, expanded === true || !!expanded[charge.id]),
           onDelete: () => removeRow(charge.id),
         });
       }),
-    [rowsData, deferredById, expanded, refreshCharge, removeRow],
+    [rowsData, deferredById, expanded, environment, refreshCharge, removeRow],
   );
 
   // A charge's details are fetched as the pointer heads for its row, so they are there when it is

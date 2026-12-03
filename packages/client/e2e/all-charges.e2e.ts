@@ -564,9 +564,10 @@ test.describe(() => {
 });
 
 /**
- * Edits made in a row. The cells save through the shared mutation hooks, and the row then reads
- * its charge again from the server, by id. Each test checks the row and the operations the page
- * sent for the edit: the list itself is never asked for again.
+ * Edits made in a row. The cells save through the shared mutation hooks. Where the mutation hands
+ * back what the row shows (the accountant status, the tags), that goes into the store and the row
+ * follows it; after any other edit the row reads its charge again, by id. Each test checks the row
+ * and the operations the page sent for the edit: the list itself is never asked for again.
  */
 test.describe('edits in a row', () => {
   // These change their charges and the database is seeded once per run, so a retry would start
@@ -594,9 +595,7 @@ test.describe('edits in a row', () => {
     await expect(trigger).toHaveAttribute('aria-label', status);
   }
 
-  test('setting the accountant status sends the mutation and reads that row again', async ({
-    page,
-  }) => {
+  test('setting the accountant status sends the mutation and nothing else', async ({ page }) => {
     const calls = trackChargesList(page);
     const operations = trackOperations(page);
     await page.goto(chargesUrl(EDITABLE_FILTER));
@@ -607,10 +606,8 @@ test.describe('edits in a row', () => {
     await setAccountantStatus(page, FIRST, 'Approved');
 
     await settle(page);
-    expect(ofTheEdit(operations.slice(before))).toEqual([
-      'UpdateChargeAccountantApproval',
-      'ChargeRowsRefetchQuery',
-    ]);
+    // The new status goes into the store: the row is not read again, nor is the list.
+    expect(ofTheEdit(operations.slice(before))).toEqual(['UpdateChargeAccountantApproval']);
     expect(calls).toHaveLength(1);
     await expectCharges(page, [FIRST, SECOND, EMPTY]);
     await expect(
@@ -682,7 +679,6 @@ test.describe('edits in a row', () => {
     expect(ofTheEdit(operations.slice(before))).toEqual([
       'DeleteCharge',
       'UpdateChargeAccountantApproval',
-      'ChargeRowsRefetchQuery',
     ]);
     expect(calls).toHaveLength(1);
   });

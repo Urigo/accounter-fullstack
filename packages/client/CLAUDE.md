@@ -52,8 +52,11 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   fragment `ChargeExpansionFields`: after changing the fields of a section, run
   `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
   `charge-expansion.test.ts` fails.
-- The cells and their mutation hooks are the shared urql ones. After an edit the row reads its
-  charge again from the server by id (`node(id:)`); nothing writes a urql result into Relay's store.
+- The cells and their mutation hooks are the shared urql ones. An edit whose mutation hands back the
+  row (tags) or the new accountant status is written into Relay's store (`writeSavedCharge`,
+  `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row reads its charge
+  again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should pass the charge it
+  gets back to `onSaved`.
 
 ## Tables (TanStack Table v9)
 

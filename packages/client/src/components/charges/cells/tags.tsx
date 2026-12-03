@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactElement } from 'react';
 import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
 import { ConfirmMiniButton, ListCapsule, SimilarChargesByIdModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
+import type { SavedCharge } from '../charges-table.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -23,7 +24,8 @@ export type TagsProps = {
   tags: { id: string; name: string; namePath?: string[] }[];
   suggestedTags: { id: string; name: string; namePath?: string[] }[];
   isMissing?: boolean;
-  onChange: () => void;
+  /** Called once the tags were saved, with the charge as the mutation handed it back. */
+  onChange: (saved?: SavedCharge) => void;
 };
 
 export const Tags = ({
@@ -57,7 +59,7 @@ export const Tags = ({
       }
       // Refresh the row on the mutation itself. Hanging it off the follow-up dialog's close made
       // the update invisible whenever that dialog resolved without closing.
-      onChange();
+      onChange(updated);
       setAppliedTagIds(appliedTags);
       setSimilarChargesOpen(true);
     },
