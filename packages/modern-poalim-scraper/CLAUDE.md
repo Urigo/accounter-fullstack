@@ -16,10 +16,16 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
 - **Open Playwright pages with the shared helper.**
   `newScraperPage(browser, settings, extraContextOptions)` in `src/utils/playwright-browser.ts`
   takes an already-launched `Browser` (it never launches or closes one) and returns
-  `{ context, page }`. It owns the user agent: the context gets `settings.userAgent`, and every page
-  of the context, popups included, gets the user-agent override (`playwrightUserAgentOverride`, the
+  `{ context, page }`; the caller owns the context. It owns the user agent: the context gets
+  `settings.userAgent` (in its rewritten form, see `ScraperBrowserSettings`), and every page of the
+  context, popups included, gets the user-agent override (`playwrightUserAgentOverride`, the
   Playwright version of `user-agent-override.ts`). Don't create the context or call the override by
-  hand.
+  hand, with one exception: attaching to an existing browser's default context (Leumi's
+  `connectOverCDP` mode) has no new context to open, so call `playwrightUserAgentOverride` directly
+  on its page.
+- **Viewport parity.** Puppeteer's `newPage()` in `browser-util.ts` sets a 1024x768 viewport. A
+  scraper that migrates passes `extraContextOptions: { viewport: { width: 1024, height: 768 } }` so
+  its pages keep that size. It is not the helper's default: Otsar Hahayal keeps Playwright's.
 - **Still on Puppeteer:** `hapoalim`, `isracard`, `amex`, `cal`, `discount`, `max` and `leumi/`
   (added in Urigo/accounter-fullstack#5205), plus the helpers they share: the `puppeteer-extra`
   browser with the stealth plugin in `src/index.ts`, and `src/utils/browser-util.ts`, `fetch.ts` and
