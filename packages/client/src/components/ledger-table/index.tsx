@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/table.js';
 import {
   LedgerRecordsTableFieldsFragmentDoc,
+  ProposedLedgerRecordFieldsFragmentDoc,
   type LedgerRecordsTableFieldsFragment,
 } from '@/gql/graphql.js';
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
@@ -22,6 +23,72 @@ import { columns } from './columns.js';
 /* GraphQL */ `
   fragment LedgerRecordsTableFields on LedgerRecord {
     id
+    creditAccount1 {
+      __typename
+      id
+      name
+    }
+    creditAccount2 {
+      __typename
+      id
+      name
+    }
+    debitAccount1 {
+      __typename
+      id
+      name
+    }
+    debitAccount2 {
+      __typename
+      id
+      name
+    }
+    creditAmount1 {
+      formatted
+      currency
+    }
+    creditAmount2 {
+      formatted
+      currency
+    }
+    debitAmount1 {
+      formatted
+      currency
+    }
+    debitAmount2 {
+      formatted
+      currency
+    }
+    localCurrencyCreditAmount1 {
+      formatted
+      raw
+    }
+    localCurrencyCreditAmount2 {
+      formatted
+      raw
+    }
+    localCurrencyDebitAmount1 {
+      formatted
+      raw
+    }
+    localCurrencyDebitAmount2 {
+      formatted
+      raw
+    }
+    invoiceDate
+    valueDate
+    description
+    reference
+  }
+`;
+
+// What generating the ledger again would write: the same fields, for a record that is not stored
+// and so has no id. `replacesRecordId` names the stored record it would take the place of.
+// `ledger-table.test.ts` keeps the two field lists the same.
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  fragment ProposedLedgerRecordFields on ProposedLedgerRecord {
+    replacesRecordId
     creditAccount1 {
       __typename
       id
@@ -97,14 +164,22 @@ function getRowColorByStatus(status?: 'New' | 'Diff' | 'Deleted'): string {
   return rowStyle;
 }
 
+/** What a ledger record shows, whether it is stored or only proposed. */
+export type LedgerRecordValues = Omit<
+  LedgerRecordsTableFieldsFragment,
+  'id' | '__typename' | ' $fragmentName'
+>;
+
 export type LedgerRecordRow = LedgerRecordsTableFieldsFragment & {
   matchingStatus?: 'New' | 'Diff' | 'Deleted';
-  diff?: LedgerRecordsTableFieldsFragment;
+  /** What generating the ledger again would write in this record's place. */
+  diff?: LedgerRecordValues;
 };
 
 type Props = {
   ledgerRecordsData: FragmentType<typeof LedgerRecordsTableFieldsFragmentDoc>[];
-  ledgerDiffData?: FragmentType<typeof LedgerRecordsTableFieldsFragmentDoc>[];
+  /** What generating the ledger again would change (`LedgerValidation.proposedRecords`). */
+  ledgerDiffData?: FragmentType<typeof ProposedLedgerRecordFieldsFragmentDoc>[];
   matches?: string[];
 };
 
@@ -119,12 +194,12 @@ export const LedgerTable = ({
     const records = ledgerRecordsData.map(recordData =>
       getFragmentData(LedgerRecordsTableFieldsFragmentDoc, recordData),
     );
-    const differences = ledgerDiffData?.map(recordData =>
-      getFragmentData(LedgerRecordsTableFieldsFragmentDoc, recordData),
+    const proposals = ledgerDiffData?.map(recordData =>
+      getFragmentData(ProposedLedgerRecordFieldsFragmentDoc, recordData),
     );
 
     const currentRecords: LedgerRecordRow[] = records.map(record => {
-      const diff = differences?.find(diffRecord => diffRecord.id === record.id);
+      const diff = proposals?.find(proposal => proposal.replacesRecordId === record.id);
       return {
         ...record,
         matchingStatus:
@@ -132,11 +207,14 @@ export const LedgerTable = ({
         diff,
       };
     });
+    // A proposal that replaces nothing is a record that would be added. It has no id; the rows
+    // of this table are not looked up by one.
     const newRecords: LedgerRecordRow[] =
-      differences
-        ?.filter(record => record.id === EMPTY_UUID)
-        .map(record => ({
-          ...record,
+      proposals
+        ?.filter(proposal => proposal.replacesRecordId == null)
+        .map(({ replacesRecordId: _replaces, ' $fragmentName': _fragment, ...values }) => ({
+          ...values,
+          id: EMPTY_UUID,
           matchingStatus: 'New',
         })) ?? [];
     currentRecords.push(...newRecords);

@@ -279,11 +279,9 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         validate {
           ... on LedgerValidation {
             matches
-            differences {
-              relayKeyedByPath: __typename
-              id
-              ... on LedgerRecord {
-                id
+            proposedRecords {
+              ... on ProposedLedgerRecord {
+                replacesRecordId
                 creditAccount1 {
                   __typename
                   id

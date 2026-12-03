@@ -134,12 +134,26 @@ const chargeRowWriteQuery = graphql`
  * selects, which a test keeps true.
  */
 export function writeSavedCharge(environment: Environment, saved: SavedCharge): void {
-  const charge = saved as unknown as { id: string };
+  const charge = saved as unknown as { id: string; __typename: string };
   environment.commitPayload(
     createOperationDescriptor(getRequest(chargeRowWriteQuery), { chargeId: charge.id }),
-    { charge },
+    {
+      charge: {
+        ...charge,
+        // Relay asks the server, with every fragment on an interface, whether the object's type
+        // implements it, and keeps the answer per type. This is that answer for `Charge`, under
+        // the name the compiler gives it. A payload without it is read as "this type is not a
+        // Charge", and from then on `node(id:)` reads every charge of the type as not being one:
+        // the details under its row show an error. A urql result does not carry it, so it is
+        // added here.
+        [IS_CHARGE]: charge.__typename,
+      },
+    },
   );
 }
+
+/** Relay's response key for "this type implements `Charge`" (the `abstractKey` in its artifacts). */
+const IS_CHARGE = '__isCharge';
 
 /** Writes a charge's new accountant status into the store. */
 export function writeAccountantApproval(

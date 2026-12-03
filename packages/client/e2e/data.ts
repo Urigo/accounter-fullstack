@@ -22,6 +22,11 @@ export type ChargeGroup = {
   /** Tag added to every `taggedEvery`-th charge. */
   tag?: { name: string; every: number };
   /**
+   * A tag the group's counterparty suggests for its charges (the business's suggestion data). The
+   * charges have no tags, so each row offers it, with a button to accept it.
+   */
+  suggestedTag?: string;
+  /**
    * Descriptions of extra charges with no transaction. The server deletes a charge only while
    * nothing is linked to it, so these are the ones a test can delete. With no transaction they
    * have no date: a date filter leaves them out, and a date sort puts them last.
@@ -67,7 +72,16 @@ export const EDITABLE: ChargeGroup = {
   empty: ['Editable charge C (empty)'],
 };
 
-export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE] as const;
+/** For the test that accepts a suggested tag, which changes this charge; no other test reads it. */
+export const TAGGABLE: ChargeGroup = {
+  search: 'taggable',
+  counterparty: 'Stark Tooling',
+  descriptions: ['Taggable charge A'],
+  firstDate: '2025-10-01',
+  suggestedTag: 'Tools',
+};
+
+export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE] as const;
 
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);

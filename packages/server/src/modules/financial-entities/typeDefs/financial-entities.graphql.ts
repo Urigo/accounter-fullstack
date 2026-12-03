@@ -135,4 +135,11 @@ export default gql`
     creditAccount1: FinancialEntity
     creditAccount2: FinancialEntity
   }
+
+  extend type ProposedLedgerRecord {
+    debitAccount1: FinancialEntity
+    debitAccount2: FinancialEntity
+    creditAccount1: FinancialEntity
+    creditAccount2: FinancialEntity
+  }
 `;

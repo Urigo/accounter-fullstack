@@ -121,9 +121,8 @@ import { SalariesTable } from './extended-info/salaries-info.js';
         validate {
           ... on LedgerValidation @defer {
             matches
-            differences {
-              id
-              ...LedgerRecordsTableFields
+            proposedRecords {
+              ...ProposedLedgerRecordFields
             }
           }
         }
@@ -694,7 +693,7 @@ export const ChargeLedgerTable = ({ data }: ChargeLedgerTableProps): ReactElemen
   return (
     <LedgerTable
       ledgerRecordsData={ledger.records}
-      ledgerDiffData={ledger.validate?.differences}
+      ledgerDiffData={ledger.validate?.proposedRecords}
       matches={ledger.validate?.matches}
     />
   );
