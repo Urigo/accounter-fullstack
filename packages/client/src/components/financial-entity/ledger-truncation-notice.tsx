@@ -6,13 +6,13 @@ interface Props {
   limit: number;
 }
 
-/** Tells the reader that a ledger list stopped at its limit: it is oldest first, so newer rows may be missing */
+/** Tells the reader that a ledger list stopped at its limit: it asks for the newest records, so older rows may be missing */
 export function LedgerTruncationNotice({ limit }: Props): ReactElement {
   return (
     <Alert data-testid="ledger-truncation" className="mb-4">
       <AlertTitle>Ledger records may be incomplete</AlertTitle>
       <AlertDescription>
-        Showing the oldest {limit.toLocaleString('en-US')} records; newer records may be missing.
+        Showing the newest {limit.toLocaleString('en-US')} records; older records may be missing.
         Narrow the period to see them.
       </AlertDescription>
     </Alert>

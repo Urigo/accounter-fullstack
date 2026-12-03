@@ -168,6 +168,7 @@ const SOURCE_ARRAYS = {
   maxAccounts: 'max',
   otsarHahayalAccounts: 'otsar-hahayal',
   leumiAccounts: 'leumi',
+  payoneerAccounts: 'payoneer',
 } as const satisfies Partial<Record<keyof Vault, string>>;
 
 type Identified = { id: string };

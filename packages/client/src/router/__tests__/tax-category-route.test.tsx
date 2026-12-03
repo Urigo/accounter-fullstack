@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-rout
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaxCategoryScreenQuery } from '../../gql/graphql.js';
 import { routes } from '../config.js';
+import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from '../entity-tab-breadcrumbs.js';
 import type { RouteHandle } from '../types.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -87,6 +88,14 @@ function findRoute(tree: RouteObject[], path: string): RouteObject | undefined {
 const taxCategoryRoute = findRoute(routes, ':taxCategoryId')!;
 const titleOf = taxCategoryRoute.handle.title as NonNullable<RouteHandle['title']> &
   ((data?: TaxCategoryScreenQuery) => string);
+
+describe('the entity detail routes', () => {
+  // The breadcrumbs themselves are tested in entity-tab-breadcrumbs.test.ts
+  it('name the open tab in their breadcrumb, not a static "Details"', () => {
+    expect(taxCategoryRoute.handle.breadcrumb).toBe(taxCategoryTabBreadcrumb);
+    expect(findRoute(routes, ':businessId')!.handle.breadcrumb).toBe(businessTabBreadcrumb);
+  });
+});
 
 describe('the tax category full-screen ledger route', () => {
   const ledgerRoute = findRoute(routes, ':taxCategoryId/ledger')!;

@@ -421,6 +421,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           ownerIds: filters?.ownerIds,
           chargeIds: filters?.chargeIds,
           limit: filters?.limit,
+          newestFirst: filters?.newestFirst,
         })
         .catch(error => {
           console.error('Failed to fetch ledger records by filters:', error);
