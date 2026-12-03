@@ -20,6 +20,7 @@ const SOURCE_TYPE_TO_VAULT_KEY: Record<AccountRecord['sourceType'], keyof Vault 
   'otsar-hahayal-credit-card': 'otsarHahayalAccounts',
   leumi: 'leumiAccounts',
   'leumi-credit-card': 'leumiAccounts',
+  payoneer: 'payoneerAccounts',
 };
 
 export async function registerAccountsRoutes(app: FastifyInstance): Promise<void> {

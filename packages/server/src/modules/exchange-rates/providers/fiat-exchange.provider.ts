@@ -26,12 +26,17 @@ const getExchangeRatesByDates = sql<IGetExchangeRatesByDatesQuery>`
     SELECT *
     FROM accounter_schema.exchange_rates
     WHERE
-      exchange_date BETWEEN (
-        SELECT exchange_date FROM accounter_schema.exchange_rates
-        WHERE exchange_date <= to_date($fromDate, 'YYYY-MM-DD')
-        ORDER BY exchange_date DESC LIMIT 1
+      exchange_date <= to_date($toDate, 'YYYY-MM-DD')
+      -- From the latest rate on or before the earliest date asked for. When there is none,
+      -- from the first rate stored: a NULL bound would return no rows for the whole batch.
+      AND exchange_date >= COALESCE(
+        (
+          SELECT exchange_date FROM accounter_schema.exchange_rates
+          WHERE exchange_date <= to_date($fromDate, 'YYYY-MM-DD')
+          ORDER BY exchange_date DESC LIMIT 1
+        ),
+        '-infinity'::date
       )
-      AND to_date($toDate, 'YYYY-MM-DD') 
     ORDER BY exchange_date DESC;
   `;
 
@@ -72,13 +77,25 @@ export class FiatExchangeProvider {
       },
       this.dbProvider,
     );
-    return dates.map(date =>
+    // The latest rates on or before each date, or null when none are stored that early (a new
+    // business has transactions before any rate is loaded).
+    const results = dates.map(date =>
       rates
         .filter(rate => rate.exchange_date! <= date)
-        .reduce((prev: IGetExchangeRatesByDatesResult, curr: IGetExchangeRatesByDatesResult) =>
-          (prev.exchange_date ?? '') > (curr.exchange_date ?? '') ? prev : curr,
+        .reduce<IGetExchangeRatesByDatesResult | null>(
+          (prev, curr) =>
+            prev && (prev.exchange_date ?? '') > (curr.exchange_date ?? '') ? prev : curr,
+          null,
         ),
     );
+    // The loader's cache outlives the request, and DataLoader keeps what a batch resolves to. A
+    // date with no rates yet is not kept, so the rates loaded for it later are found.
+    for (const [index, result] of results.entries()) {
+      if (!result) {
+        this.getExchangeRatesByDatesLoader.clear(dates[index]!);
+      }
+    }
+    return results;
   }
 
   public getExchangeRatesByDatesLoader = new DataLoader(

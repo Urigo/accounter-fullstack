@@ -535,6 +535,11 @@ export class ScraperIngestionProvider {
     const existingByDate = new Map(existing.map(row => [row.exchange_date, row]));
 
     const result = await uploadCurrencyRates.run({ rates: validated }, this.db);
+    // Cached lookups give the latest rates on or before a date, and new rows can change that
+    // answer for any date from theirs onward.
+    if (result.length > 0) {
+      this.exchangeRates.clearCache();
+    }
     const insertedDates = result
       .map(r => r.exchange_date)
       .filter((date): date is TimelessDateString => !!date);

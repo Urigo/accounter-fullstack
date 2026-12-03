@@ -112,6 +112,7 @@ const missingInfoSuggestions: Resolver<
         etherScanBusinessId,
         krakenBusinessId,
         etanaBusinessId,
+        payoneerBusinessId,
       },
       defaultLocalCurrency,
     } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -176,6 +177,7 @@ const missingInfoSuggestions: Resolver<
         etherScanBusinessId && allBusinessIds.includes(etherScanBusinessId);
       const isEtanaIncluded = etanaBusinessId && allBusinessIds.includes(etanaBusinessId);
       const isPoalimIncluded = poalimBusinessId && allBusinessIds.includes(poalimBusinessId);
+      const isPayoneerIncluded = payoneerBusinessId && allBusinessIds.includes(payoneerBusinessId);
 
       if (isKrakenIncluded && isEtherscanIncluded) {
         return {
@@ -198,6 +200,15 @@ const missingInfoSuggestions: Resolver<
       if (isPoalimIncluded && isEtanaIncluded) {
         return {
           description: 'Etana to Poalim transfer',
+          tags: await injector
+            .get(TagsProvider)
+            .getTagByNameLoader.load('financial')
+            .then(res => (res ? [res] : [])),
+        };
+      }
+      if (isPoalimIncluded && isPayoneerIncluded) {
+        return {
+          description: 'Payoneer to Poalim transfer',
           tags: await injector
             .get(TagsProvider)
             .getTagByNameLoader.load('financial')

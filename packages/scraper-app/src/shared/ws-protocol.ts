@@ -186,7 +186,8 @@ export const TaskAccountsFoundSchema = z.object({
   accounts: z.array(
     z.object({
       accountNumber: z.string(),
-      branchNumber: z.number(),
+      /** `null` when the bank gives none to read (some Leumi accounts). */
+      branchNumber: z.number().nullable(),
       bankNumber: z.number(),
     }),
   ),
