@@ -185,6 +185,40 @@ function dataFor(query: string): unknown {
     };
   }
   if (query.includes('mutation McpCreateTag')) return { addTag: true };
+  if (query.includes('insertTaxCategory(')) {
+    return {
+      insertTaxCategory: {
+        id: 'tc-new',
+        name: 'Bank 1 USD',
+        ownerId: B1,
+        irsCode: 7120,
+        isActive: true,
+        taxExcluded: false,
+        sortCode: { key: 110, name: 'Banks' },
+      },
+    };
+  }
+  if (query.includes('financialAccountsByOwner(')) return { financialAccountsByOwner: [] };
+  if (query.includes('createFinancialAccount(')) {
+    return {
+      createFinancialAccount: {
+        __typename: 'BankFinancialAccount',
+        id: 'fa-new',
+        name: 'Bank 1',
+        number: '100001',
+        type: 'BANK_ACCOUNT',
+        privateOrBusiness: 'BUSINESS',
+        accountTaxCategories: [],
+        bankNumber: 0,
+        branchNumber: 0,
+        iban: null,
+        swiftCode: null,
+      },
+    };
+  }
+  if (query.includes('updateAdminContext(')) {
+    return { updateAdminContext: { id: B1, ownerId: B1, swiftBusiness: { id: 'b-1', name: 'Swift' } } };
+  }
   if (query.includes('insertNewBusiness')) {
     return {
       insertNewBusiness: {
@@ -323,7 +357,16 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
     billingCycle: 'ANNUAL',
     documentType: 'PROFORMA',
   },
-  accounter_create_client: { memberBusinessId: B1, businessId: 'b1', generatedDocumentType: 'PROFORMA' },
+  accounter_create_client: { memberBusinessId: B1, businessId: 'b1', generatedDocumentType: 'PROFORMA' },  accounter_create_tax_category: { memberBusinessId: B1, name: 'Bank 1 USD', sortCode: 110 },
+  accounter_create_financial_account: {
+    memberBusinessId: B1,
+    number: '100001',
+    name: 'Bank 1',
+    type: 'BANK_ACCOUNT',
+    privateOrBusiness: 'BUSINESS',
+    bankAccountDetails: { bankNumber: 0, branchNumber: 0 },
+  },
+  accounter_update_admin_context: { memberBusinessId: B1, swiftBusinessId: 'b-1' },
 };
 
 describe('registry-wide business-scope forwarding', () => {
