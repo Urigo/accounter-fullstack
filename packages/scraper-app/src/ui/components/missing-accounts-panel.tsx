@@ -10,6 +10,8 @@ type Props = {
   onNavigateSettings?: () => void;
   onRerun?: () => void;
   rerunDisabled?: boolean;
+  /** The task is paused waiting for these, rather than failed: it carries on after a check. */
+  paused?: boolean;
 };
 
 function describe(account: MissingAccount): string {
@@ -53,6 +55,7 @@ export function MissingAccountsPanel({
   onNavigateSettings,
   onRerun,
   rerunDisabled,
+  paused,
 }: Props): ReactElement {
   const toCreate = missing.accounts.filter(a => a.reason === 'NOT_SET_UP').length;
   const one = missing.accounts.length === 1;
@@ -124,7 +127,7 @@ export function MissingAccountsPanel({
       <p style={{ margin: 0 }}>
         {toCreate > 0 &&
           'Give each currency a tax category when you create the account: the ledger needs one. '}
-        Then run this source again.
+        {paused ? 'Then click Check again: the scrape carries on.' : 'Then run this source again.'}
       </p>
 
       {onRerun && (

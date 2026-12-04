@@ -205,3 +205,70 @@ describe('TaskRow — accounts not set up in Accounter', () => {
     expect(screen.queryByText(/not set up in accounter/i)).toBeNull();
   });
 });
+
+describe('TaskRow — paused for accounts', () => {
+  const pausedState = {
+    status: 'accounts-pending',
+    pendingAccounts: [],
+    missingAccounts: {
+      businessId: 'biz-1',
+      accounts: [
+        {
+          type: 'CREDIT_CARD',
+          number: '1111',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: ['ILS'],
+          suggestedName: 'Leumi card 1111',
+          reason: 'NOT_SET_UP',
+        },
+      ],
+    },
+  } as TaskState;
+
+  it('says the scrape carries on after a check, and offers no re-run', () => {
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={pausedState}
+        accounterWebUrl="http://localhost:3001"
+        onRerun={() => {}}
+        onRecheck={() => {}}
+        onCancelPending={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(/click check again: the scrape carries on/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /run this source again/i })).toBeNull();
+    expect(screen.queryByText(/not approved yet/i)).toBeNull();
+  });
+
+  it('lets one check run at a time, until the server answers', async () => {
+    let checks = 0;
+    const onRecheck = () => {
+      checks += 1;
+    };
+    const { rerender } = render(
+      <TaskRow sourceId="leumi-1" nickname="Leumi" state={pausedState} onRecheck={onRecheck} />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /check again/i }));
+    const checking = screen.getByRole('button', { name: /checking/i }) as HTMLButtonElement;
+    expect(checking.disabled).toBe(true);
+    expect(checks).toBe(1);
+
+    // The server answers with the same accounts still missing.
+    rerender(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={{ ...pausedState }}
+        onRecheck={onRecheck}
+      />,
+    );
+    expect(
+      (screen.getByRole('button', { name: /check again/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+});
