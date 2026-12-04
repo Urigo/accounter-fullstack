@@ -232,10 +232,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@accounter/israeli-vat-scraper@workspace:packages/israeli-vat-scraper"
   dependencies:
-    "@types/puppeteer": "npm:7.0.4"
     ajv: "npm:8.20.0"
     pino-pretty: "npm:13.2.0"
-    puppeteer: "npm:25.19.0"
+    playwright: "npm:1.65.1"
   languageName: unknown
   linkType: soft
 
@@ -10564,15 +10563,6 @@ __metadata:
   version: 15.7.15
   resolution: "@types/prop-types@npm:15.7.15"
   checksum: 10c0/b59aad1ad19bf1733cf524fd4e618196c6c7690f48ee70a327eb450a42aab8e8a063fbe59ca0a5701aebe2d92d582292c0fb845ea57474f6a15f6994b0e260b2
-  languageName: node
-  linkType: hard
-
-"@types/puppeteer@npm:7.0.4":
-  version: 7.0.4
-  resolution: "@types/puppeteer@npm:7.0.4"
-  dependencies:
-    puppeteer: "npm:*"
-  checksum: 10c0/292fc558771336554a7c545095fc4c786a53edcb41ad61361b8afa8860a58b515f96a935e922333cca11fde4eb09d494ab575a3fac67333cda4d6facefd1ebba
   languageName: node
   linkType: hard
 
@@ -22469,7 +22459,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"puppeteer@npm:*, puppeteer@npm:25.19.0":
+"puppeteer@npm:25.19.0":
   version: 25.19.0
   resolution: "puppeteer@npm:25.19.0"
   dependencies:
