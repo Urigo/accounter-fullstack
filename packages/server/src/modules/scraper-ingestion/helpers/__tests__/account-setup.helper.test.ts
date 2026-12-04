@@ -3,6 +3,7 @@ import {
   accountsNotSetUpError,
   findMissingAccounts,
   isracardAmexLooksUpCard,
+  leumiAccountSetup,
   poalimSwiftLooksUpAccount,
   type AccountSetupRule,
   type StoredAccount,
@@ -202,6 +203,19 @@ describe('accountsNotSetUpError', () => {
     const error = accountsNotSetUpError(poalim, [{ accountNumber: null, reason: 'NOT_SET_UP' }]);
     expect(error.message).toContain('(no account number)');
     expect(error.extensions['accountNumbers']).toEqual([]);
+  });
+});
+
+describe('leumiAccountSetup', () => {
+  it('matches bank accounts on Leumi bank details, and cards on number and type only', () => {
+    expect(leumiAccountSetup('BANK_ACCOUNT', OWNER, ['111'])).toEqual({
+      rule: { source: 'Leumi', kind: 'bank', type: 'BANK_ACCOUNT', ownerId: OWNER },
+      refs: [{ number: '111', bankNumber: 10 }],
+    });
+    expect(leumiAccountSetup('CREDIT_CARD', OWNER, ['1234'])).toEqual({
+      rule: { source: 'Leumi', kind: 'card', type: 'CREDIT_CARD', ownerId: OWNER },
+      refs: [{ number: '1234' }],
+    });
   });
 });
 
