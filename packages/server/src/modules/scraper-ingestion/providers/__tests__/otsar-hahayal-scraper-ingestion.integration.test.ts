@@ -61,7 +61,7 @@ beforeAll(async () => {
   provider = new OtsarHahayalScraperIngestionProvider(
     dbClient,
     createMockAuthContextProvider(),
-    new ScraperAccountSetupProvider(dbClient),
+    new ScraperAccountSetupProvider(dbClient, createMockAuthContextProvider()),
   );
 
   businessId = await createTestBusiness(pool, `Otsar HaHayal Ingestion ${uniqueNumber(6)}`);

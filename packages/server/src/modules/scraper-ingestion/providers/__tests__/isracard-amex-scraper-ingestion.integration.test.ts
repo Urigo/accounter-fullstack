@@ -55,7 +55,7 @@ beforeAll(async () => {
   const dbClient = new TenantAwareDBClient(dbProvider, createMockAuthContextProvider());
   provider = new IsracardAmexScraperIngestionProvider(
     dbClient,
-    new ScraperAccountSetupProvider(dbClient),
+    new ScraperAccountSetupProvider(dbClient, createMockAuthContextProvider()),
   );
 
   businessId = await createTestBusiness(pool, `Isracard Amex Ingestion ${uniqueNumber(6)}`);
@@ -177,7 +177,7 @@ describe('uploadIsracardTransactions', () => {
       `Isracard card ending ${missing} is not set up in Accounter`,
     );
     await expect(upload).rejects.toMatchObject({
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [missing] },
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [missing], accountType: 'CREDIT_CARD' },
     });
     expect(await countRows('isracard_creditcard_transactions')).toBe(0);
   });

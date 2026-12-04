@@ -110,7 +110,7 @@ function createProvider(businessId: string) {
   return new PayoneerScraperIngestionProvider(
     dbClient,
     authContextProvider,
-    new ScraperAccountSetupProvider(dbClient),
+    new ScraperAccountSetupProvider(dbClient, authContextProvider),
   );
 }
 

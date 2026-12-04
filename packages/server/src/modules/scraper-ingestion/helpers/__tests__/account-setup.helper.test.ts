@@ -180,6 +180,24 @@ describe('accountsNotSetUpError', () => {
     });
   });
 
+  it('carries the account type to create and the business, for a client that links to the form', () => {
+    const businessId = '00000000-0000-0000-0000-0000000000aa';
+    const missing = [{ accountNumber: '1', reason: 'NOT_SET_UP' as const }];
+    expect(accountsNotSetUpError(poalim, missing, businessId).extensions).toMatchObject({
+      accountType: 'BANK_ACCOUNT',
+      businessId,
+    });
+    expect(
+      accountsNotSetUpError({ source: 'Cal', kind: 'card' }, missing, businessId).extensions,
+    ).toMatchObject({ accountType: 'CREDIT_CARD' });
+    expect(
+      accountsNotSetUpError({ source: 'X', kind: 'bank', type: 'FOREIGN_SECURITIES' }, missing)
+        .extensions,
+    ).toMatchObject({ accountType: 'FOREIGN_SECURITIES' });
+    // Without a business (no auth context), the extension is left out rather than null.
+    expect(accountsNotSetUpError(poalim, missing).extensions).not.toHaveProperty('businessId');
+  });
+
   it('leaves a missing number out of accountNumbers', () => {
     const error = accountsNotSetUpError(poalim, [{ accountNumber: null, reason: 'NOT_SET_UP' }]);
     expect(error.message).toContain('(no account number)');
