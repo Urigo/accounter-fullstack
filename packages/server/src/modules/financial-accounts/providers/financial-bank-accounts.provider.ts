@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -242,13 +244,13 @@ export class FinancialBankAccountsProvider {
     return deleteBankAccount.run(params, this.db);
   }
 
-  public async insertBankAccounts(params: IInsertBankAccountsParams) {
+  public async insertBankAccounts(params: IInsertBankAccountsParams, client?: PoolClient) {
     this.allFinancialBankAccountsCache = null;
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const bankAccountsWithOwnerId = params.bankAccounts.map(account =>
       reassureOwnerIdExists(account, ownerId),
     );
-    return insertBankAccounts.run({ bankAccounts: bankAccountsWithOwnerId }, this.db);
+    return insertBankAccounts.run({ bankAccounts: bankAccountsWithOwnerId }, client ?? this.db);
   }
 
   public invalidateById(bankAccountId: string) {
