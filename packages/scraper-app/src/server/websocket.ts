@@ -17,7 +17,14 @@ import {
   type ScraperUploadResult,
   type UploadClient,
 } from './graphql/client.js';
+import { isAccountNotSetUp, UploadError } from './graphql/upload-error.js';
 import { appendRun, recordSessionRun } from './history.js';
+import {
+  accountsNotSetUpError,
+  combineMissingAccounts,
+  refusedUploadWarning,
+  withLeumiDetails,
+} from './missing-accounts.js';
 import { OtpManager } from './otp-manager.js';
 import type { CalPayload } from './payload-schemas/cal.schema.js';
 import type { DiscountPayload } from './payload-schemas/discount.schema.js';
@@ -387,44 +394,81 @@ function buildTask(
             changedTransactions.push(...(r.changedTransactions ?? []));
           };
 
+          // An account that isn't set up in Accounter doesn't stop the others: they are still
+          // uploaded, and the task then fails once, listing every account to fix.
+          const notSetUp: UploadError[] = [];
+          const uploadOrRefused = async <T>(upload: () => Promise<T>): Promise<T | UploadError> => {
+            try {
+              return await upload();
+            } catch (error) {
+              if (!isAccountNotSetUp(error)) throw error;
+              notSetUp.push(error);
+              return error;
+            }
+          };
+
           for (const d of acceptedIlsData) {
+            const accountId = leumiProgressId(d.branchNumber, d.accountNumber);
             emit({
               type: 'task-account-txns-uploading',
               sourceId: src.id,
-              accountId: leumiProgressId(d.branchNumber, d.accountNumber),
+              accountId,
               txnType: 'ils',
               count: d.transactions.length,
             });
-            const r = await uploadClient.uploadLeumiIls([d]);
+            const r = await uploadOrRefused(() => uploadClient.uploadLeumiIls([d]));
+            const refused = r instanceof UploadError;
             emit({
               type: 'task-account-txns-done',
               sourceId: src.id,
-              accountId: leumiProgressId(d.branchNumber, d.accountNumber),
+              accountId,
               txnType: 'ils',
-              inserted: r.inserted,
-              skipped: r.skipped,
+              inserted: refused ? 0 : r.inserted,
+              skipped: refused ? 0 : r.skipped,
             });
-            add(r);
+            if (refused) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'ils',
+                message: refusedUploadWarning(r),
+              });
+            } else {
+              add(r);
+            }
           }
 
           for (const d of acceptedForeignData) {
+            const accountId = leumiProgressId(d.branchNumber, d.accountNumber);
             emit({
               type: 'task-account-txns-uploading',
               sourceId: src.id,
-              accountId: leumiProgressId(d.branchNumber, d.accountNumber),
+              accountId,
               txnType: 'foreign',
               count: d.activity.transactions.length,
             });
-            const r = await uploadClient.uploadLeumiForeign([d]);
+            const r = await uploadOrRefused(() => uploadClient.uploadLeumiForeign([d]));
+            const refused = r instanceof UploadError;
             emit({
               type: 'task-account-txns-done',
               sourceId: src.id,
-              accountId: leumiProgressId(d.branchNumber, d.accountNumber),
+              accountId,
               txnType: 'foreign',
-              inserted: r.inserted,
-              skipped: r.skipped,
+              inserted: refused ? 0 : r.inserted,
+              skipped: refused ? 0 : r.skipped,
             });
-            add(r);
+            if (refused) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'foreign',
+                message: refusedUploadWarning(r),
+              });
+            } else {
+              add(r);
+            }
           }
 
           if (acceptedCreditCardData.length > 0) {
@@ -435,15 +479,34 @@ function buildTask(
               month: 'credit-cards',
               transactionCount: count,
             });
-            const r = await uploadClient.uploadLeumiCreditCard(acceptedCreditCardData);
-            emit({
-              type: 'task-month-uploaded',
-              sourceId: src.id,
-              month: 'credit-cards',
-              inserted: r.inserted,
-              skipped: r.skipped,
-            });
-            add(r);
+            // One call for every card: the server refuses all of them if one isn't set up.
+            const r = await uploadOrRefused(() =>
+              uploadClient.uploadLeumiCreditCard(acceptedCreditCardData),
+            );
+            if (r instanceof UploadError) {
+              emit({
+                type: 'task-month-error',
+                sourceId: src.id,
+                month: 'credit-cards',
+                error: 'Not uploaded: a card is not set up in Accounter',
+              });
+            } else {
+              emit({
+                type: 'task-month-uploaded',
+                sourceId: src.id,
+                month: 'credit-cards',
+                inserted: r.inserted,
+                skipped: r.skipped,
+              });
+              add(r);
+            }
+          }
+
+          const missing = combineMissingAccounts(notSetUp);
+          if (missing) {
+            throw accountsNotSetUpError(
+              withLeumiDetails(missing, { ilsData, foreignData, creditCardData }),
+            );
           }
 
           return {
