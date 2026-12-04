@@ -1498,3 +1498,22 @@ export function toPayoneerTransactionInput(item: PayoneerActivityItem): Payoneer
 export function payoneerVars(data: PayoneerData): UploadPayoneerTransactionsMutationVariables {
   return { transactions: data.items.map(toPayoneerTransactionInput) };
 }
+
+// ── Account set-up check ─────────────────────────────────────────────────────
+
+export const SCRAPER_ACCOUNTS_SET_UP = /* GraphQL */ `
+  query ScraperAccountsSetUp($source: ScraperAccountSource!, $accounts: [ScraperAccountInput!]!) {
+    scraperAccountsSetUp(source: $source, accounts: $accounts) {
+      businessId
+      missing {
+        accountNumber
+        accountType
+        reason
+        setUpAs {
+          bankNumber
+          branchNumber
+        }
+      }
+    }
+  }
+`;
