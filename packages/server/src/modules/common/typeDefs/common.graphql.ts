@@ -13,11 +13,19 @@ export default gql`
 
   # Directives
 
+  # With the arguments of the incremental delivery proposal. Declaring the directives here keeps
+  # the server from adding its own definitions, so without the label argument it would reject
+  # every operation that labels its deferred parts, as Relay does.
+
   " Defer directive "
-  directive @defer on FRAGMENT_SPREAD | INLINE_FRAGMENT
+  directive @defer(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
 
   " Stream directive "
-  directive @stream on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+  directive @stream(
+    if: Boolean! = true
+    label: String
+    initialCount: Int = 0
+  ) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
 
   # Scalars
 
@@ -87,6 +95,21 @@ export default gql`
     ETH
     GRT
     USDC
+  }
+
+  " an object a client can fetch again by its id alone, with Query.node; the id is unique across every type "
+  interface Node {
+    id: ID!
+  }
+
+  " where a window of a cursor connection sits in its list: the PageInfo of the GraphQL Cursor Connections specification, under a name of its own because PageInfo is the type of the page-number lists "
+  type ConnectionPageInfo {
+    hasNextPage: Boolean!
+    hasPreviousPage: Boolean!
+    " cursor of the first edge in the window, null when it is empty "
+    startCursor: String
+    " cursor of the last edge in the window, null when it is empty "
+    endCursor: String
   }
 
   " meta info for page pagination "

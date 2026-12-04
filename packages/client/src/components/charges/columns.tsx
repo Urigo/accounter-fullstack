@@ -49,11 +49,15 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
         <UpdateAccountantStatus
           chargeId={row.original.id}
           value={row.original.accountantApproval}
-          // Approving changes the status alone, and the client cache writes it onto the charge.
-          onChange={row.original.onSaved}
-          // Once the accountant status is set, the charge is handled — collapse its detail panel so
-          // the table returns to the next charge that still needs attention.
-          onStatusChange={() => row.toggleExpanded(false)}
+          // Approving changes the status alone. A table that keeps its rows in a store takes the
+          // new status from `onStatusChange` below; any other loads the row again.
+          onChange={row.original.onApprovalSaved ? undefined : () => row.original.onSaved()}
+          onStatusChange={status => {
+            row.original.onApprovalSaved?.(status);
+            // Once the accountant status is set, the charge is handled — collapse its detail
+            // panel so the table returns to the next charge that still needs attention.
+            row.toggleExpanded(false);
+          }}
         />
       </div>
     ),

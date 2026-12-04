@@ -152,6 +152,46 @@ const UPDATE_DOCUMENT_MUTATION = /* GraphQL */ `
               name
             }
           }
+          ... on Unprocessed {
+            serialNumber
+            date
+            amount {
+              raw
+              currency
+            }
+            vat {
+              raw
+              currency
+            }
+            creditor {
+              id
+              name
+            }
+            debtor {
+              id
+              name
+            }
+          }
+          ... on OtherDocument {
+            serialNumber
+            date
+            amount {
+              raw
+              currency
+            }
+            vat {
+              raw
+              currency
+            }
+            creditor {
+              id
+              name
+            }
+            debtor {
+              id
+              name
+            }
+          }
         }
       }
       ... on CommonError {

@@ -47,8 +47,13 @@ function mutatesVault(url: string, init?: RequestInit): boolean {
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`);
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+    // A refused field comes back as a reason string; a schema failure as a list of issues, which
+    // would read "[object Object]" as a message.
+    throw new ApiError(
+      res.status,
+      typeof body.error === 'string' ? body.error : `HTTP ${res.status}`,
+    );
   }
   const data = (await res.json()) as T;
   if (mutatesVault(url, init)) vaultEvents.dispatchEvent(new Event('vault-changed'));

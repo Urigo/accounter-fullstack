@@ -593,6 +593,19 @@ export function LeumiForm({ initial = {}, onSave, onCancel }: LeumiFormProps): R
   );
 }
 
+/**
+ * A full path, as the server will accept it: `/…`, `~` or `~/…`, or a Windows drive or share.
+ * The server makes the final check (and also refuses a folder inside the app's own checkout);
+ * this only catches the common slip of a path without its leading `/` before saving.
+ */
+const FULL_PATH = /^(\/|~([\\/]|$)|[A-Za-z]:[\\/]|\\\\)/;
+
+export function profileDirProblem(value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed === '' || FULL_PATH.test(trimmed)) return null;
+  return `"${trimmed}" is not a full path: it would be created inside the folder this app runs from. Start it with / or ~/, for example ~/.accounter/payoneer-profile.`;
+}
+
 type PayoneerFormProps = {
   initial?: Partial<PayoneerSource>;
   onSave(data: Omit<PayoneerSource, 'id' | 'type'>): void;
@@ -606,6 +619,7 @@ export function PayoneerForm({ initial = {}, onSave, onCancel }: PayoneerFormPro
     password: initial.password ?? '',
     profileDir: initial.profileDir ?? '',
   });
+  const profileDirError = profileDirProblem(fields.profileDir);
 
   function set(e: ChangeEvent<HTMLInputElement>) {
     setFields(f => ({ ...f, [e.target.name]: e.target.value }));
@@ -615,11 +629,13 @@ export function PayoneerForm({ initial = {}, onSave, onCancel }: PayoneerFormPro
     <form
       onSubmit={e => {
         e.preventDefault();
+        if (profileDirError) return;
         onSave({
           nickname: fields.nickname || undefined,
           username: fields.username,
           password: fields.password,
-          profileDir: fields.profileDir.trim() || undefined,
+          // Sent even when empty: an emptied field clears a folder set before.
+          profileDir: fields.profileDir.trim(),
         });
       }}
     >
@@ -644,11 +660,17 @@ export function PayoneerForm({ initial = {}, onSave, onCancel }: PayoneerFormPro
         value={fields.profileDir}
         onChange={set}
       />
+      {profileDirError && (
+        <p role="alert" className="field-error">
+          {profileDirError}
+        </p>
+      )}
       <p style={{ fontSize: '0.9em', marginTop: 0 }}>
         With a folder, the browser profile is kept there between runs, so Payoneer can recognise
         this computer and skip most checks next time. The folder holds your Payoneer session and is
-        not encrypted like the vault: use a private folder. Leave it empty to start from a blank
-        browser every run.
+        not encrypted like the vault: give a full path to a private folder outside this app&apos;s
+        code, for example <code>~/.accounter/payoneer-profile</code>. Leave it empty to start from a
+        blank browser every run.
       </p>
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         <button type="submit">Save</button>

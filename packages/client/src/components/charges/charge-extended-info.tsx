@@ -121,9 +121,8 @@ import { SalariesTable } from './extended-info/salaries-info.js';
         validate {
           ... on LedgerValidation @defer {
             matches
-            differences {
-              id
-              ...LedgerRecordsTableFields
+            proposedRecords {
+              ...ProposedLedgerRecordFields
             }
           }
         }
@@ -150,9 +149,7 @@ export function ChargeExtendedInfo({
   onChargeDeleted,
   fetching: parentFetching,
 }: Props): ReactElement {
-  const [accordionItems, setAccordionItems] = useState<string[]>([]);
   const [chargeId, setChargeId] = useState<string>(chargeID);
-  const [opened, setOpened] = useState(false);
   const [chargeState, setChargeState] = useState<ChargeExpansionFieldsFragment | undefined>(
     undefined,
   );
@@ -254,6 +251,47 @@ export function ChargeExtendedInfo({
     setChargeId(chargeID);
     setChargeState(undefined);
   }
+
+  return (
+    <ChargeExtendedInfoView
+      charge={charge}
+      fetching={fetching}
+      failed={!incomingCharge}
+      onChange={onExtendedChange}
+      onChargeDeleted={onExtendedChargeDeleted}
+    />
+  );
+}
+
+type ViewProps = {
+  /**
+   * The charge's details, as far as they have arrived: each section shows once its fields are on
+   * the object (the sections are deferred). Undefined before the first part is in.
+   */
+  charge: ChargeExpansionFieldsFragment | undefined;
+  /** Whether the details are being fetched; shows the spinner while there is no `charge` yet. */
+  fetching: boolean;
+  /** Whether the fetch ended with nothing to show. */
+  failed: boolean;
+  /** Called after an action in a section changed the charge. */
+  onChange: () => void;
+  /** Called when an action emptied the charge and the server deleted it. */
+  onChargeDeleted: (chargeId: string) => void;
+};
+
+/**
+ * The expanded details of a charge, given their data. `ChargeExtendedInfo` above fetches that data
+ * through urql; the All Charges screen fetches it through Relay (`relay/all-charges`).
+ */
+export function ChargeExtendedInfoView({
+  charge,
+  fetching,
+  failed,
+  onChange: onExtendedChange,
+  onChargeDeleted: onExtendedChargeDeleted,
+}: ViewProps): ReactElement {
+  const [accordionItems, setAccordionItems] = useState<string[]>([]);
+  const [opened, setOpened] = useState(false);
 
   const chargeType = charge?.__typename;
 
@@ -635,12 +673,10 @@ export function ChargeExtendedInfo({
         <AccounterBarSpinner className="my-5 self-center text-gray-900" />
       ) : (
         <>
-          {/* `charge` is derived from `chargeState`, which is committed in an effect one render after
-          `fetching` flips to false and `data`/`incomingCharge` become available. Also gating on
-          `incomingCharge` (the synchronous derivation of the fetched data) suppresses the spurious
-          error during that one-render gap; a genuine "no data" result leaves `incomingCharge`
-          undefined, so real errors still surface. */}
-          {!incomingCharge && <p>Error fetching extended information for this charge</p>}
+          {/* The urql container commits `charge` in an effect, one render after its fetch ends.
+          `failed` is derived from the fetched data in that same render, which suppresses a spurious
+          error during the one-render gap; a real "no data" result still shows it. */}
+          {failed && <p>Error fetching extended information for this charge</p>}
         </>
       )}
     </div>
@@ -657,7 +693,7 @@ export const ChargeLedgerTable = ({ data }: ChargeLedgerTableProps): ReactElemen
   return (
     <LedgerTable
       ledgerRecordsData={ledger.records}
-      ledgerDiffData={ledger.validate?.differences}
+      ledgerDiffData={ledger.validate?.proposedRecords}
       matches={ledger.validate?.matches}
     />
   );
