@@ -1,11 +1,18 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import type { AccountStep, MonthStep, TaskState } from '../lib/ws.js';
+import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
 type Props = {
   sourceId: string;
   nickname: string;
   state: TaskState;
   onNavigateAccounts?: () => void;
+  onNavigateSettings?: () => void;
+  /** The Accounter web app's address, for links that create a missing account there. */
+  accounterWebUrl?: string;
+  /** Runs this one source again, e.g. after creating the accounts it was missing. */
+  onRerun?: () => void;
+  rerunDisabled?: boolean;
 };
 
 const BADGE_STYLES: Record<string, { background: string; color: string }> = {
@@ -284,6 +291,10 @@ export function TaskRow({
   nickname,
   state,
   onNavigateAccounts,
+  onNavigateSettings,
+  accounterWebUrl,
+  onRerun,
+  rerunDisabled,
 }: Props): ReactElement {
   const [expanded, setExpanded] = useState(false);
   const badgeStyle = BADGE_STYLES[state.status] ?? BADGE_STYLES['pending']!;
@@ -375,6 +386,16 @@ export function TaskRow({
         <CollapsibleSection label="Months" count={state.monthSteps!.length} status={state.status}>
           <MonthStepsTable steps={state.monthSteps!} />
         </CollapsibleSection>
+      )}
+
+      {state.status === 'error' && state.missingAccounts && (
+        <MissingAccountsPanel
+          missing={state.missingAccounts}
+          accounterWebUrl={accounterWebUrl}
+          onNavigateSettings={onNavigateSettings}
+          onRerun={onRerun}
+          rerunDisabled={rerunDisabled}
+        />
       )}
 
       {state.status === 'error' && expanded && (

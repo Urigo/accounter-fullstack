@@ -94,6 +94,27 @@ describe('SettingsTab', () => {
     });
   });
 
+  it('saves the Accounter web app address, and refuses one that is not http(s)', async () => {
+    const fetchMock = mockFetch();
+    render(<SettingsTab />);
+    const field = await waitFor(() => screen.getByLabelText(/accounter web app address/i));
+    const puts = () =>
+      fetchMock.mock.calls
+        .filter(([, opts]) => (opts as RequestInit | undefined)?.method === 'PUT')
+        .map(([, opts]) => JSON.parse((opts as RequestInit).body as string) as object);
+
+    await userEvent.type(field, 'ftp://nope');
+    await userEvent.tab();
+    expect(screen.getByRole('alert').textContent).toMatch(/http:\/\/ or https:\/\//);
+    expect(puts()).toEqual([]);
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'http://localhost:3001');
+    await userEvent.tab();
+    await waitFor(() => expect(puts()).toEqual([{ accounterWebUrl: 'http://localhost:3001' }]));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('reflects initial values from the server', async () => {
     mockFetch({ ...DEFAULT_SETTINGS, showBrowser: true });
     render(<SettingsTab />);
