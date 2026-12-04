@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -94,6 +96,7 @@ export class FinancialAccountsTaxCategoriesProvider {
 
   public async insertFinancialAccountTaxCategories(
     params: IInsertFinancialAccountTaxCategoriesParams,
+    client?: PoolClient,
   ) {
     params.financialAccountsTaxCategories.map(tc => {
       if (tc.financialAccountId) {
@@ -106,7 +109,7 @@ export class FinancialAccountsTaxCategoriesProvider {
     );
     return insertFinancialAccountTaxCategories.run(
       { financialAccountsTaxCategories: taxCategoriesWithOwnerId },
-      this.db,
+      client ?? this.db,
     );
   }
 
