@@ -1,6 +1,7 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import {
   accountsNotSetUpError,
   findMissingAccounts,
@@ -36,7 +37,10 @@ const getScraperUploadAccounts = sql<IGetScraperUploadAccountsQuery>`
   scope: Scope.Operation,
 })
 export class ScraperAccountSetupProvider {
-  constructor(private db: TenantAwareDBClient) {}
+  constructor(
+    private db: TenantAwareDBClient,
+    private authContextProvider: AuthContextProvider,
+  ) {}
 
   async assertAccountsSetUp(
     rule: AccountSetupRule,
@@ -51,6 +55,9 @@ export class ScraperAccountSetupProvider {
         ? []
         : await getScraperUploadAccounts.run({ accountNumbers }, this.db);
     const missing = findMissingAccounts(refs, stored, rule);
-    if (missing.length > 0) throw accountsNotSetUpError(rule, missing);
+    if (missing.length === 0) return;
+    // The API key's business: where the scraper sends the user to create the missing accounts.
+    const authContext = await this.authContextProvider.getAuthContext();
+    throw accountsNotSetUpError(rule, missing, authContext?.tenant.businessId);
   }
 }

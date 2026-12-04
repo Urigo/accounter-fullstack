@@ -47,7 +47,7 @@ function providerFor(businessId: string): LeumiScraperIngestionProvider {
       }),
   } as unknown as AuthContextProvider;
   const db = new TenantAwareDBClient(new DBProvider(pool), auth);
-  return new LeumiScraperIngestionProvider(db, auth, new ScraperAccountSetupProvider(db));
+  return new LeumiScraperIngestionProvider(db, auth, new ScraperAccountSetupProvider(db, auth));
 }
 
 async function createBusiness(name: string): Promise<string> {
@@ -239,7 +239,12 @@ describe('uploadLeumiIlsTransactions', () => {
     ]);
     await expect(upload).rejects.toThrow('Leumi account 111 is not set up in Accounter');
     await expect(upload).rejects.toMatchObject({
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['111'] },
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accountNumbers: ['111'],
+        accountType: 'BANK_ACCOUNT',
+        businessId: businessA,
+      },
     });
     expect(await transactionsOf(businessA)).toHaveLength(0);
   });
