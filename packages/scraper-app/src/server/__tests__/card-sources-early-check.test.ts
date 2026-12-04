@@ -4,8 +4,8 @@ import { registerWebSocketRoute } from '../websocket.js';
 import { startRun } from './helpers/ws-run.js';
 
 /**
- * Card sources pause for accounts that need approving instead of failing: the task waits with
- * what it read, and uploads it once the user has approved the accounts and checked again.
+ * Card sources pause for accounts that need approving instead of failing after the whole scrape:
+ * Cal before it even signs in (its one card is in its settings), Max once its single read is done.
  */
 
 const { uploadClient, scrapeCalMock, scrapeMaxMock } = vi.hoisted(() => ({
@@ -95,34 +95,48 @@ afterEach(async () => {
 });
 
 describe('Cal', () => {
-  it('pauses for an unapproved card after its read, and ends blocked on cancel', async () => {
+  it('pauses for an unapproved card before signing in, and never signs in on cancel', async () => {
     const run = await startRun(app, ['cal-1']);
 
     const pending = await run.next('task-accounts-pending');
     expect(pending.unknownAccounts).toEqual(['4321']);
-    expect(scrapeCalMock).toHaveBeenCalledTimes(1);
+    expect(scrapeCalMock).not.toHaveBeenCalled();
 
     run.send({ type: 'accounts-cancel', sourceId: 'cal-1' });
-    const blocked = await run.next('task-blocked');
+    await run.next('task-blocked');
     await run.next('run-complete');
     run.close();
 
-    expect(blocked.unknownAccounts).toEqual(['4321']);
-    expect(uploadClient.uploadCal).not.toHaveBeenCalled();
+    expect(scrapeCalMock).not.toHaveBeenCalled();
   });
 
-  it('uploads once the card is approved', async () => {
+  it('signs in and uploads once the card is approved', async () => {
     const run = await startRun(app, ['cal-1']);
     await run.next('task-accounts-pending');
 
     vault.accountRecords = [record('cal', '4321')];
     run.send({ type: 'accounts-recheck', sourceId: 'cal-1' });
-    await run.next('task-accounts-resolved');
     await run.next('task-done');
     run.close();
 
     expect(scrapeCalMock).toHaveBeenCalledTimes(1);
     expect(uploadClient.uploadCal).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks after the read when the source has no card digits set', async () => {
+    vault.calAccounts[0]!.last4Digits = '';
+    try {
+      const run = await startRun(app, ['cal-1']);
+      const pending = await run.next('task-accounts-pending');
+      run.send({ type: 'accounts-cancel', sourceId: 'cal-1' });
+      await run.next('run-complete');
+      run.close();
+
+      expect(scrapeCalMock).toHaveBeenCalledTimes(1);
+      expect(pending.unknownAccounts).toEqual(['4321']);
+    } finally {
+      vault.calAccounts[0]!.last4Digits = '4321';
+    }
   });
 });
 
