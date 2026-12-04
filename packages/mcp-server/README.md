@@ -153,6 +153,16 @@ scope, because it _is_ the scope.
   `accounter_search_charges`. A charge whose `owner` falls outside the resolved scope is dropped as
   defense-in-depth on top of RLS.
 
+  Each charge is read in its owner's context. Upstream resolves one admin context per request — for
+  the only business in `x-business-scope`, or the caller's primary business when the scope holds
+  several — and computes the ledger count and status, the charge type and the total amount's local
+  currency against it. Read in one request across several businesses, a charge of a non-primary
+  business came back with no ledger records and an `INVALID` ledger whatever its real state. With
+  more than one business in scope the tool reads which charges match and who owns each, then reads
+  each owner's charges with the scope narrowed to that owner. `accounter_search_charges` still reads
+  in one request, so its `chargeType` and amounts for a non-primary business are computed in the
+  primary business's context.
+
   A **foreign-securities** charge additionally carries the security traded and the portfolio
   executions behind the cash movement, opt-in via `includeSecurities`. That charge type is the one
   place where what happened is not in the charge itself: the cash leg is a bank row, and the trade
@@ -462,9 +472,12 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   does. Upstream `regenerateLedgerRecords` handles each charge on its own and answers a result per
   charge (a `CommonError` for one not found, locked by the ledger lock, or failing to generate), so
   one failure does not stop the others. Its `records` are only the ones it wrote, so the tool reads
-  every charge again (`nodes`) and reports its record count, ledger status, whether it validates
-  (with the errors) and whether it balances (with the unbalanced entities). Both calls are
-  long-running.
+  every charge again (`nodes`) and reports its record count, its ledger status (VALID, DIFF or
+  INVALID, as the UI shows it; anything but VALID sets `needsAttention`), the generator's errors and
+  whether it balances. It leaves out `ledger.validate.isValid`, which ignores the generator's errors
+  once the stored records match a fresh generation (always, right after regenerating), and
+  `ledger.balance.unbalancedEntities`, which lists every entity with a non-zero net balance, tax
+  categories included. Both calls are long-running.
 
 - **`accounter_update_business`** — edit an existing business: mirrors `UpdateBusinessInput` field
   for field (the same fields as create, all optional, plus the required `businessId`), sending only

@@ -140,6 +140,21 @@ describe('accounter_delete_misc_expense', () => {
 });
 
 describe('accounter_regenerate_ledger', () => {
+  function ledgerState(
+    id: string,
+    ledgerCount: number,
+    invalidLedger: string,
+    errors: string[] = [],
+    isBalanced = true,
+  ) {
+    return {
+      __typename: 'CommonCharge',
+      id,
+      metadata: { ledgerCount, invalidLedger },
+      ledger: { balance: { isBalanced }, validate: { errors } },
+    };
+  }
+
   it('regenerates every charge and reads back each one, keeping a per-charge error', async () => {
     const { client, captured, mutations } = operationClient({
       regenerateLedgerRecords: [
@@ -147,29 +162,8 @@ describe('accounter_regenerate_ledger', () => {
         { __typename: 'CommonError', message: `Charge with id ${C2} is locked` },
       ],
       nodes: [
-        {
-          __typename: 'CommonCharge',
-          id: C1,
-          metadata: { ledgerCount: 4, invalidLedger: 'VALID' },
-          ledger: {
-            balance: { isBalanced: true, unbalancedEntities: [] },
-            validate: { isValid: true, errors: [] },
-          },
-        },
-        {
-          __typename: 'CommonCharge',
-          id: C2,
-          metadata: { ledgerCount: 2, invalidLedger: 'INVALID' },
-          ledger: {
-            balance: {
-              isBalanced: false,
-              unbalancedEntities: [
-                { entity: { id: 'e1', name: 'Client' }, balance: { raw: 15, currency: 'ILS' } },
-              ],
-            },
-            validate: { isValid: false, errors: ['missing counterparty'] },
-          },
-        },
+        ledgerState(C1, 4, 'VALID'),
+        ledgerState(C2, 2, 'INVALID', ['missing counterparty'], false),
       ],
     });
     const result = await runTool(regenerateLedgerTool, { chargeIds: [C1, C2, C1] }, client);
@@ -190,22 +184,56 @@ describe('accounter_regenerate_ledger', () => {
           error: null,
           ledgerCount: 4,
           ledgerStatus: 'VALID',
-          isValid: true,
+          needsAttention: false,
           isBalanced: true,
         },
         {
           chargeId: C2,
           regenerated: false,
           error: `Charge with id ${C2} is locked`,
-          isValid: false,
+          ledgerStatus: 'INVALID',
+          needsAttention: true,
           validationErrors: ['missing counterparty'],
           isBalanced: false,
-          unbalancedEntities: [
-            { entity: { id: 'e1', name: 'Client' }, balance: { value: 15, currency: 'ILS' } },
-          ],
         },
       ],
     });
+  });
+
+  it('goes by the ledger status, not by a balanced ledger, to say a charge needs attention', async () => {
+    // What a two-transfer internal charge looked like: every record matched a fresh generation
+    // and balanced, but the generator reported an error and the UI showed INVALID.
+    const error = 'Internal transfer Charge must include two main transactions';
+    const { client } = operationClient({
+      regenerateLedgerRecords: [{ __typename: 'Ledger' }],
+      nodes: [ledgerState(C1, 11, 'INVALID', [error])],
+    });
+    const result = await runTool(regenerateLedgerTool, { chargeIds: [C1] }, client);
+
+    expect(result.structuredContent).toMatchObject({
+      charges: [
+        {
+          ledgerStatus: 'INVALID',
+          needsAttention: true,
+          validationErrors: [error],
+          isBalanced: true,
+        },
+      ],
+    });
+    expect((result.content[0] as { text: string }).text).toContain('1 still do not validate');
+  });
+
+  it('reports neither the misleading isValid nor the per-entity balances', async () => {
+    const { client, captured } = operationClient({
+      regenerateLedgerRecords: [{ __typename: 'Ledger' }],
+      nodes: [ledgerState(C1, 4, 'VALID')],
+    });
+    const result = await runTool(regenerateLedgerTool, { chargeIds: [C1] }, client);
+
+    const row = (result.structuredContent as { charges: Array<Record<string, unknown>> }).charges[0]!;
+    expect(row).not.toHaveProperty('isValid');
+    expect(row).not.toHaveProperty('unbalancedEntities');
+    expect(captured[1]!.query).not.toMatch(/\bisValid\b|\bunbalancedEntities\b/);
   });
 });
 

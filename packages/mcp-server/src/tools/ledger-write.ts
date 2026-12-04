@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { McpLedgerStateQuery, McpRegenerateLedgerRecordsMutation } from '../gql/index.js';
-import { normalizeAmount, normalizeEntity } from './entity-shapes.js';
 import { shapeWriteResult, writeResultDescription } from './output.js';
 import type {
   ToolDefinition,
@@ -27,9 +26,22 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  * - It replaces stored records that differ, inserts missing ones and deletes surplus ones; an
  *   `APPROVED` charge whose ledger changed goes back to `PENDING` review.
  * - Its `records` are only the records it wrote, not the charge's whole ledger, so the tool reads
- *   each charge again afterwards and reports that: the record count, whether the ledger now
- *   validates (and the validation errors when it does not), and whether it balances (with the
- *   entities that do not).
+ *   each charge again afterwards and reports that: the record count, the ledger status, the
+ *   generator's errors and whether the ledger balances.
+ *
+ * Which read-back fields carry the verdict, from the resolvers:
+ *
+ * - `metadata.invalidLedger` is the status the UI shows: INVALID when generating the ledger fails,
+ *   reports errors or does not balance; DIFF when the stored records differ from what generating
+ *   would write; VALID otherwise. It is the one to go by.
+ * - `ledger.validate.isValid` is not a verdict: once the stored records match a fresh generation
+ *   it ignores the generator's own errors, and right after a regeneration they always match. It
+ *   read `true` on a charge the UI showed as INVALID ("Internal transfer Charge must include two
+ *   main transactions"), so it is not reported. `validate.errors` is: those are the errors.
+ * - `ledger.balance.unbalancedEntities` lists every entity whose net balance is not zero — tax
+ *   categories such as income or expense accounts included, which normally carry one — not the
+ *   entities that make a ledger unbalanced. Only `isBalanced` is reported; when it is false the
+ *   errors name the unbalanced businesses.
  */
 
 export const REGENERATE_LEDGER_TOOL_NAME = 'accounter_regenerate_ledger';
@@ -72,19 +84,8 @@ const LEDGER_STATE_QUERY = /* GraphQL */ `
         ledger {
           balance {
             isBalanced
-            unbalancedEntities {
-              entity {
-                id
-                name
-              }
-              balance {
-                raw
-                currency
-              }
-            }
           }
           validate {
-            isValid
             errors
           }
         }
@@ -120,24 +121,20 @@ async function regenerateLedgerHandler(
 
   const charges = chargeIds.map(chargeId => {
     const charge = byId.get(chargeId);
-    const balance = charge?.ledger.balance;
+    const ledgerStatus = charge?.metadata?.invalidLedger ?? null;
     return {
       chargeId,
       regenerated: !errors.has(chargeId),
       error: errors.get(chargeId) ?? null,
       ledgerCount: charge?.metadata?.ledgerCount ?? null,
-      ledgerStatus: charge?.metadata?.invalidLedger ?? null,
-      isValid: charge ? charge.ledger.validate.isValid : null,
+      ledgerStatus,
+      needsAttention: ledgerStatus !== 'VALID',
       validationErrors: charge ? charge.ledger.validate.errors : [],
-      isBalanced: balance ? balance.isBalanced : null,
-      unbalancedEntities: (balance?.unbalancedEntities ?? []).map(item => ({
-        entity: normalizeEntity(item.entity),
-        balance: normalizeAmount(item.balance),
-      })),
+      isBalanced: charge?.ledger.balance ? charge.ledger.balance.isBalanced : null,
     };
   });
   const failed = charges.filter(charge => !charge.regenerated).length;
-  const invalid = charges.filter(charge => charge.regenerated && charge.isValid === false).length;
+  const invalid = charges.filter(charge => charge.regenerated && charge.needsAttention).length;
 
   return shapeWriteResult({
     action: 'regenerate_ledger',
@@ -172,10 +169,14 @@ export const regenerateLedgerTool: ToolDefinition<typeof regenerateLedgerInput> 
     'one failing (not found, locked by the ledger lock, generation error) does not stop the ' +
     'others. Records that differ are replaced, missing ones added and surplus ones deleted; an ' +
     'APPROVED charge whose ledger changed goes back to PENDING. Each row under `charges` is read ' +
-    'back afterwards: `{ chargeId, regenerated, error, ledgerCount, ledgerStatus, isValid, ' +
-    'validationErrors, isBalanced, unbalancedEntities }` — `isValid` false or `isBalanced` false ' +
-    'means the charge still needs fixing (a missing counterparty, a missing rate, …), alongside ' +
-    '`requestedCount`, `regeneratedCount` and `failedCount`. ' +
+    'back afterwards: `{ chargeId, regenerated, error, ledgerCount, ledgerStatus, ' +
+    'needsAttention, validationErrors, isBalanced }`. `ledgerStatus` is the status the Accounter ' +
+    'UI shows: VALID; DIFF (the stored records differ from what generating would write); or ' +
+    'INVALID (generation failed, reported errors or does not balance). `needsAttention` is true ' +
+    'for anything but VALID, and `validationErrors` says what to fix (a missing counterparty, a ' +
+    'missing rate, an internal-transfer charge without exactly two main, non-fee transactions, …). ' +
+    'Alongside ' +
+    'them: `requestedCount`, `regeneratedCount` and `failedCount`. ' +
     writeResultDescription('charges') +
     ' ' +
     WRITE_SCOPE_DESCRIPTION_SUFFIX,

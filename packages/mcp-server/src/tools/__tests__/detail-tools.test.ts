@@ -1057,3 +1057,118 @@ describe('getDocumentsTool', () => {
     expect(structured.documents).toHaveLength(1);
   });
 });
+
+// ---------------------------------------------------------------------------
+// get_charges across several businesses
+// ---------------------------------------------------------------------------
+
+describe('getChargesTool with more than one business in scope', () => {
+  /**
+   * Upstream resolves one admin context per request, for the primary business when the scope
+   * holds several, and charge fields such as the ledger count and status are computed against
+   * it. This fake answers a full charge read the way upstream does: right only when the scope is
+   * exactly the charge's owner.
+   */
+  function scopeAwareClient(owners: Record<string, string>, pageInfo?: Record<string, number>) {
+    const calls: Array<{ operationName: string | undefined; scope: string; variables: unknown }> =
+      [];
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string) as {
+        query: string;
+        operationName?: string;
+        variables: { chargeIDs?: string[] };
+      };
+      const scope = (init.headers as Record<string, string>)['x-business-scope'] ?? '';
+      const operationName = body.operationName ?? /query (\w+)/.exec(body.query)?.[1];
+      calls.push({ operationName, scope, variables: body.variables });
+      const ids = body.variables.chargeIDs ?? Object.keys(owners);
+      const refs = ids.map(id => ({ id, ownerId: owners[id]! }));
+      let data: unknown;
+      if (operationName === 'McpChargeOwnersByIds') {
+        data = { chargesByIDs: refs };
+      } else if (operationName === 'McpChargeOwnersByFilters') {
+        data = { allCharges: { nodes: refs, pageInfo } };
+      } else {
+        data = {
+          chargesByIDs: refs.map(({ id, ownerId }) => ({
+            ...chargeFixture.chargesByIDs[0],
+            id,
+            ownerId,
+            owner: { id: ownerId, name: ownerId },
+            metadata: {
+              ...chargeFixture.chargesByIDs[0]!.metadata,
+              ledgerCount: scope === ownerId ? 6 : 0,
+              invalidLedger: scope === ownerId ? 'VALID' : 'INVALID',
+            },
+          })),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ data }) } as unknown as Response;
+    });
+    const client = new UpstreamGraphQLClient({
+      endpoint: 'http://localhost:4000/graphql',
+      timeoutMs: 1000,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    return { client, calls };
+  }
+
+  it('reads each charge with the scope narrowed to its owner, keeping the requested order', async () => {
+    const { client, calls } = scopeAwareClient({ c1: B2, c2: B1, c3: B2 });
+    const result = await run(getChargesTool, client, authContext([B1, B2]), {
+      chargeIds: ['c1', 'c2', 'c3'],
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(calls[0]).toMatchObject({ operationName: 'McpChargeOwnersByIds', scope: `${B1},${B2}` });
+    const fullReads = calls.filter(call => call.operationName === 'McpGetCharges');
+    expect(fullReads).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ scope: B2, variables: expect.objectContaining({ chargeIDs: ['c1', 'c3'] }) }),
+        expect.objectContaining({ scope: B1, variables: expect.objectContaining({ chargeIDs: ['c2'] }) }),
+      ]),
+    );
+    expect(fullReads).toHaveLength(2);
+    const structured = result.structuredContent as {
+      charges: Array<{ id: string; ownerId: string; metadata: Record<string, unknown> }>;
+      scope: { memberBusinessIds: string[] };
+    };
+    expect(structured.charges.map(charge => charge.id)).toEqual(['c1', 'c2', 'c3']);
+    for (const charge of structured.charges) {
+      expect(charge.metadata).toMatchObject({ ledgerCount: 6, invalidLedger: 'VALID' });
+    }
+    expect(structured.scope).toEqual({ memberBusinessIds: [B1, B2] });
+  });
+
+  it('pages a filtered request on the whole scope, then reads per owner', async () => {
+    const { client, calls } = scopeAwareClient(
+      { c1: B1, c2: B2 },
+      { totalPages: 3, totalRecords: 5, currentPage: 0, pageSize: 2 },
+    );
+    const result = await run(getChargesTool, client, authContext([B1, B2]), {
+      filters: { fromDate: '2026-01-01' },
+      pageSize: 2,
+    });
+
+    expect(calls[0]).toMatchObject({
+      operationName: 'McpChargeOwnersByFilters',
+      scope: `${B1},${B2}`,
+      variables: expect.objectContaining({ page: 0, limit: 2 }),
+    });
+    expect(result.structuredContent).toMatchObject({
+      charges: [
+        { id: 'c1', metadata: { invalidLedger: 'VALID' } },
+        { id: 'c2', metadata: { invalidLedger: 'VALID' } },
+      ],
+      totalCount: 5,
+      pagination: { page: 1, pageSize: 2, totalPages: 3, hasNextPage: true },
+    });
+  });
+
+  it('keeps a single-business read to one call', async () => {
+    const { client, calls } = scopeAwareClient({ c1: B1 });
+    await run(getChargesTool, client, authContext([B1]), { chargeIds: ['c1'] });
+
+    expect(calls).toEqual([expect.objectContaining({ operationName: 'McpGetCharges', scope: B1 })]);
+  });
+});
