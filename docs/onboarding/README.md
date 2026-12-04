@@ -78,7 +78,13 @@ should, and an agent must not. Per source:
 ### 7. Run the scrape
 
 Start with a short range to confirm each source uploads, then run the full history. New accounts
-found by a scrape have to be approved in the app before their transactions upload.
+found by a scrape have to be approved in the app before their transactions upload. A source pauses
+as soon as it finds one: approve or ignore it in the Accounts tab, then click "Check again" on the
+task and the scrape carries on. A Leumi source also pauses for accounts and cards that are not set
+up in Accounter yet. When any source's upload is refused for an account, the task lists it: one that
+Accounter doesn't have gets a "Create in Accounter" link that opens the "New Account" form filled
+in, and one set up without bank details, or under another bank or branch, says what to correct. The
+links need the Accounter web app address in the scraper's Settings.
 
 ### 8. Categorise
 

@@ -18,6 +18,7 @@ import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-d
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
 import { BlockedError } from '../scrape-runner.js';
+import type { SourceGate } from '../source-gate.js';
 import { validatePayload } from '../validate-payload.js';
 import { getVault } from '../vault-store.js';
 import type { PoalimAccountSchema } from '../vault.js';
@@ -80,6 +81,8 @@ export async function scrapePoalim(
   headless: boolean,
   otpManager: OtpManager,
   emit: (msg: ServerMessage) => void,
+  /** Holds the scrape while accounts need approving; without one, unknown accounts block it. */
+  gate?: SourceGate,
 ): Promise<
   {
     ils: HapoalimILSTransactions | null;
@@ -171,32 +174,39 @@ export async function scrapePoalim(
       filteredAccounts.push(account);
     }
 
-    // Register any newly discovered accounts as pending, then re-read to avoid stale closure
-    await registerDiscoveredAccounts('poalim', creds.id, filteredAccounts);
-    const currentAccountRecords = getVault().accountRecords;
+    if (gate) {
+      // Waits, with the bank session open, until the user has approved every account.
+      await gate(
+        filteredAccounts.map(account => ({ sourceType: 'poalim' as const, payload: account })),
+      );
+    } else {
+      // Register any newly discovered accounts as pending, then re-read to avoid stale closure
+      await registerDiscoveredAccounts('poalim', creds.id, filteredAccounts);
+      const currentAccountRecords = getVault().accountRecords;
 
-    // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
-    const allUnknown: string[] = [];
+      // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
+      const allUnknown: string[] = [];
+      for (const account of filteredAccounts) {
+        const check = checkAccounts('poalim', account, currentAccountRecords);
+        allUnknown.push(...check.unknown);
+      }
+      if (allUnknown.length > 0) {
+        emit({
+          type: 'task-blocked',
+          sourceId: creds.id,
+          sourceType: 'poalim',
+          unknownAccounts: [...new Set(allUnknown)],
+        });
+        throw new BlockedError([...new Set(allUnknown)]);
+      }
+    }
     for (const account of filteredAccounts) {
-      const check = checkAccounts('poalim', account, currentAccountRecords);
-      allUnknown.push(...check.unknown);
-
-      // Emit vault-checked status based on whether account was excluded
       emit({
         type: 'task-account-vault-checked',
         sourceId: creds.id,
         accountId: `${account.branchNumber}-${account.accountNumber}`,
         status: 'accepted',
       });
-    }
-    if (allUnknown.length > 0) {
-      emit({
-        type: 'task-blocked',
-        sourceId: creds.id,
-        sourceType: 'poalim',
-        unknownAccounts: [...new Set(allUnknown)],
-      });
-      throw new BlockedError([...new Set(allUnknown)]);
     }
 
     const accountsData: {
