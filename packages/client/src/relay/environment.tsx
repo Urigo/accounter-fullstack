@@ -10,7 +10,6 @@ import {
 } from 'relay-runtime';
 import { onGraphqlClientReset } from '../providers/urql.js';
 import { fetchGraphQL } from './network.js';
-import { getDataID } from './path-keyed.js';
 
 /**
  * `node(id:)` asks for an object by its id, and the store files every object under its id. So when
@@ -33,8 +32,6 @@ function createEnvironment(): Environment {
     network: Network.create(fetchGraphQL),
     store: new Store(new RecordSource(), { gcReleaseBufferSize: 10 }),
     missingFieldHandlers,
-    // By `id`, as Relay does by default, except for the few objects whose id is not their own.
-    getDataID: value => getDataID(value) as string,
   });
 }
 

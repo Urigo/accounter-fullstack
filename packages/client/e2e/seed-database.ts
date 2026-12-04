@@ -71,6 +71,17 @@ async function seedGroup(
     );
     tagIds.set(group.tag.name, tagId);
   }
+  if (group.suggestedTag) {
+    const suggestedTagId = randomUUID();
+    await client.query(
+      'INSERT INTO accounter_schema.tags (id, name, owner_id) VALUES ($1, $2, $3)',
+      [suggestedTagId, group.suggestedTag, ownerId],
+    );
+    await client.query(
+      'UPDATE accounter_schema.businesses SET suggestion_data = $1 WHERE id = $2',
+      [JSON.stringify({ tags: [suggestedTagId] }), counterpartyId],
+    );
+  }
 
   for (const [index, description] of group.descriptions.entries()) {
     const chargeId = randomUUID();

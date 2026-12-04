@@ -1,11 +1,22 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Kind, parse, type DocumentNode, type SelectionSetNode } from 'graphql';
-import { Environment, Network, Observable, RecordSource, Store } from 'relay-runtime';
+import { fetchQuery } from 'react-relay';
+import {
+  createOperationDescriptor,
+  Environment,
+  getRequest,
+  Network,
+  Observable,
+  RecordSource,
+  Store,
+  type GraphQLResponse,
+} from 'relay-runtime';
 import { describe, expect, it } from 'vitest';
 import type { SavedCharge } from '../../../components/charges/charges-table.js';
 import { ChargeMutationResultFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getDataID } from '../../path-keyed.js';
+import type { ChargeExpansionQuery } from '../../__generated__/ChargeExpansionQuery.graphql.js';
+import { chargeExpansionQuery } from '../charge-expansion.js';
 import { writeAccountantApproval, writeSavedCharge } from '../charge-rows.js';
 
 /**
@@ -21,7 +32,6 @@ function environmentForWrites(): Environment {
     network: Network.create(() => Observable.create(() => undefined)),
     // Nothing holds the written data either, so the store must not collect it.
     store: new Store(new RecordSource(), { gcScheduler: () => undefined }),
-    getDataID: value => getDataID(value) as string,
   });
 }
 
@@ -109,6 +119,71 @@ describe('writeSavedCharge', () => {
       userDescription: 'New chairs',
       aFieldTheMutationDoesNotReturn: 'kept',
     });
+  });
+});
+
+/**
+ * The details under a row are read through `node(id:)`, as "the node, if it is a Charge". Whether
+ * a type is a Charge is something the store learns from responses, per type, and a write can
+ * unlearn it: the saved charge comes from a urql mutation, which does not carry Relay's marker
+ * for it. Then every open details panel of a charge of that type reads as "not a charge".
+ */
+describe('writeSavedCharge and the details of the charge', () => {
+  const variables = { id: 'charge-1' };
+  const operation = createOperationDescriptor(getRequest(chargeExpansionQuery), variables);
+
+  /** A store that has fetched the details of charge-1, as an expanded row has. */
+  async function environmentWithDetails(): Promise<Environment> {
+    const response = {
+      // `__isCharge` is the marker: how Relay asks the server whether the node is a Charge.
+      data: { node: { __typename: 'CommonCharge', __isCharge: 'CommonCharge', id: 'charge-1' } },
+    } as unknown as GraphQLResponse;
+    const environment = new Environment({
+      network: Network.create(() =>
+        Observable.create(sink => {
+          sink.next(response);
+          sink.complete();
+        }),
+      ),
+      store: new Store(new RecordSource(), { gcScheduler: () => undefined }),
+    });
+    await new Promise<void>((resolve, reject) => {
+      fetchQuery<ChargeExpansionQuery>(environment, chargeExpansionQuery, variables).subscribe({
+        complete: resolve,
+        error: reject,
+      });
+    });
+    return environment;
+  }
+
+  const detailsOf = (environment: Environment) =>
+    (environment.lookup(operation.fragment).data as ChargeExpansionQuery['response']).node?.charge;
+
+  it('leaves the open details of the charge readable', async () => {
+    const environment = await environmentWithDetails();
+    expect(detailsOf(environment)).toBeTruthy();
+
+    writeSavedCharge(environment, saved());
+
+    expect(detailsOf(environment)).toBeTruthy();
+  });
+
+  it('leaves the details of other charges of the same type readable', async () => {
+    const environment = await environmentWithDetails();
+
+    writeSavedCharge(environment, saved({ id: 'charge-2' }));
+
+    expect(detailsOf(environment)).toBeTruthy();
+  });
+});
+
+describe('the marker writeSavedCharge adds', () => {
+  // The fix above depends on the name Relay's compiler gives that marker. If a Relay upgrade
+  // renames it, this fails before the screen does.
+  it('is the one the compiled write query looks for', async () => {
+    const { default: artifact } = await import('../../__generated__/ChargeRowsWriteQuery.graphql.js');
+    const keys = JSON.stringify(artifact).match(/"abstractKey":"[^"]+"/g);
+    expect([...new Set(keys)]).toEqual(['"abstractKey":"__isCharge"']);
   });
 });
 

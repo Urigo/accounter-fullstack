@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import type { ScraperBrowserSettings } from '../../utils/browser-settings.js';
 import { getAccounts } from './accounts.js';
 import { getCreditCardTransactions } from './credit-card-transactions.js';
 import { getCreditCards } from './credit-cards.js';
@@ -20,6 +21,7 @@ export interface OtsarHahayalOptions {
   validateSchema?: boolean;
   fromDate?: string;
   toDate?: string;
+  /** @deprecated Pass headless to init() instead. */
   headless?: boolean;
 }
 
@@ -34,6 +36,7 @@ const DEFAULT_OPTIONS: OtsarHahayalOptions = {
 export async function otsarHahayal(
   credentials: OtsarHahayalCredentials,
   userOptions?: OtsarHahayalOptions,
+  browserSettings?: ScraperBrowserSettings,
 ) {
   const now = new Date();
   const fromDate = new Date(
@@ -43,53 +46,67 @@ export async function otsarHahayal(
   ).toISOString();
   const options = { ...DEFAULT_OPTIONS, fromDate, toDate: now.toISOString(), ...userOptions };
 
-  const browser = await chromium.launch({ headless: options.headless === true });
-  const context = await browser.newContext({ acceptDownloads: true });
-  const page = await context.newPage();
+  // An explicit option wins, then init()'s value, then headless.
+  const headless = options.headless ?? browserSettings?.headless ?? true;
+  const userAgent = browserSettings?.userAgent;
+  const browser = await chromium.launch({ headless });
 
   // after 5 min close the browser to prevent hanging in case of unforeseen issues
   const timeoutId = setTimeout(
-    async () => {
+    () => {
       console.warn('Otsar Hahayal scraper timed out after 5 minutes. Closing browser.');
-      await browser.close();
+      void browser.close().catch(() => {});
     },
     5 * 60 * 1000,
   );
 
-  const headers = await loginAndGetUserData(credentials, page);
+  try {
+    // Playwright's equivalent of the `--user-agent` launch arg `init()` gives the Puppeteer browser.
+    const context = await browser.newContext({
+      acceptDownloads: true,
+      ...(userAgent ? { userAgent } : {}),
+    });
+    const page = await context.newPage();
 
-  return {
-    // accounts
-    getAccounts: async () => getAccounts(page, options),
+    const headers = await loginAndGetUserData(credentials, page);
 
-    // local transactions
-    ilsTransactions: async (account: {
-      accountNumber: number;
-      accountType?: number;
-      branch: string;
-    }) => getIlsTransactions(page, headers, options, account),
+    return {
+      // accounts
+      getAccounts: async () => getAccounts(page, options),
 
-    // foreign transactions
-    foreignTransactions: async () => getForeignTransactions(page, options),
+      // local transactions
+      ilsTransactions: async (account: {
+        accountNumber: number;
+        accountType?: number;
+        branch: string;
+      }) => getIlsTransactions(page, headers, options, account),
 
-    // credit cards
-    getCreditCards: async () => getCreditCards(page, options, headers),
+      // foreign transactions
+      foreignTransactions: async () => getForeignTransactions(page, options),
 
-    // credit card transactions
-    getCreditCardTransactions: async (
-      card: {
-        resourceId: string;
-        cardType: number;
-        debitDay: number;
+      // credit cards
+      getCreditCards: async () => getCreditCards(page, options, headers),
+
+      // credit card transactions
+      getCreditCardTransactions: async (
+        card: {
+          resourceId: string;
+          cardType: number;
+          debitDay: number;
+        },
+        month: TimelessDateString,
+      ) => getCreditCardTransactions(page, headers, options, card, month),
+
+      // investments
+
+      close: async () => {
+        clearTimeout(timeoutId);
+        await browser.close();
       },
-      month: TimelessDateString,
-    ) => getCreditCardTransactions(page, headers, options, card, month),
-
-    // investments
-
-    close: async () => {
-      clearTimeout(timeoutId);
-      await browser.close();
-    },
-  };
+    };
+  } catch (error) {
+    clearTimeout(timeoutId);
+    await browser.close().catch(() => {});
+    throw error;
+  }
 }

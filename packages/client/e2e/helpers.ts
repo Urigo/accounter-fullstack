@@ -162,7 +162,7 @@ export function isOperation(request: Request, name: string): boolean {
   return graphqlOperation(request)?.operationName === name;
 }
 
-const CHARGE_DESCRIPTION = /^(Acme|Globex|Mergeable|Editable) charge/;
+const CHARGE_DESCRIPTION = /^(Acme|Globex|Mergeable|Editable|Taggable) charge/;
 
 /** The table row showing the charge with this description. */
 export function chargeRow(page: Page, description: string) {

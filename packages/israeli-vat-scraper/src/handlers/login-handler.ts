@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { waitForSelectorPlus } from '../utils/page-util.js';
 import type { Logger, UserCredentials } from '../utils/types.js';
 
@@ -25,17 +25,17 @@ export const updateCredentials = (credentials: UserCredentials): void => {
 export const login = async (page: Page, logger: Logger): Promise<void> => {
   try {
     await page.goto('https://www.misim.gov.il/emdvhmfrt/wLogOnMaam.aspx', {
-      waitUntil: ['networkidle2', 'domcontentloaded'],
+      waitUntil: 'load',
     });
     await waitForSelectorPlus(page, '#LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit', logger);
 
-    await page.type('#LogonMaam1_EmTwbCtlLogonMaam_TxtMisOsek', _creds.vatNumber);
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtMisOsek').first().fill(_creds.vatNumber);
 
-    await page.type('#LogonMaam1_EmTwbCtlLogonMaam_TxtKodUser', _creds.userCode);
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtKodUser').first().fill(_creds.userCode);
 
-    await page.type('#LogonMaam1_EmTwbCtlLogonMaam_TxtPassword', _creds.userPass);
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_TxtPassword').first().fill(_creds.userPass);
 
-    await page.click('#LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit');
+    await page.locator('#LogonMaam1_EmTwbCtlLogonMaam_BtnSubmit').first().click();
 
     return;
   } catch (e) {
