@@ -517,37 +517,37 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   businesses_by_charge AS (
     SELECT
       touched.charge_id,
-      array_remove(array_agg(DISTINCT touched.business_id), cc.owner_id) AS business_array,
+      array_remove(array_agg(DISTINCT touched.business_id), touched.owner_id) AS business_array,
       array_remove(
         COALESCE(
           array_agg(DISTINCT touched.business_id) FILTER (WHERE touched.is_fee IS NOT TRUE),
           '{}'::UUID[]
         ),
-        cc.owner_id
+        touched.owner_id
       ) AS filtered_business_array
     FROM (
-      SELECT t.charge_id, t.business_id, t.is_fee
+      SELECT t.charge_id, cc.owner_id, t.business_id, t.is_fee
       FROM accounter_schema.transactions t
       JOIN candidate_charges cc ON cc.id = t.charge_id
       UNION
-      SELECT d.charge_id, unnest(ARRAY[d.creditor_id, d.debtor_id]), FALSE
+      SELECT d.charge_id, cc.owner_id, unnest(ARRAY[d.creditor_id, d.debtor_id]), FALSE
       FROM accounter_schema.documents d
       JOIN candidate_charges cc ON cc.id = d.charge_id
       UNION
       SELECT
         lr.charge_id,
+        cc.owner_id,
         unnest(ARRAY[lr.credit_entity1, lr.credit_entity2, lr.debit_entity1, lr.debit_entity2]),
         TRUE
       FROM accounter_schema.ledger_records lr
       JOIN candidate_charges cc ON cc.id = lr.charge_id
       UNION
-      SELECT me.charge_id, unnest(ARRAY[me.creditor_id, me.debtor_id]), TRUE
+      SELECT me.charge_id, cc.owner_id, unnest(ARRAY[me.creditor_id, me.debtor_id]), TRUE
       FROM accounter_schema.misc_expenses me
       JOIN candidate_charges cc ON cc.id = me.charge_id
-    ) touched (charge_id, business_id, is_fee)
-    JOIN candidate_charges cc ON cc.id = touched.charge_id
+    ) touched (charge_id, owner_id, business_id, is_fee)
     WHERE touched.business_id IS NOT NULL
-    GROUP BY touched.charge_id, cc.owner_id
+    GROUP BY touched.charge_id, touched.owner_id
   ),
 
   ledger_by_charge AS (
@@ -1103,33 +1103,33 @@ const getSimilarCharges = sql<IGetSimilarChargesQuery>`
   businesses_by_charge AS (
     SELECT
       touched.charge_id,
-      array_remove(array_agg(DISTINCT touched.business_id), oc.owner_id) AS business_array,
+      array_remove(array_agg(DISTINCT touched.business_id), touched.owner_id) AS business_array,
       array_remove(
         COALESCE(
           array_agg(DISTINCT touched.business_id) FILTER (WHERE touched.is_fee IS NOT TRUE),
           '{}'::UUID[]
         ),
-        oc.owner_id
+        touched.owner_id
       ) AS filtered_business_array
     FROM (
-      SELECT t.charge_id, t.business_id, t.is_fee
+      SELECT t.charge_id, oc.owner_id, t.business_id, t.is_fee
       FROM accounter_schema.transactions t
       JOIN owner_charges oc ON oc.id = t.charge_id
       UNION
-      SELECT d.charge_id, unnest(ARRAY[d.creditor_id, d.debtor_id]), FALSE
+      SELECT d.charge_id, oc.owner_id, unnest(ARRAY[d.creditor_id, d.debtor_id]), FALSE
       FROM accounter_schema.documents d
       JOIN owner_charges oc ON oc.id = d.charge_id
       UNION
       SELECT
         lr.charge_id,
+        oc.owner_id,
         unnest(ARRAY[lr.credit_entity1, lr.credit_entity2, lr.debit_entity1, lr.debit_entity2]),
         TRUE
       FROM accounter_schema.ledger_records lr
       JOIN owner_charges oc ON oc.id = lr.charge_id
-    ) touched (charge_id, business_id, is_fee)
-    JOIN owner_charges oc ON oc.id = touched.charge_id
+    ) touched (charge_id, owner_id, business_id, is_fee)
     WHERE touched.business_id IS NOT NULL
-    GROUP BY touched.charge_id, oc.owner_id
+    GROUP BY touched.charge_id, touched.owner_id
   ),
 
   tags_by_charge AS (
@@ -1188,7 +1188,10 @@ const getSimilarCharges = sql<IGetSimilarChargesQuery>`
     )
     AND (
       $tagsDifferentThan::UUID[] IS NULL
-      OR NOT (tgc.tags_array @> $tagsDifferentThan::UUID[] AND tgc.tags_array <@ $tagsDifferentThan::UUID[])
+      OR NOT (
+        COALESCE(tgc.tags_array, '{}'::UUID[]) @> $tagsDifferentThan::UUID[]
+        AND COALESCE(tgc.tags_array, '{}'::UUID[]) <@ $tagsDifferentThan::UUID[]
+      )
     )
   ORDER BY (
     COALESCE(dd.min_date, td.min_debit_date, td.min_event_date, ld.min_value_date, ld.min_invoice_date),
@@ -1436,7 +1439,7 @@ export class ChargesProvider {
 
   public async getSimilarCharges(params: IGetSimilarChargesParams) {
     try {
-      return getSimilarCharges.run(params, this.db) as Promise<IGetChargesByFiltersResult[]>;
+      return (await getSimilarCharges.run(params, this.db)) as IGetChargesByFiltersResult[];
     } catch (error) {
       const message = 'Failed to fetch similar charges';
       console.error(message, error);
