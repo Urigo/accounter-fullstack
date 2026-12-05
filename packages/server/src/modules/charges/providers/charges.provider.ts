@@ -219,6 +219,15 @@ export function toNumericSearchText(text: string | null): string | null {
 }
 
 /**
+ * The search terms go into `ILIKE '%' || term || '%'`, so a `%` or `_` the user typed would act
+ * as a wildcard. Backslash is the default LIKE escape character, so escaping it and both
+ * wildcards makes the term match literally.
+ */
+export function escapeLikePattern(text: string | null): string | null {
+  return text === null ? null : text.replaceAll(/[\\%_]/g, '\\$&');
+}
+
+/**
  * The charges list (All Charges, reports, exports): every charge that passes the filters that are
  * set, one row each with the aggregates the list shows, sorted and optionally paged.
  *
@@ -1410,10 +1419,10 @@ export class ChargesProvider {
       toDate: filters.toDate ?? null,
       fromAnyDate: filters.fromAnyDate ?? null,
       toAnyDate: filters.toAnyDate ?? null,
-      freeText,
-      freeTextNumeric: toNumericSearchText(freeText),
-      excludedFreeText,
-      excludedFreeTextNumeric: toNumericSearchText(excludedFreeText),
+      freeText: escapeLikePattern(freeText),
+      freeTextNumeric: escapeLikePattern(toNumericSearchText(freeText)),
+      excludedFreeText: escapeLikePattern(excludedFreeText),
+      excludedFreeTextNumeric: escapeLikePattern(toNumericSearchText(excludedFreeText)),
       withoutInvoice: filters.withoutInvoice ?? false,
       withoutReceipt: filters.withoutReceipt ?? false,
       withoutDocuments: filters.withoutDocuments ?? false,
