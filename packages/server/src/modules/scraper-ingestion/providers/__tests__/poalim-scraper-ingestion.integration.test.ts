@@ -97,7 +97,7 @@ beforeAll(async () => {
     ),
     // Charges for stock distributions are covered by security-execution-charges.integration.test.ts
     { ensureDistributionCharges: () => Promise.resolve([]) } as unknown as SecurityExecutionChargesProvider,
-    new ScraperAccountSetupProvider(dbClient),
+    new ScraperAccountSetupProvider(dbClient, authContextProvider),
   );
 
   // poalim_securities.owner_id is a real FK, so the acting tenant must exist.
