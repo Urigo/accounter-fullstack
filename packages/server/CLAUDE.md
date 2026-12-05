@@ -36,6 +36,10 @@ tags, transactions, vat, workspace-settings
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.
+- pgtyped parses the SQL inside `sql` tags, comments included. In a `--` comment, an apostrophe or a
+  semicolon breaks codegen and a `$` followed by a name is read as a parameter. A comment inside the
+  final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL
+  free of these characters, or write the comment in TypeScript above the query.
 
 ## Resolver Patterns
 

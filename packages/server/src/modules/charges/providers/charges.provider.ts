@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import type { MissingChargeInfo } from '../../../shared/enums.js';
-import type { Optional, TimelessDateString } from '../../../shared/types/index.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../../admin-context/helpers/dividend-payment-businesses.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -219,553 +219,392 @@ export function toNumericSearchText(text: string | null): string | null {
 }
 
 /**
- * Note for editors: pgTyped silently truncates the generated parameter list at the
- * first `--` comment inside the closing WHERE clause, dropping every parameter after
- * it. Keep explanatory comments in TypeScript rather than in that clause.
+ * The search terms go into `ILIKE '%' || term || '%'`, so a `%` or `_` the user typed would act
+ * as a wildcard. Backslash is the default LIKE escape character, so escaping it and both
+ * wildcards makes the term match literally.
+ */
+export function escapeLikePattern(text: string | null): string | null {
+  return text === null ? null : text.replaceAll(/[\\%_]/g, '\\$&');
+}
+
+/**
+ * The charges list (All Charges, reports, exports): every charge that passes the filters that are
+ * set, one row each with the aggregates the list shows, sorted and optionally paged.
  *
- * The `excluded*` filters are array NON-overlap against the per-charge aggregates
- * (`business_array`, `tags`, `account_array`), so a charge is dropped when *any* of
- * its businesses / tags / accounts appears in the exclusion list. Each is wrapped in
- * COALESCE because those arrays come from LEFT JOINs and `NULL && array` is NULL,
- * which would otherwise drop the charges that have none of the excluded thing.
- * `excludedFreeText` works the other way round, as an `excluded_matches` CTE the
- * charge must not appear in.
+ * Every filter reads `$param IS NULL OR …` (or `$flag IS NOT TRUE OR …`). Postgres plans each call
+ * with its actual parameter values, so a filter that is not set folds away before planning and
+ * costs nothing; the same goes for a search term that is not set, and for the missing-info steps.
+ *
+ * It works in four steps, each a group of CTEs:
+ *
+ * 1. `candidate_charges`: the filters that the charge row decides, or that ask whether a charge has
+ *    a transaction, document, ledger record, tag or text match of some kind. They run before
+ *    anything is aggregated, so a narrow filter keeps the aggregates small.
+ * 2. `*_by_charge`: the aggregates, for the candidates only.
+ * 3. `listed_charges`: one row per charge (`enriched_charges`), filtered by what needs the
+ *    aggregates: counterparties, dates, income or expense, and whether its counterparty requires
+ *    documents.
+ * 4. `missing_info`: what `validateCharge` (helpers/validate.helper.ts) reports a charge as
+ *    missing, worked out in SQL so the list can filter by it. Computed only when the `missingInfo`
+ *    filter is set, and only for the listed charges.
+ *
+ * The `excluded*` filters drop a charge when any of its businesses, tags, accounts or texts match.
+ * `excludedBusinessIds` is wrapped in COALESCE because `NULL && array` is NULL, which would also
+ * drop the charges that have no businesses at all.
  *
  * Paging: `$limit` / `$offset` page the sorted result, and NULL for either means every row
- * (Postgres reads `LIMIT NULL` as no limit and `OFFSET NULL` as 0), so callers that need the
- * whole set pass neither. `total_count` is `COUNT(*) OVER ()`, taken before LIMIT/OFFSET: the
- * number of matching charges, identical on every row of the page.
+ * (Postgres reads `LIMIT NULL` as no limit and `OFFSET NULL` as 0). `total_count` is
+ * `COUNT(*) OVER ()`, taken before LIMIT/OFFSET: the number of matching charges.
+ *
+ * Note for editors: pgTyped silently truncates the generated parameter list at the first `--`
+ * comment inside the closing WHERE clause. Keep comments out of the final SELECT.
  */
 const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
-  WITH search_matches AS (
-    -- Strategy: Identify IDs via Trigram indexes before doing any heavy math
-    SELECT id FROM accounter_schema.charges 
-    WHERE ($freeText::TEXT IS NULL
-           OR user_description ILIKE '%' || $freeText || '%'
-    )
+  WITH
+  -- Step 1: candidates --------------------------------------------------------------------------
+
+  -- Charges that mention the search text in their own description, in one of their transactions or
+  -- documents, or in the name of a counterparty. freeTextNumeric is the term with thousands
+  -- separators stripped, set only when it has a digit, and matches amounts.
+  text_matches AS (
+    SELECT id AS charge_id FROM accounter_schema.charges
+    WHERE user_description ILIKE '%' || $freeText || '%'
     UNION
     SELECT charge_id FROM accounter_schema.transactions
-    WHERE ($freeText::TEXT IS NOT NULL
-           AND (source_description ILIKE '%' || $freeText || '%'
-                OR source_reference ILIKE '%' || $freeText || '%')
-    )
+    WHERE source_description ILIKE '%' || $freeText || '%'
+      OR source_reference ILIKE '%' || $freeText || '%'
     UNION
     SELECT charge_id FROM accounter_schema.documents
-    WHERE ($freeText::TEXT IS NOT NULL
-           AND (description ILIKE '%' || $freeText || '%'
-                OR remarks ILIKE '%' || $freeText || '%'
-                OR serial_number ILIKE '%' || $freeText || '%')
-    )
-    UNION
-    -- match transaction amounts. $freeTextNumeric has thousands separators stripped
-    -- so both "1,234.56" and "1234.56" match the plain value stored in the DB.
-    SELECT charge_id FROM accounter_schema.transactions
-    WHERE ($freeTextNumeric::TEXT IS NOT NULL
-           AND (amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
-                OR ABS(amount)::TEXT ILIKE '%' || $freeTextNumeric || '%')
-    )
-    UNION
-    -- match document amounts (total and vat), separators stripped
-    SELECT charge_id FROM accounter_schema.documents
-    WHERE ($freeTextNumeric::TEXT IS NOT NULL
-           AND (total_amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
-                OR ABS(total_amount)::TEXT ILIKE '%' || $freeTextNumeric || '%'
-                OR vat_amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
-                OR ABS(vat_amount)::TEXT ILIKE '%' || $freeTextNumeric || '%')
-    )
-    UNION
-    -- match counterparty business names referenced by the charges transactions
-    SELECT t.charge_id FROM accounter_schema.transactions t
-    JOIN accounter_schema.financial_entities fe ON fe.id = t.business_id
-    WHERE ($freeText::TEXT IS NOT NULL
-           AND fe.name ILIKE '%' || $freeText || '%')
-    UNION
-    -- match counterparty business names referenced by the charges documents (creditor)
-    SELECT d.charge_id FROM accounter_schema.documents d
-    JOIN accounter_schema.financial_entities fe ON fe.id = d.creditor_id
-    WHERE ($freeText::TEXT IS NOT NULL
-           AND fe.name ILIKE '%' || $freeText || '%')
-    UNION
-    -- match counterparty business names referenced by the charges documents (debtor)
-    SELECT d.charge_id FROM accounter_schema.documents d
-    JOIN accounter_schema.financial_entities fe ON fe.id = d.debtor_id
-    WHERE ($freeText::TEXT IS NOT NULL
-           AND fe.name ILIKE '%' || $freeText || '%')
-  ),
-  excluded_matches AS (
-    -- Mirror of search_matches for the negative side. Every branch requires the
-    -- param to be NOT NULL, so with no exclusion the set is empty and nothing is
-    -- dropped -- the opposite of search_matches, whose first branch passes every
-    -- charge through when $freeText is NULL.
-    -- A charge whose columns are all NULL simply never enters this set, so
-    -- "does not mention X" keeps charges with no text at all.
-    SELECT id FROM accounter_schema.charges
-    WHERE ($excludedFreeText::TEXT IS NOT NULL
-           AND user_description ILIKE '%' || $excludedFreeText || '%'
-    )
-    UNION
-    SELECT charge_id FROM accounter_schema.transactions
-    WHERE ($excludedFreeText::TEXT IS NOT NULL
-           AND (source_description ILIKE '%' || $excludedFreeText || '%'
-                OR source_reference ILIKE '%' || $excludedFreeText || '%')
-    )
-    UNION
-    SELECT charge_id FROM accounter_schema.documents
-    WHERE ($excludedFreeText::TEXT IS NOT NULL
-           AND (description ILIKE '%' || $excludedFreeText || '%'
-                OR remarks ILIKE '%' || $excludedFreeText || '%'
-                OR serial_number ILIKE '%' || $excludedFreeText || '%')
-    )
-    UNION
-    SELECT charge_id FROM accounter_schema.transactions
-    WHERE ($excludedFreeTextNumeric::TEXT IS NOT NULL
-           AND (amount::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
-                OR ABS(amount)::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%')
-    )
-    UNION
-    SELECT charge_id FROM accounter_schema.documents
-    WHERE ($excludedFreeTextNumeric::TEXT IS NOT NULL
-           AND (total_amount::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
-                OR ABS(total_amount)::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
-                OR vat_amount::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
-                OR ABS(vat_amount)::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%')
-    )
+    WHERE description ILIKE '%' || $freeText || '%'
+      OR remarks ILIKE '%' || $freeText || '%'
+      OR serial_number ILIKE '%' || $freeText || '%'
     UNION
     SELECT t.charge_id FROM accounter_schema.transactions t
     JOIN accounter_schema.financial_entities fe ON fe.id = t.business_id
-    WHERE ($excludedFreeText::TEXT IS NOT NULL
-           AND fe.name ILIKE '%' || $excludedFreeText || '%')
+    WHERE fe.name ILIKE '%' || $freeText || '%'
     UNION
     SELECT d.charge_id FROM accounter_schema.documents d
     JOIN accounter_schema.financial_entities fe ON fe.id = d.creditor_id
-    WHERE ($excludedFreeText::TEXT IS NOT NULL
-           AND fe.name ILIKE '%' || $excludedFreeText || '%')
+    WHERE fe.name ILIKE '%' || $freeText || '%'
     UNION
     SELECT d.charge_id FROM accounter_schema.documents d
     JOIN accounter_schema.financial_entities fe ON fe.id = d.debtor_id
-    WHERE ($excludedFreeText::TEXT IS NOT NULL
-           AND fe.name ILIKE '%' || $excludedFreeText || '%')
+    WHERE fe.name ILIKE '%' || $freeText || '%'
+    UNION
+    SELECT charge_id FROM accounter_schema.transactions
+    WHERE amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
+      OR ABS(amount)::TEXT ILIKE '%' || $freeTextNumeric || '%'
+    UNION
+    SELECT charge_id FROM accounter_schema.documents
+    WHERE total_amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
+      OR ABS(total_amount)::TEXT ILIKE '%' || $freeTextNumeric || '%'
+      OR vat_amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
+      OR ABS(vat_amount)::TEXT ILIKE '%' || $freeTextNumeric || '%'
   ),
-  filtered_charges AS MATERIALIZED (
-    -- This is our "source of truth" for the rest of the query
+
+  -- The same search for the text the charges must not mention.
+  excluded_text_matches AS (
+    SELECT id AS charge_id FROM accounter_schema.charges
+    WHERE user_description ILIKE '%' || $excludedFreeText || '%'
+    UNION
+    SELECT charge_id FROM accounter_schema.transactions
+    WHERE source_description ILIKE '%' || $excludedFreeText || '%'
+      OR source_reference ILIKE '%' || $excludedFreeText || '%'
+    UNION
+    SELECT charge_id FROM accounter_schema.documents
+    WHERE description ILIKE '%' || $excludedFreeText || '%'
+      OR remarks ILIKE '%' || $excludedFreeText || '%'
+      OR serial_number ILIKE '%' || $excludedFreeText || '%'
+    UNION
+    SELECT t.charge_id FROM accounter_schema.transactions t
+    JOIN accounter_schema.financial_entities fe ON fe.id = t.business_id
+    WHERE fe.name ILIKE '%' || $excludedFreeText || '%'
+    UNION
+    SELECT d.charge_id FROM accounter_schema.documents d
+    JOIN accounter_schema.financial_entities fe ON fe.id = d.creditor_id
+    WHERE fe.name ILIKE '%' || $excludedFreeText || '%'
+    UNION
+    SELECT d.charge_id FROM accounter_schema.documents d
+    JOIN accounter_schema.financial_entities fe ON fe.id = d.debtor_id
+    WHERE fe.name ILIKE '%' || $excludedFreeText || '%'
+    UNION
+    SELECT charge_id FROM accounter_schema.transactions
+    WHERE amount::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
+      OR ABS(amount)::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
+    UNION
+    SELECT charge_id FROM accounter_schema.documents
+    WHERE total_amount::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
+      OR ABS(total_amount)::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
+      OR vat_amount::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
+      OR ABS(vat_amount)::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
+  ),
+
+  -- The existence filters are uncorrelated IN / NOT IN lists, which Postgres builds once as a hash.
+  -- (A correlated EXISTS is costed as one probe per charge, and on a table without a charge_id
+  -- index that estimate alone is high enough to trigger JIT compilation, which costs more than the
+  -- query.) A document can have no charge, so the NOT IN lists over documents leave out NULL
+  -- charge ids, as one NULL would make NOT IN drop every charge.
+  candidate_charges AS MATERIALIZED (
     SELECT c.*
     FROM accounter_schema.charges c
-    INNER JOIN search_matches sm ON c.id = sm.id 
-    WHERE ($isIDs = 0 OR c.id IN $$IDs)
-      AND ($isOwnerIds = 0 OR c.owner_id IN $$ownerIds)
+    WHERE ($IDs::UUID[] IS NULL OR c.id = ANY ($IDs::UUID[]))
+      AND ($ownerIds::UUID[] IS NULL OR c.owner_id = ANY ($ownerIds::UUID[]))
+      AND ($type::accounter_schema.charge_type IS NULL OR c.type = $type)
       AND (
-        ($excludedFreeText::TEXT IS NULL AND $excludedFreeTextNumeric::TEXT IS NULL)
-        OR NOT EXISTS (SELECT 1 FROM excluded_matches em WHERE em.id = c.id)
+        $accountantStatuses::accounter_schema.accountant_status[] IS NULL
+        OR c.accountant_status = ANY ($accountantStatuses::accounter_schema.accountant_status[])
       )
+      AND ($freeText::TEXT IS NULL OR c.id IN (SELECT charge_id FROM text_matches))
+      AND ($excludedFreeText::TEXT IS NULL OR c.id NOT IN (
+        SELECT charge_id FROM excluded_text_matches WHERE charge_id IS NOT NULL
+      ))
+      AND ($withoutInvoice::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE charge_id IS NOT NULL AND type IN ('INVOICE', 'INVOICE_RECEIPT', 'CREDIT_INVOICE')
+      ))
+      AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE charge_id IS NOT NULL AND type IN ('RECEIPT', 'INVOICE_RECEIPT')
+      ))
+      AND ($withoutDocuments::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.documents WHERE charge_id IS NOT NULL
+      ))
+      AND ($withOpenDocuments::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT d.charge_id FROM accounter_schema.documents d
+        JOIN accounter_schema.documents_issued di ON di.id = d.id
+        WHERE di.status = 'OPEN'
+      ))
+      AND ($withoutTransactions::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.transactions
+      ))
+      AND ($withoutLedger::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.ledger_records
+      ))
+      AND ($withMissingCounterparty::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions WHERE business_id IS NULL
+        UNION
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE type IN ('INVOICE', 'INVOICE_RECEIPT', 'RECEIPT', 'CREDIT_INVOICE')
+          AND (creditor_id IS NULL OR debtor_id IS NULL)
+      ))
+      AND ($tags::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.charge_tags WHERE tag_id = ANY ($tags::UUID[])
+      ))
+      AND ($excludedTags::UUID[] IS NULL OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.charge_tags
+        WHERE tag_id = ANY ($excludedTags::UUID[])
+      ))
+      AND ($withoutTags::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.charge_tags
+      ))
+      AND ($businessTripIds::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.business_trip_charges
+        WHERE business_trip_id = ANY ($businessTripIds::UUID[])
+      ))
+      AND ($accountIds::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE account_id = ANY ($accountIds::UUID[])
+      ))
+      AND ($excludedAccountIds::UUID[] IS NULL OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE account_id = ANY ($excludedAccountIds::UUID[])
+      ))
   ),
-  years_of_relevance AS (
-    SELECT cs.charge_id,
-           array_agg(cs.year_of_relevance) AS years_of_relevance
-    FROM accounter_schema.charge_spread cs
-    JOIN filtered_charges fc ON fc.id = cs.charge_id
-    GROUP BY cs.charge_id
-  ),
+
+  -- Step 2: aggregates per candidate ------------------------------------------------------------
+
   transactions_by_charge AS (
-    SELECT t.charge_id,
-           min(t.event_date) AS min_event_date,
-           max(t.event_date) AS max_event_date,
-           min(COALESCE(t.debit_date_override, t.debit_date)) AS min_debit_date,
-           max(COALESCE(t.debit_date_override, t.debit_date)) AS max_debit_date,
-           min(COALESCE(t.debit_timestamp, t.debit_date)) AS min_debit_timestamp,
-           max(COALESCE(t.debit_timestamp, t.debit_date)) AS max_debit_timestamp,
-           COALESCE(
-             sum(t.amount) FILTER (WHERE t.is_fee IS NOT TRUE),
-             sum(t.amount)
-           ) AS fee_excluded_event_amount,
-           COALESCE(
-             array_agg(DISTINCT t.currency) FILTER (WHERE t.is_fee IS NOT TRUE),
-             array_agg(DISTINCT t.currency)
-           ) AS fee_excluded_currency_array,
-           sum(t.amount) AS event_amount,
-           count(*) AS transactions_count,
-           count(*) FILTER (
-             WHERE t.business_id IS NULL
-             OR COALESCE(t.debit_date_override, t.debit_date) IS NULL
-           ) > 0 AS invalid_transactions,
-           count(*) FILTER (
-             WHERE t.business_id IS NULL
-           ) > 0 AS missing_counterparty_transactions,
-           array_agg(DISTINCT t.currency) AS currency_array,
-           array_agg(DISTINCT t.account_id) AS account_array,
-           string_agg(COALESCE(t.source_description, '') || ' ' || COALESCE(t.source_reference, ''), ' ') AS search_text
+    SELECT
+      t.charge_id,
+      min(t.event_date) AS min_event_date,
+      max(t.event_date) AS max_event_date,
+      min(COALESCE(t.debit_date_override, t.debit_date)) AS min_debit_date,
+      max(COALESCE(t.debit_date_override, t.debit_date)) AS max_debit_date,
+      min(COALESCE(t.debit_timestamp, t.debit_date)) AS min_debit_timestamp,
+      max(COALESCE(t.debit_timestamp, t.debit_date)) AS max_debit_timestamp,
+      sum(t.amount) AS event_amount,
+      COALESCE(sum(t.amount) FILTER (WHERE t.is_fee IS NOT TRUE), sum(t.amount))
+        AS fee_excluded_event_amount,
+      COALESCE(
+        array_agg(DISTINCT t.currency) FILTER (WHERE t.is_fee IS NOT TRUE),
+        array_agg(DISTINCT t.currency)
+      ) AS fee_excluded_currency_array,
+      array_agg(DISTINCT t.currency) AS currency_array,
+      array_agg(DISTINCT t.account_id) AS account_array,
+      count(*) AS transactions_count,
+      count(*) FILTER (
+        WHERE t.business_id IS NULL OR COALESCE(t.debit_date_override, t.debit_date) IS NULL
+      ) > 0 AS invalid_transactions,
+      count(*) FILTER (WHERE t.business_id IS NULL) > 0 AS missing_counterparty_transactions
     FROM accounter_schema.transactions t
-    JOIN filtered_charges fc ON fc.id = t.charge_id
+    JOIN candidate_charges cc ON cc.id = t.charge_id
     GROUP BY t.charge_id
   ),
+
+  -- Amounts are signed from the side of the owner. Two conventions survive from the views this replaced.
+  -- by_creditor is +1 when the owner issued the document and -1 otherwise, and by_debtor is -1 when the
+  -- owner was billed and +1 otherwise. They differ only when the owner is neither side.
+  -- Document amounts are DOUBLE PRECISION. They are added up as NUMERIC, so that the sum is
+  -- exact and does not depend on the order Postgres reads the rows in.
   documents_by_charge AS (
-    SELECT d.charge_id,
-           min(d.date) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS min_event_date,
-           min(d.date) AS min_any_event_date,
-           max(d.date) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS max_event_date,
-           max(d.date) AS max_any_event_date,
-           sum(
-             d.total_amount *
-             CASE
-               WHEN d.creditor_id = fc.owner_id THEN 1
-               ELSE '-1'::integer
-             END::double precision
-           ) FILTER (
-             WHERE businesses.can_settle_with_receipt = true
-               AND d.type = ANY (
-                 ARRAY[
-                   'RECEIPT'::accounter_schema.document_type,
-                   'INVOICE_RECEIPT'::accounter_schema.document_type
-                 ]
-               )
-           ) AS receipt_event_amount,
-           sum(
-             d.total_amount *
-             CASE
-               WHEN d.creditor_id = fc.owner_id THEN 1
-               ELSE '-1'::integer
-             END::double precision
-           ) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS invoice_event_amount,
-           sum(
-             d.vat_amount *
-             CASE
-               WHEN d.creditor_id = fc.owner_id THEN 1
-               ELSE '-1'::integer
-             END::double precision
-           ) FILTER (
-             WHERE businesses.can_settle_with_receipt = true
-               AND d.type = ANY (
-                 ARRAY[
-                   'RECEIPT'::accounter_schema.document_type,
-                   'INVOICE_RECEIPT'::accounter_schema.document_type
-                 ]
-               )
-           ) AS receipt_vat_amount,
-           sum(
-             d.vat_amount *
-             CASE
-               WHEN d.creditor_id = fc.owner_id THEN 1
-               ELSE '-1'::integer
-             END::double precision
-           ) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS invoice_vat_amount,
-           count(*) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS invoices_count,
-           count(*) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'RECEIPT'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type
-               ]
-             )
-           ) AS receipts_count,
-           count(*) AS documents_count,
-           count(*) FILTER (
-             WHERE (
-               d.type = ANY (
-                 ARRAY[
-                   'INVOICE'::accounter_schema.document_type,
-                   'INVOICE_RECEIPT'::accounter_schema.document_type,
-                   'RECEIPT'::accounter_schema.document_type,
-                   'CREDIT_INVOICE'::accounter_schema.document_type
-                 ]
-               )
-             )
-             AND (
-               d.debtor_id IS NULL
-               OR d.creditor_id IS NULL
-               OR d.date IS NULL
-               OR d.serial_number IS NULL
-               OR d.vat_amount IS NULL
-               OR d.total_amount IS NULL
-               OR d.charge_id IS NULL
-               OR d.currency_code IS NULL
-             )
-             OR d.type = 'UNPROCESSED'::accounter_schema.document_type
-           ) > 0 AS invalid_documents,
-           count(*) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-             AND (d.creditor_id IS NULL OR d.debtor_id IS NULL)
-           ) > 0 AS missing_counterparty_documents,
-           array_agg(d.currency_code) FILTER (
-             WHERE (
-               businesses.can_settle_with_receipt = true
-               AND d.type = ANY (
-                 ARRAY[
-                   'RECEIPT'::accounter_schema.document_type,
-                   'INVOICE_RECEIPT'::accounter_schema.document_type
-                 ]
-               )
-             )
-             OR d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS currency_array,
-           sum(
-             d.total_amount *
-             CASE
-               WHEN d.debtor_id = fc.owner_id THEN '-1'::integer
-               ELSE 1
-             END::double precision
-           ) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS js_invoice_event_amount,
-           sum(
-             d.total_amount *
-             CASE
-               WHEN d.debtor_id = fc.owner_id THEN '-1'::integer
-               ELSE 1
-             END::double precision
-           ) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'RECEIPT'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type
-               ]
-             )
-           ) AS js_receipt_event_amount,
-           sum(
-             d.total_amount *
-             CASE
-               WHEN d.debtor_id = fc.owner_id THEN '-1'::integer
-               ELSE 1
-             END::double precision
-           ) FILTER (
-             WHERE d.type = 'PROFORMA'::accounter_schema.document_type
-           ) AS js_proforma_event_amount,
-           sum(
-             d.vat_amount *
-             CASE
-               WHEN d.debtor_id = fc.owner_id THEN '-1'::integer
-               ELSE 1
-             END::double precision
-           ) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS js_invoice_vat_amount,
-           sum(
-             d.vat_amount *
-             CASE
-               WHEN d.debtor_id = fc.owner_id THEN '-1'::integer
-               ELSE 1
-             END::double precision
-           ) FILTER (
-             WHERE d.type = ANY (
-               ARRAY[
-                 'RECEIPT'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type
-               ]
-             )
-           ) AS js_receipt_vat_amount,
-           array_agg(DISTINCT d.currency_code) FILTER (
-             WHERE d.currency_code IS NOT NULL
-             AND d.type = ANY (
-               ARRAY[
-                 'INVOICE'::accounter_schema.document_type,
-                 'INVOICE_RECEIPT'::accounter_schema.document_type,
-                 'RECEIPT'::accounter_schema.document_type,
-                 'CREDIT_INVOICE'::accounter_schema.document_type
-               ]
-             )
-           ) AS js_accountancy_currency_array,
-           array_agg(DISTINCT d.currency_code) FILTER (
-             WHERE d.currency_code IS NOT NULL
-             AND d.type = 'PROFORMA'::accounter_schema.document_type
-           ) AS js_proforma_currency_array,
-           COALESCE(BOOL_OR(doc_issued.status = 'OPEN'), false) AS open_docs_flag,
-           string_agg(COALESCE(d.description, '') || ' ' || COALESCE(d.remarks, '') || ' ' || COALESCE(d.serial_number, ''), ' ') AS search_text
+    SELECT
+      d.charge_id,
+      min(d.date) FILTER (WHERE k.is_accountancy) AS min_event_date,
+      max(d.date) FILTER (WHERE k.is_accountancy) AS max_event_date,
+      min(d.date) AS min_any_event_date,
+      max(d.date) AS max_any_event_date,
+      sum(k.total * k.by_creditor) FILTER (WHERE k.is_invoice)::DOUBLE PRECISION
+        AS invoice_event_amount,
+      sum(k.vat * k.by_creditor) FILTER (WHERE k.is_invoice)::DOUBLE PRECISION
+        AS invoice_vat_amount,
+      sum(k.total * k.by_creditor)
+        FILTER (WHERE k.is_receipt AND k.settles_with_receipt)::DOUBLE PRECISION
+        AS receipt_event_amount,
+      sum(k.vat * k.by_creditor)
+        FILTER (WHERE k.is_receipt AND k.settles_with_receipt)::DOUBLE PRECISION
+        AS receipt_vat_amount,
+      sum(k.total * k.by_debtor) FILTER (WHERE k.is_invoice)::DOUBLE PRECISION
+        AS js_invoice_event_amount,
+      sum(k.vat * k.by_debtor) FILTER (WHERE k.is_invoice)::DOUBLE PRECISION
+        AS js_invoice_vat_amount,
+      sum(k.total * k.by_debtor) FILTER (WHERE k.is_receipt)::DOUBLE PRECISION
+        AS js_receipt_event_amount,
+      sum(k.vat * k.by_debtor) FILTER (WHERE k.is_receipt)::DOUBLE PRECISION
+        AS js_receipt_vat_amount,
+      sum(k.total * k.by_debtor) FILTER (WHERE d.type = 'PROFORMA')::DOUBLE PRECISION
+        AS js_proforma_event_amount,
+      array_agg(d.currency_code) FILTER (
+        WHERE k.is_invoice OR (k.is_receipt AND k.settles_with_receipt)
+      ) AS currency_array,
+      array_agg(DISTINCT d.currency_code) FILTER (
+        WHERE d.currency_code IS NOT NULL AND k.is_accountancy
+      ) AS js_accountancy_currency_array,
+      array_agg(DISTINCT d.currency_code) FILTER (
+        WHERE d.currency_code IS NOT NULL AND d.type = 'PROFORMA'
+      ) AS js_proforma_currency_array,
+      count(*) AS documents_count,
+      count(*) FILTER (WHERE k.is_invoice) AS invoices_count,
+      count(*) FILTER (WHERE k.is_receipt) AS receipts_count,
+      count(*) FILTER (
+        WHERE d.type = 'UNPROCESSED'
+          OR (k.is_accountancy AND (
+            d.debtor_id IS NULL OR d.creditor_id IS NULL OR d.date IS NULL
+            OR d.serial_number IS NULL OR d.vat_amount IS NULL OR d.total_amount IS NULL
+            OR d.charge_id IS NULL OR d.currency_code IS NULL
+          ))
+      ) > 0 AS invalid_documents,
+      count(*) FILTER (
+        WHERE k.is_accountancy AND (d.creditor_id IS NULL OR d.debtor_id IS NULL)
+      ) > 0 AS missing_counterparty_documents,
+      COALESCE(bool_or(di.status = 'OPEN'), FALSE) AS open_docs_flag
     FROM accounter_schema.documents d
-    JOIN filtered_charges fc ON fc.id = d.charge_id
-    -- The counterparty is whichever side of the document is not the owner. Written as an equality
-    -- (not "creditor = owner AND debtor = business OR ...") so Postgres can use a hash/index join
-    -- instead of a nested loop over every (document, business) pair.
-    LEFT JOIN accounter_schema.businesses
-      ON businesses.id = CASE
-        WHEN d.creditor_id = fc.owner_id THEN d.debtor_id
-        WHEN d.debtor_id = fc.owner_id THEN d.creditor_id
-      END
-    LEFT JOIN accounter_schema.documents_issued doc_issued ON d.id = doc_issued.id
+    JOIN candidate_charges cc ON cc.id = d.charge_id
+    -- The counterparty is whichever side of the document is not the owner. An equality (not an
+    -- OR of the two cases) lets Postgres hash- or index-join it.
+    LEFT JOIN accounter_schema.businesses counterparty ON counterparty.id = CASE
+      WHEN d.creditor_id = cc.owner_id THEN d.debtor_id
+      WHEN d.debtor_id = cc.owner_id THEN d.creditor_id
+    END
+    LEFT JOIN accounter_schema.documents_issued di ON di.id = d.id
+    CROSS JOIN LATERAL (
+      SELECT
+        d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'CREDIT_INVOICE') AS is_invoice,
+        d.type IN ('RECEIPT', 'INVOICE_RECEIPT') AS is_receipt,
+        d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'RECEIPT', 'CREDIT_INVOICE') AS is_accountancy,
+        counterparty.can_settle_with_receipt = TRUE AS settles_with_receipt,
+        CASE WHEN d.creditor_id = cc.owner_id THEN 1 ELSE -1 END AS by_creditor,
+        CASE WHEN d.debtor_id = cc.owner_id THEN -1 ELSE 1 END AS by_debtor,
+        d.total_amount::NUMERIC AS total,
+        d.vat_amount::NUMERIC AS vat
+    ) k
     GROUP BY d.charge_id
   ),
+
+  -- Every business a charge touches, other than its owner: transaction counterparties, both sides
+  -- of its documents, ledger and misc-expense entities. main_business_array leaves out fees, which
+  -- the ledger and misc expenses count as.
   businesses_by_charge AS (
-    SELECT base.charge_id,
-           array_remove(base.business_array, fc.owner_id) AS business_array,
-           array_remove(base.filtered_business_array, fc.owner_id) AS filtered_business_array
+    SELECT
+      touched.charge_id,
+      array_remove(array_agg(DISTINCT touched.business_id), touched.owner_id) AS business_array,
+      array_remove(
+        COALESCE(
+          array_agg(DISTINCT touched.business_id) FILTER (WHERE touched.is_fee IS NOT TRUE),
+          '{}'::UUID[]
+        ),
+        touched.owner_id
+      ) AS filtered_business_array
     FROM (
-      SELECT b.charge_id,
-             array_agg(DISTINCT b.business_id) AS business_array,
-             array_remove(
-               array_agg(
-                 DISTINCT CASE
-                   WHEN b.is_fee THEN NULL::uuid
-                   ELSE b.business_id
-                 END
-               ),
-               NULL::uuid
-             ) AS filtered_business_array
-      FROM (
-        SELECT t.charge_id, t.business_id, t.is_fee
-        FROM accounter_schema.transactions t
-        JOIN filtered_charges fc ON fc.id = t.charge_id
-        WHERE t.business_id IS NOT NULL
-
-        UNION
-        SELECT d.charge_id, d.creditor_id, false AS is_fee
-        FROM accounter_schema.documents d
-        JOIN filtered_charges fc ON fc.id = d.charge_id
-        WHERE d.creditor_id IS NOT NULL
-
-        UNION
-        SELECT d.charge_id, d.debtor_id, false AS is_fee
-        FROM accounter_schema.documents d
-        JOIN filtered_charges fc ON fc.id = d.charge_id
-        WHERE d.debtor_id IS NOT NULL
-
-        UNION
-        SELECT lr.charge_id, lr.credit_entity1, true AS is_fee
-        FROM accounter_schema.ledger_records lr
-        JOIN filtered_charges fc ON fc.id = lr.charge_id
-        WHERE lr.credit_entity1 IS NOT NULL
-
-        UNION
-        SELECT lr.charge_id, lr.credit_entity2, true AS is_fee
-        FROM accounter_schema.ledger_records lr
-        JOIN filtered_charges fc ON fc.id = lr.charge_id
-        WHERE lr.credit_entity2 IS NOT NULL
-
-        UNION
-        SELECT lr.charge_id, lr.debit_entity1, true AS is_fee
-        FROM accounter_schema.ledger_records lr
-        JOIN filtered_charges fc ON fc.id = lr.charge_id
-        WHERE lr.debit_entity1 IS NOT NULL
-
-        UNION
-        SELECT lr.charge_id, lr.debit_entity2, true AS is_fee
-        FROM accounter_schema.ledger_records lr
-        JOIN filtered_charges fc ON fc.id = lr.charge_id
-        WHERE lr.debit_entity2 IS NOT NULL
-
-        UNION
-        SELECT me.charge_id, me.creditor_id, true AS is_fee
-        FROM accounter_schema.misc_expenses me
-        JOIN filtered_charges fc ON fc.id = me.charge_id
-        WHERE me.creditor_id IS NOT NULL
-
-        UNION
-        SELECT me.charge_id, me.debtor_id, true AS is_fee
-        FROM accounter_schema.misc_expenses me
-        JOIN filtered_charges fc ON fc.id = me.charge_id
-        WHERE me.debtor_id IS NOT NULL
-      ) b
-      GROUP BY b.charge_id
-    ) base
-    JOIN filtered_charges fc ON fc.id = base.charge_id
+      SELECT t.charge_id, cc.owner_id, t.business_id, t.is_fee
+      FROM accounter_schema.transactions t
+      JOIN candidate_charges cc ON cc.id = t.charge_id
+      UNION
+      SELECT d.charge_id, cc.owner_id, unnest(ARRAY[d.creditor_id, d.debtor_id]), FALSE
+      FROM accounter_schema.documents d
+      JOIN candidate_charges cc ON cc.id = d.charge_id
+      UNION
+      SELECT
+        lr.charge_id,
+        cc.owner_id,
+        unnest(ARRAY[lr.credit_entity1, lr.credit_entity2, lr.debit_entity1, lr.debit_entity2]),
+        TRUE
+      FROM accounter_schema.ledger_records lr
+      JOIN candidate_charges cc ON cc.id = lr.charge_id
+      UNION
+      SELECT me.charge_id, cc.owner_id, unnest(ARRAY[me.creditor_id, me.debtor_id]), TRUE
+      FROM accounter_schema.misc_expenses me
+      JOIN candidate_charges cc ON cc.id = me.charge_id
+    ) touched (charge_id, owner_id, business_id, is_fee)
+    WHERE touched.business_id IS NOT NULL
+    GROUP BY touched.charge_id, touched.owner_id
   ),
+
+  ledger_by_charge AS (
+    SELECT
+      lr.charge_id,
+      count(DISTINCT lr.id) AS ledger_count,
+      array_remove(array_agg(DISTINCT entity), NULL) AS ledger_financial_entities,
+      min(lr.value_date) AS min_value_date,
+      max(lr.value_date) AS max_value_date,
+      min(lr.invoice_date) AS min_invoice_date,
+      max(lr.invoice_date) AS max_invoice_date
+    FROM accounter_schema.ledger_records lr
+    JOIN candidate_charges cc ON cc.id = lr.charge_id
+    CROSS JOIN LATERAL unnest(
+      ARRAY[lr.credit_entity1, lr.credit_entity2, lr.debit_entity1, lr.debit_entity2]
+    ) entity
+    GROUP BY lr.charge_id
+  ),
+
   tags_by_charge AS (
-    SELECT ct.charge_id,
-           array_agg(ct.tag_id) AS tags_array
+    SELECT ct.charge_id, array_agg(ct.tag_id) AS tags_array
     FROM accounter_schema.charge_tags ct
-    JOIN filtered_charges fc ON fc.id = ct.charge_id
+    JOIN candidate_charges cc ON cc.id = ct.charge_id
     GROUP BY ct.charge_id
   ),
-  ledger_by_charge AS (
-    SELECT count(DISTINCT x.id) AS ledger_count,
-           array_remove(array_agg(DISTINCT x.financial_entity), NULL::uuid) AS ledger_financial_entities,
-           min(x.value_date) AS min_value_date,
-           max(x.value_date) AS max_value_date,
-           min(x.invoice_date) AS min_invoice_date,
-           max(x.invoice_date) AS max_invoice_date,
-           x.charge_id
-    FROM (
-      SELECT lr.charge_id,
-             lr.id,
-             lr.value_date,
-             lr.invoice_date,
-             unnest(
-               ARRAY[
-                 lr.credit_entity1,
-                 lr.credit_entity2,
-                 lr.debit_entity1,
-                 lr.debit_entity2
-               ]
-             ) AS financial_entity
-      FROM accounter_schema.ledger_records lr
-      JOIN filtered_charges fc ON fc.id = lr.charge_id
-    ) x
-    GROUP BY x.charge_id
-  ),
+
   -- Securities executions a charge books directly (stock distributions) carry its only dates
   -- until a ledger is generated for it.
   securities_executions_by_charge AS (
-    SELECT cse.charge_id,
-           min(COALESCE(pst.value_date, pst.trade_date)) AS min_date,
-           max(COALESCE(pst.value_date, pst.trade_date)) AS max_date
+    SELECT
+      cse.charge_id,
+      min(COALESCE(pst.value_date, pst.trade_date)) AS min_date,
+      max(COALESCE(pst.value_date, pst.trade_date)) AS max_date
     FROM accounter_schema.charges_securities_executions cse
-    JOIN filtered_charges fc ON fc.id = cse.charge_id
+    JOIN candidate_charges cc ON cc.id = cse.charge_id
     JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
     GROUP BY cse.charge_id
   ),
+
+  years_of_relevance AS (
+    SELECT cs.charge_id, array_agg(cs.year_of_relevance) AS years_of_relevance
+    FROM accounter_schema.charge_spread cs
+    JOIN candidate_charges cc ON cc.id = cs.charge_id
+    GROUP BY cs.charge_id
+  ),
+
+  -- Step 3: one row per charge, and the filters that need the aggregates ------------------------
+
   enriched_charges AS (
     SELECT
       c.id,
@@ -781,7 +620,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
           WHEN dbc.invoices_count > 0 THEN dbc.js_invoice_event_amount
           WHEN dbc.receipts_count > 0 THEN dbc.js_receipt_event_amount
           ELSE dbc.js_proforma_event_amount
-        END::numeric,
+        END::NUMERIC,
         tbc.event_amount
       ) AS event_amount,
       tbc.min_event_date AS transactions_min_event_date,
@@ -792,15 +631,12 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       tbc.max_debit_timestamp AS transactions_max_debit_timestamp,
       tbc.fee_excluded_event_amount AS transactions_fee_excluded_amount,
       tbc.account_array,
-      -- Cast enum arrays to TEXT[]: node-postgres has no array parser registered for the
-      -- custom accounter_schema.currency OID, so a currency[] arrives in JS as the raw
-      -- array literal ('{USD}') rather than an array. TEXT[] is parsed natively.
+      -- Enum arrays go out as TEXT[]: node-postgres has no parser for an array of the custom
+      -- accounter_schema.currency type, and would hand JS the raw array literal.
       tbc.fee_excluded_currency_array::TEXT[] AS transactions_fee_excluded_currencies,
       tbc.event_amount AS transactions_event_amount,
-      CASE
-        WHEN array_length(tbc.currency_array, 1) = 1 THEN tbc.currency_array[1]
-        ELSE NULL::accounter_schema.currency
-      END AS transactions_currency,
+      CASE WHEN array_length(tbc.currency_array, 1) = 1 THEN tbc.currency_array[1] END
+        AS transactions_currency,
       tbc.transactions_count,
       tbc.invalid_transactions,
       tbc.missing_counterparty_transactions,
@@ -814,13 +650,10 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       dbc.js_proforma_event_amount AS documents_proforma_amount,
       dbc.js_invoice_vat_amount AS documents_invoice_vat_amount,
       dbc.js_receipt_vat_amount AS documents_receipt_vat_amount,
-      -- See the TEXT[] cast note above.
       dbc.js_accountancy_currency_array::TEXT[] AS documents_accountancy_currencies,
       dbc.js_proforma_currency_array::TEXT[] AS documents_proforma_currencies,
-      CASE
-        WHEN array_length(dbc.currency_array, 1) = 1 THEN dbc.currency_array[1]
-        ELSE NULL::accounter_schema.currency
-      END AS documents_currency,
+      CASE WHEN array_length(dbc.currency_array, 1) = 1 THEN dbc.currency_array[1] END
+        AS documents_currency,
       dbc.invoices_count,
       dbc.receipts_count,
       dbc.documents_count,
@@ -829,7 +662,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       bbc.business_array,
       bbc.filtered_business_array AS main_business_array,
       b.id AS business_id,
-      COALESCE(b.can_settle_with_receipt, false) AS can_settle_with_receipt,
+      COALESCE(b.can_settle_with_receipt, FALSE) AS can_settle_with_receipt,
       tgc.tags_array AS tags,
       btc.business_trip_id,
       lbc.ledger_count,
@@ -844,33 +677,69 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       c.invoice_payment_currency_diff,
       c.type,
       c.optional_vat,
-      COALESCE(b.no_invoices_required, false) AS no_invoices_required,
+      COALESCE(b.no_invoices_required, FALSE) AS no_invoices_required,
       c.documents_optional_flag
-    FROM filtered_charges c
+    FROM candidate_charges c
     LEFT JOIN transactions_by_charge tbc ON tbc.charge_id = c.id
     LEFT JOIN documents_by_charge dbc ON dbc.charge_id = c.id
     LEFT JOIN businesses_by_charge bbc ON bbc.charge_id = c.id
+    -- the main counterparty, when there is exactly one
     LEFT JOIN accounter_schema.businesses b
-      ON b.id = bbc.filtered_business_array[1]
-      AND array_length(bbc.filtered_business_array, 1) = 1
+      ON array_length(bbc.filtered_business_array, 1) = 1
+      AND b.id = bbc.filtered_business_array[1]
     LEFT JOIN accounter_schema.business_tax_category_match tcm
-      ON tcm.business_id = b.id
-      AND tcm.owner_id = c.owner_id
+      ON tcm.business_id = b.id AND tcm.owner_id = c.owner_id
     LEFT JOIN tags_by_charge tgc ON tgc.charge_id = c.id
     LEFT JOIN accounter_schema.business_trip_charges btc ON btc.charge_id = c.id
     LEFT JOIN ledger_by_charge lbc ON lbc.charge_id = c.id
     LEFT JOIN securities_executions_by_charge sebc ON sebc.charge_id = c.id
     LEFT JOIN years_of_relevance y ON y.charge_id = c.id
-    LEFT JOIN (
-      SELECT DISTINCT charge_id
-      FROM accounter_schema.depreciation
-    ) d ON d.charge_id = c.id
   ),
-  -- The mi_* CTEs feed the missing-info filter below and read nothing unless it is on.
+
+  listed_charges AS (
+    SELECT ec.*
+    FROM enriched_charges ec
+    WHERE ($businessIds::UUID[] IS NULL OR ec.business_array && $businessIds::UUID[])
+      AND (
+        $excludedBusinessIds::UUID[] IS NULL
+        OR NOT COALESCE(ec.business_array && $excludedBusinessIds::UUID[], FALSE)
+      )
+      AND ($fromDate::TEXT IS NULL OR COALESCE(
+        ec.documents_min_date, ec.transactions_min_event_date, ec.securities_executions_min_date
+      ) >= $fromDate::DATE)
+      AND ($toDate::TEXT IS NULL OR COALESCE(
+        ec.documents_max_date, ec.transactions_max_event_date, ec.securities_executions_max_date
+      ) <= $toDate::DATE)
+      AND ($fromAnyDate::TEXT IS NULL OR GREATEST(
+        ec.documents_max_date, ec.transactions_max_event_date, ec.transactions_max_debit_date,
+        ec.ledger_max_invoice_date, ec.ledger_max_value_date, ec.securities_executions_max_date
+      ) >= $fromAnyDate::DATE)
+      AND ($toAnyDate::TEXT IS NULL OR LEAST(
+        ec.documents_min_date, ec.transactions_min_event_date, ec.transactions_min_debit_date,
+        ec.ledger_min_invoice_date, ec.ledger_min_value_date, ec.securities_executions_min_date
+      ) <= $toAnyDate::DATE)
+      AND CASE $chargeType::TEXT
+        WHEN 'ALL' THEN TRUE
+        WHEN 'INCOME' THEN ec.transactions_event_amount > 0
+        WHEN 'EXPENSE' THEN ec.transactions_event_amount <= 0
+        ELSE FALSE
+      END
+      AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR ec.no_invoices_required IS FALSE)
+  ),
+
+  -- Step 4: missing info, only when the filter is set -------------------------------------------
+  -- Same reasons in the same order as validateCharge, and each CTE names the TypeScript it mirrors.
+  -- Two deliberate differences: it uses the admin context of the owner of each charge (the TypeScript
+  -- uses that of the request), and an invoice whose exchange rate is missing counts as missing its
+  -- allocation number (the TypeScript throws). The OFFSET 0 subqueries make Postgres compute each
+  -- step once, as without them the planner copies a step into every expression that reads it.
+
   -- getAllSecurityBusinessIds
   mi_security_businesses AS (
-    SELECT bs.id FROM accounter_schema.businesses_securities bs WHERE $isMissingInfo = 1
+    SELECT bs.id FROM accounter_schema.businesses_securities bs
+    WHERE $missingInfo::TEXT[] IS NOT NULL
   ),
+
   -- linkedExecutionBusinessIds: whether a charge books securities executions directly, and the
   -- securities of those it does when it is a securities charge (by Poalim key, else by ISIN)
   mi_executions AS (
@@ -881,23 +750,24 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         NULL
       ) AS linked_business_ids
     FROM accounter_schema.charges_securities_executions cse
-    JOIN filtered_charges fc ON fc.id = cse.charge_id
+    JOIN listed_charges lc ON lc.id = cse.charge_id
     LEFT JOIN accounter_schema.poalim_securities_transactions pst
       ON pst.id = cse.execution_id
-      AND pst.owner_id = fc.owner_id
-      AND fc.type = 'FOREIGN_SECURITIES'
+      AND pst.owner_id = lc.owner_id
+      AND lc.type = 'FOREIGN_SECURITIES'
     LEFT JOIN accounter_schema.security_identifiers by_key
-      ON by_key.owner_id = fc.owner_id
+      ON by_key.owner_id = lc.owner_id
       AND by_key.identifier_type = 'POALIM_SECURITY_KEY'
       AND by_key.identifier_value = pst.security
     LEFT JOIN accounter_schema.security_identifiers by_isin
       ON by_key.business_id IS NULL
-      AND by_isin.owner_id = fc.owner_id
+      AND by_isin.owner_id = lc.owner_id
       AND by_isin.identifier_type = 'ISIN'
       AND by_isin.identifier_value = NULLIF(pst.isin, '')
-    WHERE $isMissingInfo = 1
+    WHERE $missingInfo::TEXT[] IS NOT NULL
     GROUP BY cse.charge_id
   ),
+
   -- pruneOffsettingSecurityCandidates: the securities whose trades in a charge net to zero in
   -- every currency
   mi_offsetting AS (
@@ -907,7 +777,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       FROM (
         SELECT t.charge_id, t.business_id, round(sum(t.amount)::NUMERIC, 2) AS net
         FROM accounter_schema.transactions t
-        JOIN filtered_charges fc ON fc.id = t.charge_id
+        JOIN listed_charges lc ON lc.id = t.charge_id
         JOIN mi_security_businesses sb ON sb.id = t.business_id
         WHERE t.is_fee IS NOT TRUE
         GROUP BY t.charge_id, t.business_id, t.currency
@@ -917,6 +787,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
     ) offsetting
     GROUP BY offsetting.charge_id
   ),
+
   -- basicDocumentValidation, and validateDocumentAllocation for the invoices it asks an
   -- allocation number of
   mi_documents AS (
@@ -975,15 +846,16 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         )
       ) AS missing_allocation_number
     FROM accounter_schema.documents d
-    JOIN filtered_charges fc ON fc.id = d.charge_id
-    JOIN accounter_schema.user_context uc ON uc.owner_id = fc.owner_id
-    WHERE $isMissingInfo = 1
+    JOIN listed_charges lc ON lc.id = d.charge_id
+    JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
+    WHERE $missingInfo::TEXT[] IS NOT NULL
     GROUP BY d.charge_id
   ),
-  -- One row per charge, so the list below joins the lot once
+
+  -- One row per charge: the admin context of its owner and the facts above
   mi_facts AS (
     SELECT
-      fc.id AS charge_id,
+      lc.id AS charge_id,
       uc.bank_deposit_business_id,
       uc.securities_context,
       uc.dividend_withholding_tax_business_id,
@@ -999,42 +871,40 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       COALESCE(mo.business_ids, '{}'::UUID[]) AS offsetting_business_ids,
       md.has_invalid AS has_invalid_documents,
       md.missing_allocation_number
-    FROM filtered_charges fc
-    JOIN accounter_schema.user_context uc ON uc.owner_id = fc.owner_id
-    LEFT JOIN mi_executions mx ON mx.charge_id = fc.id
-    LEFT JOIN mi_offsetting mo ON mo.charge_id = fc.id
-    LEFT JOIN mi_documents md ON md.charge_id = fc.id
-    WHERE $isMissingInfo = 1
-  )
-  SELECT
-    ec.*,
-    ABS(ec.event_amount) as abs_event_amount,
-    COUNT(*) OVER () AS total_count,
-    mi.missing_info
-  FROM enriched_charges ec
-  -- What validateCharge (helpers/validate.helper.ts) reports a charge as missing, worked out in
-  -- SQL so the list can filter by it. Same reasons, same order, and each step names the TypeScript
-  -- it mirrors. Two deliberate differences: it uses the admin context of the owner of each charge
-  -- (the TypeScript uses that of the request), and an invoice whose exchange rate is missing counts
-  -- as missing its allocation number (the TypeScript throws). Computed only when the filter asks
-  -- for it. The steps are per-charge expressions over the CTEs above, each ending in OFFSET 0 so
-  -- Postgres computes it once: without it the planner copies a step into every expression that
-  -- reads it.
-  LEFT JOIN mi_facts f ON f.charge_id = ec.id
-  LEFT JOIN LATERAL (
-    SELECT biz.main_business_id, ct.charge_type, ct.is_general_fees, req.*
-    FROM (
-      -- getChargeBusinesses: the candidates for main counterparty
+    FROM listed_charges lc
+    JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
+    LEFT JOIN mi_executions mx ON mx.charge_id = lc.id
+    LEFT JOIN mi_offsetting mo ON mo.charge_id = lc.id
+    LEFT JOIN mi_documents md ON md.charge_id = lc.id
+    WHERE $missingInfo::TEXT[] IS NOT NULL
+  ),
+
+  missing_info AS (
+    SELECT
+      lc.id AS charge_id,
+      array_remove(ARRAY[
+        CASE WHEN NOT r.business_is_fine THEN 'COUNTERPARTY' END,
+        CASE WHEN NOT r.documents_are_fine THEN 'DOCUMENTS' END,
+        CASE WHEN NOT r.transactions_are_fine THEN 'TRANSACTIONS' END,
+        CASE WHEN NOT r.description_is_fine THEN 'DESCRIPTION' END,
+        CASE WHEN COALESCE(array_length(lc.tags, 1), 0) = 0 THEN 'TAGS' END,
+        CASE WHEN NOT r.vat_is_fine THEN 'VAT' END,
+        CASE WHEN NOT r.tax_category_is_fine THEN 'TAX_CATEGORY' END
+      ]::TEXT[], NULL) AS missing_info
+    FROM listed_charges lc
+    JOIN mi_facts f ON f.charge_id = lc.id
+    -- getChargeBusinesses: the candidates for main counterparty
+    CROSS JOIN LATERAL (
       SELECT
-        COALESCE(ec.main_business_array, '{}'::UUID[]) AS sql_main,
-        COALESCE(ec.main_business_array, '{}'::UUID[]) || ARRAY(
+        COALESCE(lc.main_business_array, '{}'::UUID[]) AS sql_main,
+        COALESCE(lc.main_business_array, '{}'::UUID[]) || ARRAY(
           SELECT unnest(f.linked_business_ids)
           EXCEPT
-          SELECT unnest(COALESCE(ec.main_business_array, '{}'::UUID[]))
+          SELECT unnest(COALESCE(lc.main_business_array, '{}'::UUID[]))
         ) AS candidates,
-        COALESCE(ec.business_array, '{}'::UUID[])
-          || f.linked_business_ids AS all_business_ids,
-        (SELECT COALESCE(array_agg(sb.id), '{}'::UUID[]) FROM mi_security_businesses sb) AS security_ids
+        COALESCE(lc.business_array, '{}'::UUID[]) || f.linked_business_ids AS all_business_ids,
+        (SELECT COALESCE(array_agg(sb.id), '{}'::UUID[]) FROM mi_security_businesses sb)
+          AS security_ids
       OFFSET 0
     ) cand
     -- pruneOffsettingSecurityCandidates: when a security carries exposure, the securities that
@@ -1059,7 +929,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
           WHEN cardinality(cand.candidates) > cardinality(cand.sql_main)
             THEN CASE WHEN cardinality(narrowed.main_ids) = 1 THEN narrowed.main_ids[1] END
           ELSE COALESCE(
-            ec.business_id,
+            lc.business_id,
             CASE WHEN cardinality(cand.sql_main) > 1 AND cardinality(narrowed.main_ids) = 1
               THEN narrowed.main_ids[1]
             END
@@ -1071,8 +941,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
     ) biz
     -- getChargeType / deriveChargeType
     CROSS JOIN LATERAL (
-      SELECT COALESCE(ec.type, CASE
-        WHEN ec.business_trip_id IS NOT NULL THEN 'BUSINESS_TRIP'
+      SELECT COALESCE(lc.type, CASE
+        WHEN lc.business_trip_id IS NOT NULL THEN 'BUSINESS_TRIP'
         WHEN f.bank_deposit_business_id IS NOT NULL
           AND (biz.main_business_id = f.bank_deposit_business_id
                OR f.bank_deposit_business_id = ANY (cand.all_business_ids)) THEN 'BANK_DEPOSIT'
@@ -1082,7 +952,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
             = ANY ((cand.all_business_ids || biz.main_business_id)::TEXT[])
           THEN 'FOREIGN_SECURITIES'
         -- account_array is already distinct
-        WHEN cardinality(array_remove(ec.account_array, NULL)) > 1 THEN 'INTERNAL'
+        WHEN cardinality(array_remove(lc.account_array, NULL)) > 1 THEN 'INTERNAL'
         WHEN cand.all_business_ids && (
           ARRAY[f.dividend_withholding_tax_business_id] || $dividendPaymentBusinessIds::UUID[]
         ) THEN 'DIVIDEND'
@@ -1095,489 +965,299 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         ]) THEN 'CREDITCARD_BANK'
         ELSE 'COMMON'
       END::accounter_schema.charge_type) AS charge_type,
-      COALESCE(ec.tax_category_id = f.general_fee_tax_category_id, FALSE) AS is_general_fees
+      COALESCE(lc.tax_category_id = f.general_fee_tax_category_id, FALSE) AS is_general_fees
       OFFSET 0
     ) ct
     CROSS JOIN LATERAL (
       SELECT
         ct.charge_type = 'FOREIGN_SECURITIES' AND f.has_executions AS books_security_executions,
         ct.charge_type = 'FOREIGN_SECURITIES' AND biz.spans_several_securities AS is_multi_security,
-        ct.charge_type IN ('INTERNAL', 'PAYROLL', 'FINANCIAL') OR ct.is_general_fees AS business_not_required
+        ct.charge_type IN ('INTERNAL', 'PAYROLL', 'FINANCIAL') OR ct.is_general_fees
+          AS business_not_required
       OFFSET 0
     ) req
-    WHERE $isMissingInfo = 1
-  ) mb ON TRUE
-  LEFT JOIN accounter_schema.businesses b
-    ON NOT mb.business_not_required AND b.id = mb.main_business_id
-  LEFT JOIN LATERAL (
-    SELECT array_remove(ARRAY[
-      CASE WHEN NOT r.business_is_fine THEN 'COUNTERPARTY' END,
-      CASE WHEN NOT r.documents_are_fine THEN 'DOCUMENTS' END,
-      CASE WHEN NOT r.transactions_are_fine THEN 'TRANSACTIONS' END,
-      CASE WHEN NOT r.description_is_fine THEN 'DESCRIPTION' END,
-      CASE WHEN COALESCE(array_length(ec.tags, 1), 0) = 0 THEN 'TAGS' END,
-      CASE WHEN NOT r.vat_is_fine THEN 'VAT' END,
-      CASE WHEN NOT r.tax_category_is_fine THEN 'TAX_CATEGORY' END
-    ]::TEXT[], NULL) AS missing_info
-    FROM (
-      SELECT mb.charge_type NOT IN (
+    LEFT JOIN accounter_schema.businesses b
+      ON NOT req.business_not_required AND b.id = biz.main_business_id
+    CROSS JOIN LATERAL (
+      SELECT ct.charge_type NOT IN (
           'PAYROLL', 'INTERNAL', 'DIVIDEND', 'CONVERSION', 'VAT', 'CREDITCARD_BANK', 'FINANCIAL',
           'BUSINESS_TRIP', 'BANK_DEPOSIT', 'FOREIGN_SECURITIES'
         )
-        AND NOT mb.is_general_fees
+        AND NOT ct.is_general_fees
         AND b.no_invoices_required IS NOT TRUE
-        AND ec.documents_optional_flag IS NOT TRUE AS should_have_documents
+        AND lc.documents_optional_flag IS NOT TRUE AS should_have_documents
       OFFSET 0
     ) sd
     CROSS JOIN LATERAL (
       SELECT
-        mb.business_not_required
+        req.business_not_required
           OR b.id IS NOT NULL
-          OR (mb.books_security_executions AND mb.main_business_id IS NULL)
-          OR mb.is_multi_security AS business_is_fine,
+          OR (req.books_security_executions AND biz.main_business_id IS NULL)
+          OR req.is_multi_security AS business_is_fine,
         NOT sd.should_have_documents
           OR (
             f.has_invalid_documents IS NOT TRUE
             AND (
-              COALESCE(ec.invoices_count, 0) > 0
-              OR (b.can_settle_with_receipt IS TRUE AND COALESCE(ec.receipts_count, 0) > 0)
+              COALESCE(lc.invoices_count, 0) > 0
+              OR (b.can_settle_with_receipt IS TRUE AND COALESCE(lc.receipts_count, 0) > 0)
             )
             AND f.missing_allocation_number IS NOT TRUE
           ) AS documents_are_fine,
-        mb.charge_type = 'FINANCIAL'
+        ct.charge_type = 'FINANCIAL'
           OR (
-            (COALESCE(ec.transactions_count, 0) >= 1 OR mb.books_security_executions)
-            AND ec.invalid_transactions IS NOT TRUE
+            (COALESCE(lc.transactions_count, 0) >= 1 OR req.books_security_executions)
+            AND lc.invalid_transactions IS NOT TRUE
           ) AS transactions_are_fine,
         -- String.prototype.trim: whitespace and line terminators
         length(btrim(
-          COALESCE(ec.user_description, ''),
+          COALESCE(lc.user_description, ''),
           (SELECT string_agg(chr(code), '') FROM unnest(
             ARRAY[9, 10, 11, 12, 13, 32, 160, 5760, 8232, 8233, 8239, 8287, 12288, 65279]
             || ARRAY(SELECT generate_series(8192, 8202))
           ) code)
         )) > 0 AS description_is_fine,
         NOT sd.should_have_documents
-          OR mb.is_general_fees
+          OR ct.is_general_fees
           OR (
-            COALESCE(ec.documents_invoice_vat_amount, ec.documents_receipt_vat_amount) IS NOT NULL
+            COALESCE(lc.documents_invoice_vat_amount, lc.documents_receipt_vat_amount) IS NOT NULL
             AND (
-              ec.optional_vat IS TRUE
+              lc.optional_vat IS TRUE
               OR (b.id IS NOT NULL AND (
                 b.country IS DISTINCT FROM f.locality
                 OR b.exempt_dealer IS TRUE
                 OR b.optional_vat IS TRUE
               ))
-              OR COALESCE(ec.documents_invoice_vat_amount, ec.documents_receipt_vat_amount) <> 0
+              OR COALESCE(lc.documents_invoice_vat_amount, lc.documents_receipt_vat_amount) <> 0
             )
           ) AS vat_is_fine,
-        mb.charge_type IN ('PAYROLL', 'INTERNAL', 'FOREIGN_SECURITIES')
-          OR ec.tax_category_id IS NOT NULL AS tax_category_is_fine
+        ct.charge_type IN ('PAYROLL', 'INTERNAL', 'FOREIGN_SECURITIES')
+          OR lc.tax_category_id IS NOT NULL AS tax_category_is_fine
       OFFSET 0
     ) r
-    WHERE $isMissingInfo = 1 AND f.charge_id IS NOT NULL
-  ) mi ON TRUE
-  WHERE
-  ($isBusinessIds = 0 OR ec.business_array && $businessIds)
-  AND ($isExcludedBusinessIds = 0 OR NOT COALESCE(ec.business_array && $excludedBusinessIds, FALSE))
-  AND ($fromDate ::TEXT IS NULL OR COALESCE(ec.documents_min_date, ec.transactions_min_event_date, ec.securities_executions_min_date) >= $fromDate ::DATE)
-  AND ($fromAnyDate ::TEXT IS NULL OR GREATEST(ec.documents_max_date, ec.transactions_max_event_date, ec.transactions_max_debit_date, ec.ledger_max_invoice_date, ec.ledger_max_value_date, ec.securities_executions_max_date) >= $fromAnyDate ::DATE)
-  AND ($toDate ::TEXT IS NULL OR COALESCE(ec.documents_max_date, ec.transactions_max_event_date, ec.securities_executions_max_date) <= $toDate ::DATE)
-  AND ($toAnyDate ::TEXT IS NULL OR LEAST(ec.documents_min_date, ec.transactions_min_event_date, ec.transactions_min_debit_date, ec.ledger_min_invoice_date, ec.ledger_min_value_date, ec.securities_executions_min_date) <= $toAnyDate ::DATE)
-  AND ($chargeType = 'ALL' OR ($chargeType = 'INCOME' AND ec.transactions_event_amount > 0) OR ($chargeType = 'EXPENSE' AND ec.transactions_event_amount <= 0))
-  AND ($type::accounter_schema.charge_type IS NULL OR ec.type = $type)
-  AND ($withoutInvoice = FALSE OR COALESCE(ec.invoices_count, 0) = 0)
-  AND ($withoutReceipt = FALSE OR (COALESCE(ec.receipts_count, 0) = 0 AND (ec.no_invoices_required IS FALSE)))
-  AND ($withoutDocuments = FALSE OR COALESCE(ec.documents_count, 0) = 0)
-  AND ($withoutTransactions = FALSE OR COALESCE(ec.transactions_count, 0) = 0)
-  AND ($withOpenDocuments = FALSE OR ec.open_docs_flag IS TRUE)
-  AND ($withoutLedger = FALSE OR COALESCE(ec.ledger_count, 0) = 0)
-  AND ($isAccountantStatuses = 0 OR ec.accountant_status = ANY ($accountantStatuses::accounter_schema.accountant_status[]))
-  AND ($isTags = 0 OR ec.tags && $tags)
-  AND ($isExcludedTags = 0 OR NOT COALESCE(ec.tags && $excludedTags, FALSE))
-  AND ($withoutTags = FALSE OR COALESCE(array_length(ec.tags, 1), 0) = 0)
-  AND ($isBusinessTripIds = 0 OR ec.business_trip_id = ANY ($businessTripIds::uuid[]))
-  AND ($isAccountIds = 0 OR ec.account_array && $accountIds::uuid[])
-  AND ($isExcludedAccountIds = 0 OR NOT COALESCE(ec.account_array && $excludedAccountIds::uuid[], FALSE))
-  AND ($withMissingCounterparty = FALSE OR COALESCE(ec.missing_counterparty_transactions, false) = true OR COALESCE(ec.missing_counterparty_documents, false) = true)
-  AND ($isMissingInfo = 0 OR mi.missing_info && $missingInfo::TEXT[])
+    WHERE $missingInfo::TEXT[] IS NOT NULL
+  )
+
+  SELECT
+    lc.*,
+    ABS(lc.event_amount) AS abs_event_amount,
+    COUNT(*) OVER () AS total_count,
+    mi.missing_info
+  FROM listed_charges lc
+  LEFT JOIN missing_info mi ON mi.charge_id = lc.id
+  WHERE $missingInfo::TEXT[] IS NULL OR mi.missing_info && $missingInfo::TEXT[]
   ORDER BY
-  CASE WHEN $asc = true AND $sortColumn = 'event_date' THEN (COALESCE(ec.transactions_min_debit_date, ec.transactions_min_event_date, ec.documents_min_date, ec.ledger_min_value_date, ec.ledger_min_invoice_date, ec.securities_executions_min_date), COALESCE(ec.documents_min_date, ec.transactions_min_event_date), ec.id) END ASC,
-  CASE WHEN $asc = false AND $sortColumn = 'event_date' THEN (COALESCE(ec.transactions_min_debit_date, ec.transactions_min_event_date, ec.documents_min_date, ec.ledger_min_value_date, ec.ledger_min_invoice_date, ec.securities_executions_min_date), COALESCE(ec.documents_min_date, ec.transactions_min_event_date), ec.id) END DESC,
-  CASE WHEN $asc = true AND $sortColumn = 'event_amount' THEN (ec.event_amount, ec.id) END ASC,
-  CASE WHEN $asc = false AND $sortColumn = 'event_amount' THEN (ec.event_amount, ec.id) END DESC,
-  CASE WHEN $asc = true AND $sortColumn = 'abs_event_amount' THEN ABS(cast(ec.event_amount as DECIMAL)) END ASC,
-  CASE WHEN $asc = false AND $sortColumn = 'abs_event_amount' THEN ABS(cast(ec.event_amount as DECIMAL)) END DESC,
-  ec.id
+    CASE WHEN $sortColumn = 'event_date' AND $asc = TRUE THEN (
+      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
+      lc.id
+    ) END ASC,
+    CASE WHEN $sortColumn = 'event_date' AND $asc = FALSE THEN (
+      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
+      lc.id
+    ) END DESC,
+    CASE WHEN $sortColumn = 'event_amount' AND $asc = TRUE THEN (lc.event_amount, lc.id) END ASC,
+    CASE WHEN $sortColumn = 'event_amount' AND $asc = FALSE THEN (lc.event_amount, lc.id) END DESC,
+    CASE WHEN $sortColumn = 'abs_event_amount' AND $asc = TRUE THEN ABS(lc.event_amount::DECIMAL) END ASC,
+    CASE WHEN $sortColumn = 'abs_event_amount' AND $asc = FALSE THEN ABS(lc.event_amount::DECIMAL) END DESC,
+    lc.id
   LIMIT $limit OFFSET $offset;
-  `;
+`;
 
+/**
+ * The owner's charges that have the same main counterparty as the given one ($businessId), or
+ * exactly the same set of counterparties ($businessArray), newest first. Optionally only those
+ * missing tags or a description, or whose tags or description differ from the given ones.
+ *
+ * Unlike the charges list, misc expenses do not count as counterparties here, and only what the
+ * match and the order read is aggregated.
+ */
 const getSimilarCharges = sql<IGetSimilarChargesQuery>`
-      WITH owner_charges AS (
-        SELECT c.*
-        FROM accounter_schema.charges c
-        WHERE c.owner_id = $ownerId
-      ),
-      transactions_by_charge AS (
-        SELECT t.charge_id,
-               min(t.event_date) AS min_event_date,
-               max(t.event_date) AS max_event_date,
-               min(COALESCE(t.debit_date_override, t.debit_date)) AS min_debit_date,
-               max(COALESCE(t.debit_date_override, t.debit_date)) AS max_debit_date,
-               sum(t.amount) AS event_amount,
-               count(*) AS transactions_count,
-               count(*) FILTER (
-                 WHERE t.business_id IS NULL
-                 OR COALESCE(t.debit_date_override, t.debit_date) IS NULL
-               ) > 0 AS invalid_transactions,
-               array_agg(DISTINCT t.currency) AS currency_array
-        FROM accounter_schema.transactions t
-        JOIN owner_charges oc ON oc.id = t.charge_id
-        GROUP BY t.charge_id
-      ),
-      documents_by_charge AS (
-        SELECT d.charge_id,
-               min(d.date) FILTER (
-                 WHERE d.type = ANY (
-                   ARRAY[
-                     'INVOICE'::accounter_schema.document_type,
-                     'INVOICE_RECEIPT'::accounter_schema.document_type,
-                     'RECEIPT'::accounter_schema.document_type,
-                     'CREDIT_INVOICE'::accounter_schema.document_type
-                   ]
-                 )
-               ) AS min_event_date,
-               min(d.date) AS min_any_event_date,
-               max(d.date) FILTER (
-                 WHERE d.type = ANY (
-                   ARRAY[
-                     'INVOICE'::accounter_schema.document_type,
-                     'INVOICE_RECEIPT'::accounter_schema.document_type,
-                     'RECEIPT'::accounter_schema.document_type,
-                     'CREDIT_INVOICE'::accounter_schema.document_type
-                   ]
-                 )
-               ) AS max_event_date,
-               max(d.date) AS max_any_event_date,
-               sum(
-                 d.total_amount *
-                 CASE
-                   WHEN d.creditor_id = oc.owner_id THEN 1
-                   ELSE '-1'::integer
-                 END::double precision
-               ) FILTER (
-                 WHERE businesses.can_settle_with_receipt = true
-                 AND (
-                   d.type = ANY (
-                     ARRAY[
-                       'RECEIPT'::accounter_schema.document_type,
-                       'INVOICE_RECEIPT'::accounter_schema.document_type
-                     ]
-                   )
-                 )
-               ) AS receipt_event_amount,
-               sum(
-                 d.total_amount *
-                 CASE
-                   WHEN d.creditor_id = oc.owner_id THEN 1
-                   ELSE '-1'::integer
-                 END::double precision
-               ) FILTER (
-                 WHERE d.type = ANY (
-                   ARRAY[
-                     'INVOICE'::accounter_schema.document_type,
-                     'INVOICE_RECEIPT'::accounter_schema.document_type,
-                     'CREDIT_INVOICE'::accounter_schema.document_type
-                   ]
-                 )
-               ) AS invoice_event_amount,
-               sum(
-                 d.vat_amount *
-                 CASE
-                   WHEN d.creditor_id = oc.owner_id THEN 1
-                   ELSE '-1'::integer
-                 END::double precision
-               ) FILTER (
-                 WHERE businesses.can_settle_with_receipt = true
-                 AND (
-                   d.type = ANY (
-                     ARRAY[
-                       'RECEIPT'::accounter_schema.document_type,
-                       'INVOICE_RECEIPT'::accounter_schema.document_type
-                     ]
-                   )
-                 )
-               ) AS receipt_vat_amount,
-               sum(
-                 d.vat_amount *
-                 CASE
-                   WHEN d.creditor_id = oc.owner_id THEN 1
-                   ELSE '-1'::integer
-                 END::double precision
-               ) FILTER (
-                 WHERE d.type = ANY (
-                   ARRAY[
-                     'INVOICE'::accounter_schema.document_type,
-                     'INVOICE_RECEIPT'::accounter_schema.document_type,
-                     'CREDIT_INVOICE'::accounter_schema.document_type
-                   ]
-                 )
-               ) AS invoice_vat_amount,
-               count(*) FILTER (
-                 WHERE d.type = ANY (
-                   ARRAY[
-                     'INVOICE'::accounter_schema.document_type,
-                     'INVOICE_RECEIPT'::accounter_schema.document_type,
-                     'CREDIT_INVOICE'::accounter_schema.document_type
-                   ]
-                 )
-               ) AS invoices_count,
-               count(*) FILTER (
-                 WHERE d.type = ANY (
-                   ARRAY[
-                     'RECEIPT'::accounter_schema.document_type,
-                     'INVOICE_RECEIPT'::accounter_schema.document_type
-                   ]
-                 )
-               ) AS receipts_count,
-               count(*) AS documents_count,
-               count(*) FILTER (
-                 WHERE (
-                   d.type = ANY (
-                     ARRAY[
-                       'INVOICE'::accounter_schema.document_type,
-                       'INVOICE_RECEIPT'::accounter_schema.document_type,
-                       'RECEIPT'::accounter_schema.document_type,
-                       'CREDIT_INVOICE'::accounter_schema.document_type
-                     ]
-                   )
-                 )
-                 AND (
-                   d.debtor_id IS NULL
-                   OR d.creditor_id IS NULL
-                   OR d.date IS NULL
-                   OR d.serial_number IS NULL
-                   OR d.vat_amount IS NULL
-                   OR d.total_amount IS NULL
-                   OR d.charge_id IS NULL
-                   OR d.currency_code IS NULL
-                 )
-                 OR d.type = 'UNPROCESSED'::accounter_schema.document_type
-               ) > 0 AS invalid_documents,
-               array_agg(d.currency_code) FILTER (
-                 WHERE (
-                   businesses.can_settle_with_receipt = true
-                   AND d.type = ANY (
-                     ARRAY[
-                       'RECEIPT'::accounter_schema.document_type,
-                       'INVOICE_RECEIPT'::accounter_schema.document_type
-                     ]
-                   )
-                 )
-                 OR d.type = ANY (
-                   ARRAY[
-                     'INVOICE'::accounter_schema.document_type,
-                     'INVOICE_RECEIPT'::accounter_schema.document_type,
-                     'CREDIT_INVOICE'::accounter_schema.document_type
-                   ]
-                 )
-               ) AS currency_array,
-               COALESCE(BOOL_OR(doc_issued.status = 'OPEN'), false) AS open_docs_flag
-        FROM accounter_schema.documents d
-        JOIN owner_charges oc ON oc.id = d.charge_id
-        LEFT JOIN accounter_schema.businesses
-          ON (
-            d.creditor_id = oc.owner_id
-            AND d.debtor_id = businesses.id
-          )
-          OR (
-            d.creditor_id = businesses.id
-            AND d.debtor_id = oc.owner_id
-          )
-        LEFT JOIN accounter_schema.documents_issued doc_issued ON d.id = doc_issued.id
-        GROUP BY d.charge_id
-      ),
-      businesses_by_charge AS (
-        SELECT base.charge_id,
-               array_remove(base.business_array, oc.owner_id) AS business_array,
-               array_remove(base.filtered_business_array, oc.owner_id) AS filtered_business_array
-        FROM (
-          SELECT b.charge_id,
-                 array_agg(DISTINCT b.business_id) AS business_array,
-                 array_remove(
-                   array_agg(
-                     DISTINCT CASE
-                       WHEN b.is_fee THEN NULL::uuid
-                       ELSE b.business_id
-                     END
-                   ),
-                   NULL::uuid
-                 ) AS filtered_business_array
-          FROM (
-            SELECT t.charge_id, t.business_id, t.is_fee
-            FROM accounter_schema.transactions t
-            JOIN owner_charges oc ON oc.id = t.charge_id
-            WHERE t.business_id IS NOT NULL
+  WITH
+  -- Every match touches businessId or one of businessArray, so the charges that
+  -- touch none of them are left out before anything is aggregated. The exception is an empty
+  -- businessArray, which matches the charges whose only counterparty is the owner.
+  touching_charges AS (
+    SELECT t.charge_id FROM accounter_schema.transactions t
+    WHERE t.business_id = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+    UNION
+    SELECT d.charge_id FROM accounter_schema.documents d
+    WHERE d.creditor_id = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+      OR d.debtor_id = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+    UNION
+    SELECT lr.charge_id FROM accounter_schema.ledger_records lr
+    WHERE lr.credit_entity1 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+      OR lr.credit_entity2 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+      OR lr.debit_entity1 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+      OR lr.debit_entity2 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+  ),
 
-            UNION
-
-            SELECT d.charge_id, d.creditor_id, false AS is_fee
-            FROM accounter_schema.documents d
-            JOIN owner_charges oc ON oc.id = d.charge_id
-            WHERE d.creditor_id IS NOT NULL
-
-            UNION
-
-            SELECT d.charge_id, d.debtor_id, false AS is_fee
-            FROM accounter_schema.documents d
-            JOIN owner_charges oc ON oc.id = d.charge_id
-            WHERE d.debtor_id IS NOT NULL
-
-            UNION
-
-            SELECT lr.charge_id, lr.credit_entity1, true AS is_fee
-            FROM accounter_schema.ledger_records lr
-            JOIN owner_charges oc ON oc.id = lr.charge_id
-            WHERE lr.credit_entity1 IS NOT NULL
-
-            UNION
-
-            SELECT lr.charge_id, lr.credit_entity2, true AS is_fee
-            FROM accounter_schema.ledger_records lr
-            JOIN owner_charges oc ON oc.id = lr.charge_id
-            WHERE lr.credit_entity2 IS NOT NULL
-
-            UNION
-
-            SELECT lr.charge_id, lr.debit_entity1, true AS is_fee
-            FROM accounter_schema.ledger_records lr
-            JOIN owner_charges oc ON oc.id = lr.charge_id
-            WHERE lr.debit_entity1 IS NOT NULL
-
-            UNION
-
-            SELECT lr.charge_id, lr.debit_entity2, true AS is_fee
-            FROM accounter_schema.ledger_records lr
-            JOIN owner_charges oc ON oc.id = lr.charge_id
-            WHERE lr.debit_entity2 IS NOT NULL
-          ) b
-          GROUP BY b.charge_id
-        ) base
-        JOIN owner_charges oc ON oc.id = base.charge_id
-      ),
-      tags_by_charge AS (
-        SELECT ct.charge_id,
-               array_agg(ct.tag_id) AS tags_array
-        FROM accounter_schema.charge_tags ct
-        JOIN owner_charges oc ON oc.id = ct.charge_id
-        GROUP BY ct.charge_id
-      ),
-      ledger_by_charge AS (
-        SELECT count(DISTINCT x.id) AS ledger_count,
-               array_remove(array_agg(DISTINCT x.financial_entity), NULL::uuid) AS ledger_financial_entities,
-               min(x.value_date) AS min_value_date,
-               max(x.value_date) AS max_value_date,
-               min(x.invoice_date) AS min_invoice_date,
-               max(x.invoice_date) AS max_invoice_date,
-               x.charge_id
-        FROM (
-          SELECT lr.charge_id,
-                 lr.id,
-                 lr.value_date,
-                 lr.invoice_date,
-                 unnest(
-                   ARRAY[
-                     lr.credit_entity1,
-                     lr.credit_entity2,
-                     lr.debit_entity1,
-                     lr.debit_entity2
-                   ]
-                 ) AS financial_entity
-          FROM accounter_schema.ledger_records lr
-          JOIN owner_charges oc ON oc.id = lr.charge_id
-        ) x
-        GROUP BY x.charge_id
+  owner_charges AS (
+    SELECT c.*
+    FROM accounter_schema.charges c
+    WHERE c.owner_id = $ownerId
+      AND (cardinality($businessArray::UUID[]) = 0 OR c.id IN (SELECT charge_id FROM touching_charges))
+      AND ($withMissingDescription::BOOLEAN IS NOT TRUE OR c.user_description IS NULL)
+      AND (
+        $descriptionDifferentThan::TEXT IS NULL
+        OR c.user_description IS DISTINCT FROM $descriptionDifferentThan
       )
-      SELECT
-        c.*
-      FROM owner_charges c
-      LEFT JOIN transactions_by_charge tbc ON tbc.charge_id = c.id
-      LEFT JOIN documents_by_charge dbc ON dbc.charge_id = c.id
-      LEFT JOIN businesses_by_charge bbc ON bbc.charge_id = c.id
-      LEFT JOIN accounter_schema.businesses b
-        ON b.id = bbc.filtered_business_array[1]
-        AND array_length(bbc.filtered_business_array, 1) = 1
-      LEFT JOIN tags_by_charge tgc ON tgc.charge_id = c.id
-      LEFT JOIN ledger_by_charge lbc ON lbc.charge_id = c.id
-      WHERE ($withMissingTags IS NOT TRUE OR tgc.tags_array IS NULL)
-        AND ($withMissingDescription IS NOT TRUE OR c.user_description IS NULL)
-        AND (
-          $tagsDifferentThan::UUID[] IS NULL
-          OR NOT ((tgc.tags_array @> $tagsDifferentThan) AND (tgc.tags_array <@ $tagsDifferentThan))
-        )
-        AND (
-          $descriptionDifferentThan::TEXT IS NULL
-          OR c.user_description IS DISTINCT FROM $descriptionDifferentThan
-        )
-        AND (
-          (b.id IS NOT NULL AND b.id = $businessId)
-          OR (
-            bbc.business_array IS NOT NULL
-            AND bbc.business_array @> $businessArray
-            AND bbc.business_array <@ $businessArray
-          )
-        )
-      ORDER BY (
-        COALESCE(
-          COALESCE(dbc.min_event_date, dbc.min_any_event_date),
-          tbc.min_debit_date,
-          tbc.min_event_date,
-          lbc.min_value_date,
-          lbc.min_invoice_date
-        ),
-        COALESCE(tbc.min_event_date, COALESCE(dbc.min_event_date, dbc.min_any_event_date)),
-        c.id
-      ) DESC;`;
+      AND ($withMissingTags::BOOLEAN IS NOT TRUE OR NOT EXISTS (
+        SELECT 1 FROM accounter_schema.charge_tags ct WHERE ct.charge_id = c.id
+      ))
+  ),
 
-type IGetAdjustedChargesByFiltersParams = Optional<
-  Omit<
-    IGetChargesByFiltersParams,
-    | 'isOwnerIds'
-    | 'isBusinessIds'
-    | 'businessIds'
-    | 'isIDs'
-    | 'isTags'
-    | 'tags'
-    | 'isBusinessTripIds'
-    | 'businessTripIds'
-    | 'isAccountIds'
-    | 'accountIds'
-    | 'freeTextNumeric'
-    | 'isExcludedBusinessIds'
-    | 'excludedBusinessIds'
-    | 'isExcludedTags'
-    | 'excludedTags'
-    | 'isExcludedAccountIds'
-    | 'excludedAccountIds'
-    | 'excludedFreeTextNumeric'
-    | 'isMissingInfo'
-    | 'missingInfo'
-    | 'dividendPaymentBusinessIds'
-  >,
-  'ownerIds' | 'IDs' | 'asc' | 'sortColumn' | 'toDate' | 'fromDate'
-> & {
-  /** Charges missing any of these, as validateCharge reports them. */
-  missingInfo?: readonly MissingChargeInfo[] | null;
-  toDate?: TimelessDateString | null;
-  fromDate?: TimelessDateString | null;
-  tags?: readonly string[] | null;
+  -- Every business a charge touches other than its owner, and the same without fees (its main
+  -- counterparties)
+  businesses_by_charge AS (
+    SELECT
+      touched.charge_id,
+      array_remove(array_agg(DISTINCT touched.business_id), touched.owner_id) AS business_array,
+      array_remove(
+        COALESCE(
+          array_agg(DISTINCT touched.business_id) FILTER (WHERE touched.is_fee IS NOT TRUE),
+          '{}'::UUID[]
+        ),
+        touched.owner_id
+      ) AS filtered_business_array
+    FROM (
+      SELECT t.charge_id, oc.owner_id, t.business_id, t.is_fee
+      FROM accounter_schema.transactions t
+      JOIN owner_charges oc ON oc.id = t.charge_id
+      UNION
+      SELECT d.charge_id, oc.owner_id, unnest(ARRAY[d.creditor_id, d.debtor_id]), FALSE
+      FROM accounter_schema.documents d
+      JOIN owner_charges oc ON oc.id = d.charge_id
+      UNION
+      SELECT
+        lr.charge_id,
+        oc.owner_id,
+        unnest(ARRAY[lr.credit_entity1, lr.credit_entity2, lr.debit_entity1, lr.debit_entity2]),
+        TRUE
+      FROM accounter_schema.ledger_records lr
+      JOIN owner_charges oc ON oc.id = lr.charge_id
+    ) touched (charge_id, owner_id, business_id, is_fee)
+    WHERE touched.business_id IS NOT NULL
+    GROUP BY touched.charge_id, touched.owner_id
+  ),
+
+  tags_by_charge AS (
+    SELECT ct.charge_id, array_agg(ct.tag_id) AS tags_array
+    FROM accounter_schema.charge_tags ct
+    JOIN owner_charges oc ON oc.id = ct.charge_id
+    GROUP BY ct.charge_id
+  ),
+
+  -- The earliest dates, which the order reads
+  transaction_dates AS (
+    SELECT
+      t.charge_id,
+      min(t.event_date) AS min_event_date,
+      min(COALESCE(t.debit_date_override, t.debit_date)) AS min_debit_date
+    FROM accounter_schema.transactions t
+    JOIN owner_charges oc ON oc.id = t.charge_id
+    GROUP BY t.charge_id
+  ),
+  document_dates AS (
+    SELECT
+      d.charge_id,
+      COALESCE(
+        min(d.date) FILTER (
+          WHERE d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'RECEIPT', 'CREDIT_INVOICE')
+        ),
+        min(d.date)
+      ) AS min_date
+    FROM accounter_schema.documents d
+    JOIN owner_charges oc ON oc.id = d.charge_id
+    GROUP BY d.charge_id
+  ),
+  ledger_dates AS (
+    SELECT
+      lr.charge_id,
+      min(lr.value_date) AS min_value_date,
+      min(lr.invoice_date) AS min_invoice_date
+    FROM accounter_schema.ledger_records lr
+    JOIN owner_charges oc ON oc.id = lr.charge_id
+    GROUP BY lr.charge_id
+  )
+
+  SELECT c.*
+  FROM owner_charges c
+  LEFT JOIN businesses_by_charge bbc ON bbc.charge_id = c.id
+  LEFT JOIN accounter_schema.businesses b
+    ON array_length(bbc.filtered_business_array, 1) = 1
+    AND b.id = bbc.filtered_business_array[1]
+  LEFT JOIN tags_by_charge tgc ON tgc.charge_id = c.id
+  LEFT JOIN transaction_dates td ON td.charge_id = c.id
+  LEFT JOIN document_dates dd ON dd.charge_id = c.id
+  LEFT JOIN ledger_dates ld ON ld.charge_id = c.id
+  WHERE (
+      b.id = $businessId
+      OR (bbc.business_array @> $businessArray::UUID[] AND bbc.business_array <@ $businessArray::UUID[])
+    )
+    AND (
+      $tagsDifferentThan::UUID[] IS NULL
+      OR NOT (
+        COALESCE(tgc.tags_array, '{}'::UUID[]) @> $tagsDifferentThan::UUID[]
+        AND COALESCE(tgc.tags_array, '{}'::UUID[]) <@ $tagsDifferentThan::UUID[]
+      )
+    )
+  ORDER BY (
+    COALESCE(dd.min_date, td.min_debit_date, td.min_event_date, ld.min_value_date, ld.min_invoice_date),
+    COALESCE(td.min_event_date, dd.min_date),
+    c.id
+  ) DESC;
+`;
+
+/**
+ * The charges list's filters. A filter that is unset (undefined, null, or an empty list) is
+ * ignored; see `getChargesByFilters` for what each one keeps.
+ */
+export interface ChargesListFilters {
+  IDs?: readonly (string | null | undefined)[] | null;
+  ownerIds?: readonly (string | null | undefined)[] | null;
   businessIds?: readonly string[] | null;
+  excludedBusinessIds?: readonly string[] | null;
+  tags?: readonly string[] | null;
+  excludedTags?: readonly string[] | null;
   businessTripIds?: readonly string[] | null;
   accountIds?: readonly string[] | null;
-  excludedBusinessIds?: readonly string[] | null;
-  excludedTags?: readonly string[] | null;
   excludedAccountIds?: readonly string[] | null;
-};
+  accountantStatuses?: readonly accountant_status[] | null;
+  /** Charges missing any of these, as validateCharge reports them. */
+  missingInfo?: readonly MissingChargeInfo[] | null;
+  type?: charge_type | null;
+  /** 'ALL' (the default), 'INCOME' or 'EXPENSE', by the sum of the charge's transactions */
+  chargeType?: string | null;
+  fromDate?: TimelessDateString | null;
+  toDate?: TimelessDateString | null;
+  fromAnyDate?: string | null;
+  toAnyDate?: string | null;
+  freeText?: string | null;
+  excludedFreeText?: string | null;
+  withoutInvoice?: boolean | null;
+  withoutReceipt?: boolean | null;
+  withoutDocuments?: boolean | null;
+  withOpenDocuments?: boolean | null;
+  withoutTransactions?: boolean | null;
+  withoutLedger?: boolean | null;
+  withoutTags?: boolean | null;
+  withMissingCounterparty?: boolean | null;
+  sortColumn?: 'event_date' | 'event_amount' | 'abs_event_amount' | null;
+  asc?: boolean | null;
+  limit?: number | null;
+  offset?: number | null;
+}
+
+/** The list as given, or null when it has no entries. */
+function listOrNull<T>(list?: readonly T[] | null): T[] | null {
+  return list?.length ? [...list] : null;
+}
+
+/** The list as given, or null when it has no truthy entry. */
+function idsOrNull<T>(list?: readonly T[] | null): T[] | null {
+  return list?.some(Boolean) ? [...list] : null;
+}
 
 const deleteChargesByIds = sql<IDeleteChargesByIdsQuery>`
     DELETE FROM accounter_schema.charges
@@ -1714,78 +1394,53 @@ export class ChargesProvider {
     return newCharge;
   }
 
-  public getChargesByFilters(params: IGetAdjustedChargesByFiltersParams) {
-    const isOwnerIds = !!params?.ownerIds?.filter(Boolean).length;
-    const isBusinessIds = !!params?.businessIds?.filter(Boolean).length;
-    const isIDs = !!params?.IDs?.length;
-    const isTags = !!params?.tags?.length;
-    const isAccountantStatuses = !!params?.accountantStatuses?.length;
-    const isBusinessTripIds = !!params?.businessTripIds?.filter(Boolean).length;
-    const isAccountIds = !!params?.accountIds?.filter(Boolean).length;
-    const isExcludedBusinessIds = !!params?.excludedBusinessIds?.filter(Boolean).length;
-    const isExcludedTags = !!params?.excludedTags?.length;
-    const isExcludedAccountIds = !!params?.excludedAccountIds?.filter(Boolean).length;
-    const isMissingInfo = !!params?.missingInfo?.length;
-    // A value in both an include and its exclude list is dropped: the predicates are
-    // ANDed in SQL, so exclude wins.
-    const freeText = normalizeSearchText(params.freeText);
-    const excludedFreeText = normalizeSearchText(params.excludedFreeText);
+  public getChargesByFilters(filters: ChargesListFilters) {
+    // Normalized here rather than at the callers: several resolvers build these filters, and this
+    // is the one place in front of the SQL.
+    const freeText = normalizeSearchText(filters.freeText);
+    const excludedFreeText = normalizeSearchText(filters.excludedFreeText);
 
-    const defaults = {
-      asc: false,
-      sortColumn: 'event_date',
-    };
-
-    const fullParams: IGetChargesByFiltersParams = {
-      ...defaults,
-      isOwnerIds: isOwnerIds ? 1 : 0,
-      isBusinessIds: isBusinessIds ? 1 : 0,
-      isIDs: isIDs ? 1 : 0,
-      isTags: isTags ? 1 : 0,
-      isAccountantStatuses: isAccountantStatuses ? 1 : 0,
-      isBusinessTripIds: isBusinessTripIds ? 1 : 0,
-      isAccountIds: isAccountIds ? 1 : 0,
-      isExcludedBusinessIds: isExcludedBusinessIds ? 1 : 0,
-      isExcludedTags: isExcludedTags ? 1 : 0,
-      isExcludedAccountIds: isExcludedAccountIds ? 1 : 0,
-      ...params,
-      fromDate: params.fromDate ?? null,
-      toDate: params.toDate ?? null,
-      ownerIds: isOwnerIds ? params.ownerIds! : [null],
-      businessIds: isBusinessIds ? (params.businessIds! as string[]) : null,
-      IDs: isIDs ? params.IDs! : [null],
-      tags: isTags ? (params.tags! as string[]) : null,
-      businessTripIds: isBusinessTripIds ? (params.businessTripIds! as string[]) : null,
-      accountIds: isAccountIds ? (params.accountIds! as string[]) : null,
-      excludedBusinessIds: isExcludedBusinessIds ? (params.excludedBusinessIds! as string[]) : null,
-      excludedTags: isExcludedTags ? (params.excludedTags! as string[]) : null,
-      excludedAccountIds: isExcludedAccountIds ? (params.excludedAccountIds! as string[]) : null,
-      withMissingCounterparty: params.withMissingCounterparty ?? false,
-      chargeType: params.chargeType ?? 'ALL',
-      withoutInvoice: params.withoutInvoice ?? false,
-      withoutReceipt: params.withoutReceipt ?? false,
-      withoutDocuments: params.withoutDocuments ?? false,
-      withOpenDocuments: params.withOpenDocuments ?? false,
-      withoutTransactions: params.withoutTransactions ?? false,
-      withoutLedger: params.withoutLedger ?? false,
-      withoutTags: params.withoutTags ?? false,
-      accountantStatuses: isAccountantStatuses ? params.accountantStatuses! : null,
-      // Normalized here rather than at the callers: this is the single chokepoint in
-      // front of the SQL, and several resolvers build these params independently.
-      freeText,
-      freeTextNumeric: toNumericSearchText(freeText),
-      excludedFreeText,
-      excludedFreeTextNumeric: toNumericSearchText(excludedFreeText),
-      // Unset means every matching charge; only the paged lists pass these.
-      limit: params.limit ?? null,
-      offset: params.offset ?? null,
-      isMissingInfo: isMissingInfo ? 1 : 0,
-      missingInfo: isMissingInfo ? [...params.missingInfo!] : null,
+    const params: IGetChargesByFiltersParams = {
+      // pg sends a missing entry as NULL, which matches no charge, as the old IN list did.
+      IDs: listOrNull(filters.IDs) as string[] | null,
+      ownerIds: idsOrNull(filters.ownerIds) as string[] | null,
+      businessIds: idsOrNull(filters.businessIds),
+      excludedBusinessIds: idsOrNull(filters.excludedBusinessIds),
+      tags: listOrNull(filters.tags),
+      excludedTags: listOrNull(filters.excludedTags),
+      businessTripIds: idsOrNull(filters.businessTripIds),
+      accountIds: idsOrNull(filters.accountIds),
+      excludedAccountIds: idsOrNull(filters.excludedAccountIds),
+      accountantStatuses: listOrNull(filters.accountantStatuses),
+      missingInfo: listOrNull(filters.missingInfo),
+      type: filters.type ?? null,
+      chargeType: filters.chargeType ?? 'ALL',
+      fromDate: filters.fromDate ?? null,
+      toDate: filters.toDate ?? null,
+      fromAnyDate: filters.fromAnyDate ?? null,
+      toAnyDate: filters.toAnyDate ?? null,
+      freeText: escapeLikePattern(freeText),
+      freeTextNumeric: escapeLikePattern(toNumericSearchText(freeText)),
+      excludedFreeText: escapeLikePattern(excludedFreeText),
+      excludedFreeTextNumeric: escapeLikePattern(toNumericSearchText(excludedFreeText)),
+      withoutInvoice: filters.withoutInvoice ?? false,
+      withoutReceipt: filters.withoutReceipt ?? false,
+      withoutDocuments: filters.withoutDocuments ?? false,
+      withOpenDocuments: filters.withOpenDocuments ?? false,
+      withoutTransactions: filters.withoutTransactions ?? false,
+      withoutLedger: filters.withoutLedger ?? false,
+      withoutTags: filters.withoutTags ?? false,
+      withMissingCounterparty: filters.withMissingCounterparty ?? false,
       dividendPaymentBusinessIds: [...DIVIDEND_PAYMENT_BUSINESS_IDS],
+      sortColumn: filters.sortColumn ?? 'event_date',
+      asc: filters.asc ?? false,
+      // Unset means every matching charge; only the paged lists pass these.
+      limit: filters.limit ?? null,
+      offset: filters.offset ?? null,
     };
-    return getChargesByFilters.run(fullParams, this.db).then(charges => {
-      // The enriched rows are supersets of the plain charge rows — prime the
-      // by-id loader so field-resolver helpers don't re-fetch the same charges.
+    return getChargesByFilters.run(params, this.db).then(charges => {
+      // The enriched rows are supersets of the plain charge rows: prime the by-id loader so
+      // field-resolver helpers don't fetch the same charges again.
       charges.map(charge => this.getChargeByIdLoader.prime(charge.id, charge));
       return charges;
     }) as Promise<IGetChargesByFiltersResult[]>;
@@ -1793,7 +1448,7 @@ export class ChargesProvider {
 
   public async getSimilarCharges(params: IGetSimilarChargesParams) {
     try {
-      return getSimilarCharges.run(params, this.db) as Promise<IGetChargesByFiltersResult[]>;
+      return (await getSimilarCharges.run(params, this.db)) as IGetChargesByFiltersResult[];
     } catch (error) {
       const message = 'Failed to fetch similar charges';
       console.error(message, error);
