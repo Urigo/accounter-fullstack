@@ -117,6 +117,7 @@ export async function startRun(
             sourceId: task.sourceId,
             message,
             ...(e.details && { details: e.details }),
+            ...(e.missingAccounts && { missingAccounts: e.missingAccounts }),
           });
         } else {
           const stack = e instanceof Error ? e.stack : undefined;

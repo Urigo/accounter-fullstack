@@ -126,6 +126,39 @@ describe('task error handling', () => {
     });
   });
 
+  it('sends the accounts an upload was refused for as not set up', async () => {
+    const events: ServerMessage[] = [];
+    const missingAccounts = {
+      businessId: 'business-1',
+      accounts: [
+        {
+          type: 'CREDIT_CARD' as const,
+          number: '1234',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: ['ILS'],
+          suggestedName: 'Leumi card 1234',
+          reason: 'NOT_SET_UP' as const,
+        },
+      ],
+    };
+    const failing = makeTask('src-1', async () => {
+      throw new UploadError('1 account is not set up', 'Code: ACCOUNT_NOT_SET_UP', {
+        missingAccounts,
+      });
+    });
+
+    await startRun([failing], false, msg => events.push(msg));
+
+    expect(events.find(e => e.type === 'task-error')).toEqual({
+      type: 'task-error',
+      sourceId: 'src-1',
+      message: '1 account is not set up',
+      details: 'Code: ACCOUNT_NOT_SET_UP',
+      missingAccounts,
+    });
+  });
+
   it('run-complete totals reflect only the successful task', async () => {
     const record = await startRun(
       [
