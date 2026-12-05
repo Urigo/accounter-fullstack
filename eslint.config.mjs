@@ -64,6 +64,7 @@ export default [
       '**/tests/',
       '**/vite.config.ts',
       '**/vitest.config.ts',
+      '**/drizzle.config.ts',
       'packages/*/scripts/',
       'packages/*/tools/',
       '**/.eslintrc.cjs',

@@ -975,6 +975,11 @@ describe('ChargesProvider.getChargesByFilters', () => {
       ]);
     });
 
+    it('keeps no charge for an unknown kind, and every charge without one', async () => {
+      expect(await matching({ ...kinds, chargeType: 'SOMETHING_ELSE' })).toEqual([]);
+      expect(await matching({ ...kinds, chargeType: null })).toHaveLength(5);
+    });
+
     it('narrows to a charge type', async () => {
       expect(await matching({ type: 'PAYROLL' })).toEqual(['payroll']);
     });
@@ -1150,6 +1155,14 @@ describe('ChargesProvider.getChargesByFilters', () => {
         'coffee',
         'supplierReceipt',
       ]);
+    });
+
+    it('falls back to charge id order without a known sort column or direction', async () => {
+      const byId = [...(amounts.IDs as string[])].sort();
+      const ids = async (filters: Partial<Filters>) => (await query(filters)).map(row => row.id);
+      expect(await ids({ ...amounts, sortColumn: 'no_such_column', asc: true })).toEqual(byId);
+      expect(await ids({ ...amounts, sortColumn: 'event_amount', asc: undefined })).toEqual(byId);
+      expect(await ids({ ...amounts, asc: null })).toEqual(byId);
     });
 
     it('sorts by absolute amount', async () => {

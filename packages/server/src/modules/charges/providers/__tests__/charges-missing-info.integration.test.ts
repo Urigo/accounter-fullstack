@@ -477,4 +477,17 @@ describe('ChargesProvider.getChargesByFilters — missing info', () => {
   it('treats an empty list as no filter', async () => {
     expect(await query({ missingInfo: [] })).toHaveLength(CHARGE_NAMES.length);
   });
+
+  it('pages through the charges the filter keeps, counting only those', async () => {
+    const missingInfo = Object.values(MissingChargeInfo);
+    const all = (await query({ missingInfo })).map(row => row.id);
+    expect(all.length).toBeGreaterThan(2);
+    const paged: string[] = [];
+    for (let offset = 0; offset < all.length; offset += 2) {
+      const rows = await query({ missingInfo, limit: 2, offset });
+      expect(rows.every(row => row.total_count === String(all.length))).toBe(true);
+      paged.push(...rows.map(row => row.id));
+    }
+    expect(paged).toEqual(all);
+  });
 });
