@@ -9,7 +9,7 @@ import type {
 } from '../../../__generated__/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
-import { BANK_CODES } from '../helpers/account-setup.helper.js';
+import { leumiAccountSetup, type ScraperAccountKind } from '../helpers/account-setup.helper.js';
 import { toCalendarDate } from '../helpers/utils.helper.js';
 import type {
   IUploadLeumiCreditCardTransactionsQuery,
@@ -179,24 +179,16 @@ export class LeumiScraperIngestionProvider {
     };
   }
 
-  /**
-   * The triggers look the account up by number and type, within the uploading business. Without
-   * a business the insert is refused by row-level security anyway.
-   */
+  /** Refuses the upload, before storing anything, when its accounts aren't set up. */
   private async assertAccountsSetUp(
     ownerId: string | null,
     numbers: readonly string[],
-    type: 'BANK_ACCOUNT' | 'CREDIT_CARD',
+    type: ScraperAccountKind,
   ): Promise<void> {
+    // Without a business the insert is refused by row-level security anyway.
     if (!ownerId) return;
-    await this.accountSetup.assertAccountsSetUp(
-      { source: 'Leumi', kind: type === 'CREDIT_CARD' ? 'card' : 'bank', type, ownerId },
-      numbers.map(number => ({
-        number,
-        // The uploads carry no branch, so only the bank is compared.
-        ...(type === 'BANK_ACCOUNT' && { bankNumber: BANK_CODES.LEUMI }),
-      })),
-    );
+    const { rule, refs } = leumiAccountSetup(type, ownerId, numbers);
+    await this.accountSetup.assertAccountsSetUp(rule, refs);
   }
 
   async uploadLeumiIlsTransactions(
