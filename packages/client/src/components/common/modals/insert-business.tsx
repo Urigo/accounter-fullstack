@@ -57,7 +57,7 @@ import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { UserContext } from '@/providers/user-provider.js';
 import type { InsertNewBusinessInput, Pcn874RecordType } from '../../../gql/graphql.js';
 import { useInsertBusiness } from '../../../hooks/use-insert-business.js';
-import { ComboBox, MultiSelect, NumberInput } from '../index.js';
+import { ComboBox, IrsCodeSelect, MultiSelect } from '../index.js';
 
 // Zod schema for the business form
 const businessFormSchema = z
@@ -611,11 +611,13 @@ function DefaultsSection({ form }: SectionProps) {
             <FormItem>
               <FormLabel>IRS Code</FormLabel>
               <FormControl>
-                <NumberInput
-                  value={field.value ?? undefined}
-                  onValueChange={value => field.onChange(value ?? null)}
-                  hideControls
-                  decimalScale={0}
+                <IrsCodeSelect
+                  value={field.value}
+                  // The schema takes `undefined`, not `null`, for "no IRS code".
+                  onChange={value => field.onChange(value ?? undefined)}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  formPart
                 />
               </FormControl>
               <FormMessage />

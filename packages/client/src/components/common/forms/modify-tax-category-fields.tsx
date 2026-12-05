@@ -5,7 +5,7 @@ import { dirtyFieldMarker } from '../../../helpers/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { Switch } from '../../ui/switch.js';
-import { NumberInput } from '../index.js';
+import { IrsCodeSelect } from '../inputs/irs-code-select.js';
 import { SortCodeSelect } from '../inputs/sort-code-select.js';
 
 type ModalProps<T extends boolean> = {
@@ -86,12 +86,13 @@ export function ModifyTaxCategoryFields({
           <FormItem>
             <FormLabel>IRS Code</FormLabel>
             <FormControl>
-              <NumberInput
-                {...field}
-                className={isInsert ? '' : dirtyFieldMarker(fieldState)}
-                value={field.value ?? undefined}
-                hideControls
-                decimalScale={0}
+              <IrsCodeSelect
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                ref={field.ref}
+                formPart
+                triggerClassName={isInsert ? undefined : dirtyFieldMarker(fieldState)}
               />
             </FormControl>
             <FormMessage />
