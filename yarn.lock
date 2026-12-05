@@ -17,16 +17,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@0no-co/graphqlsp@npm:1.18.0":
-  version: 1.18.0
-  resolution: "@0no-co/graphqlsp@npm:1.18.0"
+"@0no-co/graphqlsp@npm:1.19.0":
+  version: 1.19.0
+  resolution: "@0no-co/graphqlsp@npm:1.19.0"
   dependencies:
     "@gql.tada/internal": "npm:^1.2.1"
     graphql: "npm:^15.5.0 || ^16.0.0 || ^17.0.0"
   peerDependencies:
     graphql: ^15.5.0 || ^16.0.0 || ^17.0.0
-    typescript: ^5.0.0 || ^6.0.0
-  checksum: 10c0/4d1075f6b4f510f886ee3d49c3fd07370e971874b7ee408075bc7ca61b0827b1b1572c81008d4ae34cb761e37cb391027d5f9d80ec8b823ce6ccbcb86a784f53
+    typescript: ^5.0.0 || ^6.0.0 || ^7.1.0-0
+  checksum: 10c0/853e61f48025e0539261843af8c94f7cae9d9e69a8114ac566af72f02a8fcfa2f3d021ee433ce66b1fe51369cc6548f120d841fc593cdf48be163d1df22d80d4
   languageName: node
   linkType: hard
 
@@ -832,14 +832,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/runtime@npm:^7.0.0, @babel/runtime@npm:^7.12.5, @babel/runtime@npm:^7.18.3, @babel/runtime@npm:^7.28.4, @babel/runtime@npm:^7.28.6, @babel/runtime@npm:^7.5.5, @babel/runtime@npm:^7.8.7, @babel/runtime@npm:^7.9.2":
-  version: 7.29.15
-  resolution: "@babel/runtime@npm:7.29.15"
-  checksum: 10c0/dd0aeddff9aa61c64431229ef243a5c08d662708c27cc6d5a3e0d90062caa243d1a72fa494f30568e87de21b4d4667092ede858e4eebc63c9c457a02ae4a0274
-  languageName: node
-  linkType: hard
-
-"@babel/runtime@npm:^7.25.0":
+"@babel/runtime@npm:^7.0.0, @babel/runtime@npm:^7.12.5, @babel/runtime@npm:^7.18.3, @babel/runtime@npm:^7.25.0, @babel/runtime@npm:^7.28.4, @babel/runtime@npm:^7.28.6, @babel/runtime@npm:^7.5.5, @babel/runtime@npm:^7.8.7, @babel/runtime@npm:^7.9.2":
   version: 7.29.17
   resolution: "@babel/runtime@npm:7.29.17"
   checksum: 10c0/c56bdfd05d0316cc801f289dcae66d610e27993c5fc79f37e94d2a99c3b43312473fdc7e9f595b6e1201eb5d7398c8c614bd3bb7ff8c696ab0b5c7ecbeebcab2
@@ -11446,7 +11439,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "accounter-monorepo@workspace:."
   dependencies:
-    "@0no-co/graphqlsp": "npm:1.18.0"
+    "@0no-co/graphqlsp": "npm:1.19.0"
     "@changesets/changelog-github": "npm:2.0.0"
     "@changesets/cli": "npm:3.1.0"
     "@eslint/compat": "npm:2.1.1"
