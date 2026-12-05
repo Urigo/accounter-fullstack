@@ -330,6 +330,11 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       OR ABS(vat_amount)::TEXT ILIKE '%' || $excludedFreeTextNumeric || '%'
   ),
 
+  -- The existence filters are uncorrelated IN / NOT IN lists, which Postgres builds once as a hash.
+  -- (A correlated EXISTS is costed as one probe per charge, and on a table without a charge_id
+  -- index that estimate alone is high enough to trigger JIT compilation, which costs more than the
+  -- query.) A document can have no charge, so the NOT IN lists over documents leave out NULL
+  -- charge ids, as one NULL would make NOT IN drop every charge.
   candidate_charges AS MATERIALIZED (
     SELECT c.*
     FROM accounter_schema.charges c
@@ -341,66 +346,59 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         OR c.accountant_status = ANY ($accountantStatuses::accounter_schema.accountant_status[])
       )
       AND ($freeText::TEXT IS NULL OR c.id IN (SELECT charge_id FROM text_matches))
-      AND (
-        $excludedFreeText::TEXT IS NULL
-        OR NOT EXISTS (SELECT 1 FROM excluded_text_matches m WHERE m.charge_id = c.id)
-      )
-      AND ($withoutInvoice::BOOLEAN IS NOT TRUE OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.documents d
-        WHERE d.charge_id = c.id AND d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'CREDIT_INVOICE')
+      AND ($excludedFreeText::TEXT IS NULL OR c.id NOT IN (
+        SELECT charge_id FROM excluded_text_matches WHERE charge_id IS NOT NULL
       ))
-      AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.documents d
-        WHERE d.charge_id = c.id AND d.type IN ('RECEIPT', 'INVOICE_RECEIPT')
+      AND ($withoutInvoice::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE charge_id IS NOT NULL AND type IN ('INVOICE', 'INVOICE_RECEIPT', 'CREDIT_INVOICE')
       ))
-      AND ($withoutDocuments::BOOLEAN IS NOT TRUE OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.documents d WHERE d.charge_id = c.id
+      AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE charge_id IS NOT NULL AND type IN ('RECEIPT', 'INVOICE_RECEIPT')
       ))
-      AND ($withOpenDocuments::BOOLEAN IS NOT TRUE OR EXISTS (
-        SELECT 1 FROM accounter_schema.documents d
+      AND ($withoutDocuments::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.documents WHERE charge_id IS NOT NULL
+      ))
+      AND ($withOpenDocuments::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT d.charge_id FROM accounter_schema.documents d
         JOIN accounter_schema.documents_issued di ON di.id = d.id
-        WHERE d.charge_id = c.id AND di.status = 'OPEN'
+        WHERE di.status = 'OPEN'
       ))
-      AND ($withoutTransactions::BOOLEAN IS NOT TRUE OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.transactions t WHERE t.charge_id = c.id
+      AND ($withoutTransactions::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.transactions
       ))
-      AND ($withoutLedger::BOOLEAN IS NOT TRUE OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.ledger_records lr WHERE lr.charge_id = c.id
+      AND ($withoutLedger::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.ledger_records
       ))
-      AND ($withMissingCounterparty::BOOLEAN IS NOT TRUE
-        OR EXISTS (
-          SELECT 1 FROM accounter_schema.transactions t
-          WHERE t.charge_id = c.id AND t.business_id IS NULL
-        )
-        OR EXISTS (
-          SELECT 1 FROM accounter_schema.documents d
-          WHERE d.charge_id = c.id
-            AND d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'RECEIPT', 'CREDIT_INVOICE')
-            AND (d.creditor_id IS NULL OR d.debtor_id IS NULL)
-        )
-      )
-      AND ($tags::UUID[] IS NULL OR EXISTS (
-        SELECT 1 FROM accounter_schema.charge_tags ct
-        WHERE ct.charge_id = c.id AND ct.tag_id = ANY ($tags::UUID[])
+      AND ($withMissingCounterparty::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions WHERE business_id IS NULL
+        UNION
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE type IN ('INVOICE', 'INVOICE_RECEIPT', 'RECEIPT', 'CREDIT_INVOICE')
+          AND (creditor_id IS NULL OR debtor_id IS NULL)
       ))
-      AND ($excludedTags::UUID[] IS NULL OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.charge_tags ct
-        WHERE ct.charge_id = c.id AND ct.tag_id = ANY ($excludedTags::UUID[])
+      AND ($tags::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.charge_tags WHERE tag_id = ANY ($tags::UUID[])
       ))
-      AND ($withoutTags::BOOLEAN IS NOT TRUE OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.charge_tags ct WHERE ct.charge_id = c.id
+      AND ($excludedTags::UUID[] IS NULL OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.charge_tags
+        WHERE tag_id = ANY ($excludedTags::UUID[])
       ))
-      AND ($businessTripIds::UUID[] IS NULL OR EXISTS (
-        SELECT 1 FROM accounter_schema.business_trip_charges btc
-        WHERE btc.charge_id = c.id AND btc.business_trip_id = ANY ($businessTripIds::UUID[])
+      AND ($withoutTags::BOOLEAN IS NOT TRUE OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.charge_tags
       ))
-      AND ($accountIds::UUID[] IS NULL OR EXISTS (
-        SELECT 1 FROM accounter_schema.transactions t
-        WHERE t.charge_id = c.id AND t.account_id = ANY ($accountIds::UUID[])
+      AND ($businessTripIds::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.business_trip_charges
+        WHERE business_trip_id = ANY ($businessTripIds::UUID[])
       ))
-      AND ($excludedAccountIds::UUID[] IS NULL OR NOT EXISTS (
-        SELECT 1 FROM accounter_schema.transactions t
-        WHERE t.charge_id = c.id AND t.account_id = ANY ($excludedAccountIds::UUID[])
+      AND ($accountIds::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE account_id = ANY ($accountIds::UUID[])
+      ))
+      AND ($excludedAccountIds::UUID[] IS NULL OR c.id NOT IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE account_id = ANY ($excludedAccountIds::UUID[])
       ))
   ),
 
