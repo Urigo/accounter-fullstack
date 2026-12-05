@@ -2,7 +2,6 @@ import { type ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
 import { cn } from '../../../lib/utils.js';
-import { Indicator } from '../../ui/indicator.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -30,7 +29,7 @@ export type VatProps = {
 
 /**
  * The charge's VAT, as a small line under its amount: "VAT ₪17.00", or "VAT missing" when the
- * charge's validation reports it missing (with the red dot, as before).
+ * charge's validation reports it missing.
  */
 export const Vat = ({
   value,
@@ -44,10 +43,9 @@ export const Vat = ({
   const isError = isLocalCurrencyButNoVat || vatIsNegativeToAmount;
 
   if (missingInfo) {
+    // The words say it, so there is no red dot as well.
     return (
-      <Indicator inline size={8} color="red">
-        <span className="whitespace-nowrap text-xs font-medium text-orange-700">VAT missing</span>
-      </Indicator>
+      <span className="whitespace-nowrap text-xs font-medium text-orange-700">VAT missing</span>
     );
   }
   if (value == null || !currency) {

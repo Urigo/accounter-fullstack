@@ -119,15 +119,19 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   },
   {
     accessorKey: 'taxCategory.taxCategory.name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Tax Category" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Tax Category / Trip" />,
+    // The business trip, when the charge belongs to one, is a line under the tax category.
     cell: ({ row }) =>
-      row.original.taxCategory ? <TaxCategory {...row.original.taxCategory} /> : null,
-  },
-  {
-    accessorKey: 'businessTrip.name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Business Trip" />,
-    cell: ({ row }) =>
-      row.original.businessTrip ? <BusinessTrip {...row.original.businessTrip} /> : null,
+      row.original.taxCategory || row.original.businessTrip ? (
+        <div className="flex flex-col gap-1">
+          {row.original.taxCategory && <TaxCategory {...row.original.taxCategory} />}
+          {row.original.businessTrip && (
+            <span className="text-xs text-muted-foreground">
+              Trip: <BusinessTrip {...row.original.businessTrip} />
+            </span>
+          )}
+        </div>
+      ) : null,
   },
   {
     accessorKey: 'moreInfo',

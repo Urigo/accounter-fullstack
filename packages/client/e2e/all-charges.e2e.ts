@@ -436,7 +436,7 @@ test.describe('expanding a row', () => {
     await page.goto(chargesUrl(ACME_FILTER));
     await expectCharges(page, firstWindows(ACME, 1));
 
-    await page.locator('button:has(svg.lucide-panel-top-open)').last().click();
+    await page.getByRole('button', { name: 'Expand all' }).click();
 
     await expect(page.getByText('Reference#')).toHaveCount(WINDOW_SIZE);
     await settle(page);

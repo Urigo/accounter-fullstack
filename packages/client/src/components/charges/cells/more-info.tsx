@@ -143,7 +143,7 @@ export const MoreInfo = ({
 
   return (
     <DragFile chargeId={chargeId} onChange={onChange}>
-      <div className="flex flex-wrap gap-2 pt-1">
+      <div className="flex gap-2 pt-1">
         {counters.map(counter => (
           <Counter key={counter.name} {...counter} />
         ))}
