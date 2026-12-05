@@ -15,6 +15,7 @@ function nickname(src: SourceConfig): string {
 
 type RunProps = UseRunSocketResult & {
   onNavigateAccounts?: () => void;
+  onNavigateSettings?: () => void;
   isVisible?: boolean;
   /** Account records the latest run added to the vault (not yet saved to the vault file). */
   discoveredAccounts?: number;
@@ -27,6 +28,7 @@ export function Run({
   summary,
   dismissOtp,
   onNavigateAccounts,
+  onNavigateSettings,
   isVisible = true,
   discoveredAccounts = 0,
 }: RunProps): ReactElement {
@@ -39,12 +41,18 @@ export function Run({
   const [dateTo, setDateTo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [shouldFetchRates, setShouldFetchRates] = useState(false);
+  const [accounterWebUrl, setAccounterWebUrl] = useState<string | undefined>();
 
+  // Read again whenever the screen is shown: the Settings tab may have changed them meanwhile.
   useEffect(() => {
+    if (!isVisible) return;
     loadSettings()
-      .then(s => setShouldFetchRates(s.fetchBankOfIsraelRates))
+      .then(s => {
+        setShouldFetchRates(s.fetchBankOfIsraelRates);
+        setAccounterWebUrl(s.accounterWebUrl);
+      })
       .catch(() => setError('Failed to load settings'));
-  }, []);
+  }, [isVisible]);
 
   useEffect(() => {
     if (!isVisible || selected.size > 0) return;
@@ -87,10 +95,10 @@ export function Run({
     void autoSave({ fetchBankOfIsraelRates: value });
   };
 
-  function handleRun() {
-    const sourceIds = [...selected];
-    const msg = {
-      type: 'run-start' as const,
+  /** Starts a run of `sourceIds` over the date range chosen on this screen. */
+  function runSources(sourceIds: string[]) {
+    send({
+      type: 'run-start',
       sourceIds,
       dateFrom: useCustomRange
         ? dateFrom || undefined
@@ -98,8 +106,11 @@ export function Run({
             .toISOString()
             .split('T')[0],
       dateTo: useCustomRange ? dateTo || undefined : undefined,
-    };
-    send(msg);
+    });
+  }
+
+  function handleRun() {
+    runSources([...selected]);
   }
 
   // Find any task waiting for OTP
@@ -234,6 +245,10 @@ export function Run({
                 nickname={src ? nickname(src) : sourceId}
                 state={state}
                 onNavigateAccounts={onNavigateAccounts}
+                onNavigateSettings={onNavigateSettings}
+                accounterWebUrl={accounterWebUrl}
+                onRerun={() => runSources([sourceId])}
+                rerunDisabled={runStatus === 'running'}
               />
             );
           })}
