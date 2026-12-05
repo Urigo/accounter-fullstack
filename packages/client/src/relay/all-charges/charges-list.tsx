@@ -308,7 +308,15 @@ export function ChargesList({
         ))}
         <div className="flex flex-col gap-2 w-full">
           {/* One row whatever is selected: the bar shows up in it, so the rows below never move. */}
-          <div className="flex min-h-10 items-center gap-3">
+          {/* With charges selected it sticks to the top while the list scrolls, so their actions
+              stay in reach. */}
+          <div
+            className={
+              selectedIds.length > 0
+                ? 'sticky top-0 z-20 flex min-h-10 items-center gap-3 bg-gray-100'
+                : 'flex min-h-10 items-center gap-3'
+            }
+          >
             <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
               Showing {loaded} of {connection.totalCount} charges
             </span>
@@ -323,7 +331,7 @@ export function ChargesList({
             <DownloadChargesCsv chargeIds={exportIds} />
           </div>
           <div className="overflow-hidden rounded-md border w-full" {...approach}>
-            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:whitespace-normal">
+            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
               <TableHeader>
                 {table.getHeaderGroups().map(headerGroup => (
                   <TableRow key={headerGroup.id}>
@@ -334,7 +342,6 @@ export function ChargesList({
                           : flexRender(header.column.columnDef.header, header.getContext())}
                       </TableHead>
                     ))}
-                    <TableHead />
                   </TableRow>
                 ))}
               </TableHeader>

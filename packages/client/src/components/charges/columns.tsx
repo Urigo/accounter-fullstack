@@ -76,7 +76,10 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   },
   {
     accessorKey: 'amount.value',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+    // Right-aligned like the amounts under it; the negative margin cancels the button's padding.
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="Amount" className="-mr-3 justify-end" />
+    ),
     // The VAT is a line under the amount, not a column of its own.
     cell: ({ row }) => (
       <div className="flex flex-col items-end gap-1">
