@@ -409,7 +409,9 @@ const chargeNamesById = new Map(CHARGE_NAMES.map(name => [chargeIds[name], name]
 
 const rawTransactionIds: string[] = [];
 
-function createProvider(): ChargesProvider {
+function createProvider(
+  auth: ChargesAuthorizationProvider = {} as ChargesAuthorizationProvider,
+): ChargesProvider {
   const authContextProvider = {
     getAuthContext: () =>
       Promise.resolve({
@@ -429,7 +431,7 @@ function createProvider(): ChargesProvider {
   } as unknown as AuthContextProvider;
   const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
   // getChargesByFilters is a read and never consults the write-authorization provider.
-  return new ChargesProvider(db, {} as ChargesAuthorizationProvider);
+  return new ChargesProvider(db, auth);
 }
 
 type Filters = Parameters<ChargesProvider['getChargesByFilters']>[0];
@@ -1495,5 +1497,119 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
 
   it('returns no rows for a page past the end', async () => {
     expect(await query({ limit: 10, offset: CHARGE_NAMES.length })).toEqual([]);
+  });
+});
+
+describe('ChargesProvider beyond the list', () => {
+  const allowAll = {
+    canWriteCharge: async () => {},
+    canDeleteChargesByIds: async () => {},
+  } as unknown as ChargesAuthorizationProvider;
+
+  const names = (rows: readonly { id: string }[]) =>
+    rows.map(row => chargeNamesById.get(row.id)!).sort();
+
+  describe('getChargesByFilters edge cases', () => {
+    it('sorts by id alone when the sort column or direction is passed as undefined', async () => {
+      const ids = [...CHARGE_NAMES.map(name => chargeIds[name])].sort();
+      expect((await query({ asc: undefined })).map(row => row.id)).toEqual(ids);
+      expect((await query({ sortColumn: 'no_such_column' })).map(row => row.id)).toEqual(ids);
+    });
+
+    it('treats a null entry in an id list as matching nothing', async () => {
+      expect(await matching({ IDs: [null] })).toEqual([]);
+      expect(await matching({ ownerIds: [OWNER, null] })).toEqual([...CHARGE_NAMES].sort());
+      expect(await matching({ businessIds: [null, SUPPLIER] as string[] })).toEqual(
+        await matching({ businessIds: [SUPPLIER] }),
+      );
+    });
+
+    it('matches nothing for an unknown charge type, and ignores empty lists', async () => {
+      expect(await matching({ chargeType: 'NO_SUCH_TYPE' })).toEqual([]);
+      expect(await matching({ excludedTags: [], tags: [], IDs: [] })).toEqual(
+        [...CHARGE_NAMES].sort(),
+      );
+    });
+  });
+
+  describe('getSimilarCharges', () => {
+    const similar = (params: Parameters<ChargesProvider['getSimilarCharges']>[0]) =>
+      createProvider().getSimilarCharges({ ownerId: OWNER, ...params });
+
+    it('finds the charges with the same main business, newest first', async () => {
+      const rows = await similar({ businessId: SUPPLIER, businessArray: [SUPPLIER] });
+      expect(names(rows)).toEqual(
+        [
+          'bigAmount',
+          'coffee',
+          'debitOverride',
+          'invoiceAndReceipt',
+          'miscExpense',
+          'receiptOwnerCreditor',
+          'spreadCharge',
+          'supplierReceipt',
+          'tripCharge',
+          'undebitedTransaction',
+          'withFee',
+        ].sort(),
+      );
+      expect(rows.at(-1)!.id).toBe(chargeIds.coffee);
+    });
+
+    it('finds the charges with exactly the same set of businesses', async () => {
+      expect(names(await similar({ businessId: null, businessArray: [SUPPLIER, BANK] }))).toEqual([
+        'withFee',
+      ]);
+    });
+
+    it('narrows to the charges still missing tags', async () => {
+      expect(
+        names(await similar({ businessId: CLIENT, businessArray: [CLIENT], withMissingTags: true })),
+      ).toEqual(['clientReceipt', 'closedInvoice', 'proforma', 'receiptFromNonSettling']);
+    });
+
+    it('does not count misc-expense counterparties', async () => {
+      expect(await similar({ businessId: OTHER, businessArray: [OTHER], tagsDifferentThan: [] })).toEqual(
+        [],
+      );
+    });
+
+    it('needs an owner', async () => {
+      expect(await similar({ ownerId: null, businessId: SUPPLIER, businessArray: [SUPPLIER] })).toEqual(
+        [],
+      );
+    });
+  });
+
+  describe('writes', () => {
+    it('touches the charge when an update sets nothing, and returns it', async () => {
+      const provider = createProvider(allowAll);
+      const charge = await provider.generateCharge({ ownerId: OWNER, userDescription: 'untouched' });
+      const updated = await provider.updateCharge({ chargeId: charge!.id, userDescription: null });
+      expect(updated).toMatchObject({ id: charge!.id, user_description: 'untouched' });
+      expect(updated!.updated_at.getTime()).toBeGreaterThanOrEqual(charge!.updated_at.getTime());
+    });
+
+    it('rejects an empty id list, as the database does', async () => {
+      const provider = createProvider(allowAll);
+      await expect(provider.deleteChargesByIds({ chargeIds: [] })).rejects.toThrow(/syntax error/);
+      await expect(
+        provider.batchUpdateCharges({ chargeIds: [], userDescription: 'x' }),
+      ).rejects.toThrow(/syntax error/);
+    });
+
+    it('generates a charge on the connection it is given', async () => {
+      const provider = createProvider(allowAll);
+      const db = (provider as unknown as { db: TenantAwareDBClient }).db;
+      let chargeId: string | undefined;
+      await expect(
+        db.transaction(async client => {
+          chargeId = (await provider.generateCharge({ ownerId: OWNER }, client))!.id;
+          throw new Error('roll back');
+        }),
+      ).rejects.toThrow('roll back');
+      provider.clearCache();
+      expect(await provider.getChargeByIdLoader.load(chargeId!)).toBeUndefined();
+    });
   });
 });

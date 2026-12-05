@@ -55,6 +55,8 @@
     "@opentelemetry/semantic-conventions": "1.45.0",
     "@pgtyped/cli": "2.4.3",
     "@pgtyped/runtime": "2.4.2",
+    "@sequelize/core": "7.0.0-alpha.48",
+    "@sequelize/postgres": "7.0.0-alpha.48",
     "@whatwg-node/fetch": "0.12.1",
     "ai": "7.0.180",
     "auth0": "7.9.0",
