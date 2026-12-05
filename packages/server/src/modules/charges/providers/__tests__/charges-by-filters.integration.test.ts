@@ -1497,3 +1497,36 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
     expect(await query({ limit: 10, offset: CHARGE_NAMES.length })).toEqual([]);
   });
 });
+
+
+describe('ChargesProvider.getChargesByFilters sort keys', () => {
+  it('breaks amount ties inside the sort key, and puts charges without an amount at the end', async () => {
+    const rows = await query({ sortColumn: 'event_amount', asc: true });
+    // Postgres compares (event_amount, id) as a row: NULL sorts after every amount.
+    const key = (row: IGetChargesByFiltersResult) =>
+      [row.event_amount === null ? Infinity : Number(row.event_amount), row.id] as const;
+    const byKey = (a: IGetChargesByFiltersResult, b: IGetChargesByFiltersResult) => {
+      const [x, y] = [key(a), key(b)];
+      return x[0] - y[0] || x[1].localeCompare(y[1]);
+    };
+    expect(rows.some(row => row.event_amount === null)).toBe(true);
+    expect(rows.map(row => row.id)).toEqual([...rows].sort(byKey).map(row => row.id));
+
+    const descending = await query({ sortColumn: 'event_amount', asc: false });
+    expect(descending.map(row => row.id)).toEqual(rows.map(row => row.id).reverse());
+  });
+
+  it('orders absolute amounts with charges without one first when descending, ties by id', async () => {
+    const rows = await query({ sortColumn: 'abs_event_amount', asc: false });
+    const abs = (row: IGetChargesByFiltersResult) =>
+      row.event_amount === null ? Infinity : Math.abs(Number(row.event_amount));
+    const expected = [...rows].sort((a, b) => abs(b) - abs(a) || a.id.localeCompare(b.id));
+    expect(rows.map(row => row.id)).toEqual(expected.map(row => row.id));
+  });
+
+  it('orders by id alone when the sort is unset or unknown', async () => {
+    const byId = CHARGE_NAMES.map(name => chargeIds[name]).sort();
+    expect((await query({ asc: undefined })).map(row => row.id)).toEqual(byId);
+    expect((await query({ sortColumn: 'unknown' })).map(row => row.id)).toEqual(byId);
+  });
+});

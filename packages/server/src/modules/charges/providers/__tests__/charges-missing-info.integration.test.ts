@@ -478,3 +478,53 @@ describe('ChargesProvider.getChargesByFilters — missing info', () => {
     expect(await query({ missingInfo: [] })).toHaveLength(CHARGE_NAMES.length);
   });
 });
+
+/**
+ * The missing-info computation joins in only when the list is filtered by it, after every other
+ * filter: combined, the two keep exactly the charges each keeps alone.
+ */
+describe('ChargesProvider.getChargesByFilters — missing info with other filters', () => {
+  const ALL_REASONS = Object.values(MissingChargeInfo);
+
+  const FILTERS: Partial<Filters>[] = [
+    { freeText: 'chairs' },
+    { excludedFreeText: 'chairs' },
+    { businessIds: [SUPPLIER] },
+    { excludedBusinessIds: [SUPPLIER] },
+    { tags: [TAG] },
+    { withoutTags: true },
+    { accountIds: [ACCOUNT_A] },
+    { type: 'PAYROLL' },
+    { chargeType: 'EXPENSE' },
+    { withoutDocuments: true },
+    { withoutTransactions: true },
+    { withMissingCounterparty: true },
+    { accountantStatuses: ['UNAPPROVED'] },
+  ];
+
+  it('keeps the charges both keep', async () => {
+    const missing = new Set(await matching(ALL_REASONS));
+    for (const filter of FILTERS) {
+      const alone = (await query(filter)).map(row => chargeNamesById.get(row.id)!).sort();
+      const combined = (await query({ ...filter, missingInfo: ALL_REASONS }))
+        .map(row => chargeNamesById.get(row.id)!)
+        .sort();
+      expect(combined, JSON.stringify(filter)).toEqual(alone.filter(name => missing.has(name)));
+    }
+  }, 30_000);
+
+  it('pages and sorts the charges it keeps like any other list', async () => {
+    const all = await query({ missingInfo: ALL_REASONS, sortColumn: 'event_date', asc: true });
+    expect(all.length).toBeGreaterThan(3);
+    const page = await query({
+      missingInfo: ALL_REASONS,
+      sortColumn: 'event_date',
+      asc: true,
+      limit: 2,
+      offset: 1,
+    });
+    expect(page).toEqual(all.slice(1, 3));
+    expect(page[0]!.total_count).toBe(String(all.length));
+  });
+});
+
