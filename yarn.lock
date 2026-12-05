@@ -361,6 +361,8 @@ __metadata:
     "@graphql-hive/yoga": "npm:0.51.0"
     "@graphql-tools/utils": "npm:13.2.2"
     "@graphql-yoga/plugin-defer-stream": "npm:3.24.6"
+    "@mikro-orm/core": "npm:7.2.13"
+    "@mikro-orm/postgresql": "npm:7.2.13"
     "@opentelemetry/api": "npm:1.10.0"
     "@opentelemetry/auto-instrumentations-node": "npm:0.83.1"
     "@opentelemetry/exporter-trace-otlp-http": "npm:0.301.2"
@@ -394,6 +396,7 @@ __metadata:
     inline-css: "npm:4.0.3"
     jose: "npm:6.2.18"
     json-bigint-patch: "npm:0.0.9"
+    kysely: "npm:0.29.9"
     node-cache: "npm:5.1.2"
     node-xlsx: "npm:0.25.0"
     nodemon: "npm:3.1.14"
@@ -5087,6 +5090,47 @@ __metadata:
     tinyglobby: "npm:^0.2.13"
     yaml: "npm:^2.9.0"
   checksum: 10c0/05c8ece3b3b3ff170765ecf230f0a5408543f1ad43f8b5dc97651adff0ffed3d860dabdd1e2d1068aa247832d473c4de583791675b8f3d07568da4cab2a0ebc3
+  languageName: node
+  linkType: hard
+
+"@mikro-orm/core@npm:7.2.13":
+  version: 7.2.13
+  resolution: "@mikro-orm/core@npm:7.2.13"
+  peerDependencies:
+    dataloader: 2.2.3
+  peerDependenciesMeta:
+    dataloader:
+      optional: true
+  checksum: 10c0/3c7500f7d6b925ac44da12741eaf365b674cecb6091a3b5bcbc31bfbb472d8c149bedd7f52039f0c9f34d3753c34ec958b786528a0ffdbbb1f83368da0e3833b
+  languageName: node
+  linkType: hard
+
+"@mikro-orm/postgresql@npm:7.2.13":
+  version: 7.2.13
+  resolution: "@mikro-orm/postgresql@npm:7.2.13"
+  dependencies:
+    "@mikro-orm/sql": "npm:7.2.13"
+    kysely: "npm:0.29.9"
+    pg: "npm:8.23.1"
+    pg-connection-string: "npm:2.14.1"
+    pg-cursor: "npm:2.22.1"
+    postgres-array: "npm:3.0.4"
+    postgres-date: "npm:2.1.0"
+    postgres-interval: "npm:4.1.0"
+  peerDependencies:
+    "@mikro-orm/core": 7.2.13
+  checksum: 10c0/86955911f18f28be325f7471ea4937b54dba854dc12bac1b081b1a45aa9e9e20b94dc007d7ff0d1163375ce1fecf79eeec5f6fd6bd33b76463397bbccccde631
+  languageName: node
+  linkType: hard
+
+"@mikro-orm/sql@npm:7.2.13":
+  version: 7.2.13
+  resolution: "@mikro-orm/sql@npm:7.2.13"
+  dependencies:
+    kysely: "npm:0.29.9"
+  peerDependencies:
+    "@mikro-orm/core": 7.2.13
+  checksum: 10c0/45cf648b908bb1b2667ddd6d0d3cc257cd1af7485238385e22a344cb0dc8deb20f88ada6fa350060e8aa474d1c9a1ca2e289a74015f3d47ffb1d37d369a2c80f
   languageName: node
   linkType: hard
 
@@ -18833,6 +18877,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"kysely@npm:0.29.9":
+  version: 0.29.9
+  resolution: "kysely@npm:0.29.9"
+  checksum: 10c0/e8b3893bddf7035bb7db8b4e31f15cd1870551f525b4f69791e13ffc481e6f062cdb2f18c9c857da08f09277b62168a77e2d8b0f8e4388242adb4d1b88eae7ba
+  languageName: node
+  linkType: hard
+
 "language-subtag-registry@npm:^0.3.20":
   version: 0.3.23
   resolution: "language-subtag-registry@npm:0.3.23"
@@ -21633,14 +21684,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"pg-connection-string@npm:^2.14.0, pg-connection-string@npm:^2.14.1":
+"pg-connection-string@npm:2.14.1, pg-connection-string@npm:^2.14.0, pg-connection-string@npm:^2.14.1":
   version: 2.14.1
   resolution: "pg-connection-string@npm:2.14.1"
   checksum: 10c0/7321eed97579b4972a714909e7a444beb2186780fe7fd86ea719ff7c8f1fad07d7e5f85722c4992245b23683ed7d2fe2bdda8f7469fed4c016bb5c3379c575ca
   languageName: node
   linkType: hard
 
-"pg-cursor@npm:^2.22.1":
+"pg-cursor@npm:2.22.1, pg-cursor@npm:^2.22.1":
   version: 2.22.1
   resolution: "pg-cursor@npm:2.22.1"
   peerDependencies:
@@ -22027,7 +22078,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postgres-array@npm:^3.0.4, postgres-array@npm:~3.0.1":
+"postgres-array@npm:3.0.4, postgres-array@npm:^3.0.4, postgres-array@npm:~3.0.1":
   version: 3.0.4
   resolution: "postgres-array@npm:3.0.4"
   checksum: 10c0/47f3e648da512bacdd6a5ed55cf770605ec271330789faeece0fd13805a49f376d6e5c9e0e353377be11a9545e727dceaa2473566c505432bf06366ccd04c6b2
@@ -22057,6 +22108,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"postgres-date@npm:2.1.0, postgres-date@npm:~2.1.0":
+  version: 2.1.0
+  resolution: "postgres-date@npm:2.1.0"
+  checksum: 10c0/00a7472c10788f6b0d08d24108bf1eb80858de1bd6317740198a564918ea4a69b80c98148167b92ae688abd606483020d0de0dd3a36f3ea9a3e26bbeef3464f4
+  languageName: node
+  linkType: hard
+
 "postgres-date@npm:~1.0.4":
   version: 1.0.7
   resolution: "postgres-date@npm:1.0.7"
@@ -22064,10 +22122,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postgres-date@npm:~2.1.0":
-  version: 2.1.0
-  resolution: "postgres-date@npm:2.1.0"
-  checksum: 10c0/00a7472c10788f6b0d08d24108bf1eb80858de1bd6317740198a564918ea4a69b80c98148167b92ae688abd606483020d0de0dd3a36f3ea9a3e26bbeef3464f4
+"postgres-interval@npm:4.1.0, postgres-interval@npm:^4.0.2":
+  version: 4.1.0
+  resolution: "postgres-interval@npm:4.1.0"
+  checksum: 10c0/19742fc352846567559b39cc90253722a746f315860e29cd7c080ea0f6c1855452eef80b01404eaeb7680f33ab107cbc918c935cf972fc1830d5c0d0166e2a4f
   languageName: node
   linkType: hard
 
@@ -22084,13 +22142,6 @@ __metadata:
   version: 3.0.0
   resolution: "postgres-interval@npm:3.0.0"
   checksum: 10c0/8b570b30ea37c685e26d136d34460f246f98935a1533defc4b53bb05ee23ae3dc7475b718ec7ea607a57894d8c6b4f1adf67ca9cc83a75bdacffd427d5c68de8
-  languageName: node
-  linkType: hard
-
-"postgres-interval@npm:^4.0.2":
-  version: 4.1.0
-  resolution: "postgres-interval@npm:4.1.0"
-  checksum: 10c0/19742fc352846567559b39cc90253722a746f315860e29cd7c080ea0f6c1855452eef80b01404eaeb7680f33ab107cbc918c935cf972fc1830d5c0d0166e2a4f
   languageName: node
   linkType: hard
 
