@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import { cn } from '../../../lib/utils.js';
 import { Indicator } from '../../ui/indicator.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -27,19 +28,41 @@ export type VatProps = {
   amountValue?: number;
 };
 
-export const Vat = ({ value, currency, amountValue, missingInfo }: VatProps): ReactElement => {
+/**
+ * The charge's VAT, as a small line under its amount: "VAT ₪17.00", or "VAT missing" when the
+ * charge's validation reports it missing (with the red dot, as before).
+ */
+export const Vat = ({
+  value,
+  currency,
+  amountValue,
+  missingInfo,
+}: VatProps): ReactElement | null => {
   const isLocalCurrencyButNoVat = value == null && currency === Currency.Ils;
   const vatIsNegativeToAmount =
     ((value ?? 0) > 0 && (amountValue ?? 0) < 0) || ((value ?? 0) < 0 && (amountValue ?? 0) > 0);
   const isError = isLocalCurrencyButNoVat || vatIsNegativeToAmount;
 
-  return (
-    <div
-      className={isError ? 'whitespace-nowrap text-red-500' : 'whitespace-nowrap text-green-700'}
-    >
-      <Indicator inline size={12} disabled={!missingInfo} color="red">
-        {value != null && currency ? formatAmountWithCurrency(value, currency) : null}
+  if (missingInfo) {
+    return (
+      <Indicator inline size={8} color="red">
+        <span className="whitespace-nowrap text-xs font-medium text-orange-700">VAT missing</span>
       </Indicator>
-    </div>
+    );
+  }
+  if (value == null || !currency) {
+    return isError ? (
+      <span className="whitespace-nowrap text-xs font-medium text-red-600">No VAT</span>
+    ) : null;
+  }
+  return (
+    <span
+      className={cn(
+        'whitespace-nowrap text-xs tabular-nums',
+        isError ? 'font-medium text-red-600' : 'text-muted-foreground',
+      )}
+    >
+      VAT {formatAmountWithCurrency(value, currency)}
+    </span>
   );
 };
