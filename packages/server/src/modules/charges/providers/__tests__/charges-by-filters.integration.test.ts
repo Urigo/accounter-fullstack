@@ -1497,3 +1497,159 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
     expect(await query({ limit: 10, offset: CHARGE_NAMES.length })).toEqual([]);
   });
 });
+
+describe('ChargesProvider.getChargesByFilters sort ties and edges', () => {
+  // Most charges share a sort key with another (no dates, no amount), so these check the whole
+  // order, ties included, against the rule the SQL states: the sort key, then the id.
+
+  /** Postgres compares a row value field by field, with NULL after every value. */
+  function compareKeys(a: readonly unknown[], b: readonly unknown[]): number {
+    for (let i = 0; i < a.length; i++) {
+      const [x, y] = [a[i], b[i]];
+      if (x === y) continue;
+      if (x === null) return 1;
+      if (y === null) return -1;
+      return x! < y! ? -1 : 1;
+    }
+    return 0;
+  }
+  const byId = (a: IGetChargesByFiltersResult, b: IGetChargesByFiltersResult) =>
+    a.id < b.id ? -1 : 1;
+  /** Amounts as numbers, padded so they compare as text in numeric order. */
+  const amountKey = (value: string | null) =>
+    value === null ? null : (Number(value) + 1e9).toFixed(2).padStart(16, '0');
+
+  const eventDateKey = (row: IGetChargesByFiltersResult) => [
+    row.transactions_min_debit_date ??
+      row.transactions_min_event_date ??
+      row.documents_min_date ??
+      row.ledger_min_value_date ??
+      row.ledger_min_invoice_date ??
+      row.securities_executions_min_date,
+    row.documents_min_date ?? row.transactions_min_event_date,
+    row.id,
+  ];
+
+  async function expectOrder(
+    filters: Partial<Filters>,
+    key: (row: IGetChargesByFiltersResult) => unknown[],
+    direction: 1 | -1,
+  ) {
+    const rows = await query(filters);
+    const expected = [...rows].sort(byId).sort((a, b) => direction * compareKeys(key(a), key(b)));
+    expect(rows.map(row => chargeNamesById.get(row.id))).toEqual(
+      expected.map(row => chargeNamesById.get(row.id)),
+    );
+  }
+
+  it('breaks date ties by id, in the direction of the sort', async () => {
+    await expectOrder({}, eventDateKey, -1);
+    await expectOrder({ asc: true }, eventDateKey, 1);
+  });
+
+  it('breaks signed amount ties by id, in the direction of the sort', async () => {
+    const key = (row: IGetChargesByFiltersResult) => [amountKey(row.event_amount), row.id];
+    await expectOrder({ sortColumn: 'event_amount', asc: true }, key, 1);
+    await expectOrder({ sortColumn: 'event_amount', asc: false }, key, -1);
+  });
+
+  it('breaks absolute amount ties by ascending id, whichever the direction', async () => {
+    const abs = (row: IGetChargesByFiltersResult) =>
+      amountKey(row.abs_event_amount === null ? null : String(Math.abs(Number(row.event_amount))));
+    const rows = await query({ sortColumn: 'abs_event_amount', asc: false });
+    const expected = [...rows].sort(
+      (a, b) => -compareKeys([abs(a)], [abs(b)]) || byId(a, b),
+    );
+    expect(rows.map(row => row.id)).toEqual(expected.map(row => row.id));
+    await expectOrder(
+      { sortColumn: 'abs_event_amount', asc: true },
+      row => [abs(row), row.id],
+      1,
+    );
+  });
+
+  it('orders by id alone when the sort is unset or unknown', async () => {
+    const ids = (await query()).map(row => row.id).sort();
+    for (const sort of [
+      { asc: undefined },
+      { asc: null },
+      { sortColumn: undefined },
+      { sortColumn: 'unknown_column' },
+    ] as Partial<Filters>[]) {
+      expect((await query(sort)).map(row => row.id)).toEqual(ids);
+    }
+  });
+
+  it('keeps nothing for a charge kind other than ALL, INCOME and EXPENSE', async () => {
+    expect(await matching({ chargeType: 'REFUND' })).toEqual([]);
+    expect(await matching({ chargeType: null })).toEqual([...CHARGE_NAMES].sort());
+  });
+
+  it('applies filters, sort and window together', async () => {
+    const filters: Partial<Filters> = {
+      excludedTags: [TAG_2],
+      withoutDocuments: true,
+      freeText: 'a',
+      sortColumn: 'event_amount',
+      asc: true,
+    };
+    const all = await query(filters);
+    const page = await query({ ...filters, limit: 3, offset: 1 });
+    expect(page.map(row => row.id)).toEqual(all.slice(1, 4).map(row => row.id));
+    expect(new Set(page.map(row => row.total_count))).toEqual(new Set([String(all.length)]));
+  });
+});
+
+describe('ChargesProvider.getSimilarCharges', () => {
+  function similar(params: Parameters<ChargesProvider['getSimilarCharges']>[0]) {
+    return createProvider()
+      .getSimilarCharges({ ownerId: OWNER, ...params })
+      .then(rows => rows.map(row => chargeNamesById.get(row.id)!));
+  }
+
+  it("keeps the owner's charges with that main counterparty or exactly that counterparty set, newest first", async () => {
+    expect(await similar({ businessId: SUPPLIER, businessArray: [SUPPLIER] })).toEqual([
+      'bigAmount',
+      'spreadCharge',
+      'tripCharge',
+      'miscExpense',
+      'debitOverride',
+      'withFee',
+      'undebitedTransaction',
+      'invoiceAndReceipt',
+      'receiptOwnerCreditor',
+      'supplierReceipt',
+      'coffee',
+    ]);
+    expect(await similar({ businessArray: [CLIENT, SUPPLIER] })).toEqual([
+      'multiCounterparty',
+      'thirdPartyReceipt',
+    ]);
+  });
+
+  it('narrows to the charges missing tags or a description, or that differ from the given ones', async () => {
+    expect(await similar({ businessId: CLIENT, businessArray: [CLIENT] })).toEqual([
+      'closedInvoice',
+      'proforma',
+      'receiptFromNonSettling',
+      'clientReceipt',
+      'consulting',
+    ]);
+    expect(
+      await similar({ businessId: CLIENT, businessArray: [CLIENT], withMissingTags: true }),
+    ).not.toContain('consulting');
+    expect(
+      await similar({ businessId: SUPPLIER, businessArray: [SUPPLIER], withMissingDescription: true }),
+    ).not.toContain('coffee');
+    expect(
+      await similar({ businessId: SUPPLIER, businessArray: [SUPPLIER], tagsDifferentThan: [TAG_1] }),
+    ).toEqual([]);
+    expect(
+      await similar({
+        businessId: SUPPLIER,
+        businessArray: [SUPPLIER],
+        descriptionDifferentThan: 'Morning Coffee',
+      }),
+    ).not.toContain('coffee');
+  });
+});

@@ -477,4 +477,31 @@ describe('ChargesProvider.getChargesByFilters — missing info', () => {
   it('treats an empty list as no filter', async () => {
     expect(await query({ missingInfo: [] })).toHaveLength(CHARGE_NAMES.length);
   });
+
+  it('combines with the other filters, the sort and the window', async () => {
+    const missing = { missingInfo: [Counterparty, Documents, Tags, Vat] };
+    const missingIds = new Set((await query(missing)).map(row => row.id));
+    for (const filters of [
+      { accountIds: [ACCOUNT_B] },
+      { excludedAccountIds: [ACCOUNT_B] },
+      { businessIds: [SUPPLIER] },
+      { withoutTags: true },
+      { freeText: 'a' },
+      { sortColumn: 'event_amount', asc: true },
+      { asc: true },
+    ] as Partial<Filters>[]) {
+      const without = await query(filters);
+      const combined = await query({ ...filters, ...missing });
+      // The same charges as each filter on its own keeps, in the same order.
+      expect(combined.map(row => row.id)).toEqual(
+        without.map(row => row.id).filter(id => missingIds.has(id)),
+      );
+      const page = await query({ ...filters, ...missing, limit: 2, offset: 1 });
+      expect(page.map(row => row.id)).toEqual(combined.slice(1, 3).map(row => row.id));
+      for (const row of page) {
+        expect(row.total_count).toBe(String(combined.length));
+        expect(row.missing_info).toEqual(combined.find(other => other.id === row.id)!.missing_info);
+      }
+    }
+  });
 });
