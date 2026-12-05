@@ -6,6 +6,7 @@ import { formatCurrency, resolveWriteTargetBusinessId } from '../../../shared/he
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../helpers/dividend-payment-businesses.js';
 import {
   mergeSecuritiesContext,
   parseStoredSecuritiesContext,
@@ -362,11 +363,7 @@ export class AdminContextProvider {
     // The foreign-securities business and fees category come from `securities_context` alone: the
     // `foreign_securities_*` columns it superseded are deprecated and no longer read.
     const securities = parseStoredSecuritiesContext(rawContext.securities_context);
-    const dividendPaymentBusinessIds = [
-      '4bcca705-5b47-41c5-ba26-1e42c69cbf0d', // Uri Dividend
-      '909fbe3c-0419-44ed-817d-ab774e93748a', // Dotan Dividend
-      // TODO: fetch those IDs from DB somehow
-    ];
+    const dividendPaymentBusinessIds = [...DIVIDEND_PAYMENT_BUSINESS_IDS];
     const bankAccountIds = [
       rawContext.poalim_business_id,
       rawContext.discount_business_id,

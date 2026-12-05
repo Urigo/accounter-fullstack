@@ -7,6 +7,7 @@ import {
   CHARGE_SORT_FIELDS,
   CHARGE_TYPES,
   chargeFiltersInput,
+  MISSING_CHARGE_INFO,
   UNSUPPORTED_UPSTREAM_CHARGE_FILTER_FIELDS,
 } from '../charge-filters.js';
 import { SEARCH_CHARGES_FILTER_ALIASES, searchChargesTool } from '../charges.js';
@@ -316,6 +317,7 @@ describe('tool inputs cover the upstream filter inputs', () => {
     };
     expect([...CHARGE_TYPES].sort()).toEqual(enumValues('ChargeType').sort());
     expect([...ACCOUNTANT_STATUSES].sort()).toEqual(enumValues('AccountantStatus').sort());
+    expect([...MISSING_CHARGE_INFO].sort()).toEqual(enumValues('MissingChargeInfo').sort());
     expect([...CHARGE_SORT_FIELDS].sort()).toEqual(enumValues('ChargeSortByField').sort());
     expect([...DOCUMENT_TYPES].sort()).toEqual(enumValues('DocumentType').sort());
   });

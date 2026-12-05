@@ -54,6 +54,17 @@ export const CHARGE_TYPES = [
 /** Every `AccountantStatus` in the schema. */
 export const ACCOUNTANT_STATUSES = ['APPROVED', 'PENDING', 'UNAPPROVED'] as const;
 
+/** Every `MissingChargeInfo` in the schema — the vocabulary of `missingInfo`. */
+export const MISSING_CHARGE_INFO = [
+  'COUNTERPARTY',
+  'DESCRIPTION',
+  'DOCUMENTS',
+  'TAGS',
+  'TRANSACTIONS',
+  'VAT',
+  'TAX_CATEGORY',
+] as const;
+
 /** Every `ChargeSortByField` in the schema. */
 export const CHARGE_SORT_FIELDS = ['DATE', 'AMOUNT', 'ABS_AMOUNT'] as const;
 
@@ -186,6 +197,13 @@ export const CHARGE_FILTER_SHAPE = {
     'Containment filter on the charge’s main date (documents min date, else transactions min event ' +
       'date): on or after this date.',
   ),
+  missingInfo: optionalNonEmptyEnumArray(MISSING_CHARGE_INFO)
+    .optional()
+    .describe(
+      'Include only charges missing any of these (counterparty, description, documents, tags, ' +
+        'transactions, VAT, tax category), by the same rules as the charge’s ' +
+        '`validationData.missingInfo` in the Accounter UI.',
+    ),
   sortBy: chargeSortByInput.optional().describe('Result ordering.'),
   toAnyDate: TIMELESS_DATE.optional().describe(
     'Overlap filter: include charges with *any* document/transaction/ledger date on or before this date.',
@@ -295,6 +313,7 @@ export function buildChargeFilters(
   if (input.freeText) filters.freeText = input.freeText;
   if (input.fromAnyDate) filters.fromAnyDate = input.fromAnyDate;
   if (input.fromDate) filters.fromDate = input.fromDate;
+  if (input.missingInfo) filters.missingInfo = [...input.missingInfo];
   if (input.sortBy) filters.sortBy = { ...input.sortBy };
   if (input.toAnyDate) filters.toAnyDate = input.toAnyDate;
   if (input.toDate) filters.toDate = input.toDate;
