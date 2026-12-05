@@ -4,6 +4,7 @@ import {
   ChargeSortByField,
   ChargeType,
   FinancialAccountType,
+  MissingChargeInfo,
 } from '../../../gql/graphql.js';
 import { formatTimelessDateString, type TimelessDateString } from '../../../helpers/dates.js';
 import type { ChargeFilterFormValues } from './schema.js';
@@ -26,6 +27,17 @@ export const chargeTypeNameOptions: Array<{ label: string; value: ChargeType }> 
   { label: 'Internal Transfer', value: ChargeType.Internal },
   { label: 'Monthly VAT', value: ChargeType.Vat },
   { label: 'Salary', value: ChargeType.Payroll },
+];
+
+/** What a charge can be missing, as its validation reports it; in the order the badges show it. */
+export const missingInfoOptions: Array<{ label: string; value: MissingChargeInfo }> = [
+  { label: 'Counterparty', value: MissingChargeInfo.Counterparty },
+  { label: 'Documents', value: MissingChargeInfo.Documents },
+  { label: 'Transactions', value: MissingChargeInfo.Transactions },
+  { label: 'Description', value: MissingChargeInfo.Description },
+  { label: 'Tags', value: MissingChargeInfo.Tags },
+  { label: 'VAT', value: MissingChargeInfo.Vat },
+  { label: 'Tax Category', value: MissingChargeInfo.TaxCategory },
 ];
 
 export const sortFieldOptions: Array<{ label: string; value: ChargeSortByField }> = [

@@ -5,6 +5,7 @@ import { ChargeFilterType } from '../../../gql/graphql.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
+import { missingInfoOptions } from './constants.js';
 import { COMPLETENESS_KEYS } from './counts.js';
 import type { ChargeFilterFormValues } from './schema.js';
 
@@ -69,7 +70,8 @@ function buildChips(
       | 'excludedTags'
       | 'byBusinessTrips'
       | 'byChargeTypes'
-      | 'accountantStatus',
+      | 'accountantStatus'
+      | 'missingInfo',
     options: Option[],
     excluded = false,
   ): void => {
@@ -145,6 +147,10 @@ function buildChips(
       });
     }
   }
+  addList(
+    'missingInfo',
+    missingInfoOptions.map(option => ({ ...option, label: `Missing ${option.label}` })),
+  );
 
   return chips;
 }

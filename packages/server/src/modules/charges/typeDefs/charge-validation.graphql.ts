@@ -84,5 +84,7 @@ export default gql`
     " Include only charges that don't have any tags linked "
     withoutTags: Boolean
     withOpenDocuments: Boolean
+    " Include only charges missing any of these, as their validation data reports it "
+    missingInfo: [MissingChargeInfo!]
   }
 `;

@@ -214,6 +214,7 @@ async function fetchChargesWindow(
         withoutTransactions: filters?.withoutTransactions,
         withoutLedger: filters?.withoutLedger,
         withoutTags: filters?.withoutTags,
+        missingInfo: filters?.missingInfo,
         // `|| undefined` so a whitespace-only value never leaves the mapping layer as
         // an empty string, which SQL would read as ILIKE '%%'. The provider normalizes
         // again as the authoritative guard.
