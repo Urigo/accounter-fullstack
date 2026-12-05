@@ -33,6 +33,9 @@ const GENERAL_FEES = randomUUID(); // the admin context's general fee tax catego
 const ACCOUNT_A = randomUUID();
 const ACCOUNT_B = randomUUID();
 const TAG = randomUUID();
+// A year no other suite uses, so this is the latest rate on or before its documents' date
+const RATE_DATE = '2030-07-01';
+const USD_RATE = 4;
 
 const { Counterparty, Description, Documents, Tags, TaxCategory, Transactions, Vat } =
   MissingChargeInfo;
@@ -45,6 +48,7 @@ type DocumentSpec = {
   serial?: string;
   creditorId?: string;
   allocationNumber?: string;
+  currency?: 'ILS' | 'USD';
 };
 
 type ChargeSpec = {
@@ -145,6 +149,16 @@ const CHARGES = {
     expected: [Documents],
     documents: [invoice({ date: '2026-07-01', total: 5850, vat: 850 })],
   }),
+  // in a foreign currency the amount before VAT is converted as a whole: (1,700 - 200) * 4 is
+  // 6,000, over the bar, where 1,700 - 200 * 4 would be under it
+  allocationAboveBarForeign: complete({
+    expected: [Documents],
+    documents: [invoice({ date: RATE_DATE, total: 1700, vat: 200, currency: 'USD' })],
+  }),
+  // (1,170 - 170) * 4 is 4,000
+  allocationBelowBarForeign: complete({
+    documents: [invoice({ date: RATE_DATE, total: 1170, vat: 170, currency: 'USD' })],
+  }),
   noInvoicesRequired: complete({
     transactions: [{ businessId: NO_INVOICES }],
     documents: [],
@@ -242,7 +256,20 @@ async function insertEntity(id: string, name: string, type: 'business' | 'tax_ca
   );
 }
 
+/**
+ * The suite's USD rate. Exchange rates are global and another suite clears the table, so the test
+ * that depends on the rate writes it again right before it queries.
+ */
+async function upsertRate() {
+  await pool.query(
+    `INSERT INTO accounter_schema.exchange_rates (exchange_date, usd) VALUES ($1, $2)
+     ON CONFLICT (exchange_date) DO UPDATE SET usd = EXCLUDED.usd`,
+    [RATE_DATE, USD_RATE],
+  );
+}
+
 async function seed() {
+  await upsertRate();
   await insertEntity(OWNER, 'missing-info owner', 'business');
   await pool.query('INSERT INTO accounter_schema.businesses (id, owner_id) VALUES ($1, $1)', [
     OWNER,
@@ -377,7 +404,7 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
             doc.date,
             doc.total,
             doc.vat,
-            'ILS',
+            doc.currency ?? 'ILS',
             doc.creditorId,
             OWNER,
             doc.serial,
@@ -412,6 +439,9 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
 }
 
 async function cleanUp() {
+  await pool.query('DELETE FROM accounter_schema.exchange_rates WHERE exchange_date = $1', [
+    RATE_DATE,
+  ]);
   for (const table of [
     'charge_tags',
     'charges_securities_executions',
@@ -450,6 +480,7 @@ afterAll(async () => {
 
 describe('ChargesProvider.getChargesByFilters — missing info', () => {
   it('reports what validateCharge reports, in its order, for every rule', async () => {
+    await upsertRate();
     const rows = await query({ missingInfo: Object.values(MissingChargeInfo) });
     const reported = Object.fromEntries(
       rows.map(row => [chargeNamesById.get(row.id)!, row.missing_info]),
@@ -477,4 +508,60 @@ describe('ChargesProvider.getChargesByFilters — missing info', () => {
   it('treats an empty list as no filter', async () => {
     expect(await query({ missingInfo: [] })).toHaveLength(CHARGE_NAMES.length);
   });
+
+  // The filter adds a condition and nothing else: with any other filter, sort order and page, the
+  // result is the charges that filter keeps, in its order, less those missing none of the reasons.
+  // Most of these charges share their dates and amounts, so the order also rests on the id
+  // tie-break. The foreign-currency charges are left out: they rest on the global exchange rate,
+  // which another suite can clear while this loop runs.
+  it('combines with every other filter, sort order and page', async () => {
+    const IDs = CHARGE_NAMES.filter(name => !name.endsWith('Foreign')).map(name => chargeIds[name]);
+    const filters: Partial<Filters>[] = [
+      {},
+      { businessIds: [SUPPLIER] },
+      { excludedBusinessIds: [SUPPLIER] },
+      { tags: [TAG] },
+      { excludedTags: [TAG] },
+      { accountIds: [ACCOUNT_B] },
+      { excludedAccountIds: [ACCOUNT_B] },
+      { freeText: 'office' },
+      { excludedFreeText: 'office' },
+      { fromAnyDate: '2026-01-01' },
+      { toAnyDate: '2025-01-01' },
+      { chargeType: 'EXPENSE' },
+      { type: 'PAYROLL' },
+      { withoutInvoice: true },
+      { withoutReceipt: true },
+      { withoutDocuments: true },
+      { withoutTransactions: true },
+      { withoutLedger: true },
+      { withoutTags: true },
+      { withMissingCounterparty: true },
+      { accountantStatuses: ['UNAPPROVED'] },
+    ];
+    const sorts: Partial<Filters>[] = [
+      {},
+      { asc: true },
+      { sortColumn: 'event_amount' },
+      { sortColumn: 'abs_event_amount', asc: true },
+    ];
+    for (const missingInfo of [[Documents], [Description, Tags, TaxCategory]]) {
+      const missing = new Set((await query({ IDs, missingInfo })).map(row => row.id));
+      for (const filter of filters) {
+        for (const sort of sorts) {
+          const label = JSON.stringify({ missingInfo, filter, sort });
+          const expected = (await query({ IDs, ...filter, ...sort }))
+            .map(row => row.id)
+            .filter(id => missing.has(id));
+          const rows = await query({ IDs, ...filter, ...sort, missingInfo });
+          expect(rows.map(row => row.id), label).toEqual(expected);
+          expect(new Set(rows.map(row => row.total_count)), label).toEqual(
+            new Set(expected.length ? [String(expected.length)] : []),
+          );
+          const page = await query({ IDs, ...filter, ...sort, missingInfo, limit: 2, offset: 1 });
+          expect(page.map(row => row.id), label).toEqual(expected.slice(1, 3));
+        }
+      }
+    }
+  }, 60_000);
 });

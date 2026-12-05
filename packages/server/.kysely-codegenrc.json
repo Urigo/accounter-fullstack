@@ -1,0 +1,7 @@
+{
+  "dialect": "postgres",
+  "includePattern": "accounter_schema.*",
+  "typeMapping": { "date": "TimelessDateString" },
+  "customImports": { "TimelessDateString": "../../types/index.js#TimelessDateString" },
+  "outFile": "src/shared/kysely/__generated__/database.ts"
+}
