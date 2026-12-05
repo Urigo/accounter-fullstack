@@ -1,5 +1,1147 @@
 # @accounter/client
 
+## 1.1.0
+
+### Minor Changes
+
+- [#5230](https://github.com/Urigo/accounter-fullstack/pull/5230) [`37a0ce6`](https://github.com/Urigo/accounter-fullstack/commit/37a0ce6815f5f95d5b588368397a81a7120e3a75) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Admin business settings gain a "Tax Authority Representation" section: the tax assessing office
+  (משרד פקיד השומה), the representative's name and the CPA licence no. (מ.ר.). Omitting a field on
+  update keeps it and an empty value clears it; these details feed the upcoming form 1342
+  depreciation printout.
+
+- [#5017](https://github.com/Urigo/accounter-fullstack/pull/5017) [`34cf913`](https://github.com/Urigo/accounter-fullstack/commit/34cf913590141a38a36addc1b74a8205a5ace3e3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit step 09 now locks a final template per report — one for the Balance Sheet and one for
+  Profit and Loss — and completes once both are locked (`setAnnualAuditStep09Status` takes an
+  optional `reportType`; omitted locks the template for both). Step 05 opens each report with last
+  year's final template for it. Years locked with a single template keep using it for both reports.
+
+- [#5019](https://github.com/Urigo/accounter-fullstack/pull/5019) [`84bfa84`](https://github.com/Urigo/accounter-fullstack/commit/84bfa849e826810ca0d38918be5ad2cdbe12501e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit step 05 shows, for the Balance Sheet and for Profit and Loss, last year's final template
+  as the baseline and a picker for this year's working template. Working templates save on change and
+  can be changed any time; the step's report links open them, falling back to the baseline per report.
+
+- [#5020](https://github.com/Urigo/accounter-fullstack/pull/5020) [`85507ae`](https://github.com/Urigo/accounter-fullstack/commit/85507ae77726c7a8c7cf78fd4c8b6f1c046cd154) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit step 09 lists each report's working template first, tagged "(working)", and offers a
+  one-click "Lock working templates" for the reports whose working template isn't locked yet. Any
+  other template can still be picked as the final one.
+
+- [#5307](https://github.com/Urigo/accounter-fullstack/pull/5307) [`8d70e74`](https://github.com/Urigo/accounter-fullstack/commit/8d70e742fab4ed32a1ed3084b65c6513d9b75d27) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a "Charge" button to each row of a deposit on the Bank Deposits screen. It opens the row's
+  charge in a new tab.
+
+- [#4651](https://github.com/Urigo/accounter-fullstack/pull/4651) [`9a73cc9`](https://github.com/Urigo/accounter-fullstack/commit/9a73cc9e4477e3e747481e9a59bd1acce49c9260) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Filter the businesses directory server-side. `allBusinesses` takes a new `filters: BusinessFilter`
+  input, applied in SQL before the count and the page slice:
+  
+  - `name`: case-insensitive substring of the name or Hebrew name
+  - `taxCategoryIds` / `withoutTaxCategory` and `sortCodes` / `withoutSortCode`: a list match OR-ed
+    with a "has none" match, to find uncategorized businesses
+  - `countries` (the table's Locality), `isClient`, `isActive` and `isAdmin`
+  
+  `filters.name` and `filters.isClient` replace the top-level `name` and `isClient` arguments.
+  
+  The businesses page replaces its inline filter bar with a name search in the toolbar and a Filters
+  dialog (tax category, sort code and country multi-selects, Any / Yes / No for client, active and
+  admin, and "Unused only"). The applied filter is persisted in the `businessesFilters` URL parameter,
+  so filtered views can be linked to, reloaded, and walked with back / forward. A business selected
+  under one filter stays selected when a later filter hides it.
+
+- [#5381](https://github.com/Urigo/accounter-fullstack/pull/5381) [`1b03466`](https://github.com/Urigo/accounter-fullstack/commit/1b034661e44f90b340eedd952697e969ea7d5973) Thanks [@Urigo](https://github.com/Urigo)! - All Charges can filter by missing info. `ChargeFilter.missingInfo` takes `MissingChargeInfo` reasons
+  and keeps the charges missing any of them, computed in SQL by the same rules as `validationData`, so
+  the filter works with paging and every other filter. The filter dialog's completeness section has a
+  "Missing info" toggle per reason, with a chip for each selected one.
+
+- [#4790](https://github.com/Urigo/accounter-fullstack/pull/4790) [`46435ea`](https://github.com/Urigo/accounter-fullstack/commit/46435ea8cf97c481682b8c921fe54273d31b79c1) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a CPI linkage calculator page (Reports → CPI Linkage Calculator, `/reports/cpi-calculator`),
+  built on the `priceIndexLinkage` and `priceIndexValues` queries. It links an amount between two
+  dates by the "known" index (Income Tax Ordinance s.88) or the index for a month on each side, shows
+  the linked amount, linkage difference, change and both index values (including cross-base values),
+  and charts the monthly CPI over the range. The calculation is kept in the URL, so it can be shared.
+
+- [#5220](https://github.com/Urigo/accounter-fullstack/pull/5220) [`e05bd7d`](https://github.com/Urigo/accounter-fullstack/commit/e05bd7d309ffee083626f8c51b0ea95f06f99e82) Thanks [@Urigo](https://github.com/Urigo)! - Add a super-admin-only "Create Tenant" screen (`/admin/create-tenant`, linked from the user menu)
+  that calls `bootstrapNewClient` and shows the owner's invitation link with a copy button. The
+  invitation-acceptance screen now shows why acceptance failed (wrong account, unverified email,
+  expired or already-used invitation) and offers to sign out when another account is needed. The
+  welcome screen tells a signed-in user with a pending invitation to open their invitation link
+  instead of asking them to verify their email.
+
+- [#4772](https://github.com/Urigo/accounter-fullstack/pull/4772) [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Deel integration card lets the user choose the business that represents Deel in the books —
+  optionally when connecting, and later via "Set business" / "Change business" — shows the current
+  one, and flags when none is set.
+
+- [#5235](https://github.com/Urigo/accounter-fullstack/pull/5235) [`90a11a1`](https://github.com/Urigo/accounter-fullstack/commit/90a11a13b03ca055aa699306d299d6cf31e12d2b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Print the depreciation report as Tax Authority form 1342 (יא): a Hebrew, right-to-left HTML replica
+  of the official form on a landscape A4 page, rendered from the server's `form1342` model, with the
+  accountant's footer (column instructions, notes key, representative and generation stamp). The
+  table's header rows repeat on every printed page, and the total depreciation box stays on the page
+  of the last row. A "Print form 1342 / PDF" button ("הדפסת טופס 1342 / PDF" in Hebrew) replaces the
+  screenshot-based PDF export on this report, and "Save as PDF" defaults to
+  `1342_depreciation_<year>`. Printing is verified in Chromium-based browsers (Chrome, Edge).
+
+- [#5238](https://github.com/Urigo/accounter-fullstack/pull/5238) [`3088d17`](https://github.com/Urigo/accounter-fullstack/commit/3088d17bcd0398e30c346b7c7e5155e880b62155) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The depreciation report gains an "Export form 1342 (XLSX)" button ("ייצוא טופס 1342 (XLSX)" in
+  Hebrew) next to the print button. It generates the form 1342 workbook for the filters on screen,
+  fresh on every click, and downloads it as `1342_depreciation_<year>.xlsx`; a failure shows a toast.
+  The base64 decoding the SHAAM 6111 download used is now a shared `base64ToBytes` helper.
+
+- [#5232](https://github.com/Urigo/accounter-fullstack/pull/5232) [`fbebacd`](https://github.com/Urigo/accounter-fullstack/commit/fbebacd4a16ad19232dbb75817818bf5c0ebd503) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Hebrew/English toggle on the depreciation report screen, with form 1342 wording and an RTL layout.
+
+- [#5008](https://github.com/Urigo/accounter-fullstack/pull/5008) [`77e60ca`](https://github.com/Urigo/accounter-fullstack/commit/77e60ca91878cac5752e0db31ba9c6f5b2f9c259) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Links in dynamic-report comments are now clickable: an `http://` or `https://` URL in a message
+  opens in a new tab. Comments are still shown as plain text: other schemes such as `javascript:` stay
+  text, and punctuation or a closing bracket right after a URL is not part of the link. The
+  last-message preview in the discussions list stays plain text, since clicking it already opens the
+  thread.
+
+- [#5270](https://github.com/Urigo/accounter-fullstack/pull/5270) [`a5ed89b`](https://github.com/Urigo/accounter-fullstack/commit/a5ed89bcbe02cc816759961a29751b7862b49406) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Owners and accountants can edit a tax category from the Details tab of its page. After saving, the
+  page reloads, so the header and the form show what is stored.
+
+- [#5275](https://github.com/Urigo/accounter-fullstack/pull/5275) [`9bc672d`](https://github.com/Urigo/accounter-fullstack/commit/9bc672d9b93284713bdb6007d4a2c868b8bbb025) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a Charges tab to the tax category page, listing the charges whose transactions, documents,
+  ledger records or misc expenses reference the category, with an "Open in All Charges" link. The
+  business page's Charges tab shares the same section, and both pages now reset their tab state when
+  you move to another entity. The `byBusinesses` charge filter description now says it matches any
+  financial entity on the charge (description only, no schema change).
+
+- [#5277](https://github.com/Urigo/accounter-fullstack/pull/5277) [`9d167f5`](https://github.com/Urigo/accounter-fullstack/commit/9d167f50ac8b3e8ef2e0d5c1b5123e1c54562002) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a Ledger tab to the tax category page. It opens on the current year, and a year picker with an
+  "All years" toggle changes the period (`?year=YYYY|all`, kept when a business link is redirected to
+  its tax category page). The business page's Ledger tab shares the same section and keeps showing
+  all years by default.
+
+- [#5192](https://github.com/Urigo/accounter-fullstack/pull/5192) [`4b63fcc`](https://github.com/Urigo/accounter-fullstack/commit/4b63fcc5dcba97c191c6f45e1ce71b6bd0c87454) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The form 1214 report page (`/reports/1214`) can now edit the year's company details, preparer and
+  declarations:
+  
+  - **Company details**: overrides for the registered name, phone and fax (an allowed prefix and a
+    7-digit number), email, occupation, the mailing, business and books addresses and the withholding
+    file number. An empty field keeps the value from the books.
+  - **Report preparer**: office, contact person, name, profession, licensed dealer number, address and
+    phone. Clearing every field removes the preparer.
+  - **Declarations**: the 7 required yes/no questions (Yes / No / Not answered), the optional yes/no
+    questions and flags, the form 6111 obligation and consolidated report selects, the family company,
+    beneficiary enterprise and special year details, and the reportable positions (more than the
+    form's 5 can be saved; the report validation flags them). The reportable positions show only
+    while declaration 1030 (the company took a reportable position) is answered yes; otherwise they
+    are not checked, and saving the declarations clears them.
+  
+  Each editor saves its own block, shows the server's message when a save is rejected, and refreshes
+  the report's validation after saving.
+
+- [#5079](https://github.com/Urigo/accounter-fullstack/pull/5079) [`d4bf264`](https://github.com/Urigo/accounter-fullstack/commit/d4bf264d4caecfa7b33083a5b04564ff1f1b5687) Thanks [@gilgardosh](https://github.com/gilgardosh)! - - **IRS Codes Report**: a new report (`/reports/irs-codes`, query `irsCodesReport`) that sums
+    ledger records for any period by IRS code. Under each code it lists the assigned financial
+    entities (businesses and tax categories) with their own sums. An entity with no IRS code falls
+    back to its sort code's default IRS code; entities with neither are grouped under Misc at the
+    end. Each entity expands into its ledger records. Amounts are local-currency credit minus debit.
+
+- [#4880](https://github.com/Urigo/accounter-fullstack/pull/4880) [`3b7668c`](https://github.com/Urigo/accounter-fullstack/commit/3b7668c405aa7afe3f6a1b2d1ff78103988d0d5c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Look up Israeli businesses in the Corporations Authority registry. A new
+  `IsraeliCorporationsRegistryClient` app-provider wraps the public ica.justice.gov.il company search
+  (cached for an hour, hits and misses alike), exposed as
+  `israeliCorporation(corporationNumber: String!): IsraeliCorporation` — null when the registry doesn't
+  list the number.
+  
+  When a business's country is Israel, the create-business dialog and the business contact section
+  check the government ID as it is typed: a check-digit mismatch is flagged without a lookup, and a
+  valid number shows a compact card with the company's Hebrew and English names, status, type,
+  registration date, last annual report and registered address, plus a "Fill empty fields" button
+  that copies the Hebrew name, address, city and zip code into the form. A number the registry
+  doesn't list (sole proprietors, partnerships, non-profits) or a failed lookup only shows a notice
+  and never blocks saving.
+  
+  The create-business dialog now actually requires the local name and government ID for Israeli
+  businesses — the check compared the country to `'Israel'` instead of `'ISR'` and never ran — and
+  reports each missing field under its own input.
+
+- [#5190](https://github.com/Urigo/accounter-fullstack/pull/5190) [`e2d2abb`](https://github.com/Urigo/accounter-fullstack/commit/e2d2abbdf834e4ffb38b28d41780c19bfc346861) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add the form 1214 report page (`/reports/1214?year=`, "Form 1214 Report" in the side menu). It
+  reports on the active business for a tax year chosen among the years form 1214 supports (the URL's
+  year, else the latest; a URL year form 1214 does not support is named in a notice above the
+  report it falls back to): the validation errors and warnings grouped by the report field they are
+  about, with each rule ID and spec reference and a link to the section to fix; the shareholders,
+  company details, required declarations, related companies, R&D investments and record 1000 amounts
+  the report is built from, read-only for now; and a button that downloads the file for SHAAM once
+  the report has no errors. The annual audit's step 18 now opens this page for the audited year and
+  is marked done by hand, and step 6's "Manage Shareholders" opens its shareholders section in a new tab. Step 6's dead
+  "Import Data" action is removed.
+
+- [#5193](https://github.com/Urigo/accounter-fullstack/pull/5193) [`5108dce`](https://github.com/Urigo/accounter-fullstack/commit/5108dce7a7baaec3021af2b29be2a490f82edfc8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The form 1214 page (`/reports/1214`) now edits the rest of the 1214 profile. Related companies and
+  R&D investments are edited as tables (the form's limits of 3 and 5 are shown as hints, not
+  enforced), with the R&D total that the report sends as code 165. The amounts section shows each
+  code's computed value next to its override: add, change or remove overrides (an override of 0 is
+  kept and suppresses the code; code 165 always follows the R&D investments). A new "Other details"
+  section edits the attachments, a changed bank account, other taxable income, the capital-gains
+  appendices summary and a qualifying-company purchase. Each block has its own Save and Cancel, saves
+  the whole block, shows the server's validation message as is, and refreshes the report's
+  validation afterwards. The validation panel links issues in these blocks to the new section.
+
+- [#5191](https://github.com/Urigo/accounter-fullstack/pull/5191) [`be82319`](https://github.com/Urigo/accounter-fullstack/commit/be82319930a15fe6157b4cf28869435dc3e6a8e7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The form 1214 page (`/reports/1214`) now edits the year's shareholders: ID number, name,
+  controlling and material flags, dividend, voting and other rights, salaries, other payments and an
+  optional link to the shareholder's business. Rows can be added, removed and reordered (the order is
+  the report order), and the whole list is saved at once. The table shows the dividend-rights total
+  with a hint when it is not 100%, catches format typos, repeated IDs and more than 99 rows before
+  saving, and offers to copy last year's shareholders into a year that has none. Switching the year,
+  leaving the page, reloading it or closing the tab with unsaved edits asks first. The business picker
+  offers only the active business's own businesses, the only ones a shareholder can be linked to.
+
+- [#4471](https://github.com/Urigo/accounter-fullstack/pull/4471) [`2e9364d`](https://github.com/Urigo/accounter-fullstack/commit/2e9364d8d4654fe4c2216e70dac487f51780d135) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a re-run OCR action for documents stuck on `UNPROCESSED`.
+  
+  A batch of documents was inserted with `type = 'UNPROCESSED'` and no extracted information at all —
+  no amount, date, serial or counterparty — because the email-ingestion path catches every OCR failure
+  and falls back to `UNPROCESSED` (`email-ingestion-ingest.provider.ts`). The document is still
+  inserted and the ingest still reports `INSERTED` with its idempotency key persisted, so replaying
+  the source email answers `DUPLICATE` and cannot recover it. The Cloudinary `file_url` survives,
+  though, which is enough to extract from the file again.
+  
+  New mutations `reprocessDocumentOcr(documentId)` and `batchReprocessDocumentsOcr(documentIds)`
+  re-fetch that stored file through the existing SSRF-hardened `fetchRemoteDocument`, run it back
+  through `getOcrData`, and report which fields were filled. Surfaced in the client as a "Re-run OCR"
+  item in the document actions menu and, on the documents screen, a bulk button over the unprocessed
+  documents currently listed (pair it with the "Invalid documents only" filter).
+  
+  The write is additive on purpose: a column is filled only where the document is empty, so a value an
+  accountant corrected by hand is never overwritten. The exception is `documentType`, which is replaced
+  only while the document is still `UNPROCESSED`. A pass that extracts nothing new writes nothing at
+  all, rather than bumping `updated_at` and dragging the charge's accountant approval back to `PENDING`
+  for no gain.
+  
+  That rule is enforced by the UPDATE statement rather than by the caller. Minutes pass between reading
+  a document and writing it back, and deciding which columns are blank from the pre-OCR read would mean
+  overwriting a field an accountant filled during the extraction, using a decision made before they
+  touched it. `COALESCE(column, $param)` — the reverse of the usual argument order — makes "never
+  overwrite" a property of the statement, and repeating the conditions in its `WHERE` clause keeps a
+  pass with nothing to contribute from matching any row at all.
+  
+  The document's owner is checked against the request's write target up front. Reads span the whole
+  business scope while writes are pinned to one business, so the all-documents screen can list a row
+  this request cannot write to; catching that late would mean paying for a download and an OCR call
+  first.
+  
+  The documents table gains a selection column, keyed by document id so a selection survives paging,
+  sorting and filtering, and a batch menu beside it offering "Re-run OCR" and "Delete" over the
+  selected rows. It also gains an opt-in `preview` column showing each document's stored image,
+  hidden by default because it costs one image request per visible row.
+  
+  When the stored original cannot be sent to OCR — the two MIME allowlists in play disagree in both
+  directions, so a GIF is refused by the fetch layer and a HEIC is refused by the model — the Cloudinary
+  `.jpg` derivative is used instead rather than failing.
+  
+  Two limits worth knowing. Nothing in the schema records whether OCR ever ran, failed, or was
+  deliberately skipped, so the action cannot tell a recoverable failure from a document that will
+  always be unreadable — retrying the latter costs an OCR pass and changes nothing. And the mutation
+  holds the request open for the whole extraction (tens of seconds per document, no job queue in this
+  server), which is why a batch is capped at 20 documents and runs three at a time.
+
+- [#5244](https://github.com/Urigo/accounter-fullstack/pull/5244) [`31245bc`](https://github.com/Urigo/accounter-fullstack/commit/31245bc7ff43845e8dd30d20f49042ce5661f96d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Securities holdings can be narrowed to one account. The securities screen and a security's business
+  tab gain an account picker: "All accounts" keeps the combined view, and picking one recomputes the
+  positions (and, on the business tab, the execution history) from that account's executions only.
+  `securityHoldings` and `securityBusinessHistory` take an optional `financialAccountId`, and the new
+  `securityAccounts` query and `SecurityBusinessHistory.accounts` list the accounts securities were
+  traded in.
+
+- [#4841](https://github.com/Urigo/accounter-fullstack/pull/4841) [`6a8d251`](https://github.com/Urigo/accounter-fullstack/commit/6a8d2511dd05fc6dda0a0fec2795865b838c0678) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add **Reports → Securities Semi-Annual Report** (Income Tax Ordinance s.91(d)): the accountant's
+  seven-line letter in Hebrew with English subtitles, the calculation behind it, and appendices of
+  every sale and income record. A missing securities expense category can be set from the report's
+  issues. _Print / Save PDF_ prints it on A4 under a file name of the report's year and half.
+
+- [#4911](https://github.com/Urigo/accounter-fullstack/pull/4911) [`e3002e6`](https://github.com/Urigo/accounter-fullstack/commit/e3002e696f79c484e075eceb1bc532f4f88a0eb9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A Securities card in the admin business page's Admin tab shows the tenant's whole securities ledger
+  configuration in one place: the foreign-securities business, the sort code new securities tax
+  categories are created under, and the tax category of every securities key. A business owner or
+  accountant can assign, change or clear each setting, or create a missing tax category from its row
+  through the quick-fix dialog. Save sends only the changed fields, and a server-side validation
+  error is shown in the error toast. The card is hidden from other roles and on other businesses'
+  pages.
+
+- [#4669](https://github.com/Urigo/accounter-fullstack/pull/4669) [`e12d29b`](https://github.com/Urigo/accounter-fullstack/commit/e12d29bd67edffd02220d0f45d502c29352c7f08) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A charge's ledger errors now offer a quick-fix for each missing securities tax category (dividend
+  and bond interest income, withholding tax, gain/loss from sale of foreign securities): pick an
+  existing tax category, or create one under the securities sort code (optionally remembering that
+  sort code). The choice is saved for future securities charges and the charge's ledger is
+  regenerated with it.
+
+- [#5279](https://github.com/Urigo/accounter-fullstack/pull/5279) [`047fc3b`](https://github.com/Urigo/accounter-fullstack/commit/047fc3be314221dfdca5198a01b299cc0de97ca8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Tax category page: a Balance tab with the running balance of the current year, and a full-screen
+  ledger summary at `/tax-categories/:id/ledger`. The business Balance tab gains the same year filter,
+  defaulting to all years.
+
+- [#5280](https://github.com/Urigo/accounter-fullstack/pull/5280) [`2c7358f`](https://github.com/Urigo/accounter-fullstack/commit/2c7358f21ba439e4aef4478f498c3b43b2a2027e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Tax category page: a Businesses tab listing the businesses whose default is this category, with a
+  link into the businesses directory filtered by it.
+
+- [#5269](https://github.com/Urigo/accounter-fullstack/pull/5269) [`f7b153d`](https://github.com/Urigo/accounter-fullstack/commit/f7b153ddf6be216257e04c5db3d79edbbf16b58a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a read-only tax category page at `/tax-categories/:taxCategoryId`, with a header (name, status,
+  sort code, IRS code, creation month) and a Details tab. Tax category names on the Tax Categories
+  list now link to it.
+
+- [#5281](https://github.com/Urigo/accounter-fullstack/pull/5281) [`8f558a9`](https://github.com/Urigo/accounter-fullstack/commit/8f558a96335672e4a2a2cc4be69c744bfc1d7a17) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Tax category names link to the tax category page on the charges list, the charge matches and the
+  financial account cards.
+
+- [#4610](https://github.com/Urigo/accounter-fullstack/pull/4610) [`915b906`](https://github.com/Urigo/accounter-fullstack/commit/915b906c13b6668d49e94c817914c64a40929ad4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The VAT report summary card now shows the server's `summary`: the month's totals exactly as filed in
+  the PCN874 header.
+  
+  The card used to reduce the report rows itself, with its own definitions: taxable sales included
+  zero-VAT rows, "Equipment Inputs" was the pre-VAT amount of property expenses, and the total VAT
+  subtracted every expense row, including the entry types the PCN874 header leaves out. It now reads
+  `VatReportResult.summary` and computes nothing on its own.
+  
+  Labels follow the PCN874 meaning of each figure. "Taxable Sales Total" is now "Taxable Sales
+  Amount", "Equipment Inputs" is now "Equipment Inputs VAT" (a VAT amount, as filed), and "Total VAT
+  Amount" is now "Total VAT", marked as to pay or to receive. The card also shows "Other Inputs VAT"
+  and the sales and input record counts, and takes the currency from the server instead of assuming
+  ILS.
+  
+  Expect the numbers to change for some months. That is intended: where the card and the generated
+  PCN874 file disagreed, the card now shows what is filed. The summary always covers the whole month,
+  so it no longer changes with the charge type filter, and the card says so.
+
+### Patch Changes
+
+- [#4571](https://github.com/Urigo/accounter-fullstack/pull/4571) [`d394530`](https://github.com/Urigo/accounter-fullstack/commit/d394530d88cdc1243de19bd7a804acdc3fb26eac) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.28.2` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.28.2) (from `2.28.0`, in `dependencies`)
+    - Updated dependency [`@tanstack/react-table@9.2.5` ↗︎](https://www.npmjs.com/package/@tanstack/react-table/v/9.2.5) (from `9.2.4`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.5` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.5) (from `18.0.4`, in `dependencies`)
+    - Updated dependency [`react-day-picker@10.0.2` ↗︎](https://www.npmjs.com/package/react-day-picker/v/10.0.2) (from `10.0.1`, in `dependencies`)
+
+- [#4587](https://github.com/Urigo/accounter-fullstack/pull/4587) [`5520c9a`](https://github.com/Urigo/accounter-fullstack/commit/5520c9a303d38e3056183cc194914ac447bf9454) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.49.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.49.0) (from `1.48.0`, in `dependencies`)
+
+- [#4588](https://github.com/Urigo/accounter-fullstack/pull/4588) [`51ad19b`](https://github.com/Urigo/accounter-fullstack/commit/51ad19b3a67265cb64aeae1e1453ac69b73c0eeb) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`html2canvas-pro@2.5.1` ↗︎](https://www.npmjs.com/package/html2canvas-pro/v/2.5.1) (from `2.4.5`, in `dependencies`)
+
+- [#4593](https://github.com/Urigo/accounter-fullstack/pull/4593) [`dc1d52f`](https://github.com/Urigo/accounter-fullstack/commit/dc1d52f91eb54398fc55620a188c8c79760aae4f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.28.0` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.28.0) (from `2.27.0`, in `dependencies`)
+
+- [#4597](https://github.com/Urigo/accounter-fullstack/pull/4597) [`474239d`](https://github.com/Urigo/accounter-fullstack/commit/474239da1aac5ea507fd5feccddbf603e44fca8d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`pdfjs-dist@6.4.299` ↗︎](https://www.npmjs.com/package/pdfjs-dist/v/6.4.299) (from `6.3.289`, in `dependencies`)
+
+- [#4598](https://github.com/Urigo/accounter-fullstack/pull/4598) [`0d4ffe6`](https://github.com/Urigo/accounter-fullstack/commit/0d4ffe68419de4c4fab8e2a2e5c4cb873800ccc6) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`simple-icons@16.34.0` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.34.0) (from `16.33.0`, in `dependencies`)
+
+- [#4599](https://github.com/Urigo/accounter-fullstack/pull/4599) [`a73eb6a`](https://github.com/Urigo/accounter-fullstack/commit/a73eb6acfe3f61f96f84e1c7967caf4007288109) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.51.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.51.0) (from `1.49.0`, in `dependencies`)
+
+- [#4601](https://github.com/Urigo/accounter-fullstack/pull/4601) [`3743aff`](https://github.com/Urigo/accounter-fullstack/commit/3743aff712cf69e69333bbd4783ea30f1dd1fa97) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@tanstack/react-table@9.2.6` ↗︎](https://www.npmjs.com/package/@tanstack/react-table/v/9.2.6) (from `9.2.5`, in `dependencies`)
+
+- [#4608](https://github.com/Urigo/accounter-fullstack/pull/4608) [`5dda59a`](https://github.com/Urigo/accounter-fullstack/commit/5dda59ac30a23d721d39e36fe80fd64f0df35944) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.52.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.52.0) (from `1.51.0`, in `dependencies`)
+
+- [#4624](https://github.com/Urigo/accounter-fullstack/pull/4624) [`dbf9882`](https://github.com/Urigo/accounter-fullstack/commit/dbf988287aef6cb34dc090923db2d4f35d9e6ced) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`radix-ui@1.7.0` ↗︎](https://www.npmjs.com/package/radix-ui/v/1.7.0) (from `1.6.7`, in `dependencies`)
+
+- [#4634](https://github.com/Urigo/accounter-fullstack/pull/4634) [`9c833a1`](https://github.com/Urigo/accounter-fullstack/commit/9c833a1af7a27d9aa0677e8db3648f061ea98439) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@tanstack/react-table@9.2.8` ↗︎](https://www.npmjs.com/package/@tanstack/react-table/v/9.2.8) (from `9.2.6`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.7` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.7) (from `18.0.5`, in `dependencies`)
+    - Updated dependency [`html2canvas-pro@2.5.2` ↗︎](https://www.npmjs.com/package/html2canvas-pro/v/2.5.2) (from `2.5.1`, in `dependencies`)
+
+- [#4645](https://github.com/Urigo/accounter-fullstack/pull/4645) [`5097b5e`](https://github.com/Urigo/accounter-fullstack/commit/5097b5e719d058a7c84c0fe55a6d099289ec1e68) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@mui/material@9.5.0` ↗︎](https://www.npmjs.com/package/@mui/material/v/9.5.0) (from `9.4.0`, in `dependencies`)
+
+- [#4650](https://github.com/Urigo/accounter-fullstack/pull/4650) [`17d79c9`](https://github.com/Urigo/accounter-fullstack/commit/17d79c9a794f164297bef2330e87062ce0bc5172) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.55.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.55.0) (from `1.52.0`, in `dependencies`)
+
+- [#4654](https://github.com/Urigo/accounter-fullstack/pull/4654) [`e75b439`](https://github.com/Urigo/accounter-fullstack/commit/e75b43955e8b161cbd859aeb4ef33d546e0ff69e) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`simple-icons@16.35.0` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.35.0) (from `16.34.0`, in `dependencies`)
+
+- [#4656](https://github.com/Urigo/accounter-fullstack/pull/4656) [`d316b7b`](https://github.com/Urigo/accounter-fullstack/commit/d316b7bc167a0a0a0857ce937578e41510c51f35) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`react-hook-form@7.90.0` ↗︎](https://www.npmjs.com/package/react-hook-form/v/7.90.0) (from `7.89.0`, in `dependencies`)
+
+- [#4663](https://github.com/Urigo/accounter-fullstack/pull/4663) [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`zod@4.6.7` ↗︎](https://www.npmjs.com/package/zod/v/4.6.7) (from `4.6.5`, in `dependencies`)
+
+- [#4668](https://github.com/Urigo/accounter-fullstack/pull/4668) [`9666151`](https://github.com/Urigo/accounter-fullstack/commit/966615176f3ba7343ae267d244fd6cf8f21fe034) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`radix-ui@1.8.1` ↗︎](https://www.npmjs.com/package/radix-ui/v/1.8.1) (from `1.7.0`, in `dependencies`)
+
+- [#4683](https://github.com/Urigo/accounter-fullstack/pull/4683) [`088fa89`](https://github.com/Urigo/accounter-fullstack/commit/088fa89321fc57dac3766097a9fd3cdabb2042b9) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@tanstack/react-table@9.3.1` ↗︎](https://www.npmjs.com/package/@tanstack/react-table/v/9.3.1) (from `9.2.8`, in `dependencies`)
+
+- [#4684](https://github.com/Urigo/accounter-fullstack/pull/4684) [`8a9c5be`](https://github.com/Urigo/accounter-fullstack/commit/8a9c5be6042af604d8ca8058aa1a0b0965579cfc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.58.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.58.0) (from `1.55.0`, in `dependencies`)
+
+- [#4694](https://github.com/Urigo/accounter-fullstack/pull/4694) [`eebf9fb`](https://github.com/Urigo/accounter-fullstack/commit/eebf9fb4ff14f444e27f5b80697d046098b16c76) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.57.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.57.0) (from `1.55.0`, in `dependencies`)
+
+- [#4725](https://github.com/Urigo/accounter-fullstack/pull/4725) [`6a5f5b6`](https://github.com/Urigo/accounter-fullstack/commit/6a5f5b68ac675498cc3164ffc960d20c5524623c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@5.9.2` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/5.9.2) (from `5.9.1`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.8` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.8) (from `18.0.7`, in `dependencies`)
+    - Updated dependency [`react@19.3.1` ↗︎](https://www.npmjs.com/package/react/v/19.3.1) (from `19.3.0`, in `dependencies`)
+    - Updated dependency [`react-dom@19.3.1` ↗︎](https://www.npmjs.com/package/react-dom/v/19.3.1) (from `19.3.0`, in `dependencies`)
+
+- [#4735](https://github.com/Urigo/accounter-fullstack/pull/4735) [`7f7ba52`](https://github.com/Urigo/accounter-fullstack/commit/7f7ba5207ac712488aa318477d54145e19c67079) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.58.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.58.0) (from `1.57.0`, in `dependencies`)
+
+- [#4739](https://github.com/Urigo/accounter-fullstack/pull/4739) [`e016edf`](https://github.com/Urigo/accounter-fullstack/commit/e016edf873da7b3018c4ab6a1b5e97e3fca3feac) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.61.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.61.0) (from `1.58.0`, in `dependencies`)
+
+- [#4741](https://github.com/Urigo/accounter-fullstack/pull/4741) [`780fb53`](https://github.com/Urigo/accounter-fullstack/commit/780fb535e6bddc17be536b36f5f2cafc27231762) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@6.0.0` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/6.0.0) (from `5.9.2`, in `dependencies`)
+
+- [#4771](https://github.com/Urigo/accounter-fullstack/pull/4771) [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`chart.js@4.6.1` ↗︎](https://www.npmjs.com/package/chart.js/v/4.6.1) (from `4.5.1`, in `dependencies`)
+    - Updated dependency [`react-hook-form@7.91.0` ↗︎](https://www.npmjs.com/package/react-hook-form/v/7.91.0) (from `7.90.0`, in `dependencies`)
+    - Updated dependency [`zustand@5.0.16` ↗︎](https://www.npmjs.com/package/zustand/v/5.0.16) (from `5.0.15`, in `dependencies`)
+
+- [#4772](https://github.com/Urigo/accounter-fullstack/pull/4772) [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`chart.js@4.6.1` ↗︎](https://www.npmjs.com/package/chart.js/v/4.6.1) (from `4.5.1`, in `dependencies`)
+    - Updated dependency [`react-hook-form@7.91.0` ↗︎](https://www.npmjs.com/package/react-hook-form/v/7.91.0) (from `7.90.0`, in `dependencies`)
+    - Updated dependency [`zustand@5.0.16` ↗︎](https://www.npmjs.com/package/zustand/v/5.0.16) (from `5.0.15`, in `dependencies`)
+
+- [#4773](https://github.com/Urigo/accounter-fullstack/pull/4773) [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`chart.js@4.6.1` ↗︎](https://www.npmjs.com/package/chart.js/v/4.6.1) (from `4.5.1`, in `dependencies`)
+    - Updated dependency [`react-hook-form@7.91.0` ↗︎](https://www.npmjs.com/package/react-hook-form/v/7.91.0) (from `7.90.0`, in `dependencies`)
+    - Updated dependency [`zustand@5.0.16` ↗︎](https://www.npmjs.com/package/zustand/v/5.0.16) (from `5.0.15`, in `dependencies`)
+
+- [#4780](https://github.com/Urigo/accounter-fullstack/pull/4780) [`793503f`](https://github.com/Urigo/accounter-fullstack/commit/793503fb68471a79873c86f572509f783230935f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@6.0.0` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/6.0.0) (from `5.9.2`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.61.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.61.0) (from `1.58.0`, in `dependencies`)
+
+- [#4782](https://github.com/Urigo/accounter-fullstack/pull/4782) [`12a3ede`](https://github.com/Urigo/accounter-fullstack/commit/12a3ede0448264b9d8c68d51a7ffb5126297d6bb) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`zustand@5.0.16` ↗︎](https://www.npmjs.com/package/zustand/v/5.0.16) (from `5.0.15`, in `dependencies`)
+
+- [#4799](https://github.com/Urigo/accounter-fullstack/pull/4799) [`5fef4f2`](https://github.com/Urigo/accounter-fullstack/commit/5fef4f28da8b40d0f4ee44cecf76bd83a32442f3) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`chart.js@4.6.1` ↗︎](https://www.npmjs.com/package/chart.js/v/4.6.1) (from `4.5.1`, in `dependencies`)
+
+- [#4805](https://github.com/Urigo/accounter-fullstack/pull/4805) [`58706cd`](https://github.com/Urigo/accounter-fullstack/commit/58706cdbdb2a69e3c4b0a1f360645216c3314c1c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`react-hook-form@7.91.0` ↗︎](https://www.npmjs.com/package/react-hook-form/v/7.91.0) (from `7.90.0`, in `dependencies`)
+
+- [#4808](https://github.com/Urigo/accounter-fullstack/pull/4808) [`1df0199`](https://github.com/Urigo/accounter-fullstack/commit/1df0199e1c074204e967ac04af3e9dea08dc64cc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`dotenv@18.0.9` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.9) (from `18.0.8`, in `dependencies`)
+
+- [#4815](https://github.com/Urigo/accounter-fullstack/pull/4815) [`087d062`](https://github.com/Urigo/accounter-fullstack/commit/087d062efe00edb37346c3b7938a1d6fc991296b) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`simple-icons@16.36.0` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.36.0) (from `16.35.0`, in `dependencies`)
+
+- [#4851](https://github.com/Urigo/accounter-fullstack/pull/4851) [`3280ad8`](https://github.com/Urigo/accounter-fullstack/commit/3280ad8df1a6a7002a2a7ce827d6d64fd1dc29e8) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.29.0` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.29.0) (from `2.28.2`, in `dependencies`)
+
+- [#4852](https://github.com/Urigo/accounter-fullstack/pull/4852) [`01e40b4`](https://github.com/Urigo/accounter-fullstack/commit/01e40b425bc4b3a55cba5a59552995b02d610709) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.62.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.62.0) (from `1.61.0`, in `dependencies`)
+
+- [#4858](https://github.com/Urigo/accounter-fullstack/pull/4858) [`0c9a9e5`](https://github.com/Urigo/accounter-fullstack/commit/0c9a9e5ba46b1cd7e2ba17fd50d1d9b9b0d7d11d) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@7.0.6` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/7.0.6) (from `7.0.5`, in `dependencies`)
+
+- [#4860](https://github.com/Urigo/accounter-fullstack/pull/4860) [`37ac2cf`](https://github.com/Urigo/accounter-fullstack/commit/37ac2cf626f029221150149f3c16b6b76d3a0477) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.29.0` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.29.0) (from `2.28.2`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.9` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.9) (from `18.0.8`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.62.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.62.0) (from `1.61.0`, in `dependencies`)
+    - Updated dependency [`simple-icons@16.36.0` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.36.0) (from `16.35.0`, in `dependencies`)
+
+- [#4874](https://github.com/Urigo/accounter-fullstack/pull/4874) [`1dec193`](https://github.com/Urigo/accounter-fullstack/commit/1dec19379335c45fe21a7d4bd7667921783ac8da) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@6.0.2` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/6.0.2) (from `6.0.0`, in `dependencies`)
+    - Updated dependency [`react-router-dom@7.18.5` ↗︎](https://www.npmjs.com/package/react-router-dom/v/7.18.5) (from `7.18.4`, in `dependencies`)
+
+- [#4875](https://github.com/Urigo/accounter-fullstack/pull/4875) [`b924834`](https://github.com/Urigo/accounter-fullstack/commit/b924834c279b90834c839d760f6da1ae9cdcd386) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+
+- [#4882](https://github.com/Urigo/accounter-fullstack/pull/4882) [`3aa073e`](https://github.com/Urigo/accounter-fullstack/commit/3aa073e5f3aec1d64953283fd5d6f81e4fca4bb7) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.30.0` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.30.0) (from `2.29.0`, in `dependencies`)
+
+- [#4883](https://github.com/Urigo/accounter-fullstack/pull/4883) [`c0742d5`](https://github.com/Urigo/accounter-fullstack/commit/c0742d56f56db5348862b128d064d53d883a3d05) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`html2canvas-pro@2.6.0` ↗︎](https://www.npmjs.com/package/html2canvas-pro/v/2.6.0) (from `2.5.2`, in `dependencies`)
+
+- [#4887](https://github.com/Urigo/accounter-fullstack/pull/4887) [`035d6d2`](https://github.com/Urigo/accounter-fullstack/commit/035d6d20b9272fd5d5e631ea22cb597737be75df) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@7.0.5` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/7.0.5) (from `6.0.2`, in `dependencies`)
+
+- [#4889](https://github.com/Urigo/accounter-fullstack/pull/4889) [`f2badae`](https://github.com/Urigo/accounter-fullstack/commit/f2badae18d859d2d43594b5179579664fe32a3c6) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`pdfjs-dist@6.5.438` ↗︎](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438) (from `6.4.299`, in `dependencies`)
+
+- [#4894](https://github.com/Urigo/accounter-fullstack/pull/4894) [`aceaaf6`](https://github.com/Urigo/accounter-fullstack/commit/aceaaf6e20b5f77623489edd58ce5dc10cde0969) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.30.0` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.30.0) (from `2.29.0`, in `dependencies`)
+    - Updated dependency [`@hookform/resolvers@6.0.2` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/6.0.2) (from `6.0.0`, in `dependencies`)
+    - Updated dependency [`html2canvas-pro@2.6.0` ↗︎](https://www.npmjs.com/package/html2canvas-pro/v/2.6.0) (from `2.5.2`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+    - Updated dependency [`react-router-dom@7.18.5` ↗︎](https://www.npmjs.com/package/react-router-dom/v/7.18.5) (from `7.18.4`, in `dependencies`)
+
+- [#4895](https://github.com/Urigo/accounter-fullstack/pull/4895) [`22fa0ec`](https://github.com/Urigo/accounter-fullstack/commit/22fa0ec02054f9286449c18253315fdad8394650) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.30.0` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.30.0) (from `2.29.0`, in `dependencies`)
+    - Updated dependency [`@hookform/resolvers@6.0.2` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/6.0.2) (from `6.0.0`, in `dependencies`)
+    - Updated dependency [`html2canvas-pro@2.6.0` ↗︎](https://www.npmjs.com/package/html2canvas-pro/v/2.6.0) (from `2.5.2`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+    - Updated dependency [`react-router-dom@7.18.5` ↗︎](https://www.npmjs.com/package/react-router-dom/v/7.18.5) (from `7.18.4`, in `dependencies`)
+
+- [#4896](https://github.com/Urigo/accounter-fullstack/pull/4896) [`c1a9d43`](https://github.com/Urigo/accounter-fullstack/commit/c1a9d43cc77faa4b88ab8a9b0322d8dfe39c1a97) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@auth0/auth0-react@2.30.0` ↗︎](https://www.npmjs.com/package/@auth0/auth0-react/v/2.30.0) (from `2.29.0`, in `dependencies`)
+    - Updated dependency [`@hookform/resolvers@6.0.2` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/6.0.2) (from `6.0.0`, in `dependencies`)
+    - Updated dependency [`html2canvas-pro@2.6.0` ↗︎](https://www.npmjs.com/package/html2canvas-pro/v/2.6.0) (from `2.5.2`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+    - Updated dependency [`react-router-dom@7.18.5` ↗︎](https://www.npmjs.com/package/react-router-dom/v/7.18.5) (from `7.18.4`, in `dependencies`)
+
+- [#4900](https://github.com/Urigo/accounter-fullstack/pull/4900) [`3215f80`](https://github.com/Urigo/accounter-fullstack/commit/3215f80bcd749eb68768c5722d772d8f107275a0) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.67.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.67.0) (from `1.66.0`, in `dependencies`)
+
+- [#4913](https://github.com/Urigo/accounter-fullstack/pull/4913) [`0331df4`](https://github.com/Urigo/accounter-fullstack/commit/0331df4e3289bbce5a5dc236b09732d5ed35a892) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.67.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.67.0) (from `1.66.0`, in `dependencies`)
+
+- [#4914](https://github.com/Urigo/accounter-fullstack/pull/4914) [`89ae7a9`](https://github.com/Urigo/accounter-fullstack/commit/89ae7a990e6c9bc2c24843b7c26b7eeb3fdbd404) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`dotenv@18.0.10` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.10) (from `18.0.9`, in `dependencies`)
+    - Updated dependency [`html2canvas-pro@2.6.4` ↗︎](https://www.npmjs.com/package/html2canvas-pro/v/2.6.4) (from `2.6.0`, in `dependencies`)
+
+- [#4915](https://github.com/Urigo/accounter-fullstack/pull/4915) [`5f90cfa`](https://github.com/Urigo/accounter-fullstack/commit/5f90cfad6094a548ca17bebfba12808bdad1f7c6) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.68.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.68.0) (from `1.67.0`, in `dependencies`)
+
+- [#4923](https://github.com/Urigo/accounter-fullstack/pull/4923) [`40572a6`](https://github.com/Urigo/accounter-fullstack/commit/40572a61467039821782104d41c45ed10faa2448) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`graphql@16.15.0` ↗︎](https://www.npmjs.com/package/graphql/v/16.15.0) (from `16.14.2`, in `dependencies`)
+
+- [#4930](https://github.com/Urigo/accounter-fullstack/pull/4930) [`5c9ff62`](https://github.com/Urigo/accounter-fullstack/commit/5c9ff62119425f5c30e6ab90f19b60c813e77e10) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`zustand@5.1.0` ↗︎](https://www.npmjs.com/package/zustand/v/5.1.0) (from `5.0.16`, in `dependencies`)
+
+- [#4935](https://github.com/Urigo/accounter-fullstack/pull/4935) [`4fe7181`](https://github.com/Urigo/accounter-fullstack/commit/4fe7181fb8242420a8a7dc1d58bfdd3ca2b159e1) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`simple-icons@16.37.0` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.37.0) (from `16.36.0`, in `dependencies`)
+
+- [#4940](https://github.com/Urigo/accounter-fullstack/pull/4940) [`b9a2faa`](https://github.com/Urigo/accounter-fullstack/commit/b9a2faa54e5630c31a651f2b33c6e7d7f3a36249) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.73.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.73.0) (from `1.68.0`, in `dependencies`)
+
+- [#4944](https://github.com/Urigo/accounter-fullstack/pull/4944) [`f8c8a19`](https://github.com/Urigo/accounter-fullstack/commit/f8c8a19c958ae9775dae627a2f2ecd34830a98e9) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`react-hook-form@7.92.0` ↗︎](https://www.npmjs.com/package/react-hook-form/v/7.92.0) (from `7.91.0`, in `dependencies`)
+
+- [#4949](https://github.com/Urigo/accounter-fullstack/pull/4949) [`42d6431`](https://github.com/Urigo/accounter-fullstack/commit/42d64314848ca0fa680e3c34a015a7ff081b0e60) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@7.0.6` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/7.0.6) (from `7.0.5`, in `dependencies`)
+
+- [#4974](https://github.com/Urigo/accounter-fullstack/pull/4974) [`85a6511`](https://github.com/Urigo/accounter-fullstack/commit/85a6511641c0f0b5d3d7701ec26ae5affc3d0cdc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`simple-icons@16.38.0` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.38.0) (from `16.37.0`, in `dependencies`)
+
+- [#4984](https://github.com/Urigo/accounter-fullstack/pull/4984) [`c256a10`](https://github.com/Urigo/accounter-fullstack/commit/c256a10b3ec6d0a493ccaff3c345ae1d6fa827cd) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@7.0.7` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/7.0.7) (from `7.0.6`, in `dependencies`)
+
+- [#5010](https://github.com/Urigo/accounter-fullstack/pull/5010) [`922bfe5`](https://github.com/Urigo/accounter-fullstack/commit/922bfe5d08ba573620287df3f3243e4a098ece57) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.74.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.74.0) (from `1.73.0`, in `dependencies`)
+
+- [#5040](https://github.com/Urigo/accounter-fullstack/pull/5040) [`8feadb5`](https://github.com/Urigo/accounter-fullstack/commit/8feadb5300b7ea7d53faa9dafc61d650d5ad7dd8) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`recharts@3.11.0` ↗︎](https://www.npmjs.com/package/recharts/v/3.11.0) (from `3.10.1`, in `dependencies`)
+
+- [#5089](https://github.com/Urigo/accounter-fullstack/pull/5089) [`5f1019d`](https://github.com/Urigo/accounter-fullstack/commit/5f1019dc4824e63e9151fc5f2d629f4aa38b4e15) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.76.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.76.0) (from `1.74.0`, in `dependencies`)
+
+- [#5111](https://github.com/Urigo/accounter-fullstack/pull/5111) [`eae42de`](https://github.com/Urigo/accounter-fullstack/commit/eae42de930fa83503321b4249e3de71e9ef7824f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@hookform/resolvers@7.0.8` ↗︎](https://www.npmjs.com/package/@hookform/resolvers/v/7.0.8) (from `7.0.7`, in `dependencies`)
+    - Updated dependency [`react-router-dom@7.18.6` ↗︎](https://www.npmjs.com/package/react-router-dom/v/7.18.6) (from `7.18.5`, in `dependencies`)
+    - Updated dependency [`simple-icons@16.38.1` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.38.1) (from `16.38.0`, in `dependencies`)
+    - Updated dependency [`tailwind-merge@3.7.1` ↗︎](https://www.npmjs.com/package/tailwind-merge/v/3.7.1) (from `3.7.0`, in `dependencies`)
+
+- [#5142](https://github.com/Urigo/accounter-fullstack/pull/5142) [`fe76576`](https://github.com/Urigo/accounter-fullstack/commit/fe7657671017d45ae72f16f7589c0bb9e711fa19) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.77.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.77.0) (from `1.76.0`, in `dependencies`)
+
+- [#5147](https://github.com/Urigo/accounter-fullstack/pull/5147) [`b560142`](https://github.com/Urigo/accounter-fullstack/commit/b5601427788b465196b5da6ea47660c20f626a1a) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@mui/material@9.6.0` ↗︎](https://www.npmjs.com/package/@mui/material/v/9.6.0) (from `9.5.0`, in `dependencies`)
+
+- [#5154](https://github.com/Urigo/accounter-fullstack/pull/5154) [`9901e99`](https://github.com/Urigo/accounter-fullstack/commit/9901e994992d150d991480fad7d6768dba30af79) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.78.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.78.0) (from `1.77.0`, in `dependencies`)
+
+- [#5167](https://github.com/Urigo/accounter-fullstack/pull/5167) [`2009156`](https://github.com/Urigo/accounter-fullstack/commit/2009156c7a94719917dfb24f36bc62ef52726e27) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.79.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.79.0) (from `1.78.0`, in `dependencies`)
+
+- [#5179](https://github.com/Urigo/accounter-fullstack/pull/5179) [`2d2c7ea`](https://github.com/Urigo/accounter-fullstack/commit/2d2c7ea6cd46a067cffd118dc58048c4e9dd7ae2) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Added dependency [`@urql/exchange-graphcache@9.0.2` ↗︎](https://www.npmjs.com/package/@urql/exchange-graphcache/v/9.0.2) (to `dependencies`)
+    - Added dependency [`wonka@6.3.6` ↗︎](https://www.npmjs.com/package/wonka/v/6.3.6) (to `dependencies`)
+
+- [#5226](https://github.com/Urigo/accounter-fullstack/pull/5226) [`fbabe11`](https://github.com/Urigo/accounter-fullstack/commit/fbabe118302cbbf96ca2b26f8cda64f3155ab924) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`simple-icons@16.39.0` ↗︎](https://www.npmjs.com/package/simple-icons/v/16.39.0) (from `16.38.1`, in `dependencies`)
+
+- [#5283](https://github.com/Urigo/accounter-fullstack/pull/5283) [`ff2afb7`](https://github.com/Urigo/accounter-fullstack/commit/ff2afb7293da3931b1334965f098cebb866dace0) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.85.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.85.0) (from `1.79.0`, in `dependencies`)
+
+- [#5343](https://github.com/Urigo/accounter-fullstack/pull/5343) [`03b5933`](https://github.com/Urigo/accounter-fullstack/commit/03b593392b6719010076423f38e569fa7b1749b7) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Added dependency [`meros@1.3.2` ↗︎](https://www.npmjs.com/package/meros/v/1.3.2) (to `dependencies`)
+    - Added dependency [`react-relay@21.0.1` ↗︎](https://www.npmjs.com/package/react-relay/v/21.0.1) (to `dependencies`)
+    - Added dependency [`relay-runtime@21.0.1` ↗︎](https://www.npmjs.com/package/relay-runtime/v/21.0.1) (to `dependencies`)
+
+- [#5344](https://github.com/Urigo/accounter-fullstack/pull/5344) [`c729459`](https://github.com/Urigo/accounter-fullstack/commit/c7294598f485a5c0a9fccd620ef22147773fbf60) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Removed dependency [`@urql/exchange-graphcache@9.0.2` ↗︎](https://www.npmjs.com/package/@urql/exchange-graphcache/v/9.0.2) (from `dependencies`)
+
+- [#5343](https://github.com/Urigo/accounter-fullstack/pull/5343) [`03b5933`](https://github.com/Urigo/accounter-fullstack/commit/03b593392b6719010076423f38e569fa7b1749b7) Thanks [@Urigo](https://github.com/Urigo)! - The All Charges screen reads the server through Relay, and its list loads as it is scrolled: the
+  first 30 charges show, and the next 30 load when the end of the list comes into view. The pager and
+  the page number in the URL are gone; an old link that carries one opens the start of the list. A
+  filter shown a moment ago comes back as it was left, without a request. Every other screen still
+  uses urql.
+
+- [#5004](https://github.com/Urigo/accounter-fullstack/pull/5004) [`275b0d0`](https://github.com/Urigo/accounter-fullstack/commit/275b0d04b8abdb158553afc8f9140ad2803ef554) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit workflow: the dynamic report actions (Balance Sheet, Profit and Loss, Create Dynamic
+  Report Template) now open in a new browser tab instead of replacing the workflow screen.
+
+- [#5096](https://github.com/Urigo/accounter-fullstack/pull/5096) [`4d5ba86`](https://github.com/Urigo/accounter-fullstack/commit/4d5ba86a6d01a92bc48d13f2b1bebb4fd51d15ab) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit workflow: current tax is never negative. In a loss year the tax-expense charge books
+  no tax entry (it used to book the absolute value of the negative tax as an expense and a liability),
+  step 4 still finds the ledger-less tax charge, and the tax report shows tax 0 with the taxable loss.
+  New `TaxReportYear.taxableLoss` and `TaxReportYear.mixedRateLoss` fields; the report warns when
+  regular-rate and preferred-rate (sort code 991) incomes have opposite signs.
+
+- [#5082](https://github.com/Urigo/accounter-fullstack/pull/5082) [`e3ca840`](https://github.com/Urigo/accounter-fullstack/commit/e3ca84039e7015d4dd1443e81c95913053bd2119) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit step 1 (Validate All Charges) no longer reports "1 need attention" when the charge
+  counts were never fetched. With a manual override saved, the counts are not loaded automatically,
+  so the step now shows "Not checked" until Revalidate or Refresh is pressed; Refresh was also stuck
+  disabled in that state. "Review Charges" opens the filtered charges list in a new tab.
+
+- [#5310](https://github.com/Urigo/accounter-fullstack/pull/5310) [`119e9e8`](https://github.com/Urigo/accounter-fullstack/commit/119e9e870422da98896336d2c2baf537ec2207fc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: a deposit timeline warning that the server reports both on the deposit and on one of
+  its events is shown once instead of twice.
+
+- [#5311](https://github.com/Urigo/accounter-fullstack/pull/5311) [`284342f`](https://github.com/Urigo/accounter-fullstack/commit/284342f33039a6814d96653fe5578b533f1282b8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits table: list an event's capitalized interest, tax and revaluation rows right after
+  the event's transfer, instead of before it
+
+- [#5130](https://github.com/Urigo/accounter-fullstack/pull/5130) [`887c77d`](https://github.com/Urigo/accounter-fullstack/commit/887c77db0f8bb93cce7a4b2c6e7f2cddee826444) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: new `BankDeposit.timeline` (per-event principal flow, revaluation, capitalized
+  interest, tax withheld, balance after, and where the figures come from: bank report, allocated or
+  inferred), plus the bank tax rows of the deposit's account that match no deposit event. The deposit
+  transactions table shows the capitalized interest, tax and revaluation rows in line, so the balance
+  closes at zero, and warns about unmatched bank tax rows.
+
+- [#5148](https://github.com/Urigo/accounter-fullstack/pull/5148) [`3bec147`](https://github.com/Urigo/accounter-fullstack/commit/3bec14792deb60f3b17da7bef24fea3cd497cc0c) Thanks [@Urigo](https://github.com/Urigo)! - Fewer round trips on every load and page change. The app's boot request now also reads `viewer`,
+  so for a provisioned user the onboarding guard no longer sends its own `Viewer` query (which went
+  out twice per load, the second time after the boot request). GraphQL operations go to one URL as
+  POST, and the API lets browsers cache a CORS preflight for two hours, so a new page or filter no
+  longer pays a preflight round trip before its request.
+
+- [#5276](https://github.com/Urigo/accounter-fullstack/pull/5276) [`3655295`](https://github.com/Urigo/accounter-fullstack/commit/36552954eb2f5095933467cc6ce32a02159e8f99) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The business Ledger tab now reads `ledgerRecordsByFilters` instead of
+  `ledgerRecordsByFinancialEntity`. It also lists the records where the business sits in the second
+  credit account (`credit_entity2`), which the old query never matched, and is scoped to the
+  businesses in the active read scope. The tab is now capped at 10,000 records, listed oldest first,
+  and a notice says so when the list stops at that cap (newer records may be missing).
+  `ledgerRecordsByFinancialEntity` is deprecated in favour of `ledgerRecordsByFilters`; its behaviour
+  is unchanged.
+
+- [#5265](https://github.com/Urigo/accounter-fullstack/pull/5265) [`8ed4cb5`](https://github.com/Urigo/accounter-fullstack/commit/8ed4cb50f81bcbec912b473d36b8e4ef604daf94) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The business page now shows changes right after they are saved: it re-runs the route's loader
+  instead of refetching a query the screen never rendered. Switching tabs no longer re-fetches the
+  business, because the route skips reloading when only the `?tab=` search parameter changes
+  (`shouldRevalidateEntityScreen`).
+
+- [#4857](https://github.com/Urigo/accounter-fullstack/pull/4857) [`a76637e`](https://github.com/Urigo/accounter-fullstack/commit/a76637e0702b6af278a8aa3d8469d9f09090e6a8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Issued invoice-receipts can be cancelled with a credit invoice, like invoices. "Issue Document out
+  of This Document" is now offered for an invoice-receipt even once it is closed (Green Invoice issues
+  them closed), and drafts a credit invoice that cancels it. `newDocumentDraftByDocument` takes an
+  optional `type`; a `CREDIT_INVOICE` draft now sends `linkType: CANCEL` to Green Invoice, carries no
+  payment lines and no date (Green Invoice dates it on issue), and the original is recorded as
+  `CANCELLED_BY_OTHER_DOC` instead of `CLOSED`. The issue form keeps the link type in step with the
+  document type, and the server rejects a cancelling link on anything but a credit invoice. For a
+  partial credit, a "Cancel the original document" switch in the issue form downgrades the credit
+  invoice to a plain link; issuing a linked document now only closes linked documents that are still
+  open.
+
+- [#4764](https://github.com/Urigo/accounter-fullstack/pull/4764) [`c659e6f`](https://github.com/Urigo/accounter-fullstack/commit/c659e6f3188c39a255c85c3a02c112b3dcf9234a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Approving a transaction's suggested counterparty (or creating a new business for it) in a charge's
+  transactions table now refetches the charge, instead of leaving it stale until the page reloads.
+
+- [#5346](https://github.com/Urigo/accounter-fullstack/pull/5346) [`6fcd459`](https://github.com/Urigo/accounter-fullstack/commit/6fcd45905c38679a6cf304cae5d76015429e3aa4) Thanks [@Urigo](https://github.com/Urigo)! - On the All Charges screen, the details under an expanded row are read through Relay. Details that
+  were opened before show at once when the row is opened again, and are brought up to date in the
+  background. After an action in the details they update in place, without the sections collapsing.
+  With every row expanded, one request brings the details of each 30 rows as they load.
+
+- [#4848](https://github.com/Urigo/accounter-fullstack/pull/4848) [`ed47597`](https://github.com/Urigo/accounter-fullstack/commit/ed47597d0495b170b217b2f8e9772df5ad4a548c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Charge mutations now return the charge's new state, not just its id. `updateCharge`,
+  `batchUpdateCharges`, `mergeCharges` and `batchUpdateChargesTags` select the charges table row's
+  eagerly-loaded fields (the new `ChargeMutationResultFields` fragment), a prerequisite for the
+  normalized client cache. `mergeCharges` also stops responding with the base charge as it was loaded
+  before the update and merge, which showed the pre-merge description, approval and type whenever the
+  approval wasn't degraded.
+
+- [#5164](https://github.com/Urigo/accounter-fullstack/pull/5164) [`89ed57c`](https://github.com/Urigo/accounter-fullstack/commit/89ed57c0b80960e25d0f54a11754331645b7d033) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Charges screen: a charge now refreshes once a document upload to it finishes. Dropping files on a
+  row's "More info" cell refetches the row. After a drop or an action from the row's actions menu, the
+  expansion refreshes too, including in expand-all mode, where the row refetch used to leave the
+  batched expansion stale. This also covers a row collapsed while expand-all is on, so it shows the
+  new documents once expanded again. The "Upload Documents" modal, the upload form and the payroll
+  upload refresh only after something was actually uploaded. A failed upload no longer triggers a
+  refresh, and a failed payroll upload keeps its form open.
+
+- [#4795](https://github.com/Urigo/accounter-fullstack/pull/4795) [`fec829a`](https://github.com/Urigo/accounter-fullstack/commit/fec829a0a24a5802bed25f2a9631110a7039d502) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The charge's Foreign Securities panel now falls back to the security's business when the bank's
+  reference list has no entry for its key. That happens for securities closed out before the list was
+  scraped, such as a redeemed bond. The panel shows the business's name, symbol and descriptor badges
+  instead of a "not found" message, and leads with the ISIN in both cases. The security's name links
+  straight to its business's Security tab. The panel and the Security tab now share one heading
+  component, so the two show a security the same way.
+
+- [#4794](https://github.com/Urigo/accounter-fullstack/pull/4794) [`488cf25`](https://github.com/Urigo/accounter-fullstack/commit/488cf25e9fb536ffe527d377a8eaec0e16941840) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The charge security header now takes its "Foreign" badge from the security business, judged
+  against the tenant's locality, instead of the bank's raw flag.
+  `Security.isForeign` is deprecated in favor of `ChargeSecurity.securityBusiness.isForeign`.
+
+- [#4665](https://github.com/Urigo/accounter-fullstack/pull/4665) [`f762f79`](https://github.com/Urigo/accounter-fullstack/commit/f762f7986dcd7735b18c3d3c1aa18a2ad87098b7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix back / forward and "Clear all" on the charges and documents pages.
+  
+  - **Back / forward** now restore the filter on All Charges, Missing Info, Ledger Validation,
+    Accountant Approvals and Documents, and on the two paginated charges screens (All Charges and
+    Missing Info) the page along with it. Before, going back after paging or re-filtering left the
+    list where it was, and could push a stale entry that wiped the forward history.
+  - **One history entry per change.** Applying a filter used to add two entries (one for the filter,
+    one for resetting the page), and Accountant Approvals added one just for being opened.
+  - **"Clear all" and "Reset" in the charges filters** now clear what they show. A dialog opened over
+    an applied filter used to keep fields like owners and the date range in the form state, so Apply
+    sent them again.
+  - Filters in the URL are validated when the page reads them, so a stale or hand-edited link falls
+    back to no filter instead of failing the query.
+  
+  On All Charges, Ledger Validation and Documents, going back to an entry with no filter shows the
+  unfiltered state again instead of the previous filter's results. On Documents this includes
+  "Clear", which now empties the list instead of loading every document, the same as opening the page
+  without a filter.
+
+- [#5165](https://github.com/Urigo/accounter-fullstack/pull/5165) [`c5c0c97`](https://github.com/Urigo/accounter-fullstack/commit/c5c0c9751e15b3e645e6c41df41cb08ab906deef) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Charges filters: a date range or owner the user cleared stays cleared when the filters dialog is
+  reopened, including after a reload or from a shared link. Before, the dialog filled the default
+  last-year range and the admin-business owner back in, so applying again quietly re-limited the
+  results. The defaults now only seed a fresh visit with no filter applied, and "Reset" still restores
+  them.
+
+- [#5179](https://github.com/Urigo/accounter-fullstack/pull/5179) [`2d2c7ea`](https://github.com/Urigo/accounter-fullstack/commit/2d2c7ea6cd46a067cffd118dc58048c4e9dd7ae2) Thanks [@Urigo](https://github.com/Urigo)! - The All Charges list now keeps its charges in a normalized client cache (urql Graphcache), so a row
+  shows an edit from the save's own result. Setting the accountant status or accepting suggested tags
+  no longer refetches the row. Only the charges-list operations go through the cache; every other
+  screen behaves as before. Each charges-table cell has its own GraphQL fragment, and charge mutations
+  return those fragments.
+
+- [#5120](https://github.com/Urigo/accounter-fullstack/pull/5120) [`b44a348`](https://github.com/Urigo/accounter-fullstack/commit/b44a348797daf565f5772891190285c0d99a9b6a) Thanks [@Urigo](https://github.com/Urigo)! - All Charges shows its first rows sooner on a cold load: a route loader starts the list query as soon
+  as the app has a token, instead of waiting for the lazy screen to mount (about 300 ms later, because
+  React holds a resolved Suspense boundary back), and the screen takes over the request in flight.
+
+- [#4891](https://github.com/Urigo/accounter-fullstack/pull/4891) [`0d935fc`](https://github.com/Urigo/accounter-fullstack/commit/0d935fcdfa9741bfacade44df6bf6da58dc6d259) Thanks [@Urigo](https://github.com/Urigo)! - Keep the All Charges table inside the page: counterparty, description, tag, tax-category and
+  business-trip cells now let a long unbroken token wrap (`overflow-wrap: anywhere`). Since securities
+  charges started showing the security business as their counterparty, names such as
+  `ISHARES_CORE_MSCI_WORLD_UCITS_ETF_...` could not break, the column grew to the token's width, and
+  the table scrolled sideways instead of fitting the pane.
+
+- [#4902](https://github.com/Urigo/accounter-fullstack/pull/4902) [`286d957`](https://github.com/Urigo/accounter-fullstack/commit/286d957665158780441d8dd24fd1636b545a2fed) Thanks [@Urigo](https://github.com/Urigo)! - Stop the Tax Category and Business Trip columns in the All Charges table from being squeezed to a
+  few letters per line. They no longer break words anywhere (the Tags column got the same fix
+  earlier). Only the counterparty and description cells keep the break-anywhere rule now, with a
+  floor width so ordinary names still wrap at spaces and only a long unbroken token breaks inside.
+
+- [#4987](https://github.com/Urigo/accounter-fullstack/pull/4987) [`2d48c61`](https://github.com/Urigo/accounter-fullstack/commit/2d48c611b20de424673338da08ef5a867f883175) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `packages/client/.env.template` now documents every environment variable the client reads, and
+  `build-env.ts` is the single map from each one to the `import.meta.env.VITE_*` name it is inlined
+  as (the built bundle is unchanged). Client-only variables (`AUTH0_FRONTEND_CLIENT_ID`, `GRAPHQL_URL`)
+  moved out of the root template; shared ones (`AUTH0_DOMAIN`, `AUTH0_AUDIENCE`) stay in the root
+  `.env` and are commented out in the client template so a copied `.env` no longer shadows them. A
+  test keeps the map, the template and `vite-env.d.ts` in sync.
+
+- [#4894](https://github.com/Urigo/accounter-fullstack/pull/4894) [`aceaaf6`](https://github.com/Urigo/accounter-fullstack/commit/aceaaf6e20b5f77623489edd58ce5dc10cde0969) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Searchable selects (`ComboBox`, the currency picker and `MultiSelect`) now match case-insensitively
+  on option labels and descriptions only (no longer fuzzy-matching internal ids), rank prefix matches
+  first, and scroll back to the top of the list as you type. Results keep a stable order: equally good
+  matches stay in the original list order regardless of earlier searches, and clearing the search
+  restores the full list in its original order. While searching, `MultiSelect` hides "Select All",
+  since it would also select options hidden by the search. In `NegatableMultiSelect`, "Select All" /
+  "Select all visible" is now a toggle: its checkbox is checked when every visible option is
+  selected, unchecks as soon as one of them is, and clicking it again deselects all visible options.
+  Financial entities are sorted case-insensitively.
+
+- [#4860](https://github.com/Urigo/accounter-fullstack/pull/4860) [`37ac2cf`](https://github.com/Urigo/accounter-fullstack/commit/37ac2cf626f029221150149f3c16b6b76d3a0477) Thanks [@Urigo](https://github.com/Urigo)! - Make the unit of a contract's operations limit obvious. The field was labelled "Operations Limit"
+  with placeholder `500` and no unit, so a 30B-a-month plan was easy to enter as `30000` (millions)
+  when the column stores the full count. The edit dialog now reads "Operations limit (operations /
+  month)" with a `30,000,000,000` placeholder (shown for a new contract, since a zero value now
+  renders as an empty field), a live "= 30B operations a month. The full number, not millions."
+  description, and a non-blocking hint when the value is under a million. The contracts table column
+  is headed "Operations / month"; it and the client's contracts section show the compact form (`30B`,
+  `600M`) with the exact number in a tooltip, through a shared `formatCompactNumber` helper. No schema
+  change.
+
+- [#5321](https://github.com/Urigo/accounter-fullstack/pull/5321) [`658c203`](https://github.com/Urigo/accounter-fullstack/commit/658c203fcc2eaed7142c9d7f2dbbcdbdadd6cc9d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Entity detail pages: a missing entity (an unknown business, tax category or charge id) or a failed
+  request now shows its error inside the dashboard, with the sidebar and header still in place,
+  instead of on a bare full-screen page.
+
+- [#4907](https://github.com/Urigo/accounter-fullstack/pull/4907) [`fca5e5d`](https://github.com/Urigo/accounter-fullstack/commit/fca5e5d463fe40d06ff7571e83a8ed382f1f17b0) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Block accidental repeats of every client mutation where a repeat does harm, not only
+  `IssueMonthlyDocuments`. A repeat with identical variables, while the first call is in flight or
+  within 20 seconds of it settling, is no longer sent. The guard now covers mutations that create
+  records (documents, uploads, charges, deposits, business-trip expenses, tags, businesses, accounts,
+  contracts, misc expenses, API keys, report comments), reach an external service (issuing and
+  closing documents, invitations, Green Invoice and Deel sync) or run paid OCR. Updates, toggles and
+  deletes are left unguarded.
+  
+  The guard is now kept after every failure, `CommonError` included: resolvers commonly report a
+  failure that happened after an upload, an OCR call or a first insert as a `CommonError`. A hook can
+  opt back into lifting it with `dedupe: { liftOnCommonError: true }` when its resolver fails before
+  any side effect. The guard resets on a business-scope switch and on logout, since most mutations
+  take their owner from the request scope rather than their variables.
+  
+  The guard moved to `helpers/mutation-dedupe.ts` (`claimMutationCall`, `MUTATION_DEDUPE_WINDOW_MS`)
+  so hooks that call `useMutation` directly can use it too. It now keys files by identity, so two
+  different uploads with otherwise identical variables are no longer treated as duplicates.
+
+- [#4999](https://github.com/Urigo/accounter-fullstack/pull/4999) [`7df3f6e`](https://github.com/Urigo/accounter-fullstack/commit/7df3f6e7cba0282711f13f291e6488b14b1957fb) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `runCronJobs` now pulls Deel documents as its last step (`FETCH_DEEL_DOCUMENTS`), streaming a
+  `DeelChargeSynced` event for each charge that got Deel invoices. A business without Deel
+  credentials gets the new `NOT_CONFIGURED` step state instead of a failure, and running the step
+  last means a Deel error never blocks the other automations. A failed step's error now includes its
+  underlying cause when that cause is meant for users; database and validation errors stay in the
+  server logs.
+
+- [#5000](https://github.com/Urigo/accounter-fullstack/pull/5000) [`9d8d549`](https://github.com/Urigo/accounter-fullstack/commit/9d8d549f2e3eb36c9b58eeed1d34ed2f6e4494a8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Manual Automations screen shows the Deel pull as its fourth step. A "Deel documents pulled"
+  card lists each charge that got Deel invoices: a link to the charge, its date and amount, how many
+  invoices it got, and whether the run created it or updated an existing one. When Deel isn't
+  connected, the card says so and links to the Admin Config tab. The run summary also counts the
+  pulled Deel charges, except for a business without Deel.
+
+- [#5132](https://github.com/Urigo/accounter-fullstack/pull/5132) [`9d29ddc`](https://github.com/Urigo/accounter-fullstack/commit/9d29ddc9dba8d34100aed2efc874f04fa255e540) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Depreciation report: disposal columns (disposed cost and depreciation, proceeds, gain/loss) and a
+  "Disposals During the Year" table for sales and write-offs; cost refunds shown as a cost correction,
+  with refunded-cost and depreciation-correction columns and a "Cost Refunds During the Year" table;
+  closing figures net of both; fully depreciated assets stay on the report until they are disposed of,
+  and assets in categories that are not depreciated (0%) are left out.
+
+- [#5133](https://github.com/Urigo/accounter-fullstack/pull/5133) [`622b395`](https://github.com/Urigo/accounter-fullstack/commit/622b395515e8441f081f5ff0dd9b5d1eff96a695) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Record asset disposals and cost refunds from the client: a "Dispose / refund" action on each
+  depreciation record and a "Record asset disposal / refund" charge action. A sale or write-off shows a
+  live preview of accumulated depreciation, net book value and gain or loss. A supplier cost refund is
+  a cost correction: it takes a refund amount and a mode ("From activation", the default, or "From
+  refund date"), has no proceeds, and previews the cost reduction, the depreciation correction, and
+  the new cost and book value. The asset and the sale/refund charge list disposals and cost refunds
+  (with their mode and correction) separately. A depreciation settings card sets the depreciation,
+  disposal gain/loss and depreciation correction (ordinary income) tax categories, and 0% categories
+  are labelled "not depreciated".
+
+- [#5149](https://github.com/Urigo/accounter-fullstack/pull/5149) [`127f64e`](https://github.com/Urigo/accounter-fullstack/commit/127f64e495ed2101462f8b1d8c1154e5568bb2d7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - - **Foreign-currency depreciation records**: an asset paid for in a foreign currency (e.g. USD) is
+    now depreciated, reported and disposed of at its cost in the local currency: the amount converted
+    at the Bank of Israel rate of the record's activation date (cost basis at the activation date's
+    rate). Known gap: the purchase charge books the asset account at its own rate, so when the
+    activation date differs, the asset account and the cost basis differ by amount × (activation rate
+    − booked rate), which nothing books; a local cost override aligns them (tracked in
+    Urigo/accounter-fullstack#5196). A new
+    optional `localAmount` on depreciation records overrides the converted cost; on update, `null`
+    clears it and leaving it out keeps it.
+  - `DepreciationRecord` exposes `localAmount`, `localAmountOverride`, `exchangeRate` and
+    `exchangeRateDate`; `remainingCost` is always in the local currency.
+  - **Cost refunds of a foreign-currency asset are entered in the asset's currency**
+    (`originalAmount`, stored in the new `depreciation_disposals.original_amount` /
+    `original_currency`, with no local `disposed_cost`). A refund from activation converts at the
+    asset's cost-basis rate (local cost ÷ amount, so an override carries through), allocated
+    cumulatively in whole shekels so that refunds of the whole amount, however split, add up to
+    exactly the asset's cost; a refund from the refund date converts at the refund charge's rate. `DepreciationDisposal` exposes `originalAmount`
+    and `exchangeRate`, and the preview the rate.
+  - **Ledger**: on a charge carrying such refunds, the refunded amounts are reconciled in the asset's
+    currency against what the charge credits to its tax category (a mismatch is a ledger error), and
+    the local-currency gap left there is booked as an exchange-rate difference, instead of failing
+    the local-currency proceeds check. Such refunds must be invoiced in the asset's currency, and
+    their charge may carry no other asset events (both are ledger errors).
+  - **Payment exchange difference**: the ledger of a charge that bought an asset recorded in a
+    foreign currency now books its invoice-to-payment exchange difference to the exchange-rates
+    account instead of the charge's tax category (the asset account), including an acquisition
+    entered as misc expenses without documents (which used to fail to find a tax category), so the
+    asset account matches the depreciation report's cost. Charges of assets recorded in the local
+    currency are unchanged.
+  - **Per-record asset account**: a new optional `depreciation.asset_tax_category_id`
+    (`assetTaxCategoryId` on the record inputs, `assetTaxCategory` on `DepreciationRecord`) names the
+    asset's cost account. Disposal and refund rows take it, falling back to the tax category of the
+    charge that bought the asset, so one charge can buy several assets (e.g. an acquisition booked
+    through misc expenses).
+  - The depreciation record row and form show the converted local cost and take an optional local
+    cost override and an asset account; the disposal modal takes a foreign-currency asset's refund in
+    the asset's currency.
+
+- [#5139](https://github.com/Urigo/accounter-fullstack/pull/5139) [`c153648`](https://github.com/Urigo/accounter-fullstack/commit/c1536480becf605d87c59ca31f6fce7791ae8a12) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a charge link button to each row of the depreciation report
+
+- [#5242](https://github.com/Urigo/accounter-fullstack/pull/5242) [`b93a7c6`](https://github.com/Urigo/accounter-fullstack/commit/b93a7c69d7606a5c00f11525964786f8fbb90003) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Depreciation report: the statutory depreciation rate (on asset rows and category rows) shows one
+  decimal, like the claimed rate, so 12.5% no longer displays as 13%.
+
+- [#5005](https://github.com/Urigo/accounter-fullstack/pull/5005) [`e97fb08`](https://github.com/Urigo/accounter-fullstack/commit/e97fb087868aa03c9d5f37eb11862cb5ceea39ab) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Dynamic report: an expanded leaf's ledger records are now filtered by the report's period and owner,
+  so they add up to the leaf's figure. In every ledger-records table, sorting by Date descending now
+  fully reverses the chronological order (same-day records included), so the running balance column
+  reads in order in both directions; the records array is also no longer sorted in place in urql's
+  cache.
+
+- [#5015](https://github.com/Urigo/accounter-fullstack/pull/5015) [`c658851`](https://github.com/Urigo/accounter-fullstack/commit/c658851c145854b9c8d972e5eaa55177eaa2f0e0) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fit the dynamic report's expanded leaf transactions table to the report panel. The report tree sizes
+  itself to its widest content, which included the table at its unwrapped width, so the whole tree
+  scrolled sideways and the Reference and Details columns never wrapped. The table now takes the
+  panel's width, and its columns wrap. If the table still can't fit, only the table scrolls
+  sideways, not the tree.
+
+- [#5016](https://github.com/Urigo/accounter-fullstack/pull/5016) [`b69c1b3`](https://github.com/Urigo/accounter-fullstack/commit/b69c1b339f2108ef22aaeabeb081f840b59ecbb7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Dynamic report: when no snapshot matches the period on screen exactly, the "Compare to" baseline
+  now defaults to a prior snapshot covering the same kind of period — last year's profit and loss for
+  a P&L view, last year's balance sheet for a balance sheet view — before falling back to the newest
+  snapshot.
+
+- [#5325](https://github.com/Urigo/accounter-fullstack/pull/5325) [`a5d2c8d`](https://github.com/Urigo/accounter-fullstack/commit/a5d2c8d36a59c6c625af9b9a5cbb06582e6b92d9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Entity detail pages: the breadcrumb of a business or tax category page now names the open tab
+  (e.g. "Tax Categories › Ledger") instead of a static "Details", and the balance tab's full-screen
+  ledger button is a single labelled link ("Open full-screen ledger") rather than a button nested
+  inside a link.
+
+- [#5268](https://github.com/Urigo/accounter-fullstack/pull/5268) [`1e7e483`](https://github.com/Urigo/accounter-fullstack/commit/1e7e4836b4aa14c5f5f8316314c8f048843a81f3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Render the business page header through a shared, presentational `EntityPageHeader`, so other
+  entity pages can reuse it. The business header looks the same.
+
+- [#5267](https://github.com/Urigo/accounter-fullstack/pull/5267) [`a668026`](https://github.com/Urigo/accounter-fullstack/commit/a668026ebd7c8fea10c04192f628b5633847f8b8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Extract the business page's header, tab strip and tab content into a shared `EntityPageLayout`, so
+  other entity pages can reuse it. The tab strip's column count now follows the number of visible
+  tabs.
+
+- [#5266](https://github.com/Urigo/accounter-fullstack/pull/5266) [`83ac320`](https://github.com/Urigo/accounter-fullstack/commit/83ac320d35f24d2f0a447e0aa4bdd3a29b483606) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Extract the detail-page tab state into a shared `useEntityTab` hook. The business page now falls
+  back to the Contact tab for an unknown or unavailable `?tab=` value, and switching tabs keeps the
+  other search params.
+
+- [#5272](https://github.com/Urigo/accounter-fullstack/pull/5272) [`86d3ed9`](https://github.com/Urigo/accounter-fullstack/commit/86d3ed9b0a741a3ca4fade34bc0d3228f41ddde3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a type-aware `FinancialEntityLink`. The All Charges counterparty column and the ledger account
+  cells now link a tax category to its own page (`/tax-categories/:id`) instead of the business page.
+
+- [#4720](https://github.com/Urigo/accounter-fullstack/pull/4720) [`5fa4a10`](https://github.com/Urigo/accounter-fullstack/commit/5fa4a102aa9fed02d7a67df831fcc4bd81216eea) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix the page becoming unclickable after closing a drawer (edit charge, insert document, edit
+  document, document image) opened from the charge or document actions menu. The menus are now
+  non-modal, so the drawer no longer restores a stale `pointer-events: none` on `<body>` when it
+  closes.
+
+- [#5331](https://github.com/Urigo/accounter-fullstack/pull/5331) [`0d05d19`](https://github.com/Urigo/accounter-fullstack/commit/0d05d19477c836bb25b21253406b053f1ccaa31f) Thanks [@Urigo](https://github.com/Urigo)! - A production build now loads each GraphQL document with the screen that uses it instead of with the
+  entry chunk. The JavaScript every page loads first shrinks from about 2.4 MB to 1.5 MB before
+  compression (482 KB to 440 KB gzipped), and a cold load of All Charges from 2.9 MB to 2.3 MB. The
+  dev server is unchanged.
+
+- [#4896](https://github.com/Urigo/accounter-fullstack/pull/4896) [`c1a9d43`](https://github.com/Urigo/accounter-fullstack/commit/c1a9d43cc77faa4b88ab8a9b0322d8dfe39c1a97) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Guard against issuing the same monthly documents twice:
+  
+  - `ConfirmationModal` runs `onConfirm` at most once per opening. A double-click on Confirm while
+    the dialog played its exit animation used to run the action twice.
+  - `useApiMutation` takes an opt-in `dedupe: { windowMs }` option. A repeat of the mutation with
+    identical variables is blocked, with a warning toast, while the first call is in flight and for
+    `windowMs` after it settles. The guard lifts at once only when the resolver returns a
+    `CommonError`. It is kept after any other failure (network or GraphQL error, an empty response,
+    or a result `select` rejects), since the mutation may have run, fully or partly.
+  - `IssueMonthlyDocuments` uses a 20-second window, and its Issue buttons are disabled while
+    issuing.
+
+- [#5007](https://github.com/Urigo/accounter-fullstack/pull/5007) [`babf5ff`](https://github.com/Urigo/accounter-fullstack/commit/babf5ffc103d1e5c7d74c282d2abae5890a279ec) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Wrap the Reference and Details columns of the business ledger transactions table (the table shown
+  when expanding a leaf in the dynamic report, and on the Business Ledger, Trial Balance and business
+  Balance views) instead of keeping each on one line. Details wraps between words; Reference may break
+  anywhere. In the dynamic report the expanded table now fits its row, so the horizontal scrollbar is
+  only needed for unusually wide tables.
+
+- [#5324](https://github.com/Urigo/accounter-fullstack/pull/5324) [`152b530`](https://github.com/Urigo/accounter-fullstack/commit/152b530d208b77e54765b7a7acf5974dab1b5e16) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `ledgerRecordsByFilters` takes an optional `newestFirst` filter. It orders by invoice date, value
+  date and id descending, so when more records match than `limit`, the oldest are the ones left out.
+  The default order is unchanged. The business and tax category Ledger tabs now ask for newest first,
+  so a capped view drops the oldest records instead of the newest. The tab still shows them oldest
+  first, and its truncation notice now says that older records may be missing.
+
+- [#3852](https://github.com/Urigo/accounter-fullstack/pull/3852) [`c5b26c0`](https://github.com/Urigo/accounter-fullstack/commit/c5b26c0cd268032c12d0c8cee110c9313c4981ce) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Reject duplicate and overlapping entries in a business' list inputs.
+  
+  Email lists — general contacts, billing emails, auto-match recognition emails, and the emails in the
+  client dialog — no longer accept the same address twice, compared case-insensitively. Internal email
+  links reject an exact repeat, which would otherwise fetch the same documents twice. Auto-match
+  phrases reject a phrase that repeats or contains / is contained in another: adding `GOOGLE` when
+  `GOOGL` exists says it is already covered, and adding `GOOGL` when `GOOGLE` exists asks to remove
+  `GOOGLE` first. Conflicts are blocked when the entry is added, with an inline message, and again by
+  the form schemas on submit.
+  
+  Phrases and links are compared case-sensitively, because that is how they are used: transaction and
+  charge suggestions match with a case-sensitive `description.includes(phrase)`, so `GOOGLE` and
+  `Google` match different descriptions and both may be needed.
+  
+  On the server, every write of a business' suggestion data (insert, update, batch update, merge) and
+  every client email write drops entries that are redundant without changing what matches: exact
+  repeats of phrases and internal links, and case-insensitive repeats of emails. Overlapping phrases
+  are deliberately left alone there. The configuration tab re-sends the full phrase list on every
+  save, so pruning `["GOOGL", "GOOGLE"]` down to one would silently change matching for businesses
+  that already hold both.
+
+- [#5024](https://github.com/Urigo/accounter-fullstack/pull/5024) [`dfb2a41`](https://github.com/Urigo/accounter-fullstack/commit/dfb2a41c11e7cffe2f0b982c71fd6263e0182c19) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Show **Manual Automations** in the user menu only to business owners, the only role the server
+  lets run them. A non-owner who opens the screen directly sees an explanation instead of a run
+  button that would fail with a permission error.
+
+- [#5206](https://github.com/Urigo/accounter-fullstack/pull/5206) [`9189596`](https://github.com/Urigo/accounter-fullstack/commit/91895968c1940bcdfc19e58a397bbb1716ac5fa0) Thanks [@Urigo](https://github.com/Urigo)! - Fix what stopped a newly created business from being set up in the app:
+  
+  - A business is created with its government ID and registration date. `bootstrapNewClient` takes
+    both as required `governmentId` and `registrationDate` inputs and stores them, the create-tenant
+    screen asks for them, and `yarn local:tenant` sets them (`--government-id`,
+    `--registration-date`). `AdminBusiness.governmentId` and `registrationDate` stay non-null, so the
+    admin record, and with it the Accounts and Admin tabs, loads from the first day.
+  - The admin business registration date was saved to one column and read from another, so it could
+    never be changed. `updateAdminBusiness` now writes the column that is read.
+  - `socialSecurityDeductionsId` is null while there is no company tax ID to derive it from, instead
+    of `null00`.
+  - A bank account could be created without a bank number and branch number. It was stored, but could
+    not be listed afterwards, and hid every other account of the business with it. The server now
+    refuses it and the form asks for both numbers.
+
+- [#5347](https://github.com/Urigo/accounter-fullstack/pull/5347) [`0622d5f`](https://github.com/Urigo/accounter-fullstack/commit/0622d5f334cd0c7ee5e677b62037ac9bdd8b14ea) Thanks [@Urigo](https://github.com/Urigo)! - On the All Charges screen, the details of a charge are fetched as the pointer heads for its row (or
+  rests on it, or the keyboard reaches it), so they are usually there when the row is opened. Opening
+  a row whose details were fetched in the last 30 seconds sends no request.
+
+- [#5356](https://github.com/Urigo/accounter-fullstack/pull/5356) [`d814fb4`](https://github.com/Urigo/accounter-fullstack/commit/d814fb41f3b85dc639b091e7db5ee2d48cffbfe4) Thanks [@Urigo](https://github.com/Urigo)! - `accounterPrefetchStats()` in the browser console reports how the prefetch of charge details on
+  the All Charges screen is doing: how many opened rows had been prefetched, how many prefetches went
+  unused, and how long before the opening they started.
+
+- [#4840](https://github.com/Urigo/accounter-fullstack/pull/4840) [`b13136f`](https://github.com/Urigo/accounter-fullstack/commit/b13136f01527a7f58502330f3922fc860cdb178a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Leave the app's chrome (header, sidebar, footer, breadcrumbs, toasts) out of printed pages, and
+  print on A4 with a 12mm margin. A page that prints a document of its own can also leave its title
+  row out (`PageLayout`'s `hideHeaderInPrint`) and name the PDF (`usePrintDocumentTitle`).
+
+- [#5356](https://github.com/Urigo/accounter-fullstack/pull/5356) [`d814fb4`](https://github.com/Urigo/accounter-fullstack/commit/d814fb41f3b85dc639b091e7db5ee2d48cffbfe4) Thanks [@Urigo](https://github.com/Urigo)! - What generating a charge's ledger again would change now comes as `LedgerValidation.proposedRecords`,
+  a list of `ProposedLedgerRecord`. A proposed record has no `id`; `replacesRecordId` names the stored
+  record it would take the place of, and is null for a record that would be added.
+  `LedgerValidation.differences` still works and is deprecated: its records carry the ids of the
+  stored records, not ids of their own. The ledger table reads the new field.
+
+- [#4913](https://github.com/Urigo/accounter-fullstack/pull/4913) [`0331df4`](https://github.com/Urigo/accounter-fullstack/commit/0331df4e3289bbce5a5dc236b09732d5ed35a892) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The side navigation is regrouped by task, ordered from daily bookkeeping to year-end work: Charges,
+  Documents, Operations (Bank Deposits, Salaries, Business Trips, Securities), Tax & Filings (VAT,
+  Tax, Tax Ruling Compliance, Shaam 6111, Securities Semi-Annual, Generate Uniform Files, CPI Linkage
+  Calculator), Reports (financial statements and ledgers, now including Business Ledger), Charts,
+  Year-End Closing (formerly Workflows: Annual Audit, Validate Reports, Accountant Approvals) and
+  Master Data (formerly Financial Entities: Businesses, Contracts, Tax Categories, Sort Codes, Tags).
+  Every link has its own icon, so the collapsed sidebar is readable. "Issue Documents" is renamed
+  "Issue Monthly Documents" in the menu, page title and breadcrumb. Routes are unchanged.
+
+- [#5274](https://github.com/Urigo/accounter-fullstack/pull/5274) [`acc5c51`](https://github.com/Urigo/accounter-fullstack/commit/acc5c5116af0d5843a10f0c67f1dc43965ab85a5) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Link a tax category to its own page (`/tax-categories/:id`) in the business ledger (business name and
+  counter account, including the trial-balance expanded rows), the charge matches table and the VAT
+  monthly report, instead of the business page.
+
+- [#5001](https://github.com/Urigo/accounter-fullstack/pull/5001) [`3568934`](https://github.com/Urigo/accounter-fullstack/commit/3568934a9b396292336726ee3a89ebb7d8be6eda) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Remove the "Pull Deel Documents" item from the user menu. Deel documents are now pulled as a step
+  of Manual Automations, which shows each charge the pull created or updated.
+  
+  This narrows who can pull Deel documents from the app: Manual Automations runs `runCronJobs`, which
+  is limited to business owners, so accountants no longer have a way to trigger the pull from the UI.
+  `fetchDeelDocuments`, which still accepts accountants, is deprecated in favour of `runCronJobs`.
+
+- [#5344](https://github.com/Urigo/accounter-fullstack/pull/5344) [`c729459`](https://github.com/Urigo/accounter-fullstack/commit/c7294598f485a5c0a9fccd620ef22147773fbf60) Thanks [@Urigo](https://github.com/Urigo)! - Removed the urql version of the All Charges screen, its route loader and the normalized cache that
+  only it used, now that the screen reads through Relay. No screen changes.
+
+- [#4997](https://github.com/Urigo/accounter-fullstack/pull/4997) [`ee01185`](https://github.com/Urigo/accounter-fullstack/commit/ee0118512f352aa1807790995d9e43f6dc270e24) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The "Cron Jobs" screen is renamed "Manual Automations", since nothing schedules these jobs: they
+  run only when triggered from the screen. The user-menu item, page title, breadcrumb and run button
+  follow the new name, the menu item gets a short tooltip describing what it does, and the route
+  moves from `/charges/cron-jobs` to `/charges/manual-automations`.
+
+- [#5025](https://github.com/Urigo/accounter-fullstack/pull/5025) [`158de20`](https://github.com/Urigo/accounter-fullstack/commit/158de20d6b056889841b00512d2b5b7edf5c6212) Thanks [@gilgardosh](https://github.com/gilgardosh)! - **Breaking:** the server's cron-jobs API is renamed to match the Manual Automations screen, since
+  nothing schedules these jobs. The `runCronJobs` mutation is now `runManualAutomations`, and its
+  types are renamed: `CronJobsRun` → `ManualAutomationsRun`, `CronJobEvent` →
+  `ManualAutomationEvent`, `CronJobStep` → `ManualAutomationStep`, `CronJobStepState` →
+  `ManualAutomationStepState` and `CronJobStepStatus` → `ManualAutomationStepStatus`. The server
+  module moves from `cron-jobs` to `manual-automations`.
+  
+  The deprecated `mergeChargesByTransactionReference`, `flagForeignFeeTransactions` and
+  `calculateCreditcardTransactionsDebitDate` mutations are removed, together with the
+  `MergeChargesByTransactionReferenceResult`, `MergeChargesByTransactionReferencePlan` and
+  `FlagForeignFeeTransactionsResult` types. Use `runManualAutomations` instead.
+  `fetchDeelDocuments` stays (deprecated), as the only way for an accountant to pull Deel documents.
+
+- [#5171](https://github.com/Urigo/accounter-fullstack/pull/5171) [`c2ef001`](https://github.com/Urigo/accounter-fullstack/commit/c2ef0012fe9a4cf399e8611d2315f5c42fa943c9) Thanks [@Urigo](https://github.com/Urigo)! - Read the user context again when it goes out of date, instead of keeping the one from the page
+  load until a reload. Changing the business scope now re-reads it for the new scope (the read scope,
+  default currency, ledger lock and the other single-business fields), behind the loader, as dev
+  auth already did. A user who accepts an invitation gets their memberships as the app opens.
+
+- [#5349](https://github.com/Urigo/accounter-fullstack/pull/5349) [`7547d6c`](https://github.com/Urigo/accounter-fullstack/commit/7547d6c946988fa06e3d6f97959270d899ddd8b6) Thanks [@Urigo](https://github.com/Urigo)! - On the All Charges screen, setting a charge's accountant status or accepting its suggested tags
+  updates the row from the save's own result, without reading the charge again.
+
+- [#5358](https://github.com/Urigo/accounter-fullstack/pull/5358) [`59b2149`](https://github.com/Urigo/accounter-fullstack/commit/59b2149433fa1c928b5b4511809c00dd898048c5) Thanks [@Urigo](https://github.com/Urigo)! - Fixes the details under a row on the All Charges screen showing "Error fetching extended
+  information for this charge" after the suggested tags of a charge were accepted. It affected the
+  open details of every charge of the same type until the page was reloaded.
+
+- [#4796](https://github.com/Urigo/accounter-fullstack/pull/4796) [`eeea419`](https://github.com/Urigo/accounter-fullstack/commit/eeea419fee7c4c61f164952fda3a64fef5742d0b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Resolve the counterparty of a foreign-securities charge that holds trades of more than one
+  security. Each traded security is its own business, so a charge that held two of them had two
+  counterparty candidates, no counterparty, and was flagged as missing one.
+  
+  - When another security in the same charge was bought or sold, a security whose trades cancel out
+    within the charge (a buy reversed by a sell of the same amount, as when a trade is rebooked to
+    another series) no longer competes with it for the counterparty. A reversal on its own is still
+    the charge's subject: a charge holding only a buy and the sell that cancels it keeps that
+    security as its counterparty, and a reversed security is never dropped in favour of a candidate
+    that is not a security. Fees are left out of the netting, which is rounded to the cent. This
+    applies to both the single-charge path and the charges list.
+  - A charge spanning several securities with real exposure in each (say, a switch from one fund to
+    another) has no single counterparty and is no longer flagged as missing one, provided every
+    candidate is a traded security. The tenant's general foreign-securities business, which stands
+    for an unrecognized trade, does not count as one, so such a charge is still flagged.
+  - A stock distribution's charge, which books the execution directly and holds no transaction,
+    takes the distributed security's business as its counterparty (found by the execution's Poalim
+    key, or its ISIN). Before, it had no counterparty at all. A merged-in commission fee doesn't
+    change that.
+  - The securities ledger books its main entries in the transactions' order rather than the order
+    their lookups finish, and lets every bought security whose balance across the charge is still a
+    debit keep it as a holding. Before, only the first booked main entry was allowed to stay
+    unbalanced, so on a charge buying two securities the other one was reported as unbalanced; a
+    security sold beyond what the charge bought is still reported.
+  - New GraphQL fields: `ForeignSecuritiesCharge.counterparties` (the main-counterparty candidates),
+    and `ChargeSecurity.netAmount` and `ChargeSecurity.isOffsetting`. Both read the charge's
+    transactions by the security's business, so a security is offsetting exactly when it was left
+    out of `counterparties`.
+  - The charges table shows "N securities", with a popover listing them, instead of a red "Missing"
+    for a multi-security charge. On a charge of several securities, the Foreign Securities section
+    shows each security's role: main counterparty, counterparty k of N, or nets to zero. Securities
+    that cancel out are dimmed and listed last. Every security shows its net amount.
+
+- [#4830](https://github.com/Urigo/accounter-fullstack/pull/4830) [`6e997ca`](https://github.com/Urigo/accounter-fullstack/commit/6e997ca4311e7720c81bac16e9140257ee7c06b8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book the exchange-rate part of a securities sale or redemption apart from its price part. A second,
+  local-currency entry books each lot's cost × the change since the rate the securities account
+  carries it at: the rate the purchase's cash movement was booked at (a dividend in kind's value
+  date), or the rate of the last revaluation of the account it was held over, read from the
+  revaluations actually booked. The account then gives up exactly what it carried the units at.
+  
+  - **New securities tax categories:** exchange-rate gain and loss on the sale of foreign securities.
+    They are offered from the charge's ledger errors like the others, and can be pointed at the
+    exchange-revaluation category to merge them.
+  - Until they are set, or when a purchase's cash movement is not found, the disposal is still
+    booked, without the rate entry, and the year-end revaluation takes the rate PnL up as before.
+
+- [#4785](https://github.com/Urigo/accounter-fullstack/pull/4785) [`13fa09e`](https://github.com/Urigo/accounter-fullstack/commit/13fa09ee95f9527d24f844643ccec662ad64d408) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book Poalim stock distributions paid as a dividend in kind. Such an execution has no cash leg, so no
+  bank transaction ever brought it into a charge and nothing booked it.
+  
+  - Ingesting securities executions now creates a `FOREIGN_SECURITIES` charge for each dividend in
+    kind no charge books yet, and links the two in the new `charges_securities_executions` table.
+    Cancelled distributions, distributions the bank later cancelled, and executions in a locked
+    ledger period are skipped. The check runs over the
+    whole owner, so distributions ingested earlier are picked up by the next upload.
+  - The securities ledger books each linked distribution as Dr Foreign Securities [trade currency] /
+    Cr foreign or local dividend income (by the issuer's locality), at the gross value of the shares
+    and the ledger's exchange rate. A bank rate that differs is reported as a ledger error; withheld
+    tax, a cancelled distribution and distributions other than a dividend in kind are reported and
+    not booked.
+  - The commission check now covers distributions. When the bank's commission fee sits in a charge of
+    its own, the error asks to merge it into the distribution's charge.
+  - A linked execution counts as charge content: the charge is not cleaned up as empty (deleting it
+    explicitly dismisses the distribution, so the next upload does not recreate it), a merge moves
+    the link (and types the merged charge as foreign securities), validation stops asking it for
+    transactions or a counterparty, and the charges list filters and sorts it by the execution's date.
+  - Units received as a dividend in kind now cost their gross value in the FIFO cost basis, so a
+    later sale or redemption of them can be booked.
+  - The charge's securities section and the security's history show the linked execution, and the
+    executions table gains a gross value column.
+
+- [#4749](https://github.com/Urigo/accounter-fullstack/pull/4749) [`e004303`](https://github.com/Urigo/accounter-fullstack/commit/e004303293857a4b29153199902aef9a09b1eb6a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop double counting Israeli withheld tax on securities executions. The bank reports the Israeli tax
+  withheld from a dividend or interest payment in both `israel_tax_value_by_payments_settlement_currency`
+  and `capital_tax_value_settlement_currency`, and the foreign-securities ledger added the two, so it
+  booked twice the tax (and an inflated gross income) and flagged every such charge with "withheld tax
+  … does not match gross minus net". The capital tax column now only stands in when the Israeli column
+  is empty. The executions table no longer lists a capital tax line that repeats the Israeli one, and
+  the `capitalTaxValue` schema description and MCP securities tool say it is not additive. Regenerate the
+  ledger of affected charges.
+
+- [#4730](https://github.com/Urigo/accounter-fullstack/pull/4730) [`d273736`](https://github.com/Urigo/accounter-fullstack/commit/d2737367ed4d589ba936db665c261a261d9c1c14) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Show the tax withheld from a security execution in its own currency. `SecurityExecution` gains
+  `foreignTaxValue`, `israelTaxValueByPayments` and `capitalTaxValue` — the bank's per-kind withheld
+  tax, in the settlement currency, which the ledger already books. Until now only `israelTaxValue`
+  was exposed, so a foreign dividend's tax withheld abroad never showed. `israelTaxValue` itself is now
+  formatted in the trade currency: the bank's `israe_tax_value` is not in ILS, so it was mislabelled ₪. The
+  executions table's Tax column lists each non-zero kind, with the Israeli tax figure under them, and the MCP
+  securities and charge-details tools return the new fields.
+
+- [#5032](https://github.com/Urigo/accounter-fullstack/pull/5032) [`6079400`](https://github.com/Urigo/accounter-fullstack/commit/60794001e8e8b94352e5bf65266d6b51f02a98b9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - SHAAM 6111 screen: the validation issues are listed above the report, and "הורד קובץ" downloads
+  the file for SHAAM (disabled while blocking issues remain). The Save button, which did nothing, is
+  removed.
+
+- [#5026](https://github.com/Urigo/accounter-fullstack/pull/5026) [`635bb54`](https://github.com/Urigo/accounter-fullstack/commit/635bb5482f141bee6aba2ac3db54b19aba74ed0c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - SHAAM 6111 screen: every closed tax year can be selected (2025 included), and the year comes from
+  the URL (`?year=`), so annual workflow step 16 opens the year being closed. The comparison year
+  (`?referenceYear=`) is now fetched and shown, and the business type shows in the header tab.
+
+- [#4657](https://github.com/Urigo/accounter-fullstack/pull/4657) [`f60c513`](https://github.com/Urigo/accounter-fullstack/commit/f60c5131d9f6cd86cfe3daa37d20752ca91b2f1a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix back / forward on the businesses page filter. Going back to the entry the page was loaded on now
+  restores that entry's filter; it used to keep showing the newer one. Opening a link whose filter is
+  spelled differently from the page's own (another key order, `null` values, an invalid parameter) now
+  tidies the URL in place instead of adding a duplicate history entry.
+  
+  The URL filter handling behind it is now shared, so other pages can adopt it: `decodeFilters` next
+  to `encodeFilters`, `normalizeFilter` / `areFiltersEqual` for comparing filters regardless of key
+  order or unset values, and a `useUrlFilterState(param, schema)` hook.
+
+- [#5255](https://github.com/Urigo/accounter-fullstack/pull/5255) [`acd0e2b`](https://github.com/Urigo/accounter-fullstack/commit/acd0e2bfa3a947649b80208463649f959b46bda4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The sheet's close button sits on the logical end side (`end-4`), so in a right-to-left sheet it no
+  longer covers the first field. Nothing changes in left-to-right sheets.
+
+- [#4991](https://github.com/Urigo/accounter-fullstack/pull/4991) [`68c8a29`](https://github.com/Urigo/accounter-fullstack/commit/68c8a29e203bc394e4b65a572599412af3fe2d03) Thanks [@Urigo](https://github.com/Urigo)! - Make the Similar Charges dialog (shown after changing a charge's description or tags, or a
+  business's defaults) wide enough for its table. It was capped at 900px, so the right-hand columns
+  were cut off; it now takes the table's width up to the window width and scrolls sideways only
+  beyond that. The "Approve selected" button no longer sits under the close button.
+
+- [#4731](https://github.com/Urigo/accounter-fullstack/pull/4731) [`71db49d`](https://github.com/Urigo/accounter-fullstack/commit/71db49dcfb3630fbe9765bcea0c082224da1e0b3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Foreign-securities ledgers now book withheld tax to a local or a foreign tax category, by the
+  issuer's country (as the income line already does): `SecuritiesTaxCategoryKey`
+  `DIVIDEND_WITHHOLDING_TAX` and `BOND_WITHHOLDING_TAX` are replaced by
+  `FOREIGN_`/`LOCAL_DIVIDEND_WITHHOLDING_TAX` and `FOREIGN_`/`LOCAL_BOND_WITHHOLDING_TAX`. A migration
+  moves the tax category already set for each to its foreign key; the local ones start unset and are
+  asked for from the charge's ledger errors. Stored ledger records are not changed — regenerating a
+  charge's ledger suggests the new split.
+
+- [#5264](https://github.com/Urigo/accounter-fullstack/pull/5264) [`0c93589`](https://github.com/Urigo/accounter-fullstack/commit/0c935895084cab307aa43f262f0642b4a17b983b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The tax category edit form now opens with the category's stored "Tax excluded" and "Active" state
+  instead of always showing "Tax excluded" off, and the edit modal gains an Active switch. The form is
+  extracted as `TaxCategoryForm`, and the modal shows an error instead of crashing when the category
+  cannot be loaded.
+
+- [#5271](https://github.com/Urigo/accounter-fullstack/pull/5271) [`8ecca8a`](https://github.com/Urigo/accounter-fullstack/commit/8ecca8a34401650c45add1442dde13ca9d804194) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix tax category links that opened the business page and failed: a tax category id at
+  `/businesses/:id` now redirects to its tax category page, and a business id at
+  `/tax-categories/:id` redirects to the business page.
+
+- [#5322](https://github.com/Urigo/accounter-fullstack/pull/5322) [`282b2d2`](https://github.com/Urigo/accounter-fullstack/commit/282b2d2394cc3703ff5890812892cd9e4d113880) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Internal cleanups with no change in behaviour: the business page reads only its route loader's data,
+  the membership-role lookup is shared, cell tests use a shared `renderWithRouter` helper, and
+  `FinancialEntityRef & { name: string }` has a `NamedFinancialEntityRef` alias.
+
+- [#4592](https://github.com/Urigo/accounter-fullstack/pull/4592) [`66402a5`](https://github.com/Urigo/accounter-fullstack/commit/66402a500987c81b2d3fc530694b0f996430983c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Keep date-only values as `TimelessDateString` (`yyyy-mm-dd`) end to end, so calendar days no longer
+  shift with the server's or browser's timezone:
+  
+  - Postgres `date` / `date[]` columns are read as `yyyy-mm-dd` strings (custom node-pg type parsers)
+    and typed `TimelessDateString` by pgtyped (`typesOverrides`), instead of server-local `Date`s.
+  - `Charge.min/max{Event,Debit,Documents}Date` and `LedgerRecord` / `SingleSidedLedgerRecord`
+    `invoiceDate` / `valueDate` are now `TimelessDate` instead of `DateTime`: they return the day
+    (`2026-05-01`), not a timezone-dependent ISO timestamp.
+  - Server-side day arithmetic uses new timezone-independent helpers, fixing days that moved west of
+    UTC: VAT / PCN874 report months, document and bank-deposit date inputs, salary and reserve ledger
+    dates, revaluation dates, exchange-rate dates, corporate tax rates and more.
+  - The tenant's calendar days are reckoned in `Asia/Jerusalem` (a `TENANT_TIMEZONE` constant, to be
+    derived per tenant later) instead of the server's timezone: "today" (document dates and due
+    dates, default VAT month, contract billing month, sync windows), current-year checks, the day of
+    absolute instants (Otsar Hahayal and Poalim securities dates, balance-charge value dates) and the instant a day starts at (day-only crypto rate lookups, Green Invoice
+    `firstPayment`).
+  - `TimelessDateString` is now the pattern `${number}-${number}-${number}` instead of a union of
+    every day in 2000-2049, which kept server type-checking fast and allows earlier years.
+  - Client: the charges table, charge matching, ledger tables and CSV exports read these fields as
+    calendar days, and every `dd/MM/yy` date cell (transactions, documents, business trips,
+    depreciation, bank deposits) formats the `yyyy-mm-dd` string directly through a shared
+    `formatTimelessDate` helper instead of `new Date(...)`, which showed the previous day west of UTC.
+
+- [#5323](https://github.com/Urigo/accounter-fullstack/pull/5323) [`07d7e59`](https://github.com/Urigo/accounter-fullstack/commit/07d7e591c85780416eef23c1e439c13dfeaaa378) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix nested `<button>` elements where a tooltip trigger wrapped a button: the merge-charges, CSV
+  download, close-document and issue-document buttons now merge the tooltip trigger onto the button
+  (`asChild`). The merge and CSV buttons show their tooltip through a wrapping span, so it still
+  appears while the button is disabled.
+
+- [#5273](https://github.com/Urigo/accounter-fullstack/pull/5273) [`b480a02`](https://github.com/Urigo/accounter-fullstack/commit/b480a029cc539fb9e1de8475fc8aefb3ade88f40) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Link a tax category to its own page (`/tax-categories/:id`) in the counterparty cells of the
+  transactions table and in the creditor and debtor cells of the documents table, including suggested
+  counterparties, instead of the business page.
+
+- [#5166](https://github.com/Urigo/accounter-fullstack/pull/5166) [`9720d91`](https://github.com/Urigo/accounter-fullstack/commit/9720d91ed1404e8dc12c380dbb5f889ef22c187d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The business scope picker in the user menu no longer closes the menu on every business toggle. The
+  selection is applied once, when the picker or the menu closes, and only if it changed, so selecting
+  several businesses takes one data refresh instead of one per click. `MultiSelect` gains an optional
+  `onOpenChange` callback.
+
 ## 1.0.0
 
 ### Major Changes
