@@ -70,7 +70,7 @@
     "graphql-yoga": "5.24.6",
     "iconv-lite": "0.7.3",
     "inline-css": "4.0.3",
-    "jose": "6.2.18",
+    "jose": "6.3.0",
     "json-bigint-patch": "0.0.9",
     "node-cache": "5.1.2",
     "node-xlsx": "0.25.0",
