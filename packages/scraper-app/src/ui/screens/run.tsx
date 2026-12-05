@@ -249,6 +249,8 @@ export function Run({
                 accounterWebUrl={accounterWebUrl}
                 onRerun={() => runSources([sourceId])}
                 rerunDisabled={runStatus === 'running'}
+                onRecheck={() => send({ type: 'accounts-recheck', sourceId })}
+                onCancelPending={() => send({ type: 'accounts-cancel', sourceId })}
               />
             );
           })}
