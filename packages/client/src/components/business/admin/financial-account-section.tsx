@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -9,6 +10,10 @@ import {
   PrivateOrBusinessType,
   type AdminFinancialAccountsSectionQuery,
 } from '@/gql/graphql.js';
+import {
+  parseAccountPrefill,
+  withoutAccountPrefill,
+} from '../../financial-accounts/account-prefill-params.js';
 import { FinancialAccountCard } from '../../financial-accounts/financial-account-card.js';
 import {
   ModifyFinancialAccountModal,
@@ -122,6 +127,17 @@ export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   const handleOpenModal = (account?: FinancialAccount): void => {
     modalRef.current?.open(account);
   };
+
+  // A link with `newAccount=1` (the scraper app sends one for an account it found that isn't set
+  // up yet) opens the "New Account" dialog filled in. The params are then dropped from the URL, so
+  // a reload or going back doesn't open it again. Nothing is created until the user submits.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const prefill = parseAccountPrefill(searchParams);
+    if (!prefill) return;
+    modalRef.current?.open(undefined, prefill);
+    setSearchParams(current => withoutAccountPrefill(current), { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // const handleDeleteAccount = (id: string): void => {
   //   const confirmDelete = window.confirm('Delete this account? This action cannot be undone.');
