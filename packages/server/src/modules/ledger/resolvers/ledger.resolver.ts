@@ -31,6 +31,7 @@ import {
   ledgerRecordsGenerationFullMatchComparison,
   ledgerRecordsGenerationPartialMatchComparison,
 } from '../helpers/ledgrer-storage.helper.js';
+import { getMissingFinancialAccountTaxCategories } from '../helpers/missing-account-tax-categories.helper.js';
 import { getLedgerBalanceInfo, updateLedgerBalanceByEntry } from '../helpers/utils.helper.js';
 import { LedgerProvider } from '../providers/ledger.provider.js';
 import type {
@@ -609,6 +610,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: records.map(r => r.id),
           errors: [],
           missingSecuritiesTaxCategories: [],
+          missingFinancialAccountTaxCategories: [],
         };
       }
       const currencyDiffErrors = await getInvoicePaymentCurrencyDiffErrors(charge, injector);
@@ -628,10 +630,16 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: [],
             errors: [...currencyDiffErrors],
             missingSecuritiesTaxCategories: [],
+            missingFinancialAccountTaxCategories: [],
           };
         }
 
         const missingSecuritiesTaxCategories = generated.missingSecuritiesTaxCategories ?? [];
+        const missingFinancialAccountTaxCategories = await getMissingFinancialAccountTaxCategories(
+          injector,
+          charge,
+          generated.errors,
+        );
         const newRecords = generated.records as IGetLedgerRecordsByChargesIdsResult[];
 
         const fullMatching = ledgerRecordsGenerationFullMatchComparison(records, newRecords);
@@ -644,6 +652,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
             errors: [...generated.errors, ...currencyDiffErrors],
             missingSecuritiesTaxCategories,
+            missingFinancialAccountTaxCategories,
           };
         }
 
@@ -662,6 +671,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
           errors: [...generated.errors, ...currencyDiffErrors],
           missingSecuritiesTaxCategories,
+          missingFinancialAccountTaxCategories,
         };
       } catch (err) {
         console.error(err);
@@ -672,6 +682,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: [],
           errors: [...currencyDiffErrors],
           missingSecuritiesTaxCategories: [],
+          missingFinancialAccountTaxCategories: [],
         };
       }
     },
