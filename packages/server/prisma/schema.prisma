@@ -1,0 +1,65 @@
+// The part of the database `ChargesProvider` reads through the Prisma Client API: the `charges`
+// table and its two enums. Everything else it runs is SQL (see charges.provider.ts).
+//
+// Introspected with `prisma db pull` from a migrated database, then cut down to these three
+// blocks: `db pull` has no table filter, and the relation fields it adds (one per foreign key that
+// points at `charges`) are dropped, since no query here traverses them. The database, not this
+// file, is the source of truth: the migrations package owns the DDL, and this file is never
+// migrated from. After a migration that changes `charges`, run the pull again and copy the block.
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/__generated__/prisma"
+  moduleFormat           = "esm"
+  importFileExtension    = "js"
+  generatedFileExtension = "ts"
+  runtime                = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["accounter_schema"]
+}
+
+model charges {
+  id                            String            @id(map: "charges_pk") @default(dbgenerated("uuidv7()")) @db.Uuid
+  owner_id                      String            @db.Uuid
+  is_property                   Boolean           @default(false)
+  user_description              String?
+  // `db pull` writes `@default(now())`, which Prisma fills in on the client: the app's clock, sent
+  // into a column without a time zone. dbgenerated leaves it to the database's own now().
+  created_at                    DateTime          @default(dbgenerated("now()")) @db.Timestamp(6)
+  updated_at                    DateTime          @default(dbgenerated("now()")) @db.Timestamp(6)
+  tax_category_id               String?           @db.Uuid
+  invoice_payment_currency_diff Boolean?
+  type                          charge_type?
+  optional_vat                  Boolean           @default(false)
+  accountant_status             accountant_status @default(UNAPPROVED)
+  documents_optional_flag       Boolean           @default(false)
+
+  @@schema("accounter_schema")
+}
+
+enum accountant_status {
+  UNAPPROVED
+  APPROVED
+  PENDING
+
+  @@schema("accounter_schema")
+}
+
+enum charge_type {
+  CONVERSION
+  PAYROLL
+  FINANCIAL
+  BANK_DEPOSIT
+  BUSINESS_TRIP
+  COMMON
+  CREDITCARD_BANK
+  DIVIDEND
+  FOREIGN_SECURITIES
+  INTERNAL
+  VAT
+
+  @@schema("accounter_schema")
+}
