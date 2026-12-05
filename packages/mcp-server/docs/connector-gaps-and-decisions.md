@@ -4,10 +4,6 @@ Findings from the first end-to-end Claude Desktop ↔ `@accounter/mcp-server` co
 (2026-07-30/31). The connector works locally; this records what stands between that and a
 production/published connector, and what still needs a decision.
 
-Complements [`submission-checklist.md`](./submission-checklist.md) — none of the gaps below appear
-there, and its "Authentication & OAuth discovery" section is marked fully complete while gap 1 is
-outstanding.
-
 Setup instructions live in [`connecting-clients.md`](./connecting-clients.md) (production clients)
 and [`local-development.md`](./local-development.md). The completed owner-scoping effort is reviewed
 in [`owner-scoping-review.md`](./owner-scoping-review.md), which also records findings not tracked
@@ -54,6 +50,38 @@ Reproduction data is in the Auth0 tenant logs (type `sapi`, "Dynamic client regi
 >   directory-published Claude connector can use a pre-registered client ID instead of DCR is an
 >   open question, tracked in #4616.
 
+> Update (2026-12-01): Root cause and a way forward, re-evaluated for #4616.
+>
+> - **Why DCR is attempted at all.** Claude identifies itself in one of three ways: Anthropic's
+>   hosted Client ID Metadata Document (CIMD), Dynamic Client Registration, or a client ID the user
+>   enters. It uses CIMD only when the authorization server metadata advertises
+>   `client_id_metadata_document_supported: true` **and** `none` in
+>   `token_endpoint_auth_methods_supported`; otherwise it falls back to DCR. Our Auth0 tenant's
+>   `/.well-known/oauth-authorization-server` (checked 2026-12-01) has `registration_endpoint` and
+>   `none` but **no** `client_id_metadata_document_supported`, so Claude always falls back to DCR.
+>   The custom-connector dialog now labels the choices **Use Claude's published identity** (CIMD,
+>   the recommended one), **Register automatically** (DCR) and **Use your own OAuth client**.
+> - **Auth0 supports CIMD now.** A tenant toggle (Settings → Advanced → _Client ID Metadata Document
+>   Registration_; `PATCH /api/v2/tenants/settings` with
+>   `client_id_metadata_document_supported: true`) advertises it. _Manual_ registration imports a
+>   named CIMD URL as an application; _dynamic_ registration (any client, user consent only) is
+>   Early Access. CIMD clients are always **third-party, strict mode**: they need an explicit client
+>   grant (or a default third-party grant), domain-level connections, and no active Rules. Auth0
+>   recommends CIMD over DCR for production MCP. (Auth0's manual-registration page returned 404 when
+>   checked, so its details are unverified.)
+> - **Claude's CIMD for claude.ai / Desktop** is `https://claude.ai/oauth/mcp-oauth-client-metadata`
+>   (`redirect_uris`: `https://claude.ai/api/mcp/auth_callback`,
+>   `token_endpoint_auth_method: none`). Anthropic's docs name only Claude Code's
+>   (`…/claude-code-client-metadata`, loopback redirects).
+> - **Publishing does not require DCR.** Directory listings can use CIMD (default), DCR, an
+>   Anthropic-held client (needs a _confidential_ client and secret, tied to exact server URLs), or
+>   a custom connection where the user enters the client ID (today's setup). Anthropic's own
+>   published listings go through CIMD (anthropics/claude-ai-mcp#841, closed 2026-11-29).
+> - **Not found:** any Auth0 change to the DCR response shape. The `grant_types`/`response_types`
+>   explanation above was never confirmed. Treat Auth0-native DCR as a dead end for Claude.
+> - **Next step** (Auth0 experiment, see `todo.md` B1): enable the CIMD toggle, manually import
+>   Claude's CIMD URL, grant it API access, and connect with _Use Claude's published identity_.
+
 ### 3. No resource binding: MCP and GraphQL share one audience — **medium**
 
 Auth0 ignores the RFC 8707 `resource` parameter Claude sends (observed: `resource=<tunnel URL>`
@@ -67,17 +95,29 @@ also that Default Audience is tenant-wide and affects every application in the t
 
 This is a design decision to make consciously, not a bug to fix.
 
+> Update (2026-12-01): one lead, unverified. Auth0's CIMD documentation recommends enabling a
+> **Resource Parameter Compatibility Profile** in tenant settings for MCP clients; it "lets Auth0
+> honor the RFC 8707 `resource` parameter when no `audience` is provided". The setting's API field
+> name, how `resource` maps to `aud` (exact match with an API identifier? path included?), and how
+> it interacts with the tenant Default Audience are not documented where checked. Try it on a
+> throwaway tenant before touching production. Note also that our protected-resource metadata serves
+> `resource: https://mcp.accounter.tax`, while Claude's docs say `resource` must equal the connector
+> URL as entered, path included (`https://mcp.accounter.tax/mcp`).
+
 ### 4. Ephemeral tunnel hostname — **medium (dev friction)**
 
 `cloudflared` quick tunnels get a new hostname on every restart, silently invalidating both
 `MCP_PUBLIC_BASE_URL` and the connector URL. Rotated twice in a single session. Production needs a
 stable domain with real TLS; ongoing development wants a named tunnel.
 
-### 6. `submission-checklist.md` omits client registration — **low-medium**
+### 6. `submission-checklist.md` omits client registration — **closed (moot)**
 
-The checklist covers the server's OAuth discovery obligations but never mentions DCR or how clients
-obtain credentials, so it reads as complete while gap 1 is open. Add a client-registration line item
-and list gap 1 under "Known gaps to disclose at submission".
+The checklist covered the server's OAuth discovery obligations but never mentioned DCR or how
+clients obtain credentials, so it read as complete while gap 1 was open.
+
+**Resolution.** The checklist itself was removed in the MCP docs cleanup (#4109), so there is
+nothing left to correct. This document and [`todo.md`](./todo.md) are where submission readiness is
+tracked; client registration is gap 1 / B1.
 
 ### 7. Connector used the API's auto-created test application — **closed (2026-10)**
 
