@@ -120,11 +120,9 @@ describe('charges table refresh after a document upload', () => {
     });
   }
 
-  /** The "More Info" cell's drop target: the element wrapping the "Ledger Records" capsule. */
+  /** The "More Info" cell's drop target: the element wrapping the ledger records counter. */
   function dropTarget(): HTMLElement {
-    const label = [...container.querySelectorAll<HTMLElement>('div')].find(element =>
-      element.textContent?.startsWith('Ledger Records:'),
-    );
+    const label = container.querySelector<HTMLElement>('[aria-label^="Ledger records:"]');
     const target = label?.closest<HTMLElement>('td')?.firstElementChild;
     if (!(target instanceof HTMLElement)) {
       throw new Error('more-info drop target not rendered');
@@ -197,14 +195,14 @@ describe('charges table refresh after a document upload', () => {
     const refetched: string[] = [];
     await renderTable(makeClient(operations, responses(refetched)), [makeCharge()]);
 
-    expect(container.textContent).toContain('Documents: 1');
+    expect(container.querySelector('[aria-label="Documents: 1"]')).not.toBeNull();
     await dropFile();
 
     expect(uploadMultipleDocuments).toHaveBeenCalledWith(
       expect.objectContaining({ chargeId: 'charge-1' }),
     );
     expect(refetched).toEqual(['charge-1']);
-    expect(container.textContent).toContain('Documents: 2');
+    expect(container.querySelector('[aria-label="Documents: 2"]')).not.toBeNull();
   });
 
   it('does not refetch the row when the upload failed', async () => {

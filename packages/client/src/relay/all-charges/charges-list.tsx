@@ -65,6 +65,7 @@ import {
 } from './charge-rows.js';
 import { usePrefetchChargeDetails, usePrefetchOnApproach } from './prefetch-on-approach.js';
 import { ExpandAllDetails, RowExpansion, type BatchDetails } from './row-expansion.js';
+import { SelectionBar } from './selection-bar.js';
 
 const NO_DETAILS: BatchDetails = new Map();
 
@@ -237,20 +238,22 @@ export function ChargesList({
   useEffect(() => {
     latest.current = { refetch, loaded };
   });
+  const refetchList = useCallback(
+    () =>
+      // In a transition, so the rows stay on screen while the list loads again.
+      startTransition(() => {
+        const { refetch: refetchNow, loaded: loadedNow } = latest.current;
+        refetchNow(
+          { first: Math.min(Math.max(loadedNow, CHARGES_WINDOW_SIZE), MAX_WINDOW_SIZE) },
+          { fetchPolicy: 'network-only' },
+        );
+      }),
+    [],
+  );
   useEffect(() => {
-    onHandle({
-      refetch: () =>
-        // In a transition, so the rows stay on screen while the list loads again.
-        startTransition(() => {
-          const { refetch: refetchNow, loaded: loadedNow } = latest.current;
-          refetchNow(
-            { first: Math.min(Math.max(loadedNow, CHARGES_WINDOW_SIZE), MAX_WINDOW_SIZE) },
-            { fetchPolicy: 'network-only' },
-          );
-        }),
-    });
+    onHandle({ refetch: refetchList });
     return () => onHandle(null);
-  }, [onHandle]);
+  }, [onHandle, refetchList]);
 
   const loadMore = useCallback(() => {
     if (hasNext && !isLoadingNext) {
@@ -286,6 +289,7 @@ export function ChargesList({
   const chargeIds = useMemo(() => charges.map(charge => charge.id), [charges]);
   const selectedIds = Object.keys(rowSelection).filter(id => rowSelection[id]);
   const exportIds = selectedIds.length > 0 ? selectedIds : chargeIds;
+  const clearSelection = useCallback(() => onRowSelectionChange({}), [onRowSelectionChange]);
   const { rows } = table.getRowModel();
 
   return (
@@ -303,10 +307,19 @@ export function ChargesList({
           </Suspense>
         ))}
         <div className="flex flex-col gap-2 w-full">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-muted-foreground" data-testid="charges-count">
+          {/* One row whatever is selected: the bar shows up in it, so the rows below never move. */}
+          <div className="flex min-h-10 items-center gap-3">
+            <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
               Showing {loaded} of {connection.totalCount} charges
             </span>
+            <div className="min-w-0 grow">
+              <SelectionBar
+                table={table}
+                selectedIds={selectedIds}
+                onMerged={refetchList}
+                onClear={clearSelection}
+              />
+            </div>
             <DownloadChargesCsv chargeIds={exportIds} />
           </div>
           <div className="overflow-hidden rounded-md border w-full" {...approach}>

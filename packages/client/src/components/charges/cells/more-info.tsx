@@ -1,6 +1,15 @@
-import { useMemo, type ReactElement } from 'react';
+import { useMemo, type ReactElement, type ReactNode } from 'react';
+import {
+  ArrowLeftRight,
+  BookText,
+  FileText,
+  ReceiptText,
+  TrendingDown,
+  type LucideIcon,
+} from 'lucide-react';
 import type { ChargeType } from '../../../helpers/index.js';
-import { DragFile, ListCapsule } from '../../common/index.js';
+import { cn } from '../../../lib/utils.js';
+import { DragFile, Tooltip } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -82,73 +91,118 @@ export const MoreInfo = ({
     [shouldHaveDocuments, isDocumentsMissing],
   );
 
-  const ledgerStatus = useMemo(() => info?.invalidLedger, [info?.invalidLedger]);
+  const ledgerStatus = info?.invalidLedger;
 
-  const list: (
-    | React.ReactNode
-    | {
-        content: React.ReactNode;
-        extraClassName?: string;
-      }
-  )[] = [];
+  const counters: CounterProps[] = [];
 
   if (isTransactionsError || info?.transactionsCount || shouldHaveTransactions) {
-    list.push({
-      extraClassName:
-        info?.transactionsCount || !shouldHaveTransactions ? undefined : 'bg-yellow-400',
-      content: (
-        <Indicator key="transactions" inline size={12} disabled={!isTransactionsError} color="red">
-          <div className="whitespace-nowrap">Transactions: {info?.transactionsCount ?? 0}</div>
-        </Indicator>
-      ),
+    const count = info?.transactionsCount ?? 0;
+    counters.push({
+      name: 'Transactions',
+      icon: ArrowLeftRight,
+      count,
+      highlighted: !count && shouldHaveTransactions,
+      dot: isTransactionsError ? { color: 'red' } : undefined,
+      hint: isTransactionsError ? 'Missing: this charge should have a bank transaction' : undefined,
     });
   }
-
-  list.push({
-    content: (
-      <Indicator
-        key="ledger"
-        inline
-        size={12}
-        processing={!ledgerStatus}
-        disabled={ledgerStatus === 'VALID'}
-        color={ledgerStatus === 'DIFF' ? 'orange' : 'red'}
-      >
-        <div className="whitespace-nowrap">Ledger Records: {info?.ledgerCount ?? 0}</div>
-      </Indicator>
-    ),
-  });
 
   if (isDocumentsError || info?.documentsCount) {
-    list.push({
-      content: (
-        <Indicator key="documents" inline size={12} disabled={!isDocumentsError} color="red">
-          <div className="whitespace-nowrap">Documents: {info?.documentsCount ?? 0}</div>
-        </Indicator>
-      ),
-      extraClassName: isDocumentsMissing && shouldHaveDocuments ? 'bg-yellow-400' : undefined,
+    counters.push({
+      name: 'Documents',
+      icon: FileText,
+      count: info?.documentsCount ?? 0,
+      highlighted: !!isDocumentsMissing && shouldHaveDocuments,
+      dot: isDocumentsError ? { color: 'red' } : undefined,
+      hint: isDocumentsError ? 'Missing: this charge should have documents' : undefined,
     });
   }
 
+  counters.push({
+    name: 'Ledger records',
+    icon: BookText,
+    count: info?.ledgerCount ?? 0,
+    dot:
+      ledgerStatus === 'VALID'
+        ? undefined
+        : { color: ledgerStatus === 'DIFF' ? 'orange' : 'red', processing: !ledgerStatus },
+    hint: LEDGER_HINTS[ledgerStatus ?? 'PENDING'],
+  });
+
   if (info?.miscExpensesCount) {
-    list.push({
-      content: (
-        <div className="whitespace-nowrap">Misc Expenses: {info.miscExpensesCount ?? 0}</div>
-      ),
-    });
+    counters.push({ name: 'Misc expenses', icon: ReceiptText, count: info.miscExpensesCount });
   }
 
   if (info?.depreciationRecordsCount) {
-    list.push({
-      content: (
-        <div className="whitespace-nowrap">Depreciation: {info.depreciationRecordsCount}</div>
-      ),
+    counters.push({
+      name: 'Depreciation records',
+      icon: TrendingDown,
+      count: info.depreciationRecordsCount,
     });
   }
 
   return (
     <DragFile chargeId={chargeId} onChange={onChange}>
-      <ListCapsule items={list} />
+      <div className="flex flex-wrap gap-2 pt-1">
+        {counters.map(counter => (
+          <Counter key={counter.name} {...counter} />
+        ))}
+      </div>
     </DragFile>
   );
 };
+
+const LEDGER_HINTS: Record<'VALID' | 'DIFF' | 'INVALID' | 'PENDING', string> = {
+  VALID: 'Balanced',
+  DIFF: 'Differs from the records the charge would generate now',
+  INVALID: 'Failed validation: expand the charge to see why',
+  PENDING: 'Validating…',
+};
+
+type CounterProps = {
+  /** What is counted, as the tooltip and screen readers name it. */
+  name: string;
+  icon: LucideIcon;
+  count: number;
+  /** Something is missing: the counter is tinted, as the capsule was highlighted before. */
+  highlighted?: boolean;
+  /** The status dot in the corner; none when there is nothing to report. */
+  dot?: { color: 'red' | 'orange'; processing?: boolean };
+  /** A line on the counter's status, below its name and count in the tooltip. */
+  hint?: ReactNode;
+};
+
+/** One small icon-and-number chip. Hovering or focusing it says what it counts. */
+function Counter({ name, icon: Icon, count, highlighted, dot, hint }: CounterProps): ReactElement {
+  return (
+    <Indicator inline size={8} disabled={!dot} color={dot?.color} processing={dot?.processing}>
+      <Tooltip
+        asChild
+        content={
+          <div className="flex flex-col gap-0.5">
+            <span className="font-medium">
+              {name}: {count}
+            </span>
+            {hint && <span>{hint}</span>}
+          </div>
+        }
+      >
+        <button
+          type="button"
+          aria-label={`${name}: ${count}`}
+          // The row toggles on click elsewhere; the counter only explains itself.
+          onClick={event => event.stopPropagation()}
+          className={cn(
+            'inline-flex cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium tabular-nums',
+            highlighted
+              ? 'border-orange-200 bg-orange-50 text-orange-800'
+              : 'border-border bg-muted text-foreground',
+          )}
+        >
+          <Icon className="size-3.5" aria-hidden />
+          {count}
+        </button>
+      </Tooltip>
+    </Indicator>
+  );
+}

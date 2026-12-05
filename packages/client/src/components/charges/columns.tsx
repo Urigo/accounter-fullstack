@@ -77,7 +77,13 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   {
     accessorKey: 'amount.value',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
-    cell: ({ row }) => <Amount amount={row.original.amount} />,
+    // The VAT is a line under the amount, not a column of its own.
+    cell: ({ row }) => (
+      <div className="flex flex-col items-end gap-1">
+        <Amount amount={row.original.amount} />
+        {row.original.vat && <Vat {...row.original.vat} />}
+      </div>
+    ),
     // Sort by absolute amount so charges are ordered by magnitude regardless of income/expense sign.
     sortFn: (rowA, rowB) => {
       const a = Math.abs(rowA.original.amount?.value ?? 0);
@@ -86,15 +92,16 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     },
   },
   {
-    accessorKey: 'vat.value',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="VAT" />,
-    cell: ({ row }) => <Vat {...row.original.vat} />,
-  },
-  {
     accessorKey: 'counterparty.counterparty.name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Counterparty" />,
     cell: ({ row }) =>
-      row.original.counterparty ? <Counterparty {...row.original.counterparty} /> : null,
+      row.original.counterparty ? (
+        <Counterparty
+          {...row.original.counterparty}
+          chargeId={row.original.id}
+          onChange={row.original.onChangeWithExpansion}
+        />
+      ) : null,
   },
   {
     accessorKey: 'description.value',

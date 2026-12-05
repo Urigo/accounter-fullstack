@@ -22,7 +22,6 @@ import {
   ChargesFilters,
   useChargesFilter,
 } from '../../components/charges/charges-filters/index.js';
-import { MergeChargesButton, Tooltip } from '../../components/common/index.js';
 import { PageLayout } from '../../components/layout/page-layout.js';
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.js';
@@ -86,27 +85,15 @@ const AllChargesScreen = (): ReactElement => {
   const isFilterApplied = !isObjectEmpty(filter);
 
   const [attempt, setAttempt] = useState(0);
-  // The list on screen, for the actions in the bar above it.
-  const [list, setList] = useState<ChargesListHandle | null>(null);
 
-  const resetMergeList = useCallback((): void => {
-    setRowSelection({});
-  }, []);
-
-  // A merge removes charges from the list, so the list loads again once it is done. Each selected
-  // charge carries the callback and the merge button calls every one; Relay sends the identical
-  // requests once.
-  const mergeSelectedCharges = useMemo(
-    () =>
-      Object.entries(rowSelection)
-        .filter(([, isSelected]) => isSelected)
-        .map(([id]) => ({ id, onChange: (): void => list?.refetch() })),
-    [rowSelection, list],
-  );
-
+  // The filters and the list's actions sit above the list, so the footer bar has nothing to show.
   useEffect(() => {
-    setFiltersContext(
-      <div className="flex flex-row gap-x-5">
+    setFiltersContext(null);
+  }, [setFiltersContext]);
+
+  return (
+    <PageLayout title="All Charges" description="Manage charges">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         {/* The list loads more as it is scrolled, so the bar has no pager. */}
         <ChargesFilters
           filter={filter}
@@ -114,36 +101,13 @@ const AllChargesScreen = (): ReactElement => {
           activePage={0}
           setPage={noPage}
           initiallyOpened={!isFilterApplied}
+          variant="bar"
         />
-        <Tooltip content="Expand all accounts">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7.5"
-            onClick={(): void => setIsAllOpened(i => !i)}
-          >
-            {isAllOpened ? (
-              <PanelTopClose className="size-5" />
-            ) : (
-              <PanelTopOpen className="size-5" />
-            )}
-          </Button>
-        </Tooltip>
-        <MergeChargesButton selected={mergeSelectedCharges} resetMergeList={resetMergeList} />
-      </div>,
-    );
-  }, [
-    filter,
-    isFilterApplied,
-    isAllOpened,
-    setFiltersContext,
-    setFilter,
-    mergeSelectedCharges,
-    resetMergeList,
-  ]);
-
-  return (
-    <PageLayout title="All Charges" description="Manage charges">
+        <Button variant="outline" size="sm" onClick={(): void => setIsAllOpened(i => !i)}>
+          {isAllOpened ? <PanelTopClose className="size-4" /> : <PanelTopOpen className="size-4" />}
+          {isAllOpened ? 'Collapse all' : 'Expand all'}
+        </Button>
+      </div>
       {isFilterApplied ? (
         // A list that failed to load says so in place, with a way to try again. A new filter
         // clears it too.
@@ -159,7 +123,6 @@ const AllChargesScreen = (): ReactElement => {
               rowSelection={rowSelection}
               onRowSelectionChange={setRowSelection}
               isAllOpened={isAllOpened}
-              onListHandle={setList}
             />
           </Suspense>
         </ErrorBoundary>
@@ -192,7 +155,8 @@ type FilteredChargesProps = {
   rowSelection: RowSelectionState;
   onRowSelectionChange: React.Dispatch<React.SetStateAction<RowSelectionState>>;
   isAllOpened: boolean;
-  onListHandle: (handle: ChargesListHandle | null) => void;
+  /** Receives the list's handle while it is mounted. */
+  onListHandle?: (handle: ChargesListHandle | null) => void;
 };
 
 function FilteredCharges({
@@ -217,7 +181,7 @@ function FilteredCharges({
   const setList = useCallback(
     (handle: ChargesListHandle | null): void => {
       list.current = handle;
-      onListHandle(handle);
+      onListHandle?.(handle);
     },
     [onListHandle],
   );
