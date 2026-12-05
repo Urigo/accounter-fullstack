@@ -134,7 +134,7 @@ __metadata:
     tailwindcss: "npm:4.3.5"
     tailwindcss-animate: "npm:1.0.7"
     typescript: "npm:6.0.3"
-    urql: "npm:5.0.4"
+    urql: "npm:5.0.5"
     vaul: "npm:1.1.2"
     vite: "npm:8.4.0"
     vite-plugin-node-polyfills: "npm:0.28.0"
@@ -832,14 +832,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/runtime@npm:^7.0.0, @babel/runtime@npm:^7.12.5, @babel/runtime@npm:^7.18.3, @babel/runtime@npm:^7.28.4, @babel/runtime@npm:^7.28.6, @babel/runtime@npm:^7.5.5, @babel/runtime@npm:^7.8.7, @babel/runtime@npm:^7.9.2":
-  version: 7.29.15
-  resolution: "@babel/runtime@npm:7.29.15"
-  checksum: 10c0/dd0aeddff9aa61c64431229ef243a5c08d662708c27cc6d5a3e0d90062caa243d1a72fa494f30568e87de21b4d4667092ede858e4eebc63c9c457a02ae4a0274
-  languageName: node
-  linkType: hard
-
-"@babel/runtime@npm:^7.25.0":
+"@babel/runtime@npm:^7.0.0, @babel/runtime@npm:^7.12.5, @babel/runtime@npm:^7.18.3, @babel/runtime@npm:^7.25.0, @babel/runtime@npm:^7.28.4, @babel/runtime@npm:^7.28.6, @babel/runtime@npm:^7.5.5, @babel/runtime@npm:^7.8.7, @babel/runtime@npm:^7.9.2":
   version: 7.29.17
   resolution: "@babel/runtime@npm:7.29.17"
   checksum: 10c0/c56bdfd05d0316cc801f289dcae66d610e27993c5fc79f37e94d2a99c3b43312473fdc7e9f595b6e1201eb5d7398c8c614bd3bb7ff8c696ab0b5c7ecbeebcab2
@@ -11093,13 +11086,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@urql/core@npm:^6.0.0, @urql/core@npm:^6.0.3":
-  version: 6.0.3
-  resolution: "@urql/core@npm:6.0.3"
+"@urql/core@npm:^6.0.0, @urql/core@npm:^6.0.4":
+  version: 6.0.4
+  resolution: "@urql/core@npm:6.0.4"
   dependencies:
     "@0no-co/graphql.web": "npm:^1.0.13"
     wonka: "npm:^6.3.2"
-  checksum: 10c0/1fc423d967644f60cfd41090b85708ca7c3d19da30a8e44188b1e0955787ce9fac88ab3c0caea03231041de8ad905251a90bfa49a729e34fa895d3c9117f94bb
+  checksum: 10c0/b4c61bfb5dc7b74d3ab7d0261dc863be8de54cd3cd2b5175333c7aa90aef9a93bd1994bf1b077f19bb8fd1dd82f1b97aa2b4b307d119a5d7133f8ef8539ef113
   languageName: node
   linkType: hard
 
@@ -26175,16 +26168,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"urql@npm:5.0.4":
-  version: 5.0.4
-  resolution: "urql@npm:5.0.4"
+"urql@npm:5.0.5":
+  version: 5.0.5
+  resolution: "urql@npm:5.0.5"
   dependencies:
-    "@urql/core": "npm:^6.0.3"
+    "@urql/core": "npm:^6.0.4"
     wonka: "npm:^6.3.2"
   peerDependencies:
     "@urql/core": ^6.0.0
     react: ">= 16.8.0"
-  checksum: 10c0/352cc48c6c66a8340a964adb9ec5787a7783416d5e48313001d2df16a69dbc8ce3e2cea5c51d0e5a0705e016c4bfb3352748856ad721335bfbc79530d2b73927
+  checksum: 10c0/11e2499e6407d67aac789bd4c0510ce6e84fa22e589855f90118bd4b4d8f36b427b0741f03d0f904a9cae2067bea1bf90923dac85a31b466c0a85a950b4be60a
   languageName: node
   linkType: hard
 
