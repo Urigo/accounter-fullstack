@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import type { ScraperBrowserSettings } from '../../utils/browser-settings.js';
+import { newScraperPage } from '../../utils/playwright-browser.js';
 import { getAccounts } from './accounts.js';
 import { getCreditCardTransactions } from './credit-card-transactions.js';
 import { getCreditCards } from './credit-cards.js';
@@ -48,7 +49,6 @@ export async function otsarHahayal(
 
   // An explicit option wins, then init()'s value, then headless.
   const headless = options.headless ?? browserSettings?.headless ?? true;
-  const userAgent = browserSettings?.userAgent;
   const browser = await chromium.launch({ headless });
 
   // after 5 min close the browser to prevent hanging in case of unforeseen issues
@@ -61,12 +61,8 @@ export async function otsarHahayal(
   );
 
   try {
-    // Playwright's equivalent of the `--user-agent` launch arg `init()` gives the Puppeteer browser.
-    const context = await browser.newContext({
-      acceptDownloads: true,
-      ...(userAgent ? { userAgent } : {}),
-    });
-    const page = await context.newPage();
+    // Context with init()'s userAgent (Playwright's `--user-agent`) and the user-agent override.
+    const { page } = await newScraperPage(browser, browserSettings);
 
     const headers = await loginAndGetUserData(credentials, page);
 
