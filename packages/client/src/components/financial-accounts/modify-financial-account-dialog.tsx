@@ -42,6 +42,8 @@ import { getAccountTypeLabel } from './utils.js';
 const currencyTaxCategorySchema = z.object({
   currency: z.enum(Object.values(Currency), 'Currency is required'),
   taxCategoryId: z.uuid('Tax category ID is required'),
+  // securities accounts only: the tax category of non-tradable (לא סחיר) holdings
+  nonTradableTaxCategoryId: z.uuid().nullable().optional(),
 });
 
 // Helper to coerce empty strings to undefined for optional numeric fields
@@ -109,6 +111,7 @@ function convertToFinancialAccountForm(account: FinancialAccount): FinancialAcco
       account.currencies?.map(curr => ({
         currency: curr.currency,
         taxCategoryId: curr.taxCategory.id,
+        nonTradableTaxCategoryId: curr.nonTradableTaxCategory?.id ?? null,
       })) ?? [],
     bankNumber: account.bankNumber,
     branchNumber: account.branchNumber,
@@ -195,6 +198,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     }));
 
     const currenciesFieldArray = useFieldArray({ control, name: 'currencies' });
+    const isSecuritiesAccount = watch('type') === FinancialAccountType.ForeignSecurities;
 
     const handleCloseModal = (): void => {
       setIsModalOpen(false);
@@ -272,7 +276,14 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
               type: values.type,
               privateOrBusiness,
               bankAccountDetails,
-              currencies: values.currencies,
+              currencies: values.currencies.map(c => ({
+                currency: c.currency,
+                taxCategoryId: c.taxCategoryId,
+                // only securities accounts edit it; other accounts leave it as it is
+                ...(values.type === FinancialAccountType.ForeignSecurities && {
+                  nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
+                }),
+              })),
             },
           });
         } else {
@@ -295,7 +306,11 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     };
 
     const addCurrency = (): void => {
-      currenciesFieldArray.append({ currency: Currency.Usd, taxCategoryId: '' });
+      currenciesFieldArray.append({
+        currency: Currency.Usd,
+        taxCategoryId: '',
+        nonTradableTaxCategoryId: null,
+      });
     };
 
     const removeCurrency = (index: number): void => {
@@ -405,10 +420,18 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                     Add Currency
                   </Button>
                 </div>
+                {isSecuritiesAccount && (
+                  <p className="text-xs text-muted-foreground">
+                    Per currency: the tax category of tradable (סחיר) holdings, then that of
+                    non-tradable (לא סחיר) ones.
+                  </p>
+                )}
                 <div className="space-y-3">
                   {currenciesFieldArray.fields.map((field, index) => (
                     <div key={field.id} className="flex gap-2 items-start">
-                      <div className="flex-1 grid grid-cols-2 gap-2">
+                      <div
+                        className={`flex-1 grid gap-2 ${isSecuritiesAccount ? 'grid-cols-3' : 'grid-cols-2'}`}
+                      >
                         <FormField
                           control={control}
                           name={`currencies.${index}.currency`}
@@ -450,6 +473,28 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                             </FormItem>
                           )}
                         />
+
+                        {isSecuritiesAccount && (
+                          <FormField
+                            control={form.control}
+                            name={`currencies.${index}.nonTradableTaxCategoryId`}
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormControl>
+                                  <ComboBox
+                                    data={selectableTaxCategories}
+                                    disabled={fetchingTaxCategories}
+                                    value={field.value ?? null}
+                                    onChange={field.onChange}
+                                    placeholder="Non-tradable (לא סחיר)"
+                                    formPart
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                        )}
                       </div>
                       <Button
                         type="button"

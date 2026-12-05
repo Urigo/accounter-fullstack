@@ -33,6 +33,10 @@ import type { FinancialAccount } from '../../financial-accounts/types.js';
           id
           name
         }
+        nonTradableTaxCategory {
+          id
+          name
+        }
       }
       ... on BankFinancialAccount {
         bankNumber
@@ -69,6 +73,9 @@ function convertFinancialAccountDataToFormValues(
     currencies: account.accountTaxCategories.map(cat => ({
       currency: cat.currency,
       taxCategory: { id: cat.taxCategory.id, name: cat.taxCategory.name },
+      nonTradableTaxCategory: cat.nonTradableTaxCategory
+        ? { id: cat.nonTradableTaxCategory.id, name: cat.nonTradableTaxCategory.name }
+        : null,
     })),
     // Bank-specific fields
     ...(account.__typename === 'BankFinancialAccount'

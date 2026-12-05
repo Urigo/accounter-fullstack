@@ -25,7 +25,8 @@ const updateFinancialAccountTaxCategory = sql<IUpdateFinancialAccountTaxCategory
       tax_category_id = COALESCE(
         $taxCategoryId,
         tax_category_id
-      )
+      ),
+      non_tradable_tax_category_id = $nonTradableTaxCategoryId
       WHERE
         financial_account_id = $financialAccountId
         AND currency = $currency
@@ -34,10 +35,10 @@ const updateFinancialAccountTaxCategory = sql<IUpdateFinancialAccountTaxCategory
 
 const insertFinancialAccountTaxCategories = sql<IInsertFinancialAccountTaxCategoriesQuery>`
       INSERT INTO accounter_schema.financial_accounts_tax_categories (
-        financial_account_id, currency, tax_category_id, owner_id
+        financial_account_id, currency, tax_category_id, non_tradable_tax_category_id, owner_id
       )
       VALUES $$financialAccountsTaxCategories(
-        financialAccountId, currency, taxCategoryId, ownerId
+        financialAccountId, currency, taxCategoryId, nonTradableTaxCategoryId, ownerId
       )
       RETURNING *;`;
 
