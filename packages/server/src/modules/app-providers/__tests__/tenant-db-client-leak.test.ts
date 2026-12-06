@@ -358,6 +358,32 @@ describe('TenantAwareDBClient connection-leak safeguards', () => {
     stdout.mockRestore();
   });
 
+  it('hands back a connection that arrives after the client was disposed', async () => {
+    // Under a saturated pool a read can wait in pool.connect() for seconds. If
+    // the request ends meanwhile, dispose() finds no connection to release and
+    // only marks the client disposed — so the one that arrives later must not
+    // be kept, or it stays checked out until the watchdog reclaims it.
+    let grant!: (connection: PoolClient) => void;
+    const dbProvider = {
+      pool: { connect: () => new Promise<PoolClient>(resolve => (grant = resolve)) },
+    } as unknown as DBProvider;
+    const authContextProvider = {
+      getAuthContext: () => Promise.resolve(authContext),
+    } as AuthContextProvider;
+    const client = new TenantAwareDBClient(dbProvider, authContextProvider, requestContext());
+
+    const pending = client.query('SELECT 1');
+    await vi.waitFor(() => expect(grant).toBeDefined());
+
+    await client.dispose();
+    grant(poolClient as unknown as PoolClient);
+
+    await expect(pending).rejects.toThrow('already disposed');
+    expect(poolClient.release).toHaveBeenCalledTimes(1);
+    expect(poolClient.query).not.toHaveBeenCalled();
+    expect(getTenantDbClientStats().holdingConnection).toBe(0);
+  });
+
   it('keeps a long transaction alive while its callback queries the raw connection', async () => {
     // Callbacks such as the SHAAM import query the PoolClient they are handed,
     // not TenantAwareDBClient.query, so those statements must count as activity.
