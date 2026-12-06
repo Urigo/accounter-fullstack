@@ -1,8 +1,8 @@
 import {
+  startTransition,
   Suspense,
   useCallback,
   useContext,
-  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -11,11 +11,12 @@ import {
 } from 'react';
 import { PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
-import { fetchQuery, graphql, useLazyLoadQuery, useRelayEnvironment } from 'react-relay';
-import { createOperationDescriptor, getRequest } from 'relay-runtime';
+import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
+import { createOperationDescriptor, getRequest, type Disposable } from 'relay-runtime';
 import type { RowSelectionState } from '@tanstack/react-table';
 import type {
   AllChargesScreenQuery,
+  AllChargesScreenQuery$data,
   AllChargesScreenQuery$variables,
 } from '../__generated__/AllChargesScreenQuery.graphql.js';
 import {
@@ -159,23 +160,98 @@ type FilteredChargesProps = {
   onListHandle?: (handle: ChargesListHandle | null) => void;
 };
 
+type LoadedCharges = {
+  variables: AllChargesScreenQuery$variables;
+  data: AllChargesScreenQuery$data;
+};
+
+/**
+ * The screen's query, read without suspending: null until the first rows of the first variables
+ * are in the store, and after that the last variables whose rows are, so a new filter keeps the
+ * previous rows on screen until its own arrive.
+ *
+ * `useLazyLoadQuery` would suspend, and a suspended screen shows again only after React's
+ * Suspense throttle: the rows came in up to 300 ms after their data. Here the first payload sets
+ * state, which React renders at once. The request joins the route loader's, as before.
+ */
+function useChargesQuery(
+  variables: AllChargesScreenQuery$variables,
+  attempt: number,
+): LoadedCharges | null {
+  const environment = useRelayEnvironment();
+  const [loaded, setLoaded] = useState<LoadedCharges | null>(() => {
+    // Rows the store already has (a filter shown earlier) show on the first render.
+    const operation = createOperationDescriptor(getRequest(allChargesQuery), variables);
+    return environment.check(operation).status === 'available'
+      ? {
+          variables,
+          data: environment.lookup(operation.fragment).data as AllChargesScreenQuery$data,
+        }
+      : null;
+  });
+  const [error, setError] = useState<Error | null>(null);
+
+  // Keeps the shown rows in the store while they are on screen.
+  const shownHold = useRef<Disposable | null>(null);
+  useEffect(() => () => shownHold.current?.dispose(), []);
+
+  useEffect(() => {
+    const operation = createOperationDescriptor(getRequest(allChargesQuery), variables);
+    const hold = environment.retain(operation);
+    let shown = false;
+    const show = (): void => {
+      if (shown) {
+        return;
+      }
+      shown = true;
+      shownHold.current?.dispose();
+      shownHold.current = hold;
+      // A transition, so React renders the rows in slices and the page stays responsive, rather
+      // than in one long task.
+      startTransition(() =>
+        setLoaded(current =>
+          current?.variables === variables
+            ? current
+            : {
+                variables,
+                data: environment.lookup(operation.fragment).data as AllChargesScreenQuery$data,
+              },
+        ),
+      );
+    };
+    const subscription = fetchQuery<AllChargesScreenQuery>(
+      environment,
+      allChargesQuery,
+      variables,
+      {
+        // A try after a failure asks the server again.
+        fetchPolicy: attempt > 0 ? 'network-only' : 'store-or-network',
+      },
+    ).subscribe({ next: show, complete: show, error: setError });
+    return () => {
+      subscription.unsubscribe();
+      if (!shown) {
+        hold.dispose();
+      }
+    };
+  }, [environment, variables, attempt]);
+
+  if (error) {
+    // For the error boundary, which offers to try again.
+    throw error;
+  }
+  return loaded;
+}
+
 function FilteredCharges({
   filter,
   attempt,
   onListHandle,
   ...listProps
 }: FilteredChargesProps): ReactElement {
-  // Deferring the filter makes a change of filter a background render: the rows of the previous
-  // filter stay on screen, under the overlay, until the new ones are ready.
-  const shownFilter = useDeferredValue(filter);
-  const variables = useMemo(() => allChargesVariables(shownFilter), [shownFilter]);
-  // Rows the store already has (a filter shown earlier, or the route loader's request) show at
-  // once, with no request.
-  const data = useLazyLoadQuery<AllChargesScreenQuery>(allChargesQuery, variables, {
-    fetchPolicy: 'store-or-network',
-    // Relay keeps a failed read; a new key makes it read again.
-    fetchKey: attempt,
-  });
+  const variables = useMemo(() => allChargesVariables(filter), [filter]);
+  const loaded = useChargesQuery(variables, attempt);
+  const shownVariables = loaded?.variables;
 
   const list = useRef<ChargesListHandle | null>(null);
   const setList = useCallback(
@@ -190,17 +266,23 @@ function FilteredCharges({
   // only its first window. A new store (another user or business scope) has just fetched them.
   const environment = useRelayEnvironment();
   useEffect(() => {
+    if (!shownVariables) {
+      return;
+    }
     const { name } = getRequest(allChargesQuery).params;
-    if (!wasSentRecently(name, variables)) {
-      noteFetched(name, variables);
+    if (!wasSentRecently(name, shownVariables)) {
+      noteFetched(name, shownVariables);
       list.current?.refetch();
     }
-  }, [environment, variables]);
+  }, [environment, shownVariables]);
 
+  if (!loaded) {
+    return <AccounterBarSpinner className="self-center" />;
+  }
   return (
     <div className="relative">
-      <LoadingOverlay visible={shownFilter !== filter} blur={1} />
-      <ChargesList query={data} onHandle={setList} {...listProps} />
+      <LoadingOverlay visible={loaded.variables !== variables} blur={1} />
+      <ChargesList query={loaded.data} onHandle={setList} {...listProps} />
     </div>
   );
 }

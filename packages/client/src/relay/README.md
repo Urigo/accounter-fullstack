@@ -10,6 +10,7 @@ Everything Relay lives in this folder.
 ```
 src/relay/
   network.ts          one POST per operation; reads @defer responses part by part
+  use-store-fragment.ts  reads fragments from the store without suspending
   environment.tsx     the store, and <RelayProvider> for a screen that uses it
   all-charges/        the All Charges screen
   __generated__/      compiled artifacts (git-ignored)
@@ -37,14 +38,19 @@ up fails its validation on Relay's own directives.
 
 1. **Names start with the file's name**, as the compiler requires: `charges-list.tsx` holds
    `ChargesList_query` and `ChargesListPaginationQuery`. Names are global.
-2. **A screen is one query**, read with `useLazyLoadQuery` under a `<Suspense>`. Its route loader
-   starts the same query with the same variables (`preloadAllCharges`), so the screen joins that
-   request. Build the variables with one shared function.
+2. **A screen is one query.** Its route loader starts the query (`preloadAllCharges`) and the screen
+   reads the same one with the same variables, so it joins that request. Build the variables with
+   one shared function. The screen reads it without suspending (`useChargesQuery`): a subscription
+   to the request that sets state on the first payload. React shows a suspended component again only
+   through a Suspense retry, which it holds back until 300 ms after the last fallback it showed, so
+   a suspending read (`useLazyLoadQuery`) kept the rows off screen for up to 300 ms after their data
+   was in. The same reason has the router load screens with `lazyScreen` rather than `React.lazy`
+   (`router/lazy-screen.tsx`).
 3. **A list is a connection**: `usePaginationFragment` on a `Query` fragment with `@connection` and
    `@refetchable`. Ask for `__id` on the connection when a row can be removed from it.
 4. **Slow fields are deferred.** Put them in a fragment of their own and spread it with `@defer`.
-   Reading a deferred fragment suspends until it arrives, so read it in a component the rest of the
-   screen does not wait for (`DeferredRowParts`).
+   `useFragment` on a deferred fragment suspends until it arrives; read it from the store instead
+   (`useStoreFragments`), which gives null until it is there and never holds the rest back.
 5. **An object that is fetched again by id implements `Node`** on the server, and is fetched with
    `node(id:)`. Only charges do today. Relay still files every object that has an `id` under that
    id, `Node` or not, so the same tag or business is one record wherever it appears.

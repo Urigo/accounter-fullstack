@@ -12,3 +12,9 @@ Files dropped anywhere on a charge row (or its open details) upload to that char
 the records cell, and the row is outlined while files are dragged over it. The filter chips load
 only the lists the applied filter refers to, and the batch tags dialog loads the tags once it is
 opened, so All Charges sends one GraphQL request fewer on load than before.
+
+Charges show sooner. React holds a component that suspended until 300 ms after the last fallback it
+showed, so the rows and every screen behind a lazily loaded route waited for that. All Charges now
+reads its query and the rows' deferred parts from the store without suspending, and routes load
+their screens the same way. The rows render as a transition, in slices, so the page stays
+responsive while they do. The missing-info filter gets a Select all.

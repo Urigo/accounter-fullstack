@@ -42,7 +42,7 @@ function previousTenantMonthName(month: '2-digit' | 'long'): string {
 }
 
 type PhraseSuggestion = Pick<SuggestionData, 'description' | 'tags'>;
-type AllBusinesses = Awaited<ReturnType<BusinessesProvider['getAllBusinesses']>>;
+type AllBusinesses = Awaited<ReturnType<BusinessesProvider['getBusinessSuggestionData']>>;
 
 // Keyed by the request's cached business list, so the phrase table is built once per request
 // rather than once per charge (thousands of businesses carry suggestion data).
@@ -218,7 +218,7 @@ const missingInfoSuggestions: Resolver<
     }
 
     const suggestions = getPhraseSuggestions(
-      await injector.get(BusinessesProvider).getAllBusinesses(),
+      await injector.get(BusinessesProvider).getBusinessSuggestionData(),
     );
 
     const transactions = await injector

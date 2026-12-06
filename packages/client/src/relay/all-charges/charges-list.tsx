@@ -1,5 +1,4 @@
 import {
-  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -29,10 +28,7 @@ import {
 } from '@tanstack/react-table';
 import type { ChargeExpansion_charge$key } from '../__generated__/ChargeExpansion_charge.graphql.js';
 import type { ChargeRows_charges$key } from '../__generated__/ChargeRows_charges.graphql.js';
-import type {
-  ChargeRowsDeferred_charge$data,
-  ChargeRowsDeferred_charge$key,
-} from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
+import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
 import type { ChargeRowsRefetchQuery } from '../__generated__/ChargeRowsRefetchQuery.graphql.js';
 import type { ChargesList_query$key } from '../__generated__/ChargesList_query.graphql.js';
 import type { ChargesListPaginationQuery } from '../__generated__/ChargesListPaginationQuery.graphql.js';
@@ -57,6 +53,7 @@ import {
 } from '../../lib/table-features.js';
 import { cn } from '../../lib/utils.js';
 import { ChargeRefreshProvider, useRegisterChargeRefresh } from '../../providers/charge-refresh.js';
+import { useStoreFragments } from '../use-store-fragment.js';
 import {
   chargeRowDeferredFragment,
   chargeRowRefetchQuery,
@@ -135,15 +132,18 @@ export function ChargesList({
   const nodes = useMemo(() => connection.edges.map(edge => edge.node), [connection.edges]);
   const rowsData = useFragment<ChargeRows_charges$key>(chargeRowsFragment, nodes);
 
-  // Each row's deferred part, as it arrives (see `DeferredRowParts`).
-  const [deferredById, setDeferredById] = useState<
-    ReadonlyMap<string, ChargeRowsDeferred_charge$data>
-  >(new Map());
-  const onDeferred = useCallback((deferred: ChargeRowsDeferred_charge$data) => {
-    setDeferredById(current =>
-      current.get(deferred.id) === deferred ? current : new Map(current).set(deferred.id, deferred),
-    );
-  }, []);
+  // Each row's deferred part, once it has arrived.
+  const deferredParts = useStoreFragments<ChargeRowsDeferred_charge$data>(
+    chargeRowDeferredFragment,
+    nodes,
+  );
+  const deferredById = useMemo(
+    () =>
+      new Map(
+        deferredParts.flatMap(deferred => (deferred ? [[deferred.id, deferred] as const] : [])),
+      ),
+    [deferredParts],
+  );
 
   // Reads a charge again from the server after an edit: its row, and its details as well when
   // they are open. The store takes the answer, and whatever shows the charge follows the store.
@@ -188,10 +188,14 @@ export function ChargesList({
 
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [expanded, setExpanded] = useState<ExpandedState>({});
-  useEffect(() => {
+  const [expanded, setExpanded] = useState<ExpandedState>(() => isAllOpened || {});
+  // Expand all / collapse all resets the rows' own choices. Set while rendering, not in an effect,
+  // so the rows render once with it.
+  const [expandedFor, setExpandedFor] = useState(isAllOpened);
+  if (expandedFor !== isAllOpened) {
+    setExpandedFor(isAllOpened);
     setExpanded(isAllOpened || {});
-  }, [isAllOpened]);
+  }
 
   const charges = useMemo(
     () =>
@@ -303,11 +307,6 @@ export function ChargesList({
           onDetails={addBatchDetails}
           onClear={clearBatchDetails}
         />
-        {nodes.map(node => (
-          <Suspense key={node.id} fallback={null}>
-            <DeferredRowParts charge={node} onRead={onDeferred} />
-          </Suspense>
-        ))}
         <div className="flex flex-col gap-2 w-full">
           {/* One row whatever is selected: the bar shows up in it, so the rows below never move. */}
           {/* With charges selected it sticks to the top while the list scrolls, so their actions
@@ -384,24 +383,6 @@ export function ChargesList({
       </>
     </ChargeRefreshProvider>
   );
-}
-
-/**
- * Reads one row's deferred part and hands it to the list. A component of its own, outside the
- * table: reading a deferred fragment suspends until it arrives, and the row must not wait for it.
- */
-function DeferredRowParts({
-  charge,
-  onRead,
-}: {
-  charge: ChargeRowsDeferred_charge$key;
-  onRead: (deferred: ChargeRowsDeferred_charge$data) => void;
-}): null {
-  const deferred = useFragment<ChargeRowsDeferred_charge$key>(chargeRowDeferredFragment, charge);
-  useEffect(() => {
-    onRead(deferred);
-  }, [deferred, onRead]);
-  return null;
 }
 
 function ChargesListRow({

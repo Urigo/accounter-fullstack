@@ -47,6 +47,7 @@ const MISSING_INFO_TOOLTIP =
 function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues> }): ReactElement {
   // Cleared to `undefined` below, like the accountant status buttons.
   const missingInfo = useFilterValue(control, 'missingInfo') ?? EMPTY_MISSING_INFO;
+  const allSelected = missingInfoOptions.every(option => missingInfo.includes(option.value));
 
   return (
     <FormField
@@ -68,6 +69,20 @@ function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues
                 <p>{MISSING_INFO_TOOLTIP}</p>
               </TooltipContent>
             </Tooltip>
+            {/* One click for the common case: a charge missing anything at all. */}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="ml-auto h-auto p-0 text-xs"
+              onClick={(): void =>
+                field.onChange(
+                  allSelected ? undefined : missingInfoOptions.map(option => option.value),
+                )
+              }
+            >
+              {allSelected ? 'Clear' : 'Select all'}
+            </Button>
           </div>
           <FormControl>
             <div className="flex flex-wrap gap-1.5">
