@@ -9,7 +9,9 @@ import {
   findLikelyMisclassifiedIsraeliCustomers,
   form901aGateIssues,
   form901aHeaderIssues,
+  form901aDevelopmentAreaOf,
   form908FiledOnOf,
+  form908StatusOf,
   largestRemainderRound,
   sortIssuesBySeverity,
   type Form901aHeader,
@@ -46,7 +48,7 @@ const build = (records: AnnualRevenueRecord[], year = 2024) =>
   buildForm901aMarketsTable({ year, records, localCurrency: 'ILS' });
 
 const rowOf = (table: Form901aMarketsTable, code: string | null) =>
-  table.rows.find(row => row.countryCode === code);
+  table.rows.find(row => row.marketCode === code);
 
 const codes = (table: Form901aMarketsTable) => table.issues.map(issue => issue.code);
 
@@ -124,7 +126,7 @@ describe('buildForm901aMarketsTable rows', () => {
     ]);
     expect(table.total).toBe(0);
     expect(codes(table)).toContain('NO_REVENUE');
-    expect(table.competitiveness.met).toBe(false);
+    expect(table.competitiveness.met).toBeNull();
   });
 
   it('puts Israel on its row whatever its share', () => {
@@ -134,7 +136,7 @@ describe('buildForm901aMarketsTable rows', () => {
 
   it('gives a market above 5% a row of its own, largest first, and sums the rest', () => {
     const table = build(revenueByCountry({ ISR: 300, DEU: 200, USA: 400, FRA: 50, NLD: 30, CAN: 20 }));
-    expect(table.rows.map(row => row.countryCode)).toEqual(['ISR', 'USA', 'DEU', null]);
+    expect(table.rows.map(row => row.marketCode)).toEqual(['ISR', 'USA', 'DEU', null]);
     const other = rowOf(table, null);
     expect(other).toMatchObject({ kind: 'OTHER_MARKETS', revenue: 100, sharePercent: 10 });
     expect(other?.population).toBeNull();
@@ -144,11 +146,11 @@ describe('buildForm901aMarketsTable rows', () => {
   it('puts a market at exactly 5% in other markets, and one just above in its own row', () => {
     // 50 of 1000 is exactly 5%
     const atFive = build(revenueByCountry({ ISR: 500, USA: 450, FRA: 50 }));
-    expect(atFive.rows.map(row => row.countryCode)).toEqual(['ISR', 'USA', null]);
+    expect(atFive.rows.map(row => row.marketCode)).toEqual(['ISR', 'USA', null]);
     expect(rowOf(atFive, null)?.revenue).toBe(50);
 
     const above = build(revenueByCountry({ ISR: 500, USA: 449, FRA: 51 }));
-    expect(above.rows.map(row => row.countryCode)).toEqual(['ISR', 'USA', 'FRA', null]);
+    expect(above.rows.map(row => row.marketCode)).toEqual(['ISR', 'USA', 'FRA', null]);
   });
 
   it('compares the exact share, not the rounded one', () => {
@@ -172,7 +174,7 @@ describe('buildForm901aMarketsTable rows', () => {
       record({ businessId: 'b', country: 'FRA', amountLocal: 10.0 }),
     ]);
     // 10 / 200 = 5%
-    expect(table.rows.map(row => row.countryCode)).toEqual(['ISR', 'USA', null]);
+    expect(table.rows.map(row => row.marketCode)).toEqual(['ISR', 'USA', null]);
   });
 
   it('returns more than 4 individual markets all, with an issue', () => {
@@ -190,7 +192,7 @@ describe('buildForm901aMarketsTable rows', () => {
 
   it('sorts equal markets by code so the output is stable', () => {
     const table = build(revenueByCountry({ ISR: 100, GBR: 300, DEU: 300, FRA: 300 }));
-    expect(table.rows.map(row => row.countryCode)).toEqual(['ISR', 'DEU', 'FRA', 'GBR', null]);
+    expect(table.rows.map(row => row.marketCode)).toEqual(['ISR', 'DEU', 'FRA', 'GBR', null]);
   });
 
   it('does not put any market in its own row when the total is not positive', () => {
@@ -206,9 +208,9 @@ describe('buildForm901aMarketsTable rows', () => {
       localCurrency: 'ILS',
       marketNames: new Map([['USA', 'United States']]),
     });
-    expect(rowOf(table, 'USA')?.countryName).toBe('United States');
-    expect(rowOf(table, 'ZZZ')?.countryName).toBe('ZZZ');
-    expect(rowOf(table, null)?.countryName).toBeNull();
+    expect(rowOf(table, 'USA')?.marketName).toBe('United States');
+    expect(rowOf(table, 'ZZZ')?.marketName).toBe('ZZZ');
+    expect(rowOf(table, null)?.marketName).toBeNull();
   });
 });
 
@@ -365,62 +367,201 @@ describe('population threshold per market', () => {
 });
 
 describe('competitiveness', () => {
-  it('is met with 25% or more to a market that meets the threshold', () => {
+  const unattributed = (amountLocal: number) =>
+    record({ businessId: null, country: null, amountLocal });
+
+  it('is met by (c) alone: 25% or more to a market that meets the threshold', () => {
+    // Israel is exactly at the 75% cap, so (b) holds as well here
     const table = build(revenueByCountry({ ISR: 750, USA: 250 }));
     expect(table.competitiveness).toMatchObject({
       met: true,
-      marketCode: 'USA',
-      share: 25,
-      requiredSharePercent: 25,
+      sectorConditionComputed: false,
+      largeMarket: { met: true, marketCode: 'USA', sharePercent: 25, requiredSharePercent: 25 },
     });
     expect(codes(table)).not.toContain('COMPETITIVENESS_NOT_MET');
   });
 
-  it('is not met just below 25%', () => {
+  it('is met by (b) when (c) fails: no market over 75%, none large enough with 25%', () => {
+    // Sweden, Switzerland and Israel are all below the population threshold
+    const table = build(revenueByCountry({ ISR: 300, SWE: 400, CHE: 300 }));
+    expect(table.competitiveness.singleMarketCap).toMatchObject({
+      met: true,
+      marketCode: 'SWE',
+      sharePercent: 40,
+      maxSharePercent: 75,
+    });
+    expect(table.competitiveness.largeMarket).toMatchObject({
+      met: false,
+      marketCode: null,
+      sharePercent: null,
+    });
+    expect(table.competitiveness.met).toBe(true);
+    expect(codes(table)).not.toContain('COMPETITIVENESS_NOT_MET');
+  });
+
+  it('is met by (c) when (b) fails: possible only with a market of net credit notes', () => {
+    // Israel has 1000 of the total 1000 (100%), but the US has 300 (30%): net credits elsewhere
+    const table = build(revenueByCountry({ ISR: 1000, USA: 300, DEU: -300 }));
+    expect(table.competitiveness.singleMarketCap).toMatchObject({ met: false, marketCode: 'ISR' });
+    expect(table.competitiveness.largeMarket).toMatchObject({ met: true, marketCode: 'USA' });
+    expect(table.competitiveness.met).toBe(true);
+  });
+
+  it('passes (b) at exactly 75% and fails just above it', () => {
+    // Sweden and Switzerland are below the population threshold, so (c) fails in both
+    const exact = build(revenueByCountry({ SWE: 750, CHE: 250 }));
+    expect(exact.competitiveness.singleMarketCap).toMatchObject({ met: true, sharePercent: 75 });
+    expect(exact.competitiveness.largeMarket.met).toBe(false);
+    expect(exact.competitiveness.met).toBe(true);
+
+    // 75.01%
+    const above = build(revenueByCountry({ SWE: 7501, CHE: 2499 }));
+    expect(above.competitiveness.singleMarketCap).toMatchObject({ met: false, sharePercent: 75.01 });
+    expect(above.competitiveness.met).toBe(false);
+    expect(codes(above)).toContain('COMPETITIVENESS_NOT_MET');
+  });
+
+  it('fails (b) when Israel is the market over 75%', () => {
+    const table = build(revenueByCountry({ ISR: 800, USA: 200 }));
+    expect(table.competitiveness.singleMarketCap).toMatchObject({
+      met: false,
+      marketCode: 'ISR',
+      sharePercent: 80,
+    });
+    // the US has only 20%: (c) fails too
+    expect(table.competitiveness.largeMarket).toMatchObject({ met: false, marketCode: 'USA' });
+    expect(table.competitiveness.met).toBe(false);
+  });
+
+  it('warns, mentioning the sector approval, only when both (b) and (c) fail', () => {
     const table = build(revenueByCountry({ ISR: 751, USA: 249 }));
     expect(table.competitiveness.met).toBe(false);
-    expect(table.competitiveness).toMatchObject({ marketCode: 'USA', share: 24.9 });
+    expect(table.competitiveness.largeMarket.sharePercent).toBe(24.9);
     const issue = table.issues.find(item => item.code === 'COMPETITIVENESS_NOT_MET');
     expect(issue?.severity).toBe('WARNING');
+    expect(issue?.message).toContain('(a)');
+    expect(issue?.message).toContain('accountant');
   });
 
   it('is not met when the biggest market is below the population threshold', () => {
     // Sweden has 90% of the sales but 10.5M inhabitants; the US has 10%
     const table = build(revenueByCountry({ ISR: 0, SWE: 900, USA: 100 }));
     expect(table.competitiveness.met).toBe(false);
-    expect(table.competitiveness.marketCode).toBe('USA');
-    expect(table.competitiveness.share).toBe(10);
+    expect(table.competitiveness.largeMarket).toMatchObject({ marketCode: 'USA', sharePercent: 10 });
   });
 
-  it('does not count Israel, whose population is below the threshold', () => {
+  it('does not count Israel as a large market, its population being below the threshold', () => {
     const table = build(revenueByCountry({ ISR: 1000 }));
-    expect(table.competitiveness).toMatchObject({ met: false, marketCode: null, share: null });
-  });
-
-  it('picks the largest qualifying market', () => {
-    const table = build(revenueByCountry({ ISR: 100, USA: 300, DEU: 600 }));
-    expect(table.competitiveness).toMatchObject({ met: true, marketCode: 'DEU', share: 60 });
-  });
-
-  it('uses the market of the year: a market of 17M passes in 2024 and fails in 2036', () => {
-    expect(build(revenueByCountry({ ISR: 100, NLD: 900 }), 2024).competitiveness.met).toBe(true);
-    expect(build(revenueByCountry({ ISR: 100, NLD: 900 }), 2036).competitiveness.met).toBe(false);
-  });
-
-  it('says when an unknown market could satisfy the condition', () => {
-    const table = build(revenueByCountry({ ISR: 500, ZZZ: 500 }));
+    expect(table.competitiveness.largeMarket).toMatchObject({
+      met: false,
+      marketCode: null,
+      sharePercent: null,
+    });
     expect(table.competitiveness.met).toBe(false);
-    const issue = table.issues.find(item => item.code === 'COMPETITIVENESS_NOT_MET');
-    expect(issue?.message).toContain('ZZZ');
+  });
+
+  it('picks the largest qualifying market for (c)', () => {
+    const table = build(revenueByCountry({ ISR: 100, USA: 300, DEU: 600 }));
+    expect(table.competitiveness.largeMarket).toMatchObject({
+      met: true,
+      marketCode: 'DEU',
+      sharePercent: 60,
+    });
+    expect(table.competitiveness.singleMarketCap).toMatchObject({ met: true, marketCode: 'DEU' });
+  });
+
+  it('uses the share of the row, so the two never disagree', () => {
+    const table = build(revenueByCountry({ ISR: 1, USA: 1, DEU: 1 }));
+    for (const test of [table.competitiveness.singleMarketCap, table.competitiveness.largeMarket]) {
+      expect(test.sharePercent).toBe(rowOf(table, test.marketCode)?.sharePercent);
+    }
+  });
+
+  it('uses the population threshold of the year: 17.9M passes in 2024, not in 2036', () => {
+    expect(build(revenueByCountry({ ISR: 100, NLD: 900 }), 2024).competitiveness.met).toBe(true);
+    const later = build(revenueByCountry({ ISR: 100, NLD: 900 }), 2036);
+    expect(later.competitiveness.largeMarket.met).toBe(false);
+    expect(later.competitiveness.met).toBe(false);
+  });
+
+  it('does not let an unknown market settle (c), but (b) can still hold', () => {
+    const table = build(revenueByCountry({ ISR: 500, ZZZ: 500 }));
+    expect(table.competitiveness.largeMarket.met).toBeNull();
+    expect(table.competitiveness.singleMarketCap.met).toBe(true);
+    expect(table.competitiveness.met).toBe(true);
+  });
+
+  it('is undetermined when unattributed revenue could break (b)', () => {
+    // Israel has 70% of the sales, 90% if the unattributed 200 is Israeli too; no large market
+    const table = build([...revenueByCountry({ SWE: 700, CHE: 100 }), unattributed(200)]);
+    expect(table.competitiveness.singleMarketCap.met).toBeNull();
+    expect(table.competitiveness.largeMarket.met).toBe(false);
+    expect(table.competitiveness.met).toBeNull();
+    const issue = table.issues.find(item => item.code === 'COMPETITIVENESS_UNDETERMINED');
+    expect(issue?.severity).toBe('WARNING');
+    expect(codes(table)).not.toContain('COMPETITIVENESS_NOT_MET');
+  });
+
+  it('is undetermined when unattributed revenue could make (c) reach 25%', () => {
+    // US 10% + unattributed 20% = 30%; (b) is also open (Israel 70% + 20%)
+    const table = build([...revenueByCountry({ ISR: 700, USA: 100 }), unattributed(200)]);
+    expect(table.competitiveness.largeMarket.met).toBeNull();
+    expect(table.competitiveness.met).toBeNull();
+  });
+
+  it('is not undetermined when unattributed revenue cannot change the result', () => {
+    // Israel is over 75% whatever the unattributed revenue is; the US plus it is below 25%
+    const table = build([...revenueByCountry({ ISR: 800, USA: 100 }), unattributed(100)]);
+    expect(table.competitiveness.singleMarketCap.met).toBe(false);
+    expect(table.competitiveness.largeMarket.met).toBe(false);
+    expect(table.competitiveness.met).toBe(false);
+    expect(codes(table)).toContain('COMPETITIVENESS_NOT_MET');
   });
 
   it('counts unattributed revenue in the denominator', () => {
-    // 250 of the 900 attributed would pass (27.8%), but of the 1,100 in all it does not (22.7%)
+    // 250 of the 900 attributed is 27.8%, but of the 1,100 in all it is 22.7%: it fails (c) on its
+    // own, but the unattributed 18% could still lift it over 25% (and break the 75% cap)
+    const table = build([...revenueByCountry({ ISR: 650, USA: 250 }), unattributed(200)]);
+    expect(table.competitiveness.largeMarket.sharePercent).toBe(22.73);
+    expect(table.competitiveness.largeMarket.met).toBeNull();
+    expect(table.competitiveness.met).toBeNull();
+  });
+
+  it('has no verdict when there is no revenue', () => {
+    const table = build([]);
+    expect(table.competitiveness.met).toBeNull();
+    expect(codes(table)).not.toContain('COMPETITIVENESS_UNDETERMINED');
+  });
+});
+
+describe('other markets box and table metadata', () => {
+  it('ticks the other-markets box only when every market in it is known to be below the threshold', () => {
+    // SWE (10.5M) and CHE (8.8M) are small: 3% and 2%, in other markets
+    const small = build(revenueByCountry({ ISR: 500, USA: 450, SWE: 30, CHE: 20 }));
+    expect(rowOf(small, null)).toMatchObject({ revenue: 50, markOnForm: true });
+
+    // one large market in the bucket: not ticked
+    const mixed = build(revenueByCountry({ ISR: 500, USA: 450, SWE: 30, DEU: 20 }));
+    expect(rowOf(mixed, null)?.markOnForm).toBeNull();
+
+    // an unknown market: not ticked
+    const unknown = build(revenueByCountry({ ISR: 500, USA: 450, SWE: 30, ZZZ: 20 }));
+    expect(rowOf(unknown, null)?.markOnForm).toBeNull();
+
+    // an empty bucket
+    expect(rowOf(build(revenueByCountry({ ISR: 500, USA: 500 })), null)?.markOnForm).toBeNull();
+  });
+
+  it('returns the unattributed share from the same rounding, and the population source year', () => {
     const table = build([
-      ...revenueByCountry({ ISR: 650, USA: 250 }),
+      ...revenueByCountry({ ISR: 500, USA: 300 }),
       record({ businessId: null, country: null, amountLocal: 200 }),
     ]);
-    expect(table.competitiveness.met).toBe(false);
+    expect(table.unattributedSharePercent).toBe(20);
+    const sum = table.rows.reduce((total, row) => total + row.sharePercent, 0);
+    expect(sum + table.unattributedSharePercent).toBeCloseTo(100, 10);
+    expect(table.populationSourceYear).toBe(2023);
+    expect(build(revenueByCountry({ ISR: 1, USA: 1, DEU: 1 })).unattributedSharePercent).toBe(0);
   });
 });
 
@@ -493,6 +634,7 @@ const fullHeader: Form901aHeader = {
   activityDomain: 'Software',
   assessingOffice: 'Tel Aviv 3',
   form908FiledOn: '2020-05-01',
+  form908Status: 'FILED',
   developmentArea: 'AREA_A',
 };
 
@@ -516,36 +658,66 @@ describe('gate', () => {
   });
 });
 
+/** The header's regime-derived fields for the regimes of a year, over the given base header */
+function headerFor(
+  regimes: TaxIncentiveRegimeProto[],
+  base: Partial<Form901aHeader> = {},
+  year = 2024,
+): { header: Form901aHeader; incentives: ReturnType<typeof taxIncentivesForYear> } {
+  const incentives = taxIncentivesForYear(regimes, year);
+  return {
+    incentives,
+    header: {
+      ...fullHeader,
+      form908FiledOn: form908FiledOnOf(incentives),
+      form908Status: form908StatusOf(incentives),
+      developmentArea: form901aDevelopmentAreaOf(incentives),
+      ...base,
+    },
+  };
+}
+
 describe('header issues', () => {
-  const issueCodes = (header: Form901aHeader, regimes: TaxIncentiveRegimeProto[], year = 2024) =>
-    form901aHeaderIssues(header, taxIncentivesForYear(regimes, year), year).map(i => i.code);
+  const issueCodes = (
+    regimes: TaxIncentiveRegimeProto[],
+    base: Partial<Form901aHeader> = {},
+    year = 2024,
+  ) => {
+    const { header, incentives } = headerFor(regimes, base, year);
+    return form901aHeaderIssues(header, incentives, year).map(i => i.code);
+  };
 
   it('has no issue for a complete header', () => {
-    expect(issueCodes(fullHeader, [regime({ electionYear: 2020, form908FiledOn: '2020-05-01' })])).toEqual([]);
+    expect(issueCodes([regime({ electionYear: 2020, form908FiledOn: '2020-05-01' })])).toEqual([]);
   });
 
   it('warns when no regime is in force', () => {
-    expect(issueCodes(fullHeader, [])).toEqual(['NO_ACTIVE_REGIME']);
+    expect(issueCodes([])).toEqual(['NO_ACTIVE_REGIME']);
   });
 
   it('warns about a missing development area', () => {
-    expect(issueCodes(fullHeader, [regime({ developmentArea: null })])).toEqual([
-      'NO_DEVELOPMENT_AREA',
-    ]);
+    expect(issueCodes([regime({ developmentArea: null })])).toEqual(['NO_DEVELOPMENT_AREA']);
   });
 
   it('warns about a missing 908 date only when the regime has an election year', () => {
-    const header = { ...fullHeader, form908FiledOn: null };
-    expect(issueCodes(header, [regime({ electionYear: null })])).toEqual([]);
-    expect(issueCodes(header, [regime({ electionYear: 2020 })])).toEqual(['NO_FORM_908_DATE']);
+    expect(headerFor([regime({ electionYear: null })]).header.form908Status).toBe('NOT_REQUIRED');
+    expect(issueCodes([regime({ electionYear: null })])).toEqual([]);
+
+    expect(headerFor([regime({ electionYear: 2020 })]).header.form908Status).toBe('MISSING');
+    expect(issueCodes([regime({ electionYear: 2020 })])).toEqual(['NO_FORM_908_DATE']);
+
+    const filed = headerFor([regime({ electionYear: 2020, form908FiledOn: '2020-05-01' })]);
+    expect(filed.header).toMatchObject({ form908Status: 'FILED', form908FiledOn: '2020-05-01' });
   });
 
   it('warns about the other missing header data', () => {
     expect(
-      issueCodes(
-        { ...fullHeader, activityDomain: null, taxFileNumber: null, assessingOffice: null, address: null },
-        [regime()],
-      ),
+      issueCodes([regime()], {
+        activityDomain: null,
+        taxFileNumber: null,
+        assessingOffice: null,
+        address: null,
+      }),
     ).toEqual(['NO_ACTIVITY_DOMAIN', 'NO_TAX_FILE_NUMBER', 'NO_ASSESSING_OFFICE', 'NO_ADDRESS']);
   });
 
@@ -563,6 +735,72 @@ describe('header issues', () => {
   });
 });
 
+describe('header regime source with mixed regimes', () => {
+  // an approved enterprise (a legacy regime that does not require 901a) next to the industrial
+  // preferred one that does, with different values
+  const legacy = () =>
+    regime({
+      regime: 'APPROVED_ENTERPRISE',
+      isIndustrial: false,
+      developmentArea: 'OTHER',
+      electionYear: 2005,
+      form908FiledOn: '2006-01-01',
+    });
+  const preferred = (overrides: Partial<TaxIncentiveRegimeProto> = {}) =>
+    regime({
+      regime: 'PREFERRED_ENTERPRISE',
+      isIndustrial: true,
+      developmentArea: 'AREA_A',
+      electionYear: 2020,
+      form908FiledOn: '2020-05-01',
+      ...overrides,
+    });
+
+  it('reads the date and the area from the regime that makes the form required', () => {
+    // the legacy regime sorts first (regime order), and has its own values
+    const incentives = taxIncentivesForYear([legacy(), preferred()], 2024);
+    expect(incentives.activeRegimes[0].regime).toBe('APPROVED_ENTERPRISE');
+    expect(form908FiledOnOf(incentives)).toBe('2020-05-01');
+    expect(form901aDevelopmentAreaOf(incentives)).toBe('AREA_A');
+    expect(form908StatusOf(incentives)).toBe('FILED');
+  });
+
+  it('falls back to the other regimes only when the required one has no value', () => {
+    const incentives = taxIncentivesForYear(
+      [legacy(), preferred({ developmentArea: null, form908FiledOn: null })],
+      2024,
+    );
+    expect(form908FiledOnOf(incentives)).toBe('2006-01-01');
+    expect(form901aDevelopmentAreaOf(incentives)).toBe('OTHER');
+  });
+
+  it('checks the election year of the required regime, not of the legacy one', () => {
+    // the preferred regime has no election year and no date: 908 is not expected, even though
+    // the legacy regime has an election year
+    const noElection = taxIncentivesForYear(
+      [legacy(), preferred({ electionYear: null, form908FiledOn: null })].map(r =>
+        r.regime === 'APPROVED_ENTERPRISE' ? { ...r, form908FiledOn: null } : r,
+      ),
+      2024,
+    );
+    expect(form908StatusOf(noElection)).toBe('NOT_REQUIRED');
+
+    const missing = taxIncentivesForYear(
+      [legacy(), preferred({ form908FiledOn: null })].map(r =>
+        r.regime === 'APPROVED_ENTERPRISE' ? { ...r, form908FiledOn: null } : r,
+      ),
+      2024,
+    );
+    expect(form908StatusOf(missing)).toBe('MISSING');
+  });
+
+  it('uses all the active regimes when none makes the form required', () => {
+    const incentives = taxIncentivesForYear([legacy()], 2024);
+    expect(form908FiledOnOf(incentives)).toBe('2006-01-01');
+    expect(form901aDevelopmentAreaOf(incentives)).toBe('OTHER');
+  });
+});
+
 describe('6111 cross-check', () => {
   it('accepts a difference of up to 1 shekel of rounding', () => {
     expect(compareIsraelRowTo6111(1000, 1000)).toBeNull();
@@ -573,7 +811,7 @@ describe('6111 cross-check', () => {
   it('warns beyond that', () => {
     const issue = compareIsraelRowTo6111(1000, 1002);
     expect(issue).toMatchObject({ code: 'FORM_6111_DOMESTIC_REVENUE_MISMATCH', severity: 'WARNING' });
-    expect(issue?.message).toContain('1010 + 1030');
+    expect(issue?.message).toContain('1010 + 1015 + 1025 + 1030 + 1051');
     expect(compareIsraelRowTo6111(1000, 990)?.severity).toBe('WARNING');
   });
 });

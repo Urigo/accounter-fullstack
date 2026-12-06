@@ -8,19 +8,22 @@ import { isActiveReportOwner, resolveReportOwner } from '../../auth/helpers/repo
 import { CountriesProvider } from '../../countries/providers/countries.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { composeAddress } from '../../report-1214/helpers/report-1214-input.helper.js';
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import { getAnnualRevenueRecords } from '../../reports/helpers/annual-revenue-data.helper.js';
 import { getShaam6111Data } from '../../reports/helpers/shaam6111.helper.js';
-import { FIRST_FORM_901A_YEAR } from '../helpers/form-901a-markets.js';
+import { FIRST_FORM_901A_YEAR, ISRAEL_COUNTRY_CODE } from '../helpers/form-901a-markets.js';
 import {
   buildForm901aMarketsTable,
   compareIsraelRowTo6111,
   findLikelyMisclassifiedIsraeliCustomers,
   FORM_6111_DOMESTIC_REVENUE_CODES,
+  form901aDevelopmentAreaOf,
   form901aGateIssues,
   form901aHeaderIssues,
   form908FiledOnOf,
+  form908StatusOf,
   sortIssuesBySeverity,
   type Form901aHeader,
   type Form901aIssue,
@@ -112,18 +115,21 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
         const suspectIds = findLikelyMisclassifiedIsraeliCustomers(records, localCurrency).map(
           finding => finding.businessId,
         );
-        const countryCodes = [...new Set(records.map(record => record.country).filter(Boolean))];
+        // the Israel row is named even when no revenue record is Israeli
+        const countryCodes = [
+          ...new Set([ISRAEL_COUNTRY_CODE, ...records.map(record => record.country)]),
+        ].filter((code): code is string => !!code);
         const [customers, countries] = await Promise.all([
           Promise.all(suspectIds.map(id => businessesProvider.getBusinessByIdLoader.load(id))),
           Promise.all(
-            countryCodes.map(code => countriesProvider.getCountryByCodeLoader.load(code!)),
+            countryCodes.map(code => countriesProvider.getCountryByCodeLoader.load(code)),
           ),
         ]);
         const customerNames = new Map(
           suspectIds.map((id, index) => [id, customers[index]?.name ?? id] as const),
         );
         const marketNames = new Map(
-          countryCodes.map((code, index) => [code!, countries[index]?.name ?? code!] as const),
+          countryCodes.map((code, index) => [code, countries[index]?.name ?? code] as const),
         );
 
         const incentives = taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year);
@@ -135,19 +141,28 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           marketNames,
         });
 
+        // the same company details the form 1214 of the year carries: its profile overrides win
         const profile = mapReport1214ProfileRow(profileRow, ownerId, year);
-        const address = [business?.address_hebrew || business?.address, business?.city]
-          .map(part => part?.trim())
-          .filter(Boolean)
-          .join(', ');
+        const booksAddress = business
+          ? composeAddress(
+              business.address_hebrew?.trim() || business.address,
+              business.city,
+              business.zip_code,
+            )
+          : undefined;
         const header: Form901aHeader = {
-          companyName: business?.hebrew_name?.trim() || admin.name,
+          companyName:
+            profile.company.registeredName?.trim() ||
+            business?.hebrew_name?.trim() ||
+            business?.name?.trim() ||
+            admin.name,
           taxFileNumber: business?.vat_number?.trim() || null,
-          address: address || null,
+          address: profile.company.businessAddress?.trim() || booksAddress || null,
           activityDomain: profile.company.occupationDescription?.trim() || null,
           assessingOffice: admin.tax_assessing_office?.trim() || null,
           form908FiledOn: form908FiledOnOf(incentives),
-          developmentArea: incentives.developmentArea,
+          form908Status: form908StatusOf(incentives),
+          developmentArea: form901aDevelopmentAreaOf(incentives),
         };
 
         const issues = [
@@ -176,13 +191,26 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           header: { ...header, id: `${id}:header` },
           rows: table.rows.map(row => ({
             ...row,
-            id: `${id}:row:${row.kind}:${row.countryCode ?? ''}`,
+            id: `${id}:row:${row.kind}:${row.marketCode ?? ''}`,
             revenue: int(row.revenue),
           })),
           total: int(table.total),
           unattributedRevenue: int(table.unattributedRevenue),
           populationThreshold: table.populationThreshold,
-          competitiveness: { ...table.competitiveness, id: `${id}:competitiveness` },
+          unattributedSharePercent: table.unattributedSharePercent,
+          populationSourceYear: table.populationSourceYear,
+          competitiveness: {
+            ...table.competitiveness,
+            id: `${id}:competitiveness`,
+            singleMarketCap: {
+              ...table.competitiveness.singleMarketCap,
+              id: `${id}:competitiveness:single-market-cap`,
+            },
+            largeMarket: {
+              ...table.competitiveness.largeMarket,
+              id: `${id}:competitiveness:large-market`,
+            },
+          },
           issues: sortIssuesBySeverity(issues).map((issue, index) => ({
             ...issue,
             id: `${id}:issue:${index}`,

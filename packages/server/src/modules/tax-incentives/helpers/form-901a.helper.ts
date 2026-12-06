@@ -1,15 +1,22 @@
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AnnualRevenueRecord } from '../../reports/helpers/annual-revenue.helper.js';
-import type { DevelopmentArea, TaxIncentivesDerivation } from '../types.js';
+import type {
+  DevelopmentArea,
+  TaxIncentiveRegimeProto,
+  TaxIncentivesDerivation,
+} from '../types.js';
 import {
   COMPETITIVENESS_MIN_SHARE_PERCENT,
   FORM_INDIVIDUAL_MARKET_LINES,
   INDIVIDUAL_MARKET_SHARE_PERCENT,
   ISRAEL_COUNTRY_CODE,
   marketOf,
+  POPULATION_SOURCE_YEAR,
   populationOf,
   populationThreshold,
+  SINGLE_MARKET_MAX_SHARE_PERCENT,
 } from './form-901a-markets.js';
+import { isForm901aRegime } from './tax-incentives.helper.js';
 
 /**
  * Form 901א (annual notice of an industrial preferred enterprise, s.18A of the Law for the
@@ -31,8 +38,8 @@ export type Form901aRowKind = 'ISRAEL' | 'MARKET' | 'OTHER_MARKETS';
 export interface Form901aRow {
   kind: Form901aRowKind;
   /** The market code (a country code while a market is a country); `null` for "other markets". */
-  countryCode: string | null;
-  countryName: string | null;
+  marketCode: string | null;
+  marketName: string | null;
   /** Revenue in whole local-currency units. */
   revenue: number;
   /** Share of the total sales in percent, 2 decimals. */
@@ -42,21 +49,45 @@ export interface Form901aRow {
   /** Population at or above the year's threshold; `null` when unknown or for "other markets". */
   meetsPopulationThreshold: boolean | null;
   /**
-   * Whether the market's box (√) is ticked on the paper form. The form marks the markets whose
-   * population is BELOW the threshold ("פחות מ"); `null` for rows without a box (Israel) or
-   * without a known population.
+   * Whether the row's box (√) is ticked on the paper form. The form marks the markets whose
+   * population is BELOW the threshold ("פחות מ"). `null` for the Israel row (no box) and for a
+   * market of unknown population. On the "other markets" row it is `true` when every market in
+   * the bucket has a known population below the threshold, otherwise `null` (to confirm with the
+   * accountant).
    */
   markOnForm: boolean | null;
 }
 
-export interface Form901aCompetitiveness {
-  met: boolean;
-  /** The market with the largest share among those whose population meets the threshold. */
+/** Condition (b) of s.18A(c)(1): no single market, Israel included, is over 75% of the sales. */
+export interface Form901aSingleMarketCapTest {
+  /** `null` when unattributed revenue could change the result, or there is no revenue. */
+  met: boolean | null;
+  /** The largest market (Israel included). */
   marketCode: string | null;
   marketName: string | null;
-  /** That market's share of the total sales in percent, 2 decimals. */
-  share: number | null;
+  /** Its share of the total sales in percent (the row's share when it has one). */
+  sharePercent: number | null;
+  maxSharePercent: number;
+}
+
+/** Condition (c) of s.18A(c)(1): at least 25% of the sales go to one market that is large enough. */
+export interface Form901aLargeMarketTest {
+  /** `null` when unattributed revenue or an unknown population could change the result. */
+  met: boolean | null;
+  /** The largest market whose population meets the threshold. */
+  marketCode: string | null;
+  marketName: string | null;
+  sharePercent: number | null;
   requiredSharePercent: number;
+}
+
+export interface Form901aCompetitiveness {
+  /** (b) or (c); `null` when neither is met and one of them is undetermined. */
+  met: boolean | null;
+  singleMarketCap: Form901aSingleMarketCapTest;
+  largeMarket: Form901aLargeMarketTest;
+  /** Condition (a), a biotech / nano sector approval, cannot be computed: always `false`. */
+  sectorConditionComputed: false;
 }
 
 export interface Form901aMarketsTable {
@@ -66,7 +97,11 @@ export interface Form901aMarketsTable {
   total: number;
   /** Revenue that has no customer or country, in whole local-currency units. */
   unattributedRevenue: number;
+  /** The unattributed revenue's share of the total sales, from the same rounding as the rows. */
+  unattributedSharePercent: number;
   populationThreshold: number;
+  /** The year the population figures estimate. */
+  populationSourceYear: number;
   competitiveness: Form901aCompetitiveness;
   issues: Form901aIssue[];
 }
@@ -193,8 +228,9 @@ const formatAmount = (value: number) => value.toLocaleString('en-US', { maximumF
  *   rounded total and to 100.00 exactly.
  * - Population: each market row carries its population (curated map) and whether it meets the
  *   year's threshold; an unknown population is a WARNING (tick the box by hand).
- * - Competitiveness: met when at least 25% of the total sales go to a single market whose
- *   population meets the threshold; a WARNING otherwise.
+ * - Competitiveness (`evaluateCompetitiveness`): (b) no market over 75% or (c) at least 25% to a
+ *   market that meets the threshold; a WARNING when neither holds, another when undetermined.
+ * - The sales base is the P&L revenue (sort codes 800 and 810), as decided by the user.
  */
 export function buildForm901aMarketsTable(input: Form901aMarketsInput): Form901aMarketsTable {
   const { year, records, localCurrency, customerNames, marketNames } = input;
@@ -262,21 +298,35 @@ export function buildForm901aMarketsTable(input: Form901aMarketsInput): Form901a
         )
       : parts.map(() => 0);
 
+  const otherBucket = markets.filter(market => !exceedsIndividualShare(market.cents));
   const rows: Form901aRow[] = drafts.map((draft, index) => {
     const population = draft.code ? populationOf(draft.code) : null;
     const meets = population ? population.population >= threshold : null;
+    let markOnForm: boolean | null = null;
+    if (draft.kind === 'MARKET' && meets !== null) {
+      markOnForm = !meets;
+    } else if (draft.kind === 'OTHER_MARKETS' && otherBucket.length > 0) {
+      // every market of the bucket is known to be below the threshold
+      markOnForm = otherBucket.every(market => {
+        const known = populationOf(market.code);
+        return known !== null && known.population < threshold;
+      })
+        ? true
+        : null;
+    }
     return {
       kind: draft.kind,
-      countryCode: draft.code,
-      countryName: draft.code ? marketName(draft.code) : null,
+      marketCode: draft.code,
+      marketName: draft.code ? marketName(draft.code) : null,
       revenue: revenues[index],
       sharePercent: shares[index],
       population: population?.population ?? null,
       meetsPopulationThreshold: meets,
-      markOnForm: draft.kind === 'MARKET' && meets !== null ? !meets : null,
+      markOnForm,
     };
   });
   const unattributedRevenue = revenues[revenues.length - 1];
+  const unattributedSharePercent = shares[shares.length - 1];
 
   // 4. issues of the table
   if (totalCents <= 0) {
@@ -308,7 +358,7 @@ export function buildForm901aMarketsTable(input: Form901aMarketsInput): Form901a
       issues.push({
         code: 'MARKET_POPULATION_UNKNOWN',
         severity: 'WARNING',
-        message: `The population of ${row.countryName} (${row.countryCode}) is not known: tick its box on the form by hand (the ${year} threshold is ${threshold.toLocaleString('en-US')} inhabitants).`,
+        message: `The population of ${row.marketName} (${row.marketCode}) is not known: tick its box on the form by hand (the ${year} threshold is ${threshold.toLocaleString('en-US')} inhabitants).`,
       });
     }
   }
@@ -321,52 +371,171 @@ export function buildForm901aMarketsTable(input: Form901aMarketsInput): Form901a
     });
   }
 
-  // 5. competitiveness: at least 25% to one market whose population meets the threshold
-  const qualifying = [...marketCents.entries()]
-    .map(([code, cents]) => ({ code, cents, population: populationOf(code) }))
-    .filter(market => market.population && market.population.population >= threshold)
-    .sort((a, b) => b.cents - a.cents || a.code.localeCompare(b.code));
-  const best = qualifying[0] ?? null;
-  const met =
-    best !== null &&
-    totalCents > 0 &&
-    best.cents * 100 >= COMPETITIVENESS_MIN_SHARE_PERCENT * totalCents;
-  const competitiveness: Form901aCompetitiveness = {
-    met,
-    marketCode: best?.code ?? null,
-    marketName: best ? marketName(best.code) : null,
-    share: best && totalCents > 0 ? Math.round((best.cents / totalCents) * 10_000) / 100 : null,
-    requiredSharePercent: COMPETITIVENESS_MIN_SHARE_PERCENT,
+  // 5. competitiveness
+  const shareOfMarket = (code: string, cents: number): number | null => {
+    if (totalCents <= 0) {
+      return null;
+    }
+    // the row's own (largest-remainder) share, so the two never disagree
+    const row = rows.find(item => item.marketCode === code && item.kind !== 'OTHER_MARKETS');
+    return row ? row.sharePercent : Math.round((cents / totalCents) * 10_000) / 100;
   };
-  if (!met && totalCents > 0) {
-    const unknownBig = [...marketCents.entries()].filter(
-      ([code, cents]) =>
-        populationOf(code) === null &&
-        cents * 100 >= COMPETITIVENESS_MIN_SHARE_PERCENT * totalCents,
-    );
-    const bestText = best
-      ? `the largest market that meets the population threshold is ${marketName(best.code)}, with ${formatPercent(competitiveness.share ?? 0)}`
-      : 'no market with sales meets the population threshold';
-    issues.push({
-      code: 'COMPETITIVENESS_NOT_MET',
-      severity: 'WARNING',
-      message: `Less than ${COMPETITIVENESS_MIN_SHARE_PERCENT}% of the sales go to a single market with at least ${threshold.toLocaleString('en-US')} inhabitants (${year}): ${bestText}.${
-        unknownBig.length > 0
-          ? ` The population of ${unknownBig.map(([code]) => marketName(code)).join(', ')} is not known, and its share is at least ${COMPETITIVENESS_MIN_SHARE_PERCENT}%: if it meets the threshold, the condition is met.`
-          : ''
-      }`,
-    });
-  }
+  const { competitiveness, issues: competitivenessIssues } = evaluateCompetitiveness({
+    year,
+    threshold,
+    marketCents,
+    unattributedCents,
+    totalCents,
+    marketName,
+    shareOfMarket,
+  });
+  issues.push(...competitivenessIssues);
 
   return {
     year,
     rows,
     total,
     unattributedRevenue,
+    unattributedSharePercent,
     populationThreshold: threshold,
+    populationSourceYear: POPULATION_SOURCE_YEAR,
     competitiveness,
     issues,
   };
+}
+
+/**
+ * The competitiveness test of s.18A(c)(1) (מפעל תחרותי), met by any ONE of:
+ * (a) a biotech or nano sector approval: not computable, so never counted;
+ * (b) the income from sales to any single market, Israel included, is at most 75% of the sales;
+ * (c) at least 25% of the sales go to one market whose population meets the year's threshold.
+ *
+ * `met` is (b) or (c). A condition is `null` (undetermined) when revenue with no customer or
+ * country could change it: (b) when the largest market is within 75% but would not be with the
+ * unattributed revenue added; (c) when the best large market is below 25% but would not be with it
+ * added. (c) is also undetermined when a market of unknown population has at least 25%. Comparisons
+ * are exact, in cents: exactly 75% passes (b) and exactly 25% passes (c).
+ */
+function evaluateCompetitiveness(input: {
+  year: number;
+  threshold: number;
+  marketCents: ReadonlyMap<string, number>;
+  unattributedCents: number;
+  totalCents: number;
+  marketName: (code: string) => string;
+  shareOfMarket: (code: string, cents: number) => number | null;
+}): { competitiveness: Form901aCompetitiveness; issues: Form901aIssue[] } {
+  const { year, threshold, marketCents, unattributedCents, totalCents, marketName, shareOfMarket } =
+    input;
+  const hasSales = totalCents > 0;
+  const unattributedAtMost = Math.max(unattributedCents, 0);
+  const byRevenue = (a: { code: string; cents: number }, b: { code: string; cents: number }) =>
+    b.cents - a.cents || a.code.localeCompare(b.code);
+  const markets = [...marketCents.entries()].map(([code, cents]) => ({ code, cents }));
+
+  // (b) no single market over 75%
+  const largest = [...markets].sort(byRevenue)[0] ?? null;
+  let capMet: boolean | null = null;
+  if (hasSales) {
+    if (!largest) {
+      // every sale is unattributed: it could all be one market
+      capMet = null;
+    } else if (largest.cents * 100 > SINGLE_MARKET_MAX_SHARE_PERCENT * totalCents) {
+      capMet = false;
+    } else if (
+      (largest.cents + unattributedAtMost) * 100 >
+      SINGLE_MARKET_MAX_SHARE_PERCENT * totalCents
+    ) {
+      capMet = null;
+    } else {
+      capMet = true;
+    }
+  }
+
+  // (c) at least 25% to one market of at least the threshold population
+  const qualifying = markets
+    .filter(market => {
+      const population = populationOf(market.code);
+      return population !== null && population.population >= threshold;
+    })
+    .sort(byRevenue);
+  const best = qualifying[0] ?? null;
+  const reachesRequired = (cents: number) =>
+    cents * 100 >= COMPETITIVENESS_MIN_SHARE_PERCENT * totalCents;
+  const unknownLarge = markets.filter(
+    market => populationOf(market.code) === null && reachesRequired(market.cents),
+  );
+  let largeMet: boolean | null = null;
+  if (hasSales) {
+    if (best && reachesRequired(best.cents)) {
+      largeMet = true;
+    } else if (
+      reachesRequired((best?.cents ?? 0) + unattributedAtMost) ||
+      unknownLarge.length > 0
+    ) {
+      largeMet = null;
+    } else {
+      largeMet = false;
+    }
+  }
+
+  let met: boolean | null = null;
+  if (capMet === true || largeMet === true) {
+    met = true;
+  } else if (capMet === false && largeMet === false) {
+    met = false;
+  }
+
+  const competitiveness: Form901aCompetitiveness = {
+    met,
+    singleMarketCap: {
+      met: capMet,
+      marketCode: largest?.code ?? null,
+      marketName: largest ? marketName(largest.code) : null,
+      sharePercent: largest ? shareOfMarket(largest.code, largest.cents) : null,
+      maxSharePercent: SINGLE_MARKET_MAX_SHARE_PERCENT,
+    },
+    largeMarket: {
+      met: largeMet,
+      marketCode: best?.code ?? null,
+      marketName: best ? marketName(best.code) : null,
+      sharePercent: best ? shareOfMarket(best.code, best.cents) : null,
+      requiredSharePercent: COMPETITIVENESS_MIN_SHARE_PERCENT,
+    },
+    sectorConditionComputed: false,
+  };
+
+  const issues: Form901aIssue[] = [];
+  const thresholdText = threshold.toLocaleString('en-US');
+  if (met === false) {
+    const capShare = competitiveness.singleMarketCap.sharePercent;
+    const bestText = best
+      ? `the largest market that meets the population threshold (${thresholdText} inhabitants in ${year}) is ${marketName(best.code)}, with ${formatPercent(competitiveness.largeMarket.sharePercent ?? 0)}, under the required ${COMPETITIVENESS_MIN_SHARE_PERCENT}%`
+      : `no market with sales meets the population threshold (${thresholdText} inhabitants in ${year})`;
+    issues.push({
+      code: 'COMPETITIVENESS_NOT_MET',
+      severity: 'WARNING',
+      message: `Neither competitiveness condition of s.18A(c)(1) is met in ${year}. (b) ${marketName(largest!.code)} has ${formatPercent(capShare ?? 0)} of the sales, over the ${SINGLE_MARKET_MAX_SHARE_PERCENT}% cap on a single market; (c) ${bestText}. A biotech or nano sector approval (condition (a)) could still make the enterprise competitive: it is not computed here. To be confirmed with the accountant.`,
+    });
+  } else if (met === null && hasSales) {
+    const reasons: string[] = [];
+    if (unattributedCents > 0) {
+      reasons.push(
+        `${formatAmount(unattributedCents / 100)} of the revenue has no customer or country and could change the result`,
+      );
+    }
+    if (unknownLarge.length > 0) {
+      reasons.push(
+        `the population of ${unknownLarge.map(market => marketName(market.code)).join(', ')} is not known, and its share is at least ${COMPETITIVENESS_MIN_SHARE_PERCENT}%`,
+      );
+    }
+    issues.push({
+      code: 'COMPETITIVENESS_UNDETERMINED',
+      severity: 'WARNING',
+      message: `The competitiveness conditions of s.18A(c)(1) in ${year} cannot be settled: ${reasons.join('; ')}. Resolve it and check again. To be confirmed with the accountant.`,
+    });
+  }
+  return { competitiveness, issues };
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -389,29 +558,81 @@ export function form901aGateIssues(incentives: TaxIncentivesDerivation, year: nu
   return issues;
 }
 
+/**
+ * `NOT_REQUIRED`: no election year applies, so no form 908 is expected; `FILED`: a filing date is
+ * recorded; `MISSING`: an election year applies but no filing date is recorded.
+ */
+export type Form901aForm908Status = 'NOT_REQUIRED' | 'FILED' | 'MISSING';
+
 export interface Form901aHeader {
   companyName: string;
   taxFileNumber: string | null;
   address: string | null;
   activityDomain: string | null;
   assessingOffice: string | null;
-  /** Date form 908 was filed; `null` = not filed (or not recorded). */
+  /** Date form 908 was filed, when recorded. */
   form908FiledOn: TimelessDateString | null;
+  form908Status: Form901aForm908Status;
   developmentArea: DevelopmentArea | null;
 }
 
 /**
- * The 908 filing date of the year's regimes: the first recorded among the active regimes (in the
- * order `taxIncentivesForYear` returns them).
+ * The regimes the header data is read from: those that make form 901a due (an industrial
+ * preferred or special preferred enterprise). When none of the active regimes does, all of them.
+ */
+function sourceRegimes(incentives: TaxIncentivesDerivation): TaxIncentiveRegimeProto[] {
+  const required = incentives.activeRegimes.filter(isForm901aRegime);
+  return required.length > 0 ? required : incentives.activeRegimes;
+}
+
+/** The first value of `pick` among the source regimes, then among the other active regimes. */
+function fromSourceRegimes<T>(
+  incentives: TaxIncentivesDerivation,
+  pick: (regime: TaxIncentiveRegimeProto) => T | null,
+): T | null {
+  const source = sourceRegimes(incentives);
+  const others = incentives.activeRegimes.filter(regime => !source.includes(regime));
+  for (const regime of [...source, ...others]) {
+    const value = pick(regime);
+    if (value !== null) {
+      return value;
+    }
+  }
+  return null;
+}
+
+/**
+ * The 908 filing date of the year: the first recorded among the regimes that make the form
+ * required (in the order `taxIncentivesForYear` returns them), then among the other active ones.
  */
 export function form908FiledOnOf(incentives: TaxIncentivesDerivation): TimelessDateString | null {
-  return incentives.activeRegimes.find(regime => regime.form908FiledOn)?.form908FiledOn ?? null;
+  return fromSourceRegimes(incentives, regime => regime.form908FiledOn);
+}
+
+/** The development area of the year, read from the regimes that make the form required first. */
+export function form901aDevelopmentAreaOf(
+  incentives: TaxIncentivesDerivation,
+): DevelopmentArea | null {
+  return fromSourceRegimes(incentives, regime => regime.developmentArea);
+}
+
+/**
+ * The 908 status: `FILED` with a date; `MISSING` when no date is recorded but a regime that makes
+ * the form required (any active regime when none does) has an election year; else `NOT_REQUIRED`.
+ */
+export function form908StatusOf(incentives: TaxIncentivesDerivation): Form901aForm908Status {
+  if (form908FiledOnOf(incentives)) {
+    return 'FILED';
+  }
+  return sourceRegimes(incentives).some(regime => regime.electionYear !== null)
+    ? 'MISSING'
+    : 'NOT_REQUIRED';
 }
 
 /**
  * Issues about header data the form needs and the books do not have: no regime, no development
- * area, no 908 filing date although the regime has an election year, no activity domain, no file
- * number, assessing office or address.
+ * area, no 908 filing date although an election year applies, no activity domain, no file number,
+ * assessing office or address.
  */
 export function form901aHeaderIssues(
   header: Form901aHeader,
@@ -428,13 +649,13 @@ export function form901aHeaderIssues(
       `No tax incentive regime is set for ${year}: add the enterprise's regime (with its development area and form 908 date) on the admin business.`,
     );
   } else {
-    if (!incentives.developmentArea) {
+    if (!header.developmentArea) {
       warn(
         'NO_DEVELOPMENT_AREA',
         `The regime in force in ${year} has no development area: set it on the admin business.`,
       );
     }
-    if (!header.form908FiledOn && incentives.activeRegimes.some(r => r.electionYear !== null)) {
+    if (header.form908Status === 'MISSING') {
       warn(
         'NO_FORM_908_DATE',
         `The regime in force in ${year} has an election year but no form 908 filing date: set it on the admin business, or the form will say 908 was not filed.`,
@@ -466,14 +687,20 @@ export function form901aHeaderIssues(
  * 6111 cross-check
  * ---------------------------------------------------------------------------------------------- */
 
-/** The 6111 domestic-revenue lines: 1010 (sales in Israel) and 1030 (other domestic revenue). */
-export const FORM_6111_DOMESTIC_REVENUE_CODES = [1010, 1030] as const;
+/**
+ * The 6111 revenue lines that are domestic (section 1.1 of the layout, `profit-and-loss.ts` of the
+ * shaam6111 generator): 1010 sales in Israel, 1015 sales of buildings as a building contractor,
+ * 1025 work as a contractor, 1030 services in Israel and 1051 revenue from related parties in
+ * Israel. The foreign lines (1020 sales abroad, 1040 services abroad, 1052 related parties abroad)
+ * and 1090 (other income) are not domestic revenue.
+ */
+export const FORM_6111_DOMESTIC_REVENUE_CODES = [1010, 1015, 1025, 1030, 1051] as const;
 
 /** A difference up to this many shekels is rounding (each 6111 line is rounded on its own). */
 export const FORM_6111_ROUNDING_TOLERANCE = 1;
 
 /**
- * Compares the Israel row with the 6111 domestic revenue (codes 1010 + 1030). Returns a WARNING
+ * Compares the Israel row with the 6111 domestic revenue (`FORM_6111_DOMESTIC_REVENUE_CODES`). Returns a WARNING
  * when they differ by more than the ₪1 of rounding, `null` otherwise.
  */
 export function compareIsraelRowTo6111(

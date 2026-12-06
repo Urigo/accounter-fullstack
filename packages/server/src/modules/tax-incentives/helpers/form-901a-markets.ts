@@ -36,9 +36,15 @@ export const INDIVIDUAL_MARKET_SHARE_PERCENT = 5;
 export const FORM_INDIVIDUAL_MARKET_LINES = 4;
 
 /**
- * The competitiveness condition of s.18A(c)(1)(c): at least this many percent of total sales go
- * to a single market whose population meets the year's threshold.
+ * A competitive enterprise (מפעל תחרותי, s.18A(c)(1)) meets ANY ONE of: (a) a biotech or nano
+ * sector approval (not computable here); (b) the income from sales to any single market, Israel
+ * included, is at most this many percent of the sales income; (c) at least
+ * `COMPETITIVENESS_MIN_SHARE_PERCENT` of the sales go to a single market whose population meets
+ * the year's threshold.
  */
+export const SINGLE_MARKET_MAX_SHARE_PERCENT = 75;
+
+/** Condition (c) of s.18A(c)(1): at least this many percent of the sales go to one large market. */
 export const COMPETITIVENESS_MIN_SHARE_PERCENT = 25;
 
 /** First tax year of the preferred enterprise regime (the 2011 amendment), and of the form. */
@@ -53,8 +59,10 @@ export const THRESHOLD_ANNUAL_INDEXATION = 0.014;
  * The population (inhabitants) a market needs for the tax year, per s.18A(c)(1)(c): 12M for 2011,
  * 14M for 2012, and from 2013 "14M updated by 1.4% a year".
  *
- * The indexing is compound growth from 2012: `14,000,000 * 1.014^(year - 2012)`, rounded to a
- * whole number of inhabitants. VERIFY against the figure the ITA publishes for each year: the form
+ * The indexing is read as COMPOUND growth from 2012: `14,000,000 * 1.014^(year - 2012)`, rounded
+ * to a whole number of inhabitants. A linear reading (`14M * (1 + 0.014 * (year - 2012))`) gives
+ * slightly lower figures (about 0.3M lower by 2030), which matters for markets near the threshold:
+ * the Netherlands (17.9M) crosses the compound threshold around 2030. VERIFY against the figure the ITA publishes for each year: the form
  * does not say which year the first 1.4% step applies to (2013 is read here as one step on 2012),
  * so the base year is ambiguous. Change `THRESHOLD_BASE_YEAR` / the rate here only.
  *
@@ -86,7 +94,7 @@ export interface MarketPopulation {
 }
 
 /** Year of the figures in `MARKET_POPULATIONS`. */
-const POPULATION_SOURCE_YEAR = 2023;
+export const POPULATION_SOURCE_YEAR = 2023;
 
 function millions(value: number): MarketPopulation {
   return { population: Math.round(value * 1_000_000), sourceYear: POPULATION_SOURCE_YEAR };

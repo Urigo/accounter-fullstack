@@ -119,6 +119,11 @@ export const BENEFIT_TYPE_CODE_102 = {
   preferredAndTechnological: 6,
 } as const;
 
+/** Whether a regime row is one that makes form 901a due: an industrial (special) preferred enterprise. */
+export function isForm901aRegime(regime: TaxIncentiveRegimeProto): boolean {
+  return regime.isIndustrial && FORM_901A_REGIMES.has(regime.regime);
+}
+
 /** Whether a regime row is in force in a tax year (`toYear` null = still in force). */
 export function isRegimeActiveInYear(regime: TaxIncentiveRegimeProto, year: number): boolean {
   return regime.fromYear <= year && (regime.toYear === null || year <= regime.toYear);
@@ -190,9 +195,7 @@ export function taxIncentivesForYear(
         REGIME_ORDER.indexOf(a.regime) - REGIME_ORDER.indexOf(b.regime) || a.fromYear - b.fromYear,
     );
 
-  const requiresForm901a = activeRegimes.some(
-    regime => regime.isIndustrial && FORM_901A_REGIMES.has(regime.regime),
-  );
+  const requiresForm901a = activeRegimes.some(isForm901aRegime);
   const developmentArea =
     activeRegimes.find(r => r.developmentArea !== null)?.developmentArea ?? null;
   // Fields 851-852: the generator rejects a notice date before the start of the tax year

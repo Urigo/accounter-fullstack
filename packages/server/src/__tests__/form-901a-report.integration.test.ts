@@ -49,6 +49,20 @@ const ADMIN_ID = makeUUID('business', 'Admin Business');
 const USER_ID = makeUUID('user', 'form-901a-user');
 /** A second business of the same user, which is not the active one */
 const OTHER_OWNER_ID = makeUUID('business', 'form-901a-other-owner');
+/** Owner of the second business only: outside the read scope of the seeded admin's */
+const OTHER_USER_ID = makeUUID('user', 'form-901a-other-user');
+/** Owner of the seeded admin, but only an employee of the second business */
+const WEAK_USER_ID = makeUUID('user', 'form-901a-weak-user');
+
+/** What the seeded admin business is given, to assert the header (restored afterwards) */
+const ADMIN_DETAILS = {
+  vatNumber: '514000009',
+  hebrewName: 'חברה לדוגמה 901א בע"מ',
+  address: 'הרצל 1',
+  city: 'תל אביב',
+  zipCode: '6100000',
+  assessingOffice: 'תל אביב 3',
+};
 const YEAR = 2017;
 
 const id = (name: string) => makeUUID('form-901a-test', name);
@@ -59,8 +73,9 @@ const SORT_CODES = [
 ];
 
 const CATEGORIES = {
-  revenue: { sortCode: 810 },
-  bank: { sortCode: 9202 },
+  // 6111 code 1010: sales in Israel
+  revenue: { sortCode: 810, irsCode: 1010 },
+  bank: { sortCode: 9202, irsCode: null },
 } as const;
 const CUSTOMERS = {
   israeli: { country: 'ISR' },
@@ -99,12 +114,13 @@ const REPORT_QUERY = /* GraphQL */ `
         activityDomain
         assessingOffice
         form908FiledOn
+        form908Status
         developmentArea
       }
       rows {
         kind
-        countryCode
-        countryName
+        marketCode
+        marketName
         revenue {
           raw
         }
@@ -119,13 +135,26 @@ const REPORT_QUERY = /* GraphQL */ `
       unattributedRevenue {
         raw
       }
+      unattributedSharePercent
       populationThreshold
+      populationSourceYear
       competitiveness {
         met
-        marketCode
-        marketName
-        share
-        requiredSharePercent
+        sectorConditionComputed
+        singleMarketCap {
+          met
+          marketCode
+          marketName
+          sharePercent
+          maxSharePercent
+        }
+        largeMarket {
+          met
+          marketCode
+          marketName
+          sharePercent
+          requiredSharePercent
+        }
       }
       issues {
         code
@@ -162,12 +191,13 @@ type Report901a = {
     activityDomain: string | null;
     assessingOffice: string | null;
     form908FiledOn: string | null;
+    form908Status: 'NOT_REQUIRED' | 'FILED' | 'MISSING';
     developmentArea: string | null;
   };
   rows: Array<{
     kind: 'ISRAEL' | 'MARKET' | 'OTHER_MARKETS';
-    countryCode: string | null;
-    countryName: string | null;
+    marketCode: string | null;
+    marketName: string | null;
     revenue: { raw: number };
     sharePercent: number;
     population: number | null;
@@ -176,13 +206,26 @@ type Report901a = {
   }>;
   total: { raw: number };
   unattributedRevenue: { raw: number };
+  unattributedSharePercent: number;
   populationThreshold: number;
+  populationSourceYear: number;
   competitiveness: {
-    met: boolean;
-    marketCode: string | null;
-    marketName: string | null;
-    share: number | null;
-    requiredSharePercent: number;
+    met: boolean | null;
+    sectorConditionComputed: boolean;
+    singleMarketCap: {
+      met: boolean | null;
+      marketCode: string | null;
+      marketName: string | null;
+      sharePercent: number | null;
+      maxSharePercent: number;
+    };
+    largeMarket: {
+      met: boolean | null;
+      marketCode: string | null;
+      marketName: string | null;
+      sharePercent: number | null;
+      requiredSharePercent: number;
+    };
   };
   issues: Array<{ code: string; severity: 'ERROR' | 'WARNING' | 'INFO'; message: string }>;
 };
@@ -192,10 +235,17 @@ type GraphQLResponse<T> = {
 };
 
 let db: TestDatabase;
-let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
+type Yoga = { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
+let yoga: Yoga;
+let otherYoga: Yoga;
+let weakYoga: Yoga;
 
-async function executeRaw<T>(query: string, variables: Record<string, unknown> = {}) {
-  const response = await yoga.fetch('http://localhost/graphql', {
+async function executeRaw<T>(
+  query: string,
+  variables: Record<string, unknown> = {},
+  app: Yoga = yoga,
+) {
+  const response = await app.fetch('http://localhost/graphql', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ query, variables }),
@@ -306,11 +356,11 @@ async function seedFixture({ unattributed = false }: { unattributed?: boolean } 
         [key, name, ADMIN_ID],
       );
     }
-    for (const [name, { sortCode }] of Object.entries(CATEGORIES)) {
+    for (const [name, { sortCode, irsCode }] of Object.entries(CATEGORIES)) {
       await client.query(
-        `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id, sort_code)
-         VALUES ($1, $2, 'tax_category', $3, $4)`,
-        [id(name), `Form 901a test ${name}`, ADMIN_ID, sortCode],
+        `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id, sort_code, irs_code)
+         VALUES ($1, $2, 'tax_category', $3, $4, $5)`,
+        [id(name), `Form 901a test ${name}`, ADMIN_ID, sortCode, irsCode],
       );
     }
     for (const [name, { country }] of Object.entries(CUSTOMERS)) {
@@ -388,17 +438,24 @@ async function createOtherOwner() {
        ON CONFLICT DO NOTHING`,
       [OTHER_OWNER_ID],
     );
-    await client.query(
-      `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-       VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
-      [USER_ID, OTHER_OWNER_ID],
-    );
+    for (const [userId, businessId, role] of [
+      [USER_ID, OTHER_OWNER_ID, 'business_owner'],
+      [OTHER_USER_ID, OTHER_OWNER_ID, 'business_owner'],
+      [WEAK_USER_ID, OTHER_OWNER_ID, 'employee'],
+      [WEAK_USER_ID, ADMIN_ID, 'business_owner'],
+    ]) {
+      await client.query(
+        `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+        [userId, businessId, role],
+      );
+    }
     // the primary membership is the most recently updated one: keep the seeded admin the active
     // business, so the other one is not
     await client.query(
       `UPDATE ${qualifyTable('business_users')} SET updated_at = now() + interval '1 minute'
-       WHERE user_id = $1 AND business_id = $2`,
-      [USER_ID, ADMIN_ID],
+       WHERE user_id = ANY($1) AND business_id = $2`,
+      [[USER_ID, WEAK_USER_ID], ADMIN_ID],
     );
     await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = $1`, [
       OTHER_OWNER_ID,
@@ -421,9 +478,10 @@ async function removeOtherOwner() {
     await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = $1`, [
       OTHER_OWNER_ID,
     ]);
-    await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE business_id = $1`, [
-      OTHER_OWNER_ID,
-    ]);
+    await client.query(
+      `DELETE FROM ${qualifyTable('business_users')} WHERE business_id = $1 OR user_id = ANY($2)`,
+      [OTHER_OWNER_ID, [USER_ID, OTHER_USER_ID, WEAK_USER_ID]],
+    );
     await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [
       OTHER_OWNER_ID,
     ]);
@@ -435,6 +493,91 @@ async function removeOtherOwner() {
     await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = $1`, [
       OTHER_OWNER_ID,
     ]);
+  });
+}
+
+let createdCorporateTaxRow = false;
+let originalAdminDetails: {
+  business: Record<string, string | null>;
+  assessingOffice: string | null;
+} | null = null;
+
+/**
+ * Gives the seeded admin business a file number, names, an address and an assessing office, for the
+ * header (and form 6111, which needs the file number). The row is shared with other suites running
+ * in parallel: the original values are put back afterwards.
+ */
+async function setAdminDetails() {
+  await withAdminClient(async client => {
+    const business = await client.query(
+      `SELECT vat_number, hebrew_name, address, city, zip_code FROM ${qualifyTable('businesses')} WHERE id = $1`,
+      [ADMIN_ID],
+    );
+    const admin = await client.query(
+      `SELECT tax_assessing_office FROM ${qualifyTable('businesses_admin')} WHERE id = $1`,
+      [ADMIN_ID],
+    );
+    originalAdminDetails = {
+      business: business.rows[0],
+      assessingOffice: admin.rows[0]?.tax_assessing_office ?? null,
+    };
+    await client.query(
+      `UPDATE ${qualifyTable('businesses')}
+       SET vat_number = $2, hebrew_name = $3, address = $4, city = $5, zip_code = $6
+       WHERE id = $1`,
+      [
+        ADMIN_ID,
+        ADMIN_DETAILS.vatNumber,
+        ADMIN_DETAILS.hebrewName,
+        ADMIN_DETAILS.address,
+        ADMIN_DETAILS.city,
+        ADMIN_DETAILS.zipCode,
+      ],
+    );
+    await client.query(
+      `UPDATE ${qualifyTable('businesses_admin')} SET tax_assessing_office = $2 WHERE id = $1`,
+      [ADMIN_ID, ADMIN_DETAILS.assessingOffice],
+    );
+    // form 6111 needs a corporate tax rate
+    const corporateTax = await client.query(
+      `INSERT INTO ${qualifyTable('corporate_tax_variables')}
+         (corporate_id, date, tax_rate, original_tax_rate, owner_id)
+       VALUES ($1, '2000-01-01', 23, 23, $1) ON CONFLICT DO NOTHING`,
+      [ADMIN_ID],
+    );
+    createdCorporateTaxRow = corporateTax.rowCount === 1;
+  });
+}
+
+async function restoreAdminDetails() {
+  if (!originalAdminDetails) {
+    return;
+  }
+  const { business, assessingOffice } = originalAdminDetails;
+  await withAdminClient(async client => {
+    if (createdCorporateTaxRow) {
+      await client.query(
+        `DELETE FROM ${qualifyTable('corporate_tax_variables')} WHERE corporate_id = $1 AND date = '2000-01-01'`,
+        [ADMIN_ID],
+      );
+    }
+    await client.query(
+      `UPDATE ${qualifyTable('businesses')}
+       SET vat_number = $2, hebrew_name = $3, address = $4, city = $5, zip_code = $6
+       WHERE id = $1`,
+      [
+        ADMIN_ID,
+        business.vat_number,
+        business.hebrew_name,
+        business.address,
+        business.city,
+        business.zip_code,
+      ],
+    );
+    await client.query(
+      `UPDATE ${qualifyTable('businesses_admin')} SET tax_assessing_office = $2 WHERE id = $1`,
+      [ADMIN_ID, assessingOffice],
+    );
   });
 }
 
@@ -471,7 +614,7 @@ const profitAndLossRevenue = (year: number) =>
   ).then(data => data.profitAndLossReport.report.revenue.amount.raw);
 
 const row = (result: Report901a, code: string | null) =>
-  result.rows.find(item => item.countryCode === code);
+  result.rows.find(item => item.marketCode === code);
 const issue = (result: Report901a, code: string) =>
   result.issues.find(item => item.code === code);
 
@@ -482,16 +625,23 @@ beforeAll(async () => {
   await db.seedAdmin();
 
   const { application, transformedSchema } = await createGraphQLApp(env, db.getPool());
-  yoga = createYoga({
-    maskedErrors: false,
-    logging: false,
-    plugins: [dbCleanupPlugin(), useGraphQLModules(application), useSchema(transformedSchema)],
-    context: () => ({
-      env,
-      pool: db.getPool(),
-      rawAuth: { authType: 'devBypass', token: USER_ID },
-    }),
-  });
+  const yogaFor = (userId: string) =>
+    createYoga({
+      maskedErrors: false,
+      logging: false,
+      plugins: [dbCleanupPlugin(), useGraphQLModules(application), useSchema(transformedSchema)],
+      context: () => ({
+        env,
+        pool: db.getPool(),
+        rawAuth: { authType: 'devBypass', token: userId },
+      }),
+    });
+  yoga = yogaFor(USER_ID);
+  otherYoga = yogaFor(OTHER_USER_ID);
+  weakYoga = yogaFor(WEAK_USER_ID);
+
+  await setAdminDetails();
+  await createOtherOwner();
 });
 
 beforeEach(() => seedFixture());
@@ -502,9 +652,7 @@ afterAll(async () => {
   }
   await removeFixture();
   await removeOtherOwner();
-  await withAdminClient(client =>
-    client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [USER_ID]),
-  );
+  await restoreAdminDetails();
 });
 
 describe('report901a', () => {
@@ -514,7 +662,7 @@ describe('report901a', () => {
 
     expect(result.year).toBe(YEAR);
     expect(result.owner.id).toBe(ADMIN_ID);
-    expect(result.rows.map(item => [item.kind, item.countryCode, item.revenue.raw])).toEqual([
+    expect(result.rows.map(item => [item.kind, item.marketCode, item.revenue.raw])).toEqual([
       // 10,000 + 2,000 of the customer recorded as Israeli
       ['ISRAEL', 'ISR', 12_000],
       ['MARKET', 'USA', 40_000],
@@ -527,7 +675,7 @@ describe('report901a', () => {
     // the shares add up to exactly 100
     expect(result.rows.reduce((sum, item) => sum + item.sharePercent, 0)).toBeCloseTo(100, 10);
     expect(row(result, 'USA')?.sharePercent).toBeCloseTo(45.98, 10);
-    expect(row(result, 'USA')?.countryName).toEqual(expect.any(String));
+    expect(row(result, 'USA')?.marketName).toEqual(expect.any(String));
     expect(result.issues.filter(item => item.severity === 'ERROR')).toEqual([]);
   });
 
@@ -603,12 +751,31 @@ describe('report901a', () => {
       markOnForm: false,
     });
     expect(row(result, 'ISR')).toMatchObject({ meetsPopulationThreshold: false });
-    expect(row(result, null)).toMatchObject({ population: null, meetsPopulationThreshold: null });
+    // France (66M) and Ireland (5.3M) share the other markets: not all of them are small
+    expect(row(result, null)).toMatchObject({
+      population: null,
+      meetsPopulationThreshold: null,
+      markOnForm: null,
+    });
+    // the US has 45.98% and nothing is over 75%: both (b) and (c) hold
     expect(result.competitiveness).toMatchObject({
       met: true,
-      marketCode: 'USA',
-      requiredSharePercent: 25,
+      sectorConditionComputed: false,
+      singleMarketCap: {
+        met: true,
+        marketCode: 'USA',
+        sharePercent: 45.98,
+        maxSharePercent: 75,
+      },
+      largeMarket: {
+        met: true,
+        marketCode: 'USA',
+        sharePercent: 45.98,
+        requiredSharePercent: 25,
+      },
     });
+    expect(result.populationSourceYear).toBe(2023);
+    expect(result.unattributedSharePercent).toBe(0);
     expect(issue(result, 'COMPETITIVENESS_NOT_MET')).toBeUndefined();
   });
 
@@ -641,11 +808,19 @@ describe('report901a', () => {
     expect(issue(result, 'NO_ACTIVITY_DOMAIN')).toBeUndefined();
   });
 
-  it('compares the Israel row with form 6111 for the active business only', async () => {
+  it('compares the Israel row with all the domestic revenue of form 6111 for the active business', async () => {
     const active = await report();
     expect(issue(active, 'FORM_6111_CROSS_CHECK_SKIPPED')).toBeUndefined();
+    // the comparison ran: form 6111 was computed
+    expect(issue(active, 'FORM_6111_CROSS_CHECK_UNAVAILABLE')).toBeUndefined();
+    // all 87,000 of the revenue is on code 1010 (sales in Israel), the Israel row has 12,000
+    const mismatch = issue(active, 'FORM_6111_DOMESTIC_REVENUE_MISMATCH');
+    expect(mismatch?.severity).toBe('WARNING');
+    expect(mismatch?.message).toContain('87,000');
+    expect(mismatch?.message).toContain('12,000');
+  });
 
-    await createOtherOwner();
+  it('skips the form 6111 comparison for a business that is not the active one', async () => {
     const other = await report(YEAR, OTHER_OWNER_ID);
     expect(other.owner.id).toBe(OTHER_OWNER_ID);
     expect(issue(other, 'FORM_6111_CROSS_CHECK_SKIPPED')?.severity).toBe('INFO');
@@ -653,6 +828,112 @@ describe('report901a', () => {
     expect(other.total.raw).toBe(0);
     expect(other.rows.map(item => item.kind)).toEqual(['ISRAEL', 'OTHER_MARKETS']);
     expect(issue(other, 'NO_REVENUE')).toBeDefined();
+    expect(other.competitiveness.met).toBeNull();
+  });
+
+  it('returns the header from the business, the admin business and the regimes', async () => {
+    await insertRegime(industrialPreferred);
+    const { header } = await report();
+    expect(header).toEqual({
+      companyName: ADMIN_DETAILS.hebrewName,
+      taxFileNumber: ADMIN_DETAILS.vatNumber,
+      address: 'הרצל 1, תל אביב 6100000',
+      activityDomain: null,
+      assessingOffice: ADMIN_DETAILS.assessingOffice,
+      form908FiledOn: '2015-06-30',
+      form908Status: 'FILED',
+      developmentArea: 'AREA_A',
+    });
+  });
+
+  it('lets the form 1214 profile override the company name and address', async () => {
+    await withAdminClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company)
+         VALUES ($1, $2, $3::jsonb)`,
+        [
+          ADMIN_ID,
+          YEAR,
+          JSON.stringify({ registeredName: 'שם רשום בע"מ', businessAddress: 'דרך בגין 2, תל אביב' }),
+        ],
+      ),
+    );
+    const { header } = await report();
+    expect(header.companyName).toBe('שם רשום בע"מ');
+    expect(header.address).toBe('דרך בגין 2, תל אביב');
+  });
+
+  it('reads the header from the regime that makes the form required, not a legacy one', async () => {
+    // the legacy regime comes first in regime order, with its own area and 908 date
+    await insertRegime({
+      regime: 'APPROVED_ENTERPRISE',
+      isIndustrial: false,
+      developmentArea: 'OTHER',
+      fromYear: 2005,
+      toYear: null,
+      electionYear: 2005,
+      form908FiledOn: '2006-01-01',
+    });
+    await insertRegime(industrialPreferred);
+    const mixed = await report();
+    expect(mixed.required).toBe(true);
+    expect(mixed.header).toMatchObject({
+      developmentArea: 'AREA_A',
+      form908FiledOn: '2015-06-30',
+      form908Status: 'FILED',
+    });
+
+    // the preferred regime has no 908 date and no area: the legacy values fill in
+    await withAdminClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('tax_incentive_regimes')}
+         SET form_908_filed_on = NULL, development_area = NULL
+         WHERE owner_id = $1 AND regime = 'PREFERRED_ENTERPRISE'`,
+        [ADMIN_ID],
+      ),
+    );
+    const fallback = await report();
+    expect(fallback.header).toMatchObject({
+      developmentArea: 'OTHER',
+      form908FiledOn: '2006-01-01',
+    });
+  });
+
+  it('marks form 908 as missing when an election year applies without a filing date', async () => {
+    await insertRegime({ ...industrialPreferred, form908FiledOn: null });
+    const result = await report();
+    expect(result.header).toMatchObject({ form908FiledOn: null, form908Status: 'MISSING' });
+    expect(issue(result, 'NO_FORM_908_DATE')?.severity).toBe('WARNING');
+
+    await removeRegimesAndProfile();
+    await insertRegime({ ...industrialPreferred, form908FiledOn: null, electionYear: null });
+    const notRequired = await report();
+    expect(notRequired.header.form908Status).toBe('NOT_REQUIRED');
+    expect(issue(notRequired, 'NO_FORM_908_DATE')).toBeUndefined();
+  });
+
+  it("forbids a business outside the caller's read scope", async () => {
+    const json = await executeRaw<{ report901a: Report901a }>(
+      REPORT_QUERY,
+      { ownerId: ADMIN_ID, year: YEAR },
+      otherYoga,
+    );
+    expect(json.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    expect(json.data?.report901a ?? null).toBeNull();
+  });
+
+  it('forbids a role that is not allowed in the requested business', async () => {
+    // an employee of the other business (while business_owner of the active one)
+    const json = await executeRaw(REPORT_QUERY, { ownerId: OTHER_OWNER_ID, year: YEAR }, weakYoga);
+    expect(json.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    expect(json.errors?.[0]?.message).toContain('role');
+    // while the same user reads the active business
+    const own = await executeRaw<{ report901a: Report901a }>(
+      REPORT_QUERY,
+      { ownerId: ADMIN_ID, year: YEAR },
+      weakYoga,
+    );
+    expect(own.errors).toBeUndefined();
   });
 
   it('rejects a year before the regime existed or in the future', async () => {
