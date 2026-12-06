@@ -58,8 +58,8 @@ WITH
     WHERE
       r.amount_local <> 0
   ),
-  -- Records whose opposite entity is not a business (a bank or a cross-year tax category, for
-  -- instance) fall back to the charge own counterparty.
+  -- Records whose opposite entity is not a business other than the owner (a bank or a cross-year
+  -- tax category, for instance) fall back to the charge own counterparty.
   fallbackCharges AS (
     SELECT DISTINCT
       rl.charge_id
@@ -68,6 +68,7 @@ WITH
       LEFT JOIN accounter_schema.businesses ob ON ob.id = rl.opposite_entity_id
     WHERE
       ob.id IS NULL
+      OR ob.id = $ownerId
   ),
   -- The single business, other than the owner, on the non-fee transactions and on its
   -- documents. NULL when the charge has none or several.
@@ -131,6 +132,7 @@ WITH
     FROM
       revenueLedger rl
       LEFT JOIN accounter_schema.businesses ob ON ob.id = rl.opposite_entity_id
+        AND ob.id <> $ownerId
       LEFT JOIN ChargeBusinessID cbi ON cbi.charge_id = rl.charge_id
       LEFT JOIN accounter_schema.businesses cb ON cb.id = cbi.business_id
   )

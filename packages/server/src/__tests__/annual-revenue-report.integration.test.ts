@@ -88,6 +88,7 @@ const CHARGES = {
   debit2: id('charge-revenue-on-debit2'),
   reclass: id('charge-reclass'),
   ownerAndCustomer: id('charge-owner-and-customer'),
+  ownerOpposite: id('charge-owner-opposite'),
 };
 const OTHER_OWNER_CHARGE_ID = id('charge-other-owner');
 
@@ -478,6 +479,19 @@ async function seedFixture() {
        VALUES ($1, $2, $3, $4, 'ILS', '2019-11-01', 900, 0, $1, 'annual-revenue-test', 'test', 'annual-revenue-test-origin')`,
       [ADMIN_ID, CHARGES.ownerAndCustomer, id('transaction-account'), id('transaction-source')],
     );
+    // The owner itself opposite the revenue is no customer either: the charge names it
+    await client.query(
+      `INSERT INTO ${qualifyTable('documents')} (type, owner_id, charge_id, debtor_id, creditor_id)
+       VALUES ('INVOICE', $1, $2, $3, $1)`,
+      [ADMIN_ID, CHARGES.ownerOpposite, id('usCustomer')],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('ledger_records')}
+         (owner_id, charge_id, currency, invoice_date, value_date,
+          debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
+       VALUES ($1, $2, 'ILS', '2019-11-15', '2019-11-15', $1, 300, $3, 300)`,
+      [ADMIN_ID, CHARGES.ownerOpposite, id('revenue')],
+    );
     await insertLedgerRecord(client, CHARGES.ownerAndCustomer, {
       invoiceDate: '2019-11-01',
       debit: [{ entity: 'bank', local: 900 }],
@@ -558,11 +572,11 @@ describe('annual revenue report', () => {
     const report = await revenueReport(YEAR);
 
     const usa = report.countries.find(country => country.code === 'USA');
-    // 3,600 invoice + 4,000 cross-year revenue + 900 bank-opposite revenue, the last two with
-    // their customer found through the charge
-    expect(usa?.revenueLocal.raw).toBe(8500);
+    // 3,600 invoice + 4,000 cross-year revenue + 900 bank-opposite + 300 owner-opposite revenue,
+    // the last three with their customer found through the charge
+    expect(usa?.revenueLocal.raw).toBe(8800);
     expect(usa?.clients[0].records.map(record => record.chargeId).sort()).toEqual(
-      [CHARGES.us, CHARGES.crossYear, CHARGES.ownerAndCustomer].sort(),
+      [CHARGES.us, CHARGES.crossYear, CHARGES.ownerAndCustomer, CHARGES.ownerOpposite].sort(),
     );
 
     // the default foreign (USD) amount of a USD invoice is its original amount
@@ -613,9 +627,9 @@ describe('annual revenue report', () => {
       profitAndLossRevenue(YEAR),
     ]);
 
-    // 10,000 - 1,000 + 2,000 + 3,600 + 4,000 + 500 + 1,000 - 500 + 900 (the reclass nets to 0
+    // 10,000 - 1,000 + 2,000 + 3,600 + 4,000 + 500 + 1,000 - 500 + 900 + 300 (the reclass nets to 0
     // and the other owner's 5,000 is not this owner's)
-    expect(reportTotal(report)).toBe(20_500);
-    expect(profitAndLoss).toBe(20_500);
+    expect(reportTotal(report)).toBe(20_800);
+    expect(profitAndLoss).toBe(20_800);
   });
 });
