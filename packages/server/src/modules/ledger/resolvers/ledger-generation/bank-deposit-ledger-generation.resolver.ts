@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../__generated__/types.js';
 import type { Currency } from '../../../../shared/enums.js';
 import type { LedgerProto, StrictLedgerProto } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
@@ -16,7 +10,7 @@ import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
-import { splitBankDepositTransactions } from '../../helpers/bank-deposit-ledger-generation.helper.js';
+import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
 import { ledgerEntryFromMainTransaction } from '../../helpers/common-charge-ledger.helper.js';
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
@@ -28,13 +22,13 @@ import {
   updateLedgerBalanceByEntry,
   validateTransactionBasicVariables,
 } from '../../helpers/utils.helper.js';
+import type { LedgerGenerator } from '../../types.js';
 
-export const generateLedgerRecordsForBankDeposit: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   const chargeId = charge.id;
   const {
     defaultLocalCurrency,
@@ -80,11 +74,24 @@ export const generateLedgerRecordsForBankDeposit: ResolverFn<
     let isWithdrawal = false;
 
     // generate ledger from transactions
-    const split = splitBankDepositTransactions(transactions);
-    if (!split) {
-      throw new LedgerError('Bank deposit charge has no transactions');
-    }
-    const { mainTransaction, interestTransactions } = split;
+    const [mainTransaction, interestTransactions] = transactions.reduce(
+      (
+        [mainTransaction, interestTransactions]: [
+          IGetTransactionsByChargeIdsResult,
+          IGetTransactionsByChargeIdsResult[],
+        ],
+        current,
+      ) => {
+        if (mainTransaction.id === current.id) {
+          return [mainTransaction, interestTransactions];
+        }
+        // the principal movement is the largest one (same rule as the deposit timeline)
+        return Math.abs(Number(current.amount)) > Math.abs(Number(mainTransaction.amount))
+          ? [current, [mainTransaction, ...interestTransactions]]
+          : [mainTransaction, [current, ...interestTransactions]];
+      },
+      [transactions[0], []],
+    );
 
     if (Number(mainTransaction.amount) > 0) {
       isWithdrawal = true;
