@@ -16,7 +16,7 @@ import {
   usePaginationFragment,
   useRelayEnvironment,
 } from 'react-relay';
-import { ConnectionHandler } from 'relay-runtime';
+import { ConnectionHandler, getRequest } from 'relay-runtime';
 import {
   flexRender,
   useTable,
@@ -54,7 +54,9 @@ import {
 } from '../../lib/table-features.js';
 import { cn } from '../../lib/utils.js';
 import { ChargeRefreshProvider, useRegisterChargeRefresh } from '../../providers/charge-refresh.js';
+import { forgetSent } from '../network.js';
 import { useStoreFragments } from '../use-store-fragment.js';
+import { chargeExpansionQuery } from './charge-expansion.js';
 import {
   chargeRowDeferredFragment,
   chargeRowRefetchQuery,
@@ -150,6 +152,11 @@ export function ChargesList({
   // they are open. The store takes the answer, and whatever shows the charge follows the store.
   const refreshCharge = useCallback(
     (chargeId: string, withDetails: boolean) => {
+      if (!withDetails) {
+        // Details the store has from before the edit (a prefetch as the pointer went to the row's
+        // controls) are out of date now: opening the row must ask again, not show them as fresh.
+        forgetSent(getRequest(chargeExpansionQuery).params.name, { id: chargeId });
+      }
       fetchQuery<ChargeRowsRefetchQuery>(
         environment,
         chargeRowRefetchQuery,
