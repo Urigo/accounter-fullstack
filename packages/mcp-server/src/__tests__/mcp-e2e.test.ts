@@ -436,6 +436,8 @@ describe('authenticated tool invocation', () => {
         'accounter_list_security_holdings',
         'accounter_get_security_executions',
         'accounter_get_account_balances',
+        'accounter_list_financial_accounts',
+        'accounter_get_business_details',
         'accounter_list_clients',
       ]),
     );

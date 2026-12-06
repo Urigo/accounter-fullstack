@@ -322,6 +322,8 @@ function dataFor(query: string): unknown {
   if (query.includes('allClients')) return { allClients: [] };
   if (query.includes('securityHoldings')) return { securityHoldings: [] };
   if (query.includes('financialAccountBalances')) return { financialAccountBalances: [] };
+  if (query.includes('financialAccountsByOwner')) return { financialAccountsByOwner: [] };
+  if (query.includes('McpGetBusinessDetails')) return { businesses: [] };
   if (query.includes('securityExecutions')) {
     return { securityExecutions: { nodes: [], pageInfo: { totalPages: 0, totalRecords: 0 } } };
   }
@@ -364,6 +366,7 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
   accounter_get_charges: { chargeIds: ['c1'] },
   accounter_get_transactions: { transactionIds: ['t1'] },
   accounter_get_documents: { documentIds: ['d1'] },
+  accounter_get_business_details: { businessIds: ['b1'] },
   accounter_update_charges_tags: {
     memberBusinessId: B1,
     chargeIds: ['c1'],
