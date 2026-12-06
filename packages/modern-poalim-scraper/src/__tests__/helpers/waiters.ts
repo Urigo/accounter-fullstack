@@ -10,7 +10,7 @@
 // returned untouched; `trackUnhandledRejections` observes what nobody handled. The self-test
 // (`waiters.test.ts`) pins both facts, so a vitest change that alters either fails loudly.
 
-import { expect, vi, type Mock } from 'vitest';
+import { expect, onTestFinished, vi, type Mock } from 'vitest';
 
 /** Lets the timers queued so far run, so a waiter that rejects "later" does so after the winner. */
 export const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -57,6 +57,8 @@ export function trackUnhandledRejections() {
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => void unhandled.push(reason);
   process.on('unhandledRejection', onUnhandled);
+  // A test that never calls `collect()` must not leave its listener behind for the next ones.
+  onTestFinished(() => void process.off('unhandledRejection', onUnhandled));
   let stopped = false;
 
   /** Gives late rejections time to surface, stops tracking and returns what was unhandled. */

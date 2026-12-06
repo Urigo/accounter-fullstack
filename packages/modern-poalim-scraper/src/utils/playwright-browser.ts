@@ -7,7 +7,11 @@ import {
   type Page,
 } from 'playwright';
 import type { ScraperBrowserSettings } from './browser-settings.js';
-import { buildUserAgentOverride, type UserAgentOverrideParams } from './user-agent-params.js';
+import {
+  buildUserAgentOverride,
+  defaultChromeUserAgent,
+  type UserAgentOverrideParams,
+} from './user-agent-params.js';
 
 /**
  * The launch options of the one Playwright browser `init()` shares between the migrated scrapers: the
@@ -33,38 +37,6 @@ export function scraperLaunchOptions({
 /** Launches the shared browser (`scraperLaunchOptions`). The caller owns it and must close it. */
 export function launchScraperBrowser(settings?: Pick<ScraperBrowserSettings, 'headless'>) {
   return chromium.launch(scraperLaunchOptions(settings));
-}
-
-/**
- * The real user agent of each browser (what its pages send before any override), asked once. A
- * failed probe is dropped so a later call asks again.
- */
-const browserUserAgents = new WeakMap<Browser, Promise<string | undefined>>();
-
-/**
- * The user agent `browser` really sends, learned from a throwaway page (closed again) the first time
- * a page of that browser needs it, and cached per browser. Resolves with undefined, after a warning,
- * when the probe fails: the caller then does without it.
- */
-function probeBrowserUserAgent(browser: Browser): Promise<string | undefined> {
-  let probe = browserUserAgents.get(browser);
-  if (!probe) {
-    probe = (async () => {
-      // `browser.newPage()` opens its own context, so nothing of it reaches a scraper's context.
-      const page = await browser.newPage();
-      try {
-        return await page.evaluate(() => navigator.userAgent);
-      } finally {
-        await page.close().catch(() => {});
-      }
-    })().catch((error: unknown) => {
-      console.warn('Failed to read the browser user agent:', error);
-      browserUserAgents.delete(browser);
-      return undefined;
-    });
-    browserUserAgents.set(browser, probe);
-  }
-  return probe;
 }
 
 /** The override `newScraperPage` sent to the first page of a context, for the pages it opens later. */
@@ -110,15 +82,16 @@ export async function openScraperTab(context: BrowserContext): Promise<Page> {
  * rethrown.
  *
  * The user agent is the configured `settings.userAgent` or, when none is configured (the
- * `scraper-app` default), the browser's real one, probed once per browser with a throwaway page and
- * cached. Either way the override is computed up front and its `userAgent` is the context's, so no
- * page ever asks for its own user agent, and no request, a popup's first one included, carries the
- * browser's `HeadlessChrome` default. If the probe fails, the context keeps the default and the
- * override is built from the first page instead.
+ * `scraper-app` default), the one this browser sends by default, synthesized from its version and
+ * the platform (`defaultChromeUserAgent`; nothing is probed). Either way the override is computed
+ * up front and its `userAgent` is the context's, so no page ever asks for its own user agent, and
+ * no request, a popup's first one included, carries the browser's `HeadlessChrome` default. If the
+ * version cannot be read, the context keeps the default and the override is built from the first
+ * page instead.
  *
- * Context options: downloads are accepted unless `extraContextOptions` says otherwise. Nothing else
- * is set (Playwright's default viewport and locale stay), and `userAgent` is only taken from the
- * settings or the probe.
+ * Context options: downloads are accepted unless `extraContextOptions` says otherwise, and the
+ * context's `userAgent` is always the one above. Nothing else is set (Playwright's default viewport
+ * and locale stay).
  *
  * Popups: the override is a CDP command sent per page, while the context `userAgent` is applied by
  * Playwright to every page as it is created, and a popup's `'page'` event only fires after its first
@@ -135,7 +108,8 @@ export async function newScraperPage(
   extraContextOptions?: Omit<BrowserContextOptions, 'userAgent'>,
 ): Promise<{ context: BrowserContext; page: Page }> {
   // The rewrite is idempotent, so the context can take the already-rewritten user agent.
-  const baseUserAgent = settings?.userAgent || (await probeBrowserUserAgent(browser));
+  const baseUserAgent =
+    settings?.userAgent || defaultChromeUserAgent(browser.version(), process.platform);
   const configured = baseUserAgent
     ? buildUserAgentOverride(baseUserAgent, browser.version())
     : undefined;
@@ -147,7 +121,7 @@ export async function newScraperPage(
   try {
     const page = await context.newPage();
     // Later pages reuse the first page's override instead of asking for their own user agent. If
-    // the probe and the first page's override both failed there is none, and they ask.
+    // there is none (no readable version, and the first page's override failed), they ask.
     const override = (await playwrightUserAgentOverride(page, configured)) ?? configured;
     if (override) {
       contextOverrides.set(context, override);

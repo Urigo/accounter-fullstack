@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { init } from '../index.js';
 
 const HEADLESS_LINUX_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.7000.1 Safari/537.36';
@@ -30,8 +31,6 @@ vi.mock('../scrapers/scrapers-index.js', () => ({
   hapoalim: mocks.hapoalim,
 }));
 
-import { init } from '../index.js';
-
 const credentials = { ID: '1', password: 'p', card6Digits: '123456' };
 const calCredentials = { username: 'u', password: 'p', last4Digits: '1234' };
 /** A fake Playwright browser with one context and page, as far as `newScraperPage` needs. */
@@ -43,15 +42,14 @@ function fakePlaywrightBrowser() {
     close: vi.fn(async () => undefined),
     browser: () => ({ version: () => '158.0.7000.1' }),
   };
-  const page = { evaluate: vi.fn(async () => HEADLESS_LINUX_UA), context: () => context, isClosed: () => false };
+  const page = {
+    evaluate: vi.fn(async () => HEADLESS_LINUX_UA),
+    context: () => context,
+    isClosed: () => false,
+  };
   context.newPage.mockResolvedValue(page);
   const browser = {
     newContext: vi.fn(async (_options?: Record<string, unknown>) => context),
-    // The throwaway page `newScraperPage` reads the browser's real user agent from.
-    newPage: vi.fn(async () => ({
-      evaluate: vi.fn(async () => HEADLESS_LINUX_UA),
-      close: vi.fn(async () => undefined),
-    })),
     version: () => '158.0.7000.1',
     close: vi.fn(async () => undefined),
     on: vi.fn(),
@@ -173,7 +171,9 @@ function disconnect(browser: { on: ReturnType<typeof vi.fn> }) {
 describe('init: crashed browsers', () => {
   it('relaunches Playwright on the next call after the browser disconnects', async () => {
     const second = fakePlaywrightBrowser();
-    mocks.playwrightLaunch.mockResolvedValueOnce(playwright.browser).mockResolvedValueOnce(second.browser);
+    mocks.playwrightLaunch
+      .mockResolvedValueOnce(playwright.browser)
+      .mockResolvedValueOnce(second.browser);
     const { isracard } = await init();
 
     await isracard(credentials);
@@ -196,7 +196,9 @@ describe('init: crashed browsers', () => {
 
   it('ignores the late disconnect of an older browser once a newer one runs', async () => {
     const second = fakePlaywrightBrowser();
-    mocks.playwrightLaunch.mockResolvedValueOnce(playwright.browser).mockResolvedValueOnce(second.browser);
+    mocks.playwrightLaunch
+      .mockResolvedValueOnce(playwright.browser)
+      .mockResolvedValueOnce(second.browser);
     const { isracard } = await init();
     await isracard(credentials);
     disconnect(playwright.browser);

@@ -64,6 +64,35 @@ function getFullVersionList(brands: UserAgentBrand[], fullVersion: string): User
   }));
 }
 
+/** The platform tokens of Chrome's reduced user agent: frozen, whatever the real OS version. */
+const REDUCED_PLATFORM_TOKENS: Partial<Record<string, string>> = {
+  win32: 'Windows NT 10.0; Win64; x64',
+  darwin: 'Macintosh; Intel Mac OS X 10_15_7',
+};
+const REDUCED_LINUX_TOKEN = 'X11; Linux x86_64';
+
+/**
+ * The user agent a (non-headless) Chrome sends by default. Since Chrome's user-agent reduction it
+ * is fully determined by the platform and the major version: the platform token is frozen and the
+ * version is `<major>.0.0.0`. Headless Chrome sends the same with `HeadlessChrome` in place of
+ * `Chrome`, which `buildUserAgentOverride` rewrites anyway, so this is the form to feed it.
+ *
+ * @param browserVersion The browser's version (see `buildUserAgentOverride` for the accepted forms).
+ * @param platform Node's `process.platform` of the machine the browser runs on.
+ * @returns undefined when `browserVersion` carries no version.
+ */
+export function defaultChromeUserAgent(
+  browserVersion: string,
+  platform: string,
+): string | undefined {
+  const major = browserVersion.match(/(\d+)(?:\.\d+)*/)?.[1];
+  if (major === undefined) {
+    return undefined;
+  }
+  const token = REDUCED_PLATFORM_TOKENS[platform] ?? REDUCED_LINUX_TOKEN;
+  return `Mozilla/5.0 (${token}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
 function getPlatform(ua: string, extended: boolean): string {
   if (ua.includes('Mac OS X')) {
     return extended ? 'Mac OS X' : 'MacIntel';

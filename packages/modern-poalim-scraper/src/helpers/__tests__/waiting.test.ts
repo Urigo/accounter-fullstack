@@ -94,12 +94,9 @@ describe('waitUntil', () => {
   });
 
   it('rejects when the test throws synchronously, on the first call and on a later one', async () => {
-    const first = waitUntil(
-      () => {
-        throw new Error('sync');
-      },
-      'x',
-    );
+    const first = waitUntil(() => {
+      throw new Error('sync');
+    }, 'x');
     await expect(first).rejects.toThrow('sync');
 
     let calls = 0;
@@ -128,5 +125,15 @@ describe('waitUntil', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     await rejection;
+  });
+
+  it('accepts a test that returns a plain value instead of a promise', async () => {
+    const test = vi.fn().mockReturnValueOnce(0).mockReturnValue('plain');
+    const result = waitUntil(test as unknown as () => Promise<string>, 'plain', 10_000, 100);
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    await expect(result).resolves.toBe('plain');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

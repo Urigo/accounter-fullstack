@@ -34,7 +34,8 @@ export function waitUntil<T>(
     function poll() {
       let attempt: Promise<T>;
       try {
-        attempt = asyncTest();
+        // `Promise.resolve` also covers a test that returns a plain value instead of a promise.
+        attempt = Promise.resolve(asyncTest());
       } catch (error) {
         attempt = Promise.reject(error);
       }

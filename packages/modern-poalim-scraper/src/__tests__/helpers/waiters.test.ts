@@ -100,13 +100,29 @@ describe('trackUnhandledRejections', () => {
   });
 
   it('stops tracking after collect(): later rejections are not its business', async () => {
+    const before = process.listenerCount('unhandledRejection');
     const tracker = trackUnhandledRejections();
-    await tracker.collect();
-    const listeners = process.listenerCount('unhandledRejection');
+    expect(process.listenerCount('unhandledRejection')).toBe(before + 1);
 
     await tracker.collect();
 
-    expect(process.listenerCount('unhandledRejection')).toBe(listeners);
+    expect(process.listenerCount('unhandledRejection')).toBe(before);
+    await tracker.collect();
+    expect(process.listenerCount('unhandledRejection')).toBe(before);
     await flush();
+  });
+});
+
+describe('trackUnhandledRejections, a test that never calls collect()', () => {
+  const baseline = process.listenerCount('unhandledRejection');
+
+  it('leaves its listener registered while the test runs', () => {
+    trackUnhandledRejections();
+
+    expect(process.listenerCount('unhandledRejection')).toBe(baseline + 1);
+  });
+
+  it('has its listener removed once that test is over', () => {
+    expect(process.listenerCount('unhandledRejection')).toBe(baseline);
   });
 });

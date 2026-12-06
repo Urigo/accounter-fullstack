@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubPlatform } from '../../__tests__/helpers/platform.js';
+import { init } from '../../index.js';
+import { otsarHahayal } from '../otsar-hahayal/index.js';
 
 const HEADLESS_LINUX_UA =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.7000.1 Safari/537.36';
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36';
+// Chrome reduces its user agent to `<major>.0.0.0`, and the default one is synthesized from that.
 const WINDOWS_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.7000.1 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 
 const { launch, loginAndGetUserData } = vi.hoisted(() => ({
   launch: vi.fn(),
@@ -13,10 +17,10 @@ const { launch, loginAndGetUserData } = vi.hoisted(() => ({
 vi.mock('playwright', () => ({ chromium: { launch } }));
 vi.mock('../otsar-hahayal/login-fetch-user-data.js', () => ({ loginAndGetUserData }));
 
-import { init } from '../../index.js';
-import { otsarHahayal } from '../otsar-hahayal/index.js';
-
 const credentials = { userCode: 'user', password: 'pass' };
+
+// The default user agent is synthesized from the platform; keep the tests independent of the host.
+stubPlatform('linux');
 const FIVE_MINUTES = 5 * 60 * 1000;
 
 /** A fake Playwright browser with one context and page, as far as `init()` and Otsar need. */
@@ -36,10 +40,6 @@ function fakeBrowser() {
   context.newPage.mockResolvedValue(page);
   const browser = {
     newContext: vi.fn(async (_options?: Record<string, unknown>) => context),
-    newPage: vi.fn(async () => ({
-      evaluate: vi.fn(async () => HEADLESS_LINUX_UA),
-      close: vi.fn(async () => undefined),
-    })),
     version: () => '158.0.7000.1',
     close: vi.fn(async () => undefined),
     on: vi.fn(),
@@ -84,7 +84,7 @@ describe('otsarHahayal on a given page', () => {
     await scraper.close();
   });
 
-  it("closes its own context, not the browser, with close(), and clears the timer", async () => {
+  it('closes its own context, not the browser, with close(), and clears the timer', async () => {
     const scraper = await run();
     expect(vi.getTimerCount()).toBe(1);
 
@@ -172,7 +172,7 @@ describe('init().otsarHahayal on the shared browser', () => {
     await scrapers.close();
   });
 
-  it("uses the browser's real user agent and Playwright's default viewport when init() sets nothing", async () => {
+  it("uses the browser's default user agent and Playwright's default viewport when init() sets nothing", async () => {
     const scrapers = await init();
 
     const scraper = await scrapers.otsarHahayal(credentials);

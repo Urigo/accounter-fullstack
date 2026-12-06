@@ -28,12 +28,13 @@ Every scraper runs on Playwright's Chromium, through one browser that `init()` o
   hints mid-session would create a mismatch that the bank's device check could flag. Release it with
   `browser.close()`, which for a `connectOverCDP` browser only drops the connection (the person's
   browser and tabs stay open).
-- **Context options.** `newScraperPage` accepts downloads and sets nothing else, so Playwright's
-  defaults (viewport 1280x720, locale) stay. `init()` passes
+- **Context options.** `newScraperPage` accepts downloads and always sets the context `userAgent`
+  (the configured one or the synthesized default, see "Which user agent"), and nothing else, so
+  Playwright's defaults (viewport 1280x720, locale) stay. `init()` passes
   `{ viewport: { width: 1024, height: 768 } }` for every scraper (the size the scrapers have always
   had; `VIEWPORT` in `src/index.ts`), except Otsar Hahayal, which keeps Playwright's default
   viewport and passes only `{ acceptDownloads: true }` (its foreign-transactions export is a
-  download).
+  download); the user agent is added by `newScraperPage` either way.
 - **A scraper's public surface is stable.** Its `init()` entry, options and returned
   `{ data, isValid, errors }` shapes are what `scraper-app` and other callers depend on; change them
   only deliberately, with a changeset.
@@ -95,11 +96,19 @@ becomes `Chrome`, a Linux user agent becomes Windows, and the client-hint metada
 `fullVersionList`, `fullVersion`, platform) is derived from the same string so the two never
 disagree.
 
-- **Which user agent.** The configured `settings.userAgent`, else the browser's real one, probed
-  once per browser with a throwaway page (`browser.newPage()`, closed again) and cached in a
-  `WeakMap` per `Browser` (about 100 ms, only on the first page of a browser; a failed probe warns,
-  is not cached, and falls back to asking the first page). Either way the override is built up front
-  and its rewritten `userAgent` is also the context's, so no page asks for its own user agent.
+- **Which user agent.** The configured `settings.userAgent` (an empty string counts as not
+  configured), else the one this browser sends by default, **synthesized, not probed**:
+  `defaultChromeUserAgent(browser.version(), process.platform)` in `user-agent-params.ts` (pure)
+  builds
+  `Mozilla/5.0 (<platform token>) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/<major>.0.0.0 Safari/537.36`,
+  with `Windows NT 10.0; Win64; x64` for `win32`, `Macintosh; Intel Mac OS X 10_15_7` for `darwin`
+  and `X11; Linux x86_64` otherwise. Since Chrome's user-agent reduction that is exactly what the
+  browser sends (headless only says `HeadlessChrome` in place of `Chrome`, which the rewrite
+  replaces anyway; measured equal on Linux, Chromium 158), so nothing is opened to read it: no
+  throwaway page, no cache, no failure path, no extra time. Either way the override is built up
+  front and its rewritten `userAgent` is also the context's, so no page asks for its own user agent.
+  If the version cannot be read the context keeps the browser's default and the override is built
+  from the first page instead.
 - **Every page, popups included.** The override is a CDP command per page, sent to the first page
   before it is returned and to every later page by the context's `page` listener. It wins over the
   context option for the header, `navigator.userAgent` and `userAgentData`, across navigations and
@@ -155,9 +164,9 @@ Closed gap, measured with Chromium 158.0.8127.36 and a local server that asks fo
   in `brands` order, in the header and in `getHighEntropyValues` alike (`100.0.0.0` for the
   configured case, `158.0.8127.36` for the real browser).
 
-Everything above was measured with a throwaway page against local Chromium only; whether a bank's
-bot protection (Isracard's, Akamai) treats the result differently from Puppeteer's has to be checked
-by running the live scraper, headed and headless.
+Everything above was measured with scratch scripts against local Chromium only; whether a bank's bot
+protection (Isracard's, Akamai) treats the result differently from Puppeteer's has to be checked by
+running the live scraper, headed and headless.
 
 ## Tests
 

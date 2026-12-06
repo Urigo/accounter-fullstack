@@ -65,6 +65,8 @@ export async function otsarHahayal(
     console.warn('Otsar Hahayal scraper timed out after 5 minutes. Closing its browser context.');
     void context.close().catch(() => {});
   }, SAFETY_TIMEOUT_MS);
+  // A pending safety timer must not keep a finished process alive.
+  timeoutId.unref?.();
 
   try {
     const headers = await loginAndGetUserData(credentials, page);
