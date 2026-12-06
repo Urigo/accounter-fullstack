@@ -1,6 +1,5 @@
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { fetchGetWithinPage, fetchPostWithinPage } from '../utils/fetch.js';
-import { userAgentOverride } from '../utils/user-agent-override.js';
 import {
   IsracardCardsTransactionsListSchema,
   type IsracardCardsTransactionsList,
@@ -103,13 +102,13 @@ export async function isracard(
   credentials: IsracardCredentials,
   options: IsracardOptions = new IsracardOptions(),
 ) {
-  await userAgentOverride(page);
-
+  // The page comes from `newScraperPage`, which already applied the user agent.
   const BASE_URL = 'https://digital.isracard.co.il';
-  await page.goto(`${BASE_URL}/personalarea/Login`, {
-    waitUntil: 'networkidle2',
-    timeout: 0,
-  });
+  await page.goto(`${BASE_URL}/personalarea/Login`, { waitUntil: 'load', timeout: 60_000 });
+  // The login call below needs the session the site's own scripts set up on load, so give them a
+  // moment to settle. Best effort: a page with background traffic never goes fully idle, and that
+  // must not fail the scrape (Puppeteer's `networkidle2` tolerated two open connections).
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
 
   await login(credentials, page);
 

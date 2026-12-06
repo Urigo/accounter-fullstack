@@ -1,0 +1,345 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const HEADLESS_LINUX_UA =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.7000.1 Safari/537.36';
+
+const mocks = vi.hoisted(() => ({
+  playwrightLaunch: vi.fn(),
+  puppeteerLaunch: vi.fn(),
+  isracard: vi.fn(),
+  amex: vi.fn(),
+}));
+
+vi.mock('playwright', () => ({ chromium: { launch: mocks.playwrightLaunch } }));
+vi.mock('puppeteer-extra', () => ({
+  default: { use: vi.fn(), launch: mocks.puppeteerLaunch },
+}));
+vi.mock('puppeteer-extra-plugin-stealth', () => ({ default: vi.fn() }));
+vi.mock('../utils/browser-util.js', () => ({
+  newPage: vi.fn(async (browser: { newPage: () => unknown }) => browser.newPage()),
+}));
+vi.mock('../scrapers/scrapers-index.js', () => ({
+  isracard: mocks.isracard,
+  amex: mocks.amex,
+  cal: vi.fn(),
+  discount: vi.fn(),
+  hapoalim: vi.fn(),
+}));
+
+import { init } from '../index.js';
+
+const credentials = { ID: '1', password: 'p', card6Digits: '123456' };
+
+/** A fake Playwright browser with one context and page, as far as `newScraperPage` needs. */
+function fakePlaywrightBrowser() {
+  const context = {
+    on: vi.fn(),
+    newCDPSession: vi.fn(async () => ({ send: vi.fn(async () => undefined) })),
+    newPage: vi.fn(),
+    close: vi.fn(async () => undefined),
+    browser: () => ({ version: () => '158.0.7000.1' }),
+  };
+  const page = { evaluate: vi.fn(async () => HEADLESS_LINUX_UA), context: () => context, isClosed: () => false };
+  context.newPage.mockResolvedValue(page);
+  const browser = {
+    newContext: vi.fn(async (_options?: Record<string, unknown>) => context),
+    version: () => '158.0.7000.1',
+    close: vi.fn(async () => undefined),
+  };
+  return { browser, context, page };
+}
+
+function fakePuppeteerBrowser() {
+  return { newPage: vi.fn(async () => ({ setViewport: vi.fn() })), close: vi.fn(async () => undefined) };
+}
+
+/** A promise settled from outside, to hold a launch in flight. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+let playwright: ReturnType<typeof fakePlaywrightBrowser>;
+let puppeteer: ReturnType<typeof fakePuppeteerBrowser>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  playwright = fakePlaywrightBrowser();
+  puppeteer = fakePuppeteerBrowser();
+  mocks.playwrightLaunch.mockResolvedValue(playwright.browser);
+  mocks.puppeteerLaunch.mockResolvedValue(puppeteer);
+  mocks.isracard.mockResolvedValue({ scraper: 'isracard' });
+  mocks.amex.mockResolvedValue({ scraper: 'amex' });
+});
+
+describe('init: lazy launches', () => {
+  it('launches no browser until a scraper is called', async () => {
+    const { close } = await init();
+
+    expect(mocks.playwrightLaunch).not.toHaveBeenCalled();
+    expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
+
+    await close();
+  });
+
+  it('launches only Playwright for a migrated scraper (Isracard)', async () => {
+    const { isracard } = await init();
+
+    await isracard(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
+  });
+
+  it('launches only Puppeteer for a scraper still on it (Amex)', async () => {
+    const { amex } = await init();
+
+    await amex(credentials);
+
+    expect(mocks.puppeteerLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.playwrightLaunch).not.toHaveBeenCalled();
+  });
+
+  it('launches each browser once and reuses it across calls', async () => {
+    const { isracard, amex } = await init();
+
+    await isracard(credentials);
+    await isracard(credentials);
+    await amex(credentials);
+    await amex(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.puppeteerLaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it('launches one browser under concurrent first calls', async () => {
+    const launch = deferred<typeof playwright.browser>();
+    mocks.playwrightLaunch.mockReturnValue(launch.promise);
+    const { isracard } = await init();
+
+    const calls = [isracard(credentials), isracard(credentials), isracard(credentials)];
+    launch.resolve(playwright.browser);
+    await Promise.all(calls);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(playwright.browser.newContext).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries after a failed launch instead of caching the failure', async () => {
+    mocks.playwrightLaunch.mockRejectedValueOnce(new Error('no chromium'));
+    const { isracard } = await init();
+
+    await expect(isracard(credentials)).rejects.toThrow('no chromium');
+    await expect(isracard(credentials)).resolves.toEqual({ scraper: 'isracard' });
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a failed Puppeteer launch too', async () => {
+    mocks.puppeteerLaunch.mockRejectedValueOnce(new Error('no chrome'));
+    const { amex } = await init();
+
+    await expect(amex(credentials)).rejects.toThrow('no chrome');
+    await expect(amex(credentials)).resolves.toEqual({ scraper: 'amex' });
+  });
+
+  it('shares one failed launch between concurrent callers, then retries on the next call', async () => {
+    const launch = deferred<typeof playwright.browser>();
+    mocks.playwrightLaunch.mockReturnValueOnce(launch.promise);
+    const { isracard } = await init();
+
+    const first = isracard(credentials);
+    const second = isracard(credentials);
+    launch.reject(new Error('boom'));
+
+    await expect(first).rejects.toThrow('boom');
+    await expect(second).rejects.toThrow('boom');
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+
+    await isracard(credentials);
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('init: launch settings', () => {
+  it('launches Playwright with the full Chromium channel, headless, and the anti-bot arg', async () => {
+    const { isracard } = await init();
+
+    await isracard(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledWith({
+      channel: 'chromium',
+      headless: true,
+      args: ['--disable-blink-features=AutomationControlled'],
+    });
+  });
+
+  it('passes headless: false through to Playwright and Puppeteer', async () => {
+    const { isracard, amex } = await init({ headless: false });
+
+    await isracard(credentials);
+    await amex(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'chromium', headless: false }),
+    );
+    expect(mocks.puppeteerLaunch).toHaveBeenCalledWith({ headless: false, args: [] });
+  });
+
+  it('keeps --user-agent off the Playwright launch and gives the user agent to the context', async () => {
+    const userAgent =
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36';
+    const { isracard, amex } = await init({ userAgent });
+
+    await isracard(credentials);
+    await amex(credentials);
+
+    const launchOptions = mocks.playwrightLaunch.mock.calls[0]?.[0] as { args: string[] };
+    expect(launchOptions.args.some(arg => arg.includes('user-agent'))).toBe(false);
+    // The context gets the rewritten form (Linux becomes Windows), as in newScraperPage.
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ userAgent: expect.stringContaining('Windows NT 10.0') }),
+    );
+    // Puppeteer keeps its launch argument.
+    expect(mocks.puppeteerLaunch).toHaveBeenCalledWith({
+      headless: true,
+      args: [`--user-agent=${userAgent}`],
+    });
+  });
+
+  it('opens each migrated scraper page in its own 1024x768 context and hands it to the scraper', async () => {
+    const { isracard } = await init();
+
+    await isracard(credentials, { validateSchema: true });
+
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ viewport: { width: 1024, height: 768 }, acceptDownloads: true }),
+    );
+    expect(mocks.isracard).toHaveBeenCalledWith(playwright.page, credentials, {
+      validateSchema: true,
+    });
+  });
+});
+
+describe('init: contexts', () => {
+  it('leaves the context open after a successful scraper call (its getters still use the page)', async () => {
+    const { isracard } = await init();
+
+    await isracard(credentials);
+
+    expect(playwright.context.close).not.toHaveBeenCalled();
+  });
+
+  it('closes the context and rethrows when the scraper fails', async () => {
+    mocks.isracard.mockRejectedValueOnce(new Error('Isracard login failed: bad password'));
+    const { isracard } = await init();
+
+    await expect(isracard(credentials)).rejects.toThrow('Isracard login failed: bad password');
+
+    expect(playwright.context.close).toHaveBeenCalledTimes(1);
+    expect(playwright.browser.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('init: close', () => {
+  it('closes only the browsers that were launched', async () => {
+    const { isracard, close } = await init();
+    await isracard(credentials);
+
+    await close();
+
+    expect(playwright.browser.close).toHaveBeenCalledTimes(1);
+    expect(puppeteer.close).not.toHaveBeenCalled();
+  });
+
+  it('closes both when both were launched', async () => {
+    const { isracard, amex, close } = await init();
+    await isracard(credentials);
+    await amex(credentials);
+
+    await close();
+
+    expect(playwright.browser.close).toHaveBeenCalledTimes(1);
+    expect(puppeteer.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when nothing was launched', async () => {
+    const { close } = await init();
+
+    await expect(close()).resolves.toBeUndefined();
+  });
+
+  it('still closes the other browser when one close fails, and reports the failure', async () => {
+    const { isracard, amex, close } = await init();
+    await isracard(credentials);
+    await amex(credentials);
+    playwright.browser.close.mockRejectedValueOnce(new Error('playwright close failed'));
+
+    await expect(close()).rejects.toThrow('playwright close failed');
+    expect(puppeteer.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('still closes Playwright when the Puppeteer close fails', async () => {
+    const { isracard, amex, close } = await init();
+    await isracard(credentials);
+    await amex(credentials);
+    puppeteer.close.mockRejectedValueOnce(new Error('puppeteer close failed'));
+
+    await expect(close()).rejects.toThrow('puppeteer close failed');
+    expect(playwright.browser.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports both failures together when both closes fail', async () => {
+    const { isracard, amex, close } = await init();
+    await isracard(credentials);
+    await amex(credentials);
+    playwright.browser.close.mockRejectedValueOnce(new Error('a'));
+    puppeteer.close.mockRejectedValueOnce(new Error('b'));
+
+    const error = await close().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors.map(e => (e as Error).message).sort()).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
+  it('waits for a launch that is still in flight, then closes that browser', async () => {
+    const launch = deferred<typeof playwright.browser>();
+    mocks.playwrightLaunch.mockReturnValue(launch.promise);
+    const { isracard, close } = await init();
+    const call = isracard(credentials);
+    const closing = close();
+
+    launch.resolve(playwright.browser);
+    await closing;
+    await call.catch(() => {});
+
+    expect(playwright.browser.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not close a browser whose launch failed', async () => {
+    mocks.playwrightLaunch.mockRejectedValueOnce(new Error('no chromium'));
+    const { isracard, close } = await init();
+    await isracard(credentials).catch(() => {});
+
+    await expect(close()).resolves.toBeUndefined();
+    expect(playwright.browser.close).not.toHaveBeenCalled();
+  });
+
+  it('refuses to launch a browser after close(), so none is left unclosed', async () => {
+    const { isracard, amex, close } = await init();
+    await close();
+
+    await expect(isracard(credentials)).rejects.toThrow('closed');
+    await expect(amex(credentials)).rejects.toThrow('closed');
+    expect(mocks.playwrightLaunch).not.toHaveBeenCalled();
+    expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
+  });
+});

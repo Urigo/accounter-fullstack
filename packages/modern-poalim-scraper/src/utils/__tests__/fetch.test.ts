@@ -1,6 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import type { Page as PlaywrightPage } from 'playwright';
 import type { Page } from 'puppeteer';
-import { captureMytradeSession, getXsrfToken } from '../fetch.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  captureMytradeSession,
+  fetchGetWithinPage,
+  fetchPostWithinPage,
+  getXsrfToken,
+  type EvaluablePage,
+} from '../fetch.js';
 
 // All scrapers share the default browser context, so the context returns cookies
 // for every bank visited in the run — the lookup must be domain-scoped.
@@ -139,5 +146,118 @@ describe('captureMytradeSession', () => {
     expect(listenerCount()).toBe(1);
     await expect(timedOut).rejects.toThrow(/Timed out/);
     expect(listenerCount()).toBe(0);
+  });
+});
+
+/**
+ * Fake pages that run the in-page function in this process, against a stubbed `fetch`. They differ
+ * the way the two libraries do: Playwright's `evaluate(fn, arg)` takes one argument, Puppeteer's
+ * `evaluate(fn, ...args)` takes any number. The helpers must work with both.
+ */
+const playwrightStylePage: EvaluablePage = {
+  evaluate: async (fn, arg) => fn(arg),
+};
+const puppeteerStylePage = {
+  evaluate: async (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+} as EvaluablePage;
+
+const pages = { Playwright: playwrightStylePage, Puppeteer: puppeteerStylePage };
+
+function stubFetch(response: { status?: number; json?: unknown } = {}) {
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
+    status: response.status ?? 200,
+    json: async () => response.json,
+  }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('in-page fetch helpers accept both libraries', () => {
+  it('type-checks against Puppeteer and Playwright pages', () => {
+    // Compile-time only: tsc fails this file if either library's Page stops satisfying the type.
+    const accept = (page: EvaluablePage) => page;
+    accept({} as Page);
+    accept({} as PlaywrightPage);
+    expect(true).toBe(true);
+  });
+});
+
+describe.each(Object.entries(pages))('fetchGetWithinPage (%s-style evaluate)', (_name, page) => {
+  it('GETs with credentials and returns the parsed JSON', async () => {
+    const fetchMock = stubFetch({ json: { ok: 1 } });
+
+    await expect(fetchGetWithinPage(page, 'https://bank.test/a?x=1')).resolves.toEqual({ ok: 1 });
+
+    expect(fetchMock).toHaveBeenCalledWith('https://bank.test/a?x=1', { credentials: 'include' });
+  });
+
+  it('returns null for a 204 No Content response', async () => {
+    stubFetch({ status: 204 });
+
+    await expect(fetchGetWithinPage(page, 'https://bank.test/a')).resolves.toBeNull();
+  });
+
+  it('rejects when the in-page fetch fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Failed to fetch')));
+
+    await expect(fetchGetWithinPage(page, 'https://bank.test/a')).rejects.toThrow('Failed to fetch');
+  });
+});
+
+describe.each(Object.entries(pages))('fetchPostWithinPage (%s-style evaluate)', (_name, page) => {
+  it('POSTs the JSON body with credentials and the default content type', async () => {
+    const fetchMock = stubFetch({ json: { status: '1' } });
+
+    await expect(
+      fetchPostWithinPage(page, 'https://bank.test/login', { user: 'u', pass: 'p' }),
+    ).resolves.toEqual({ status: '1' });
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://bank.test/login');
+    expect(init).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ user: 'u', pass: 'p' }),
+      credentials: 'include',
+    });
+    expect((init!.headers as Headers).get('Content-Type')).toBe(
+      'application/x-www-form-urlencoded; charset=UTF-8',
+    );
+  });
+
+  it('lets extra headers add to and override the defaults', async () => {
+    const fetchMock = stubFetch({ json: {} });
+
+    await fetchPostWithinPage(
+      page,
+      'https://bank.test/x',
+      {},
+      { 'Content-Type': 'application/json', 'X-Token': 't' },
+    );
+
+    const headers = fetchMock.mock.calls[0]![1]!.headers as Headers;
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(headers.get('X-Token')).toBe('t');
+  });
+
+  it('returns null for a 204 No Content response', async () => {
+    stubFetch({ status: 204 });
+
+    await expect(fetchPostWithinPage(page, 'https://bank.test/x', {})).resolves.toBeNull();
+  });
+});
+
+describe('in-page fetch helpers call evaluate with one argument', () => {
+  it('passes the POST inputs as a single object, as Playwright requires', async () => {
+    const evaluate = vi.fn(async () => null);
+
+    await fetchPostWithinPage({ evaluate } as unknown as EvaluablePage, 'u', { a: 1 }, { h: 'v' });
+
+    const call = evaluate.mock.calls[0] as unknown as unknown[];
+    expect(call).toHaveLength(2);
+    expect(call[1]).toEqual({ url: 'u', data: { a: 1 }, extraHeaders: { h: 'v' } });
   });
 });

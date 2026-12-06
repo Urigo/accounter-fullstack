@@ -1,6 +1,39 @@
-import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  type LaunchOptions,
+  type Page,
+} from 'playwright';
 import type { ScraperBrowserSettings } from './browser-settings.js';
 import { buildUserAgentOverride, type UserAgentOverrideParams } from './user-agent-params.js';
+
+/**
+ * The launch options of the one Playwright browser `init()` shares between the migrated scrapers: the
+ * minimal anti-bot set.
+ * - `channel: 'chromium'` runs Playwright's full Chromium build (`chromium`, not the stripped-down
+ *   `chromium-headless-shell` that plain `headless: true` picks) in Chrome's new headless mode, which
+ *   is the same browser as headed Chrome minus the window. With `headless: false` it runs headed.
+ * - `--disable-blink-features=AutomationControlled` keeps `navigator.webdriver` false.
+ *
+ * No `--user-agent` here: the configured user agent goes through `newScraperPage`'s settings, which
+ * also derives matching client hints from it.
+ */
+export function scraperLaunchOptions({
+  headless = true,
+}: Pick<ScraperBrowserSettings, 'headless'> = {}): LaunchOptions {
+  return {
+    channel: 'chromium',
+    headless,
+    args: ['--disable-blink-features=AutomationControlled'],
+  };
+}
+
+/** Launches the shared browser (`scraperLaunchOptions`). The caller owns it and must close it. */
+export function launchScraperBrowser(settings?: Pick<ScraperBrowserSettings, 'headless'>) {
+  return chromium.launch(scraperLaunchOptions(settings));
+}
 
 /**
  * The standard way for a Playwright scraper to open its page: a fresh context on an
