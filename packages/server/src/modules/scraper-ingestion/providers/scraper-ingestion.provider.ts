@@ -14,6 +14,7 @@ import { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
+import { BANK_CODES } from '../helpers/account-setup.helper.js';
 import { formatValue } from '../helpers/utils.helper.js';
 import {
   validateCalTransactions,
@@ -28,6 +29,7 @@ import type {
   IUploadDiscountTransactionsQuery,
   IUploadMaxTransactionsQuery,
 } from '../types.js';
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 const uploadCalTransactions = sql<IUploadCalTransactionsQuery>`
   INSERT INTO accounter_schema.cal_creditcard_transactions (
@@ -414,6 +416,7 @@ export class ScraperIngestionProvider {
   constructor(
     private db: TenantAwareDBClient,
     private exchangeRates: FiatExchangeProvider,
+    private accountSetup: ScraperAccountSetupProvider,
   ) {}
 
   async uploadCalTransactions(
@@ -428,10 +431,14 @@ export class ScraperIngestionProvider {
         changedTransactions: [],
       };
 
-    const result = await uploadCalTransactions.run(
-      { transactions: validateCalTransactions(transactions) },
-      this.db,
+    const validated = validateCalTransactions(transactions);
+    // The trigger looks the card up by `card::TEXT`.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Cal', kind: 'card' },
+      validated.map(t => ({ number: t.card == null ? null : String(t.card) })),
     );
+
+    const result = await uploadCalTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
       id: r.id,
@@ -461,10 +468,14 @@ export class ScraperIngestionProvider {
         changedTransactions: [],
       };
 
-    const result = await uploadDiscountTransactions.run(
-      { transactions: validateDiscountTransactions(transactions) },
-      this.db,
+    const validated = validateDiscountTransactions(transactions);
+    // The trigger looks the account up by `account_number`; the upload carries no branch.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Discount', kind: 'bank' },
+      validated.map(t => ({ number: t.accountNumber ?? null, bankNumber: BANK_CODES.DISCOUNT })),
     );
+
+    const result = await uploadDiscountTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
       id: r.id,
@@ -494,10 +505,14 @@ export class ScraperIngestionProvider {
         changedTransactions: [],
       };
 
-    const result = await uploadMaxTransactions.run(
-      { transactions: validateMaxTransactions(transactions) },
-      this.db,
+    const validated = validateMaxTransactions(transactions);
+    // The trigger looks the card up by `short_card_number`.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Max', kind: 'card' },
+      validated.map(t => ({ number: t.shortCardNumber ?? null })),
     );
+
+    const result = await uploadMaxTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
       id: r.id,
