@@ -1,5 +1,6 @@
 import { getAccountBalancesTool } from './account-balances.js';
 import { updateAdminContextTool } from './admin-context-write.js';
+import { getBusinessDetailsTool } from './business-details.js';
 import { createBusinessTool, updateBusinessTool } from './businesses-write.js';
 import { listBusinessMembershipsTool } from './businesses.js';
 import { getChargesTool } from './charge-details.js';
@@ -13,6 +14,7 @@ import { getDocumentsTool } from './document-details.js';
 import { deleteDocumentTool, updateDocumentTool } from './documents-edit-write.js';
 import { uploadDocumentsTool } from './documents-write.js';
 import { createFinancialAccountTool } from './financial-accounts-write.js';
+import { listFinancialAccountsTool } from './financial-accounts.js';
 import { regenerateLedgerTool } from './ledger-write.js';
 import { getLedgerRecordsTool } from './ledger.js';
 import {
@@ -58,6 +60,9 @@ toolRegistry.register(searchChargesTool);
 // into specific charges — which nest their transactions and documents.
 toolRegistry.register(getChargesTool);
 toolRegistry.register(getTransactionsTool);
+// The accounts themselves, then their balances: a transaction's `account` and a
+// balance's `accountId` are these ids, with the bank details behind them.
+toolRegistry.register(listFinancialAccountsTool);
 // Balances right after transactions: each balance is read off the newest
 // transaction of an account, and its `transactionId` drills straight back there.
 toolRegistry.register(getAccountBalancesTool);
@@ -88,6 +93,8 @@ toolRegistry.register(listTaxCategoriesTool);
 toolRegistry.register(listSortCodesTool);
 // The full business directory sits with the other reference-data lookups.
 toolRegistry.register(listBusinessesTool);
+// A business's own details (address, contact, tax id) right after the directory that lists it.
+toolRegistry.register(getBusinessDetailsTool);
 toolRegistry.register(balanceReportTool);
 // The VAT report is the other single-business report, so it sits with it.
 toolRegistry.register(vatReportTool);
