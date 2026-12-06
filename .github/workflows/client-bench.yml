@@ -49,7 +49,6 @@ jobs:
       E2E_POSTGRES_PASSWORD: postgres
       E2E_POSTGRES_DB: accounter_e2e
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      BASE_DIR: ${{ runner.temp }}/base
 
     steps:
       - name: Checkout
@@ -65,9 +64,12 @@ jobs:
         run: yarn install --immutable
 
       # The base client is built from its own checkout, with its own dependencies and generated
-      # documents, so it is exactly what the base branch ships.
+      # documents, so it is exactly what the base branch ships. Its folder is set here, not in the
+      # job's `env`: that cannot read the `runner` context, and GitHub rejects the whole file.
       - name: Checkout Base
         run: |
+          echo "BASE_DIR=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+          BASE_DIR="$RUNNER_TEMP/base"
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           git worktree add --detach "$BASE_DIR" "$BASE_SHA"
 
