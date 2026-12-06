@@ -3,8 +3,8 @@ import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { formatFinancialIntAmount } from '../../../shared/helpers/amount.js';
 import { currentTenantYear } from '../../../shared/helpers/tenant-timezone.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { isActiveReportOwner, resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { CountriesProvider } from '../../countries/providers/countries.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
@@ -87,25 +87,27 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           subject: 'form 901a data',
         });
 
-        const [records, regimeRows, admin, business, adminContext, profileRow] = await Promise.all([
-          getAnnualRevenueRecords(injector, { ownerId, year }),
-          injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
-          injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-          injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-          injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
-          injector
-            .get(Report1214ProfileProvider)
-            .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
-        ]);
+        const [records, regimeRows, admin, business, localCurrency, profileRow] = await Promise.all(
+          [
+            getAnnualRevenueRecords(injector, { ownerId, year }),
+            injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+            injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+            injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
+            // the report owner's own preference, resolved by id within the read scope
+            injector.get(ScopeProvider).getBusinessPreference(ownerId, 'defaultLocalCurrency'),
+            injector
+              .get(Report1214ProfileProvider)
+              .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+          ],
+        );
         if (!admin) {
           throw new GraphQLError(`Business ${ownerId} is not an admin business`, {
             extensions: { code: 'NOT_FOUND' },
           });
         }
-        if (!adminContext) {
+        if (!localCurrency) {
           throw new GraphQLError(`No admin context is set for business ${ownerId}`);
         }
-        const localCurrency = adminContext.defaultLocalCurrency;
 
         // names for the messages and the rows
         const businessesProvider = injector.get(BusinessesProvider);
