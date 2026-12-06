@@ -21,8 +21,8 @@
     "build": "yarn build:server && yarn build:ui",
     "build:server": "tsup",
     "build:ui": "vite build",
-    "dev:server": "tsup --watch --onSuccess 'node dist/server/index.js'",
     "dev:ui": "vite",
+    "scraper:dev": "vite build && concurrently -k -n ui,server \"vite build --watch\" \"tsup --watch --onSuccess 'node dist/server/index.js'\"",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -45,6 +45,7 @@
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
     "@vitejs/plugin-react": "6.3.0",
+    "concurrently": "10.0.7",
     "msw": "3.0.7",
     "tsup": "9.0.0",
     "typescript": "6.0.3",

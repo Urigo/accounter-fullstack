@@ -330,6 +330,7 @@ __metadata:
     "@testing-library/react": "npm:16.3.3"
     "@testing-library/user-event": "npm:14.6.13"
     "@vitejs/plugin-react": "npm:6.3.0"
+    concurrently: "npm:10.0.7"
     date-fns: "npm:4.4.0"
     fast-xml-parser: "npm:5.12.1"
     fastify: "npm:5.12.8"
