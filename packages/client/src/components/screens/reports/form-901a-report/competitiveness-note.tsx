@@ -57,15 +57,24 @@ function Verdict({ met }: { met: boolean | null }): ReactElement {
   );
 }
 
-function marketText(
-  market: { marketName?: string | null; marketCode?: string | null; sharePercent?: number | null },
-  none: string,
-): string {
+function MarketText({
+  market,
+  none,
+}: {
+  market: { marketName?: string | null; marketCode?: string | null; sharePercent?: number | null };
+  none: string;
+}): ReactElement {
   const name = market.marketName ?? market.marketCode;
   if (!name) {
-    return none;
+    return <span>{none}</span>;
   }
-  return market.sharePercent == null ? name : `${name}, ${formatFormPercent(market.sharePercent)}`;
+  return (
+    <>
+      {/* a Hebrew name keeps its own direction inside the left-to-right page */}
+      <bdi>{name}</bdi>
+      {market.sharePercent != null && `, ${formatFormPercent(market.sharePercent)}`}
+    </>
+  );
 }
 
 /**
@@ -90,7 +99,7 @@ export function CompetitivenessNote({ data }: Props): ReactElement {
           <span>
             (b) At most {singleMarketCap.maxSharePercent}% of the sales to any single market
             <span className="block text-xs text-gray-500">
-              Largest market: {marketText(singleMarketCap, 'none')}
+              Largest market: <MarketText market={singleMarketCap} none="none" />
             </span>
           </span>
           <Verdict met={singleMarketCap.met} />
@@ -100,7 +109,7 @@ export function CompetitivenessNote({ data }: Props): ReactElement {
             (c) At least {largeMarket.requiredSharePercent}% of the sales to a market at or above
             the population threshold
             <span className="block text-xs text-gray-500">
-              Largest such market: {marketText(largeMarket, 'none')}
+              Largest such market: <MarketText market={largeMarket} none="none" />
             </span>
           </span>
           <Verdict met={largeMarket.met} />
