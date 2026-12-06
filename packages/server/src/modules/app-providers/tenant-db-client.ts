@@ -707,6 +707,18 @@ export class TenantAwareDBClient {
     if (!this.activeClient) {
       const client = await this.dbProvider.pool.connect();
 
+      // The wait for a connection can outlast the request: under a saturated
+      // pool it runs up to `connectionTimeoutMillis`, and `dispose()` with no
+      // connection yet only marks the client disposed. A connection that
+      // arrives after that has nothing left to release it, so it would sit
+      // checked out, `idle in transaction`, until the watchdog reclaimed it —
+      // and every such slot makes the next request wait longer, which makes
+      // the next leak likelier. Hand it straight back instead.
+      if (this.isDisposed) {
+        client.release();
+        throw new Error('TenantAwareDBClient is already disposed');
+      }
+
       // pg removes its own idle-client error handler while a client is checked
       // out, leaving the borrower responsible for it. Without a listener here,
       // a connection reset — including Postgres terminating the session via
