@@ -57,6 +57,18 @@ describe('vault-store', () => {
     expect(getChanges()).toEqual({ dirty: false, neverSaved: false, items: [] });
   });
 
+  it('moves the accepted/ignored lists of an older vault into the Accounts tab, as a change to save', async () => {
+    const vault = seeded();
+    vault.maxAccounts[0]!.options = { ignoredCardNumbers: ['1234'] };
+    expect(await openVault(await encryptVault(vault, PASSWORD), PASSWORD, 'old.vault')).toBe('ok');
+
+    expect(getVault().accountRecords.map(r => [r.accountNumber, r.status])).toEqual([
+      ['1234', 'ignored'],
+    ]);
+    expect(getVault().maxAccounts[0]!.options).toBeUndefined();
+    expect(getChanges().dirty).toBe(true);
+  });
+
   it('rejects a wrong password and leaves the store locked', async () => {
     const blob = await encryptVault(seeded(), PASSWORD);
     expect(await openVault(blob, 'nope', 'mine.vault')).toBe('wrong-password');
