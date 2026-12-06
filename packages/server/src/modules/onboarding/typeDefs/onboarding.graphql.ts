@@ -1,6 +1,11 @@
 import { gql } from 'graphql-modules';
 
 export default gql`
+  extend type Query {
+    " Every tenant on the platform. Super-admin only. "
+    adminTenants: [AdminTenant!]!
+  }
+
   extend type Mutation {
     bootstrapNewClient(input: BootstrapClientInput!): BootstrapClientResult!
     importShaamFile(ownerId: ID!, bkmvdata: FileScalar!, ini: FileScalar): ImportShaamFileResult!
@@ -29,6 +34,43 @@ export default gql`
     business: Business!
     invitationToken: String!
     adminContext: AdminContextInfo!
+  }
+
+  " A tenant: an admin-managed business with its own members, as a super-admin sees it "
+  type AdminTenant {
+    id: UUID!
+    name: String!
+    " ISO 3166-1 alpha-3 country code of the business "
+    countryCode: String
+    " The date the business was registered "
+    registrationDate: TimelessDate
+    " When the tenant's business record was created "
+    createdAt: DateTime!
+    " Members who have signed in (pending invitees are not counted) "
+    memberCount: Int!
+    " Invitations not yet accepted and not yet expired "
+    pendingInvitationCount: Int!
+    " Whether the calling super-admin is a member, and can therefore switch to it "
+    viewerIsMember: Boolean!
+    " The most recent invitation to the tenant, usually its owner's "
+    latestInvitation: AdminTenantInvitation
+  }
+
+  " An invitation to a tenant, as a super-admin sees it "
+  type AdminTenantInvitation {
+    id: UUID!
+    email: String!
+    roleId: String!
+    status: AdminTenantInvitationStatus!
+    createdAt: DateTime!
+    expiresAt: DateTime!
+  }
+
+  " Where an invitation stands "
+  enum AdminTenantInvitationStatus {
+    PENDING
+    ACCEPTED
+    EXPIRED
   }
 
   " Result of importing a SHAAM uniform-format file pair "

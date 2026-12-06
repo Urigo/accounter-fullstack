@@ -6,8 +6,10 @@ A super-admin is an Auth0 user whose `auth0_user_id` appears in the `accounter_s
 table. Super-admins are platform operators — they are not tied to any tenant business and cannot be
 created or managed through the app itself.
 
-Currently, super-admin status gates the `bootstrapNewClient` GraphQL mutation, which provisions a
-fully new tenant from scratch.
+Super-admin status gates the `bootstrapNewClient` mutation, which provisions a fully new tenant from
+scratch, and the `adminTenants` query, which lists every tenant. In the app, a super-admin gets a
+**Super Admin** link in the sidebar: it opens `/admin`, which lists the tenants and creates new
+ones.
 
 ---
 
@@ -83,6 +85,26 @@ their Auth0 account and activates their tenant.
 
 ---
 
+## Listing Tenants
+
+`adminTenants` returns every tenant (an admin-managed business): name, country, registration date,
+the number of members who have signed in, pending invitations, the latest invitation and its status,
+and whether the calling super-admin is a member (and can therefore switch to it).
+
+Tenant tables are protected by row-level security, which limits a request to the caller's own
+memberships. The query gets past that on purpose and nowhere else: after `requireSuperAdmin()`, it
+widens `app.current_business_scope` to every tenant (every business with a membership or an
+invitation, from `business_users` and `invitations`, which have no RLS) for one transaction, reads,
+and puts the scope back. `app.current_business_id` is left alone, so writes stay pinned to the
+caller's own business, and the super-admin is not made a member of anything. See
+`packages/server/src/modules/onboarding/providers/admin-tenants.provider.ts`.
+
+A tenant id is derived from its name, so `bootstrapNewClient` refuses a name a tenant was already
+created under, instead of reusing that tenant and inviting the new owner into it. The bootstrapping
+super-admin is still added as a member of every tenant they create.
+
+---
+
 ## Database Security Model
 
 The `super_admins` table has Row-Level Security enabled with a read-only policy:
@@ -102,6 +124,8 @@ This prevents a compromised app process from self-promoting to super-admin statu
 | `packages/server/scripts/seed-super-admin.ts`                                       | Seed script to register a super-admin             |
 | `packages/server/src/modules/auth/providers/super-admin.provider.ts`                | Runtime authorization check (`requireSuperAdmin`) |
 | `packages/server/src/modules/onboarding/providers/admin-onboarding.provider.ts`     | `bootstrapNewClient` orchestration                |
+| `packages/server/src/modules/onboarding/providers/admin-tenants.provider.ts`        | `adminTenants`: the cross-tenant tenant list      |
+| `packages/client/src/components/screens/admin/admin-dashboard.tsx`                  | The `/admin` dashboard                            |
 | `packages/migrations/src/actions/2026-05-12T14-00-00.create-super-admins-table.ts`  | Migration: `super_admins` table                   |
 | `packages/migrations/src/actions/2026-05-12T17-30-00.rls-super-admins-read-only.ts` | Migration: RLS on `super_admins`                  |
 
@@ -109,5 +133,5 @@ This prevents a compromised app process from self-promoting to super-admin statu
 
 ## Future Work
 
-See [plan.md](./plan.md) for the full super-admin cross-tenant access roadmap (Phase A–D), including
-global client listing, tenant-switch flow, and audit logging.
+Not built yet: switching into a tenant the super-admin is not a member of, revoking or re-sending a
+tenant's invitation from the dashboard, and an audit log of super-admin actions.

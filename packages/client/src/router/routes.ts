@@ -314,7 +314,9 @@ export const ROUTES = {
   SORT_CODES: '/sort-codes',
 
   ADMIN: {
-    /** Super-admin only: create a client tenant and its owner's invitation. */
+    /** Super-admin only: every tenant on the platform, and creating new ones. */
+    DASHBOARD: '/admin',
+    /** Former home of the create-tenant form; redirects to the dashboard with the form open. */
     CREATE_TENANT: '/admin/create-tenant',
   },
 } as const;
