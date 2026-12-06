@@ -22,6 +22,7 @@ import {
   buildMergeChargesByTransactionReferencePlan,
   type MergeChargePlan,
 } from './merge-charges-by-reference.helper.js';
+import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
 
 export type ManualAutomationEventProto =
   | ({ __typename: 'ManualAutomationStepStatus' } & ManualAutomationStepStatus)
@@ -39,6 +40,12 @@ export type ManualAutomationEventProto =
       isNew: boolean;
       invoiceCount: number;
     };
+
+/** The fields of a merged charge's transactions that its snapshot is built from. */
+type SnapshotTransaction = Pick<
+  IGetReferenceMergeCandidatesResult,
+  'charge_id' | 'event_date' | 'currency' | 'amount' | 'source_description'
+>;
 
 type StepOutcome = {
   affectedCount: number;
@@ -108,6 +115,7 @@ export async function* runManualAutomations(
   const steps: [ManualAutomationStep, StepRunner][] = [
     ['FLAG_FOREIGN_FEES', flagForeignFees],
     ['MERGE_CHARGES_BY_REFERENCE', mergeChargesByReference],
+    ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
     // last, so a Deel failure (API, credentials, unknown contract) never blocks the fix-ups
     ['FETCH_DEEL_DOCUMENTS', fetchDeelDocuments],
@@ -159,12 +167,45 @@ async function* mergeChargesByReference(
     injector,
     ownerId,
   );
+  return yield* executeMergePlans(injector, plans, candidates, chargeById, errors);
+}
+
+/** Merges each charge that holds only a SWIFT fee into the charge of its transfer. */
+async function* mergeSwiftCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const candidates = await injector.get(ManualAutomationsProvider).getSwiftMergeCandidates({
+    ownerId,
+  });
+  const plans = buildSwiftMergePlans(candidates);
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  // One row per fee and candidate transfer: keep each fee once for the snapshots
+  const fees = [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+  return yield* executeMergePlans(injector, plans, fees, chargeById, []);
+}
+
+/** Runs merge plans one by one, yielding each merge; a failed plan is reported, not thrown. */
+async function* executeMergePlans(
+  injector: Injector,
+  plans: readonly MergeChargePlan[],
+  transactions: readonly SnapshotTransaction[],
+  chargeById: Map<string, IGetChargesByIdsResult>,
+  errors: readonly string[],
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
   const stepErrors = [...errors];
   let mergedCount = 0;
 
   for (const plan of plans) {
     // Snapshot before merging: the merged charges are deleted by the merge
-    const mergedCharges = buildMergedChargeSnapshots(plan.chargeIdsToMerge, candidates, chargeById);
+    const mergedCharges = buildMergedChargeSnapshots(
+      plan.chargeIdsToMerge,
+      transactions,
+      chargeById,
+    );
     let merge: Awaited<ReturnType<typeof executeReferenceMergePlan>>;
     try {
       merge = await executeReferenceMergePlan(injector, plan, chargeById);
@@ -243,21 +284,29 @@ async function loadReferenceMergePlans(injector: Injector, ownerId: string) {
     ownerId,
   });
 
-  const chargeIds = new Set<string>(candidates.map(candidate => candidate.charge_id));
-  const charges = await injector
-    .get(ChargesProvider)
-    .getChargeByIdLoader.loadMany(Array.from(chargeIds))
-    .then(
-      res => res.filter(charge => charge && !(charge instanceof Error)) as IGetChargesByIdsResult[],
-    );
-
-  const chargeById = new Map(charges.map(charge => [charge.id, charge]));
+  const chargeById = await loadCharges(
+    injector,
+    candidates.map(candidate => candidate.charge_id),
+  );
   const { plans, errors } = buildMergeChargesByTransactionReferencePlan({
     candidates,
     chargeById,
   });
 
   return { candidates, chargeById, plans, errors };
+}
+
+async function loadCharges(
+  injector: Injector,
+  chargeIds: readonly string[],
+): Promise<Map<string, IGetChargesByIdsResult>> {
+  const charges = await injector
+    .get(ChargesProvider)
+    .getChargeByIdLoader.loadMany([...new Set(chargeIds)])
+    .then(
+      res => res.filter(charge => charge && !(charge instanceof Error)) as IGetChargesByIdsResult[],
+    );
+  return new Map(charges.map(charge => [charge.id, charge]));
 }
 
 /**
@@ -292,7 +341,7 @@ async function executeReferenceMergePlan(
  */
 export function buildMergedChargeSnapshots(
   chargeIds: readonly string[],
-  candidates: readonly IGetReferenceMergeCandidatesResult[],
+  candidates: readonly SnapshotTransaction[],
   chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
 ): MergedChargeSnapshot[] {
   return chargeIds.map(id => {

@@ -170,6 +170,7 @@ export default [
               'ChangedField',
               'ChargeConnection',
               'ChargeEdge',
+              'ChargeCounterpartySuggestion',
               'ChargeMatch',
               'ChargeMatchesResult',
               'ChargeMetadata',

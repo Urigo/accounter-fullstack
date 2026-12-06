@@ -1,4 +1,5 @@
-import { GraphQLError, GraphQLResolveInfo } from 'graphql';
+import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import type {
   Maybe,
   ResolverFn,
@@ -31,11 +32,17 @@ function sortPhrasesByPriority(
   return b[1].priority - a[1].priority;
 }
 
+/** The business suggested for a transaction that has none, by id; null when there is none to suggest. */
+export async function suggestTransactionBusinessId(
+  injector: Injector,
+  transactionId: string,
+): Promise<string | null> {
+  return (await missingInfoSuggestions(transactionId, injector))?.business ?? null;
+}
+
 const missingInfoSuggestions = async (
   transactionId: ResolversParentTypes['CommonTransaction'],
-  _: object,
-  { injector }: GraphQLModules.Context,
-  __: GraphQLResolveInfo,
+  injector: Injector,
 ): Promise<Maybe<Suggestion>> => {
   const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const {
@@ -462,7 +469,7 @@ function missingInfoSuggestionsWrapper(
     >
   >
 ) {
-  return missingInfoSuggestions(...args).then(res => {
+  return missingInfoSuggestions(args[0], args[2].injector).then(res => {
     if (res && 'business' in res) {
       return {
         ...res,

@@ -75,7 +75,16 @@ export const Description = ({
     <>
       <div className="flex min-w-32 flex-wrap whitespace-normal wrap-anywhere">
         <Indicator inline size={12} disabled={!isMissing} color="red">
-          <p className={hasAlternative ? 'bg-yellow-400' : undefined}>{cellText}</p>
+          {/* A suggestion looks like a suggested tag (`tags.tsx`): dashed, light yellow. */}
+          <p
+            className={
+              hasAlternative
+                ? 'rounded-lg border border-dashed border-yellow-500 bg-yellow-100 px-2 py-0.5 text-gray-900'
+                : undefined
+            }
+          >
+            {cellText}
+          </p>
         </Indicator>
         {hasAlternative && (
           <ConfirmMiniButton

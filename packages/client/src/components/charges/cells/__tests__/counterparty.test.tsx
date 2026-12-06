@@ -1,7 +1,14 @@
 import { act } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import { Counterparty } from '../counterparty.js';
+
+const { updateTransactions } = vi.hoisted(() => ({
+  updateTransactions: vi.fn(async (_variables: unknown): Promise<string[]> => ['t-1']),
+}));
+vi.mock('../../../../hooks/use-update-transactions.js', () => ({
+  useUpdateTransactions: () => ({ updateTransactions, fetching: false }),
+}));
 
 describe('charges table counterparty cell', () => {
   it('links a business counterparty to its business page', () => {
@@ -40,6 +47,34 @@ describe('charges table counterparty cell', () => {
     const button = container.querySelector('button')!;
     expect(button.textContent).toBe('Set counterparty');
     expect(container.querySelector('.bg-red-500')).not.toBeNull();
+  });
+
+  it('shows a suggested counterparty, and sets it on the transactions when accepted', async () => {
+    const onChange = vi.fn();
+    const { container } = renderWithRouter(
+      <Counterparty
+        counterparty={undefined}
+        type="CommonCharge"
+        isMissing
+        chargeId="c-1"
+        onChange={onChange}
+        suggestion={{
+          counterparty: { id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Acme Ltd' },
+          transactionIds: ['t-1', 't-2'],
+        }}
+      />,
+    );
+    const [pill, accept] = container.querySelectorAll('button');
+    expect(pill.textContent).toBe('Acme Ltd');
+    expect(pill.className).toContain('border-dashed');
+    await act(async () => {
+      accept.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(updateTransactions).toHaveBeenCalledWith({
+      transactionIds: ['t-1', 't-2'],
+      fields: { counterpartyId: 'b-1' },
+    });
+    expect(onChange).toHaveBeenCalled();
   });
 
   it('lists the securities of a multi-security charge as business links', async () => {

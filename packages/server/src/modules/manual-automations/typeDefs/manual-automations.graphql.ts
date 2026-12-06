@@ -24,6 +24,8 @@ export default gql`
   enum ManualAutomationStep {
     FLAG_FOREIGN_FEES
     MERGE_CHARGES_BY_REFERENCE
+    " merge each charge that holds only a SWIFT fee into the charge of its transfer "
+    MERGE_SWIFT_CHARGES
     FILL_CREDITCARD_DEBIT_DATES
     FETCH_DEEL_DOCUMENTS
   }
@@ -55,8 +57,9 @@ export default gql`
     transaction: Transaction!
   }
 
-  " charges merged by the manual automations, based on shared transaction reference "
+  " charges merged by the manual automations: by shared transaction reference, or a SWIFT fee charge into its transfer charge "
   type ChargesMergedByReference {
+    " the shared transaction reference, or the SWIFT reference "
     reference: String!
     " the charge that was kept, and now holds the merged charges' data "
     baseCharge: Charge!

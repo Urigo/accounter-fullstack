@@ -93,6 +93,25 @@ describe('groupAutomationEvents', () => {
     expect(view.deelCharges).toEqual([]);
   });
 
+  it('keeps the SWIFT merges apart from the merges by reference', () => {
+    const swiftMerge: ManualAutomationsRunEvent = { ...merge, reference: 'SWIFT-REF' };
+    const view = groupAutomationEvents([
+      status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Running),
+      merge,
+      status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+      status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Running),
+      swiftMerge,
+      status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ]);
+
+    expect(view.mergedCharges).toEqual([merge]);
+    expect(view.swiftMerges).toEqual([swiftMerge]);
+    expect(summarizeAutomationEvents([
+      status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Running),
+      swiftMerge,
+    ]).description).toMatch(/^2 charges merged/);
+  });
+
   it('collects the charges the Deel step pulled', () => {
     const view = groupAutomationEvents([
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Running),

@@ -151,12 +151,18 @@ function StepCard({
   );
 }
 
-function MergedChargesTable({ merges }: { merges: MergedCharges[] }): ReactElement {
+function MergedChargesTable({
+  merges,
+  referenceHeader = 'Reference',
+}: {
+  merges: MergedCharges[];
+  referenceHeader?: string;
+}): ReactElement {
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Reference</TableHead>
+          <TableHead>{referenceHeader}</TableHead>
           <TableHead>Charge</TableHead>
           <TableHead>Date</TableHead>
           <TableHead>Amount</TableHead>
@@ -283,7 +289,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, fill missing credit card debit dates, and pull Deel documents';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, fill missing credit card debit dates, and pull Deel documents';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -305,7 +311,7 @@ export function ManualAutomationsView({
   adminBusinessId,
   canRun = true,
 }: ManualAutomationsViewProps): ReactElement {
-  const { steps, flaggedFees, mergedCharges, filledDebitDates, deelCharges } = useMemo(
+  const { steps, flaggedFees, mergedCharges, swiftMerges, filledDebitDates, deelCharges } = useMemo(
     () => groupAutomationEvents(events),
     [events],
   );
@@ -362,6 +368,13 @@ export function ManualAutomationsView({
             itemsCount={mergedCharges.length}
           >
             <MergedChargesTable merges={mergedCharges} />
+          </StepCard>
+          <StepCard
+            title="SWIFT fees merged into their transfers"
+            step={steps[ManualAutomationStep.MergeSwiftCharges]}
+            itemsCount={swiftMerges.length}
+          >
+            <MergedChargesTable merges={swiftMerges} referenceHeader="SWIFT reference" />
           </StepCard>
           <StepCard
             title="Credit card debit dates filled"
