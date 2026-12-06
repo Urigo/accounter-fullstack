@@ -1,295 +1,343 @@
 # Form 973 (annual notice for a technological / preferred enterprise): implementation plan
 
-Status: **v2**, revised after an architecture review (see [§11](#11-review-log)). Domain background:
-[knowledge.md](./knowledge.md).
+Status: **v3**. Aligned with the parallel form 901א plan and with the product owner's answers (see
+[§12](#12-review-log)). Domain background: [knowledge.md](./knowledge.md).
 
 ## 1. Goal and scope
 
-Produce form 973 for an owner and tax year as part of the annual audit workflow:
+Produce form 973 for an owner and tax year, as part of the annual audit workflow:
 
-- fill everything the books and the company settings can supply;
+- fill everything the books, the company settings and the tax-incentive regime can supply;
 - collect the rest in a per-year profile;
 - validate it against the form's rules and the eligibility thresholds;
 - reconcile it with the tax computation and form 1214;
-- output a printable form that is ready to sign.
+- output a printable HTML form ready to sign. HTML is acceptable; the official PDF is not overlaid.
 
-**v1 scope:** a Preferred Technological Enterprise (PTE / SPTE) with **one** benefited intangible
-asset, or several under a regulation 5 product-group election. That covers the typical
-software-company tenant.
+The form applies to a Preferred Enterprise as well as a technological one (knowledge.md §1). The
+parts a Preferred Enterprise needs do not touch the R&D machinery, so the work is staged:
 
-**Later:** the per-asset annex; Preferred Enterprise rows beyond the defaults; feeding the confirmed
-Part F split back into the tax report, 6111 and 1214 (§6); XLSX; overlaying the official PDF.
+- **Stage 1: Preferred Enterprise (PFE / SPFE): Parts A, E, F (rows 36 and 38) and the
+  declaration.** These parts come from the regime, the identity, salaries and `taxAmounts`. A tenant
+  that files 901א needs 973 every benefit year as well (1214 instructions), so this stage delivers
+  the earliest value.
+- **Stage 2: Technological Enterprise (PTE / SPTE): Parts B, C, D and rows 35 / 37.** It covers one
+  benefited intangible asset, or several under a regulation 5 product-group election.
+- **Later:**
+  - the per-asset annex;
+  - feeding the confirmed Part F split back into the tax report, 6111 and 1214 (§7);
+  - an XLSX working paper.
 
-**Out of scope:** forms 901א and 902; the 2026 R&D credit law; filing (973 is attached to 1214 by
-the accountant); transfer-pricing studies (their result is an input).
+**Out of scope:**
+
+- 901א and 902 (901א has its own plan, §3);
+- the 2026 R&D credit law;
+- filing, since the accountant attaches 973 to 1214;
+- transfer-pricing studies (their result is an input).
 
 ## 2. Decision: a server module of its own, not a package
 
-**`packages/server/src/modules/report-973`**, registered beside `report-1214`.
+**`packages/server/src/modules/report-973`**, registered beside `report-1214`. The 901א plan reaches
+the same conclusion for the same reasons.
 
-### Why not a package
+- **No electronic format.** The generator packages isolate a SHAAM file codec. 973, like 901א, has
+  no electronic format, so a package would have nothing to serialize.
+- **Small pure logic.** It is a dozen formulas, threshold checks and an allowed-cells map. As a
+  package, every change to a formula would go through `build:tools`, bob and changesets.
+- **The hard part needs the server.** It reads the books, salaries, settings and the tax
+  computation. The repo already keeps pure form logic in the server
+  (`depreciation-form-1342.helper.ts`, `shaam6111-computation.helper.ts`).
+- **Its own module, not inside `reports` or `tax-incentives`.** 973 has a profile table, a profile
+  mutation and the Part D machinery, the size of `report-1214`. The small, read-only `report901a`
+  fits inside `tax-incentives`, as the 901א plan has it. 973 depends on `tax-incentives` (regimes,
+  assets) and on `reports` (books, P&L, tax). Nothing depends on 973.
 
-The generator packages exist to isolate a **SHAAM file codec**: windows-1255 encoding, fixed-width
-records, golden files and per-year layouts. 973 has no electronic format. It is a 2-page paper/PDF
-attachment.
+| Location                                    | Contents                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `report-973/domain/`                        | Form-specific, DB-free: types, Part B calculators, eligibility, nexus ratio, Part D/F rules, the allowed-cells map, the rule registry (`RULES` + `RULE_CASES`, as in `opcn1214-generator`), and a versioned form layout with labels. An ESLint `no-restricted-imports` override blocks providers, `graphql-modules` and `pg` from it. |
+| `tax-incentives` (from the 901א groundwork) | Facts and rules about the regime, shared by 973, 901א, 1214, 6111 and the tax report: `tax_incentive_regimes`, `taxIncentivesForYear`, the statutory rate check, the benefited intangible assets (§5), and later `splitTaxableIncomeByRate` (§7).                                                                                     |
 
-Its pure logic is small: a dozen formulas, threshold checks and an allowed-cells map. A package
-would add `build:tools`, bob and changesets to every formula change, because the server consumes the
-built `dist`.
+## 3. Coordination with the 901א plan
 
-The hard part is reading the books, salaries, settings and the tax computation, and that exists only
-in the server. The repo already keeps pure form logic in the server:
+The two plans run in parallel and touch the same data. **973 builds on the 901א groundwork rather
+than duplicating it.**
 
-- `reports/helpers/depreciation-form-1342.helper.ts`
-- `reports/helpers/shaam6111-computation.helper.ts`
+### Taken from the 901א plan as is
 
-### Why not inside `reports`
+| 901א item                                                                                                                                         | What 973 gets from it                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Groundwork PR 1–2: annual revenue aligned with P&L revenue (sort codes 800 / 810); shared revenue filter                                          | Part B row 10 and the revenue base use the same shared filter. One revenue definition across P&L, 901א and 973.                                                                                                   |
+| Groundwork PR 3: shared annual-report owner and role helper                                                                                       | This replaces 973's own extraction. 973 adds only the guarded books loader on top (§4).                                                                                                                           |
+| Groundwork PR 4: `tax_incentive_regimes`, the `tax-incentives` module, `taxIncentivesForYear`, the admin UI section                               | Part A fields 2 and 6, the regime gate, the first benefit year (the earliest `from_year`), the allowed Part F rate columns. **This replaces v2's plan to add regime columns to `corporate_tax_variables`** (§12). |
+| Groundwork PR 5: 1214 defaults derived from the regime (018 / 102 / 849 / 850 / 851 / 852), the rate-mismatch issue, the corrected 991 docstrings | Removed from 973's later phase. 973 keeps only 1214 codes 151 / 152 / 163.                                                                                                                                        |
+| Groundwork PR 6: `ROUTES` for the step 15 / 17 links                                                                                              | The 973 route and step use the same mechanism.                                                                                                                                                                    |
 
-- `reports` already registers 15 typeDefs and 9 resolver sets.
-- 973 has its own table, provider, profile mutation and auth, exactly like `report-1214`.
+### Proposed additions to the 901א plan
 
-### Where the pure logic lives
+Each is small, and cheaper to add while that work is open than in a later migration.
 
-| Location                   | Contents                                                                                                                                                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `report-973/domain/`       | Form-specific, DB-free: types, Part B calculators, eligibility tests, nexus ratio, Part D/F rules, the allowed-cells map, the rule registry (`RULES` + `RULE_CASES`, as in `opcn1214-generator`), and a versioned form layout with labels. |
-| `corporate-taxes/helpers/` | Regime and rate logic that other reports will share: which rate applies to which regime, area and year, and `splitTaxableIncomeByRate`. Keeping it here avoids a `reports` ↔ `report-973` import cycle (§6).                               |
+1. **`development_area`: add `DISTRIBUTED`, with an `area_a_share` (percent).** Field 2 of 973 asks
+   for both boxes for a distributed enterprise, and Part F splits row 35 between 7.5% and 12% by
+   area. 901א's header can show `DISTRIBUTED` as both boxes, or keep A / other.
+2. **Approval on the regime row.** Add `approval_status` (`RECEIVED` / `REQUESTED` / `NONE`),
+   `approval_authority` (ITA / Investment Authority / Innovation Authority / pre-ruling) and an
+   approval date next to the planned `tax_ruling_reference`. This is 973 field 3, a fact of the
+   regime rather than a per-year answer.
+3. **`taxIncentivesForYear` also returns `requiresForm973`** (any PFE / SPFE / PTE / SPTE regime
+   active that year), `firstBenefitYear`, and the regime family (preferred or technological) that
+   selects 973's parts.
+4. **Expose which competitiveness test passes.** The 901א pure helper computes the market buckets
+   and the 25% test. Have it also return which section 18A(c) test passes: no single market over
+   75%, or at least 25% to a market at or above the population threshold. 973 field 5 ("בר תחרות:
+   ישיר / עקיף") then defaults from it. "עקיף" (s.18A(c)(2)) stays a profile answer.
+5. **Extract `loadCompanyIdentity` before the 901א server PR.** The 901א header (name, file number,
+   address, assessing office) is the fourth copy of the identity mapping, after 1214, 1342 and 6111.
+   Moving this PR (§4) ahead lets both forms use it.
+6. **Step 15: split it into two gated steps.** For example, `15-973` ("Form 973", gated by
+   `requiresForm973`) and `15-901a` ("Form 901א", gated by `requiresForm901a`). Each is a
+   `StepWithLink`, shown as "not required" when its gate is false. Step IDs are free text
+   (`annual_audit_step_status.step_id`). Existing statuses stored under `'15'` are left in place and
+   reported once.
+7. **A shared official-form print kit, extracted by whichever print view lands second.** It covers
+   the A4 RTL page, a checkbox cell, an LTR number cell and the declaration / signature block. Both
+   forms end with "שם / תפקיד / חתימה / חותמת". 901א builds on
+   `securities-semi-annual-report/declaration-document.tsx`, 973 on `form-1342.tsx`. Don't build the
+   kit before both exist.
+8. **Benefited intangible assets live in `tax-incentives`.** The table belongs with the other regime
+   facts; 973 adds it in stage 2.
 
-**Enforce purity mechanically.** Add an ESLint `no-restricted-imports` override for
-`report-973/domain/**` that blocks providers, `graphql-modules` and `pg`.
+## 4. Reuse and extraction (behaviour-preserving)
 
-**Keep the option open.** If 901א or the R&D credit law later needs the same core, `domain/` can be
-lifted into a package unchanged.
+| What                                                                                                                            | Action                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner and role helper                                                                                                           | **From 901א groundwork PR 3.**                                                                                                                                                                                          |
+| Guarded books loading (`resolveReport1214TaxData`: skip unless the owner is the active business, turn a failure into a warning) | **Extract** as `resolveAnnualTaxData({ isActiveOwner, load, rules })` beside the owner helper, ideally in the same PR. The 901א P&L cross-check needs the same guard.                                                   |
+| Multi-year P&L                                                                                                                  | **Extract** a pure `profitLossByYears(ledgerByYear, entitiesById, years)` from `loadAnnualTaxData`, which already loads the ledger from 1990. Needed in stage 2 (Part B, Y-4..Y).                                       |
+| Company identity                                                                                                                | **Extract** `reports/helpers/company-identity.helper.ts` (`loadCompanyIdentity`). Move 1214 and 1342 to it, then 901א; 6111 later. Snapshot the existing outputs first.                                                 |
+| Per owner-year profile                                                                                                          | **Copy** the `report_1214_profiles` pattern into `report_973_profiles`.                                                                                                                                                 |
+| Issues with rule IDs; COMPUTED / OVERRIDE / INPUT sources                                                                       | **Copy** the 1214 shape into `report-973/domain`. A shared GraphQL `ReportIssue` interface waits until a third report migrates.                                                                                         |
+| R&D classification (inside `corporate-tax-ruling-compliance-report.ts`)                                                         | **Extract in the Part D PR** to `reports/helpers/rnd-classification.helper.ts`, with a snapshot of the compliance report first. Point its revenue at the shared 800 / 810 filter, which the 901א groundwork introduces. |
+| Employer cost and weighted headcount                                                                                            | **Extract** `salaries/helpers/employer-cost.helper.ts` from `salary-charge-ledger.helper.ts`, and use it there too. Needed in stage 1 (Part E).                                                                         |
+| Printable form                                                                                                                  | Copy the 1342 pattern; the shared print kit comes later (§3 item 7).                                                                                                                                                    |
 
-## 3. Reuse and extraction (behaviour-preserving, before 973 code)
-
-| What                                            | Today                                                                                                                                                                                                                                                         | Action                                                                                                                                                                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner and role resolution                       | `report-1214/helpers/owner.helper.ts` (`resolveReport1214Owner`, `isActiveReport1214Owner`). Nothing in it is specific to 1214.                                                                                                                               | **Extract now** to `reports/helpers/annual-report-owner.helper.ts`; keep the 1214 names as thin wrappers.                                                                                   |
-| Guarded books loading                           | `resolveReport1214TaxData` (`report-1214-input.helper.ts`): skip unless the owner is the active business; turn a failure into a warning. Needed because `loadAnnualTaxData`, `calculateTaxAmounts` and `CorporateTaxesProvider` read session-scoped settings. | **Extract now** as a generic `resolveAnnualTaxData({ isActiveOwner, load, rules })`.                                                                                                        |
-| Multi-year P&L                                  | `loadAnnualTaxData` already loads the ledger from 1990. Only decoration and P&L are limited to Y-2..Y.                                                                                                                                                        | **Extract now** a pure `profitLossByYears(ledgerByYear, entitiesById, years)`. 973 calls it for Y-4..Y-1 on the same load. Do not add a "window" parameter.                                 |
-| Company identity                                | Three mappings: 1214 `assembleCompany`, 1342 `loadForm1342Business`, 6111 header.                                                                                                                                                                             | **Extract now** `reports/helpers/company-identity.helper.ts` (`loadCompanyIdentity`) returning raw, form-neutral fields. Move 1214 and 1342 to it; 6111 later.                              |
-| Per owner-year profile                          | `report_1214_profiles`: typed JSONB columns, CHECKs, RLS, DataLoader, COALESCE upsert.                                                                                                                                                                        | **Copy the pattern** into `report_973_profiles`. A generic profiles table would lose the typed columns and per-block CHECKs.                                                                |
-| Issues with rule IDs; COMPUTED/OVERRIDE sources | `report-1214-issues.helper.ts`, `assembleAmounts`.                                                                                                                                                                                                            | **Copy the shape** into `report-973/domain`. A shared GraphQL `ReportIssue` interface waits until 6111 migrates too.                                                                        |
-| R&D classification                              | Embedded in `corporate-tax-ruling-compliance-report.ts` and duplicated across two resolvers. It is not owner-scoped, counts any 8xx sort code as revenue (the P&L uses 800/810), and splits only two subcontractor categories within the DevOps sort codes.   | **Extract in the Part D PR** to `reports/helpers/rnd-classification.helper.ts`, with a snapshot of the compliance report taken before the move. Settle one revenue definition: P&L 800/810. |
-| Employer cost per salary row                    | Inline in `ledger/helpers/salary-charge-ledger.helper.ts` (salary + employer social security, pension, compensation, training fund).                                                                                                                          | **Extract with Part E** to `salaries/helpers/employer-cost.helper.ts`, used by the ledger helper too. Weighted headcount (`job_percentage` × months) goes in the same file.                 |
-| Annual-audit step                               | `step-18-form-1214` wraps `StepWithLink`.                                                                                                                                                                                                                     | **Copy** into `step-15-form-973`.                                                                                                                                                           |
-| Printable form                                  | 1342: a server model (`Form1342`, including texts) → client print-only `form-1342.tsx` (`dir="rtl"`, `hidden print:block`) + XLSX.                                                                                                                            | **Copy the pattern.** No generic form renderer before a second form needs one.                                                                                                              |
-
-## 4. Settings: one source of truth per fact
+## 5. Settings: one source of truth per fact
 
 **The rule:** per-year answers _on the form_ go in the 973 profile. _Facts about the company_ go in
-settings, so they are entered once and shared with 1214, 6111 and the tax report.
+settings, entered once and shared.
 
-| Fact                                                                                                                                                                        | Where                                                                                                                                                                                                                                                                                                                     | Year-scoped          | Also serves                                                                |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------- |
-| Name, file number, address                                                                                                                                                  | `businesses` (`vat_number` is the file number in 6111 / 1214 / 1342)                                                                                                                                                                                                                                                      | no                   | all forms                                                                  |
-| Assessment office                                                                                                                                                           | `businesses_admin.tax_assessing_office` (exists)                                                                                                                                                                                                                                                                          | no                   | 1342                                                                       |
-| Incorporation date                                                                                                                                                          | **`businesses_admin.registration_date`** (required and non-null). Deprecate the unread `business_registration_start_date`. Follow-up: point annual-audit off the duplicate `user_context.date_established`.                                                                                                               | no                   | annual audit                                                               |
-| **Enterprise regime + development area** (none / PFE / SPFE / PTE / SPTE; area A / other / distributed, with an area-A share; election year)                                | **New nullable columns on `corporate_tax_variables`.** It is already keyed by (business, effective date) and holds the preferred `tax_rate` and the regular `original_tax_rate`, so the regime and the rate the books use cannot drift apart. New rule: warn when `tax_rate` ≠ the rate implied by regime, area and year. | yes (effective date) | tax report; 1214 codes 018 / 102 and declarations 849 / 850; 6111 code 510 |
-| First benefit year (Part E baseline)                                                                                                                                        | Derived from the earliest regime row. Optional `businesses_admin.first_benefit_year` when the regime predates the books.                                                                                                                                                                                                  | no                   | 1214 code 102 = 2                                                          |
-| VC investment ≥ NIS 8M                                                                                                                                                      | `businesses_admin.vc_investment_year`                                                                                                                                                                                                                                                                                     | no                   | —                                                                          |
-| **Benefited intangible assets**                                                                                                                                             | **New table `benefited_intangible_assets`**: owner, type (patent / software / breeder / other), description, development start date, reg. 5 election, active years, `opening_cumulative_rd` with an explicit `as_of_year`. The books add only the years after it.                                                         | lifetime             | 901א later                                                                 |
-| R&D employee                                                                                                                                                                | `employees.department` (`RND` / `GNA` / `SALES_MARKETING` / `COGS`). Later, a per-month snapshot on `salaries`.                                                                                                                                                                                                           | effectively          | salary ledger split (future)                                               |
-| Related party                                                                                                                                                               | `businesses.related_party_relation` (nullable, reusing 1214's relation types). Residency already exists as `businesses.country`.                                                                                                                                                                                          | no                   | 1214 records 1010 and declaration 879; 1385 later                          |
-| Default R&D role of a counterparty (subcontractor / IP seller / lending employer)                                                                                           | Nullable column on `businesses`                                                                                                                                                                                                                                                                                           | no                   | Part D defaults                                                            |
-| Approvals (field 3), competitive-enterprise type (5), group revenue / employees / salaries, Part F attribution inputs, signer, cell overrides, R&D classification overrides | `report_973_profiles`                                                                                                                                                                                                                                                                                                     | yes                  | —                                                                          |
+| Fact                                                                                                   | Where                                                                                                                                                                                                                                                            | Year-scoped | Stage |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ----- |
+| Name, file number (`vat_number`), address                                                              | `businesses` via `loadCompanyIdentity`                                                                                                                                                                                                                           | no          | 1     |
+| Assessment office                                                                                      | `businesses_admin.tax_assessing_office` (exists)                                                                                                                                                                                                                 | no          | 1     |
+| Incorporation date                                                                                     | `businesses_admin.registration_date` (required). Deprecate the unread `business_registration_start_date`. Follow-up: annual audit stops reading `user_context.date_established`.                                                                                 | no          | 1     |
+| Regime, development area (+ `DISTRIBUTED` share), election year, approval                              | `tax_incentive_regimes` (901א groundwork, plus §3 items 1–2)                                                                                                                                                                                                     | year range  | 1     |
+| First benefit year (Part E baseline)                                                                   | derived: the earliest `from_year` of a regime. Regime rows may start before the books, so no separate column is needed.                                                                                                                                          | —           | 1     |
+| Group revenue (NIS bn), group employees and salaries, Part E baseline figures before the books         | `report_973_profiles`                                                                                                                                                                                                                                            | yes         | 1     |
+| Competitive-enterprise type (field 5)                                                                  | default from the 901א competitiveness test (§3 item 4); "עקיף" in the profile                                                                                                                                                                                    | yes         | 1     |
+| VC investment ≥ NIS 8M                                                                                 | `businesses_admin.vc_investment_year`                                                                                                                                                                                                                            | no          | 2     |
+| Benefited intangible assets                                                                            | `benefited_intangible_assets` in `tax-incentives`: owner, type (patent / software / breeder / other), description, development start date, reg. 5 election, active years, `opening_cumulative_rd` with an explicit `as_of_year` (the books add only later years) | lifetime    | 2     |
+| R&D employee                                                                                           | `employees.department` (`RND` / `GNA` / `SALES_MARKETING` / `COGS`)                                                                                                                                                                                              | effectively | 2     |
+| Related party                                                                                          | `businesses.related_party_relation` (1214 relation types). Residency is `businesses.country`, which exists.                                                                                                                                                      | no          | 2     |
+| Default R&D role of a counterparty (subcontractor / IP seller / lending employer / foreign contractor) | nullable column on `businesses`                                                                                                                                                                                                                                  | no          | 2     |
+| Part F attribution inputs, signer, cell overrides, R&D classification overrides                        | `report_973_profiles`                                                                                                                                                                                                                                            | yes         | 1–2   |
 
-### Client
+**Client:** the admin-business regime section from the 901א groundwork. 973 adds the VC year there
+in stage 2, and a table editor for the benefited assets.
 
-A new card, `components/business/admin/enterprise-settings-section.tsx`, next to the existing admin
-sections. It holds:
+## 6. Data flow per part
 
-- the regime rows (the first UI ever for `corporate_tax_variables`, which today is edited only in
-  the database);
-- the VC year and the first benefit year;
-- a small table editor for the benefited assets.
+| Part            | Stage | Source                                                                                                                                          | Notes                                                                                                                                                                                                              |
+| --------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A               | 1     | `loadCompanyIdentity`; `taxIncentivesForYear` (fields 2, 3, 6); the 901א competitiveness result (5); profile                                    | Field 4 (VC investment) comes from settings in stage 2 and is "לא" until then. Field 7 is "לא" for years ≥ 2022.                                                                                                   |
+| E               | 1     | Israel side: salaries filtered by `employer = owner`, via the employer-cost and headcount helper. Group side and pre-books baseline: profile.   | The baseline is the 2 years before `firstBenefitYear`.                                                                                                                                                             |
+| F (rows 36, 38) | 1     | `taxAmounts`                                                                                                                                    | Default for a PFE: row 36 = `taxableIncomeAmount` at the regime rate, row 38 = `specialTaxableIncome` (991) at the regular rate. This is the split the books already use, overridable per cell.                    |
+| B               | 2     | `profitLossByYears`: revenue through the shared 800 / 810 filter, GAAP R&D 920–925 / 930 / 931, Y-4..Y; salaries headcount                      | Use R&D _incurred_, never the section 20A figures. Cells for years before the books come from overrides, with an issue saying why.                                                                                 |
+| C               | 2     | `benefited_intangible_assets`                                                                                                                   | —                                                                                                                                                                                                                  |
+| D               | 2     | R&D ledger records classified by counterparty defaults (related party, country, R&D role) and tax category                                      | Overrides are keyed by `(charge_id, tax_category_id)`, because ledger records are re-inserted on regeneration. Overrides that match nothing are reported. Cumulative = opening balance + books after `as_of_year`. |
+| F (rows 35, 37) | 2     | `taxAmounts` × nexus ratio, minus the production attribution (cost of sales 910–915 + 10%, overridable) and the marketing attribution (profile) | —                                                                                                                                                                                                                  |
 
-## 5. Data flow per part
+### Reconciliation (read-only)
 
-| Part | Source                                                                                                                                                           | Notes                                                                                                                                                                                                                                                                                 |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A    | `loadCompanyIdentity` + regime settings + profile                                                                                                                | Field 7 is forced to "לא" for years ≥ 2022.                                                                                                                                                                                                                                           |
-| B    | `profitLossByYears` (revenue 800/810, GAAP R&D 920–925 / 930 / 931) for Y-4..Y; salaries filtered by `employer = owner` for weighted headcount and R&D headcount | Use GAAP R&D _incurred_, never the section 20A figures (`researchAndDevelopmentExpensesForTax`, `taxableCumulativeResearchAndDevelopment`). Cells for years before the books (`initialAccounterYear`) come from overrides, and the issue says why.                                    |
-| C    | `benefited_intangible_assets`                                                                                                                                    | —                                                                                                                                                                                                                                                                                     |
-| D    | R&D ledger records classified by counterparty defaults (related party, country, R&D role) and tax category                                                       | Overrides are keyed by **`(charge_id, tax_category_id)`**, not by ledger record ID, because ledger records are deleted and re-inserted on regeneration. Overrides that no longer match anything are reported. Cumulative totals = `opening_cumulative_rd` + books after `as_of_year`. |
-| E    | Israel side from salaries (employer-cost helper); group side and baseline from the profile                                                                       | —                                                                                                                                                                                                                                                                                     |
-| F    | `taxAmounts` + nexus ratio + attribution inputs                                                                                                                  | Row 36 production default: cost of sales (910 / 911 / 912 / 915) + 10%, overridable.                                                                                                                                                                                                  |
+- **Part F total** must equal `taxableIncomeAmount + specialTaxableIncome.amount`.
+  `taxableIncomeAmount` excludes 991, and the code taxes 991 at the regular rate. The
+  "preferred-rate" docstrings are wrong; 901א groundwork PR 5 corrects them.
+- **Books' implied split:** warn when the 973 split differs from the split the books tax at, and
+  show the tax effect.
+- **1214:** check rows 35 / 36 against 1214 codes 151 / 152 / 163 / 039 / 040, **overrides only**.
+- **Loss years:** warn (`mixedRateLoss`, 1214 code 164). 973 does not choose a loss-offset order.
 
-### Reconciliation (v1, read-only)
+## 7. Feedback into the tax computation (later)
 
-- **Part F total must equal `taxableIncomeAmount + specialTaxableIncome.amount`.**
-  `taxableIncomeAmount` already excludes sort code 991.
-- **Compare with the books' implied split.** The books tax everything at `tax_rate` except 991. Warn
-  when the 973 split differs, and show the tax effect.
-- **Compare with 1214 overrides only.** Check row 35 against 1214 codes 151 / 152 / 163 when they
-  are set as overrides.
-- **Loss years.** With a loss (1214 code 164; `mixedRateLoss` in `computeCurrentTax`), raise a
-  warning; 973 does not pick a loss-offset order.
+The confirmed 973 split becomes the source of truth for taxable income by rate. It is never computed
+live, for three reasons:
 
-## 6. Coupling with the tax computation (later phase)
-
-`calculateTaxAmounts` taxes all taxable income at the preferred `tax_rate` except sort code 991.
-6111 code 510 assumes the same. 1214 computes no rate codes at all.
-
-The 973 split should become the source of truth, through a **stored, confirmed** result. It should
-not be computed live from `calculateTaxAmounts`, for three reasons:
-
-- the tax report is annual-audit step 13, and 973 is step 15;
-- a live call would create a module cycle;
-- a signed figure must not move silently when the ledger changes.
+- the tax report is annual-audit step 13, before 973;
+- a live call would make a module cycle;
+- a signed figure must not move by itself.
 
 Sequence:
 
-1. **"Confirm Part F."** Store the final per-rate amounts and a timestamp in the 973 profile.
-2. **Pure split helper.** Add `corporate-taxes/helpers`
-   `splitTaxableIncomeByRate(total, special991, confirmedSplit?)`. Without a confirmed split it
-   returns today's behaviour **unchanged**. Guard it with snapshot tests of the tax report and 6111
-   (`tax.helper.test.ts`, `shaam6111-computation.helper.test.ts`). Then `calculateTaxAmounts` and
-   6111 code 510 use it.
-3. **1214.** Add `CODE_SOURCES` for 151 / 152 / 163 from the _confirmed_ split, and derive 018 / 102
-   / 849 / 850 from the regime settings.
-   - 1214 never calls the 973 builder, and 973 reads only 1214 _overrides_, so there is no
-     recursion.
+1. **"Confirm Part F"** stores the per-rate amounts and a timestamp in the 973 profile.
+2. **`splitTaxableIncomeByRate(total, special991, confirmedSplit?)`** in `tax-incentives`. Without a
+   confirmed split it returns today's behaviour unchanged, guarded by snapshots of
+   `tax.helper.test.ts` and `shaam6111-computation.helper.test.ts`. `calculateTaxAmounts` and 6111
+   code 510 then use it.
+3. **1214 `CODE_SOURCES` for 151 / 152 / 163** from the confirmed split. The regime-derived 1214
+   codes come from the 901א groundwork. 1214 never calls the 973 builder, and 973 reads only 1214
+   overrides, so there is no recursion.
 
-## 7. API and output
+## 8. API and output
 
-### GraphQL (mirrors `report1214`)
-
-- `report973(ownerId, year): Report973!` returns:
-  - `owner` and `profile`;
-  - `partA`..`partF`: each cell is
-    `{ value: number | text, source: COMPUTED | OVERRIDE | INPUT, computedValue, drillDown }`, so a
-    cell can hold the text "מעל 75" or "מעל 200";
-  - `eligibility`: each test, whether it passes, and which alternative qualifies;
-  - `validation`: errors and warnings with `ruleId`, `path` and part;
+- **`report973(ownerId, year): Report973!`** returns:
+  - `owner`, `profile`, `regime` (from `taxIncentivesForYear`) and `applicableParts`;
+  - `partA`..`partF`, where each cell is
+    `{ value: number | text, source: COMPUTED | OVERRIDE | INPUT, computedValue, drillDown }` (text
+    for "מעל 75" / "מעל 200");
+  - `eligibility` (stage 2);
+  - `validation` (rule IDs);
   - `reconciliation`;
-  - `form`: the print model.
-- `report973SupportedYears` and a supported form-version map. A year with no known layout raises an
+  - `form`, the print model.
+- **`report973SupportedYears`** with a form-version map. A year without a known layout raises an
   issue.
-- `report973Profile` / `updateReport973Profile`. Writes require the active owner, as in 1214.
+- **`report973Profile` / `updateReport973Profile`.** Writes require the active owner.
+- **Output:** a server-built `Form973` model → a client HTML print view (two RTL A4 pages, browser
+  print-to-PDF). XLSX working paper later.
+- **Client:**
+  - `screens/reports/form-973-report/`: parts as tabs, only the applicable parts shown;
+  - an issues panel, drill-down, the profile editor, and an R&D classification table (stage 2);
+  - the print view;
+  - annual-audit step `15-973` (§3 item 6).
 
-### Output for v1
+## 9. Pull requests
 
-A server-built `Form973` model drives a **client HTML print view**: two RTL A4 pages, printed to PDF
-from the browser, as form 1342 does. The browser handles bidi and Hebrew shaping.
+Prerequisites from the 901א plan: groundwork PR 3 (owner helper) and PR 4 (regimes, with the §3
+additions). PR 1–2 (revenue) is needed by stage 2 only.
 
-Overlaying the official PDF would need hand-measured coordinates for each form version, plus manual
-Hebrew reordering in pdf-lib. The PDF has no AcroForm fields, and no library in the repo does this
-today. That option is deferred until the replica is shown to be unacceptable (§10). XLSX for the
-annex and working paper comes after the print view.
+**Stage 1 (Preferred Enterprise):**
 
-### Client
+1. Docs: this plan and knowledge.md _(this branch)_.
+2. Guarded books loader next to the shared owner helper (no behaviour change).
+3. `loadCompanyIdentity`; move 1214 and 1342 to it (snapshots first). Ideally before the 901א server
+   PR.
+4. `report-973/domain`, stage 1 part: types, Part A / E / F rules, allowed cells per regime, rule
+   registry, purity lint guard, unit tests.
+5. `salaries/helpers/employer-cost.helper.ts` (the ledger helper uses it; no behaviour change) and
+   weighted headcount.
+6. Migration `report_973_profiles`; provider; profile query and mutation.
+7. `report973` query for Parts A, E, F; reconciliation.
+8. Client: report page, profile editor, print view.
+9. Annual-audit step `15-973`, coordinated with the 901א step.
 
-- `screens/reports/form-973-report/`: parts as tabs, an issues panel, and drill-down from figures to
-  ledger and salary records.
-- A profile editor, and an R&D classification table for Part D.
-- The print view.
-- Annual audit: step 15 becomes "Form 973", a `StepWithLink` to the new route (modelled on step 18).
-  The 901א link moves to its own `SimpleStep`, so one done-status does not cover two forms. Step
-  15's title no longer duplicates step 14's.
+**Stage 2 (Technological Enterprise):**
 
-## 8. Pull requests
+10. `profitLossByYears`; domain Part B and eligibility.
+11. `businesses_admin.vc_investment_year`, `employees.department`; Part B in the query.
+12. `benefited_intangible_assets` in `tax-incentives`: table, GraphQL, editor; Part C.
+13. Extract the R&D classification (behaviour preserved); `businesses.related_party_relation` and
+    the R&D role; Part D for one asset; nexus ratio.
+14. Part F rows 35 / 37; client Part B–D tabs and the R&D classification table.
 
-Each PR is small and reviewable on its own.
+**Later:**
 
-1. Docs: this plan and knowledge.md _(this PR)_.
-2. Extract the owner/role helper and the guarded books loader from `report-1214` (no behaviour
-   change).
-3. Extract `profitLossByYears` from `loadAnnualTaxData`, with a test.
-4. Extract `loadCompanyIdentity`; move 1214 and 1342 to it (snapshot their output first).
-5. `report-973/domain`: types, Part B, eligibility, nexus, Part F allowed cells, the rule registry,
-   the ESLint purity guard, unit tests. No GraphQL.
-6. Migration: regime and area columns on `corporate_tax_variables`; GraphQL CRUD; the rate
-   consistency rule.
-7. Client: enterprise settings section.
-8. Migration: `report_973_profiles`; provider; profile query and mutation.
-9. The `report973` query with Parts A and B; `employees.department`; `salaries/helpers` for employer
-   cost and weighted headcount.
-10. `benefited_intangible_assets`: table, GraphQL, editor, Part C.
-11. Extract the R&D classification (compliance report behaviour preserved);
-    `businesses.related_party_relation` and the R&D role; Part D for one asset.
-12. Parts E and F; reconciliation.
-13. Client: report page (read-only, issues, drill-down).
-14. Client: profile editor and R&D classification table.
-15. Client: print view.
-16. Annual-audit step 15.
-17. Later: confirm Part F → tax split feedback → 1214 computed sources; per-asset annex; XLSX; PDF
-    overlay.
+15. Confirm Part F → `splitTaxableIncomeByRate` → 1214 151 / 152 / 163.
+16. The per-asset annex.
+17. XLSX.
 
-Update the module list in `packages/server/CLAUDE.md` in PR 8 or 9. It is already stale: it lacks
-`report-1214`, `annual-audit`, `onboarding` and `foreign-securities`.
+Update the stale module list in `packages/server/CLAUDE.md` with PR 6. It also lacks `report-1214`,
+`annual-audit`, `onboarding` and `foreign-securities`.
 
-## 9. Testing
+## 10. Testing
 
-- **Domain:** a unit test per calculator, covering:
-  - ratios exactly at 7%, 20% and 25%;
-  - the ≥ 50-employee and ≥ NIS 10M minimums;
-  - the nexus ratio capped at 1;
-  - a zero revenue or zero base year;
-  - the "מעל 75" / "מעל 200" text cells;
-  - field 7 for years ≥ 2022.
+**The filled example is sensitive.** It may guide the logic, but it must never reach the repository
+(the codebase is public). That means:
+
+- no fixtures, snapshots, test names, comments, commit messages or docs derived from its figures or
+  identity;
+- keep the file outside the repository checkout;
+- describe any rule learned from it in generic terms;
+- the 901א plan's "compare with the filled example" step stays a local, manual check.
+
+All fixtures use an invented company with round, made-up numbers.
+
+- **Domain:** a unit test per calculator.
+  - Thresholds exactly at 7%, 20% and 25%.
+  - The ≥ 50-employee and ≥ NIS 10M minimums.
+  - The nexus ratio capped at 1.
+  - A zero revenue or zero base year.
+  - The "מעל 75" / "מעל 200" text cells.
+  - Field 7 for years ≥ 2022.
+  - The allowed Part F cells per regime.
+  - The PFE default split.
 - **Rule discipline:** `RULE_CASES` typed per `RuleId`, a pass and a fail case for every rule, and a
-  test that keeps them in sync with the rules table in knowledge.md §5.
-- **Golden fixture:** the filled example (to be provided) becomes domain input JSON → expected
-  cells. PR 5 does not wait for it.
+  sync test against the knowledge.md §5 rules table.
 - **Input builder:** pure `assemble…` tests (as in `report-1214-input.helper.test.ts`), plus one
-  DB-backed integration test (as in `shaam6111.integration.test.ts`).
+  DB-backed integration test on the test database with synthetic data (as in
+  `shaam6111.integration.test.ts`).
 - **Extraction PRs:** snapshot the existing outputs before each move.
-- **Client:** a print-view snapshot test (as in `form-1342.test.tsx`), plus `tsc --noEmit`.
+- **Client:** a print-view snapshot (as in `form-1342.test.tsx`), plus `tsc --noEmit`.
 
-## 10. Open questions for the product owner / accountant
+## 11. Decisions and open questions
 
-1. **Is an HTML replica of the form acceptable when attached to 1214,** or must it be the official
-   PDF filled in? This decides whether the PDF overlay is needed at all.
-2. **Salaries and R&D.** `salary-charge-ledger.helper.ts` posts all salary expense to one tax
-   category. If that category is under an R&D sort code (930/931), the P&L counts 100% of salaries
-   as R&D, and a non-R&D employee would make Part B rows 11 and 14 disagree. v1 warns. Is a
-   per-department salary ledger split wanted? It is a ledger change, a project of its own.
-3. **Deel contractors.** Do workers paid through the Deel module count as headcount (full-time
-   contractor workers), as R&D abroad, or as loaned workers?
-4. **R&D abroad by unrelated parties.** Qualifying or not? The regulation excludes only related
-   parties abroad, and practice varies.
-5. **1214 codes 039 / 040.** Confirm they are the preferred-enterprise 7.5% / 16% lines.
-6. **The filled example.** Which cells do accountants actually fill, and what does the annex look
-   like?
+**Decided by the product owner:**
 
-## 11. Review log
+- **Output:** HTML print view; no official-PDF overlay.
+- **Salaries:** no split by department for now. The salary ledger keeps one expense category. Stage
+  2 raises a warning when R&D headcount (from `employees.department`) and R&D salary expense (from
+  the sort codes) cannot both be right.
+- **Filled example:** reference only, never in the repository (§10).
 
-v1 was reviewed by an architecture agent against the code. Every factual claim below was checked
-before it was accepted.
+**Open, to settle later.** The design keeps both configurable: a per-counterparty R&D role default,
+a per-record override, and override cells for headcount.
 
-**Corrected:**
+- **Deel contractors:** headcount, R&D abroad, or loaned workers?
+- **R&D abroad by unrelated parties:** qualifying or not?
 
-- **"Generalize `loadAnnualTaxData`'s year window."** The ledger is already loaded from 1990; only
-  the P&L is limited to three years. Now: extract `profitLossByYears`.
-- **1214 record 2000 codes 450–460 as 973 outputs.** They belong to the form 1323 foreign tax credit
-  appendix. Dropped.
-- **Code 064 in knowledge.md.** It is a bank surcharge. Removed.
-- **"Pick one incorporation date source" (was open).** Decided: `registration_date`. The other
-  column has no readers.
-- **Residency assumed missing.** It exists as `businesses.country`; only the relation is new.
-- **Treating the compliance report as an Israel/abroad R&D split.** It covers two subcontractor
-  categories, is not owner-scoped, and uses a different revenue definition. Now: extract it with a
-  snapshot, and use one revenue definition.
-- **Step 15 as a `StepWithLink`.** That component takes one link and step 15 has two. Now: 901א gets
-  its own step.
-- **The Part F cross-check.** It must add sort code 991 back.
+**For the accountant:**
 
-**Changed design:**
+- 1214 codes 039 / 040 are the preferred-enterprise 7.5% / 16% lines.
+- Whether a PFE fills Part E, and whether anything in Parts C / D applies to a PFE (knowledge.md
+  §1).
+- Whether the tenant behind the 901א plan claims Preferred Enterprise rates. If so, stage 1 covers
+  its 973.
 
-- **Enterprise regime.** Moved from "admin business, per year range" to `corporate_tax_variables`,
-  so it lives with the rate the books use.
-- **Benefited assets.** A relational table with `as_of_year` opening balances, not profile JSONB.
-- **R&D overrides.** Keyed by `(charge_id, tax_category_id)`, not by ledger record ID.
-- **Tax feedback.** Through a stored, confirmed split, after a read-only reconciliation phase.
-- **Shared helpers.** Four behaviour-preserving extractions are scheduled first (owner guard, books
-  loader, multi-year P&L, company identity).
-- **v1 scope.** Limited to one asset or a reg. 5 election.
+**For the 901א plan owner:** the eight proposals in §3.
 
-**Kept:**
+## 12. Review log
 
-- a server module, not a package;
-- a per-report profile table;
-- the print view first;
-- the R&D sort-code ranges as the R&D definition.
+**v2 (architecture review of v1).** Every claim below was checked against the code.
+
+- Corrected:
+  - the `loadAnnualTaxData` "year window": the ledger is loaded from 1990, so only the P&L needs
+    widening;
+  - 1214 codes 450–460, which belong to form 1323;
+  - code 064, a bank surcharge;
+  - the incorporation-date source: `registration_date`;
+  - residency, which exists as `businesses.country`;
+  - the compliance report, which is not an Israel / abroad R&D split;
+  - step 15, which carries two links;
+  - the Part F cross-check, which must add 991 back.
+- Changed:
+  - benefited assets became a relational table with `as_of_year`;
+  - R&D overrides are keyed by `(charge_id, tax_category_id)`;
+  - tax feedback goes through a confirmed, stored split;
+  - four behaviour-preserving extractions come first;
+  - v1 covers one asset.
+
+**v3 (901א plan and product-owner answers).**
+
+- **Regime model: `tax_incentive_regimes` (901א) instead of columns on `corporate_tax_variables`
+  (v2).** Reasons:
+  - the accountant-backed 901א plan already chose it;
+  - a company can be preferred _and_ technological at once (1214 code 102 = 6), which needs two
+    overlapping rows that one-row-per-effective-date rates cannot hold;
+  - tax years are ranges, not effective dates.
+  - v2's concern that the regime and the books' rate could disagree is still covered: 901א
+    groundwork PR 5 adds the rate-mismatch issue.
+- **Staging:** the PFE subset (A, E, F) moved ahead of the technological parts, because 1214
+  requires 973 next to 901א for a Preferred Enterprise.
+- **Removed or moved:**
+  - removed the PDF overlay (HTML accepted);
+  - moved the regime-derived 1214 codes, the revenue alignment and the owner helper to the 901א
+    groundwork;
+  - moved `splitTaxableIncomeByRate` and the assets table to `tax-incentives`;
+  - first benefit year is derived from regime rows (no column).
+- **Testing:** golden fixtures from the filled example were dropped; all fixtures are synthetic.
