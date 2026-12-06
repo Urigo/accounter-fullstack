@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -208,12 +209,12 @@ export function ChargesList({
           onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
           onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
           // An action on the row that changes what its details show (a document dropped on it).
-          onChangeWithExpansion: () =>
-            refreshCharge(charge.id, expanded === true || !!expanded[charge.id]),
+          // The open details are fetched again too.
+          onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
           onDelete: () => removeRow(charge.id),
         });
       }),
-    [rowsData, deferredById, expanded, environment, refreshCharge, removeRow],
+    [rowsData, deferredById, environment, refreshCharge, removeRow],
   );
 
   // A charge's details are fetched as the pointer heads for its row, so they are there when it is
@@ -352,6 +353,8 @@ export function ChargesList({
                     <ChargesListRow
                       key={row.id}
                       row={row}
+                      expanded={row.getIsExpanded()}
+                      selected={row.getIsSelected()}
                       expandAll={isAllOpened}
                       batchDetails={isAllOpened ? batchDetails.get(row.id) : undefined}
                       refreshCharge={refreshCharge}
@@ -385,14 +388,24 @@ export function ChargesList({
   );
 }
 
-function ChargesListRow({
+/**
+ * One charge's row, and its details when it is open. Memoized: opening a row, or selecting it,
+ * renders that row again and leaves the others alone. The row object stays the same while its
+ * charge does, so what its cells read from the table's state comes in as props of its own.
+ */
+const ChargesListRow = memo(function ChargesListRow({
   row,
+  expanded,
   expandAll,
   batchDetails,
   refreshCharge,
   removeRow,
 }: {
   row: Row<PaginatedTableFeaturesConfig, ChargeRow>;
+  /** `row.getIsExpanded()`, which the row shows. */
+  expanded: boolean;
+  /** `row.getIsSelected()`, which its checkbox shows. */
+  selected: boolean;
   expandAll: boolean;
   batchDetails: ChargeExpansion_charge$key | undefined;
   refreshCharge: (chargeId: string, withDetails: boolean) => void;
@@ -408,7 +421,12 @@ function ChargesListRow({
   useRegisterChargeRefresh(row.original.id, row.original.onChange);
 
   // Files dropped anywhere on the charge, its expansion included, upload to it.
-  const drop = useChargeFileDrop<HTMLTableRowElement>(chargeId, row.original.onChangeWithExpansion);
+  const { onChangeWithExpansion } = row.original;
+  const onDropped = useCallback(
+    () => onChangeWithExpansion(expanded),
+    [onChangeWithExpansion, expanded],
+  );
+  const drop = useChargeFileDrop<HTMLTableRowElement>(chargeId, onDropped);
   const dropClassName = dropRowClassName(drop);
 
   return (
@@ -424,7 +442,7 @@ function ChargesListRow({
           </TableCell>
         ))}
       </TableRow>
-      {row.getIsExpanded() && (
+      {expanded && (
         <TableRow className={dropClassName} {...drop.dropProps}>
           <TableCell colSpan={row.getVisibleCells().length}>
             {/* `w-0 min-w-full` keeps the wide panel from stretching the table sideways. */}
@@ -444,7 +462,7 @@ function ChargesListRow({
       )}
     </>
   );
-}
+});
 
 /**
  * Calls `onNear` when the element it is attached to comes within `LOAD_AHEAD` of the viewport.

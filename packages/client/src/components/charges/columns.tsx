@@ -102,7 +102,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
         <Counterparty
           {...row.original.counterparty}
           chargeId={row.original.id}
-          onChange={row.original.onChangeWithExpansion}
+          onChange={() => row.original.onChangeWithExpansion(row.getIsExpanded())}
         />
       ) : null,
   },
@@ -153,7 +153,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
           <ChargeActionsMenu
             chargeId={row.original.id}
             chargeType={row.original.type}
-            onChange={row.original.onChangeWithExpansion}
+            onChange={() => row.original.onChangeWithExpansion(row.getIsExpanded())}
             onDelete={row.original.onDelete}
             isIncome={(row.original.amount?.value ?? 0) > 0}
           />
