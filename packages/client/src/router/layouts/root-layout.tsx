@@ -6,7 +6,7 @@ import { createTheme } from '@mui/material/styles';
 import { DocumentTitle } from '../../components/layout/document-title.js';
 import { NavigationProgress } from '../../components/layout/navigation-progress.js';
 import { Toaster } from '../../components/ui/sonner.js';
-import { UrqlProvider, UserProvider } from '../../providers/index.js';
+import { FollowUpsProvider, UrqlProvider, UserProvider } from '../../providers/index.js';
 
 // Created outside the component to prevent recreation on every render
 const theme = createTheme({
@@ -56,9 +56,11 @@ export function RootLayout(): ReactElement {
       <Toaster />
       <UrqlProvider>
         <UserProvider>
-          <DocumentTitle />
-          <NavigationProgress />
-          <Outlet />
+          <FollowUpsProvider>
+            <DocumentTitle />
+            <NavigationProgress />
+            <Outlet />
+          </FollowUpsProvider>
         </UserProvider>
       </UrqlProvider>
     </ThemeProvider>

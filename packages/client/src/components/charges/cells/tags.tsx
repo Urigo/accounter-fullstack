@@ -1,7 +1,8 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, type ReactElement } from 'react';
 import { cn } from '@/lib/utils.js';
 import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
-import { ConfirmMiniButton, SimilarChargesByIdModal } from '../../common/index.js';
+import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
+import { ConfirmMiniButton } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import type { SavedCharge } from '../charges-table.js';
 
@@ -38,18 +39,14 @@ export const Tags = ({
 }: TagsProps): ReactElement => {
   const { updateCharge, fetching } = useUpdateCharge();
 
-  const [similarChargesOpen, setSimilarChargesOpen] = useState(false);
-  // The tags the similar-charges follow-up compares against, captured when they were applied.
-  // Reading them off the props instead would make the criteria vanish the moment `onChange` below
-  // refreshes the row (the suggestion is gone once accepted), closing the dialog immediately.
-  const [appliedTagIds, setAppliedTagIds] = useState<{ id: string }[] | undefined>(undefined);
+  const offerSimilarCharges = useOfferSimilarCharges();
 
   const hasAlternative = isMissing && !!suggestedTags?.length;
 
   const tags = originalTags?.length ? originalTags : hasAlternative ? suggestedTags : [];
 
   const updateTag = useCallback(
-    async (tags?: Array<{ id: string }>) => {
+    async (tags?: Array<{ id: string; name: string }>) => {
       const appliedTags = tags?.map(t => ({ id: t.id }));
       const updated = await updateCharge({
         chargeId,
@@ -58,13 +55,15 @@ export const Tags = ({
       if (!updated) {
         return;
       }
-      // Refresh the row on the mutation itself. Hanging it off the follow-up dialog's close made
-      // the update invisible whenever that dialog resolved without closing.
       onChange(updated);
-      setAppliedTagIds(appliedTags);
-      setSimilarChargesOpen(true);
+      // Offered as a follow-up, not a dialog: it need not be decided on the spot.
+      void offerSimilarCharges({
+        chargeId,
+        tagIds: appliedTags,
+        summary: `Tags: ${tags?.map(t => t.name).join(', ')}`,
+      });
     },
-    [chargeId, updateCharge, onChange],
+    [chargeId, updateCharge, onChange, offerSimilarCharges],
   );
 
   return (
@@ -103,13 +102,6 @@ export const Tags = ({
           disabled={fetching}
         />
       )}
-
-      <SimilarChargesByIdModal
-        chargeId={chargeId}
-        tagIds={appliedTagIds}
-        open={similarChargesOpen}
-        onOpenChange={setSimilarChargesOpen}
-      />
     </>
   );
 };
