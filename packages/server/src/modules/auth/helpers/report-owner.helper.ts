@@ -65,7 +65,8 @@ export async function isActiveReportOwner(injector: Injector, ownerId: string): 
  * Throws `FORBIDDEN` unless the caller's membership in `ownerId` carries one of
  * `options.allowedRoles`. The `@requiresAnyRole` directive only checks the role of the caller's
  * primary membership, while the business acted on may be another one: an explicit `ownerId`, or
- * the active business an `x-business-scope` header switched to. `ownerId` must be lowercase.
+ * the active business an `x-business-scope` header switched to. `ownerId` is compared
+ * case-insensitively.
  */
 export async function assertReportOwnerRole(
   injector: Injector,
@@ -73,12 +74,13 @@ export async function assertReportOwnerRole(
   options: ReportOwnerOptions,
 ): Promise<void> {
   const authContext = await requireAuthContext(injector);
+  const normalizedOwnerId = ownerId.toLowerCase();
   const membership = (authContext.memberships ?? []).find(
-    member => member.businessId.toLowerCase() === ownerId,
+    member => member.businessId.toLowerCase() === normalizedOwnerId,
   );
   if (!membership || !options.allowedRoles.includes(membership.roleId)) {
     throw new GraphQLError(
-      `Your role in business ${ownerId} does not allow access to its ${options.subject}`,
+      `Your role in business ${normalizedOwnerId} does not allow access to its ${options.subject}`,
       {
         extensions: { code: 'FORBIDDEN' },
       },
@@ -103,6 +105,9 @@ export async function assertReportOwnerRole(
  * - Without an `ownerId`, the request's active business is used, and the caller's role is checked
  *   there too: the directive reads the primary membership's role, which an `x-business-scope`
  *   switch to another business does not update.
+ * - A `read` does not imply that the owner is the request's active business. Computations bound to
+ *   the session (e.g. `loadAnnualTaxData`, which reads the session's admin context) are only
+ *   consistent for the active business, so gate them with {@link isActiveReportOwner}.
  */
 export async function resolveReportOwner(
   injector: Injector,

@@ -20,7 +20,8 @@ const REPORT_1214_OPTIONS: ReportOwnerOptions = {
 
 /**
  * Whether `ownerId` is the request's active business (the session's write target). Reads that
- * depend on session-wide settings (e.g. the tax computation) are only consistent for that owner.
+ * depend on session-wide settings (e.g. the tax computation, which reads the session's admin
+ * context) are only consistent for that owner.
  */
 export function isActiveReport1214Owner(injector: Injector, ownerId: string): Promise<boolean> {
   return isActiveReportOwner(injector, ownerId);

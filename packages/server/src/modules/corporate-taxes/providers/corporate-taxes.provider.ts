@@ -114,21 +114,6 @@ export class CorporateTaxesProvider {
     },
   );
 
-  /**
-   * The tax rates in force on `date` for an explicit `corporateId`. Unlike
-   * {@link getCorporateTaxesByDateLoader}, which always reads the session's primary tenant
-   * (`authContext.tenant.businessId`), this follows the business the caller is acting on, so it
-   * stays correct after an `x-business-scope` switch. The caller is responsible for authorizing
-   * `corporateId` (e.g. with `resolveReportOwner`); row-level security still applies.
-   */
-  public getCorporateTaxesByOwnerAndDateLoader = new DataLoader(
-    (keys: readonly { corporateId: string; date: TimelessDateString }[]) =>
-      this.batchCorporateTaxesByDates(
-        keys.map(({ corporateId, date }) => ({ corporateId: corporateId.toLowerCase(), date })),
-      ),
-    { cacheKeyFn: ({ corporateId, date }) => `${corporateId.toLowerCase()}|${date}` },
-  );
-
   private async batchCorporateTaxesByCorporateIds(corporateIds: readonly string[]) {
     const taxes = await getCorporateTaxesByCorporateIds.run({ corporateIds }, this.db);
     return corporateIds.map(id => taxes.filter(expense => expense.corporate_id === id));

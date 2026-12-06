@@ -108,6 +108,15 @@ describe('assertReportOwnerRole', () => {
     await expect(assertReportOwnerRole(injector, OWNER_ID, OPTIONS)).resolves.toBeUndefined();
   });
 
+  it('accepts an uppercase owner id', async () => {
+    const injector = injectorWith(
+      authContext(OWNER_ID, { memberships: [{ businessId: OWNER_ID, roleId: 'accountant' }] }),
+    );
+    await expect(
+      assertReportOwnerRole(injector, OWNER_ID.toUpperCase(), OPTIONS),
+    ).resolves.toBeUndefined();
+  });
+
   it('rejects a role outside the allowed list, naming the subject', async () => {
     const injector = injectorWith(
       authContext(OWNER_ID, { memberships: [{ businessId: OWNER_ID, roleId: 'employee' }] }),
@@ -195,7 +204,7 @@ describe('resolveReportOwner', () => {
   });
 
   describe('read with an explicit owner', () => {
-    it('checks the read scope, then the role, and returns the lowercased owner', async () => {
+    it('checks the read scope and the role, and returns the lowercased owner', async () => {
       const { injector, getReadScope } = makeInjector(
         authContext(OTHER_ID, { memberships: [ownerMembership, otherMembership] }),
       );
