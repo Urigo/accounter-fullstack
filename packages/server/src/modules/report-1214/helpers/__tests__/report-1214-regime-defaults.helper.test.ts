@@ -53,7 +53,30 @@ describe('applyRegimeDeclarationDefaults', () => {
       claimsCapitalInvestmentLawBenefits: true,
       preferredEnterprise: true,
     });
-    expect(issues).toEqual([]);
+    expect(issues.map(i => [i.ruleId, i.severity, i.path])).toEqual([
+      [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.claimsCapitalInvestmentLawBenefits'],
+      [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.preferredEnterprise'],
+    ]);
+    expect(issues[0].message).toContain('849');
+    expect(issues[0].message).toContain('set to yes from');
+  });
+
+  it('treats a stored JSONB null as unset', () => {
+    const stored = {
+      claimsCapitalInvestmentLawBenefits: null,
+      preferredEnterprise: null,
+      beneficiaryEnterprise: { noticeDate: null },
+    } as unknown as Parameters<typeof applyRegimeDeclarationDefaults>[0];
+    const filled = applyRegimeDeclarationDefaults(stored, benefited, YEAR);
+    expect(filled.declarations).toEqual({
+      claimsCapitalInvestmentLawBenefits: true,
+      beneficiaryEnterprise: { noticeDate: '2024-02-01' },
+    });
+    expect(filled.issues.every(i => i.severity === 'info')).toBe(true);
+    // without a regime the nulls stay unanswered and nothing is reported
+    const empty = applyRegimeDeclarationDefaults(stored, none, YEAR);
+    expect(empty.declarations).toEqual({});
+    expect(empty.issues).toEqual([]);
   });
 
   it('fills the beneficiary enterprise notice date from a benefited enterprise', () => {
@@ -62,7 +85,34 @@ describe('applyRegimeDeclarationDefaults', () => {
       claimsCapitalInvestmentLawBenefits: true,
       beneficiaryEnterprise: { noticeDate: '2024-02-01' },
     });
-    expect(issues).toEqual([]);
+    expect(issues.map(i => [i.severity, i.path])).toEqual([
+      ['info', 'declarations.claimsCapitalInvestmentLawBenefits'],
+      ['info', 'declarations.beneficiaryEnterprise'],
+    ]);
+  });
+
+  describe('a benefited enterprise notice date outside the generator window', () => {
+    // earliestNoticeDate(2024) = 2024-01-01: a notice from an earlier year is no default
+    const early = taxIncentivesForYear(
+      [regime({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2023-05-01' })],
+      YEAR,
+    );
+
+    it('gives no default and no conflict', () => {
+      const { declarations, issues } = applyRegimeDeclarationDefaults({}, early, YEAR);
+      expect(declarations).toEqual({ claimsCapitalInvestmentLawBenefits: true });
+      expect(issues.map(i => i.path)).toEqual(['declarations.claimsCapitalInvestmentLawBenefits']);
+    });
+
+    it('does not doubt a stored notice date', () => {
+      const { declarations, issues } = applyRegimeDeclarationDefaults(
+        { claimsCapitalInvestmentLawBenefits: true, beneficiaryEnterprise: { noticeDate: '2024-03-01' } },
+        early,
+        YEAR,
+      );
+      expect(declarations.beneficiaryEnterprise).toEqual({ noticeDate: '2024-03-01' });
+      expect(issues).toEqual([]);
+    });
   });
 
   it('leaves declarations unset when no regime supports them', () => {
@@ -131,12 +181,13 @@ describe('applyRegimeDeclarationDefaults', () => {
       YEAR,
     );
     expect(declarations.beneficiaryEnterprise).toEqual({ noticeDate: '2024-06-01' });
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({
+    const conflicts = issues.filter(i => i.severity === 'warning');
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({
       ruleId: REPORT_1214_REGIME_RULES.declarationConflict,
       path: 'declarations.beneficiaryEnterprise',
     });
-    expect(issues[0].message).toContain('2024-02-01');
+    expect(conflicts[0].message).toContain('2024-02-01');
   });
 
   it('warns about a stored notice date when there is no benefited enterprise', () => {
@@ -145,8 +196,9 @@ describe('applyRegimeDeclarationDefaults', () => {
       preferred,
       YEAR,
     );
-    expect(issues).toHaveLength(1);
-    expect(issues[0].message).toContain('no benefited enterprise regime');
+    const warnings = issues.filter(i => i.severity === 'warning');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].message).toContain('no benefited enterprise regime');
   });
 
   it('does not mutate the stored declarations', () => {
@@ -161,6 +213,17 @@ describe('regimeAmountDefaults', () => {
     expect(regimeAmountDefaults(preferred)).toEqual({ '018': 2, '102': 4 });
     expect(regimeAmountDefaults(preferredAndTech)).toEqual({ '018': 2, '102': 6 });
     expect(regimeAmountDefaults(benefited)).toEqual({ '018': 2, '102': 1 });
+  });
+
+  it('gives 5 / 6 for a legacy regime in its last benefit year / the year before', () => {
+    const legacy = (toYear: number) =>
+      taxIncentivesForYear(
+        [regime({ regime: 'APPROVED_ENTERPRISE', fromYear: 2015, toYear })],
+        YEAR,
+      );
+    expect(regimeAmountDefaults(legacy(YEAR))).toEqual({ '018': 5, '102': 1 });
+    expect(regimeAmountDefaults(legacy(YEAR + 1))).toEqual({ '018': 6, '102': 1 });
+    expect(regimeAmountDefaults(legacy(YEAR + 2))).toEqual({ '018': 2, '102': 1 });
   });
 
   it('gives nothing without a regime or without regime information', () => {
@@ -197,6 +260,36 @@ describe('checkAmountOverridesAgainstRegime', () => {
     const issues = checkAmountOverridesAgainstRegime({ '018': 2, '102': 4 }, none, YEAR);
     expect(issues).toHaveLength(2);
     expect(issues[0].message).toContain('claims a tax incentive regime');
+  });
+
+  it('counts 018 = 5 and 6 as claims of a regime when none is recorded', () => {
+    expect(
+      rules(checkAmountOverridesAgainstRegime({ '018': 5 }, none, YEAR)),
+    ).toEqual([REPORT_1214_REGIME_RULES.codeConflict]);
+    expect(
+      rules(checkAmountOverridesAgainstRegime({ '018': 6 }, none, YEAR)),
+    ).toEqual([REPORT_1214_REGIME_RULES.codeConflict]);
+  });
+
+  it('accepts 018 = 5 or 6 when only legacy regimes are active and the default is 2', () => {
+    // toYear well after the year: the default is 2, but the accountant may know it is a last year
+    const legacy = taxIncentivesForYear(
+      [regime({ regime: 'BENEFITED_ENTERPRISE', fromYear: 2015, toYear: 2030, noticeDate: null })],
+      YEAR,
+    );
+    expect(legacy.companyTypeCode018).toBe(2);
+    expect(checkAmountOverridesAgainstRegime({ '018': 5 }, legacy, YEAR)).toEqual([]);
+    expect(checkAmountOverridesAgainstRegime({ '018': 6 }, legacy, YEAR)).toEqual([]);
+    // a value that is not a regime claim still conflicts
+    expect(rules(checkAmountOverridesAgainstRegime({ '018': 4 }, legacy, YEAR))).toEqual([
+      REPORT_1214_REGIME_RULES.codeConflict,
+    ]);
+  });
+
+  it('does not accept 018 = 5 or 6 when a newer regime is active', () => {
+    expect(rules(checkAmountOverridesAgainstRegime({ '018': 5 }, preferred, YEAR))).toEqual([
+      REPORT_1214_REGIME_RULES.codeConflict,
+    ]);
   });
 
   it('leaves override values that are not regime facts alone when no regime is recorded', () => {

@@ -83,4 +83,47 @@ describe('checkTaxRateConsistency', () => {
   it('does not compare a reduced rate with the statutory one', () => {
     expect(check(10, 23, {})).toEqual([]);
   });
+
+  it('accepts any of several statutory rates, not just the lowest', () => {
+    expect(check(16, 23, {}, { regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })).toEqual([]);
+    expect(check(12, 23, {}, { regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })).toEqual([]);
+  });
+
+  it('softens the regular-rate message for a technology regime only', () => {
+    const [technology] = check(23, 23, { regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' });
+    expect(technology.ruleId).toBe(TAX_RATE_CONSISTENCY_RULES.regimeWithRegularRate);
+    expect(technology.message).toContain('only to preferred technology income');
+    expect(technology.message).toContain('can be legitimate');
+    const [preferred] = check(23, 23, {});
+    expect(preferred.message).not.toContain('technology income');
+    const [mixed] = check(23, 23, {}, { regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' });
+    expect(mixed.message).not.toContain('technology income');
+  });
+
+  describe('a rate above the regular rate', () => {
+    it('is its own data warning, not a missing-regime one', () => {
+      const findings = check(24, 23);
+      expect(findings.map(f => f.ruleId)).toEqual([TAX_RATE_CONSISTENCY_RULES.rateAboveRegularRate]);
+      expect(findings[0].message).toContain('data problem');
+      expect(findings[0].message).toContain('24%');
+    });
+
+    it('does not claim a regime is missing, nor a regime rate is not entered', () => {
+      expect(check(24, 23, {}).map(f => f.ruleId)).toEqual([
+        TAX_RATE_CONSISTENCY_RULES.rateAboveRegularRate,
+      ]);
+    });
+
+    it('covers a pre-2018 year whose regular rate defaulted to 23', () => {
+      // 2016: the regular rate was 25%, migrated rows default original_tax_rate to 23
+      const findings = checkTaxRateConsistency({
+        year: 2016,
+        taxRatePercent: 25,
+        regularTaxRatePercent: 23,
+        incentives: taxIncentivesForYear([], 2016),
+      });
+      expect(findings.map(f => f.ruleId)).toEqual([TAX_RATE_CONSISTENCY_RULES.rateAboveRegularRate]);
+      expect(findings[0].message).toContain('rows from before May 2025 default the regular rate to 23%');
+    });
+  });
 });

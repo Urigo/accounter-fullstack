@@ -16,12 +16,16 @@ import {
 } from '@accounter/shaam6111-generator';
 import type * as SchemaTypes from '../../../__generated__/types.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
-import { checkTaxRateConsistency } from '../../tax-incentives/helpers/tax-rate-consistency.helper.js';
+import {
+  checkTaxRateConsistency,
+  TAX_RATE_CONSISTENCY_RULES,
+} from '../../tax-incentives/helpers/tax-rate-consistency.helper.js';
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import { loadAnnualTaxData } from './annual-tax-data.helper.js';
 import {
@@ -229,17 +233,33 @@ export async function getShaam6111Data(
     sortCodeNames,
   );
 
-  // the reduced tax rate and the tax incentive regimes live apart: flag the year when they disagree
-  const regimes = await injector
-    .get(TaxIncentivesProvider)
-    .getRegimesByOwnerIdLoader.load(financialEntityId.toLowerCase());
-  for (const finding of checkTaxRateConsistency({
-    year,
-    taxRatePercent: taxAmounts.taxRate * 100,
-    regularTaxRatePercent: taxAmounts.specialTaxRate * 100,
-    incentives: taxIncentivesForYear(regimes.map(mapTaxIncentiveRegimeRow), year),
-  })) {
-    issues.push({ severity: 'WARNING', path: 'taxAdjustment.taxRate', message: finding.message });
+  // The reduced tax rate and the tax incentive regimes live apart: flag the year when they
+  // disagree. The tax rates come from the session's tenant (`CorporateTaxesProvider`), so they
+  // describe the requested business only when it is the active one.
+  if (await isActiveReportOwner(injector, financialEntityId)) {
+    const regimes = await injector
+      .get(TaxIncentivesProvider)
+      .getRegimesByOwnerIdLoader.load(financialEntityId.toLowerCase());
+    for (const finding of checkTaxRateConsistency({
+      year,
+      taxRatePercent: taxAmounts.taxRate * 100,
+      regularTaxRatePercent: taxAmounts.specialTaxRate * 100,
+      incentives: taxIncentivesForYear(regimes.map(mapTaxIncentiveRegimeRow), year),
+    })) {
+      issues.push({
+        severity: 'WARNING',
+        path: 'taxAdjustment.taxRate',
+        ruleId: finding.ruleId,
+        message: finding.message,
+      });
+    }
+  } else {
+    issues.push({
+      severity: 'INFO',
+      path: 'taxAdjustment.taxRate',
+      ruleId: TAX_RATE_CONSISTENCY_RULES.notChecked,
+      message: `The tax rate of ${year} was not checked against the tax incentive regimes: the corporate tax variables are read for the active business, and this report is of another business`,
+    });
   }
 
   const profitLossTotal = profitAndLoss.find(entry => entry.code === 6666)?.amount ?? 0;

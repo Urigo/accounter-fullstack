@@ -367,31 +367,50 @@ function assembleDeclarations(
 }
 
 /**
- * Adds the regime defaults of codes 018 and 102 (`regimeAmountDefaults`) to the computed amounts,
- * for the codes the year's layout takes as input. A computed value wins over a regime default, and
- * a stored override wins over both (`assembleAmounts`).
+ * The regime defaults of codes 018 and 102 (`regimeAmountDefaults`), for the codes the year's
+ * layout takes as input. Skipped altogether while the profile explicitly answers 849
+ * (`claimsCapitalInvestmentLawBenefits`) with "no": a filled code 102 needs 849 marked
+ * (`main.investmentLaw.flag`), and the conflict is already raised as a warning
+ * (`applyRegimeDeclarationDefaults`). A computed value wins over a regime default, and a stored
+ * override wins over both (`assembleAmounts`).
  */
-function withRegimeAmountDefaults(
+function regimeAmountDefaultsFor(
   year: number,
-  computed: Readonly<Record<string, number>>,
   taxIncentives: TaxIncentivesDerivation | null,
+  storedDeclarations: Report1214ProfileProto['declarations'],
 ): Record<string, number> {
+  if (storedDeclarations.claimsCapitalInvestmentLawBenefits === false) {
+    return {};
+  }
   const { inputCodes } = amountOverrideCodes(year);
-  const defaults = Object.fromEntries(
+  return Object.fromEntries(
     Object.entries(regimeAmountDefaults(taxIncentives)).filter(([code]) => inputCodes.has(code)),
   );
-  return { ...defaults, ...computed };
+}
+
+/** Where an amount comes from: an override wins, then the computed amount, then the regime. */
+function amountSource(
+  code: string,
+  overrides: Readonly<Record<string, number>>,
+  computedAmounts: Readonly<Record<string, number>>,
+): Report1214AmountProto['source'] {
+  if (Object.hasOwn(overrides, code)) {
+    return 'OVERRIDE';
+  }
+  return Object.hasOwn(computedAmounts, code) ? 'COMPUTED' : 'REGIME';
 }
 
 /**
  * The record 1000 amounts: the computed ones (`computeMainFormAmounts`) under the profile's
  * overrides. An override wins by its presence, so an override of 0 replaces (or, for a code that
- * does not allow 0, suppresses) the computed amount. Overrides of codes the year's layout derives
- * are left out, each with a warning.
+ * does not allow 0, suppresses) the computed amount. A code with no computed amount takes its
+ * regime default (`regimeAmountDefaultsFor`). Overrides of codes the year's layout
+ * derives are left out, each with a warning.
  */
 function assembleAmounts(
   year: number,
   computedAmounts: Readonly<Record<string, number>>,
+  regimeDefaults: Readonly<Record<string, number>>,
   storedOverrides: Report1214ProfileProto['amountOverrides'],
   codeSources: Report1214CodeSources,
   issues: Report1214IssueProto[],
@@ -417,13 +436,13 @@ function assembleAmounts(
     overrides[code] = amount;
   }
 
-  const amounts: Record<string, number> = { ...computedAmounts, ...overrides };
+  const amounts: Record<string, number> = { ...regimeDefaults, ...computedAmounts, ...overrides };
   const rows = Object.keys(amounts)
     .sort()
     .map((code): Report1214AmountProto => ({
       code,
       amount: amounts[code],
-      source: Object.hasOwn(overrides, code) ? 'OVERRIDE' : 'COMPUTED',
+      source: amountSource(code, overrides, computedAmounts),
       computedAmount: Object.hasOwn(computedAmounts, code) ? computedAmounts[code] : null,
       label: codeSources[code as keyof Report1214CodeSources]?.label ?? null,
     }));
@@ -487,7 +506,8 @@ export function assembleReport1214Input({
   );
   const { amounts, rows } = assembleAmounts(
     year,
-    withRegimeAmountDefaults(year, computed.amounts, taxIncentives),
+    computed.amounts,
+    regimeAmountDefaultsFor(year, taxIncentives, profile.declarations),
     profile.amountOverrides,
     codeSources,
     mappingIssues,

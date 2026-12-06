@@ -36,6 +36,8 @@ export default gql`
     COMPUTED
     " Set in the 1214 profile's amount overrides "
     OVERRIDE
+    " Filled in from the business's tax incentive regimes (codes 018 and 102), as nothing computed or overridden sets it "
+    REGIME
   }
 
   " A record 1000 amount of a form 1214 report "
@@ -44,7 +46,7 @@ export default gql`
     code: String!
     " The amount the report uses for the code "
     amount: Float!
-    " Whether the amount is computed by Accounter or set in the profile's overrides (an override always wins) "
+    " Whether the amount is computed by Accounter, set in the profile's overrides (an override always wins) or filled in from the tax incentive regimes "
     source: Report1214AmountSource!
     " The amount Accounter computed for the code, also when an override replaces it. Null for override-only codes, and when the computed amount is 0 for a code that does not allow 0 (such a code is left out) "
     computedAmount: Float
@@ -66,6 +68,8 @@ export default gql`
     ERROR
     " Does not block the file, but should be reviewed before filing "
     WARNING
+    " A note that needs no action, e.g. a declaration filled in from the tax incentive regimes "
+    INFO
   }
 
   " A single form 1214 issue "

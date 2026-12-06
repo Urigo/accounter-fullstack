@@ -13,3 +13,11 @@ with a statutory rate while the tax rate is the regular one, or a reduced tax ra
 recorded for the year. The tax computation itself is unchanged. The tax report descriptions no longer
 call sort code 991 income "preferred-rate": it is taxed at the regular rate, while the rest of the
 income is taxed at the year's (possibly preferred) tax rate.
+
+Review follow-ups: the derived 851-852 notice date, 018 values 5 and 6 (an approved or benefited
+enterprise in its last benefit year, or the year before) and the stored-849-is-"no" case follow the
+generator's rules, so a derived default never makes a valid profile fail validation. Form 1214
+amounts gain a `REGIME` source, and a new `INFO` severity (form 1214 and 6111 issues) lists each
+declaration filled in from the regimes. The 6111 rate check only calls a rate "reduced" when it is
+below the regular rate, flags a rate above it as a data problem, and runs only for the active
+business (otherwise it says so in an info note).

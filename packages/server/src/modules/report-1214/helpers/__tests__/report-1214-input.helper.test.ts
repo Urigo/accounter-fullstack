@@ -636,10 +636,17 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
       taxIncentives: regimes({}),
       profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
     });
-    expect(result.mappingIssues).toEqual([]);
+    expect(result.mappingIssues.filter(issue => issue.severity !== 'info')).toEqual([]);
+    // each declaration filled from the regime is announced as an INFO issue
+    expect(
+      result.mappingIssues.map(issue => [issue.ruleId, issue.severity, issue.path]),
+    ).toEqual([
+      [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.claimsCapitalInvestmentLawBenefits'],
+      [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.preferredEnterprise'],
+    ]);
     expect(result.input!.amounts).toMatchObject({ '018': 2, '102': 4 });
-    expect(amountRow(result, '018')).toMatchObject({ amount: 2, source: 'COMPUTED' });
-    expect(amountRow(result, '102')).toMatchObject({ amount: 4, source: 'COMPUTED', computedAmount: 4 });
+    expect(amountRow(result, '018')).toMatchObject({ amount: 2, source: 'REGIME', computedAmount: null });
+    expect(amountRow(result, '102')).toMatchObject({ amount: 4, source: 'REGIME', computedAmount: null });
     expect(result.input!.declarations).toMatchObject({
       claimsCapitalInvestmentLawBenefits: true,
       preferredEnterprise: true,
@@ -653,7 +660,7 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
     expect(amountRow(result, '018')).toMatchObject({
       amount: 4,
       source: 'OVERRIDE',
-      computedAmount: 2,
+      computedAmount: null,
     });
     const conflicts = result.mappingIssues.filter(
       issue => issue.ruleId === REPORT_1214_REGIME_RULES.codeConflict,
@@ -694,11 +701,71 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
 
   it('produces a valid report with the regime defaults', () => {
     const { input } = assemble({
-      taxIncentives: regimes({ electionYear: 2024 }),
+      taxIncentives: regimes({
+        regime: 'BENEFITED_ENTERPRISE',
+        electionYear: 2024,
+        noticeDate: '2024-02-01',
+      }),
       profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
     });
     expect(input!.amounts).toMatchObject({ '018': 2, '102': 2 });
+    expect(input!.declarations.beneficiaryEnterprise).toEqual({ noticeDate: '2024-02-01' });
     expect(validate1214(input).errors).toEqual([]);
+  });
+
+  it('derives no notice date from a regime notice before the tax year, and validates', () => {
+    // 851-852: the generator rejects a notice date before the start of the tax year
+    const { input, mappingIssues } = assemble({
+      taxIncentives: regimes({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2023-05-01' }),
+      profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
+    });
+    expect(input!.declarations.beneficiaryEnterprise).toBeUndefined();
+    expect(
+      mappingIssues.filter(issue => issue.path === 'declarations.beneficiaryEnterprise'),
+    ).toEqual([]);
+    expect(validate1214(input).errors).toEqual([]);
+  });
+
+  it('skips the 018 / 102 regime defaults while 849 is stored as "no"', () => {
+    const { input, amounts, mappingIssues } = assemble({
+      taxIncentives: regimes({}),
+      profile: profile({
+        declarations: { ...completeDeclarations, claimsCapitalInvestmentLawBenefits: false },
+        amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 },
+      }),
+    });
+    expect(input!.amounts).not.toHaveProperty('018');
+    expect(input!.amounts).not.toHaveProperty('102');
+    expect(amounts.filter(row => row.source === 'REGIME')).toEqual([]);
+    // the stored "no" is still reported as a conflict, and the report has no 849 / 102 error
+    expect(
+      mappingIssues
+        .filter(issue => issue.ruleId === REPORT_1214_REGIME_RULES.declarationConflict)
+        .map(issue => issue.path),
+    ).toEqual(['declarations.claimsCapitalInvestmentLawBenefits']);
+    expect(
+      validate1214(input).errors.filter(error => error.ruleId === 'main.investmentLaw.flag'),
+    ).toEqual([]);
+  });
+});
+
+describe('INFO issues', () => {
+  const info = {
+    ruleId: REPORT_1214_REGIME_RULES.declarationFromRegime,
+    severity: 'info' as const,
+    path: 'declarations.preferredEnterprise',
+    message: '850 set to yes',
+  };
+
+  it('maps to the INFO severity', () => {
+    expect(issueToGql(info)).toMatchObject({ severity: 'INFO', path: info.path });
+  });
+
+  it('are listed with the warnings and never block', () => {
+    const { input } = assemble();
+    const { errors, warnings } = collectReport1214Issues({ input, mappingIssues: [info] });
+    expect(errors).toEqual([]);
+    expect(warnings).toContainEqual(info);
   });
 });
 
