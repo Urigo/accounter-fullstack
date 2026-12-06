@@ -32,7 +32,7 @@ export type AuditLinkKey = keyof typeof AUDIT_LINK_HREFS;
 export const AVAILABLE_AUDIT_LINKS: Record<AuditLinkKey, boolean> = {
   MANAGE_SHAREHOLDERS: true,
   SHAAM_6111: true,
-  FORM_901A: false, // until `components/screens/reports/form-901a-report/` is registered
+  FORM_901A: true,
   FINANCIAL_REPORTS: false,
   FORM_973: false,
   DIVIDEND_1214B: false,

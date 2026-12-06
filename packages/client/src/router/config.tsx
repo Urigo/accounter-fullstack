@@ -161,6 +161,11 @@ const Form1214Report = lazyScreen(() =>
     default: m.Form1214Report,
   })),
 );
+const Form901aReport = lazyScreen(() =>
+  import('../components/screens/reports/form-901a-report/index.js').then(m => ({
+    default: m.Form901aReport,
+  })),
+);
 const IrsCodesReport = lazyScreen(() =>
   import('../components/screens/reports/irs-codes-report/index.js').then(m => ({
     default: m.IrsCodesReport,
@@ -648,9 +653,14 @@ export const routes: RouteObject[] = [
                       breadcrumb: 'Form 1214',
                     },
                   },
-                  // TODO(form 901א): register `path: '901a'` here (ROUTES.REPORTS.FORM_901A) when
-                  // `components/screens/reports/form-901a-report/` lands, then set `FORM_901A: true`
-                  // in `AVAILABLE_AUDIT_LINKS` (annual-audit/audit-links.ts).
+                  {
+                    path: '901a',
+                    element: withSuspense(Form901aReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Form 901א',
+                      breadcrumb: 'Form 901א',
+                    },
+                  },
                   {
                     path: 'irs-codes',
                     element: withSuspense(IrsCodesReport, <ReportSkeleton />),
