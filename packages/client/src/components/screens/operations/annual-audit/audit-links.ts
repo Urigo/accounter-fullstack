@@ -1,20 +1,24 @@
 import { ROUTES } from '@/router/routes.js';
 import type { StepAction } from './step-base.js';
 
-/** Every link target the annual-audit steps point at, each built from `ROUTES` */
+/**
+ * Every link target of the annual-audit steps. A target built from `ROUTES` has a screen (or will:
+ * see `AVAILABLE_AUDIT_LINKS`); `null` means no screen is planned yet, so there is no route to
+ * point at and the link is always disabled. Give it a `ROUTES` helper when its screen is added.
+ */
 export const AUDIT_LINK_HREFS = {
   MANAGE_SHAREHOLDERS: (year: number) => `${ROUTES.REPORTS.FORM_1214(year)}#shareholders`,
-  FINANCIAL_REPORTS: (year: number) => ROUTES.PLANNED.FINANCIAL_REPORTS(year),
-  FORM_973: (year: number) => ROUTES.PLANNED.FORM_973(year),
-  FORM_901A: (year: number) => ROUTES.REPORTS.FORM_901A(year),
   SHAAM_6111: (year: number) => `${ROUTES.REPORTS.SHAAM_6111}?year=${year}`,
-  DIVIDEND_1214B: (year: number) => ROUTES.PLANNED.DIVIDEND_1214B(year),
-  COMPARE_TAX_EXPENSES: (year: number) => ROUTES.PLANNED.COMPARE_TAX_EXPENSES(year),
-  SIGNING_PREPARE: (year: number) => ROUTES.PLANNED.SIGNING_PREPARE(year),
-  SIGNING_DIGITAL: (year: number) => ROUTES.PLANNED.SIGNING_DIGITAL(year),
-  FILING_PREPARE: (year: number) => ROUTES.PLANNED.FILING_PREPARE(year),
-  FILING_SUBMIT: (year: number) => ROUTES.PLANNED.FILING_SUBMIT(year),
-} as const;
+  FORM_901A: (year: number) => ROUTES.REPORTS.FORM_901A(year),
+  FINANCIAL_REPORTS: null,
+  FORM_973: null,
+  DIVIDEND_1214B: null,
+  COMPARE_TAX_EXPENSES: null,
+  SIGNING_PREPARE: null,
+  SIGNING_DIGITAL: null,
+  FILING_PREPARE: null,
+  FILING_SUBMIT: null,
+} as const satisfies Record<string, ((year: number) => string) | null>;
 
 export type AuditLinkKey = keyof typeof AUDIT_LINK_HREFS;
 
@@ -27,10 +31,10 @@ export type AuditLinkKey = keyof typeof AUDIT_LINK_HREFS;
  */
 export const AVAILABLE_AUDIT_LINKS: Record<AuditLinkKey, boolean> = {
   MANAGE_SHAREHOLDERS: true,
+  SHAAM_6111: true,
+  FORM_901A: false, // until `components/screens/reports/form-901a-report/` is registered
   FINANCIAL_REPORTS: false,
   FORM_973: false,
-  FORM_901A: false, // until `components/screens/reports/form-901a-report/` is registered
-  SHAAM_6111: true,
   DIVIDEND_1214B: false,
   COMPARE_TAX_EXPENSES: false,
   SIGNING_PREPARE: false,
@@ -46,10 +50,11 @@ export function auditLinkAction(
   year: number,
   options: Pick<StepAction, 'openInNewTab'> = {},
 ): StepAction {
+  const buildHref: ((year: number) => string) | null = AUDIT_LINK_HREFS[key];
   return {
     label,
-    href: AUDIT_LINK_HREFS[key](year),
-    unavailable: !AVAILABLE_AUDIT_LINKS[key],
+    ...(buildHref ? { href: buildHref(year) } : {}),
+    unavailable: !buildHref || !AVAILABLE_AUDIT_LINKS[key],
     ...options,
   };
 }

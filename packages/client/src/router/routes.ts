@@ -118,10 +118,6 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
   return queryParams;
 }
 
-function withYearParam(path: string, year?: number): string {
-  return year ? `${path}?year=${year}` : path;
-}
-
 /** The `?tab=` values of the tax category page */
 export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance', 'businesses'] as const;
 export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
@@ -295,22 +291,6 @@ export const ROUTES = {
     CPI_CALCULATOR: '/reports/cpi-calculator',
     SECURITIES_SEMI_ANNUAL: '/reports/securities-semi-annual',
     VALIDATE_REPORTS: '/reports/validate-reports',
-  },
-
-  /**
-   * Targets of annual-audit steps whose screens don't exist yet. None of these is registered in
-   * `router/config.tsx`, so the audit screen shows their links disabled until one is (see
-   * `AVAILABLE_AUDIT_LINKS` in annual-audit/audit-links.ts). Register the route, then flip the flag.
-   */
-  PLANNED: {
-    FINANCIAL_REPORTS: (year?: number) => withYearParam('/reports/financial', year),
-    FORM_973: (year?: number) => withYearParam('/reports/973', year),
-    DIVIDEND_1214B: (year?: number) => withYearParam('/reports/dividend-1214b', year),
-    COMPARE_TAX_EXPENSES: (year?: number) => withYearParam('/tax/compare-expenses', year),
-    SIGNING_PREPARE: (year?: number) => withYearParam('/signing/prepare', year),
-    SIGNING_DIGITAL: (year?: number) => withYearParam('/signing/digital', year),
-    FILING_PREPARE: (year?: number) => withYearParam('/filing/prepare', year),
-    FILING_SUBMIT: (year?: number) => withYearParam('/filing/submit', year),
   },
 
   BANK_DEPOSITS: {

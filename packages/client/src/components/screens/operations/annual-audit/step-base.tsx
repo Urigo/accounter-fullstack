@@ -179,11 +179,10 @@ export function BaseStepCard({
                     variant="outline"
                     size="sm"
                     disabled={isDisabled}
-                    title={action.unavailable ? UNAVAILABLE_ACTION_HINT : undefined}
                     onClick={action.onClick}
                     asChild={!!action.href && !isDisabled}
                   >
-                    {action.href && !action.unavailable ? (
+                    {action.href && !isDisabled ? (
                       <a
                         href={action.href}
                         {...(action.openInNewTab

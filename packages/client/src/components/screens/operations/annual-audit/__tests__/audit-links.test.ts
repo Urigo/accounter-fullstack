@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router-dom';
+import { matchRoutes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { routes } from '@/router/config.js';
 import { ROUTES } from '@/router/routes.js';
@@ -11,32 +11,29 @@ import {
 
 const YEAR = 2025;
 const keys = Object.keys(AUDIT_LINK_HREFS) as AuditLinkKey[];
+const linked = keys.filter(key => AUDIT_LINK_HREFS[key] !== null);
 
-/** Every path pattern the router registers, e.g. `/reports/tax/:year` */
-function registeredPatterns(list: RouteObject[], parent = ''): string[] {
-  return list.flatMap(route => {
-    const own = route.path ? `${parent}/${route.path}`.replace(/\/+/g, '/') : parent;
-    return [...(route.element ? [own || '/'] : []), ...registeredPatterns(route.children ?? [], own)];
-  });
-}
-
+/** A path is registered when something other than the `*` catch-all matches it */
 function isRegistered(href: string): boolean {
-  const pathname = href.split(/[?#]/)[0];
-  return registeredPatterns(routes)
-    .filter(pattern => !pattern.includes('*'))
-    .some(pattern => new RegExp(`^${pattern.replace(/:[^/]+/g, '[^/]+')}$`).test(pathname));
+  const matches = matchRoutes(routes, href.split(/[?#]/)[0]);
+  return !!matches && matches.at(-1)?.route.path !== '*';
 }
 
 describe('annual-audit links', () => {
-  it.each(keys)('%s carries the audited year', key => {
-    expect(AUDIT_LINK_HREFS[key](YEAR)).toContain(`${YEAR}`);
+  it.each(linked)('%s carries the year and is available exactly when its route is registered', key => {
+    const href = AUDIT_LINK_HREFS[key]!(YEAR);
+    expect(href).toContain(`year=${YEAR}`);
+    expect(AVAILABLE_AUDIT_LINKS[key]).toBe(isRegistered(href));
   });
 
-  it.each(keys)('%s is flagged available exactly when its route is registered', key => {
-    expect(AVAILABLE_AUDIT_LINKS[key]).toBe(isRegistered(AUDIT_LINK_HREFS[key](YEAR)));
+  it('never marks a link without a target as available', () => {
+    for (const key of keys.filter(key => !linked.includes(key))) {
+      expect(AVAILABLE_AUDIT_LINKS[key]).toBe(false);
+      expect(auditLinkAction(key, 'x', YEAR)).toEqual({ label: 'x', unavailable: true });
+    }
   });
 
-  it('builds Form 901א from ROUTES, with no registered route yet', () => {
+  it('builds Form 901א from ROUTES and keeps it unavailable until its route is registered', () => {
     expect(ROUTES.REPORTS.FORM_901A(YEAR)).toBe('/reports/901a?year=2025');
     expect(ROUTES.REPORTS.FORM_901A()).toBe('/reports/901a');
     expect(auditLinkAction('FORM_901A', 'Generate 901א', YEAR)).toMatchObject({
