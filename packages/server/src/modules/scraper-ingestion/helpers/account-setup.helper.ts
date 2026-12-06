@@ -70,6 +70,29 @@ export type MissingAccount = {
   setUpAs?: { bankNumber: number; branchNumber: number }[];
 };
 
+/** The account types a scraper uploads to. */
+export type ScraperAccountKind = 'BANK_ACCOUNT' | 'CREDIT_CARD';
+
+/**
+ * How the Leumi uploads find their accounts: by number and type, within the uploading business.
+ * Bank accounts must also have Leumi's bank details; the uploads carry no branch, so only the
+ * bank is compared. The uploads and the `scraperAccountsSetUp` pre-check both build their check
+ * here, so the pre-check cannot pass an account the upload then refuses.
+ */
+export function leumiAccountSetup(
+  type: ScraperAccountKind,
+  ownerId: string,
+  numbers: readonly string[],
+): { rule: AccountSetupRule; refs: UploadedAccountRef[] } {
+  return {
+    rule: { source: 'Leumi', kind: type === 'CREDIT_CARD' ? 'card' : 'bank', type, ownerId },
+    refs: numbers.map(number => ({
+      number,
+      ...(type === 'BANK_ACCOUNT' && { bankNumber: BANK_CODES.LEUMI }),
+    })),
+  };
+}
+
 function refKey(ref: UploadedAccountRef): string {
   return `${ref.number ?? ''}|${ref.bankNumber ?? ''}|${ref.branchNumber ?? ''}`;
 }

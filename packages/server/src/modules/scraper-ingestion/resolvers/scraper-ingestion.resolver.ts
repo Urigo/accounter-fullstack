@@ -1,4 +1,5 @@
 import { withScraperUploadErrors } from '../helpers/upload-error.helper.js';
+import { ScraperAccountSetupProvider } from '../providers/account-setup.provider.js';
 import { IsracardAmexScraperIngestionProvider } from '../providers/isracard-amex-scraper-ingestion.provider.js';
 import { LeumiScraperIngestionProvider } from '../providers/leumi-scraper-ingestion.provider.js';
 import { OtsarHahayalScraperIngestionProvider } from '../providers/otsar-hahayal-scraper-ingestion.provider.js';
@@ -8,6 +9,10 @@ import { ScraperIngestionProvider } from '../providers/scraper-ingestion.provide
 import type { ScraperIngestionModule } from '../types.js';
 
 export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
+  Query: {
+    scraperAccountsSetUp: (_, { source, accounts }, { injector }) =>
+      injector.get(ScraperAccountSetupProvider).accountsSetUp(source, accounts),
+  },
   Mutation: {
     uploadPoalimIlsTransactions: (_, { transactions }, { injector }) =>
       withScraperUploadErrors('uploadPoalimIlsTransactions', () =>
