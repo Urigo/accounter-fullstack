@@ -115,6 +115,18 @@ describe('ModifyFinancialAccountModal', () => {
       }),
     );
 
+  const openWithPrefillCurrencies = (currencies: Currency[]) =>
+    act(() =>
+      ref.current?.open(undefined, {
+        type: FinancialAccountType.BankAccount,
+        number: '12345',
+        name: 'Leumi 12345',
+        bankNumber: 10,
+        branchNumber: 800,
+        currencies,
+      }),
+    );
+
   it('opens a new account filled in from a prefill, with a currency row awaiting its tax category', () => {
     openWithPrefill();
 
@@ -151,6 +163,38 @@ describe('ModifyFinancialAccountModal', () => {
         currencies: [{ currency: Currency.Usd, taxCategoryId: TAX_CATEGORY_ID }],
       },
     });
+  });
+
+  it('adds a row for a currency not listed yet, and refuses the same currency twice', async () => {
+    openWithPrefill();
+    const addButton = [...document.querySelectorAll('button')].find(b =>
+      b.textContent?.includes('Add Currency'),
+    );
+    if (!addButton) throw new Error('No Add Currency button');
+    act(() => addButton.click());
+
+    // USD is listed already, so the new row starts on another currency.
+    const removeLabels = [...document.querySelectorAll('[aria-label^="Remove currency"]')].map(b =>
+      b.getAttribute('aria-label'),
+    );
+    expect(removeLabels).toHaveLength(2);
+    expect(removeLabels[0]).toBe('Remove currency USD');
+    expect(removeLabels[1]).not.toBe('Remove currency USD');
+
+    // Two USD rows, as a hand-edited form could have: the server would refuse the second.
+    openWithPrefillCurrencies([Currency.Usd, Currency.Usd]);
+    for (const select of document.querySelectorAll<HTMLSelectElement>(
+      'select[aria-label="Tax category"]',
+    )) {
+      choose(select, TAX_CATEGORY_ID);
+    }
+    const form = input('name').closest('form');
+    await act(async () => {
+      form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(createFinancialAccountMock).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('USD is already listed');
   });
 
   it('opens empty for a plain new account after a prefilled one', () => {
