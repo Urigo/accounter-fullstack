@@ -27,7 +27,7 @@ const getRateByCurrencyAndDate = sql<IGetRateByCurrencyAndDateQuery>`
 // Read-only: the latest stored USD rate of each coin on or before each day. A coin and day with no
 // stored rate gets no row. (No semicolons in comments: pgtyped reads one as the end of the query.)
 const getStoredUsdRates = sql<IGetStoredUsdRatesQuery>`
-    SELECT k.coin, k.day::text AS day, r.value
+    SELECT k.coin, to_char(k.day, 'YYYY-MM-DD') AS day, r.value
     FROM unnest($coins::text[], $days::date[]) AS k(coin, day)
     CROSS JOIN LATERAL (
       SELECT cer.value
@@ -229,5 +229,6 @@ export class CryptoExchangeProvider {
   public clearCache() {
     this.getCryptoCurrenciesBySymbolLoader.clearAll();
     this.getCryptoExchangeRateLoader.clearAll();
+    this.getStoredUsdRateLoader.clearAll();
   }
 }
