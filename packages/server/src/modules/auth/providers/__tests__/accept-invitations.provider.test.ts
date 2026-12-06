@@ -6,6 +6,7 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
   const runMocks = {
     updateInvitationAcceptanceRun: vi.fn(),
     getInvitationForAcceptanceRun: vi.fn(),
+    getInvitationByIdForAcceptanceRun: vi.fn(),
     getInvitationByTokenRun: vi.fn(),
     getUserIdByAuth0UserIdRun: vi.fn(),
     insertAcceptedBusinessUserRun: vi.fn(),
@@ -21,6 +22,9 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
 
     if (query.includes('SET accepted_at = NOW()')) {
       return { run: runMocks.updateInvitationAcceptanceRun };
+    }
+    if (query.includes('WHERE id = $id') && query.includes('FOR UPDATE')) {
+      return { run: runMocks.getInvitationByIdForAcceptanceRun };
     }
     if (query.includes('AND accepted_at IS NULL') && query.includes('FOR UPDATE')) {
       return { run: runMocks.getInvitationForAcceptanceRun };
@@ -87,6 +91,7 @@ import { AcceptInvitationsProvider } from '../accept-invitations.provider.js';
 const [
   updateInvitationAcceptanceRun,
   getInvitationForAcceptanceRun,
+  getInvitationByIdForAcceptanceRun,
   getInvitationByTokenRun,
   getUserIdByAuth0UserIdRun,
   insertAcceptedBusinessUserRun,
@@ -97,6 +102,7 @@ const [
 ] = [
   pgTypedRuntimeMock.runMocks.updateInvitationAcceptanceRun,
   pgTypedRuntimeMock.runMocks.getInvitationForAcceptanceRun,
+  pgTypedRuntimeMock.runMocks.getInvitationByIdForAcceptanceRun,
   pgTypedRuntimeMock.runMocks.getInvitationByTokenRun,
   pgTypedRuntimeMock.runMocks.getUserIdByAuth0UserIdRun,
   pgTypedRuntimeMock.runMocks.insertAcceptedBusinessUserRun,
@@ -529,6 +535,127 @@ describe('AcceptInvitationsProvider', () => {
     it('does not query for a blank email', async () => {
       await expect(provider.hasPendingInvitationForEmail('  ')).resolves.toBe(false);
       expect(hasPendingInvitationForEmailRun).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('claimInvitation', () => {
+    const verifiedIdentity = {
+      auth0UserId: 'auth0|caller',
+      email: 'invitee@example.com',
+      emailVerified: true,
+    };
+
+    it('accepts an invitation matched by verified email, without a token', async () => {
+      getInvitationByIdForAcceptanceRun.mockResolvedValue([activeInvitation()]);
+      getUserIdByAuth0UserIdRun.mockResolvedValue([{ user_id: 'existing-user' }]);
+      insertAcceptedBusinessUserRun.mockResolvedValue([]);
+      updateInvitationAcceptanceRun.mockResolvedValue([]);
+
+      const result = await provider.claimInvitation('inv-1', verifiedIdentity);
+
+      expect(result).toEqual({ success: true, businessId: 'business-1', roleId: 'employee' });
+      expect(getInvitationByIdForAcceptanceRun).toHaveBeenCalledWith({ id: 'inv-1' }, dbClient);
+      // The token lookup must not be involved — tokens are hashed and unavailable here.
+      expect(getInvitationForAcceptanceRun).not.toHaveBeenCalled();
+      expect(dbClient.query).toHaveBeenNthCalledWith(2, 'COMMIT');
+      // The invitation is re-pointed at the claiming user, exactly as the token
+      // path does it — the shared tail owns that write.
+      expect(updateInvitationAcceptanceRun).toHaveBeenCalledWith(
+        { id: 'inv-1', userId: 'existing-user' },
+        dbClient,
+      );
+    });
+
+    it('refuses an unverified email outright', async () => {
+      // The verified email is the only proof of ownership on this path, so an
+      // unverified one must not even reach the lookup.
+      auth0ManagementProvider.getUserEmailById.mockResolvedValue({
+        email: 'invitee@example.com',
+        emailVerified: false,
+      });
+
+      await expect(
+        provider.claimInvitation('inv-1', { ...verifiedIdentity, emailVerified: false }),
+      ).rejects.toMatchObject({ extensions: { code: 'TOKEN_INVALID' } });
+
+      expect(dbProvider.pool.connect).not.toHaveBeenCalled();
+      expect(getInvitationByIdForAcceptanceRun).not.toHaveBeenCalled();
+    });
+
+    it('refuses an identity with no email anywhere', async () => {
+      auth0ManagementProvider.getUserEmailById.mockResolvedValue(null);
+
+      await expect(
+        provider.claimInvitation('inv-1', { ...verifiedIdentity, email: null }),
+      ).rejects.toMatchObject({ extensions: { code: 'TOKEN_INVALID' } });
+
+      expect(dbProvider.pool.connect).not.toHaveBeenCalled();
+    });
+
+    it('reads the verified email from the Auth0 profile when the token has none', async () => {
+      // Access tokens for a custom API often omit the email claim. Without this
+      // fallback the invitations viewer lists could never be claimed.
+      auth0ManagementProvider.getUserEmailById.mockResolvedValue({
+        email: 'Invitee@Example.com',
+        emailVerified: true,
+      });
+      getInvitationByIdForAcceptanceRun.mockResolvedValue([activeInvitation()]);
+      getUserIdByAuth0UserIdRun.mockResolvedValue([{ user_id: 'existing-user' }]);
+      insertAcceptedBusinessUserRun.mockResolvedValue([]);
+      updateInvitationAcceptanceRun.mockResolvedValue([]);
+
+      const result = await provider.claimInvitation('inv-1', {
+        auth0UserId: 'auth0|caller',
+        email: null,
+        emailVerified: false,
+      });
+
+      expect(result).toEqual({ success: true, businessId: 'business-1', roleId: 'employee' });
+      expect(auth0ManagementProvider.getUserEmailById).toHaveBeenCalledWith('auth0|caller');
+      expect(dbClient.query).toHaveBeenNthCalledWith(2, 'COMMIT');
+    });
+
+    it('does not look up the Auth0 profile when the token already has a verified email', async () => {
+      getInvitationByIdForAcceptanceRun.mockResolvedValue([activeInvitation()]);
+      getUserIdByAuth0UserIdRun.mockResolvedValue([{ user_id: 'existing-user' }]);
+      insertAcceptedBusinessUserRun.mockResolvedValue([]);
+      updateInvitationAcceptanceRun.mockResolvedValue([]);
+
+      await provider.claimInvitation('inv-1', verifiedIdentity);
+
+      expect(auth0ManagementProvider.getUserEmailById).not.toHaveBeenCalled();
+    });
+
+    it('refuses an invitation addressed to somebody else', async () => {
+      getInvitationByIdForAcceptanceRun.mockResolvedValue([
+        activeInvitation({ email: 'somebody-else@example.com' }),
+      ]);
+
+      const error = await provider
+        .claimInvitation('inv-1', verifiedIdentity)
+        .catch((e: unknown) => e);
+
+      // Unlike the token path's INVITATION_EMAIL_MISMATCH, nothing names the
+      // invited address: the caller holds no secret that entitles them to it.
+      expect(error).toMatchObject({ extensions: { code: 'TOKEN_INVALID' } });
+      expect((error as GraphQLError).message).not.toContain('@');
+      expect(dbClient.query).toHaveBeenNthCalledWith(2, 'ROLLBACK');
+      expect(updateInvitationAcceptanceRun).not.toHaveBeenCalled();
+      expect(insertAcceptedBusinessUserRun).not.toHaveBeenCalled();
+      expect(updateBusinessUserAuth0IdRun).not.toHaveBeenCalled();
+    });
+
+    it('reports accepted, expired and unknown invitations identically', async () => {
+      // The id is the only input, so distinguishing these would let a caller
+      // probe for which invitation ids exist.
+      getInvitationByIdForAcceptanceRun.mockResolvedValue([]);
+
+      await expect(provider.claimInvitation('inv-gone', verifiedIdentity)).rejects.toMatchObject({
+        extensions: { code: 'TOKEN_INVALID' },
+      });
+
+      expect(dbClient.query).toHaveBeenNthCalledWith(2, 'ROLLBACK');
+      expect(updateInvitationAcceptanceRun).not.toHaveBeenCalled();
     });
   });
 });

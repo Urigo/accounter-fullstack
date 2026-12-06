@@ -1,36 +1,14 @@
 import type { Injector } from 'graphql-modules';
+import { resolveCallerEmail } from '../../auth/helpers/caller-email.helper.js';
 import { AcceptInvitationsProvider } from '../../auth/providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
+import {
+  PendingInvitationsProvider,
+  type PendingInvitation,
+} from '../../auth/providers/pending-invitations.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import type { CommonModule } from '../types.js';
-
-/**
- * The caller's email and whether it is verified, for an identity linked to no business.
- *
- * Access tokens for a custom API often carry no `email` claim. Without one, the token alone would
- * report every such caller as unverified, so the Auth0 profile is read instead, as
- * `acceptInvitation` does. A failed lookup keeps what the token said.
- */
-async function resolveUnlinkedEmail(
-  injector: Injector,
-  identity: { auth0UserId: string; email: string | null; emailVerified: boolean },
-): Promise<{ email: string | null; emailVerified: boolean }> {
-  if (identity.email) {
-    return { email: identity.email, emailVerified: identity.emailVerified };
-  }
-  try {
-    const profile = await injector
-      .get(Auth0ManagementProvider)
-      .getUserEmailById(identity.auth0UserId);
-    if (profile?.email) {
-      return { email: profile.email, emailVerified: profile.emailVerified };
-    }
-  } catch {
-    // Auth0 management not configured or unreachable: fall back to the token's claims.
-  }
-  return { email: identity.email, emailVerified: identity.emailVerified };
-}
 
 async function hasPendingInvitation(injector: Injector, email: string | null): Promise<boolean> {
   if (!email) {
@@ -42,6 +20,27 @@ async function hasPendingInvitation(injector: Injector, email: string | null): P
     // A hint for the welcome screen; never fail `viewer` (the boot request) over it.
     console.error('Failed to check pending invitations for viewer:', error);
     return false;
+  }
+}
+
+/**
+ * The invitations a caller may claim. Only ever called with an address the identity provider
+ * has verified: an unverified one proves nothing about who the caller is, and matching on it
+ * would hand a victim's invitation to whoever signed up with their address first.
+ */
+async function listPendingInvitations(
+  injector: Injector,
+  verifiedEmail: string,
+): Promise<PendingInvitation[]> {
+  try {
+    return await injector
+      .get(PendingInvitationsProvider)
+      .getPendingInvitationsByVerifiedEmail(verifiedEmail);
+  } catch (error) {
+    // Never fail `viewer` (the boot request) over it; the welcome screen falls back to
+    // asking for the invitation link.
+    console.error('Failed to list pending invitations for viewer:', error);
+    return [];
   }
 }
 
@@ -79,7 +78,9 @@ export const viewerResolvers: CommonModule.Resolvers = {
           status: 'ACTIVE',
           // API keys and the gateway identity carry no Auth0 subject, so they are never one.
           isSuperAdmin: await isSuperAdmin(injector, authContext.user.auth0UserId ?? undefined),
+          // Already inside a workspace: further invitations are accepted through their link.
           hasPendingInvitation: false,
+          pendingInvitations: [],
         };
       }
 
@@ -90,15 +91,33 @@ export const viewerResolvers: CommonModule.Resolvers = {
         return null;
       }
 
-      const { email, emailVerified } = await resolveUnlinkedEmail(injector, identity);
+      const { email, emailVerified } = await resolveCallerEmail(
+        injector.get(Auth0ManagementProvider),
+        identity,
+      );
+
+      if (!emailVerified || !email) {
+        return {
+          email,
+          emailVerified,
+          status: 'EMAIL_UNVERIFIED',
+          // Super-admin operations need a business membership (see `requireSuperAdmin`).
+          isSuperAdmin: false,
+          // Says only that an invitation exists, so the screen can point at the link.
+          hasPendingInvitation: await hasPendingInvitation(injector, email),
+          pendingInvitations: [],
+        };
+      }
+
+      const pendingInvitations = await listPendingInvitations(injector, email);
 
       return {
         email,
         emailVerified,
-        status: emailVerified ? 'NO_WORKSPACE' : 'EMAIL_UNVERIFIED',
-        // Super-admin operations need a business membership (see `requireSuperAdmin`).
+        status: 'NO_WORKSPACE',
         isSuperAdmin: false,
-        hasPendingInvitation: await hasPendingInvitation(injector, email),
+        hasPendingInvitation: pendingInvitations.length > 0,
+        pendingInvitations,
       };
     },
   },

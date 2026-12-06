@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { AcceptInvitationsProvider } from '../../auth/providers/accept-invitations.provider.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { Auth0ManagementProvider } from '../../auth/providers/auth0-management.provider.js';
+import {
+  PendingInvitationsProvider,
+  type PendingInvitation,
+} from '../../auth/providers/pending-invitations.provider.js';
 import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import { viewerResolvers } from '../resolvers/viewer.resolver.js';
 
@@ -11,6 +15,7 @@ type JwtIdentity = Awaited<ReturnType<AuthContextProvider['getJwtIdentity']>>;
 type Options = {
   superAdmin?: boolean | Error;
   pendingInvitation?: boolean | Error;
+  pendingInvitations?: PendingInvitation[] | Error;
   auth0Profile?: { email: string | null; emailVerified: boolean } | null | Error;
 };
 
@@ -31,12 +36,16 @@ async function runResolver(
     hasPendingInvitationForEmail: answer(options.pendingInvitation ?? false),
   };
   const auth0Management = { getUserEmailById: answer(options.auth0Profile ?? null) };
+  const pendingInvitationsProvider = {
+    getPendingInvitationsByVerifiedEmail: answer(options.pendingInvitations ?? []),
+  };
 
   const providers = new Map<unknown, unknown>([
     [AuthContextProvider, authProvider],
     [SuperAdminProvider, superAdminProvider],
     [AcceptInvitationsProvider, acceptInvitationsProvider],
     [Auth0ManagementProvider, auth0Management],
+    [PendingInvitationsProvider, pendingInvitationsProvider],
   ]);
   const injector = {
     get: vi.fn((token: unknown) => {
@@ -59,8 +68,17 @@ async function runResolver(
     superAdminProvider,
     acceptInvitationsProvider,
     auth0Management,
+    pendingInvitationsProvider,
   };
 }
+
+const invitation: PendingInvitation = {
+  id: 'inv-1',
+  businessId: 'biz-1',
+  businessName: 'Acme Ltd',
+  roleId: 'employee',
+  expiresAt: new Date('2030-01-01T00:00:00Z'),
+};
 
 const linkedContext = {
   authType: 'jwt',
@@ -80,6 +98,7 @@ describe('viewer resolver', () => {
       status: 'ACTIVE',
       isSuperAdmin: false,
       hasPendingInvitation: false,
+      pendingInvitations: [],
     });
     // An active member must not pay for a second JWT verification.
     expect(authProvider.getJwtIdentity).not.toHaveBeenCalled();
@@ -129,6 +148,7 @@ describe('viewer resolver', () => {
       status: 'NO_WORKSPACE',
       isSuperAdmin: false,
       hasPendingInvitation: false,
+      pendingInvitations: [],
     });
   });
 
@@ -145,6 +165,7 @@ describe('viewer resolver', () => {
       status: 'EMAIL_UNVERIFIED',
       isSuperAdmin: false,
       hasPendingInvitation: false,
+      pendingInvitations: [],
     });
   });
 
@@ -165,18 +186,103 @@ describe('viewer resolver', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { result } = await runResolver(
       null,
-      { auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: true },
+      { auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: false },
       { pendingInvitation: new Error('db') },
     );
 
-    expect(result).toMatchObject({ status: 'NO_WORKSPACE', hasPendingInvitation: false });
+    expect(result).toMatchObject({ status: 'EMAIL_UNVERIFIED', hasPendingInvitation: false });
+  });
+
+  it('lists invitations waiting for a verified email', async () => {
+    const { result, pendingInvitationsProvider, acceptInvitationsProvider } = await runResolver(
+      null,
+      { auth0UserId: 'auth0|new-user', email: 'New@Example.com', emailVerified: true },
+      { pendingInvitations: [invitation] },
+    );
+
+    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmail).toHaveBeenCalledWith(
+      'New@Example.com',
+    );
+    expect(result).toMatchObject({
+      status: 'NO_WORKSPACE',
+      hasPendingInvitation: true,
+      pendingInvitations: [invitation],
+    });
+    // The list already answers whether one exists.
+    expect(acceptInvitationsProvider.hasPendingInvitationForEmail).not.toHaveBeenCalled();
+  });
+
+  it('answers an empty list instead of failing when listing invitations fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = await runResolver(
+      null,
+      { auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: true },
+      { pendingInvitations: new Error('db') },
+    );
+
+    expect(result).toMatchObject({
+      status: 'NO_WORKSPACE',
+      hasPendingInvitation: false,
+      pendingInvitations: [],
+    });
+  });
+
+  it('never lists invitations for an unverified email', async () => {
+    // The address is unproven, so matching on it would hand a victim's pending
+    // invitation to whoever signed up with their address first. The yes/no hint
+    // stays, so the screen can point at the invitation link.
+    const { result, pendingInvitationsProvider } = await runResolver(
+      null,
+      { auth0UserId: 'auth0|impostor', email: 'victim@example.com', emailVerified: false },
+      { pendingInvitation: true, pendingInvitations: [invitation] },
+    );
+
+    expect(pendingInvitationsProvider.getPendingInvitationsByVerifiedEmail).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      status: 'EMAIL_UNVERIFIED',
+      hasPendingInvitation: true,
+      pendingInvitations: [],
+    });
+  });
+
+  it('reads the Auth0 profile when the token has an email it does not mark verified', async () => {
+    // The token's email_verified claim can lag behind the profile, or be absent
+    // while email is present; acceptInvitation already consults the profile then.
+    const { result, auth0Management } = await runResolver(
+      null,
+      { auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: false },
+      {
+        auth0Profile: { email: 'invitee@example.com', emailVerified: true },
+        pendingInvitations: [invitation],
+      },
+    );
+
+    expect(auth0Management.getUserEmailById).toHaveBeenCalledWith('auth0|invitee');
+    expect(result).toMatchObject({
+      status: 'NO_WORKSPACE',
+      emailVerified: true,
+      pendingInvitations: [invitation],
+    });
+  });
+
+  it('does not read the Auth0 profile when the token has a verified email', async () => {
+    const { auth0Management } = await runResolver(null, {
+      auth0UserId: 'auth0|invitee',
+      email: 'invitee@example.com',
+      emailVerified: true,
+    });
+
+    expect(auth0Management.getUserEmailById).not.toHaveBeenCalled();
   });
 
   it('reads the email from Auth0 when the access token carries none', async () => {
     const { result, auth0Management } = await runResolver(
       null,
       { auth0UserId: 'auth0|invitee', email: null, emailVerified: false },
-      { auth0Profile: { email: 'invitee@example.com', emailVerified: true }, pendingInvitation: true },
+      {
+        auth0Profile: { email: 'invitee@example.com', emailVerified: true },
+        pendingInvitations: [invitation],
+      },
     );
 
     expect(auth0Management.getUserEmailById).toHaveBeenCalledWith('auth0|invitee');
@@ -186,6 +292,7 @@ describe('viewer resolver', () => {
       status: 'NO_WORKSPACE',
       isSuperAdmin: false,
       hasPendingInvitation: true,
+      pendingInvitations: [invitation],
     });
   });
 
@@ -200,6 +307,7 @@ describe('viewer resolver', () => {
       email: null,
       status: 'EMAIL_UNVERIFIED',
       hasPendingInvitation: false,
+      pendingInvitations: [],
     });
   });
 
