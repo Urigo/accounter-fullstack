@@ -52,7 +52,8 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
 Puppeteer's Chrome.
 
 - **Launch bookkeeping.** The launch promise is memoised, so concurrent first calls share one
-  launch; a failed launch is dropped, so the next call retries. `close()` closes whichever browsers
+  launch; a failed launch is dropped, so the next call retries, and so is a launched browser that
+  disconnects (crashed or killed), so the next call relaunches. `close()` closes whichever browsers
   were launched (waiting for one still launching), a failing close does not skip the other (one
   error is rethrown as is, two as an `AggregateError`), and after `close()` a scraper call rejects
   rather than launch a browser nobody would close.

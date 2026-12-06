@@ -25,6 +25,18 @@ Should be easy to migrate more scrapers from
 
 ## Trying a scraper locally
 
+Scrapers that run on Playwright (Isracard so far) need Playwright's Chromium, installed once per
+machine and after every Playwright upgrade:
+
+```bash
+yarn workspace @accounter/modern-poalim-scraper playwright install chromium
+```
+
+On Linux and in Docker use `--with-deps chromium`, which also installs the system libraries. Don't
+use `--only-shell`: `init()` launches the full Chromium build (`channel: 'chromium'`), not the
+headless shell. Callers that don't depend on `playwright` themselves, such as `scraper-app`, run the
+same command through this package.
+
 `src/test/scrape-*.ts` run one scraper against the real site with your own credentials (e.g.
 `yarn workspace @accounter/modern-poalim-scraper test:hapoalim`). Copy
 [`.env.template`](./.env.template) to `.env` in this package and fill in only the sources you want
