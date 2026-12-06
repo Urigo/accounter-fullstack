@@ -159,6 +159,28 @@ describe('task error handling', () => {
     });
   });
 
+  it('counts what a task uploaded before an upload error failed it', async () => {
+    const events: ServerMessage[] = [];
+    const failing = makeTask('src-1', async () => {
+      const error = new UploadError('1 account is not set up', 'Code: ACCOUNT_NOT_SET_UP');
+      error.partialResult = {
+        inserted: 5,
+        skipped: 2,
+        insertedIds: ['a'],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+      throw error;
+    });
+
+    const record = await startRun([failing, makeTask('src-2')], false, msg => events.push(msg));
+
+    expect(record.totalInserted).toBe(7);
+    expect(record.totalSkipped).toBe(3);
+    expect(record.sources[0]).toMatchObject({ status: 'error', inserted: 5, skipped: 2 });
+    expect(events.find(e => e.type === 'run-complete')).toMatchObject({ totalInserted: 7 });
+  });
+
   it('run-complete totals reflect only the successful task', async () => {
     const record = await startRun(
       [

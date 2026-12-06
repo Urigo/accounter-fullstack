@@ -259,6 +259,15 @@ export async function scrapeLeumi(
         status: 'ignored',
       });
     }
+    for (const card of cards) {
+      if (!skip.has(card.cardLast4)) continue;
+      emit({
+        type: 'task-account-vault-checked',
+        sourceId: creds.id,
+        accountId: card.cardLast4,
+        status: 'ignored',
+      });
+    }
 
     const ilsData: LeumiIlsData[] = [];
     for (const account of checking) {

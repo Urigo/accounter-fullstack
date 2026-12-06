@@ -185,6 +185,17 @@ describe('Leumi run with accounts that are not set up in Accounter', () => {
     expect(uploadClient.uploadLeumiCreditCard).toHaveBeenCalledTimes(1);
   });
 
+  it('counts the rows the set-up accounts stored towards the run', async () => {
+    const messages = await runLeumi();
+
+    expect(messages.find(m => m.type === 'task-error')).toBeDefined();
+    // Account 111's ILS upload went through; 222, 333 and the cards were refused.
+    expect(messages.find(m => m.type === 'run-complete')).toMatchObject({
+      totalInserted: 1,
+      errors: 1,
+    });
+  });
+
   it('fails the task once, listing every missing account with what the scrape knows', async () => {
     const messages = await runLeumi();
 

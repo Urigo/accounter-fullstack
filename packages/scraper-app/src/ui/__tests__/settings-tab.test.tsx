@@ -14,7 +14,7 @@ const DEFAULT_SETTINGS = {
   historyFilePath: './history.json',
 };
 
-function mockFetch(settings = DEFAULT_SETTINGS) {
+function mockFetch(settings: typeof DEFAULT_SETTINGS & { accounterWebUrl?: string } = DEFAULT_SETTINGS) {
   let current = { ...settings };
   const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
     if (url === '/api/vault/settings') {
@@ -113,6 +113,25 @@ describe('SettingsTab', () => {
     await userEvent.tab();
     await waitFor(() => expect(puts()).toEqual([{ accounterWebUrl: 'http://localhost:3001' }]));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('clears the address error when the saved address is typed back in', async () => {
+    const fetchMock = mockFetch({ ...DEFAULT_SETTINGS, accounterWebUrl: 'http://localhost:3001' });
+    render(<SettingsTab />);
+    const field = await waitFor(() => screen.getByLabelText(/accounter web app address/i));
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'nope');
+    await userEvent.tab();
+    expect(screen.getByRole('alert')).toBeDefined();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'http://localhost:3001');
+    await userEvent.tab();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      fetchMock.mock.calls.filter(([, opts]) => (opts as RequestInit | undefined)?.method === 'PUT'),
+    ).toEqual([]);
   });
 
   it('reflects initial values from the server', async () => {

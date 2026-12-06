@@ -100,13 +100,16 @@ describe('scrapeOtsarHahayal with an account gate', () => {
     ]);
   });
 
-  it('skips what the user ignores', async () => {
+  it('skips what the user ignores, and shows each of those as ignored', async () => {
+    const checked: unknown[] = [];
     const result = await scrapeOtsarHahayal(
       CREDS,
       FROM,
       TO,
       true,
-      () => {},
+      msg => {
+        if (msg.type === 'task-account-vault-checked') checked.push([msg.accountId, msg.status]);
+      },
       async () => new Set(['7-200', '7-100-2', '2222']),
     );
 
@@ -115,5 +118,10 @@ describe('scrapeOtsarHahayal with an account gate', () => {
     expect(result.ilsData.map(d => d.account.account)).toEqual(['100']);
     expect(result.foreignData.map(d => d.metadata.subAccount)).toEqual(['1']);
     expect(result.creditCardData.map(d => d.card.maskedPan)).toEqual(['1111']);
+    expect(checked).toEqual([
+      ['7-200', 'ignored'],
+      ['7-100-2', 'ignored'],
+      ['2222', 'ignored'],
+    ]);
   });
 });

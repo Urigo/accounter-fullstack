@@ -502,20 +502,24 @@ function buildTask(
             }
           }
 
-          const missing = combineMissingAccounts(notSetUp);
-          if (missing) {
-            throw accountsNotSetUpError(
-              withLeumiDetails(missing, { ilsData, foreignData, creditCardData }),
-            );
-          }
-
-          return {
+          const result = {
             inserted: totalInserted,
             skipped: totalSkipped,
             insertedIds: allIds,
             insertedTransactions,
             changedTransactions,
           };
+          const missing = combineMissingAccounts(notSetUp);
+          if (missing) {
+            const error = accountsNotSetUpError(
+              withLeumiDetails(missing, { ilsData, foreignData, creditCardData }),
+            );
+            // The accounts that are set up were stored before the refused ones failed the task.
+            error.partialResult = result;
+            throw error;
+          }
+
+          return result;
         } catch (err) {
           console.error({ err }, '[task] Leumi scrape error');
           throw err;
@@ -833,12 +837,22 @@ function buildTask(
         case 'cal': {
           const creds = vault.calAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Cal account ${src.id} not found in vault`);
-          // A Cal source with its card's digits set is known from its settings: checked before
-          // signing in. Without them it reads every card of the login, checked after the read.
-          if (creds.last4Digits) {
-            await monthGate([
-              { card: creds.last4Digits, month: '', transactions: [] },
-            ] satisfies CalPayload);
+          // A Cal source reads the one card its settings name, so it is checked before signing in,
+          // and an ignored card isn't read at all.
+          const calIgnored = creds.last4Digits
+            ? await monthGate([
+                { card: creds.last4Digits, month: '', transactions: [] },
+              ] satisfies CalPayload)
+            : new Set<string>();
+          if (calIgnored.has(creds.last4Digits)) {
+            emit({
+              type: 'task-account-vault-checked',
+              sourceId: src.id,
+              accountId: creds.last4Digits,
+              status: 'ignored',
+            });
+            payloads = [];
+            break;
           }
           payloads = [await scrapeCal(creds, dateFrom, dateTo, emit, headless)];
           break;
@@ -874,13 +888,12 @@ function buildTask(
       // Every month's accounts, not only the first's. Most were checked as they were read; Max
       // reads everything in one call, so this is where it holds.
       const ignored = await gate(payloads.map(payload => ({ sourceType: src.type, payload })));
-      if (ignored.size > 0) {
-        payloads = payloads.map(p => dropIgnored(src.type, p, ignored));
-        isracardPayloads &&= isracardPayloads.map((p, i) => ({
-          ...p,
-          data: payloads[i] as (typeof p)['data'],
-        }));
-      }
+      // Also run with nothing ignored: Isracard and Amex drop card indexes with no card number.
+      payloads = payloads.map(p => dropIgnored(src.type, p, ignored));
+      isracardPayloads &&= isracardPayloads.map((p, i) => ({
+        ...p,
+        data: payloads[i] as (typeof p)['data'],
+      }));
 
       if (!uploadClient)
         return {

@@ -60,19 +60,47 @@ describe('migrateLegacyAccountFilters', () => {
     expect(migrated.maxAccounts[0]!.options).toBeUndefined();
   });
 
-  it('keeps what the user chose in the Accounts tab, and fills in a pending account', () => {
-    const vault = withCal({ acceptedCardNumbers: ['1111'], ignoredCardNumbers: ['2222', '3333'] });
+  it('lets an accepted list fill in only a pending account', () => {
+    const vault = withCal({ acceptedCardNumbers: ['1111', '3333'] });
     vault.accountRecords = [
       record('cal', 'cal-1', '1111', 'ignored'),
-      record('cal', 'cal-1', '2222', 'accepted'),
       record('cal', 'cal-1', '3333', 'pending'),
     ];
 
     expect(statuses(migrateLegacyAccountFilters(vault))).toEqual([
       ['cal', '1111', 'ignored'],
-      ['cal', '2222', 'accepted'],
+      ['cal', '3333', 'accepted'],
+    ]);
+  });
+
+  it('ignores a listed card even when the Accounts tab accepted it, as the old filter dropped it', () => {
+    const vault = withCal({ ignoredCardNumbers: ['2222', '3333'] });
+    vault.accountRecords = [
+      record('cal', 'cal-1', '2222', 'accepted'),
+      record('cal', 'cal-1', '3333', 'pending'),
+    ];
+
+    expect(statuses(migrateLegacyAccountFilters(vault))).toEqual([
+      ['cal', '2222', 'ignored'],
       ['cal', '3333', 'ignored'],
     ]);
+  });
+
+  it('drops Isracard and Amex entries that are not four digits, which no card could match', () => {
+    const vault = defaultVault();
+    const card = { ownerId: 'o', password: 'p', last6Digits: '123456' };
+    vault.isracardAccounts.push({
+      id: 'isr-1',
+      ...card,
+      options: { ignoredCardNumbers: ['123456', '3333'] },
+    });
+    vault.amexAccounts.push({ id: 'amex-1', ...card, options: { acceptedCardNumbers: ['898989'] } });
+
+    const migrated = migrateLegacyAccountFilters(vault);
+
+    expect(statuses(migrated)).toEqual([['isracard', '3333', 'ignored']]);
+    expect(migrated.isracardAccounts[0]!.options).toBeUndefined();
+    expect(migrated.amexAccounts[0]!.options).toBeUndefined();
   });
 
   it('leaves a card listed as both accepted and ignored ignored, as the old filter did', () => {
@@ -111,6 +139,42 @@ describe('migrateLegacyAccountFilters', () => {
       ['poalim', '600-444', 'pending'],
     ]);
     expect(migrated.poalimAccounts[0]!.options).toEqual({ isBusinessAccount: true });
+  });
+
+  it('keeps Poalim ignored entries that match no account yet, and applies them once one exists', () => {
+    const vault = defaultVault();
+    vault.poalimAccounts.push({
+      id: 'poalim-1',
+      userCode: 'u',
+      password: 'p',
+      options: { ignoredAccountNumbers: ['222', '333'], ignoredBranchNumbers: ['700'] },
+    });
+    vault.accountRecords = [record('poalim', 'poalim-1', '600-333', 'accepted')];
+
+    const migrated = migrateLegacyAccountFilters(vault);
+    expect(statuses(migrated)).toEqual([['poalim', '600-333', 'ignored']]);
+    expect(migrated.poalimAccounts[0]!.options).toEqual({
+      ignoredAccountNumbers: ['222'],
+      ignoredBranchNumbers: ['700'],
+    });
+    // Waiting entries alone are not a change, so opening the vault again moves nothing.
+    expect(migrateLegacyAccountFilters(migrated)).toBe(migrated);
+
+    // Poalim lists 600-222 and 700-555: they are registered as pending, then take the lists' status.
+    const discovered = migrateLegacyAccountFilters({
+      ...migrated,
+      accountRecords: [
+        ...migrated.accountRecords,
+        record('poalim', 'poalim-1', '600-222', 'pending'),
+        record('poalim', 'poalim-1', '700-555', 'pending'),
+      ],
+    });
+    expect(statuses(discovered)).toEqual([
+      ['poalim', '600-333', 'ignored'],
+      ['poalim', '600-222', 'ignored'],
+      ['poalim', '700-555', 'ignored'],
+    ]);
+    expect(discovered.poalimAccounts[0]!.options).toEqual({});
   });
 
   it('returns the same vault when there is nothing to move, so it runs once', () => {

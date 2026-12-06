@@ -44,11 +44,26 @@ describe('scrapePayoneer with an account gate', () => {
     ]);
   });
 
-  it('reads nothing for an ignored account', async () => {
-    const data = await scrapePayoneer(CREDS, FROM, TO, () => {}, async () => new Set(['777']));
+  it('reads nothing for an ignored account, and shows it as ignored', async () => {
+    const emitted: unknown[] = [];
+    const data = await scrapePayoneer(
+      CREDS,
+      FROM,
+      TO,
+      msg => emitted.push(msg),
+      async () => new Set(['777']),
+    );
 
     expect(data).toEqual({ accountId: '777', items: [] });
     expect(calls).toEqual(['close']);
+    expect(emitted).toEqual([
+      {
+        type: 'task-account-vault-checked',
+        sourceId: 'payoneer-1',
+        accountId: '777',
+        status: 'ignored',
+      },
+    ]);
   });
 
   it('signs out when the gate gives up', async () => {

@@ -84,6 +84,19 @@ const financialAccountSchema = z
   // The server reads a bank account together with its bank details, so both numbers are
   // needed for one; asking here puts the message next to the field.
   .superRefine((values, context) => {
+    // An account has one tax category per currency: the server refuses a second row for it.
+    const seen = new Set<string>();
+    for (const [index, { currency }] of values.currencies.entries()) {
+      if (seen.has(currency)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['currencies', index, 'currency'],
+          message: `${currency} is already listed`,
+        });
+      }
+      seen.add(currency);
+    }
+
     if (values.type !== FinancialAccountType.BankAccount) return;
     for (const [field, label] of [
       ['bankNumber', 'Bank number'],
@@ -316,7 +329,11 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     };
 
     const addCurrency = (): void => {
-      currenciesFieldArray.append({ currency: Currency.Usd, taxCategoryId: '' });
+      // Start the new row on a currency the account doesn't list yet.
+      const listed = new Set((watch('currencies') ?? []).map(row => row.currency));
+      const currency =
+        [Currency.Usd, ...Object.values(Currency)].find(c => !listed.has(c)) ?? Currency.Usd;
+      currenciesFieldArray.append({ currency, taxCategoryId: '' });
     };
 
     const removeCurrency = (index: number): void => {

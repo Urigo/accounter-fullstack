@@ -286,12 +286,17 @@ const SUMMARY_FULL_SUPPLIER_NAMES_OUTBOUND = new Set(['TOTAL FOR DATE', 'CASH AD
 const SUMMARY_SUPPLIER_NAMES = new Set(['סך חיוב בש"ח:', 'סך חיוב  ב-$:']);
 const CARD_FEE_SUPPLIER_NAMES = new Set(['דמי כרטיס הנחה', 'פועלים- דמי כרט']);
 
-/** Whether a `numeric` column holding this value equals zero; null when the value is NULL. */
+/**
+ * Whether a `numeric(_, 2)` column holding this value equals zero; null when the value is NULL.
+ * The column rounds what it stores to two places, and the trigger compares the stored value, so a
+ * fee of `0.004` is zero to it.
+ */
 function numericIsZero(value: unknown): boolean | null {
-  if (typeof value === 'number') return value === 0;
-  if (typeof value !== 'string') return null;
-  const parsed = parseDecimal(value);
-  return parsed === null ? null : parsed.digits === 0n;
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'number' && !Number.isFinite(value)) return null;
+  const parsed = parseDecimal(String(value));
+  if (parsed === null) return null;
+  return multiplyRounded(parsed, { digits: 1n, scale: 0 }, 2).digits === 0n;
 }
 
 /**

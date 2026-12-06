@@ -7,13 +7,16 @@ import type { MissingAccount } from '../../shared/ws-protocol.js';
 function accountsTabUrl(accounterWebUrl: string, businessId: string): URL | null {
   let base: URL;
   try {
-    // A trailing slash makes the business path relative to the whole address, so an Accounter
-    // served under a sub-path keeps it.
-    base = new URL(accounterWebUrl.endsWith('/') ? accounterWebUrl : `${accounterWebUrl}/`);
+    base = new URL(accounterWebUrl);
   } catch {
     return null;
   }
   if (base.protocol !== 'http:' && base.protocol !== 'https:') return null;
+  // A trailing slash on the path makes the business path relative to all of it, so an Accounter
+  // served under a sub-path keeps it. A query or fragment in the address has no place in the link.
+  base.search = '';
+  base.hash = '';
+  if (!base.pathname.endsWith('/')) base.pathname = `${base.pathname}/`;
 
   const url = new URL(`businesses/${encodeURIComponent(businessId)}`, base);
   url.search = new URLSearchParams({ tab: 'accounts' }).toString();

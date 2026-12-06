@@ -125,7 +125,8 @@ export async function startRun(
         }
         return {
           task,
-          result: {
+          // What went through before the failure still counts towards the run.
+          result: (e instanceof UploadError && e.partialResult) || {
             inserted: 0,
             skipped: 0,
             insertedIds: [],

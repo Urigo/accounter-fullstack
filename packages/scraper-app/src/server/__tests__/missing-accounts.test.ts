@@ -41,6 +41,17 @@ describe('combineMissingAccounts', () => {
       accounts: [bare('BANK_ACCOUNT', '1'), bare('CREDIT_CARD', '1')],
     });
   });
+
+  it('keeps one number at two branches apart, as each needs its own fix', () => {
+    const at = (branchNumber: number | null): MissingAccount => ({
+      ...bare('BANK_ACCOUNT', '111'),
+      bankNumber: 12,
+      branchNumber,
+    });
+    expect(
+      combineMissingAccounts([refused(at(532), at(600)), refused(at(600), at(null))])?.accounts,
+    ).toEqual([at(532), at(600)]);
+  });
 });
 
 describe('accountsNotSetUpError', () => {

@@ -159,9 +159,16 @@ export async function scrapeOtsarHahayal(
       gate && foreignIds.length > 0
         ? await gate([{ sourceType: 'otsar-hahayal', payload: foreignIds }])
         : new Set<string>();
-    const foreignData = allForeignData.filter(
-      (_, i) => !ignoredForeign.has(`${foreignIds[i]!.branch}-${foreignIds[i]!.account}`),
-    );
+    const foreignData = allForeignData.filter((foreignAccount, i) => {
+      if (!ignoredForeign.has(`${foreignIds[i]!.branch}-${foreignIds[i]!.account}`)) return true;
+      emit({
+        type: 'task-account-vault-checked',
+        sourceId: creds.id,
+        accountId: `${foreignAccount.metadata.branch}-${foreignAccount.metadata.account}-${foreignAccount.metadata.subAccount}`,
+        status: 'ignored',
+      });
+      return false;
+    });
     for (const foreignAccount of foreignData) {
       const accountId = `${foreignAccount.metadata.branch}-${foreignAccount.metadata.account}-${foreignAccount.metadata.subAccount}`;
       emit({
@@ -186,7 +193,15 @@ export async function scrapeOtsarHahayal(
         : new Set<string>();
       const billingMonths = monthsBetween(dateFrom, dateTo);
       for (const card of creditCardsResponse.cards) {
-        if (ignoredCards.has(card.maskedPan)) continue;
+        if (ignoredCards.has(card.maskedPan)) {
+          emit({
+            type: 'task-account-vault-checked',
+            sourceId: creds.id,
+            accountId: card.maskedPan,
+            status: 'ignored',
+          });
+          continue;
+        }
         for (const month of billingMonths) {
           const { data: billingPeriod } = await scraper.getCreditCardTransactions(
             { resourceId: card.resourceId, cardType: card.cardType, debitDay: card.debitDay },

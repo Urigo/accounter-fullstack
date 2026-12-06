@@ -6,10 +6,19 @@ import type { AccountRecord, Vault } from './vault.js';
  * Accounts tab now decides which accounts a source scrapes, so when a vault opens those lists move
  * into it and are cleared:
  *
- * - A listed card or account becomes an Accounts-tab record with that status. One the user already
- *   accepted or ignored in the Accounts tab keeps that; a pending one takes the list's status.
+ * - A listed card or account becomes an Accounts-tab record with that status.
+ *   - An "ignored" list always wins: the old filter dropped a listed card even when the Accounts tab
+ *     had accepted it, so it stays out of the upload.
+ *   - An "accepted" list only fills in a pending record; one the user already accepted or ignored
+ *     in the Accounts tab keeps that.
  * - Poalim's lists name accounts and branches separately, while the Accounts tab knows a Poalim
  *   account as `branch-account`, so they only update Poalim accounts the Accounts tab already has.
+ *   An ignored account or branch that matches none of them stays in the source's options: the old
+ *   filter kept such an account from ever being registered, so it may have no record yet.
+ *   `registerDiscoveredAccounts` runs this again when Poalim lists a new account, which applies
+ *   the entry to it and clears it.
+ * - Isracard and Amex cards are known by their last four digits, so entries that aren't four digits
+ *   could never match a card and are dropped.
  *
  * An "accepted" list used to drop every account it didn't name, silently. Those accounts now come up
  * as pending, so the first run pauses on them until the user accepts or ignores them.
@@ -32,7 +41,9 @@ export function migrateLegacyAccountFilters(vault: Vault): Vault {
     );
     const existing = records[index];
     if (existing) {
-      if (existing.status === 'pending') records[index] = { ...existing, status };
+      if (status === 'ignored' || existing.status === 'pending') {
+        records[index] = { ...existing, status };
+      }
     } else if (create) {
       records.push({ id: randomUUID(), sourceId, sourceType, accountNumber, status });
     }
@@ -48,11 +59,13 @@ export function migrateLegacyAccountFilters(vault: Vault): Vault {
       const { acceptedCardNumbers, ignoredCardNumbers, ...options } = source.options ?? {};
       if (!acceptedCardNumbers && !ignoredCardNumbers) return source;
       changed = true;
+      const usable = (card: string) =>
+        (sourceType !== 'isracard' && sourceType !== 'amex') || /^\d{4}$/.test(card);
       // Ignored first: a card in both lists was dropped, so it stays dropped.
-      for (const card of ignoredCardNumbers ?? []) {
+      for (const card of (ignoredCardNumbers ?? []).filter(usable)) {
         setStatus(sourceType, source.id, card, 'ignored', { create: true });
       }
-      for (const card of acceptedCardNumbers ?? []) {
+      for (const card of (acceptedCardNumbers ?? []).filter(usable)) {
         setStatus(sourceType, source.id, card, 'accepted', { create: true });
       }
       return { ...source, options: Object.keys(options).length > 0 ? options : undefined };
@@ -80,12 +93,15 @@ export function migrateLegacyAccountFilters(vault: Vault): Vault {
     ) {
       return source;
     }
-    changed = true;
     const listed = (list: string[] | undefined, value: string) => list?.includes(value) ?? false;
+    const matchedAccounts = new Set<string>();
+    const matchedBranches = new Set<string>();
     for (const record of vault.accountRecords) {
       if (record.sourceType !== 'poalim' || record.sourceId !== source.id) continue;
       const [branch = '', account = ''] = record.accountNumber.split('-');
       if (listed(ignoredAccountNumbers, account) || listed(ignoredBranchNumbers, branch)) {
+        if (listed(ignoredAccountNumbers, account)) matchedAccounts.add(account);
+        if (listed(ignoredBranchNumbers, branch)) matchedBranches.add(branch);
         setStatus('poalim', source.id, record.accountNumber, 'ignored', { create: false });
       } else if (
         (acceptedAccountNumbers?.length || acceptedBranchNumbers?.length) &&
@@ -95,7 +111,25 @@ export function migrateLegacyAccountFilters(vault: Vault): Vault {
         setStatus('poalim', source.id, record.accountNumber, 'accepted', { create: false });
       }
     }
-    return { ...source, options };
+    // Keep what matched nothing yet, so the account is still ignored once Poalim lists it.
+    const leftAccounts = ignoredAccountNumbers?.filter(a => !matchedAccounts.has(a)) ?? [];
+    const leftBranches = ignoredBranchNumbers?.filter(b => !matchedBranches.has(b)) ?? [];
+    const moved =
+      acceptedAccountNumbers !== undefined ||
+      acceptedBranchNumbers !== undefined ||
+      leftAccounts.length !== (ignoredAccountNumbers?.length ?? 0) ||
+      leftBranches.length !== (ignoredBranchNumbers?.length ?? 0);
+    // Only ignored entries still waiting for their accounts: nothing to move yet.
+    if (!moved) return source;
+    changed = true;
+    return {
+      ...source,
+      options: {
+        ...options,
+        ...(leftAccounts.length > 0 && { ignoredAccountNumbers: leftAccounts }),
+        ...(leftBranches.length > 0 && { ignoredBranchNumbers: leftBranches }),
+      },
+    };
   });
 
   if (!changed) return vault;

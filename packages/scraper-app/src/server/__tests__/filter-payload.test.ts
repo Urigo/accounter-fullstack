@@ -77,6 +77,15 @@ describe('dropIgnored', () => {
     expect((result as DiscountPayload).map(e => e.accountNumber)).toEqual(['222']);
   });
 
+  it('drops an Isracard or Amex card index with no card number, even with nothing ignored', () => {
+    for (const type of ['isracard', 'amex'] as const) {
+      const payload = makeIsracardPayload(['1111', '2222']);
+      payload.CardsTransactionsListBean.cardNumberList[1] = 'no number';
+      const result = dropIgnored(type, payload, new Set());
+      expect(getCardsInPayload(result as IsracardCardsTransactionsList)).toEqual(['1111']);
+    }
+  });
+
   it('returns the payload as is when nothing is ignored', () => {
     const payload = makeCalPayload(['1234']);
     expect(dropIgnored('cal', payload, new Set())).toBe(payload);

@@ -33,17 +33,20 @@ function dropIgnoredIsracardAmex(
  * Drops the accounts and cards the user ignored in the Accounts tab from a card source's
  * payload, by the same identifiers the Accounts tab knows them by (`extractAccountIdentifiers`).
  * Those sources read every card in one call, so an ignored card is read but never uploaded.
+ *
+ * Isracard and Amex also lose any card index whose `cardNumberList` entry has no card number,
+ * whatever is ignored: the upload can't name such a card, and refuses the whole month for it.
  */
 export function dropIgnored(
   type: SourceType,
   payload: ValidatedPayload,
   ignored: ReadonlySet<string>,
 ): ValidatedPayload {
+  if (type === 'isracard' || type === 'amex') {
+    return dropIgnoredIsracardAmex(payload as IsracardCardsTransactionsList, ignored);
+  }
   if (ignored.size === 0) return payload;
   switch (type) {
-    case 'isracard':
-    case 'amex':
-      return dropIgnoredIsracardAmex(payload as IsracardCardsTransactionsList, ignored);
     case 'cal':
       return (payload as CalPayload).filter(e => !ignored.has(e.card));
     case 'max':

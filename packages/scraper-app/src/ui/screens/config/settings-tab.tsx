@@ -60,12 +60,13 @@ export function SettingsTab(): ReactElement {
 
   function handleAccounterWebUrlBlur(e: ChangeEvent<HTMLInputElement>) {
     const value = e.target.value.trim();
-    if (value === (settings?.accounterWebUrl ?? '')) return;
     if (value && !isHttpUrl(value)) {
       setUrlError('Enter an address starting with http:// or https://');
       return;
     }
+    // Cleared first, so going back to the saved value doesn't leave an earlier error showing.
     setUrlError(null);
+    if (value === (settings?.accounterWebUrl ?? '')) return;
     // An empty string clears the setting; leaving the key out would change nothing.
     void autoSave({ accounterWebUrl: value });
   }
