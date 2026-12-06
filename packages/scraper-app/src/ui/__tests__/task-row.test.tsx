@@ -272,3 +272,60 @@ describe('TaskRow — paused for accounts', () => {
     ).toBe(false);
   });
 });
+
+describe('TaskRow — restated transactions to review', () => {
+  const reviewState = {
+    status: 'restatements-pending',
+    pendingRestatements: [
+      { id: 'r1', changedFields: [{ field: 'date', oldValue: '2026-01-02', newValue: '2026-01-01' }] },
+      { id: 'r2', changedFields: [{ field: 'name', oldValue: 'SHOP', newValue: 'SHOP LTD' }] },
+    ],
+  } as TaskState;
+
+  it('shows each change, set to update, and says skipped ones come back', () => {
+    render(<TaskRow sourceId="otsar-1" nickname="Otsar" state={reviewState} />);
+
+    expect(screen.getByText('Needs review')).toBeTruthy();
+    expect(screen.getByText(/offered again on the next scrape/i)).toBeTruthy();
+    expect(screen.getByText('SHOP LTD')).toBeTruthy();
+    const updates = screen.getAllByRole('radio', { name: /update/i }) as HTMLInputElement[];
+    expect(updates.map(r => r.checked)).toEqual([true, true]);
+  });
+
+  it('applies only the changes left on update, once', async () => {
+    const sent: string[][] = [];
+    render(
+      <TaskRow
+        sourceId="otsar-1"
+        nickname="Otsar"
+        state={reviewState}
+        onSubmitRestatements={ids => sent.push(ids)}
+      />,
+    );
+
+    await userEvent.click(screen.getAllByRole('radio', { name: /skip/i })[0]!);
+    await userEvent.click(screen.getByRole('button', { name: /apply \(1 to update\)/i }));
+    expect(sent).toEqual([['r2']]);
+
+    const applying = screen.getByRole('button', { name: /applying/i }) as HTMLButtonElement;
+    expect(applying.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /skip all/i }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it('skips them all', async () => {
+    const sent: string[][] = [];
+    render(
+      <TaskRow
+        sourceId="otsar-1"
+        nickname="Otsar"
+        state={reviewState}
+        onSubmitRestatements={ids => sent.push(ids)}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /skip all/i }));
+    expect(sent).toEqual([[]]);
+  });
+});

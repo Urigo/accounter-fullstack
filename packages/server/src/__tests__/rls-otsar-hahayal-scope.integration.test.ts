@@ -76,7 +76,9 @@ const TABLES: RawTable[] = [
       [A]: '07a50000-0000-4000-8000-0000000003a0',
       [B]: '07a50000-0000-4000-8000-0000000003b0',
     },
-    textColumn: 'masked_pan',
+    // Not a column the update trigger watches (date, name, notes, masked_pan, …): that trigger
+    // syncs the linked transaction and needs tables this role isn't granted.
+    textColumn: 'billing_period',
     insert: `INSERT INTO accounter_schema.otsar_hahayal_creditcard_transactions (
                id, owner_id, resource_id, masked_pan, card_type, billing_period, date,
                charge_date, name, deal_amount, charge_amount, notes, wallet_type,

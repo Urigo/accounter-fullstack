@@ -4,6 +4,7 @@ import { HttpResponse } from 'msw';
 import { graphql } from 'msw/graphql';
 import { createUploadClient } from '../graphql/client.js';
 import { UploadError } from '../graphql/upload-error.js';
+import type { OtsarHahayalCreditCardData } from '../scrapers/otsar-hahayal.js';
 import { makeMaxAccount } from './fixtures/max.js';
 
 const MOCK_URL = 'http://localhost:4000/graphql';
@@ -767,5 +768,121 @@ describe('accountsSetUp', () => {
     expect(result.missing).toEqual([
       { accountNumber: '111', accountType: 'BANK_ACCOUNT', reason: 'NO_BANK_DETAILS', setUpAs: null },
     ]);
+  });
+});
+
+describe('Otsar HaHayal credit-card restatements', () => {
+  const card = { resourceId: 'res-1', maskedPan: '1234', cardType: 1 };
+  const deal = (name: string, date: string) => ({
+    date,
+    chargeDate: '2026-02-10',
+    name,
+    dealAmount: 10,
+    chargeAmount: 10,
+    notes: '',
+    walletType: 0,
+    chargeCurrency: 'ILS',
+    dealCurrency: 'ILS',
+    counter: 0,
+  });
+  // Two groups, so the index the server answers with runs across the flattened upload.
+  const creditCardData = [
+    { card, dealGroup: 'localDeals', transactions: [deal('SHOP A', '2026-01-01')] },
+    {
+      card,
+      dealGroup: 'dollarDeals',
+      transactions: [deal('SHOP B', '2026-01-02'), deal('SHOP C LTD', '2026-01-03')],
+    },
+  ] as unknown as OtsarHahayalCreditCardData[];
+
+  it('returns each pending restatement with the uploaded transaction it pairs with', async () => {
+    const changedFields = [{ field: 'name', oldValue: 'SHOP C', newValue: 'SHOP C LTD' }];
+    server.use(
+      graphql
+        .link(MOCK_URL)
+        .mutation('UploadOtsarHahayalCreditCardTransactions', () =>
+          HttpResponse.json({
+            data: {
+              uploadOtsarHahayalCreditCardTransactions: {
+                ...MOCK_RESULT,
+                pendingRestatements: [{ id: 'stored-1', incomingIndex: 2, changedFields }],
+              },
+            },
+          }),
+        ),
+    );
+
+    const result = await client().uploadOtsarCreditCard(creditCardData);
+
+    expect(result.inserted).toBe(MOCK_RESULT.inserted);
+    expect(result.pendingRestatements).toEqual([
+      {
+        id: 'stored-1',
+        changedFields,
+        restatement: {
+          storedId: 'stored-1',
+          transaction: expect.objectContaining({
+            name: 'SHOP C LTD',
+            maskedPan: '1234',
+            dealGroup: 'dollarDeals',
+          }),
+        },
+      },
+    ]);
+  });
+
+  it('treats a missing pendingRestatements as none', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadOtsarHahayalCreditCardTransactions', () =>
+        HttpResponse.json({
+          data: {
+            uploadOtsarHahayalCreditCardTransactions: { ...MOCK_RESULT, pendingRestatements: null },
+          },
+        }),
+      ),
+    );
+
+    const result = await client().uploadOtsarCreditCard(creditCardData);
+    expect(result.pendingRestatements).toEqual([]);
+  });
+
+  it('applies the approved restatements', async () => {
+    let variables: unknown;
+    server.use(
+      graphql
+        .link(MOCK_URL)
+        .mutation('ApplyOtsarHahayalCreditCardRestatements', ({ variables: v }) => {
+          variables = v;
+          return HttpResponse.json({
+            data: { applyOtsarHahayalCreditCardRestatements: MOCK_RESULT },
+          });
+        }),
+    );
+    const restatements = [
+      {
+        storedId: 'stored-1',
+        transaction: {
+          resourceId: 'res-1',
+          maskedPan: '1234',
+          cardType: 1,
+          dealGroup: 'localDeals',
+          date: '2026-01-01',
+          chargeDate: '2026-02-10',
+          name: 'SHOP A',
+          dealAmount: 10,
+          chargeAmount: 10,
+          notes: '',
+          walletType: 0,
+          chargeCurrency: 'ILS',
+          dealCurrency: 'ILS',
+          counter: 0,
+        },
+      },
+    ];
+
+    const result = await client().applyOtsarCreditCardRestatements(restatements);
+
+    expect(variables).toEqual({ restatements });
+    expect(result).toEqual(MOCK_RESULT);
   });
 });

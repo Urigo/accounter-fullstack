@@ -1,3 +1,5 @@
+import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { withScraperUploadErrors } from '../helpers/upload-error.helper.js';
 import { ScraperAccountSetupProvider } from '../providers/account-setup.provider.js';
 import { IsracardAmexScraperIngestionProvider } from '../providers/isracard-amex-scraper-ingestion.provider.js';
@@ -95,6 +97,20 @@ export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
         injector
           .get(OtsarHahayalScraperIngestionProvider)
           .uploadOtsarHahayalCreditCardTransactions(transactions),
+      ),
+
+    applyOtsarHahayalCreditCardRestatements: (_, { restatements }, { injector }) =>
+      withScraperUploadErrors('applyOtsarHahayalCreditCardRestatements', () =>
+        // One transaction for the source updates and the approval reset: if any step fails, nothing
+        // is committed, so a retry still finds the restatements and re-flags their charges.
+        injector.get(TenantAwareDBClient).transaction(async client => {
+          const { restatedChargeIds, ...result } = await injector
+            .get(OtsarHahayalScraperIngestionProvider)
+            .applyOtsarHahayalCreditCardRestatements(restatements, client);
+          // A restatement rewrites an existing transaction (date, description): re-flag its charge.
+          await degradeChargesAccountantApproval(injector, restatedChargeIds);
+          return result;
+        }),
       ),
 
     uploadLeumiIlsTransactions: (_, { transactions }, { injector }) =>

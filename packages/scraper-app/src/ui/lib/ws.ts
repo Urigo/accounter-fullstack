@@ -7,7 +7,14 @@ import type {
 import { ServerMessageSchema } from '../../shared/ws-protocol.js';
 
 export type TaskStatus =
-  'pending' | 'running' | 'done' | 'error' | 'blocked' | 'otp-required' | 'accounts-pending';
+  | 'pending'
+  | 'running'
+  | 'done'
+  | 'error'
+  | 'blocked'
+  | 'otp-required'
+  | 'accounts-pending'
+  | 'restatements-pending';
 
 export type InsertedTransactionSummary = {
   id: string;
@@ -73,6 +80,8 @@ export type TaskState = {
   pendingAccounts?: string[];
   blockedAccounts?: string[];
   otpSourceId?: string;
+  /** While `restatements-pending`: stored transactions the bank restated, awaiting the user. */
+  pendingRestatements?: ChangedTransaction[];
   insertedTransactions?: InsertedTransactionSummary[];
   changedTransactions?: ChangedTransaction[];
   accountSteps?: AccountStep[];
@@ -205,6 +214,20 @@ export function useRunSocket(): UseRunSocketResult {
               status: 'running',
               pendingAccounts: undefined,
               missingAccounts: undefined,
+            });
+            break;
+          case 'task-restatements-pending':
+            next.set(msg.sourceId, {
+              ...get(msg.sourceId),
+              status: 'restatements-pending',
+              pendingRestatements: msg.restatements,
+            });
+            break;
+          case 'task-restatements-resolved':
+            next.set(msg.sourceId, {
+              ...get(msg.sourceId),
+              status: 'running',
+              pendingRestatements: undefined,
             });
             break;
           case 'otp-required':

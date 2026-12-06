@@ -254,6 +254,42 @@ describe('Run screen', () => {
     expect(screen.queryByRole('link', { name: /create in accounter/i })).toBeNull();
   });
 
+  it('task-restatements-pending → asks which to update; apply answers the server', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url === '/api/vault/settings'
+            ? { fetchBankOfIsraelRates: false }
+            : [{ id: 'src-1', type: 'otsar-hahayal', username: 'u', password: 'p' }],
+      }) as Response),
+    );
+    render(<RunWithSocket />);
+    await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
+
+    push({ type: 'task-running', sourceId: 'src-1' });
+    push({
+      type: 'task-restatements-pending',
+      sourceId: 'src-1',
+      restatements: [
+        { id: 'r1', changedFields: [{ field: 'date', oldValue: '2026-01-02', newValue: '2026-01-01' }] },
+      ],
+    });
+
+    await waitFor(() => expect(screen.getByText('Needs review')).toBeTruthy());
+    await userEvent.click(screen.getByRole('button', { name: /apply/i }));
+    expect(ws().sent).toContainEqual({
+      type: 'restatements-submit',
+      sourceId: 'src-1',
+      updateIds: ['r1'],
+    });
+
+    push({ type: 'task-restatements-resolved', sourceId: 'src-1' });
+    await waitFor(() => expect(screen.getByText('Running…')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /skip all/i })).toBeNull();
+  });
+
   it('task-blocked → TaskRow shows yellow with account IDs', async () => {
     render(<RunWithSocket />);
     await waitFor(() => screen.getByRole('button', { name: /^run$/i }));

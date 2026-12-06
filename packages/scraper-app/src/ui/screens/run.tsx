@@ -251,6 +251,9 @@ export function Run({
                 rerunDisabled={runStatus === 'running'}
                 onRecheck={() => send({ type: 'accounts-recheck', sourceId })}
                 onCancelPending={() => send({ type: 'accounts-cancel', sourceId })}
+                onSubmitRestatements={updateIds =>
+                  send({ type: 'restatements-submit', sourceId, updateIds })
+                }
               />
             );
           })}
