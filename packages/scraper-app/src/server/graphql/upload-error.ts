@@ -5,6 +5,7 @@ import {
   type MissingAccount,
   type MissingAccounts,
 } from '../../shared/ws-protocol.js';
+import type { ScraperUploadResult } from './client.js';
 
 /**
  * A failed upload to the Accounter server, with a message meant for the task row.
@@ -23,6 +24,12 @@ export class UploadError extends Error {
 
   /** The accounts the server refused the upload for because they aren't set up in Accounter. */
   readonly missingAccounts?: MissingAccounts;
+
+  /**
+   * What the task uploaded before it failed, when some of its uploads went through: the run's
+   * totals and history count those rows, which are in Accounter.
+   */
+  partialResult?: ScraperUploadResult;
 
   constructor(
     message: string,

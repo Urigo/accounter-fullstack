@@ -477,20 +477,24 @@ function buildTask(
             }
           }
 
-          const missing = combineMissingAccounts(notSetUp);
-          if (missing) {
-            throw accountsNotSetUpError(
-              withLeumiDetails(missing, { ilsData, foreignData, creditCardData }),
-            );
-          }
-
-          return {
+          const result = {
             inserted: totalInserted,
             skipped: totalSkipped,
             insertedIds: allIds,
             insertedTransactions,
             changedTransactions,
           };
+          const missing = combineMissingAccounts(notSetUp);
+          if (missing) {
+            const error = accountsNotSetUpError(
+              withLeumiDetails(missing, { ilsData, foreignData, creditCardData }),
+            );
+            // The accounts that are set up were stored before the refused ones failed the task.
+            error.partialResult = result;
+            throw error;
+          }
+
+          return result;
         } catch (err) {
           console.error({ err }, '[task] Leumi scrape error');
           throw err;
