@@ -31,9 +31,15 @@ export const PoalimAccountSchema = z.object({
       acceptedAccountNumbers: z.array(z.string()).optional(),
       /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedBranchNumbers: z.array(z.string()).optional(),
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /**
+       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * An entry no known account matches stays until Poalim lists that account.
+       */
       ignoredAccountNumbers: z.array(z.string()).optional(),
-      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
+      /**
+       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * An entry no known account matches stays until Poalim lists that account.
+       */
       ignoredBranchNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -59,6 +65,7 @@ export const IsracardAmexAccountSchema = z.object({
       acceptedCardNumbers: z.array(z.string()).optional(),
       /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Ported from `scraper-local-app` and kept so saving a source keeps it; nothing reads it. */
       cardNumberMapping: z.record(z.string(), z.string()).optional(),
     })
     .optional(),

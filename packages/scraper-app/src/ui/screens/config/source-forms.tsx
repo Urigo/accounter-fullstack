@@ -87,10 +87,14 @@ export function PoalimForm({ initial = {}, onSave, onCancel }: PoalimFormProps):
     <form
       onSubmit={e => {
         e.preventDefault();
+        // Ignored entries an older vault listed, still waiting for Poalim to list their accounts.
+        const { ignoredAccountNumbers, ignoredBranchNumbers } = initial.options ?? {};
         const opts = {
           isBusinessAccount: fields.isBusinessAccount ?? false,
           fetchSecurities: fields.fetchSecurities ?? false,
           fetchDepositsTaxEvents: fields.fetchDepositsTaxEvents ?? false,
+          ...(ignoredAccountNumbers && { ignoredAccountNumbers }),
+          ...(ignoredBranchNumbers && { ignoredBranchNumbers }),
         };
         const hasOpts = Object.values(opts).some(v => v !== undefined);
         onSave({
