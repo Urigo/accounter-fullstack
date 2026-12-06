@@ -127,6 +127,18 @@ describe('Cal', () => {
     expect(uploadClient.uploadCal).toHaveBeenCalledTimes(1);
   });
 
+  it('never signs in for a card ignored in the Accounts tab', async () => {
+    vault.accountRecords = [record('cal', '4321', 'ignored')];
+    const run = await startRun(app, ['cal-1']);
+    const checked = await run.next('task-account-vault-checked');
+    await run.next('task-done');
+    run.close();
+
+    expect(checked).toMatchObject({ accountId: '4321', status: 'ignored' });
+    expect(scrapeCalMock).not.toHaveBeenCalled();
+    expect(uploadClient.uploadCal).not.toHaveBeenCalled();
+  });
+
   it('uploads none of a card ignored in the Accounts tab', async () => {
     vault.calAccounts[0]!.last4Digits = '';
     scrapeCalMock.mockResolvedValue([
