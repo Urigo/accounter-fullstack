@@ -29,6 +29,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     header: ({ table }) => (
       <div className="flex flex-row gap-1 items-center">
         <Checkbox
+          className="border-gray-400"
           checked={
             table.getIsAllPageRowsSelected() ||
             (table.getIsSomePageRowsSelected() && 'indeterminate')
@@ -40,8 +41,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
       </div>
     ),
     cell: ({ row }) => (
-      <div className="flex flex-col gap-2 items-center">
+      <div className="flex items-center gap-2">
         <Checkbox
+          className="border-gray-400"
           checked={row.getIsSelected()}
           onCheckedChange={value => row.toggleSelected(!!value)}
           aria-label="Select row"
@@ -149,7 +151,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     cell: ({ row }) => {
       const isExpanded = row.getIsExpanded();
       return (
-        <div className="flex flex-col gap-2 items-center">
+        <div className="flex items-center gap-1">
           <ChargeActionsMenu
             chargeId={row.original.id}
             chargeType={row.original.type}

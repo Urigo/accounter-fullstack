@@ -20,3 +20,8 @@ their screens the same way. The rows render as a transition, in slices, so the p
 responsive while they do. A charge's details, opened alone or with expand all, show as soon as
 they arrive too, opening or selecting a row renders only that row, and a page opened at All Charges downloads the screen's code alongside the app's
 own instead of after it. The missing-info filter gets a Select all.
+
+Charge rows are about half as tall (107 → 57 px with typical data): tags are single-line pills
+with their parent path on hover, the row's actions sit side by side, the checkbox sits beside the
+accountant status, the type icon is smaller and the date range is one short line. The list sits on
+white, unticked checkboxes have a darker border, and selected rows are tinted blue.

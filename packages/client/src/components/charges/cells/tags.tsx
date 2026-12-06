@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactElement } from 'react';
+import { cn } from '@/lib/utils.js';
 import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
-import { ConfirmMiniButton, ListCapsule, SimilarChargesByIdModal } from '../../common/index.js';
+import { ConfirmMiniButton, SimilarChargesByIdModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import type { SavedCharge } from '../charges-table.js';
 
@@ -69,21 +70,29 @@ export const Tags = ({
   return (
     <>
       <Indicator inline size={12} disabled={!isMissing} color="red">
-        <ListCapsule
-          items={tags.map(t => (
-            <div key={t.id} className="flex items-center gap-4">
-              {/* `break-words`, not `wrap-anywhere`: wrap tag names only between words.
-                  `wrap-anywhere` lets the column shrink to one character, splitting words apart. */}
-              <div className="break-words">
-                {t.namePath && (
-                  <div className="text-xs opacity-65">{`${t.namePath.join(' > ')} >`}</div>
+        {/* Pills that wrap side by side rather than a stacked list: a row is as tall as its
+            tallest cell, and one tag with its parent path took four lines. The path is in the
+            pill's tooltip. */}
+        {tags.length > 0 ? (
+          <ul className="flex flex-wrap gap-1">
+            {tags.map(t => (
+              <li
+                key={t.id}
+                title={t.namePath?.length ? [...t.namePath, t.name].join(' > ') : undefined}
+                className={cn(
+                  'max-w-48 truncate rounded-full border px-2.5 py-0.5 text-sm font-medium whitespace-nowrap text-gray-900',
+                  hasAlternative
+                    ? 'border-dashed border-yellow-500 bg-yellow-100'
+                    : 'border-gray-200 bg-gray-100',
                 )}
-                <div className="text-sm">{t.name}</div>
-              </div>
-            </div>
-          ))}
-          extraClassName={hasAlternative ? 'bg-yellow-400' : undefined}
-        />
+              >
+                {t.name}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="block min-h-6 min-w-12" />
+        )}
       </Indicator>
       {hasAlternative && (
         <ConfirmMiniButton

@@ -56,13 +56,22 @@ export type DateProps = {
   mostMaxDate?: TimelessDateString;
 };
 
+/** `dd/MM`, or `dd/MM/yy` when the range spans years: the range is a hint, kept to one line. */
+function rangeLabel(from: TimelessDateString, to: TimelessDateString): string {
+  const pattern = from.slice(0, 4) === to.slice(0, 4) ? 5 : 8;
+  return `${formatTimelessDate(from).slice(0, pattern)} – ${formatTimelessDate(to).slice(0, pattern)}`;
+}
+
 export const DateCell = ({ date, mostMinDate, mostMaxDate }: DateProps): ReactElement => {
   return (
     <>
       <div>{date && formatTimelessDate(date)}</div>
       {mostMinDate && mostMaxDate && mostMinDate !== mostMaxDate ? (
-        <div className="text-xs text-gray-500">
-          ({formatTimelessDate(mostMinDate)} - {formatTimelessDate(mostMaxDate)})
+        <div
+          className="text-xs whitespace-nowrap text-gray-500"
+          title={`${formatTimelessDate(mostMinDate)} – ${formatTimelessDate(mostMaxDate)}`}
+        >
+          {rangeLabel(mostMinDate, mostMaxDate)}
         </div>
       ) : null}
     </>

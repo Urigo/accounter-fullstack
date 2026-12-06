@@ -332,7 +332,12 @@ export function ChargesList({
             </div>
             <DownloadChargesCsv chargeIds={exportIds} />
           </div>
-          <div className="overflow-hidden rounded-md border w-full" {...approach}>
+          {/* White, like a card on the page's grey: on grey, an unticked checkbox and the hover
+              tint were barely visible. */}
+          <div
+            className="overflow-hidden rounded-md border w-full bg-white dark:bg-gray-950"
+            {...approach}
+          >
             <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
               <TableHeader>
                 {table.getHeaderGroups().map(headerGroup => (
@@ -396,6 +401,7 @@ export function ChargesList({
 const ChargesListRow = memo(function ChargesListRow({
   row,
   expanded,
+  selected,
   expandAll,
   batchDetails,
   refreshCharge,
@@ -432,7 +438,11 @@ const ChargesListRow = memo(function ChargesListRow({
   return (
     <>
       <TableRow
-        className={cn('w-fit max-w-full', dropClassName)}
+        className={cn(
+          'w-fit max-w-full data-[state=selected]:bg-blue-50 dark:data-[state=selected]:bg-blue-950/40',
+          dropClassName,
+        )}
+        data-state={selected ? 'selected' : undefined}
         data-charge-id={row.original.id}
         {...drop.dropProps}
       >
