@@ -13,7 +13,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * Only fields the insert trigger derives from the source row are touched — the transaction keeps
  * its charge, business, overrides and `is_fee` flag (which a user may have changed). When the
  * restated row carries a different `masked_pan`, the account is re-resolved with the insert
- * trigger's lookup, so the transaction follows the card it was charged on.
+ * trigger's lookup, so the transaction follows the card it was charged on. A source row with no
+ * transaction (inserted with triggers off) is left alone: there is nothing to sync.
  *
  * Idempotent. Rollback (the migrator has no down step):
  *   DROP TRIGGER IF EXISTS update_otsar_hahayal_creditcard_transaction
@@ -30,6 +31,17 @@ export default {
         currency_var   accounter_schema.currency;
         account_id_var UUID;
     BEGIN
+        -- Nothing to sync for a row without a transaction (e.g. inserted with triggers off), so
+        -- its edits must not depend on the lookups below succeeding.
+        IF NOT EXISTS (
+          SELECT 1
+          FROM accounter_schema.transactions
+          WHERE origin_key = NEW.id::TEXT
+            AND source_origin = 'OTSAR_HAHAYAL_CREDIT_CARD'
+        ) THEN
+          RETURN NEW;
+        END IF;
+
         IF NEW.masked_pan IS DISTINCT FROM OLD.masked_pan THEN
           SELECT id
           INTO account_id_var
