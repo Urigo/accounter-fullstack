@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 
 vi.mock('../../utils/sleep.js', () => ({ sleep: vi.fn(async () => undefined) }));
 
@@ -35,7 +36,6 @@ const TRANSACTIONS_RESPONSE = {
 };
 
 /** Lets the microtasks and timers queued so far run, so late rejections have a chance to surface. */
-const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 const CLOSED = 'Target page, context or browser has been closed';
 
@@ -53,9 +53,10 @@ function deferred() {
  * settles once the button is clicked: the dashboard URL, the error banner or the password-change
  * form (`timeout`: all of them time out). The waiters that lose reject after the winner settled
  * (one timer tick later), as Playwright's do when the page goes away, and so do all of them when
- * the click fails (`clickError`): vitest fails the run on an unhandled rejection, so a loser that
- * nobody handles shows up as a failure. `evaluate` stands in for the in-page `fetch` and answers
- * by URL.
+ * the click fails (`clickError`). The login waiters (`waitForURL` and the locators' `waitFor`) are
+ * `untrackedFn`s, not `vi.fn`s: a spy marks the promises it returns as handled, which would hide a
+ * loser that `discount` drops. Assert on their `recorder`. `evaluate` stands in for the in-page
+ * `fetch` and answers by URL.
  */
 function fakePage({
   outcome = 'dashboard' as Outcome | 'timeout',
@@ -100,7 +101,7 @@ function fakePage({
           throw clickError;
         }
       }),
-      waitFor: vi.fn(async (): Promise<void> => {
+      waitFor: untrackedFn(async (_options?: unknown): Promise<void> => {
         if (selector === ERROR_BANNER) {
           return loginWaiter('error');
         }
@@ -121,7 +122,7 @@ function fakePage({
       }
       return locators.get(selector)!;
     }),
-    waitForURL: vi.fn(async (_url: unknown, _options: unknown) => loginWaiter('dashboard')),
+    waitForURL: untrackedFn(async (_url: unknown, _options: unknown) => loginWaiter('dashboard')),
     waitForLoadState: vi.fn(async (state: string, _options: unknown) => {
       calls.push(`waitForLoadState ${state}`);
     }),
@@ -177,15 +178,18 @@ describe('discount: login flow', () => {
 
     await discount(page, credentials);
 
-    expect(locator('#tzId').waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 10_000 });
+    expect(locator('#tzId').waitFor.recorder).toHaveBeenCalledWith({
+      state: 'visible',
+      timeout: 10_000,
+    });
     expect(locator('.sendBtn').click).toHaveBeenCalledWith({ timeout: 10_000 });
     // 'commit': a slow `load` must not fail a login that has reached the dashboard URL.
-    expect(mock.waitForURL).toHaveBeenCalledWith(expect.any(Function), {
+    expect(mock.waitForURL.recorder).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 30_000,
       waitUntil: 'commit',
     });
     for (const selector of [ERROR_BANNER, CHANGE_PASSWORD_FORM]) {
-      expect(locator(selector).waitFor).toHaveBeenCalledWith({
+      expect(locator(selector).waitFor.recorder).toHaveBeenCalledWith({
         state: 'visible',
         timeout: 30_000,
       });
@@ -199,7 +203,7 @@ describe('discount: login flow', () => {
 
     await discount(page, credentials);
 
-    const isDashboard = mock.waitForURL.mock.calls[0]![0] as (url: URL) => boolean;
+    const isDashboard = mock.waitForURL.recorder.mock.calls[0]![0] as (url: URL) => boolean;
     expect(isDashboard(new URL('https://start.telebank.co.il/apollo/#/MY_ACCOUNT_HOMEPAGE'))).toBe(
       true,
     );
@@ -274,7 +278,9 @@ describe('discount: login flow', () => {
 
   it('lets a missing login form through as the raw timeout', async () => {
     const { page, locator } = fakePage();
-    locator('#tzId').waitFor.mockRejectedValueOnce(new Error('Timeout 10000ms exceeded.'));
+    locator('#tzId').waitFor.mockImplementation(async () => {
+      throw new Error('Timeout 10000ms exceeded.');
+    });
 
     await expect(discount(page, credentials)).rejects.toThrow('Timeout 10000ms exceeded.');
   });
@@ -339,23 +345,27 @@ describe('discount: login errors', () => {
 });
 
 describe('discount: losing login waiters', () => {
-  // The waiters that lose the race reject when the page goes away. Vitest fails the run on an
-  // unhandled rejection, so these pass only if every one of them is handled.
+  // The waiters that lose the race reject when the page goes away. They are `untrackedFn`s, so a
+  // loser that `discount` does not handle is a real unhandled rejection, which the tracker reports.
   it.each(['dashboard', 'error', 'password-change'] as const)(
     'leaves no unhandled rejection when %s wins and the others fail afterwards',
     async outcome => {
+      const unhandled = trackUnhandledRejections();
       const { page } = fakePage({ outcome });
 
       await discount(page, credentials).catch(() => {});
-      await flush();
+
+      await unhandled.expectNone();
     },
   );
 
   it('leaves no unhandled rejection when the click fails and every waiter fails after it', async () => {
+    const unhandled = trackUnhandledRejections();
     const { page } = fakePage({ clickError: new Error('Timeout 10000ms exceeded.') });
 
     await expect(discount(page, credentials)).rejects.toThrow(/^Timeout 10000ms exceeded\.$/);
-    await flush();
+
+    await unhandled.expectNone();
   });
 });
 

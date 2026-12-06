@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 
 const readline = vi.hoisted(() => ({ createInterface: vi.fn() }));
 vi.mock('node:readline/promises', () => readline);
@@ -21,9 +22,6 @@ const credentials = { userCode: 'USER1', password: 'secret' };
 const account = { bankNumber: 12, branchNumber: 345, accountNumber: 678901 };
 
 const CLOSED = 'Target page, context or browser has been closed';
-
-/** Lets the microtasks and timers queued so far run, so late rejections have a chance to surface. */
-const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 /** A promise settled from outside. */
 function deferred<T = void>() {
@@ -98,14 +96,15 @@ function fakeTab({
  * Playwright's: `waitForURL` starts when called and settles once a submitting element is clicked
  * (see `SUBMITTING`), moving `url()` on to the next of `nextUrls`. When that click fails, the URL
  * wait rejects after the click did (one timer tick later), as Playwright's does when the page goes
- * away: vitest fails the run on an unhandled rejection, so a waiter nobody handles shows up as a
- * failure. `navigation: 'timeout'` makes the URL wait time out instead.
+ * away. `navigation: 'timeout'` makes the URL wait time out instead.
  *
  * `#linkToHomePage` is waited for as the outcome of Enter on the replace-password form, and
  * rejects after a failed key press the same way. `evaluate` runs the in-page function against a
  * stubbed `window` when it takes no argument (the REST context lookup) and otherwise stands in for
  * the in-page `fetch`. `pending()` is the number of waits that have started and not settled.
- * `mock.waitForURL` and `linkWaitFor` are spies on the two waits that can lose a race.
+ * `mock.waitForURL` and `linkWaitFor` are the two waits that can lose a race: `untrackedFn`s, not
+ * `vi.fn`s (a spy marks the promises it returns as handled, which would hide a waiter the code
+ * under test drops). Assert on their `recorder`.
  */
 function fakePage({
   restContexts = ['/ServerServices'] as unknown[],
@@ -126,18 +125,44 @@ function fakePage({
   let pendingCount = 0;
   const navs: ReturnType<typeof deferred<boolean | 'timeout'>>[] = [];
   const linkPressed = deferred<boolean>();
-  // vitest attaches handlers to the promises its mocks return (to record `settledResults`), which
-  // would hide an unhandled rejection. So the two waits that can lose a race are plain functions,
-  // and these spies only record how they were called.
-  const waitForURL = vi.fn<(predicate: unknown, options: unknown) => void>();
-  const linkWaitFor = vi.fn<(options: unknown) => void>();
-
   const track = <T>(promise: Promise<T>) => {
     pendingCount += 1;
     return promise.finally(() => {
       pendingCount -= 1;
     });
   };
+
+  const waitForURL = untrackedFn((_predicate: unknown, _options: unknown) => {
+    calls.push('start waitForURL');
+    const nav = deferred<boolean | 'timeout'>();
+    navs.push(nav);
+    return track(
+      nav.promise.then(async outcome => {
+        if (outcome === true) {
+          currentUrl = urls.shift() ?? currentUrl;
+          return;
+        }
+        if (outcome === 'timeout') {
+          throw new Error('Timeout 30000ms exceeded.');
+        }
+        // The click failed: reject after it did, as a waiter on a gone page does.
+        await flush();
+        throw new Error(CLOSED);
+      }),
+    );
+  });
+  const linkWaitFor = untrackedFn((_options: unknown) => {
+    calls.push('start waitFor #linkToHomePage');
+    return track(
+      linkPressed.promise.then(async ok => {
+        if (!ok) {
+          // Enter failed: reject after it did, as a waiter on a gone page does.
+          await flush();
+          throw new Error(CLOSED);
+        }
+      }),
+    );
+  });
 
   const locators = new Map<string, ReturnType<typeof makeLocator>>();
   function makeLocator(selector: string) {
@@ -165,19 +190,7 @@ function fakePage({
         }
       }),
       waitFor: (selector === '#linkToHomePage'
-        ? (options: unknown) => {
-            linkWaitFor(options);
-            calls.push('start waitFor #linkToHomePage');
-            return track(
-              linkPressed.promise.then(async ok => {
-                if (!ok) {
-                  // Enter failed: reject after it did, as a waiter on a gone page does.
-                  await flush();
-                  throw new Error(CLOSED);
-                }
-              }),
-            );
-          }
+        ? linkWaitFor
         : vi.fn(async (_options: unknown): Promise<void> => {
             calls.push(`waitFor ${selector}`);
           })) as ReturnType<typeof vi.fn<(options: unknown) => Promise<void>>>,
@@ -198,26 +211,7 @@ function fakePage({
       }
       return locators.get(selector)!;
     }),
-    waitForURL: (predicate: unknown, options: unknown) => {
-      waitForURL(predicate, options);
-      calls.push('start waitForURL');
-      const nav = deferred<boolean | 'timeout'>();
-      navs.push(nav);
-      return track(
-        nav.promise.then(async outcome => {
-          if (outcome === true) {
-            currentUrl = urls.shift() ?? currentUrl;
-            return;
-          }
-          if (outcome === 'timeout') {
-            throw new Error('Timeout 30000ms exceeded.');
-          }
-          // The click failed: reject after it did, as a waiter on a gone page does.
-          await flush();
-          throw new Error(CLOSED);
-        }),
-      );
-    },
+    waitForURL,
     waitForLoadState: vi.fn(async (state: string, _options: unknown) => {
       calls.push(`waitForLoadState ${state}`);
     }),
@@ -360,7 +354,7 @@ describe('hapoalim: business login', () => {
     expect(locator('.submit-btn').click).toHaveBeenCalledWith({ timeout: 30_000 });
     expect(locator('button.next').click).toHaveBeenCalledWith({ timeout: 30_000 });
     // 'commit': a slow `load` must not fail a navigation that has reached its URL.
-    expect(mock.waitForURL).toHaveBeenCalledWith(expect.any(Function), {
+    expect(mock.waitForURL.recorder).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 30_000,
       waitUntil: 'commit',
     });
@@ -398,7 +392,7 @@ describe('hapoalim: business login', () => {
     const { page, mock } = fakePage();
     await hapoalim(page, credentials, { ...business, otpCallback: async () => '1' });
 
-    const moved = mock.waitForURL.mock.calls[0]![0] as (url: URL) => boolean;
+    const moved = mock.waitForURL.recorder.mock.calls[0]![0] as (url: URL) => boolean;
     expect(moved(new URL(BUSINESS_LOGIN_URL))).toBe(false);
     expect(moved(new URL(BIZ_HOME_URL))).toBe(true);
   });
@@ -497,7 +491,7 @@ describe('hapoalim: personal login', () => {
     expect(locator('.login-btn').waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 30_000 });
     expect(locator('#userCode').pressSequentially).toHaveBeenCalledWith('USER1', { timeout: 30_000 });
     expect(locator('.login-btn').click).toHaveBeenCalledWith({ timeout: 30_000 });
-    expect(mock.waitForURL).toHaveBeenCalledWith(expect.any(Function), {
+    expect(mock.waitForURL.recorder).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 30_000,
       waitUntil: 'commit',
     });
@@ -511,9 +505,10 @@ describe('hapoalim: personal login', () => {
 });
 
 describe('hapoalim: losing waiters', () => {
-  // The URL wait that loses to a failing click rejects when the page goes away. Vitest fails the
-  // run on an unhandled rejection, so these pass only if that rejection is handled.
+  // The URL wait that loses to a failing click rejects when the page goes away. The waits are
+  // `untrackedFn`s, so a rejection `hapoalim` does not handle is reported by the tracker.
   it('leaves no unhandled rejection when the business submit click fails', async () => {
+    const unhandled = trackUnhandledRejections();
     const { page } = fakePage({
       clickError: { selector: 'button.next', error: new Error('Timeout 30000ms exceeded.') },
     });
@@ -521,19 +516,21 @@ describe('hapoalim: losing waiters', () => {
     await expect(
       hapoalim(page, credentials, { ...business, otpCallback: async () => '1' }),
     ).rejects.toThrow(/^Timeout 30000ms exceeded\.$/);
-    await flush();
+    await unhandled.expectNone();
   });
 
   it('leaves no unhandled rejection when the personal submit click fails', async () => {
+    const unhandled = trackUnhandledRejections();
     const { page } = fakePage({
       clickError: { selector: '.login-btn', error: new Error('Timeout 30000ms exceeded.') },
     });
 
     await expect(hapoalim(page, credentials)).rejects.toThrow(/^Timeout 30000ms exceeded\.$/);
-    await flush();
+    await unhandled.expectNone();
   });
 
   it('leaves no unhandled rejection when Enter fails on the replace-password form', async () => {
+    const unhandled = trackUnhandledRejections();
     const { page } = fakePage({
       restContexts: [null],
       nextUrls: [EXPIRING_URL],
@@ -543,7 +540,7 @@ describe('hapoalim: losing waiters', () => {
     await expect(
       hapoalim(page, credentials, { ...business, otpCallback: async () => 'x' }),
     ).rejects.toThrow(/^Timeout 30000ms exceeded\.$/);
-    await flush();
+    await unhandled.expectNone();
   });
 });
 
@@ -652,7 +649,7 @@ describe('hapoalim: password about to expire', () => {
       state: 'visible',
       timeout: 30_000,
     });
-    expect(linkWaitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 30_000 });
+    expect(linkWaitFor.recorder).toHaveBeenCalledWith({ state: 'visible', timeout: 30_000 });
     expect(locator('[name="newpassword2"]').press).toHaveBeenCalledWith('Enter', {
       timeout: 30_000,
     });
