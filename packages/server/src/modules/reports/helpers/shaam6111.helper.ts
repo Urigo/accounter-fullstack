@@ -19,6 +19,10 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
+import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
+import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
+import { checkTaxRateConsistency } from '../../tax-incentives/helpers/tax-rate-consistency.helper.js';
+import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import { loadAnnualTaxData } from './annual-tax-data.helper.js';
 import {
   BALANCE_SHEET_SUMMARY_CODES,
@@ -224,6 +228,19 @@ export async function getShaam6111Data(
     irsCodeByEntity,
     sortCodeNames,
   );
+
+  // the reduced tax rate and the tax incentive regimes live apart: flag the year when they disagree
+  const regimes = await injector
+    .get(TaxIncentivesProvider)
+    .getRegimesByOwnerIdLoader.load(financialEntityId.toLowerCase());
+  for (const finding of checkTaxRateConsistency({
+    year,
+    taxRatePercent: taxAmounts.taxRate * 100,
+    regularTaxRatePercent: taxAmounts.specialTaxRate * 100,
+    incentives: taxIncentivesForYear(regimes.map(mapTaxIncentiveRegimeRow), year),
+  })) {
+    issues.push({ severity: 'WARNING', path: 'taxAdjustment.taxRate', message: finding.message });
+  }
 
   const profitLossTotal = profitAndLoss.find(entry => entry.code === 6666)?.amount ?? 0;
   const booksProfitBeforeTax = Math.round(profitBeforeTax.amount);

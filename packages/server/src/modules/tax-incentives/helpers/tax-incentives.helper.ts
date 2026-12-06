@@ -33,6 +33,20 @@ const REGIME_ORDER: readonly TaxIncentiveRegimeType[] = [
   'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
 ];
 
+const REGIME_LABELS: Readonly<Record<TaxIncentiveRegimeType, string>> = {
+  APPROVED_ENTERPRISE: 'approved enterprise',
+  BENEFITED_ENTERPRISE: 'benefited enterprise',
+  PREFERRED_ENTERPRISE: 'preferred enterprise',
+  SPECIAL_PREFERRED_ENTERPRISE: 'special preferred enterprise',
+  PREFERRED_TECHNOLOGY_ENTERPRISE: 'preferred technology enterprise',
+  SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE: 'special preferred technology enterprise',
+};
+
+/** A regime type's English name, for messages. */
+export function regimeTypeLabel(regime: TaxIncentiveRegimeType): string {
+  return REGIME_LABELS[regime];
+}
+
 /**
  * Form 1214 code 018 (company type) values that are about a tax incentive regime, per `codes.csv`
  * of the 2024 layout: 2 approved / benefited / preferred / technological enterprise, 5 approved or
