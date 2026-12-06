@@ -52,6 +52,13 @@ export default defineConfig({
   resolve: {
     alias: {
       html2canvas: 'html2canvas-pro',
+      // Resolved from source so the client build needs neither the package's `dist` nor its
+      // Node-oriented root entry (which pulls in `iconv-lite`). Mirrored in `tsconfig.json`
+      // `paths` and the root `vitest.config.ts`.
+      '@accounter/shaam6111-generator/code-names': path.resolve(
+        import.meta.dirname,
+        '../shaam6111-generator/src/code-names.ts',
+      ),
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },

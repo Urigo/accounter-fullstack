@@ -1,0 +1,52 @@
+import {
+  BALANCE_SHEET_CODE_NAMES,
+  PROFIT_LOSS_CODE_NAMES,
+  TAX_ADJUSTMENT_CODE_NAMES,
+} from '@accounter/shaam6111-generator/code-names';
+
+export type IrsCodeOption = {
+  /** The numeric IRS code, as a string (the value a select works with). */
+  value: string;
+  /** `name (code)`, e.g. `שקלים (7110)`. Searching it matches both the name and the code. */
+  label: string;
+  /** The SHAAM 6111 report section the code belongs to. */
+  description: string;
+};
+
+const IRS_CODE_SECTIONS: ReadonlyArray<{ section: string; names: Record<number, string> }> = [
+  { section: 'Tax adjustment', names: TAX_ADJUSTMENT_CODE_NAMES },
+  { section: 'Profit & loss', names: PROFIT_LOSS_CODE_NAMES },
+  { section: 'Balance sheet', names: BALANCE_SHEET_CODE_NAMES },
+];
+
+// The three lists use disjoint code ranges (tax adjustment 100–600, profit & loss 1000–6666,
+// balance sheet 7000–9999), so they merge into one flat list keyed by code.
+const IRS_CODE_NAMES = new Map<number, { name: string; section: string }>();
+for (const { section, names } of IRS_CODE_SECTIONS) {
+  for (const [code, name] of Object.entries(names)) {
+    IRS_CODE_NAMES.set(Number(code), { name, section });
+  }
+}
+
+const IRS_CODE_OPTIONS: readonly IrsCodeOption[] = [...IRS_CODE_NAMES.entries()]
+  .sort(([a], [b]) => a - b)
+  .map(([code, { name, section }]) => ({
+    value: code.toString(),
+    label: `${name} (${code})`,
+    description: section,
+  }));
+
+/** Every IRS code from the SHAAM 6111 code lists, sorted by code. */
+export function getIrsCodeOptions(): readonly IrsCodeOption[] {
+  return IRS_CODE_OPTIONS;
+}
+
+/** The SHAAM 6111 name of an IRS code, or `undefined` when the code is not in the lists. */
+export function getIrsCodeName(code: number | string): string | undefined {
+  return IRS_CODE_NAMES.get(Number(code))?.name;
+}
+
+/** `name (code)`, or `Unknown (code)` for a code that is not in the SHAAM 6111 lists. */
+export function formatIrsCode(code: number | string): string {
+  return `${getIrsCodeName(code) ?? 'Unknown'} (${code})`;
+}

@@ -6,6 +6,7 @@ export * from './date-picker-input.js';
 export * from './date-time-picker-input.js';
 export * from './drag-file.js';
 export * from './input.js';
+export * from './irs-code-select.js';
 export * from './month-picker-input.js';
 export * from './multi-select.js';
 export * from './negatable-multi-select.js';

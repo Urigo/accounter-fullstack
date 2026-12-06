@@ -8,6 +8,7 @@ export * from './documents.js';
 export * from './files.js';
 export * from './form.js';
 export * from './graphql-document-dedupe-fragments.js';
+export * from './irs-codes.js';
 export * from './memberships.js';
 export * from './numbers.js';
 export * from './pcn874.js';

@@ -270,3 +270,50 @@ describe('ComboBox search', () => {
     expect(visibleLabels()).toEqual(dataOrder);
   });
 });
+
+describe('ComboBox clearing', () => {
+  function clearItem(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-combo-box-clear]');
+  }
+
+  it('offers a clear item while a value is selected, and emits null', () => {
+    const changes: Array<string | null> = [];
+    act(() => {
+      root.render(
+        <ComboBox
+          data={DATA}
+          value="marketing"
+          clearable
+          onChange={(value): void => {
+            changes.push(value);
+          }}
+        />,
+      );
+    });
+    act(() => trigger().click());
+    expect(clearItem()?.textContent).toBe('Clear selection');
+    act(() => clearItem()?.click());
+    expect(changes).toEqual([null]);
+  });
+
+  it('uses a custom clear label', () => {
+    act(() => {
+      root.render(<ComboBox data={DATA} value="marketing" clearable clearLabel="Remove" />);
+    });
+    act(() => trigger().click());
+    expect(clearItem()?.textContent).toBe('Remove');
+  });
+
+  it('offers no clear item with nothing selected, or when not clearable', () => {
+    act(() => {
+      root.render(<ComboBox data={DATA} value={null} clearable />);
+    });
+    act(() => trigger().click());
+    expect(clearItem()).toBeNull();
+
+    act(() => {
+      root.render(<ComboBox data={DATA} value="marketing" />);
+    });
+    expect(clearItem()).toBeNull();
+  });
+});

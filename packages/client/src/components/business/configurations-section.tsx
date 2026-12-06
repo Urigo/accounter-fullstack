@@ -57,8 +57,8 @@ import { UserContext } from '@/providers/user-provider.js';
 import { ModifyClientDialog } from '../clients/modify-client-dialog.js';
 import {
   ComboBox,
+  IrsCodeSelect,
   MultiSelect,
-  NumberInput,
   SimilarChargesByBusinessModal,
   SortCodeSelect,
   type SortCode as SortCodeOption,
@@ -566,12 +566,13 @@ function DefaultSettingsSubSection({
             <FormItem>
               <FormLabel>IRS Code</FormLabel>
               <FormControl>
-                <NumberInput
-                  value={field.value ?? undefined}
-                  onValueChange={value => field.onChange(value ?? null)}
-                  hideControls
-                  decimalScale={0}
-                  className={dirtyFieldMarker(fieldState)}
+                <IrsCodeSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  formPart
+                  triggerClassName={dirtyFieldMarker(fieldState)}
                 />
               </FormControl>
               <FormMessage />

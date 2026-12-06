@@ -9,6 +9,7 @@ import {
   type UpdateTaxCategoryMutationVariables,
 } from '../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../gql/index.js';
+import { formatIrsCode } from '../../../../helpers/irs-codes.js';
 import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
 import { Form } from '../../../ui/form.js';
 import { ModifyTaxCategoryFields } from '../modify-tax-category-fields.js';
@@ -224,7 +225,8 @@ describe('TaxCategoryForm', () => {
       render({ name: 'Travel', isActive: false, taxExcluded: true, irsCode: 2400 });
 
       expect(nameInput().value).toBe('Travel');
-      expect((switchOf('IRS Code') as HTMLInputElement).value).toBe('2400');
+      // A combobox: the trigger shows the code's label (2400 is not in the SHAAM 6111 lists).
+      expect(switchOf('IRS Code')?.textContent).toBe(formatIrsCode(2400));
       expect(switchOf('Active')?.getAttribute('aria-checked')).toBe('false');
       expect(switchOf('Tax excluded category')?.getAttribute('aria-checked')).toBe('true');
       expect(isMarkedDirty(nameInput())).toBe(false);
