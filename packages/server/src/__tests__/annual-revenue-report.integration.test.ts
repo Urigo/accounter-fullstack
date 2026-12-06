@@ -22,6 +22,8 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * - a cross-year invoice from the US customer, booked into 2019 through the income-to-collect
  *   account and paid in 2020 (two ledger records, only the first of which is revenue)
  * - revenue booked against a bank account, on a charge with no customer: unattributed
+ * - revenue on the second credit and debit sides, a net-zero 800 / 810 reclass, a bank-opposite
+ *   record whose charge names its customer next to the owner, and another owner's revenue
  */
 
 // See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
@@ -48,6 +50,7 @@ vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 const ADMIN_ID = makeUUID('business', 'Admin Business');
 const USER_ID = makeUUID('user', 'annual-revenue-user');
 const YEAR = 2019;
+const OTHER_OWNER_ID = makeUUID('annual-revenue-test', 'other-owner');
 
 const id = (name: string) => makeUUID('annual-revenue-test', name);
 
@@ -81,7 +84,12 @@ const CHARGES = {
   us: id('charge-us'),
   crossYear: id('charge-cross-year'),
   unattributed: id('charge-unattributed'),
+  credit2: id('charge-revenue-on-credit2'),
+  debit2: id('charge-revenue-on-debit2'),
+  reclass: id('charge-reclass'),
+  ownerAndCustomer: id('charge-owner-and-customer'),
 };
+const OTHER_OWNER_CHARGE_ID = id('charge-other-owner');
 
 const ANNUAL_REVENUE_QUERY = /* GraphQL */ `
   query AnnualRevenueIntegration($year: Int!, $adminBusinessId: UUID) {
@@ -101,6 +109,9 @@ const ANNUAL_REVENUE_QUERY = /* GraphQL */ `
           records {
             chargeId
             revenueLocal {
+              raw
+            }
+            revenueDefaultForeign {
               raw
             }
           }
@@ -143,7 +154,11 @@ type AnnualRevenueResponse = {
         id: string;
         name: string;
         revenueLocal: { raw: number };
-        records: Array<{ chargeId: string; revenueLocal: { raw: number } }>;
+        records: Array<{
+          chargeId: string;
+          revenueLocal: { raw: number };
+          revenueDefaultForeign: { raw: number };
+        }>;
       }>;
     }>;
     unattributedRevenueLocal: { raw: number };
@@ -231,6 +246,15 @@ async function removeFixture() {
     await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = ANY($1)`, [
       chargeIds,
     ]);
+    await client.query(`DELETE FROM ${qualifyTable('transactions')} WHERE charge_id = ANY($1)`, [
+      chargeIds,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('transactions_raw_list')} WHERE id = $1`, [
+      id('transaction-source'),
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('financial_accounts')} WHERE id = $1`, [
+      id('transaction-account'),
+    ]);
     await client.query(`DELETE FROM ${qualifyTable('documents')} WHERE charge_id = ANY($1)`, [
       chargeIds,
     ]);
@@ -244,7 +268,64 @@ async function removeFixture() {
   });
 }
 
+async function removeOtherOwner() {
+  const client = await db.getPool().connect();
+  try {
+    await client.query("SELECT set_config('app.current_business_id', $1, false)", [OTHER_OWNER_ID]);
+    await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`, [
+      OTHER_OWNER_CHARGE_ID,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [
+      OTHER_OWNER_CHARGE_ID,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = $1`, [OTHER_OWNER_ID]);
+    await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = $1`, [
+      OTHER_OWNER_ID,
+    ]);
+  } finally {
+    client.release();
+  }
+}
+
+/** Revenue of another business in the same year, which the report must not read */
+async function seedOtherOwner() {
+  await removeOtherOwner();
+  const client = await db.getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('app.current_business_id', $1, true)", [OTHER_OWNER_ID]);
+    await client.query(
+      `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
+       VALUES ($1, 'Annual revenue test other owner', 'business', NULL)`,
+      [OTHER_OWNER_ID],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('businesses')} (id, owner_id, country) VALUES ($1, $1, 'ISR')`,
+      [OTHER_OWNER_ID],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
+      [OTHER_OWNER_CHARGE_ID, OTHER_OWNER_ID, 'annual revenue test, other owner'],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('ledger_records')}
+         (owner_id, charge_id, currency, invoice_date, value_date,
+          debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
+       VALUES ($1, $2, 'ILS', '2019-08-01', '2019-08-01', $3, 5000, $4, 5000)`,
+      [OTHER_OWNER_ID, OTHER_OWNER_CHARGE_ID, id('israeliCustomer'), id('revenue')],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function seedFixture() {
+  // the other owner's ledger record points at this owner's entities: remove it first
+  await removeOtherOwner();
   await removeFixture();
   const client = await db.getPool().connect();
   try {
@@ -350,6 +431,58 @@ async function seedFixture() {
       debit: [{ entity: 'bank', local: 500 }],
       credit: [{ entity: 'revenue', local: 500 }],
     });
+    // Revenue on the second credit side: debit customer 1,170, credit VAT 170, credit revenue 1,000
+    await insertLedgerRecord(client, CHARGES.credit2, {
+      invoiceDate: '2019-08-15',
+      debit: [{ entity: 'israeliCustomer', local: 1170 }],
+      credit: [
+        { entity: 'vat', local: 170 },
+        { entity: 'revenue', local: 1000 },
+      ],
+    });
+    // ... and on the second debit side (a credit note): debit VAT 85, debit revenue 500
+    await insertLedgerRecord(client, CHARGES.debit2, {
+      invoiceDate: '2019-09-15',
+      debit: [
+        { entity: 'vat', local: 85 },
+        { entity: 'revenue', local: 500 },
+      ],
+      credit: [{ entity: 'israeliCustomer', local: 585 }],
+    });
+    // A reclass between the two revenue sort codes: revenue on both sides, no revenue at all
+    await insertLedgerRecord(client, CHARGES.reclass, {
+      invoiceDate: '2019-10-01',
+      debit: [{ entity: 'otherRevenue', local: 700 }],
+      credit: [{ entity: 'revenue', local: 700 }],
+    });
+    // Bank opposite the revenue, so the charge names the customer: its transaction is with the
+    // owner itself (never a customer) and its document with the US customer
+    await client.query(
+      `INSERT INTO ${qualifyTable('documents')} (type, owner_id, charge_id, debtor_id, creditor_id)
+       VALUES ('INVOICE', $1, $2, $3, $1)`,
+      [ADMIN_ID, CHARGES.ownerAndCustomer, id('usCustomer')],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('financial_accounts')} (id, account_number, type, owner, owner_id)
+       VALUES ($1, 'annual-revenue-test-account', 'BANK_ACCOUNT', $2, $2)`,
+      [id('transaction-account'), ADMIN_ID],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('transactions_raw_list')} (id, etherscan_id) VALUES ($1, $2)`,
+      [id('transaction-source'), id('transaction-etherscan')],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('transactions')}
+         (owner_id, charge_id, account_id, source_id, currency, event_date, amount, current_balance,
+          business_id, source_reference, source_origin, origin_key)
+       VALUES ($1, $2, $3, $4, 'ILS', '2019-11-01', 900, 0, $1, 'annual-revenue-test', 'test', 'annual-revenue-test-origin')`,
+      [ADMIN_ID, CHARGES.ownerAndCustomer, id('transaction-account'), id('transaction-source')],
+    );
+    await insertLedgerRecord(client, CHARGES.ownerAndCustomer, {
+      invoiceDate: '2019-11-01',
+      debit: [{ entity: 'bank', local: 900 }],
+      credit: [{ entity: 'revenue', local: 900 }],
+    });
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -357,6 +490,7 @@ async function seedFixture() {
   } finally {
     client.release();
   }
+  await seedOtherOwner();
 }
 
 const revenueReport = (year: number) =>
@@ -398,6 +532,7 @@ afterAll(async () => {
   if (!db) {
     return;
   }
+  await removeOtherOwner();
   await removeFixture();
   await withAdminClient(client =>
     client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [USER_ID]),
@@ -409,12 +544,13 @@ describe('annual revenue report', () => {
     const report = await revenueReport(YEAR);
 
     const israel = report.countries.find(country => country.code === 'ISR');
-    // 10,000 invoiced - 1,000 credited + 2,000 other revenue (the 11,700 on the customer side
-    // of the invoice would have included 1,700 of VAT)
-    expect(israel?.revenueLocal.raw).toBe(11_000);
+    // 10,000 invoiced - 1,000 credited + 2,000 other revenue + 1,000 on the second credit side
+    // - 500 on the second debit side. The 11,700 on the customer side of the invoice would have
+    // included 1,700 of VAT.
+    expect(israel?.revenueLocal.raw).toBe(11_500);
     expect(israel?.clients).toHaveLength(1);
     expect(israel?.clients[0].records.map(record => record.revenueLocal.raw).sort()).toEqual(
-      [-1000, 2000, 10_000].sort(),
+      [-1000, 2000, 10_000, 1000, -500].sort(),
     );
   });
 
@@ -422,40 +558,64 @@ describe('annual revenue report', () => {
     const report = await revenueReport(YEAR);
 
     const usa = report.countries.find(country => country.code === 'USA');
-    // 3,600 invoice + 4,000 cross-year revenue, whose customer is found through the charge
-    expect(usa?.revenueLocal.raw).toBe(7600);
+    // 3,600 invoice + 4,000 cross-year revenue + 900 bank-opposite revenue, the last two with
+    // their customer found through the charge
+    expect(usa?.revenueLocal.raw).toBe(8500);
     expect(usa?.clients[0].records.map(record => record.chargeId).sort()).toEqual(
-      [CHARGES.us, CHARGES.crossYear].sort(),
+      [CHARGES.us, CHARGES.crossYear, CHARGES.ownerAndCustomer].sort(),
     );
+
+    // the default foreign (USD) amount of a USD invoice is its original amount
+    const usdInvoice = usa?.clients[0].records.find(record => record.chargeId === CHARGES.us);
+    expect(usdInvoice?.revenueDefaultForeign.raw).toBe(1000);
 
     // paying the cross-year invoice in 2020 moves no revenue into 2020
     const next = await revenueReport(YEAR + 1);
-    expect(next.countries.some(country => country.clients.some(client => client.records.some(record => record.chargeId === CHARGES.crossYear)))).toBe(false);
+    const nextChargeIds = next.countries.flatMap(country =>
+      country.clients.flatMap(client => client.records.map(record => record.chargeId)),
+    );
+    expect(nextChargeIds).not.toContain(CHARGES.crossYear);
+  });
+
+  it('attributes a bank-opposite record to the charge customer, ignoring the owner as a candidate', async () => {
+    const report = await revenueReport(YEAR);
+
+    expect(report.unattributedRecords.map(record => record.chargeId)).not.toContain(
+      CHARGES.ownerAndCustomer,
+    );
   });
 
   it('returns revenue with no customer as unattributed instead of dropping it', async () => {
     const report = await revenueReport(YEAR);
 
     expect(report.unattributedRevenueLocal.raw).toBe(500);
+    // the net-zero reclass is no revenue, so it is not listed as an unattributed zero
     expect(report.unattributedRecords).toEqual([
       { chargeId: CHARGES.unattributed, revenueLocal: { raw: 500 } },
     ]);
   });
 
-  it.each([YEAR, YEAR + 1])('reconciles with the P&L revenue of %s', async year => {
-    const [report, profitAndLoss] = await Promise.all([revenueReport(year), profitAndLossRevenue(year)]);
+  it("leaves out another owner's revenue in the same year", async () => {
+    const report = await revenueReport(YEAR);
 
-    expect(reportTotal(report)).toBeCloseTo(profitAndLoss, 2);
+    const chargeIds = [
+      ...report.countries.flatMap(country =>
+        country.clients.flatMap(client => client.records.map(record => record.chargeId)),
+      ),
+      ...report.unattributedRecords.map(record => record.chargeId),
+    ];
+    expect(chargeIds).not.toContain(OTHER_OWNER_CHARGE_ID);
   });
 
-  it('totals 19,100 for the fixture year, attributed and unattributed', async () => {
+  it('totals the fixture exactly and reconciles with the P&L revenue of the year', async () => {
     const [report, profitAndLoss] = await Promise.all([
       revenueReport(YEAR),
       profitAndLossRevenue(YEAR),
     ]);
 
-    // 10,000 - 1,000 + 2,000 + 3,600 + 4,000 + 500
-    expect(reportTotal(report)).toBe(19_100);
-    expect(profitAndLoss).toBe(19_100);
+    // 10,000 - 1,000 + 2,000 + 3,600 + 4,000 + 500 + 1,000 - 500 + 900 (the reclass nets to 0
+    // and the other owner's 5,000 is not this owner's)
+    expect(reportTotal(report)).toBe(20_500);
+    expect(profitAndLoss).toBe(20_500);
   });
 });

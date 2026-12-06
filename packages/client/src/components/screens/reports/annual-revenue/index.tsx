@@ -80,6 +80,10 @@ import { formatCurrency } from './utils.js';
   }
 `;
 
+/** Quotes a text field of the CSV export: names and descriptions can hold commas, quotes or newlines */
+const csvField = (value: string | null | undefined): string =>
+  `"${(value ?? '').replaceAll('"', '""')}"`;
+
 export const AnnualRevenueReport = (): ReactElement => {
   const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
 
@@ -129,24 +133,24 @@ export const AnnualRevenueReport = (): ReactElement => {
       .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
       .map(country => {
         rows.push(
-          `${country.name},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
+          `${csvField(country.name)},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
         );
         country.clients
           .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
           .map(client => {
             if (client.records && client.records.length > 0) {
               rows.push(
-                `${country.name},${client.name},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
+                `${csvField(country.name)},${csvField(client.name)},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
               );
               client.records
                 .sort((a, b) => a.date.localeCompare(b.date))
                 .map(record => {
                   rows.push(
-                    `${country.name},${client.name},${record.chargeId},${record.date},${record.description},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
+                    `${csvField(country.name)},${csvField(client.name)},${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
                   );
                 });
             } else {
-              rows.push(`${country.name},${client.name},,,,,`);
+              rows.push(`${csvField(country.name)},${csvField(client.name)},,,,,`);
             }
           });
       });
@@ -160,7 +164,7 @@ export const AnnualRevenueReport = (): ReactElement => {
         .sort((a, b) => a.date.localeCompare(b.date))
         .map(record => {
           rows.push(
-            `Unattributed,,${record.chargeId},${record.date},${record.description},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
+            `Unattributed,,${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
           );
         });
     }
