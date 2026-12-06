@@ -137,57 +137,12 @@ WITH
       LEFT JOIN accounter_schema.businesses cb ON cb.id = cbi.business_id
   )
 SELECT
-  nlr.*,
-  CASE
-    WHEN nlr.currency = 'USD' THEN nlr.amount_foreign
-    WHEN nlr.currency = 'ILS' THEN nlr.amount_local / lr.usd -- Convert ILS => USD    
-    WHEN nlr.currency = 'AUD' THEN nlr.amount_foreign * (lr.aud / lr.usd) -- Convert AUD => ILS => USD    
-    WHEN nlr.currency = 'CAD' THEN nlr.amount_foreign * (lr.cad / lr.usd) -- Convert CAD => ILS => USD     
-    WHEN nlr.currency = 'EUR' THEN nlr.amount_foreign * (lr.eur / lr.usd) -- Convert EUR => ILS => USD      
-    WHEN nlr.currency = 'GBP' THEN nlr.amount_foreign * (lr.gbp / lr.usd) -- Convert GBP => ILS => USD      
-    WHEN nlr.currency = 'JPY' THEN nlr.amount_foreign * (lr.jpy / lr.usd) -- Convert JPY => ILS => USD      
-    WHEN nlr.currency = 'SEK' THEN nlr.amount_foreign * (lr.sek / lr.usd) -- Convert SEK => ILS => USD      
-    WHEN nlr.currency = 'USDC'
-    OR nlr.currency = 'GRT'
-    OR nlr.currency = 'ETH' THEN nlr.amount_foreign * lr2.value -- Convert Crypto => USD  
-  END AS amount_usd
+  *
 FROM
-  normalizedLedgerRevenue nlr
-  LEFT JOIN LATERAL (
-    SELECT
-      er.usd,
-      er.eur,
-      er.gbp,
-      er.cad,
-      er.jpy,
-      er.aud,
-      er.sek
-    FROM
-      accounter_schema.exchange_rates er
-    WHERE
-      er.exchange_date <= nlr.date
-    ORDER BY
-      er.exchange_date DESC
-    LIMIT
-      1
-  ) lr ON TRUE
-  LEFT JOIN LATERAL (
-    SELECT
-      cer.value
-    FROM
-      accounter_schema.crypto_exchange_rates cer
-    WHERE
-      cer.date <= nlr.date
-      AND cer.coin_symbol::accounter_schema.currency = nlr.currency
-      AND cer.against = 'USD'
-    ORDER BY
-      cer.date DESC
-    LIMIT
-      1
-  ) lr2 ON nlr.date IS NOT NULL
+  normalizedLedgerRevenue
 ORDER BY
-  nlr.date,
-  nlr.id;`;
+  date,
+  id;`;
 
 @Injectable({
   scope: Scope.Operation,
