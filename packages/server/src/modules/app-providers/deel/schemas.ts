@@ -259,6 +259,48 @@ export const eorEarlyInvoicingFundsUsedSchema = z
   })
   .strict();
 
+/**
+ * Every payment method type Deel documents for payment receipts. Deel keeps adding methods, and
+ * nothing here depends on the type, so an unlisted one is kept as a plain string instead of failing
+ * the sync.
+ */
+export const DEEL_PAYMENT_METHOD_TYPES = [
+  'ach',
+  'adyen_card',
+  'alviere_ach',
+  'bacs_debit',
+  'bank_transfer',
+  'brex',
+  'bt_card',
+  'bt_pay_pal',
+  'client_balance',
+  'coinbase',
+  'dbc_credits',
+  'early_invoice_credits',
+  'eor_funding_balance',
+  'fee_credits',
+  'go_cardless',
+  'go_cardless_becs',
+  'mercury_wire',
+  'pay_pal',
+  'sepa_debit',
+  'stablecoin_transfer',
+  'stripe_ach',
+  'stripe_bacs_debit',
+  'stripe_card',
+  'stripe_sepa_debit',
+  'transferwise',
+  'wallet_balance',
+] as const;
+
+const paymentMethodTypeSchema = z.union([z.enum(DEEL_PAYMENT_METHOD_TYPES), z.string()]);
+
+/**
+ * The payment statuses Deel documents. Only `paid` receipts are synced (see `fetchReceipts`), so any
+ * other status, documented or not, parses and is skipped there rather than failing the sync.
+ */
+const paymentStatusSchema = z.union([z.enum(['paid', 'processing']), z.string()]);
+
 export const paymentReceiptsSchema = z
   .object({
     id: z
@@ -290,32 +332,7 @@ export const paymentReceiptsSchema = z
       .describe('Three-letter currency code for the payment, following ISO 4217.'),
     payment_method: z
       .object({
-        type: z
-          .enum([
-            'ach',
-            'alviere_ach',
-            'adyen_card',
-            'bank_transfer',
-            'bt_card',
-            'bt_pay_pal',
-            'brex',
-            'coinbase',
-            'client_balance',
-            'dbc_credits',
-            'eor_funding_balance',
-            'fee_credits',
-            'go_cardless',
-            'go_cardless_becs',
-            'mercury_wire',
-            'pay_pal',
-            'stablecoin_transfer',
-            'stripe_ach',
-            'stripe_bacs_debit',
-            'stripe_card',
-            'stripe_sepa_debit',
-            'transferwise',
-          ])
-          .optional(),
+        type: paymentMethodTypeSchema.optional(),
       })
       .optional()
       .describe('Payment method details for the transaction'),
@@ -326,9 +343,10 @@ export const paymentReceiptsSchema = z
       .describe(
         "Amount due for the payment after applying any credits or balance. Equals 'total' when no credits were used.",
       ),
-    status: z
-      .enum(['paid']) // NOTE: by docs, optional
-      .describe("Status of the payment. Either 'paid' or 'processing'."),
+    status: paymentStatusSchema // NOTE: by docs, optional
+      .describe(
+        "Status of the payment. Either 'paid' or 'processing'. Only paid receipts are synced.",
+      ),
     workers: z.array(workerSchema).optional(),
     timezone: z
       .string()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { retrievePaymentReceiptsSchema } from '../schemas.js';
+import { DEEL_PAYMENT_METHOD_TYPES, retrievePaymentReceiptsSchema } from '../schemas.js';
 
 const unusedFunds = { amount: '0.00', original_amount: null, original_currency: null };
 
@@ -48,10 +48,29 @@ describe('retrievePaymentReceiptsSchema', () => {
     expect(parsed.data.rows[0].payment_method?.type).toBe('dbc_credits');
   });
 
-  it('rejects an unknown payment method type', () => {
-    expect(() =>
-      retrievePaymentReceiptsSchema.parse(payload({ payment_method: { type: 'some_new_method' } })),
-    ).toThrow();
+  it.each(DEEL_PAYMENT_METHOD_TYPES)('accepts the documented payment method %s', type => {
+    const parsed = retrievePaymentReceiptsSchema.parse(payload({ payment_method: { type } }));
+    expect(parsed.data.rows[0].payment_method?.type).toBe(type);
+  });
+
+  it('accepts the payment methods that used to fail the sync', () => {
+    for (const type of ['early_invoice_credits', 'wallet_balance']) {
+      expect(() =>
+        retrievePaymentReceiptsSchema.parse(payload({ payment_method: { type } })),
+      ).not.toThrow();
+    }
+  });
+
+  it('keeps an unknown payment method type instead of failing', () => {
+    const parsed = retrievePaymentReceiptsSchema.parse(
+      payload({ payment_method: { type: 'some_new_method' } }),
+    );
+    expect(parsed.data.rows[0].payment_method?.type).toBe('some_new_method');
+  });
+
+  it.each(['paid', 'processing', 'some_new_status'])('accepts the payment status %s', status => {
+    const parsed = retrievePaymentReceiptsSchema.parse(payload({ status }));
+    expect(parsed.data.rows[0].status).toBe(status);
   });
 
   it.each([

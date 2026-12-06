@@ -1,7 +1,10 @@
+import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
-import type { Invoice } from '../../../app-providers/deel/schemas.js';
+import { DeelClientProvider } from '../../../app-providers/deel/deel-client.provider.js';
+import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
 import {
   convertMatchToDeelInvoiceRecord,
+  fetchReceipts,
   getContractsFromPaymentBreakdowns,
   matchInvoicesWithPayments,
   type DecoratedPaymentBreakdown,
@@ -136,5 +139,26 @@ describe('convertMatchToDeelInvoiceRecord', () => {
 
   it("links a worker's invoice to their contract", () => {
     expect(convertMatchToDeelInvoiceRecord(match({}), 'document-1').contractId).toBe('contract-1');
+  });
+});
+
+describe('fetchReceipts', () => {
+  const receipt = (id: string, status: string) => ({ id, status }) as PaymentReceipts;
+
+  it('skips receipts that are not paid yet', async () => {
+    const deelClient = {
+      getPaymentReceipts: async () => [
+        receipt('r-paid', 'paid'),
+        receipt('r-processing', 'processing'),
+        receipt('r-unknown', 'some_new_status'),
+      ],
+    };
+    const injector = {
+      get: (token: unknown) => (token === DeelClientProvider ? deelClient : undefined),
+    } as unknown as Injector;
+
+    const receipts = await fetchReceipts(injector);
+
+    expect(receipts.map(r => r.id)).toEqual(['r-paid']);
   });
 });

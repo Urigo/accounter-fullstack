@@ -431,9 +431,14 @@ export async function fetchAndFilterInvoices(injector: Injector) {
   }
 }
 
+/**
+ * The paid Deel payment receipts. A receipt that is still processing is not a completed payment:
+ * it is skipped, and its invoices stay unmatched until a later sync finds it paid.
+ */
 export async function fetchReceipts(injector: Injector) {
   try {
-    return await injector.get(DeelClientProvider).getPaymentReceipts(); // TODO: use PERIOD_IN_MONTHS
+    const receipts = await injector.get(DeelClientProvider).getPaymentReceipts(); // TODO: use PERIOD_IN_MONTHS
+    return receipts.filter(receipt => receipt.status === 'paid');
   } catch (error) {
     const message = 'Error fetching Deel receipts';
     console.error(`${message}: ${error}`);
