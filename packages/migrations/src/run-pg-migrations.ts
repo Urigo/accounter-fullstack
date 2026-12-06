@@ -236,6 +236,7 @@ import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './a
 import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026-12-02T14-00-00.rls-scope-leumi-tables.js';
 import migration_2026_12_03T12_00_00_add_payoneer_transactions from './actions/2026-12-03T12-00-00.add-payoneer-transactions.js';
 import migration_2026_12_05T18_00_00_ledger_records_charge_id_index from './actions/2026-12-05T18-00-00.ledger-records-charge-id-index.js';
+import migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync from './actions/2026-12-06T12-00-00.otsar-hahayal-creditcard-restatement-sync.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -476,6 +477,7 @@ export const MIGRATIONS = [
   migration_2026_12_02T14_00_00_rls_scope_leumi_tables,
   migration_2026_12_03T12_00_00_add_payoneer_transactions,
   migration_2026_12_05T18_00_00_ledger_records_charge_id_index,
+  migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
