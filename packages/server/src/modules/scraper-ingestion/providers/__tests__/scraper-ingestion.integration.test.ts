@@ -78,7 +78,7 @@ beforeAll(async () => {
   provider = new ScraperIngestionProvider(
     dbClient,
     fiatExchangeProvider,
-    new ScraperAccountSetupProvider(dbClient),
+    new ScraperAccountSetupProvider(dbClient, createMockAuthContextProvider()),
   );
 
   businessId = await createTestBusiness(pool, `Scraper Ingestion ${RUN}`);
@@ -168,7 +168,7 @@ describe('uploadCalTransactions', () => {
     ]);
     await expect(upload).rejects.toThrow(`Cal card ending ${missing} is not set up in Accounter`);
     await expect(upload).rejects.toMatchObject({
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [String(missing)] },
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [String(missing)], accountType: 'CREDIT_CARD' },
     });
     expect(await countRows('cal_creditcard_transactions')).toBe(0);
   });

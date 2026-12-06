@@ -203,12 +203,23 @@ function mismatchSentence(rule: AccountSetupRule, accounts: MissingAccount[]): s
 }
 
 /**
+ * The `financial_accounts.type` to set the missing accounts up as: the rule's own type, or for a
+ * source whose trigger accepts any type, the usual one for its kind.
+ */
+export function accountTypeOf(rule: AccountSetupRule): FinancialAccountType {
+  return rule.type ?? (rule.kind === 'card' ? 'CREDIT_CARD' : 'BANK_ACCOUNT');
+}
+
+/**
  * The error for an upload naming accounts that are not set up. The message names each one and
- * says what to do; `extensions` carries them for a client that acts on them.
+ * says what to do; `extensions` carries them for a client that acts on them, with the account
+ * type to create them as and, when known, the business the upload is for: enough for the scraper
+ * to link to Accounter's "New Account" form, prefilled.
  */
 export function accountsNotSetUpError(
   rule: AccountSetupRule,
   missing: readonly MissingAccount[],
+  businessId?: string | null,
 ): GraphQLError {
   const byReason = (reason: MissingAccountReason) => missing.filter(m => m.reason === reason);
   const sentences = [
@@ -223,7 +234,13 @@ export function accountsNotSetUpError(
     ...new Set(missing.map(m => m.accountNumber).filter((n): n is string => n != null)),
   ];
   return new GraphQLError(sentences.join(' '), {
-    extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers, accounts: missing },
+    extensions: {
+      code: 'ACCOUNT_NOT_SET_UP',
+      accountNumbers,
+      accounts: missing,
+      accountType: accountTypeOf(rule),
+      ...(businessId && { businessId }),
+    },
   });
 }
 
