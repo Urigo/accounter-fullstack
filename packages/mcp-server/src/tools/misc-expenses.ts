@@ -11,7 +11,7 @@ import { memberBusinessIdsInput, SCOPE_DESCRIPTION_SUFFIX } from './scope-input.
  * A misc expense is a hand-entered ledger movement on a charge (a fee the bank did not report as
  * a row of its own, say), booked from a creditor to a debtor. `accounter_get_charges` reports only
  * how many a charge has (`miscExpensesCount`); this lists them, with the ids
- * `accounter_delete_misc_expense` takes.
+ * `accounter_update_misc_expense` and `accounter_delete_misc_expense` take.
  *
  * Charges are read through `nodes`, which answers `null` for an id that is not a charge (or not
  * one the caller can see) instead of failing the whole request as `chargesByIDs` does; such ids
@@ -116,7 +116,8 @@ export const getMiscExpensesTool: ToolDefinition<typeof getMiscExpensesInput> = 
     'each booked from a `creditor` to a `debtor`, as `{ id, chargeId, ownerId, amount, creditor, ' +
     'debtor, description, invoiceDate, valueDate }`. Takes `chargeIds` (1–50). ' +
     '`accounter_get_charges` only counts them (`miscExpensesCount`); use this for the ids ' +
-    '`accounter_delete_misc_expense` takes. A charge id that is not found or not in scope is ' +
+    '`accounter_update_misc_expense` and `accounter_delete_misc_expense` take. A charge id that ' +
+    'is not found or not in scope is ' +
     'listed under `missingChargeIds`. Read-only. ' +
     resultEnvelopeDescription('miscExpenses') +
     ' ' +

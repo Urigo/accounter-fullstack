@@ -132,6 +132,8 @@ describe('tool descriptions document their own result', () => {
     ['accounter_create_tax_category', 'taxCategories'],
     ['accounter_create_financial_account', 'financialAccounts'],
     ['accounter_update_admin_context', 'fields'],
+    ['accounter_create_misc_expense', 'miscExpenses'],
+    ['accounter_update_misc_expense', 'miscExpenses'],
     ['accounter_delete_misc_expense', 'miscExpenses'],
     ['accounter_regenerate_ledger', 'charges'],
   ])('%s documents its write result (`%s`)', (name, itemsKey) => {

@@ -229,6 +229,12 @@ function dataFor(query: string): unknown {
       },
     };
   }
+  if (query.includes('mutation McpInsertMiscExpense')) {
+    return { insertMiscExpense: miscExpenseFixture() };
+  }
+  if (query.includes('mutation McpUpdateMiscExpense')) {
+    return { updateMiscExpense: miscExpenseFixture() };
+  }
   if (query.includes('mutation McpDeleteMiscExpense')) return { deleteMiscExpense: true };
   if (query.includes('query McpMiscExpenseCharge')) {
     return { node: { __typename: 'CommonCharge', id: 'c1', miscExpenses: [miscExpenseFixture()] } };
@@ -410,6 +416,22 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
   },
   accounter_update_admin_context: { memberBusinessId: B1, swiftBusinessId: 'b-1' },
   accounter_get_misc_expenses: { chargeIds: ['c1'] },
+  accounter_create_misc_expense: {
+    memberBusinessId: B1,
+    chargeId: 'c1',
+    creditorId: 'b1',
+    debtorId: 'b2',
+    amount: 10,
+    currency: 'USD',
+    invoiceDate: '2026-10-28',
+    valueDate: '2026-10-27',
+  },
+  accounter_update_misc_expense: {
+    memberBusinessId: B1,
+    chargeId: 'c1',
+    miscExpenseId: 'm1',
+    amount: 12,
+  },
   accounter_delete_misc_expense: { memberBusinessId: B1, chargeId: 'c1', miscExpenseId: 'm1' },
   accounter_regenerate_ledger: { memberBusinessId: B1, chargeIds: ['c1'] },
 };

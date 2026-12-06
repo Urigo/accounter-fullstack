@@ -23,7 +23,11 @@ import {
   listTagsTool,
   listTaxCategoriesTool,
 } from './lookups.js';
-import { deleteMiscExpenseTool } from './misc-expenses-write.js';
+import {
+  createMiscExpenseTool,
+  deleteMiscExpenseTool,
+  updateMiscExpenseTool,
+} from './misc-expenses-write.js';
 import { getMiscExpensesTool } from './misc-expenses.js';
 import { ToolRegistry } from './registry.js';
 import { balanceReportTool } from './reports/balance-report.js';
@@ -132,7 +136,10 @@ toolRegistry.register(createClientTool);
 toolRegistry.register(createTaxCategoryTool);
 toolRegistry.register(createFinancialAccountTool);
 toolRegistry.register(updateAdminContextTool);
-// Closing a review: remove what a real row has replaced, then rewrite the ledger of every charge
-// the edits above touched — none of them regenerates it.
+// Closing a review: add, correct or move the hand-entered misc expenses, remove one a real row has
+// replaced, then rewrite the ledger of every charge the edits above touched — none of them
+// regenerates it.
+toolRegistry.register(createMiscExpenseTool);
+toolRegistry.register(updateMiscExpenseTool);
 toolRegistry.register(deleteMiscExpenseTool);
 toolRegistry.register(regenerateLedgerTool);

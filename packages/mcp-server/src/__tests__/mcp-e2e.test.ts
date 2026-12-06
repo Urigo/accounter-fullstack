@@ -379,6 +379,8 @@ const WRITE_TOOLS = [
   'accounter_create_tax_category',
   'accounter_create_financial_account',
   'accounter_update_admin_context',
+  'accounter_create_misc_expense',
+  'accounter_update_misc_expense',
   'accounter_delete_misc_expense',
   'accounter_regenerate_ledger',
 ];
