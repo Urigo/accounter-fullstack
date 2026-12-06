@@ -155,3 +155,30 @@ export function filterPayload(
       return payload;
   }
 }
+
+/**
+ * Drops the accounts and cards the user ignored in the Accounts tab from a card source's
+ * payload, by the same identifiers the Accounts tab knows them by (`extractAccountIdentifiers`).
+ * Those sources read every card in one call, so an ignored card is read but never uploaded.
+ */
+export function dropIgnored(
+  type: SourceType,
+  payload: ValidatedPayload,
+  ignored: ReadonlySet<string>,
+): ValidatedPayload {
+  if (ignored.size === 0) return payload;
+  switch (type) {
+    case 'isracard':
+    case 'amex':
+      return filterIsracardAmex(payload as IsracardCardsTransactionsList, undefined, [...ignored]);
+    case 'cal':
+      return (payload as CalPayload).filter(e => !ignored.has(e.card));
+    case 'max':
+      return (payload as MaxPayload).filter(e => !ignored.has(e.accountNumber));
+    case 'discount':
+      return (payload as DiscountPayload).filter(e => !ignored.has(e.accountNumber));
+    default:
+      // The other sources drop ignored accounts before reading them.
+      return payload;
+  }
+}
