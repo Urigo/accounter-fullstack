@@ -1,6 +1,4 @@
-import { chromium } from 'playwright';
-import type { ScraperBrowserSettings } from '../../utils/browser-settings.js';
-import { newScraperPage } from '../../utils/playwright-browser.js';
+import type { Page } from 'playwright';
 import { getAccounts } from './accounts.js';
 import { getCreditCardTransactions } from './credit-card-transactions.js';
 import { getCreditCards } from './credit-cards.js';
@@ -22,7 +20,10 @@ export interface OtsarHahayalOptions {
   validateSchema?: boolean;
   fromDate?: string;
   toDate?: string;
-  /** @deprecated Pass headless to init() instead. */
+  /**
+   * @deprecated Ignored: the scraper runs on `init()`'s shared browser, so pass `headless` to
+   * `init()` instead.
+   */
   headless?: boolean;
 }
 
@@ -34,10 +35,18 @@ const DEFAULT_OPTIONS: OtsarHahayalOptions = {
   validateSchema: false,
 };
 
+/** How long a scrape may take before its context is closed, in case something hangs. */
+const SAFETY_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * Scrapes Otsar Hahayal through `page`, a page of a context on `init()`'s shared browser (opened
+ * with `acceptDownloads`, which the foreign-transactions export needs). The returned `close` closes
+ * that context, not the browser.
+ */
 export async function otsarHahayal(
+  page: Page,
   credentials: OtsarHahayalCredentials,
   userOptions?: OtsarHahayalOptions,
-  browserSettings?: ScraperBrowserSettings,
 ) {
   const now = new Date();
   const fromDate = new Date(
@@ -46,24 +55,18 @@ export async function otsarHahayal(
     now.getDate() + 1,
   ).toISOString();
   const options = { ...DEFAULT_OPTIONS, fromDate, toDate: now.toISOString(), ...userOptions };
+  if (userOptions?.headless !== undefined) {
+    console.warn('The Otsar Hahayal `headless` option is ignored: pass `headless` to init().');
+  }
 
-  // An explicit option wins, then init()'s value, then headless.
-  const headless = options.headless ?? browserSettings?.headless ?? true;
-  const browser = await chromium.launch({ headless });
-
-  // after 5 min close the browser to prevent hanging in case of unforeseen issues
-  const timeoutId = setTimeout(
-    () => {
-      console.warn('Otsar Hahayal scraper timed out after 5 minutes. Closing browser.');
-      void browser.close().catch(() => {});
-    },
-    5 * 60 * 1000,
-  );
+  const context = page.context();
+  // after 5 min close the context to prevent hanging in case of unforeseen issues
+  const timeoutId = setTimeout(() => {
+    console.warn('Otsar Hahayal scraper timed out after 5 minutes. Closing its browser context.');
+    void context.close().catch(() => {});
+  }, SAFETY_TIMEOUT_MS);
 
   try {
-    // Context with init()'s userAgent (Playwright's `--user-agent`) and the user-agent override.
-    const { page } = await newScraperPage(browser, browserSettings);
-
     const headers = await loginAndGetUserData(credentials, page);
 
     return {
@@ -95,14 +98,15 @@ export async function otsarHahayal(
 
       // investments
 
+      /** Ends the scrape: closes this scraper's context (the shared browser stays open). */
       close: async () => {
         clearTimeout(timeoutId);
-        await browser.close();
+        await context.close();
       },
     };
   } catch (error) {
+    // `init()` closes the context of a scraper that throws; only the timer is ours to clear.
     clearTimeout(timeoutId);
-    await browser.close().catch(() => {});
     throw error;
   }
 }

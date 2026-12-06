@@ -47,6 +47,11 @@ function fakePlaywrightBrowser() {
   context.newPage.mockResolvedValue(page);
   const browser = {
     newContext: vi.fn(async (_options?: Record<string, unknown>) => context),
+    // The throwaway page `newScraperPage` reads the browser's real user agent from.
+    newPage: vi.fn(async () => ({
+      evaluate: vi.fn(async () => HEADLESS_LINUX_UA),
+      close: vi.fn(async () => undefined),
+    })),
     version: () => '158.0.7000.1',
     close: vi.fn(async () => undefined),
     on: vi.fn(),
@@ -94,22 +99,6 @@ describe('init: lazy launches', () => {
     const { isracard } = await init();
 
     await isracard(credentials);
-
-    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
-  });
-
-  it('launches Playwright for Discount', async () => {
-    const { discount } = await init();
-
-    await discount({ ID: '1', password: 'p' });
-
-    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
-  });
-
-  it('launches Playwright for Hapoalim', async () => {
-    const { hapoalim } = await init();
-
-    await hapoalim({ userCode: 'u', password: 'p' });
 
     expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
   });
@@ -269,7 +258,7 @@ describe('init: launch settings', () => {
     );
   });
 
-  it('opens each migrated scraper page in its own 1024x768 context and hands it to the scraper', async () => {
+  it('opens the Isracard page in its own 1024x768 context and hands it to the scraper', async () => {
     const { isracard } = await init();
 
     await isracard(credentials, { validateSchema: true });
@@ -520,21 +509,62 @@ describe('init: hapoalim', () => {
 });
 
 describe('init: otsarHahayal', () => {
-  it('runs on its own browser: nothing is launched by init(), and its settings go through', async () => {
-    const userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/100.0.0.0 Safari/537.36';
-    const { otsarHahayal } = await init({ headless: false, userAgent });
-    const otsarCredentials = { username: 'u', password: 'p' } as never;
-    const options = { validateSchema: true } as never;
+  const otsarCredentials = { userCode: 'u', password: 'p' };
 
+  it('shares the browser with the other scrapers and hands the scraper a page of its own context', async () => {
+    const { isracard, otsarHahayal } = await init({ headless: false });
+    const options = { validateSchema: true };
+
+    await isracard(credentials);
     await expect(otsarHahayal(otsarCredentials, options)).resolves.toEqual({
       scraper: 'otsar-hahayal',
     });
 
-    expect(mocks.otsarHahayal).toHaveBeenCalledWith(otsarCredentials, options, {
-      headless: false,
-      userAgent,
-    });
-    expect(mocks.playwrightLaunch).not.toHaveBeenCalled();
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.playwrightLaunch).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'chromium', headless: false }),
+    );
+    expect(mocks.otsarHahayal).toHaveBeenCalledWith(playwright.page, otsarCredentials, options);
+  });
+
+  it("accepts downloads and keeps Playwright's default viewport, unlike the other scrapers", async () => {
+    const { otsarHahayal } = await init();
+
+    await otsarHahayal(otsarCredentials);
+
+    const contextOptions = playwright.browser.newContext.mock.calls[0]?.[0] ?? {};
+    expect(contextOptions).toMatchObject({ acceptDownloads: true });
+    expect(contextOptions).not.toHaveProperty('viewport');
+  });
+
+  it('gives the context the configured user agent', async () => {
+    const userAgent =
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36';
+    const { otsarHahayal } = await init({ userAgent });
+
+    await otsarHahayal(otsarCredentials);
+
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ userAgent: expect.stringContaining('Windows NT 10.0') }),
+    );
+  });
+
+  it('keeps the context open after a successful login (the getters still use the page)', async () => {
+    const { otsarHahayal } = await init();
+
+    await otsarHahayal(otsarCredentials);
+
+    expect(playwright.context.close).not.toHaveBeenCalled();
+  });
+
+  it('closes the context and rethrows when the login fails', async () => {
+    mocks.otsarHahayal.mockRejectedValueOnce(new Error('Otsar login failed'));
+    const { otsarHahayal } = await init();
+
+    await expect(otsarHahayal(otsarCredentials)).rejects.toThrow('Otsar login failed');
+
+    expect(playwright.context.close).toHaveBeenCalledTimes(1);
+    expect(playwright.browser.close).not.toHaveBeenCalled();
   });
 });
 
@@ -574,6 +604,30 @@ describe('init: close', () => {
     playwright.browser.close.mockRejectedValueOnce(new Error('playwright close failed'));
 
     await expect(close()).rejects.toThrow('playwright close failed');
+  });
+
+  it('closes the browser again on a second close() when the first one failed', async () => {
+    const { isracard, close } = await init();
+    await isracard(credentials);
+    playwright.browser.close.mockRejectedValueOnce(new Error('playwright close failed'));
+
+    await expect(close()).rejects.toThrow('playwright close failed');
+    await expect(close()).resolves.toBeUndefined();
+
+    expect(playwright.browser.close).toHaveBeenCalledTimes(2);
+    // A third one has nothing left to close.
+    await close();
+    expect(playwright.browser.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('still refuses scraper calls after a close() that failed', async () => {
+    const { isracard, close } = await init();
+    await isracard(credentials);
+    playwright.browser.close.mockRejectedValueOnce(new Error('playwright close failed'));
+    await close().catch(() => {});
+
+    await expect(isracard(credentials)).rejects.toThrow('closed');
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing when nothing was launched', async () => {
