@@ -21,6 +21,14 @@ yarn workspace @accounter/scraper-app dev:server
 
 Then open [http://localhost:4001](http://localhost:4001) in your browser.
 
+`dev:server` builds the UI first and rebuilds it whenever its code changes, so the page always shows
+the UI of the code you have checked out: reload it to see a change. For hot reload while working on
+the UI, also run Vite's dev server, which forwards `/api` and `/ws` to the server on port 4001:
+
+```bash
+yarn workspace @accounter/scraper-app dev:ui
+```
+
 > The default port is `4001`. Override it with the `PORT` environment variable (see below).
 
 ### Build for production
