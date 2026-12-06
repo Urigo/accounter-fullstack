@@ -164,14 +164,14 @@ export function checkAmountOverridesAgainstRegime(
     if (typeof stored !== 'number') {
       continue;
     }
-    if (derived != null ? stored !== derived : claimsRegime(stored)) {
+    if (derived == null ? claimsRegime(stored) : stored !== derived) {
       issues.push(
         issue(
           REPORT_1214_REGIME_RULES.codeConflict,
           `amounts["${code}"]`,
-          derived != null
-            ? `The stored value of code ${code} (${name}) is ${stored}, but the business's tax incentive regimes give ${derived} for ${year}. The stored value is used: update the regimes or remove the override from the 1214 profile`
-            : `The stored value of code ${code} (${name}) is ${stored}, which claims a tax incentive regime, but the business has none recorded for ${year}. The stored value is used: add the regime or remove the override from the 1214 profile`,
+          derived == null
+            ? `The stored value of code ${code} (${name}) is ${stored}, which claims a tax incentive regime, but the business has none recorded for ${year}. The stored value is used: add the regime or remove the override from the 1214 profile`
+            : `The stored value of code ${code} (${name}) is ${stored}, but the business's tax incentive regimes give ${derived} for ${year}. The stored value is used: update the regimes or remove the override from the 1214 profile`,
           code,
         ),
       );
