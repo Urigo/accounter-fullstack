@@ -40,6 +40,16 @@ export const AccountsCancelSchema = z.object({
   sourceId: z.string(),
 });
 
+/**
+ * The answer to `task-restatements-pending`: the restated transactions to update. Those left out
+ * are skipped, and offered again on the next scrape; an empty list skips them all.
+ */
+export const RestatementsSubmitSchema = z.object({
+  type: z.literal('restatements-submit'),
+  sourceId: z.string(),
+  updateIds: z.array(z.string()),
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   CancelScrapeSchema,
   PingSchema,
@@ -47,6 +57,7 @@ export const ClientMessageSchema = z.discriminatedUnion('type', [
   OtpSubmitSchema,
   AccountsRecheckSchema,
   AccountsCancelSchema,
+  RestatementsSubmitSchema,
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -100,6 +111,8 @@ const ChangedTransactionSchema = z.object({
   id: z.string(),
   changedFields: z.array(ChangedFieldSchema),
 });
+
+export type ChangedTransaction = z.infer<typeof ChangedTransactionSchema>;
 
 export const TaskDoneSchema = z.object({
   type: z.literal('task-done'),
@@ -195,6 +208,25 @@ export type TaskAccountsPendingMessage = z.infer<typeof TaskAccountsPendingSchem
 /** A check found everything resolved: the paused task carries on. */
 export const TaskAccountsResolvedSchema = z.object({
   type: z.literal('task-accounts-resolved'),
+  sourceId: z.string(),
+});
+
+/**
+ * The bank restated transactions Accounter already has (a new date, name or notes), and the task
+ * waits for the user to choose which to update: `restatements-submit` answers. Each entry is the
+ * stored transaction's id with the fields an update would change.
+ */
+export const TaskRestatementsPendingSchema = z.object({
+  type: z.literal('task-restatements-pending'),
+  sourceId: z.string(),
+  restatements: z.array(ChangedTransactionSchema),
+});
+
+export type TaskRestatementsPendingMessage = z.infer<typeof TaskRestatementsPendingSchema>;
+
+/** The user answered, or the wait ended: the paused task carries on. */
+export const TaskRestatementsResolvedSchema = z.object({
+  type: z.literal('task-restatements-resolved'),
   sourceId: z.string(),
 });
 
@@ -338,6 +370,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TaskBlockedSchema,
   TaskAccountsPendingSchema,
   TaskAccountsResolvedSchema,
+  TaskRestatementsPendingSchema,
+  TaskRestatementsResolvedSchema,
   OtpRequiredSchema,
   RunCompleteSchema,
   RunErrorSchema,

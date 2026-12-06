@@ -8,13 +8,13 @@ import { parseLeumiAmount } from '@accounter/modern-poalim-scraper';
 import {
   IsracardTransactionInput,
   MaxTransactionInput,
+  OtsarHahayalCreditCardTransactionInput,
   PayoneerTransactionInput,
   UploadAmexTransactionsMutationVariables,
   UploadIsracardTransactionsMutationVariables,
   UploadLeumiCreditCardTransactionsMutationVariables,
   UploadLeumiForeignTransactionsMutationVariables,
   UploadLeumiIlsTransactionsMutationVariables,
-  UploadOtsarHahayalCreditCardTransactionsMutationVariables,
   UploadOtsarHahayalForeignTransactionsMutationVariables,
   UploadOtsarHahayalIlsTransactionsMutationVariables,
   UploadPayoneerTransactionsMutationVariables,
@@ -405,6 +405,43 @@ export const UPLOAD_OTSAR_CREDITCARD = /* GraphQL */ `
     $transactions: [OtsarHahayalCreditCardTransactionInput!]!
   ) {
     uploadOtsarHahayalCreditCardTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+      pendingRestatements {
+        id
+        incomingIndex
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+/** Applies the restatements the user approved: each rewrites its stored row in place. */
+export const APPLY_OTSAR_CREDITCARD_RESTATEMENTS = /* GraphQL */ `
+  mutation ApplyOtsarHahayalCreditCardRestatements(
+    $restatements: [OtsarHahayalCreditCardRestatementInput!]!
+  ) {
+    applyOtsarHahayalCreditCardRestatements(restatements: $restatements) {
       inserted
       skipped
       insertedIds
@@ -1357,9 +1394,13 @@ export function otsarForeignVars(
   return { transactions };
 }
 
-export function otsarCreditCardVars(
-  creditCardData: OtsarHahayalCreditCardData[],
-): UploadOtsarHahayalCreditCardTransactionsMutationVariables {
+/**
+ * Returns a plain array (the generated variables type also allows a single object), so that a
+ * pending restatement's `incomingIndex` can be read back against it.
+ */
+export function otsarCreditCardVars(creditCardData: OtsarHahayalCreditCardData[]): {
+  transactions: OtsarHahayalCreditCardTransactionInput[];
+} {
   const transactions = creditCardData.flatMap(({ card, dealGroup, transactions: txns }) =>
     txns.map(t => ({
       resourceId: card.resourceId,

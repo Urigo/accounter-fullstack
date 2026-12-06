@@ -30,6 +30,7 @@ import { OtpManager } from './otp-manager.js';
 import type { CalPayload } from './payload-schemas/cal.schema.js';
 import type { DiscountPayload } from './payload-schemas/discount.schema.js';
 import type { MaxPayload } from './payload-schemas/max.schema.js';
+import { RestatementsGate } from './restatements-gate.js';
 import { ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
 import { scrapeAmex, type MonthlyIsracardPayload as MonthlyAmexPayload } from './scrapers/amex.js';
 import { scrapeCal } from './scrapers/cal.js';
@@ -96,6 +97,7 @@ function buildTask(
   emit: (msg: ServerMessage) => void,
   otpManager: OtpManager,
   accountsGate: AccountsGate,
+  restatementsGate: RestatementsGate,
   uploadClient: UploadClient | null,
   dateFrom: Date,
   dateTo: Date,
@@ -243,6 +245,29 @@ function buildTask(
             allIds.push(...rc.insertedIds);
             insertedTransactions.push(...(rc.insertedTransactions ?? []));
             changedTransactions.push(...(rc.changedTransactions ?? []));
+
+            // Deals the bank restated were held back (and counted as skipped): the user decides
+            // which stored transactions to rewrite. The rest stay as they are, and come back on
+            // the next scrape.
+            if (rc.pendingRestatements.length > 0) {
+              const updateIds = new Set(
+                await restatementsGate.ask({
+                  sourceId: src.id,
+                  emit,
+                  restatements: rc.pendingRestatements.map(({ id, changedFields }) => ({
+                    id,
+                    changedFields,
+                  })),
+                }),
+              );
+              const approved = rc.pendingRestatements
+                .filter(p => updateIds.has(p.id))
+                .map(p => p.restatement);
+              if (approved.length > 0) {
+                const ra = await uploadClient.applyOtsarCreditCardRestatements(approved);
+                changedTransactions.push(...(ra.changedTransactions ?? []));
+              }
+            }
           }
 
           return {
@@ -1044,6 +1069,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
       const emit = (msg: ServerMessage) => send(socket, msg);
       let activeOtpManager: OtpManager | null = null;
       let activeAccountsGate: AccountsGate | null = null;
+      let activeRestatementsGate: RestatementsGate | null = null;
 
       socket.on('message', (raw: RawData) => {
         let parsed: unknown;
@@ -1102,6 +1128,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
 
             activeOtpManager = new OtpManager();
             activeAccountsGate = new AccountsGate();
+            activeRestatementsGate = new RestatementsGate();
             const uploadClient =
               vault.settings.serverUrl && vault.settings.apiKey
                 ? createUploadClient(vault.settings.serverUrl, vault.settings.apiKey)
@@ -1113,6 +1140,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
                 emit,
                 activeOtpManager!,
                 activeAccountsGate!,
+                activeRestatementsGate!,
                 uploadClient,
                 runDateFrom,
                 runDateTo,
@@ -1185,6 +1213,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
               .finally(() => {
                 activeOtpManager = null;
                 activeAccountsGate = null;
+                activeRestatementsGate = null;
               });
             break;
           }
@@ -1201,12 +1230,17 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
           case 'accounts-cancel':
             activeAccountsGate?.cancel(msg.sourceId);
             break;
+          case 'restatements-submit':
+            activeRestatementsGate?.submit(msg.sourceId, msg.updateIds);
+            break;
         }
       });
 
       socket.on('close', () => {
         // Nobody is left to answer a paused task: end it rather than hold the bank session.
         activeAccountsGate?.cancelAll();
+        // Restatements wait on the user too; with nobody to ask, skip them (they come back).
+        activeRestatementsGate?.cancelAll();
         app.log.info('[ws] client disconnected');
       });
     },

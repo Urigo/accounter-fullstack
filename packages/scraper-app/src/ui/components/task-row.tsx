@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import type { AccountStep, MonthStep, TaskState } from '../lib/ws.js';
+import type { AccountStep, ChangedTransaction, MonthStep, TaskState } from '../lib/ws.js';
 import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
 type Props = {
@@ -17,6 +17,8 @@ type Props = {
   onRecheck?: () => void;
   /** Gives up on a task paused for accounts. */
   onCancelPending?: () => void;
+  /** Answers a task paused on restatements: the ids to update; an empty list skips them all. */
+  onSubmitRestatements?: (updateIds: string[]) => void;
 };
 
 const BADGE_STYLES: Record<string, { background: string; color: string }> = {
@@ -27,6 +29,7 @@ const BADGE_STYLES: Record<string, { background: string; color: string }> = {
   blocked: { background: '#fef9c3', color: '#854d0e' },
   'otp-required': { background: '#ede9fe', color: '#6d28d9' },
   'accounts-pending': { background: '#fef3c7', color: '#92400e' },
+  'restatements-pending': { background: '#fef3c7', color: '#92400e' },
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -37,6 +40,7 @@ const STATUS_LABELS: Record<string, string> = {
   blocked: 'Blocked',
   'otp-required': 'OTP Required',
   'accounts-pending': 'Needs accounts',
+  'restatements-pending': 'Needs review',
 };
 
 const MONTH_PHASE_BADGE: Record<string, { background: string; color: string; label: string }> = {
@@ -251,6 +255,125 @@ function CollapsibleSection({
   );
 }
 
+function ChangedFieldsTable({ fields }: { fields: ChangedTransaction['changedFields'] }) {
+  return (
+    <table style={{ borderCollapse: 'collapse' }}>
+      <thead>
+        <tr style={{ color: '#6b7280', textAlign: 'left' }}>
+          <th style={{ padding: '1px 12px 1px 0' }}>Field</th>
+          <th style={{ padding: '1px 12px 1px 0' }}>Old</th>
+          <th style={{ padding: '1px 0' }}>New</th>
+        </tr>
+      </thead>
+      <tbody>
+        {fields.map(f => (
+          <tr key={f.field} style={{ borderTop: '1px solid #fde68a' }}>
+            <td style={{ padding: '1px 12px 1px 0', fontFamily: 'monospace' }}>{f.field}</td>
+            <td style={{ padding: '1px 12px 1px 0', color: '#b91c1c' }}>{f.oldValue ?? '—'}</td>
+            <td style={{ padding: '1px 0', color: '#15803d' }}>{f.newValue ?? '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const CHANGED_CARD_STYLE = {
+  marginBottom: 6,
+  padding: '6px 8px',
+  background: '#fffbeb',
+  border: '1px solid #fde68a',
+  borderRadius: 4,
+} as const;
+
+/**
+ * The bank restated transactions Accounter already has. Each one is set to update by default;
+ * the user can skip any. Nothing is written until "Apply", and skipped ones come back next time.
+ */
+function RestatementsReview({
+  restatements,
+  onSubmit,
+}: {
+  restatements: ChangedTransaction[];
+  onSubmit?: (updateIds: string[]) => void;
+}) {
+  const [skippedIds, setSkippedIds] = useState<ReadonlySet<string>>(new Set());
+  // Between the answer and the server's next state, which unmounts this section.
+  const [submitting, setSubmitting] = useState(false);
+
+  const submit = (updateIds: string[]) => {
+    setSubmitting(true);
+    onSubmit?.(updateIds);
+  };
+  const setSkipped = (id: string, skipped: boolean) =>
+    setSkippedIds(prev => {
+      const next = new Set(prev);
+      if (skipped) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const updateIds = restatements.map(r => r.id).filter(id => !skippedIds.has(id));
+
+  return (
+    <section
+      aria-label="Restated transactions"
+      style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.9em' }}
+    >
+      <p style={{ margin: 0 }}>
+        The bank restated {restatements.length === 1 ? 'a transaction' : 'transactions'} Accounter
+        already has. Choose which to update; a skipped one stays as it is and is offered again on
+        the next scrape.
+      </p>
+      {restatements.map(r => (
+        <div key={r.id} style={CHANGED_CARD_STYLE}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
+            <span style={{ color: '#6b7280', fontFamily: 'monospace' }}>{r.id}</span>
+            <label style={{ marginLeft: 'auto' }}>
+              <input
+                type="radio"
+                name={`restatement-${r.id}`}
+                checked={!skippedIds.has(r.id)}
+                disabled={submitting}
+                onChange={() => setSkipped(r.id, false)}
+              />{' '}
+              Update
+            </label>
+            <label>
+              <input
+                type="radio"
+                name={`restatement-${r.id}`}
+                checked={skippedIds.has(r.id)}
+                disabled={submitting}
+                onChange={() => setSkipped(r.id, true)}
+              />{' '}
+              Skip
+            </label>
+          </div>
+          <ChangedFieldsTable fields={r.changedFields} />
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button
+          type="button"
+          className="btn"
+          disabled={!onSubmit || submitting}
+          onClick={() => submit(updateIds)}
+        >
+          {submitting ? 'Applying…' : `Apply (${updateIds.length} to update)`}
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={!onSubmit || submitting}
+          onClick={() => submit([])}
+        >
+          Skip all
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function DetailsGroup({
   title,
   count,
@@ -303,6 +426,7 @@ export function TaskRow({
   rerunDisabled,
   onRecheck,
   onCancelPending,
+  onSubmitRestatements,
 }: Props): ReactElement {
   const [expanded, setExpanded] = useState(false);
   // Between "Check again" and the server's answer, which is a new state either way.
@@ -453,6 +577,13 @@ export function TaskRow({
         </section>
       )}
 
+      {state.status === 'restatements-pending' && (
+        <RestatementsReview
+          restatements={state.pendingRestatements ?? []}
+          onSubmit={onSubmitRestatements}
+        />
+      )}
+
       {state.status === 'error' && state.missingAccounts && (
         <MissingAccountsPanel
           missing={state.missingAccounts}
@@ -532,43 +663,11 @@ export function TaskRow({
               defaultOpen={false}
             >
               {state.changedTransactions!.map(ct => (
-                <div
-                  key={ct.id}
-                  style={{
-                    marginBottom: 6,
-                    padding: '6px 8px',
-                    background: '#fffbeb',
-                    border: '1px solid #fde68a',
-                    borderRadius: 4,
-                  }}
-                >
+                <div key={ct.id} style={CHANGED_CARD_STYLE}>
                   <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
                     {ct.id}
                   </div>
-                  <table style={{ borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ color: '#6b7280', textAlign: 'left' }}>
-                        <th style={{ padding: '1px 12px 1px 0' }}>Field</th>
-                        <th style={{ padding: '1px 12px 1px 0' }}>Old</th>
-                        <th style={{ padding: '1px 0' }}>New</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ct.changedFields.map(f => (
-                        <tr key={f.field} style={{ borderTop: '1px solid #fde68a' }}>
-                          <td style={{ padding: '1px 12px 1px 0', fontFamily: 'monospace' }}>
-                            {f.field}
-                          </td>
-                          <td style={{ padding: '1px 12px 1px 0', color: '#b91c1c' }}>
-                            {f.oldValue ?? '—'}
-                          </td>
-                          <td style={{ padding: '1px 0', color: '#15803d' }}>
-                            {f.newValue ?? '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <ChangedFieldsTable fields={ct.changedFields} />
                 </div>
               ))}
             </DetailsGroup>
