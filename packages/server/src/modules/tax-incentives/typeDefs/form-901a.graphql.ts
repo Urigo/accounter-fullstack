@@ -50,7 +50,7 @@ export default gql`
     kind: Report901aRowKind!
     " The market (today: the customer's country, ISO 3166-1 alpha-3, but a market may stop being a country, e.g. the EU as one market); null for OTHER_MARKETS "
     marketCode: String
-    " The market's name; null for OTHER_MARKETS "
+    " The market's Hebrew display name, as the form prints it (e.g. ארצות הברית); null for OTHER_MARKETS "
     marketName: String
     " Revenue in whole shekels (סכום ההכנסות בש''ח) "
     revenue: FinancialIntAmount!
@@ -102,6 +102,7 @@ export default gql`
     met: Boolean
     " The largest market, Israel included "
     marketCode: String
+    " The Hebrew display name of that market, as the form prints it "
     marketName: String
     " That market's share of the total sales in percent (the row's own share when it has a row) "
     sharePercent: Float
@@ -116,6 +117,7 @@ export default gql`
     met: Boolean
     " The largest market whose population meets the threshold; null when no market with sales does "
     marketCode: String
+    " The Hebrew display name of that market, as the form prints it "
     marketName: String
     " That market's share of the total sales in percent (the row's own share when it has a row) "
     sharePercent: Float

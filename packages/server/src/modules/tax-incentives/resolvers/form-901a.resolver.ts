@@ -13,7 +13,11 @@ import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-p
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import { getAnnualRevenueRecords } from '../../reports/helpers/annual-revenue-data.helper.js';
 import { getShaam6111Data } from '../../reports/helpers/shaam6111.helper.js';
-import { FIRST_FORM_901A_YEAR, ISRAEL_COUNTRY_CODE } from '../helpers/form-901a-markets.js';
+import {
+  FIRST_FORM_901A_YEAR,
+  hebrewMarketName,
+  ISRAEL_COUNTRY_CODE,
+} from '../helpers/form-901a-markets.js';
 import {
   buildForm901aMarketsTable,
   compareIsraelRowTo6111,
@@ -123,7 +127,10 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           suspectIds.map((id, index) => [id, customers[index]?.name ?? id] as const),
         );
         const marketNames = new Map(
-          countryCodes.map((code, index) => [code, countries[index]?.name ?? code] as const),
+          countryCodes.map(
+            (code, index) =>
+              [code, hebrewMarketName(code, countries[index]?.name ?? code)] as const,
+          ),
         );
 
         const incentives = taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year);

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Currency } from '../../../../shared/enums.js';
 import type { AnnualRevenueRecord } from '../../../reports/helpers/annual-revenue.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../types.js';
-import { marketOf, populationOf, populationThreshold } from '../form-901a-markets.js';
+import {
+  hebrewMarketName,
+  marketOf,
+  populationOf,
+  populationThreshold,
+} from '../form-901a-markets.js';
 import {
   buildForm901aMarketsTable,
   compareIsraelRowTo6111,
@@ -884,5 +889,19 @@ describe('sortIssuesBySeverity', () => {
         issue('e', 'ERROR'),
       ]).map(item => item.code),
     ).toEqual(['c', 'e', 'b', 'd', 'a']);
+  });
+});
+
+describe('hebrewMarketName', () => {
+  it('names a country in Hebrew, whatever the fallback says', () => {
+    expect(hebrewMarketName('USA', 'United States of America (the)')).toBe('ארצות הברית');
+    expect(hebrewMarketName('NLD', 'Netherlands (the)')).toBe('הולנד');
+    expect(hebrewMarketName('ISR', 'Israel')).toBe('ישראל');
+  });
+
+  it('falls back to the name without "(the)" when the code is not a country', () => {
+    expect(hebrewMarketName('ZZZ', 'Atlantis (the)')).toBe('Atlantis');
+    expect(hebrewMarketName('EU', 'European Union')).toBe('European Union');
+    expect(hebrewMarketName('ZZZ', 'ZZZ')).toBe('ZZZ');
   });
 });

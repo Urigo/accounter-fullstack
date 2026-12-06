@@ -8,6 +8,8 @@
  * touches this file only.
  */
 
+import { countryCodeToAlpha2 } from '../../../shared/helpers/country-codes.js';
+
 /** The country code (ISO 3166-1 alpha-3, as in `businesses.country`) of the Israel row. */
 export const ISRAEL_COUNTRY_CODE = 'ISR';
 
@@ -21,6 +23,32 @@ export const ISRAEL_COUNTRY_CODE = 'ISR';
  */
 export function marketOf(countryCode: string): string {
   return countryCode;
+}
+
+const HEBREW_REGION_NAMES = new Intl.DisplayNames(['he'], { type: 'region' });
+
+/**
+ * The name of a market as the Hebrew form prints it (for example "ארצות הברית", "הולנד").
+ *
+ * The Hebrew display name of the market's country comes from `Intl`. Without an alpha-2 code (a
+ * market that is not a country, such as a future "EU"), without a display name, or when `Intl`
+ * answers with the code it was given (its way of saying that it does not know it), the fallback
+ * name is used, without the trailing " (the)" of the `CountryCode` enum keys the countries table
+ * is seeded from ("Netherlands (the)").
+ */
+export function hebrewMarketName(marketCode: string, fallbackName: string): string {
+  const alpha2 = countryCodeToAlpha2(marketCode);
+  if (alpha2) {
+    try {
+      const displayName = HEBREW_REGION_NAMES.of(alpha2);
+      if (displayName && displayName !== alpha2) {
+        return displayName;
+      }
+    } catch {
+      // not a well-formed region code: use the fallback
+    }
+  }
+  return fallbackName.replace(/ \(the\)$/, '');
 }
 
 /**

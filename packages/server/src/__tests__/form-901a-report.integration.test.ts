@@ -618,7 +618,8 @@ describe('report901a', () => {
     // the shares add up to exactly 100
     expect(result.rows.reduce((sum, item) => sum + item.sharePercent, 0)).toBeCloseTo(100, 10);
     expect(row(result, 'USA')?.sharePercent).toBeCloseTo(45.98, 10);
-    expect(row(result, 'USA')?.marketName).toEqual(expect.any(String));
+    expect(row(result, 'USA')?.marketName).toBe('ארצות הברית');
+    expect(row(result, 'ISR')?.marketName).toBe('ישראל');
     expect(result.issues.filter(item => item.severity === 'ERROR')).toEqual([]);
   });
 
