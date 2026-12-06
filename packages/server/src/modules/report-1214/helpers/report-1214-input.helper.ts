@@ -366,25 +366,30 @@ function assembleDeclarations(
   return filled as Declarations;
 }
 
+/** The benefit-type codes `main.investmentLaw.flag` ties to 849: they need 849 marked. */
+const INVESTMENT_LAW_BENEFIT_CODES: ReadonlySet<string> = new Set(['101', '102']);
+
 /**
  * The regime defaults of codes 018 and 102 (`regimeAmountDefaults`), for the codes the year's
- * layout takes as input. Skipped altogether while the profile explicitly answers 849
- * (`claimsCapitalInvestmentLawBenefits`) with "no": a filled code 102 needs 849 marked
- * (`main.investmentLaw.flag`), and the conflict is already raised as a warning
- * (`applyRegimeDeclarationDefaults`). A computed value wins over a regime default, and a stored
- * override wins over both (`assembleAmounts`).
+ * layout takes as input. While the profile explicitly answers 849
+ * (`claimsCapitalInvestmentLawBenefits`) with "no", the benefit-type codes (102) are skipped: a
+ * filled one needs 849 marked (`main.investmentLaw.flag`), and the conflict is already raised as a
+ * warning (`applyRegimeDeclarationDefaults`). Code 018 is kept: the layout requires it and the
+ * company type is a fact about the enterprise even in a year it claims no benefits. A computed
+ * value wins over a regime default, and a stored override wins over both (`assembleAmounts`).
  */
 function regimeAmountDefaultsFor(
   year: number,
   taxIncentives: TaxIncentivesDerivation | null,
   storedDeclarations: Report1214ProfileProto['declarations'],
 ): Record<string, number> {
-  if (storedDeclarations.claimsCapitalInvestmentLawBenefits === false) {
-    return {};
-  }
+  const claimsNoBenefits = storedDeclarations.claimsCapitalInvestmentLawBenefits === false;
   const { inputCodes } = amountOverrideCodes(year);
   return Object.fromEntries(
-    Object.entries(regimeAmountDefaults(taxIncentives)).filter(([code]) => inputCodes.has(code)),
+    Object.entries(regimeAmountDefaults(taxIncentives)).filter(
+      ([code]) =>
+        inputCodes.has(code) && !(claimsNoBenefits && INVESTMENT_LAW_BENEFIT_CODES.has(code)),
+    ),
   );
 }
 

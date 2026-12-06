@@ -235,8 +235,10 @@ export async function getShaam6111Data(
 
   // The reduced tax rate and the tax incentive regimes live apart: flag the year when they
   // disagree. The tax rates come from the session's tenant (`CorporateTaxesProvider`), so they
-  // describe the requested business only when it is the active one.
-  if (await isActiveReportOwner(injector, financialEntityId)) {
+  // describe the requested business only when it is the active one (when that cannot be told, the
+  // check is skipped with an info note).
+  const isActiveOwner = await isActiveReportOwner(injector, financialEntityId).catch(() => false);
+  if (isActiveOwner) {
     const regimes = await injector
       .get(TaxIncentivesProvider)
       .getRegimesByOwnerIdLoader.load(financialEntityId.toLowerCase());
@@ -258,7 +260,7 @@ export async function getShaam6111Data(
       severity: 'INFO',
       path: 'taxAdjustment.taxRate',
       ruleId: TAX_RATE_CONSISTENCY_RULES.notChecked,
-      message: `The tax rate of ${year} was not checked against the tax incentive regimes: the corporate tax variables are read for the active business, and this report is of another business`,
+      message: `The tax rate of ${year} was not checked against the tax incentive regimes: the corporate tax variables are read for the active business, and this report is of another business (or the active business could not be determined)`,
     });
   }
 

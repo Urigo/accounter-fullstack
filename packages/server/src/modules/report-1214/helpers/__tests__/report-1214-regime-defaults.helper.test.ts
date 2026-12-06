@@ -121,6 +121,22 @@ describe('applyRegimeDeclarationDefaults', () => {
     expect(issues).toEqual([]);
   });
 
+  it('gives no 850 or 851-852 default while 849 is stored as "no", and keeps the conflict', () => {
+    const both = taxIncentivesForYear(
+      [regime(), regime({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2024-02-01' })],
+      YEAR,
+    );
+    const { declarations, issues } = applyRegimeDeclarationDefaults(
+      { claimsCapitalInvestmentLawBenefits: false },
+      both,
+      YEAR,
+    );
+    expect(declarations).toEqual({ claimsCapitalInvestmentLawBenefits: false });
+    expect(issues.map(i => [i.ruleId, i.severity, i.path])).toEqual([
+      [REPORT_1214_REGIME_RULES.declarationConflict, 'warning', 'declarations.claimsCapitalInvestmentLawBenefits'],
+    ]);
+  });
+
   it('keeps stored values equal to the regimes without an issue', () => {
     const stored = {
       claimsCapitalInvestmentLawBenefits: true,

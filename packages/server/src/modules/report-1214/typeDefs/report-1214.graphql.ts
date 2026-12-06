@@ -48,7 +48,7 @@ export default gql`
     amount: Float!
     " Whether the amount is computed by Accounter, set in the profile's overrides (an override always wins) or filled in from the tax incentive regimes "
     source: Report1214AmountSource!
-    " The amount Accounter computed for the code, also when an override replaces it. Null for override-only codes, and when the computed amount is 0 for a code that does not allow 0 (such a code is left out) "
+    " The amount Accounter computed for the code, also when an override replaces it. Null for override-only codes, for codes filled in from the tax incentive regimes (source REGIME), and when the computed amount is 0 for a code that does not allow 0 (such a code is left out) "
     computedAmount: Float
     " The code's Hebrew name, for the codes Accounter computes; null for override-only codes "
     label: String

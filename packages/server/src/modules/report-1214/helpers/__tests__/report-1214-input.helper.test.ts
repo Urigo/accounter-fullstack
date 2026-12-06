@@ -726,26 +726,31 @@ describe('assembleReport1214Input with tax incentive regimes', () => {
     expect(validate1214(input).errors).toEqual([]);
   });
 
-  it('skips the 018 / 102 regime defaults while 849 is stored as "no"', () => {
+  it('skips 102, 850 and 851-852 but keeps 018 while 849 is stored as "no"', () => {
     const { input, amounts, mappingIssues } = assemble({
-      taxIncentives: regimes({}),
+      taxIncentives: regimes({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2024-02-01' }),
       profile: profile({
         declarations: { ...completeDeclarations, claimsCapitalInvestmentLawBenefits: false },
         amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 },
       }),
     });
-    expect(input!.amounts).not.toHaveProperty('018');
+    // 018 is required by the layout, and the company type is a fact about the enterprise
+    expect(input!.amounts).toMatchObject({ '018': 2 });
+    expect(amountRow({ amounts } as ReturnType<typeof assemble>, '018')).toMatchObject({
+      source: 'REGIME',
+    });
     expect(input!.amounts).not.toHaveProperty('102');
-    expect(amounts.filter(row => row.source === 'REGIME')).toEqual([]);
-    // the stored "no" is still reported as a conflict, and the report has no 849 / 102 error
+    expect(input!.declarations.preferredEnterprise).toBeUndefined();
+    expect(input!.declarations.beneficiaryEnterprise).toBeUndefined();
+    // the stored "no" is still reported as a conflict
     expect(
       mappingIssues
         .filter(issue => issue.ruleId === REPORT_1214_REGIME_RULES.declarationConflict)
         .map(issue => issue.path),
     ).toEqual(['declarations.claimsCapitalInvestmentLawBenefits']);
-    expect(
-      validate1214(input).errors.filter(error => error.ruleId === 'main.investmentLaw.flag'),
-    ).toEqual([]);
+    expect(mappingIssues.filter(issue => issue.severity === 'error')).toEqual([]);
+    // and the whole report validates
+    expect(validate1214(input).errors).toEqual([]);
   });
 });
 
