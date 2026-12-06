@@ -9,9 +9,9 @@ import type {
   InsertedTransactionSummary,
   OtsarHahayalCreditCardRestatementInput,
   OtsarHahayalCreditCardTransactionInput,
-  PendingRestatement,
   OtsarHahayalForeignTransactionInput,
   OtsarHahayalIlsTransactionInput,
+  PendingRestatement,
   ScraperUploadResult,
 } from '../../../__generated__/types.js';
 import { instantToTimelessDate } from '../../../shared/helpers/index.js';
