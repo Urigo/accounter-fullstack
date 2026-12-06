@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { ChargeType } from '../../../helpers/index.js';
 import { cn } from '../../../lib/utils.js';
-import { DragFile, Tooltip } from '../../common/index.js';
+import { Tooltip } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -42,17 +42,13 @@ export type MoreInfoProps = {
     depreciationRecordsCount: number;
     invalidLedger?: 'VALID' | 'DIFF' | 'INVALID';
   };
-  /** Refreshes the charge once documents dropped on the cell have uploaded. */
-  onChange?: () => void;
 };
 
 export const MoreInfo = ({
-  chargeId,
   type,
   isTransactionsMissing,
   isDocumentsMissing,
   info,
-  onChange,
 }: MoreInfoProps): ReactElement => {
   const shouldHaveDocuments = useMemo((): boolean => {
     switch (type) {
@@ -142,13 +138,11 @@ export const MoreInfo = ({
   }
 
   return (
-    <DragFile chargeId={chargeId} onChange={onChange}>
-      <div className="flex gap-2 pt-1">
-        {counters.map(counter => (
-          <Counter key={counter.name} {...counter} />
-        ))}
-      </div>
-    </DragFile>
+    <div className="flex gap-2 pt-1">
+      {counters.map(counter => (
+        <Counter key={counter.name} {...counter} />
+      ))}
+    </div>
   );
 };
 
@@ -174,35 +168,41 @@ type CounterProps = {
 
 /** One small icon-and-number chip. Hovering or focusing it says what it counts. */
 function Counter({ name, icon: Icon, count, highlighted, dot, hint }: CounterProps): ReactElement {
-  return (
-    <Indicator inline size={8} disabled={!dot} color={dot?.color} processing={dot?.processing}>
-      <Tooltip
-        asChild
-        content={
-          <div className="flex flex-col gap-0.5">
-            <span className="font-medium">
-              {name}: {count}
-            </span>
-            {hint && <span>{hint}</span>}
-          </div>
-        }
+  const counter = (
+    <Tooltip
+      asChild
+      content={
+        <div className="flex flex-col gap-0.5">
+          <span className="font-medium">
+            {name}: {count}
+          </span>
+          {hint && <span>{hint}</span>}
+        </div>
+      }
+    >
+      <button
+        type="button"
+        aria-label={`${name}: ${count}`}
+        // The row toggles on click elsewhere; the counter only explains itself.
+        onClick={event => event.stopPropagation()}
+        className={cn(
+          'inline-flex cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium tabular-nums',
+          highlighted
+            ? 'border-orange-200 bg-orange-50 text-orange-800'
+            : 'border-border bg-muted text-foreground',
+        )}
       >
-        <button
-          type="button"
-          aria-label={`${name}: ${count}`}
-          // The row toggles on click elsewhere; the counter only explains itself.
-          onClick={event => event.stopPropagation()}
-          className={cn(
-            'inline-flex cursor-default items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium tabular-nums',
-            highlighted
-              ? 'border-orange-200 bg-orange-50 text-orange-800'
-              : 'border-border bg-muted text-foreground',
-          )}
-        >
-          <Icon className="size-3.5" aria-hidden />
-          {count}
-        </button>
-      </Tooltip>
+        <Icon className="size-3.5" aria-hidden />
+        {count}
+      </button>
+    </Tooltip>
+  );
+  // Most counters have no dot; they skip the wrapper, which is a few nodes on every row.
+  return dot ? (
+    <Indicator inline size={8} color={dot.color} processing={dot.processing}>
+      {counter}
     </Indicator>
+  ) : (
+    counter
   );
 }

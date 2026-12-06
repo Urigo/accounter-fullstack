@@ -7,7 +7,9 @@ import {
 } from '@/gql/graphql.js';
 import { getFragmentData } from '@/gql/index.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { cn } from '@/lib/utils.js';
 import { useRegisterChargeRefresh } from '../../providers/charge-refresh.js';
+import { dropRowClassName, useChargeFileDrop } from '../common/index.js';
 import { Card } from '../ui/card.js';
 import { TableCell, TableRow } from '../ui/table.js';
 import { ChargeExtendedInfo } from './charge-extended-info.js';
@@ -112,9 +114,18 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onDelete = dropCharge;
 
+  // Files dropped anywhere on the charge, its expansion included, upload to it.
+  const drop = useChargeFileDrop<HTMLTableRowElement>(row.original.id, refetchChargeAndExpansion);
+  const dropClassName = dropRowClassName(drop);
+
   return (
     <>
-      <TableRow key={row.id} className="w-fit max-w-full">
+      <TableRow
+        key={row.id}
+        className={cn('w-fit max-w-full', dropClassName)}
+        data-charge-id={row.original.id}
+        {...drop.dropProps}
+      >
         {fetching && !row.original ? (
           <TableCell colSpan={row.getVisibleCells().length + 1}>Loading...</TableCell>
         ) : (
@@ -130,7 +141,7 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
 
       {/* Charge expansion row */}
       {row.getIsExpanded() && (
-        <TableRow>
+        <TableRow className={dropClassName} {...drop.dropProps}>
           <TableCell colSpan={row.getVisibleCells().length}>
             {/* `w-0 min-w-full` keeps the (wide) extended info from contributing to the
                 outer table's intrinsic width — it renders at the row's width, its nested

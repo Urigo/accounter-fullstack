@@ -7,3 +7,8 @@ list, with a chip per applied filter. Selected charges get a bar with merge, reg
 change tags. In the charges table, the records cell becomes small counters that name themselves
 on hover, a missing counterparty becomes a "Set counterparty" button, and the VAT is a line under
 the amount instead of a column of its own.
+
+Files dropped anywhere on a charge row (or its open details) upload to that charge, not only on
+the records cell, and the row is outlined while files are dragged over it. The filter chips load
+only the lists the applied filter refers to, and the batch tags dialog loads the tags once it is
+opened, so All Charges sends one GraphQL request fewer on load than before.

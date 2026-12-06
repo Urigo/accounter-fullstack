@@ -39,6 +39,7 @@ import type { ChargesListPaginationQuery } from '../__generated__/ChargesListPag
 import type { ChargeRow } from '../../components/charges/charges-table.js';
 import { columns } from '../../components/charges/columns.js';
 import { DownloadChargesCsv } from '../../components/charges/download-charges-csv.js';
+import { dropRowClassName, useChargeFileDrop } from '../../components/common/index.js';
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Button } from '../../components/ui/button.js';
 import { Card } from '../../components/ui/card.js';
@@ -54,6 +55,7 @@ import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
 } from '../../lib/table-features.js';
+import { cn } from '../../lib/utils.js';
 import { ChargeRefreshProvider, useRegisterChargeRefresh } from '../../providers/charge-refresh.js';
 import {
   chargeRowDeferredFragment,
@@ -424,9 +426,17 @@ function ChargesListRow({
   // A mutation elsewhere on the screen that touched several charges refreshes each through this.
   useRegisterChargeRefresh(row.original.id, row.original.onChange);
 
+  // Files dropped anywhere on the charge, its expansion included, upload to it.
+  const drop = useChargeFileDrop<HTMLTableRowElement>(chargeId, row.original.onChangeWithExpansion);
+  const dropClassName = dropRowClassName(drop);
+
   return (
     <>
-      <TableRow className="w-fit max-w-full" data-charge-id={row.original.id}>
+      <TableRow
+        className={cn('w-fit max-w-full', dropClassName)}
+        data-charge-id={row.original.id}
+        {...drop.dropProps}
+      >
         {row.getVisibleCells().map(cell => (
           <TableCell key={cell.id}>
             {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -434,7 +444,7 @@ function ChargesListRow({
         ))}
       </TableRow>
       {row.getIsExpanded() && (
-        <TableRow>
+        <TableRow className={dropClassName} {...drop.dropProps}>
           <TableCell colSpan={row.getVisibleCells().length}>
             {/* `w-0 min-w-full` keeps the wide panel from stretching the table sideways. */}
             <div className="w-0 min-w-full overflow-x-auto [&_th]:whitespace-normal [&_td]:whitespace-normal">

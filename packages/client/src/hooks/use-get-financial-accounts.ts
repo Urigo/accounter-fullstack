@@ -33,9 +33,13 @@ type UseGetFinancialAccounts = {
   }>;
 };
 
-export const useGetFinancialAccounts = (): UseGetFinancialAccounts => {
+/** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
+export const useGetFinancialAccounts = ({
+  pause = false,
+}: { pause?: boolean } = {}): UseGetFinancialAccounts => {
   const [{ data, fetching, error }, fetch] = useQuery({
     query: AllFinancialAccountsDocument,
+    pause,
   });
 
   useQueryErrorToast(error, 'financial accounts');

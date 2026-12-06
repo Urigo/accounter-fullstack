@@ -120,17 +120,29 @@ describe('charges table refresh after a document upload', () => {
     });
   }
 
-  /** The "More Info" cell's drop target: the element wrapping the ledger records counter. */
-  function dropTarget(): HTMLElement {
-    const label = container.querySelector<HTMLElement>('[aria-label^="Ledger records:"]');
-    const target = label?.closest<HTMLElement>('td')?.firstElementChild;
-    if (!(target instanceof HTMLElement)) {
-      throw new Error('more-info drop target not rendered');
+  /** The records cell: the counters of the row's transactions, documents and ledger records. */
+  function recordsCell(): HTMLElement {
+    const target = container
+      .querySelector<HTMLElement>('[aria-label^="Ledger records:"]')
+      ?.closest<HTMLElement>('td');
+    if (!target) {
+      throw new Error('records cell not rendered');
     }
     return target;
   }
 
-  async function dropFile(): Promise<void> {
+  /** A cell away from the records: the whole row takes the drop. */
+  function amountCell(): HTMLElement {
+    const target = [...container.querySelectorAll<HTMLElement>('td')].find(cell =>
+      cell.textContent?.includes('100'),
+    );
+    if (!target) {
+      throw new Error('amount cell not rendered');
+    }
+    return target;
+  }
+
+  async function dropFile(dropTarget: () => HTMLElement = recordsCell): Promise<void> {
     const event = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'dataTransfer', {
       value: { files: [new File(['%PDF'], 'invoice.pdf', { type: 'application/pdf' })] },
@@ -203,6 +215,21 @@ describe('charges table refresh after a document upload', () => {
     );
     expect(refetched).toEqual(['charge-1']);
     expect(container.querySelector('[aria-label="Documents: 2"]')).not.toBeNull();
+  });
+
+  it('uploads files dropped anywhere on the row', async () => {
+    uploadMultipleDocuments.mockResolvedValue([{ id: 'document-1' }]);
+    const operations: string[] = [];
+    const refetched: string[] = [];
+    await renderTable(makeClient(operations, responses(refetched)), [makeCharge()]);
+
+    await dropFile(amountCell);
+
+    expect(uploadMultipleDocuments).toHaveBeenCalledTimes(1);
+    expect(uploadMultipleDocuments).toHaveBeenCalledWith(
+      expect.objectContaining({ chargeId: 'charge-1' }),
+    );
+    expect(refetched).toEqual(['charge-1']);
   });
 
   it('does not refetch the row when the upload failed', async () => {

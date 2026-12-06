@@ -139,9 +139,8 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   {
     accessorKey: 'moreInfo',
     header: ({ column }) => <DataTableColumnHeader column={column} title="More Info" />,
-    cell: ({ row }) => (
-      <MoreInfo {...row.original.moreInfo} onChange={row.original.onChangeWithExpansion} />
-    ),
+    // Files dropped anywhere on the row upload to the charge: see `useChargeFileDrop`.
+    cell: ({ row }) => <MoreInfo {...row.original.moreInfo} />,
     enableSorting: false,
   },
   {
