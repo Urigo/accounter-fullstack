@@ -12,6 +12,10 @@ export default gql`
     id: ID!
     year: Int!
     countries: [AnnualRevenueReportCountry!]!
+    " revenue records with no customer attributed: not part of any country or client above "
+    unattributedRecords: [AnnualRevenueReportClientRecord!]!
+    unattributedRevenueLocal: FinancialAmount!
+    unattributedRevenueDefaultForeign: FinancialAmount!
   }
 
   " annual revenue report country "
