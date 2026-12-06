@@ -54,6 +54,9 @@ const MARKETS_NOTE_LINES = [
 
 const BORDER = 'border border-gray-900';
 
+/** The print row height of a table with markets beyond the form's four lines */
+const ROW_COMPACT = 'print:h-[6mm]';
+
 /** A cell of the header box: its small label over the value (empty when the form is left blank) */
 function HeaderCell({
   label,
@@ -72,10 +75,29 @@ function HeaderCell({
   );
 }
 
-function Box({ checked }: { checked: boolean }): ReactElement {
+/**
+ * A tick box. `null` (the server could not tell) prints as an empty box, like `false`, and shows an
+ * amber marker on screen: it is ticked by hand once the accountant confirms.
+ */
+function Box({ checked }: { checked: boolean | null }): ReactElement {
   return (
-    <span aria-label={checked ? 'מסומן' : 'לא מסומן'} role="img" className="text-base leading-none">
-      {checkbox(checked)}
+    <span className="inline-flex items-center">
+      <span
+        aria-label={checked ? 'מסומן' : 'לא מסומן'}
+        role="img"
+        className="text-base leading-none"
+      >
+        {checkbox(checked)}
+      </span>
+      {checked === null && (
+        <span
+          data-testid="undecided-mark"
+          title="Tick by hand after the accountant confirms"
+          className="ms-0.5 cursor-help text-xs font-bold text-amber-600 print:hidden"
+        >
+          ?
+        </span>
+      )}
     </span>
   );
 }
@@ -92,14 +114,17 @@ function isFilled(line: FormLine | BlankLine): line is FormLine {
 function MarketRow({
   line,
   note,
+  compact,
 }: {
   line: FormLine | BlankLine;
+  /** Shorter rows in print, to keep a table with many markets on one page */
+  compact: boolean;
   /** The explanatory note, spanning the rows below (only on the first of them) */
   note?: ReactElement;
 }): ReactElement {
   const filled = isFilled(line);
   return (
-    <tr data-testid={`market-row-${line.id}`} className="h-[8.5mm]">
+    <tr data-testid={`market-row-${line.id}`} className={cn('h-[8.5mm]', compact && ROW_COMPACT)}>
       <td className="w-6 text-center align-middle text-xs">
         {line.number ?? <span title="שוק נוסף">+</span>}
       </td>
@@ -154,12 +179,15 @@ export function Form901aSheet({ data }: Props): ReactElement {
   const boxes = headerBoxes(header);
   const year = String(report.year);
   const marketsAndOther = table.markets.length + 1;
+  // more markets than the form has lines: tighten the page so it still prints on one sheet
+  const compact = table.extraMarkets > 0;
 
   return (
     <article
       dir="rtl"
       lang="he"
       data-testid="form-901a-sheet"
+      data-compact={compact}
       className="form-901a mx-auto w-full max-w-[210mm] rounded-xl border border-gray-200 bg-white p-8 text-gray-900 shadow-sm [print-color-adjust:exact] print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none"
     >
       {/* Form number and marking instruction */}
@@ -169,7 +197,7 @@ export function Form901aSheet({ data }: Props): ReactElement {
       </div>
 
       {/* Title */}
-      <header className="mb-3 text-center">
+      <header className={cn('mb-3 text-center', compact && 'print:mb-1.5')}>
         <h2 className="text-lg font-bold">הודעה שנתית למפעל מועדף שהוא מפעל תעשייתי</h2>
         <p className="mt-1 text-base font-bold">
           קיום הוראות סעיף 18א<sup>(1)</sup> לחוק בשנת המס{' '}
@@ -186,7 +214,7 @@ export function Form901aSheet({ data }: Props): ReactElement {
       </p>
 
       {/* Company / enterprise details */}
-      <section className="mb-3 break-inside-avoid">
+      <section className={cn('mb-3 break-inside-avoid', compact && 'print:mb-1.5')}>
         <h3 className="mb-0.5 text-xs font-bold">פרטי החברה/המפעל</h3>
         <div className="grid grid-cols-12">
           <HeaderCell label="שם" className="col-span-5">
@@ -232,7 +260,7 @@ export function Form901aSheet({ data }: Props): ReactElement {
                 <Box checked={boxes.developmentArea.areaA} /> א
               </span>
               <span className="flex items-center gap-1">
-                <Box checked={boxes.developmentArea.other} /> אחר
+                <Box checked={boxes.developmentArea.other} /> אחר <Blank className="min-w-16" />
               </span>
             </div>
           </div>
@@ -240,7 +268,7 @@ export function Form901aSheet({ data }: Props): ReactElement {
       </section>
 
       {/* Markets table */}
-      <section className="mb-3 break-inside-avoid">
+      <section className={cn('mb-3 break-inside-avoid', compact && 'print:mb-1.5')}>
         <div className={cn('mb-1 px-2 py-1 text-[10px] leading-snug', BORDER)}>
           (נא לסמן √ בשווקים המונים פחות מ: בשנת המס 2011 - 12 מיליון תושבים, בשנת המס 2012 - 14
           מיליון תושבים, החל משנת המס 2013 ואילך - 14 מיליון תושבים מעודכן בשיעור של 1.4% בשנה בהתאם
@@ -268,11 +296,12 @@ export function Form901aSheet({ data }: Props): ReactElement {
             </tr>
           </thead>
           <tbody>
-            <MarketRow line={table.israel} note={<td />} />
+            <MarketRow line={table.israel} note={<td />} compact={compact} />
             {table.markets.map((line, index) => (
               <MarketRow
                 key={line.id}
                 line={line}
+                compact={compact}
                 note={
                   index === 0 ? (
                     <td
@@ -289,8 +318,8 @@ export function Form901aSheet({ data }: Props): ReactElement {
                 }
               />
             ))}
-            <MarketRow line={table.otherMarkets} />
-            <tr data-testid="market-row-total" className="h-[8.5mm]">
+            <MarketRow line={table.otherMarkets} compact={compact} />
+            <tr data-testid="market-row-total" className={cn('h-[8.5mm]', compact && ROW_COMPACT)}>
               <td className="text-center align-middle text-xs">7</td>
               <td />
               <td className="px-2 align-middle text-xs font-bold">סה״כ</td>
@@ -307,7 +336,11 @@ export function Form901aSheet({ data }: Props): ReactElement {
                   dir="ltr"
                   className="min-h-5 border-b-4 border-double border-gray-900 text-center font-bold tabular-nums"
                 >
-                  {formatFormPercent(table.total.sharePercent)}
+                  {table.total.sharePercent === null ? (
+                    <>&nbsp;</>
+                  ) : (
+                    formatFormPercent(table.total.sharePercent)
+                  )}
                 </div>
               </td>
               <td />
@@ -317,12 +350,18 @@ export function Form901aSheet({ data }: Props): ReactElement {
       </section>
 
       {/* Declaration: left blank, signed by hand */}
-      <section className={cn('mb-3 break-inside-avoid px-4 py-2', BORDER)}>
+      <section
+        className={cn(
+          'mb-3 break-inside-avoid px-4 py-2',
+          BORDER,
+          compact && 'print:mb-1.5 print:py-1',
+        )}
+      >
         <h3 className="mb-2 text-center text-xs font-bold tracking-[0.4em]">הצהרה</h3>
         <p className="text-center text-xs">
           אני הח״מ, מצהיר/ה בזה שכל הנתונים בדו״ח זה, על נספחיו הם נכונים ומלאים.
         </p>
-        <p className="mb-6 text-center text-xs font-bold">
+        <p className={cn('mb-6 text-center text-xs font-bold', compact && 'print:mb-3')}>
           ידוע לי כי מסירת נתונים שאינם נכונים מהווה עבירה על פי חוק.
         </p>
         <div className="grid grid-cols-5 items-end gap-3 text-center text-xs">
@@ -358,7 +397,7 @@ export function Form901aSheet({ data }: Props): ReactElement {
       </section>
 
       {/* CPA approval: company and year filled in, the rest left blank */}
-      <section className={cn('mb-2 break-inside-avoid px-4 py-2', BORDER)}>
+      <section className={cn('mb-2 break-inside-avoid px-4 py-2', BORDER, compact && 'print:py-1')}>
         <h3 className="mb-2 text-center text-xs font-bold tracking-[0.4em]">אישור רו״ח</h3>
         <p className="text-xs">
           בדקתי את הדוח של חברת{' '}
@@ -371,7 +410,7 @@ export function Form901aSheet({ data }: Props): ReactElement {
           </span>
           .
         </p>
-        <p className="mb-6 text-xs">
+        <p className={cn('mb-6 text-xs', compact && 'print:mb-3')}>
           אני מאשר/ת כי, למיטב ידיעתי ולאור הבדיקות שביצעתי, הפרטים המופיעים בדוח זה הם מדוייקים
           ונכונים.
         </p>

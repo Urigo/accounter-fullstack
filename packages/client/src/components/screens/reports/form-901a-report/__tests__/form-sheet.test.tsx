@@ -44,7 +44,13 @@ const fixedRows: Row[] = [
   },
 ];
 
-const marketRow = (code: string, name: string, revenue: number, share: number, mark: boolean): Row => ({
+const marketRow = (
+  code: string,
+  name: string,
+  revenue: number,
+  share: number,
+  mark: boolean | null,
+): Row => ({
   id: code,
   kind: Report901aRowKind.Market,
   marketCode: code,
@@ -54,7 +60,10 @@ const marketRow = (code: string, name: string, revenue: number, share: number, m
   markOnForm: mark,
 });
 
-function sheetData(markets: Row[], overrides: { form908Status?: Report901aForm908Status } = {}) {
+function sheetData(
+  markets: Row[],
+  overrides: { form908Status?: Report901aForm908Status; total?: number; other?: Row } = {},
+) {
   return {
     id: 'report',
     year: 2024,
@@ -69,8 +78,8 @@ function sheetData(markets: Row[], overrides: { form908Status?: Report901aForm90
       form908FiledOn: '2024-06-30',
       developmentArea: DevelopmentArea.AreaA,
     },
-    rows: [fixedRows[0], ...markets, fixedRows[1]],
-    total: { raw: 4_000_000 },
+    rows: [fixedRows[0], ...markets, overrides.other ?? fixedRows[1]],
+    total: { raw: overrides.total ?? 4_000_000 },
   } as unknown as SheetData;
 }
 
@@ -179,5 +188,73 @@ describe('Form901aSheet', () => {
     expect(el.querySelectorAll('[data-testid^="market-row-"]')).toHaveLength(9);
     expect(rowCells(el, 'other')).toContain('6');
     expect(rowCells(el, 'total')).toContain('7');
+  });
+
+  it('shows extra markets as "+" lines with no row number', async () => {
+    const markets = ['A', 'B', 'C', 'D', 'E', 'F'].map(code =>
+      marketRow(code, `Market ${code}`, 100_000, 10, false),
+    );
+    const el = await render(sheetData(markets));
+
+    const numberOf = (id: string) =>
+      el.querySelector(`[data-testid="market-row-${id}"] td`)!.textContent;
+    expect(numberOf('D')).toBe('5');
+    expect(numberOf('E')).toBe('+');
+    expect(numberOf('F')).toBe('+');
+    expect(numberOf('other')).toBe('6');
+  });
+
+  it('prints compact rows only when there are more than 4 markets', async () => {
+    const four = ['A', 'B', 'C', 'D'].map(code => marketRow(code, `M ${code}`, 1, 10, false));
+    let el = await render(sheetData(four));
+    expect(el.querySelector('[data-testid="form-901a-sheet"]')?.getAttribute('data-compact')).toBe(
+      'false',
+    );
+    expect(el.querySelector('[data-testid="market-row-il"]')?.className).not.toContain(
+      'print:h-[6mm]',
+    );
+    act(() => root!.unmount());
+    el.remove();
+
+    const eight = [...'ABCDEFGH'].map(code => marketRow(code, `M ${code}`, 1, 10, false));
+    el = await render(sheetData(eight));
+    expect(el.querySelector('[data-testid="form-901a-sheet"]')?.getAttribute('data-compact')).toBe(
+      'true',
+    );
+    for (const id of ['il', 'A', 'H', 'other', 'total']) {
+      expect(el.querySelector(`[data-testid="market-row-${id}"]`)?.className).toContain(
+        'print:h-[6mm]',
+      );
+    }
+  });
+
+  it('marks an undecided box on screen only, and prints it as an empty box', async () => {
+    const el = await render(
+      sheetData([marketRow('XXX', 'Unknownia', 1, 10, null), marketRow('USA', 'USA', 1, 10, false)], {
+        other: { ...fixedRows[1], markOnForm: null },
+      }),
+    );
+    const marks = el.querySelectorAll('[data-testid="undecided-mark"]');
+    // the market of unknown population and the other-markets row, not the unticked market
+    expect(marks).toHaveLength(2);
+    for (const mark of marks) {
+      expect(mark.className).toContain('print:hidden');
+    }
+    expect(rowCells(el, 'XXX')).toContain('☐');
+    expect(rowCells(el, 'USA')).not.toContain('?');
+  });
+
+  it('leaves the total share blank when there is no revenue', async () => {
+    const el = await render(sheetData([], { total: 0 }));
+    expect(rowCells(el, 'total')).not.toContain('%');
+    expect(rowCells(el, 'total')).toContain('0');
+  });
+
+  it('gives the "other" development area its blank line', async () => {
+    const el = await render(sheetData([]));
+    const other = [...el.querySelectorAll('span')].find(span =>
+      span.textContent?.includes('אחר') && !span.textContent.includes('אזור'),
+    );
+    expect(other?.querySelector('span.border-b')).not.toBeNull();
   });
 });

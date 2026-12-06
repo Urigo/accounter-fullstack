@@ -80,8 +80,11 @@ export type FormLine = {
   /** The form's row number; null for a market beyond the four lines the form has */
   number: number | null;
   label: string;
-  /** Whether the line has a √ box, and if it is ticked */
-  box: { checked: boolean } | null;
+  /**
+   * Whether the line has a √ box, and if it is ticked: null for a box the server could not decide
+   * (unknown population), to be ticked by hand
+   */
+  box: { checked: boolean | null } | null;
   revenue: number;
   sharePercent: number;
 };
@@ -98,8 +101,8 @@ export type FormTable = {
   extraMarkets: number;
   /** Row 6 */
   otherMarkets: FormLine;
-  /** Row 7 */
-  total: { revenue: number; sharePercent: number };
+  /** Row 7; the share is left out (null) when there is no revenue to take a share of */
+  total: { revenue: number; sharePercent: number | null };
 };
 
 const EMPTY_ROW = {
@@ -128,7 +131,7 @@ export function buildFormTable(rows: readonly FormRowInput[], total: number): Fo
     id: row.id,
     number: index < FORM_901A_MARKET_SLOTS ? index + 2 : null,
     label: marketLabel(row),
-    box: { checked: !!row.markOnForm },
+    box: { checked: row.markOnForm ?? null },
     revenue: row.revenue.raw,
     sharePercent: row.sharePercent,
   }));
@@ -158,11 +161,11 @@ export function buildFormTable(rows: readonly FormRowInput[], total: number): Fo
       number: 6,
       label: 'שווקים אחרים',
       // the form has a box on this line too; ticked only when the server says so
-      box: { checked: !!other.markOnForm },
+      box: { checked: other.markOnForm ?? null },
       revenue: other.revenue.raw,
       sharePercent: other.sharePercent,
     },
-    total: { revenue: total, sharePercent: 100 },
+    total: { revenue: total, sharePercent: total === 0 ? null : 100 },
   };
 }
 

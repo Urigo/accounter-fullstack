@@ -162,16 +162,62 @@ describe('Form901aReport', () => {
 
   it('hides everything but the form in print', async () => {
     const el = await render(
-      report({ issues: [issue('w', Report901aIssueSeverity.Warning, 'Check this')] }),
+      report({
+        required: false,
+        unattributedRevenue: { raw: 5000 },
+        unattributedSharePercent: 4.5,
+        issues: [issue('w', Report901aIssueSeverity.Warning, 'Check this')],
+      }),
     );
     const screenOnly = [
-      el.querySelector('[data-testid="form-901a-issues"]'),
-      el.querySelector('[data-testid="competitiveness-note"]'),
-      printButton(el),
-    ];
-    for (const element of screenOnly) {
-      expect(element?.className).toContain('print:hidden');
+      ['controls', el.querySelector('[data-testid="report-controls"]')],
+      ['not-required banner', el.querySelector('[data-testid="not-required-banner"]')],
+      ['issues panel', el.querySelector('[data-testid="form-901a-issues"]')],
+      ['unattributed callout', el.querySelector('[data-testid="unattributed-revenue"]')],
+      ['competitiveness', el.querySelector('[data-testid="competitiveness-note"]')],
+      ['population footnote', el.querySelector('[data-testid="population-footnote"]')],
+      ['print button', printButton(el)],
+    ] as const;
+    for (const [name, element] of screenOnly) {
+      expect(element, name).not.toBeNull();
+      // the unattributed callout is inside the issues panel, which is hidden as a whole
+      const hidden = element!.closest('.print\\:hidden');
+      expect(hidden, name).not.toBeNull();
     }
+    // the form itself is not
+    expect(el.querySelector('[data-testid="form-901a-sheet"]')!.closest('.print\\:hidden')).toBeNull();
+  });
+
+  it('hides the loading spinner in print', async () => {
+    useQueryMock.mockReturnValue([{ data: undefined, fetching: true }]);
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<Form901aReport />));
+    const spinner = container.querySelector('svg.print\\:hidden');
+    expect(spinner).not.toBeNull();
+  });
+
+  it('replaces an invalid or missing ?year= with the resolved year, once it is valid it leaves the URL alone', async () => {
+    const fallback = new Date().getFullYear() - 1;
+
+    location.search = '?year=2001';
+    await render(report());
+    expect(navigateMock).toHaveBeenCalledWith(`/reports/901a?year=${fallback}`, { replace: true });
+
+    navigateMock.mockClear();
+    act(() => root?.unmount());
+    container?.remove();
+    location.search = '';
+    await render(report());
+    expect(navigateMock).toHaveBeenCalledWith(`/reports/901a?year=${fallback}`, { replace: true });
+
+    navigateMock.mockClear();
+    act(() => root?.unmount());
+    container?.remove();
+    location.search = '?year=2024';
+    await render(report());
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 
   it('groups the issues by severity and shows the unattributed revenue callout', async () => {

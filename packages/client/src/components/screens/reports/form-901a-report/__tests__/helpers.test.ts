@@ -114,7 +114,7 @@ describe('buildFormTable', () => {
       ],
       2,
     );
-    expect(table.markets[0]).toMatchObject({ label: 'DEU', box: { checked: false } });
+    expect(table.markets[0]).toMatchObject({ label: 'DEU', box: { checked: null } });
   });
 
   it('keeps every market beyond the fourth, unnumbered', () => {
@@ -133,17 +133,35 @@ describe('buildFormTable', () => {
   it('shows Israel and the other markets as zero when the server sent none', () => {
     const table = buildFormTable([], 0);
     expect(table.israel).toMatchObject({ revenue: 0, sharePercent: 0 });
-    expect(table.otherMarkets).toMatchObject({ revenue: 0, sharePercent: 0, box: { checked: false } });
+    expect(table.otherMarkets).toMatchObject({ revenue: 0, sharePercent: 0, box: { checked: null } });
     expect(table.markets).toHaveLength(4);
   });
 
-  it('ticks the other-markets box only when the server marks it', () => {
-    const marked = buildFormTable(
-      [israel, { ...other, markOnForm: true }],
-      1,
+  it('takes the other-markets box from the server: ticked, unticked, or undecided', () => {
+    const boxOf = (markOnForm: boolean | null) =>
+      buildFormTable([israel, { ...other, markOnForm }], 1).otherMarkets.box;
+    expect(boxOf(true)).toEqual({ checked: true });
+    expect(boxOf(false)).toEqual({ checked: false });
+    expect(boxOf(null)).toEqual({ checked: null });
+  });
+
+  it('keeps an undecided market box (unknown population) apart from an unticked one', () => {
+    const table = buildFormTable(
+      [
+        israel,
+        row('x', Report901aRowKind.Market, 1, 1, { marketCode: 'XXX', markOnForm: null }),
+        market('USA', 1, 1, false),
+        other,
+      ],
+      2,
     );
-    expect(marked.otherMarkets.box).toEqual({ checked: true });
-    expect(buildFormTable([israel, other], 1).otherMarkets.box).toEqual({ checked: false });
+    expect(table.markets[0]).toMatchObject({ box: { checked: null } });
+    expect(table.markets[1]).toMatchObject({ box: { checked: false } });
+  });
+
+  it('leaves the total share out when there is no revenue', () => {
+    expect(buildFormTable([], 0).total).toEqual({ revenue: 0, sharePercent: null });
+    expect(buildFormTable([israel, other], 450_000).total.sharePercent).toBe(100);
   });
 });
 

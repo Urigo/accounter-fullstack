@@ -17,7 +17,10 @@ type Props = {
 /** The tax year to report on. On screen only */
 export function ReportControls({ year, onYearChange }: Props): ReactElement {
   return (
-    <div className="flex flex-wrap items-end gap-6 rounded-xl border bg-white p-4 shadow-sm print:hidden">
+    <div
+      data-testid="report-controls"
+      className="flex flex-wrap items-end gap-6 rounded-xl border bg-white p-4 shadow-sm print:hidden"
+    >
       <div className="space-y-1.5">
         <Label>Tax year</Label>
         <Select value={String(year)} onValueChange={value => onYearChange(Number(value))}>

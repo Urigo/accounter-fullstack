@@ -1,4 +1,4 @@
-import { useCallback, type ReactElement } from 'react';
+import { useCallback, useEffect, type ReactElement } from 'react';
 import { Info, Printer } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
@@ -49,7 +49,15 @@ const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
 export function Form901aReport(): ReactElement {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const year = resolveForm901aYear(searchParams.get('year'));
+  const yearParam = searchParams.get('year');
+  const year = resolveForm901aYear(yearParam);
+
+  // A missing or invalid `?year=` falls back to a year: show it in the URL
+  useEffect(() => {
+    if (yearParam !== String(year)) {
+      navigate(ROUTES.REPORTS.FORM_901A(year), { replace: true });
+    }
+  }, [yearParam, year, navigate]);
 
   const [{ data, fetching, error }] = useQuery({
     query: Form901aReportScreenDocument,
@@ -94,7 +102,7 @@ export function Form901aReport(): ReactElement {
       <div className="flex flex-col gap-6 pb-10 print:gap-0 print:pb-0">
         <ReportControls year={year} onYearChange={selectYear} />
 
-        {fetching && !report && <AccounterBarSpinner className="mx-auto h-12 w-40" />}
+        {fetching && !report && <AccounterBarSpinner className="mx-auto h-12 w-40 print:hidden" />}
 
         {error && (
           <Alert variant="destructive" className="print:hidden">
