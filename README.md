@@ -90,7 +90,7 @@ yarn scrape
 > Prefer the [`@accounter/scraper-app`](packages/scraper-app/README.md) web app going forward:
 >
 > ```sh
-> yarn workspace @accounter/scraper-app dev:server
+> yarn scraper:dev
 > ```
 
 9. Generate businesses by visiting http://localhost:4000/graphql

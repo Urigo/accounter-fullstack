@@ -16,14 +16,15 @@ transactions to your Accounter server.
 Run the Fastify server (serves the UI and handles scraping):
 
 ```bash
-yarn workspace @accounter/scraper-app dev:server
+yarn scraper:dev
 ```
 
 Then open [http://localhost:4001](http://localhost:4001) in your browser.
 
-`dev:server` builds the UI first and rebuilds it whenever its code changes, so the page always shows
-the UI of the code you have checked out: reload it to see a change. For hot reload while working on
-the UI, also run Vite's dev server, which forwards `/api` and `/ws` to the server on port 4001:
+`scraper:dev` builds the UI first and rebuilds it whenever its code changes, so the page always
+shows the UI of the code you have checked out: reload it to see a change. For hot reload while
+working on the UI, also run Vite's dev server, which forwards `/api` and `/ws` to the server on port
+4001:
 
 ```bash
 yarn workspace @accounter/scraper-app dev:ui
