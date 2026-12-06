@@ -409,6 +409,32 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         SELECT charge_id FROM accounter_schema.transactions
         WHERE account_id = ANY ($excludedAccountIds::UUID[])
       ))
+      -- A lower date bound, early. The exact date filters run in listed_charges, on the
+      -- aggregates. A charge that passes them has at least one date of its own on or after
+      -- the later of the two lower bounds, among the dates listed here, so this keeps every
+      -- such charge and spares the aggregates the older ones.
+      AND (GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE) IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE event_date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE COALESCE(debit_date_override, debit_date)
+          >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE invoice_date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE value_date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT cse.charge_id FROM accounter_schema.charges_securities_executions cse
+        JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
+        WHERE COALESCE(pst.value_date, pst.trade_date)
+          >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+      ))
   ),
 
   -- Step 2: aggregates per candidate ------------------------------------------------------------

@@ -51,7 +51,7 @@ function makeInjector(): Injector {
       },
     ],
     [ChargeTagsProvider, { getTagsByChargeIDLoader: { load: async () => [] } }],
-    [BusinessesProvider, { getAllBusinesses: () => requestBusinesses }],
+    [BusinessesProvider, { getBusinessSuggestionData: () => requestBusinesses }],
     [
       TransactionsProvider,
       {

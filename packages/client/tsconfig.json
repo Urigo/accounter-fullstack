@@ -31,6 +31,7 @@
     "vite.config.ts",
     "build-env.ts",
     "split-graphql-documents.ts",
+    "preload-route-chunks.ts",
     "relay-compiler-plugin.ts",
     "mirror-charge-expansion.ts",
     ".storybook/**/*"

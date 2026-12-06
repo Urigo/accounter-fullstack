@@ -16,6 +16,8 @@ import type { ChargeRow } from './charges-table.js';
 
 interface Props {
   table: Table<PaginatedTableFeaturesConfig, ChargeRow>;
+  /** `menu` (default): an icon that opens a menu. `buttons`: one labelled button per action. */
+  variant?: 'menu' | 'buttons';
 }
 
 /**
@@ -24,7 +26,7 @@ interface Props {
  * {@link RegenerateLedgerRecordsButton}, confirmation modal included) and "Change tags" (add/remove
  * tags across all selected charges), each in a single request.
  */
-export function ChargesBatchActionsMenu({ table }: Props): ReactElement {
+export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): ReactElement {
   const { regenerateLedgerRecords } = useRegenerateLedgerRecords();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
@@ -52,29 +54,42 @@ export function ChargesBatchActionsMenu({ table }: Props): ReactElement {
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6"
-            aria-label="Batch charge actions"
-            onClick={event => event.stopPropagation()}
-          >
-            <MoreVertical className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem disabled={selectedCount === 0} onSelect={() => setConfirmOpen(true)}>
+      {variant === 'buttons' ? (
+        <>
+          <Button variant="secondary" size="sm" onClick={() => setConfirmOpen(true)}>
             <RefreshCcwDot className="size-4" />
             Regenerate ledger
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={selectedCount === 0} onSelect={() => setTagsOpen(true)}>
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => setTagsOpen(true)}>
             <Tags className="size-4" />
             Change tags
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </Button>
+        </>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              aria-label="Batch charge actions"
+              onClick={event => event.stopPropagation()}
+            >
+              <MoreVertical className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem disabled={selectedCount === 0} onSelect={() => setConfirmOpen(true)}>
+              <RefreshCcwDot className="size-4" />
+              Regenerate ledger
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={selectedCount === 0} onSelect={() => setTagsOpen(true)}>
+              <Tags className="size-4" />
+              Change tags
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       <ConfirmationModal
         open={confirmOpen}
         setOpen={setConfirmOpen}

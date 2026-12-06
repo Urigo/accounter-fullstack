@@ -51,7 +51,7 @@ function createContext(transaction: TransactionStub, securityKeyOwner: string | 
     ],
     [SecurityBusinessesProvider, { getSecurityBusinessByIdentifierLoader: { load: securityLookup } }],
     // No business carries suggestion phrases in these cases.
-    [BusinessesProvider, { getAllBusinesses: () => Promise.resolve([]) }],
+    [BusinessesProvider, { getBusinessSuggestionData: () => Promise.resolve([]) }],
     [
       FinancialEntitiesProvider,
       { getFinancialEntityByIdLoader: { load: (id: string) => Promise.resolve({ id }) } },

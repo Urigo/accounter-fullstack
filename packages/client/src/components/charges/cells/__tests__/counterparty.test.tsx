@@ -33,6 +33,15 @@ describe('charges table counterparty cell', () => {
     expect(container.querySelector('.bg-red-500')).not.toBeNull();
   });
 
+  it('offers to set a missing counterparty when it knows the charge', () => {
+    const { container } = renderWithRouter(
+      <Counterparty counterparty={undefined} type="CommonCharge" isMissing chargeId="c-1" />,
+    );
+    const button = container.querySelector('button')!;
+    expect(button.textContent).toBe('Set counterparty');
+    expect(container.querySelector('.bg-red-500')).not.toBeNull();
+  });
+
   it('lists the securities of a multi-security charge as business links', async () => {
     const { container } = renderWithRouter(
       <Counterparty

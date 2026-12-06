@@ -6,6 +6,7 @@ import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { clientBuildEnvDefines } from './build-env.js';
+import { preloadRouteChunks } from './preload-route-chunks.js';
 import { relayCompiler } from './relay-compiler-plugin.js';
 import { splitGraphqlDocuments } from './split-graphql-documents.js';
 
@@ -30,6 +31,10 @@ export default defineConfig({
     react(),
     tailwindcss(),
     splitGraphqlDocuments(),
+    // All Charges is where the app opens: its chunks download with the page, not after it.
+    preloadRouteChunks([
+      { path: '/charges', module: 'src/relay/all-charges/all-charges-screen.tsx' },
+    ]),
     nodePolyfills({
       include: ['path', 'stream', 'util'],
       exclude: ['http'],

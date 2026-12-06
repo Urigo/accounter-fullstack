@@ -136,7 +136,7 @@ export interface ChargeRow {
    * `onChange`, plus a refresh of the charge's expansion in expand-all mode. For actions that
    * change what the expansion shows, such as a document upload.
    */
-  onChangeWithExpansion: () => void;
+  onChangeWithExpansion: (detailsOpen: boolean) => void;
   /** Drops this charge's row from the table after it was deleted on the server. */
   onDelete: () => void;
   type: ChargeType;

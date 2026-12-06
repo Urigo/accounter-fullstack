@@ -27,7 +27,7 @@ export const TypeCell = ({ type }: Props): ReactElement => {
   );
   return (
     <Tooltip content={text}>
-      <span className="inline-flex size-11 items-center justify-center rounded-full bg-blue-500 text-white">
+      <span className="inline-flex size-8 items-center [&_svg]:size-4 justify-center rounded-full bg-blue-500 text-white">
         {icon}
       </span>
     </Tooltip>

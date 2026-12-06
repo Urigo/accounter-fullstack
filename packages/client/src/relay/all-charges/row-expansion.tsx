@@ -1,13 +1,7 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
-import {
-  loadQuery,
-  usePreloadedQuery,
-  useQueryLoader,
-  useRelayEnvironment,
-  type PreloadedQuery,
-} from 'react-relay';
-import { getRequest } from 'relay-runtime';
+import { fetchQuery, useRelayEnvironment } from 'react-relay';
+import { createOperationDescriptor, getRequest } from 'relay-runtime';
 import type { ChargeExpansion_charge$key } from '../__generated__/ChargeExpansion_charge.graphql.js';
 import type { ChargeExpansionBatchQuery } from '../__generated__/ChargeExpansionBatchQuery.graphql.js';
 import type { ChargeExpansionQuery } from '../__generated__/ChargeExpansionQuery.graphql.js';
@@ -15,6 +9,7 @@ import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.js';
 import { Button } from '../../components/ui/button.js';
 import { wasSentRecently } from '../network.js';
+import { useStoreQuery, type StoreQueryPolicy } from '../use-store-query.js';
 import { ChargeExpansionPanel } from './charge-expansion-panel.js';
 import { chargeExpansionBatchQuery, chargeExpansionQuery } from './charge-expansion.js';
 import { noteRowOpened } from './prefetch-stats.js';
@@ -49,20 +44,6 @@ export function RowExpansion({
   onChange,
   onChargeDeleted,
 }: RowExpansionProps): ReactElement {
-  const [queryRef, load] = useQueryLoader<ChargeExpansionQuery>(chargeExpansionQuery);
-  const loadDetails = useCallback(() => {
-    const variables = { id: chargeId };
-    // Fetched a moment ago, by the pointer's approach to the row or by an earlier opening: what
-    // the store has is shown as it is, and a request still in flight is joined. Otherwise the
-    // store's copy shows while a request brings it up to date.
-    const fresh = wasSentRecently(getRequest(chargeExpansionQuery).params.name, variables);
-    load(variables, { fetchPolicy: fresh ? 'store-or-network' : 'store-and-network' });
-  }, [load, chargeId]);
-  useEffect(() => {
-    if (!expandAll) {
-      loadDetails();
-    }
-  }, [expandAll, loadDetails]);
   // For judging the prefetch on real use: was this row asked for before it was opened?
   useEffect(() => {
     if (!expandAll) {
@@ -71,6 +52,8 @@ export function RowExpansion({
     // Once per opening: the row is mounted while it is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // A try after a failure asks the server again.
+  const [attempt, setAttempt] = useState(0);
 
   const spinner = <AccounterBarSpinner className="my-5 self-center text-gray-900" />;
   const panel = (charge: ChargeExpansion_charge$key): ReactElement => (
@@ -79,33 +62,61 @@ export function RowExpansion({
 
   return (
     <div className="flex flex-col">
-      <ErrorBoundary fallbackRender={DetailsError} onReset={loadDetails}>
-        <Suspense fallback={spinner}>
-          {expandAll ? (
-            batchDetails ? (
-              panel(batchDetails)
-            ) : (
-              spinner
-            )
-          ) : queryRef ? (
-            <LoadedDetails queryRef={queryRef} render={panel} />
+      <ErrorBoundary fallbackRender={DetailsError} onReset={() => setAttempt(a => a + 1)}>
+        {expandAll ? (
+          batchDetails ? (
+            panel(batchDetails)
           ) : (
             spinner
-          )}
-        </Suspense>
+          )
+        ) : (
+          <OwnDetails
+            key={`${chargeId}:${attempt}`}
+            chargeId={chargeId}
+            retry={attempt > 0}
+            spinner={spinner}
+            render={panel}
+          />
+        )}
       </ErrorBoundary>
     </div>
   );
 }
 
-function LoadedDetails({
-  queryRef,
+/**
+ * The charge's details from a request of the row's own. It starts when the row opens, and what the
+ * store already has of the charge shows at once: it was fetched as the pointer came near, or the
+ * row was open before. It reads without suspending, so the details show as soon as they are in
+ * (see `useStoreQuery`).
+ */
+function OwnDetails({
+  chargeId,
+  retry,
+  spinner,
   render,
 }: {
-  queryRef: PreloadedQuery<ChargeExpansionQuery>;
+  chargeId: string;
+  retry: boolean;
+  spinner: ReactElement;
   render: (charge: ChargeExpansion_charge$key) => ReactElement;
 }): ReactElement {
-  const data = usePreloadedQuery<ChargeExpansionQuery>(chargeExpansionQuery, queryRef);
+  const variables = useMemo(() => ({ id: chargeId }), [chargeId]);
+  // Fetched a moment ago, by the pointer's approach to the row or by an earlier opening: what the
+  // store has is shown as it is, and a request still in flight is joined. Otherwise the store's
+  // copy shows while a request brings it up to date.
+  const policy = useMemo<StoreQueryPolicy>(
+    () =>
+      retry
+        ? 'network-only'
+        : wasSentRecently(getRequest(chargeExpansionQuery).params.name, variables)
+          ? 'store-or-network'
+          : 'store-and-network',
+    [retry, variables],
+  );
+  const data = useStoreQuery<ChargeExpansionQuery>(chargeExpansionQuery, variables, policy);
+  if (!data) {
+    return spinner;
+  }
   const charge = data.node?.charge;
   // No charge with this id any more, or one outside the read scope.
   return charge ? render(charge) : <p>Error fetching extended information for this charge</p>;
@@ -124,7 +135,7 @@ function DetailsError({ resetErrorBoundary }: FallbackProps): ReactElement {
   );
 }
 
-type Batch = { ids: string[]; queryRef: PreloadedQuery<ChargeExpansionBatchQuery> };
+type Batch = { ids: string[]; release: () => void };
 
 type ExpandAllDetailsProps = {
   /** Whether every row is expanded. */
@@ -147,15 +158,13 @@ export function ExpandAllDetails({
   chargeIds,
   onDetails,
   onClear,
-}: ExpandAllDetailsProps): ReactElement {
+}: ExpandAllDetailsProps): null {
   const environment = useRelayEnvironment();
-  const [batches, setBatches] = useState<Batch[]>([]);
-  // The same list, for the effects: they must not run again because it changed.
   const held = useRef<Batch[]>([]);
 
   const release = useCallback(() => {
     for (const batch of held.current) {
-      batch.queryRef.dispose();
+      batch.release();
     }
     held.current = [];
   }, []);
@@ -164,7 +173,6 @@ export function ExpandAllDetails({
     if (!active) {
       if (held.current.length > 0) {
         release();
-        setBatches([]);
         onClear();
       }
       return;
@@ -174,51 +182,52 @@ export function ExpandAllDetails({
     if (ids.length === 0) {
       return;
     }
-    const queryRef = loadQuery<ChargeExpansionBatchQuery>(
+    // Reported once the first part is in, from the store and without suspending: the details of
+    // each charge follow the store from there.
+    const operation = createOperationDescriptor(getRequest(chargeExpansionBatchQuery), { ids });
+    const hold = environment.retain(operation);
+    let reported = false;
+    const report = (): void => {
+      const snapshot = environment.lookup(operation.fragment);
+      if (reported || snapshot.isMissingData) {
+        return;
+      }
+      reported = true;
+      const { nodes } = snapshot.data as ChargeExpansionBatchQuery['response'];
+      const details = new Map<string, ChargeExpansion_charge$key>();
+      for (const node of nodes) {
+        if (node?.charge) {
+          details.set(node.id, node.charge);
+        }
+      }
+      onDetails(details);
+    };
+    // What the store has shows at once; the request brings it up to date.
+    report();
+    const request = fetchQuery<ChargeExpansionBatchQuery>(
       environment,
       chargeExpansionBatchQuery,
       { ids },
-      { fetchPolicy: 'store-and-network' },
-    );
-    held.current = [...held.current, { ids, queryRef }];
-    setBatches(held.current);
-  }, [active, chargeIds, environment, release, onClear]);
+      { fetchPolicy: 'network-only' },
+    ).subscribe({
+      next: report,
+      complete: report,
+      // A row whose details failed shows its spinner; opening it alone asks again.
+      error: () => undefined,
+    });
+    held.current = [
+      ...held.current,
+      {
+        ids,
+        release: () => {
+          request.unsubscribe();
+          hold.dispose();
+        },
+      },
+    ];
+  }, [active, chargeIds, environment, release, onClear, onDetails]);
 
   useEffect(() => release, [release]);
 
-  return (
-    <>
-      {batches.map(batch => (
-        <ErrorBoundary key={batch.ids[0]} fallback={null}>
-          <Suspense fallback={null}>
-            <BatchReader queryRef={batch.queryRef} onDetails={onDetails} />
-          </Suspense>
-        </ErrorBoundary>
-      ))}
-    </>
-  );
-}
-
-/** Reads one batched request once its first part is in, and reports each charge's details. */
-function BatchReader({
-  queryRef,
-  onDetails,
-}: {
-  queryRef: PreloadedQuery<ChargeExpansionBatchQuery>;
-  onDetails: (details: BatchDetails) => void;
-}): null {
-  const { nodes } = usePreloadedQuery<ChargeExpansionBatchQuery>(
-    chargeExpansionBatchQuery,
-    queryRef,
-  );
-  useEffect(() => {
-    const details = new Map<string, ChargeExpansion_charge$key>();
-    for (const node of nodes) {
-      if (node?.charge) {
-        details.set(node.id, node.charge);
-      }
-    }
-    onDetails(details);
-  }, [nodes, onDetails]);
   return null;
 }

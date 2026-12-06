@@ -13,12 +13,19 @@ import type {
   IGetBusinessesByFiltersParams,
   IGetBusinessesByFiltersQuery,
   IGetBusinessesByIdsQuery,
+  IGetBusinessSuggestionDataQuery,
+  IGetBusinessSuggestionDataResult,
   IInsertBusinessesParams,
   IInsertBusinessesQuery,
   IReplaceBusinessesQuery,
   IUpdateBusinessParams,
   IUpdateBusinessQuery,
 } from '../types.js';
+
+const getBusinessSuggestionData = sql<IGetBusinessSuggestionDataQuery>`
+    SELECT id, suggestion_data
+    FROM accounter_schema.businesses
+    WHERE suggestion_data IS NOT NULL;`;
 
 const getBusinessesByIds = sql<IGetBusinessesByIdsQuery>`
     SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
@@ -352,6 +359,17 @@ export class BusinessesProvider {
     return this.allBusinessesCache;
   }
 
+  private suggestionDataCache: Promise<IGetBusinessSuggestionDataResult[]> | null = null;
+  /**
+   * The suggestion data of every business that has any, for matching a description to a
+   * business. Only the two columns the matching reads, so it is far lighter than
+   * `getAllBusinesses`.
+   */
+  public getBusinessSuggestionData() {
+    this.suggestionDataCache ??= getBusinessSuggestionData.run(undefined, this.db);
+    return this.suggestionDataCache;
+  }
+
   public getBusinessesByFilters(params: BusinessesFiltersParams) {
     const name = params.name?.trim() || null;
     const taxCategoryIds = params.taxCategoryIds?.filter(Boolean) ?? [];
@@ -484,10 +502,12 @@ export class BusinessesProvider {
   public async invalidateBusinessById(businessId: string) {
     this.getBusinessByIdLoader.clear(businessId);
     this.allBusinessesCache = null;
+    this.suggestionDataCache = null;
   }
 
   public clearCache() {
     this.getBusinessByIdLoader.clearAll();
     this.allBusinessesCache = null;
+    this.suggestionDataCache = null;
   }
 }

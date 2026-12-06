@@ -14,9 +14,11 @@ import { MergeChargesSelectionForm } from './merge-charges-selection-form.js';
 export function MergeChargesButton(props: {
   selected: { id: string; onChange: () => void }[];
   resetMergeList: () => void;
+  /** Shows the label next to the icon, for a toolbar. Without it the button is the icon alone. */
+  label?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
-  const { selected, resetMergeList } = props;
+  const { selected, resetMergeList, label } = props;
   const distinctIDs = new Set(selected.map(({ id }) => id));
   const isMergeable = distinctIDs.size > 1;
   const variant = isMergeable ? 'default' : 'outline';
@@ -41,14 +43,21 @@ export function MergeChargesButton(props: {
         <TooltipTrigger asChild>
           <span className="inline-flex">
             <DialogTrigger asChild>
-              <Button
-                disabled={!isMergeable}
-                variant={variant}
-                className="size-7.5"
-                aria-label="Merge charges"
-              >
-                <Merge className="size-5" />
-              </Button>
+              {label ? (
+                <Button disabled={!isMergeable} variant="secondary" size="sm">
+                  <Merge className="size-4" />
+                  {label}
+                </Button>
+              ) : (
+                <Button
+                  disabled={!isMergeable}
+                  variant={variant}
+                  className="size-7.5"
+                  aria-label="Merge charges"
+                >
+                  <Merge className="size-5" />
+                </Button>
+              )}
             </DialogTrigger>
           </span>
         </TooltipTrigger>

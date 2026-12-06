@@ -1,8 +1,9 @@
-import { type ReactElement } from 'react';
-import { Layers } from 'lucide-react';
+import { useState, type ReactElement } from 'react';
+import { Layers, Plus } from 'lucide-react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
+import { EditChargeModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
 import { shouldHaveCounterparty } from '../utils.js';
@@ -39,6 +40,10 @@ export type CounterpartyProps = {
   counterparties?: NamedFinancialEntityRef[];
   type: ChargeType;
   isMissing?: boolean;
+  /** With it, a missing counterparty is a button that opens the charge's edit dialog. */
+  chargeId?: string;
+  /** Called after the edit dialog saved the charge. */
+  onChange?: () => void;
 };
 
 export const Counterparty = ({
@@ -46,11 +51,17 @@ export const Counterparty = ({
   counterparties,
   type,
   isMissing,
+  chargeId,
+  onChange,
 }: CounterpartyProps): ReactElement => {
   const isError = shouldHaveCounterparty(type) && !!isMissing;
 
   if (!counterparty && !isError && counterparties && counterparties.length > 1) {
     return <MultipleSecurities counterparties={counterparties} />;
+  }
+
+  if (isError && chargeId) {
+    return <SetCounterpartyButton chargeId={chargeId} onChange={onChange} />;
   }
 
   const name = counterparty?.name ?? 'Missing';
@@ -66,6 +77,37 @@ export const Counterparty = ({
         {isError && name}
       </Indicator>
     </div>
+  );
+};
+
+const SetCounterpartyButton = ({
+  chargeId,
+  onChange,
+}: {
+  chargeId: string;
+  onChange?: () => void;
+}): ReactElement => {
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <Indicator inline size={12} color="red">
+        <button
+          type="button"
+          onClick={event => {
+            event.stopPropagation();
+            setEditing(true);
+          }}
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-orange-300 bg-orange-50 px-2 py-0.5 text-sm font-medium text-orange-800 hover:bg-orange-100"
+        >
+          <Plus className="size-3.5" aria-hidden />
+          Set counterparty
+        </button>
+      </Indicator>
+      {/* Mounted only while open: a modal per row with a missing counterparty would be wasted. */}
+      {editing && (
+        <EditChargeModal chargeId={chargeId} close={() => setEditing(false)} onChange={onChange} />
+      )}
+    </>
   );
 };
 

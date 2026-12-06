@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactElement } from 'react';
+import { Suspense, type ComponentType, type ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
@@ -7,6 +7,7 @@ import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-br
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
 import { RootLayout } from './layouts/root-layout.js';
+import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
   businessLoader,
@@ -19,263 +20,263 @@ import {
 import { ROUTES } from './routes.js';
 
 /**
- * Lazy load page components for code splitting
+ * Lazy load page components for code splitting (`lazyScreen`, not `React.lazy`: see why there).
  * Components use named exports, so we need to extract them
  */
 
 // Charges
-const AllCharges = lazy(() => loadAllChargesScreen().then(m => ({ default: m.AllCharges })));
-const MissingInfoCharges = lazy(() =>
+const AllCharges = lazyScreen(() => loadAllChargesScreen().then(m => ({ default: m.AllCharges })));
+const MissingInfoCharges = lazyScreen(() =>
   import('../components/screens/charges/missing-info-charges.js').then(m => ({
     default: m.MissingInfoCharges,
   })),
 );
-const Charge = lazy(() =>
+const Charge = lazyScreen(() =>
   import('../components/screens/charges/charge.js').then(m => ({ default: m.Charge })),
 );
-const ChargesLedgerValidation = lazy(() =>
+const ChargesLedgerValidation = lazyScreen(() =>
   import('../components/charges-ledger-validation.js').then(m => ({
     default: m.ChargesLedgerValidation,
   })),
 );
-const ChargeMatchingReviewScreen = lazy(() =>
+const ChargeMatchingReviewScreen = lazyScreen(() =>
   import('../components/charge-matching/index.js').then(m => ({
     default: m.ChargeMatchingReviewScreen,
   })),
 );
-const ManualAutomations = lazy(() =>
+const ManualAutomations = lazyScreen(() =>
   import('../components/manual-automations/index.js').then(m => ({ default: m.ManualAutomations })),
 );
 
 // Businesses
-const Businesses = lazy(() =>
+const Businesses = lazyScreen(() =>
   import('../components/businesses/index.js').then(m => ({ default: m.Businesses })),
 );
-const BusinessScreen = lazy(() =>
+const BusinessScreen = lazyScreen(() =>
   import('../components/screens/businesses/business.js').then(m => ({ default: m.BusinessScreen })),
 );
-const BusinessLedgerRecordsSummary = lazy(() =>
+const BusinessLedgerRecordsSummary = lazyScreen(() =>
   import('../components/business-ledger/index.js').then(m => ({
     default: m.BusinessLedgerRecordsSummery,
   })),
 );
-const BusinessLedgerRecordsSingle = lazy(() =>
+const BusinessLedgerRecordsSingle = lazyScreen(() =>
   import('../components/business-ledger/business-ledger-single.js').then(m => ({
     default: m.BusinessLedgerRecordsSingle,
   })),
 );
-const ContractsScreen = lazy(() =>
+const ContractsScreen = lazyScreen(() =>
   import('../components/screens/businesses/clients/contracts/contracts.js').then(m => ({
     default: m.ContractsScreen,
   })),
 );
-const AuthManagement = lazy(() =>
+const AuthManagement = lazyScreen(() =>
   import('../components/admin-settings/auth-management/index.js').then(m => ({
     default: m.AuthManagement,
   })),
 );
 
-const CreateTenantScreen = lazy(() =>
+const CreateTenantScreen = lazyScreen(() =>
   import('../components/screens/admin/create-tenant.js').then(m => ({
     default: m.CreateTenantScreen,
   })),
 );
 
 // Business Trips
-const BusinessTrips = lazy(() =>
+const BusinessTrips = lazyScreen(() =>
   import('../components/business-trips/index.js').then(m => ({ default: m.BusinessTrips })),
 );
-const BusinessTrip = lazy(() =>
+const BusinessTrip = lazyScreen(() =>
   import('../components/business-trips/business-trip.js').then(m => ({ default: m.BusinessTrip })),
 );
 
 // Charts
-const ChartPage = lazy(() =>
+const ChartPage = lazyScreen(() =>
   import('../components/charts/index.js').then(m => ({ default: m.ChartPage })),
 );
-const MonthlyIncomeExpenseChart = lazy(() =>
+const MonthlyIncomeExpenseChart = lazyScreen(() =>
   import('../components/charts/monthly-income-expense/index.js').then(m => ({
     default: m.MonthlyIncomeExpenseChart,
   })),
 );
 
 // Documents
-const DocumentsReport = lazy(() =>
+const DocumentsReport = lazyScreen(() =>
   import('../components/screens/documents/all-documents/index.js').then(m => ({
     default: m.DocumentsReport,
   })),
 );
-const IssueDocumentScreen = lazy(() =>
+const IssueDocumentScreen = lazyScreen(() =>
   import('../components/screens/documents/issue-document.js').then(m => ({
     default: m.IssueDocumentScreen,
   })),
 );
-const IssueDocuments = lazy(() =>
+const IssueDocuments = lazyScreen(() =>
   import('../components/screens/documents/issue-documents/index.js').then(m => ({
     default: m.IssueDocuments,
   })),
 );
 
 // Reports
-const TrialBalanceReport = lazy(() =>
+const TrialBalanceReport = lazyScreen(() =>
   import('../components/reports/trial-balance-report/index.js').then(m => ({
     default: m.TrialBalanceReport,
   })),
 );
-const DynamicReport = lazy(() =>
+const DynamicReport = lazyScreen(() =>
   import('../components/reports/dynamic-report/index.js').then(m => ({
     default: m.DynamicReport,
   })),
 );
-const VatMonthlyReport = lazy(() =>
+const VatMonthlyReport = lazyScreen(() =>
   import('../components/reports/vat-monthly-report/index.js').then(m => ({
     default: m.VatMonthlyReport,
   })),
 );
-const ProfitAndLossReport = lazy(() =>
+const ProfitAndLossReport = lazyScreen(() =>
   import('../components/reports/profit-and-loss-report/index.js').then(m => ({
     default: m.ProfitAndLossReport,
   })),
 );
-const TaxReport = lazy(() =>
+const TaxReport = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({ default: m.TaxReport })),
 );
-const DepreciationReport = lazy(() =>
+const DepreciationReport = lazyScreen(() =>
   import('../components/screens/reports/depreciation-report/index.js').then(m => ({
     default: m.DepreciationReport,
   })),
 );
-const AnnualRevenueReport = lazy(() =>
+const AnnualRevenueReport = lazyScreen(() =>
   import('../components/screens/reports/annual-revenue/index.js').then(m => ({
     default: m.AnnualRevenueReport,
   })),
 );
-const Shaam6111Report = lazy(() =>
+const Shaam6111Report = lazyScreen(() =>
   import('../components/screens/reports/shaam-6111-report/index.js').then(m => ({
     default: m.Shaam6111Report,
   })),
 );
-const Form1214Report = lazy(() =>
+const Form1214Report = lazyScreen(() =>
   import('../components/screens/reports/form-1214-report/index.js').then(m => ({
     default: m.Form1214Report,
   })),
 );
-const IrsCodesReport = lazy(() =>
+const IrsCodesReport = lazyScreen(() =>
   import('../components/screens/reports/irs-codes-report/index.js').then(m => ({
     default: m.IrsCodesReport,
   })),
 );
-const YearlyLedgerReport = lazy(() =>
+const YearlyLedgerReport = lazyScreen(() =>
   import('../components/reports/yearly-ledger/index.js').then(m => ({
     default: m.YearlyLedgerReport,
   })),
 );
-const CorporateTaxRulingComplianceReport = lazy(() =>
+const CorporateTaxRulingComplianceReport = lazyScreen(() =>
   import('../components/reports/corporate-tax-ruling-compliance-report/index.js').then(m => ({
     default: m.CorporateTaxRulingComplianceReport,
   })),
 );
-const BalanceReport = lazy(() =>
+const BalanceReport = lazyScreen(() =>
   import('../components/screens/reports/balance-report/index.js').then(m => ({
     default: m.BalanceReport,
   })),
 );
-const PriceIndexCalculator = lazy(() =>
+const PriceIndexCalculator = lazyScreen(() =>
   import('../components/screens/price-index-calculator/index.js').then(m => ({
     default: m.PriceIndexCalculator,
   })),
 );
-const SecuritiesSemiAnnualReport = lazy(() =>
+const SecuritiesSemiAnnualReport = lazyScreen(() =>
   import('../components/screens/reports/securities-semi-annual-report/index.js').then(m => ({
     default: m.SecuritiesSemiAnnualReport,
   })),
 );
-const ValidateReportsScreen = lazy(() =>
+const ValidateReportsScreen = lazyScreen(() =>
   import('../components/reports/validations/index.js').then(m => ({
     default: m.ValidateReportsScreen,
   })),
 );
-const AccountantApprovals = lazy(() =>
+const AccountantApprovals = lazyScreen(() =>
   import('../components/reports/accountant-approvals.js').then(m => ({
     default: m.AccountantApprovals,
   })),
 );
 
 // Workflows
-const AnnualAudit = lazy(() =>
+const AnnualAudit = lazyScreen(() =>
   import('../components/screens/operations/annual-audit/index.js').then(m => ({
     default: m.AnnualAuditFlow,
   })),
 );
 
 // Other
-const Salaries = lazy(() =>
+const Salaries = lazyScreen(() =>
   import('../components/salaries/index.js').then(m => ({ default: m.Salaries })),
 );
-const Securities = lazy(() =>
+const Securities = lazyScreen(() =>
   import('../components/screens/securities/index.js').then(m => ({ default: m.Securities })),
 );
-const TagsManager = lazy(() =>
+const TagsManager = lazyScreen(() =>
   import('../components/tags/index.js').then(m => ({ default: m.TagsManager })),
 );
-const TaxCategories = lazy(() =>
+const TaxCategories = lazyScreen(() =>
   import('../components/tax-categories/index.js').then(m => ({ default: m.TaxCategories })),
 );
-const TaxCategoryScreen = lazy(() =>
+const TaxCategoryScreen = lazyScreen(() =>
   import('../components/screens/tax-categories/tax-category.js').then(m => ({
     default: m.TaxCategoryScreen,
   })),
 );
-const TaxCategoryLedger = lazy(() =>
+const TaxCategoryLedger = lazyScreen(() =>
   import('../components/screens/tax-categories/tax-category-ledger.js').then(m => ({
     default: m.TaxCategoryLedger,
   })),
 );
-const SortCodes = lazy(() =>
+const SortCodes = lazyScreen(() =>
   import('../components/screens/sort-codes/index.js').then(m => ({ default: m.SortCodes })),
 );
-const DepositsScreen = lazy(() =>
+const DepositsScreen = lazyScreen(() =>
   import('../components/screens/bank-deposits/index.js').then(m => ({
     default: m.DepositsScreen,
   })),
 );
-const PageNotFound = lazy(() =>
+const PageNotFound = lazyScreen(() =>
   import('../components/screens/page-not-found.js').then(m => ({ default: m.PageNotFound })),
 );
 
 // Auth
-const LoginPage = lazy(() =>
+const LoginPage = lazyScreen(() =>
   import('../components/login-page.js').then(m => ({ default: m.LoginPage })),
 );
 
-const AuthCallbackPage = lazy(() =>
+const AuthCallbackPage = lazyScreen(() =>
   import('../components/screens/auth-callback.js').then(m => ({ default: m.AuthCallbackPage })),
 );
-const AcceptInvitationPage = lazy(() =>
+const AcceptInvitationPage = lazyScreen(() =>
   import('../components/screens/accept-invitation.js').then(m => ({
     default: m.AcceptInvitationPage,
   })),
 );
-const WelcomePage = lazy(() =>
+const WelcomePage = lazyScreen(() =>
   import('../components/screens/welcome.js').then(m => ({ default: m.WelcomePage })),
 );
 
 // Public landing page
-const LandingPage = lazy(() =>
+const LandingPage = lazyScreen(() =>
   import('../components/landing/index.js').then(m => ({ default: m.LandingPage })),
 );
 
 /**
- * Helper to wrap components with Suspense
+ * Renders a lazy screen with what it shows while its chunk loads, which a Suspense boundary also
+ * shows for anything inside that suspends.
  */
-function withSuspense(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  Component: React.LazyExoticComponent<React.ComponentType<any>>,
-  fallback?: ReactElement,
-) {
+function withSuspense(Component: ComponentType, fallback?: ReactElement) {
+  const shown = fallback || <PageSkeleton />;
   return (
-    <Suspense fallback={fallback || <PageSkeleton />}>
-      <Component />
+    <Suspense fallback={shown}>
+      <ScreenFallbackContext value={shown}>
+        <Component />
+      </ScreenFallbackContext>
     </Suspense>
   );
 }

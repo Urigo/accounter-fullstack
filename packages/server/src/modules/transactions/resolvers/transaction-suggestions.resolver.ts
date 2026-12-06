@@ -161,10 +161,7 @@ const missingInfoSuggestions = async (
 
   const description = transaction.source_description?.trim() ?? '';
 
-  const businesses = await injector
-    .get(BusinessesProvider)
-    .getAllBusinesses()
-    .then(businesses => businesses.filter(business => business.suggestion_data));
+  const businesses = await injector.get(BusinessesProvider).getBusinessSuggestionData();
   const suggestions: Record<string, DecoratedSuggestion> = {};
   for (const business of businesses) {
     const { data: suggestionData, success } = suggestionDataSchema.safeParse(

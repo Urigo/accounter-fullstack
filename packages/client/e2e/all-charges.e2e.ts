@@ -436,7 +436,7 @@ test.describe('expanding a row', () => {
     await page.goto(chargesUrl(ACME_FILTER));
     await expectCharges(page, firstWindows(ACME, 1));
 
-    await page.locator('button:has(svg.lucide-panel-top-open)').last().click();
+    await page.getByRole('button', { name: 'Expand all' }).click();
 
     await expect(page.getByText('Reference#')).toHaveCount(WINDOW_SIZE);
     await settle(page);
@@ -515,13 +515,13 @@ test.describe('approaching a row', () => {
     await expectCharges(page, GLOBEX.descriptions);
     await settle(page);
 
-    // From the heading above the table to the bar below it, across every row in view.
+    // From the heading above the table to the footer below it, across every row in view.
     const heading = (await page.getByRole('heading', { name: 'All Charges' }).boundingBox())!;
-    const bar = (await page.getByRole('button', { name: /Filters \(\d+ active\)/ }).boundingBox())!;
+    const footer = (await page.locator('footer').boundingBox())!;
     const column = (await pointIn(page, target, 0.5)).x;
     await page.mouse.move(column, heading.y);
     await page.waitForTimeout(300);
-    await page.mouse.move(column, bar.y + bar.height / 2, { steps: 8 });
+    await page.mouse.move(column, footer.y + footer.height / 2, { steps: 8 });
 
     await settle(page);
     expect(calls).toEqual([]);
