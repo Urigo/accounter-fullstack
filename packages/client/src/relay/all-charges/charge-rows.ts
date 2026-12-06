@@ -96,6 +96,14 @@ export const chargeRowDeferredFragment = graphql`
         namePath
       }
     }
+    counterpartySuggestion {
+      counterparty {
+        __typename
+        id
+        name
+      }
+      transactionIds
+    }
   }
 `;
 
@@ -228,6 +236,12 @@ export function toChargeRow(
               : undefined,
           type,
           isMissing: missing('COUNTERPARTY'),
+          suggestion: deferred?.counterpartySuggestion
+            ? {
+                counterparty: toEntity(deferred.counterpartySuggestion.counterparty),
+                transactionIds: [...deferred.counterpartySuggestion.transactionIds],
+              }
+            : undefined,
         }
       : undefined,
     description: {

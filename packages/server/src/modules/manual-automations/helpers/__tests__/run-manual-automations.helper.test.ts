@@ -83,6 +83,8 @@ function buildCandidate(
 type ManualAutomationsProviderMock = {
   flagForeignFeeTransactions: ReturnType<typeof vi.fn>;
   getReferenceMergeCandidates: ReturnType<typeof vi.fn>;
+  /** No SWIFT charges to merge when left out */
+  getSwiftMergeCandidates?: ReturnType<typeof vi.fn>;
   calculateCreditcardDebitDate: ReturnType<typeof vi.fn>;
 };
 
@@ -93,7 +95,10 @@ function buildInjector(
 ) {
   const providers = new Map<unknown, unknown>([
     [ProviderCredentialsProvider, { getDeelCredentials: async () => deelCredentials }],
-    [ManualAutomationsProvider, manualAutomationsProvider],
+    [
+      ManualAutomationsProvider,
+      { getSwiftMergeCandidates: vi.fn().mockResolvedValue([]), ...manualAutomationsProvider },
+    ],
     [
       ChargesProvider,
       {
@@ -197,6 +202,8 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:SUCCEEDED',
       'MERGE_CHARGES_BY_REFERENCE:RUNNING',
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
+      'MERGE_SWIFT_CHARGES:RUNNING',
+      'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
@@ -237,6 +244,7 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:RUNNING',
       'FLAG_FOREIGN_FEES:FAILED',
       'MERGE_CHARGES_BY_REFERENCE:SKIPPED',
+      'MERGE_SWIFT_CHARGES:SKIPPED',
       'FILL_CREDITCARD_DEBIT_DATES:SKIPPED',
       'FETCH_DEEL_DOCUMENTS:SKIPPED',
     ]);
@@ -287,6 +295,8 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:SUCCEEDED',
       'MERGE_CHARGES_BY_REFERENCE:RUNNING',
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
+      'MERGE_SWIFT_CHARGES:RUNNING',
+      'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
@@ -401,6 +411,8 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:SUCCEEDED',
       'MERGE_CHARGES_BY_REFERENCE:RUNNING',
       'MERGE_CHARGES_BY_REFERENCE:COMPLETED_WITH_ERRORS',
+      'MERGE_SWIFT_CHARGES:RUNNING',
+      'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
@@ -410,5 +422,50 @@ describe('runManualAutomations', () => {
       affectedCount: 0,
       errors: ['Failed to merge reference "REF-1" into charge ID=charge-a: locked'],
     });
+  });
+  it('merges a SWIFT fee charge into its transfer charge', async () => {
+    const charges = [buildCharge('transfer'), buildCharge('swift')];
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        getSwiftMergeCandidates: vi.fn().mockResolvedValue([
+          {
+            id: 'fee',
+            charge_id: 'swift',
+            amount: '-7.50',
+            currency: 'USD',
+            event_date: '2026-11-16',
+            source_description: 'Swift Fee: ACME',
+            swift_reference: 'SWIFT-REF',
+            transfer_charge_id: 'transfer',
+            amount_match: true,
+            name_match: true,
+          },
+        ]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      charges,
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(mergeChargesExecutor).toHaveBeenCalledWith(['swift'], 'transfer', injector);
+    expect(events).toContainEqual({
+      __typename: 'ChargesMergedByReference',
+      reference: 'SWIFT-REF',
+      baseCharge: charges[0],
+      mergedCharges: [
+        {
+          id: 'swift',
+          description: 'Swift Fee: ACME',
+          date: '2026-11-16',
+          amount: expect.objectContaining({ raw: -7.5, currency: 'USD' }),
+        },
+      ],
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ step: 'MERGE_SWIFT_CHARGES', state: 'SUCCEEDED', affectedCount: 1 }),
+    );
   });
 });

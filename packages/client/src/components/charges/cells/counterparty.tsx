@@ -1,9 +1,10 @@
-import { useState, type ReactElement } from 'react';
+import { useCallback, useState, type ReactElement } from 'react';
 import { Layers, Plus } from 'lucide-react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
+import { useUpdateTransactions } from '../../../hooks/use-update-transactions.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
-import { EditChargeModal } from '../../common/index.js';
+import { ConfirmMiniButton, EditChargeModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
 import { shouldHaveCounterparty } from '../utils.js';
@@ -44,6 +45,14 @@ export type CounterpartyProps = {
   chargeId?: string;
   /** Called after the edit dialog saved the charge. */
   onChange?: () => void;
+  /** A counterparty for the charge's transactions that have none, shown while it is missing. */
+  suggestion?: CounterpartySuggestion;
+};
+
+export type CounterpartySuggestion = {
+  counterparty: NamedFinancialEntityRef;
+  /** The transactions the suggestion is for: accepting it sets their counterparty. */
+  transactionIds: string[];
 };
 
 export const Counterparty = ({
@@ -53,6 +62,7 @@ export const Counterparty = ({
   isMissing,
   chargeId,
   onChange,
+  suggestion,
 }: CounterpartyProps): ReactElement => {
   const isError = shouldHaveCounterparty(type) && !!isMissing;
 
@@ -61,7 +71,9 @@ export const Counterparty = ({
   }
 
   if (isError && chargeId) {
-    return <SetCounterpartyButton chargeId={chargeId} onChange={onChange} />;
+    return (
+      <SetCounterpartyButton chargeId={chargeId} onChange={onChange} suggestion={suggestion} />
+    );
   }
 
   const name = counterparty?.name ?? 'Missing';
@@ -83,31 +95,82 @@ export const Counterparty = ({
 const SetCounterpartyButton = ({
   chargeId,
   onChange,
+  suggestion,
 }: {
   chargeId: string;
   onChange?: () => void;
+  suggestion?: CounterpartySuggestion;
 }): ReactElement => {
   const [editing, setEditing] = useState(false);
+
   return (
     <>
-      <Indicator inline size={12} color="red">
-        <button
-          type="button"
-          onClick={event => {
-            event.stopPropagation();
-            setEditing(true);
-          }}
-          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-orange-300 bg-orange-50 px-2 py-0.5 text-sm font-medium text-orange-800 hover:bg-orange-100"
-        >
-          <Plus className="size-3.5" aria-hidden />
-          Set counterparty
-        </button>
-      </Indicator>
+      <div className="flex items-center">
+        <Indicator inline size={12} color="red">
+          {suggestion ? (
+            // Like a suggested tag (`tags.tsx`). It opens the edit dialog, to pick another one.
+            <button
+              type="button"
+              title={`Suggested: ${suggestion.counterparty.name}. Click to choose another`}
+              onClick={event => {
+                event.stopPropagation();
+                setEditing(true);
+              }}
+              className="max-w-48 truncate rounded-full border border-dashed border-yellow-500 bg-yellow-100 px-2.5 py-0.5 text-sm font-medium whitespace-nowrap text-gray-900 hover:bg-yellow-200"
+            >
+              {suggestion.counterparty.name}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={event => {
+                event.stopPropagation();
+                setEditing(true);
+              }}
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-orange-300 bg-orange-50 px-2 py-0.5 text-sm font-medium text-orange-800 hover:bg-orange-100"
+            >
+              <Plus className="size-3.5" aria-hidden />
+              Set counterparty
+            </button>
+          )}
+        </Indicator>
+        {suggestion && <AcceptSuggestionButton suggestion={suggestion} onChange={onChange} />}
+      </div>
       {/* Mounted only while open: a modal per row with a missing counterparty would be wasted. */}
       {editing && (
         <EditChargeModal chargeId={chargeId} close={() => setEditing(false)} onChange={onChange} />
       )}
     </>
+  );
+};
+
+/** Sets the suggested counterparty on the transactions that have none. */
+const AcceptSuggestionButton = ({
+  suggestion,
+  onChange,
+}: {
+  suggestion: CounterpartySuggestion;
+  onChange?: () => void;
+}): ReactElement => {
+  const { updateTransactions, fetching } = useUpdateTransactions();
+  const accept = useCallback(async () => {
+    const updated = await updateTransactions({
+      transactionIds: suggestion.transactionIds,
+      fields: { counterpartyId: suggestion.counterparty.id },
+    });
+    if (updated) {
+      onChange?.();
+    }
+  }, [suggestion, updateTransactions, onChange]);
+  return (
+    <ConfirmMiniButton
+      aria-label={`Set ${suggestion.counterparty.name} as the counterparty`}
+      onClick={event => {
+        event.stopPropagation();
+        void accept();
+      }}
+      disabled={fetching}
+    />
   );
 };
 

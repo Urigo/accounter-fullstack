@@ -171,6 +171,28 @@ const deelCharges: ManualAutomationsRunEvent[] = [
   },
 ];
 
+const swiftMerges: ManualAutomationsRunEvent[] = [
+  {
+    __typename: 'ChargesMergedByReference',
+    reference: '0012345678AB',
+    baseCharge: {
+      id: 'charge-swift-transfer',
+      userDescription: 'Consulting, October',
+      minEventDate: '2026-11-16',
+      totalAmount: { formatted: '$ 5,885.00' },
+      counterparty: { id: 'business-acme', name: 'Acme Inc' },
+    },
+    mergedCharges: [
+      {
+        id: 'charge-swift-fee',
+        description: 'Swift Fee: ACME INC 0012345678AB',
+        date: '2026-11-16',
+        amount: { formatted: '$ -7.50' },
+      },
+    ],
+  },
+];
+
 /** A full successful run, in the order the server streams it. */
 const completedRun: ManualAutomationsRunEvent[] = [
   status(ManualAutomationStep.FlagForeignFees, ManualAutomationStepState.Running),
@@ -182,6 +204,11 @@ const completedRun: ManualAutomationsRunEvent[] = [
   ...mergedCharges,
   status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Succeeded, {
     affectedCount: 2,
+  }),
+  status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Running),
+  ...swiftMerges,
+  status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Succeeded, {
+    affectedCount: 1,
   }),
   status(ManualAutomationStep.FillCreditcardDebitDates, ManualAutomationStepState.Running),
   ...filledDebitDates,

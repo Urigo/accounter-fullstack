@@ -62,6 +62,14 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
         namePath
       }
     }
+    counterpartySuggestion {
+      counterparty {
+        __typename
+        id
+        name
+      }
+      transactionIds
+    }
   }
 `;
 
@@ -186,10 +194,9 @@ export function convertChargeFragmentToTableRow(
   const approval = fieldsOf(ChargesTableApprovalFieldsFragmentDoc, row);
   // The suggestions fragment is deferred — its fields are absent from the
   // payload until the patch arrives, so unwrap defensively.
-  const missingInfoSuggestions = fieldsOf(
-    ChargesTableSuggestionsFieldsFragmentDoc,
-    fragmentData,
-  )?.missingInfoSuggestions;
+  const suggestionFields = fieldsOf(ChargesTableSuggestionsFieldsFragmentDoc, fragmentData);
+  const missingInfoSuggestions = suggestionFields?.missingInfoSuggestions;
+  const counterpartySuggestion = suggestionFields?.counterpartySuggestion;
   return {
     id: fragmentData.id,
     onChange: () => {},
@@ -243,6 +250,16 @@ export function convertChargeFragmentToTableRow(
           isMissing: counterparty.validationData?.missingInfo.includes(
             MissingChargeInfo.Counterparty,
           ),
+          suggestion: counterpartySuggestion
+            ? {
+                counterparty: {
+                  __typename: counterpartySuggestion.counterparty.__typename,
+                  id: counterpartySuggestion.counterparty.id,
+                  name: counterpartySuggestion.counterparty.name,
+                },
+                transactionIds: [...counterpartySuggestion.transactionIds],
+              }
+            : undefined,
         }
       : undefined,
     description: {

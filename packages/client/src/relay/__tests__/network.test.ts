@@ -2,8 +2,10 @@ import type { GraphQLResponse, RequestParameters } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchGraphQL,
+  forgetSent,
   lastSentAt,
   noteFetched,
+  wasSentRecently,
   toRelayResponses,
   type ResponsePart,
 } from '../network.js';
@@ -298,5 +300,13 @@ describe('lastSentAt', () => {
   it('takes a note that the data was fetched another way', () => {
     noteFetched('NotedQuery', { first: 30 });
     expect(lastSentAt('NotedQuery', { first: 30 })).toBeTypeOf('number');
+  });
+
+  it('forgets a send, so the data no longer counts as recent', () => {
+    noteFetched('EditedQuery', { id: 'charge-1' });
+    noteFetched('EditedQuery', { id: 'charge-2' });
+    forgetSent('EditedQuery', { id: 'charge-1' });
+    expect(wasSentRecently('EditedQuery', { id: 'charge-1' })).toBe(false);
+    expect(wasSentRecently('EditedQuery', { id: 'charge-2' })).toBe(true);
   });
 });
