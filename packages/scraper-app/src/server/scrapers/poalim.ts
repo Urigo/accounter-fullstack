@@ -174,9 +174,12 @@ export async function scrapePoalim(
       filteredAccounts.push(account);
     }
 
+    const accountId = (account: HapoalimAccountData[number]) =>
+      `${account.branchNumber}-${account.accountNumber}`;
+    let ignored: ReadonlySet<string>;
     if (gate) {
       // Waits, with the bank session open, until the user has approved every account.
-      await gate(
+      ignored = await gate(
         filteredAccounts.map(account => ({ sourceType: 'poalim' as const, payload: account })),
       );
     } else {
@@ -186,9 +189,11 @@ export async function scrapePoalim(
 
       // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
       const allUnknown: string[] = [];
+      const allIgnored: string[] = [];
       for (const account of filteredAccounts) {
         const check = checkAccounts('poalim', account, currentAccountRecords);
         allUnknown.push(...check.unknown);
+        allIgnored.push(...check.ignored);
       }
       if (allUnknown.length > 0) {
         emit({
@@ -199,14 +204,19 @@ export async function scrapePoalim(
         });
         throw new BlockedError([...new Set(allUnknown)]);
       }
+      ignored = new Set(allIgnored);
     }
+    // An account ignored in the Accounts tab is not read at all.
+    const acceptedAccounts: HapoalimAccountData = [];
     for (const account of filteredAccounts) {
+      const isIgnored = ignored.has(accountId(account));
       emit({
         type: 'task-account-vault-checked',
         sourceId: creds.id,
-        accountId: `${account.branchNumber}-${account.accountNumber}`,
-        status: 'accepted',
+        accountId: accountId(account),
+        status: isIgnored ? 'ignored' : 'accepted',
       });
+      if (!isIgnored) acceptedAccounts.push(account);
     }
 
     const accountsData: {
@@ -224,7 +234,7 @@ export async function scrapePoalim(
     const fetchSecurities = creds.options?.fetchSecurities ?? false;
     const fetchDepositsTaxEvents = creds.options?.fetchDepositsTaxEvents ?? false;
 
-    for (const account of filteredAccounts) {
+    for (const account of acceptedAccounts) {
       let ils: HapoalimILSTransactions | null = null;
       let foreign:
         HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null = null;

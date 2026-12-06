@@ -9,7 +9,7 @@ import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
 import type { ValidatedPayload } from './check-accounts.js';
-import { filterPayload, type FilterableCreds } from './filter-payload.js';
+import { dropIgnored, filterPayload, type FilterableCreds } from './filter-payload.js';
 import {
   createUploadClient,
   type ChangedTransaction,
@@ -882,7 +882,14 @@ function buildTask(
 
       // Every month's accounts, not only the first's. Most were checked as they were read; Max
       // reads everything in one call, so this is where it holds.
-      await gate(payloads.map(payload => ({ sourceType: src.type, payload })));
+      const ignored = await gate(payloads.map(payload => ({ sourceType: src.type, payload })));
+      if (ignored.size > 0) {
+        payloads = payloads.map(p => dropIgnored(src.type, p, ignored));
+        isracardPayloads &&= isracardPayloads.map((p, i) => ({
+          ...p,
+          data: payloads[i] as (typeof p)['data'],
+        }));
+      }
 
       if (!uploadClient)
         return {

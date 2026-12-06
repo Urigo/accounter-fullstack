@@ -62,12 +62,16 @@ const ok = {
   changedTransactions: [],
 };
 
-const record = (sourceType: 'cal' | 'max', accountNumber: string): Record => ({
+const record = (
+  sourceType: 'cal' | 'max',
+  accountNumber: string,
+  status: Record['status'] = 'accepted',
+): Record => ({
   id: `rec-${accountNumber}`,
   sourceId: `${sourceType}-1`,
   sourceType,
   accountNumber,
-  status: 'accepted',
+  status,
 });
 
 let app: FastifyInstance;
@@ -123,6 +127,27 @@ describe('Cal', () => {
     expect(uploadClient.uploadCal).toHaveBeenCalledTimes(1);
   });
 
+  it('uploads none of a card ignored in the Accounts tab', async () => {
+    vault.calAccounts[0]!.last4Digits = '';
+    scrapeCalMock.mockResolvedValue([
+      { card: '4321', month: '2026-01', transactions: [] },
+      { card: '9999', month: '2026-01', transactions: [] },
+    ]);
+    vault.accountRecords = [record('cal', '4321'), record('cal', '9999', 'ignored')];
+    try {
+      const run = await startRun(app, ['cal-1']);
+      await run.next('task-done');
+      run.close();
+
+      expect(uploadClient.uploadCal).toHaveBeenCalledTimes(1);
+      expect(uploadClient.uploadCal.mock.calls[0]![0]).toEqual([
+        expect.objectContaining({ card: '4321' }),
+      ]);
+    } finally {
+      vault.calAccounts[0]!.last4Digits = '4321';
+    }
+  });
+
   it('checks after the read when the source has no card digits set', async () => {
     vault.calAccounts[0]!.last4Digits = '';
     try {
@@ -155,5 +180,21 @@ describe('Max', () => {
 
     expect(scrapeMaxMock).toHaveBeenCalledTimes(1);
     expect(uploadClient.uploadMax).toHaveBeenCalledTimes(1);
+  });
+
+  it('uploads none of an account ignored in the Accounts tab', async () => {
+    scrapeMaxMock.mockResolvedValue([
+      { accountNumber: '5555', txns: [] },
+      { accountNumber: '6666', txns: [] },
+    ]);
+    vault.accountRecords = [record('max', '5555'), record('max', '6666', 'ignored')];
+    const run = await startRun(app, ['max-1']);
+    await run.next('task-done');
+    run.close();
+
+    expect(uploadClient.uploadMax).toHaveBeenCalledTimes(1);
+    expect(uploadClient.uploadMax.mock.calls[0]![0]).toEqual([
+      expect.objectContaining({ accountNumber: '5555' }),
+    ]);
   });
 });
