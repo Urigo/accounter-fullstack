@@ -16,7 +16,7 @@ import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
-import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
+import { splitBankDepositTransactions } from '../../helpers/bank-deposit-ledger-generation.helper.js';
 import { ledgerEntryFromMainTransaction } from '../../helpers/common-charge-ledger.helper.js';
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
@@ -80,24 +80,11 @@ export const generateLedgerRecordsForBankDeposit: ResolverFn<
     let isWithdrawal = false;
 
     // generate ledger from transactions
-    const [mainTransaction, interestTransactions] = transactions.reduce(
-      (
-        [mainTransaction, interestTransactions]: [
-          IGetTransactionsByChargeIdsResult,
-          IGetTransactionsByChargeIdsResult[],
-        ],
-        current,
-      ) => {
-        if (mainTransaction.id === current.id) {
-          return [mainTransaction, interestTransactions];
-        }
-        // the principal movement is the largest one (same rule as the deposit timeline)
-        return Math.abs(Number(current.amount)) > Math.abs(Number(mainTransaction.amount))
-          ? [current, [mainTransaction, ...interestTransactions]]
-          : [mainTransaction, [current, ...interestTransactions]];
-      },
-      [transactions[0], []],
-    );
+    const split = splitBankDepositTransactions(transactions);
+    if (!split) {
+      throw new LedgerError('Bank deposit charge has no transactions');
+    }
+    const { mainTransaction, interestTransactions } = split;
 
     if (Number(mainTransaction.amount) > 0) {
       isWithdrawal = true;

@@ -571,16 +571,6 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           res =>
             res.filter(e => !!e && !(e instanceof Error)) as IGetFinancialEntitiesByIdsResult[],
         );
-      const allowedUnbalancedBusinessesPromise = ledgerUnbalancedBusinessesByCharge(
-        parent.charge,
-        injector,
-      );
-
-      const [financialEntities, allowedUnbalancedBusinesses] = await Promise.all([
-        financialEntitiesPromise,
-        allowedUnbalancedBusinessesPromise,
-      ]);
-
       const ledgerBalance = new Map<string, { amount: number; entityId: string }>();
       const ledgerEntries = parent.records.map(record =>
         convertLedgerRecordToProto(record, ownerId),
@@ -589,6 +579,17 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       for (const ledgerEntry of ledgerEntries) {
         updateLedgerBalanceByEntry(ledgerEntry, ledgerBalance, defaultLocalCurrency);
       }
+
+      const allowedUnbalancedBusinessesPromise = ledgerUnbalancedBusinessesByCharge(
+        parent.charge,
+        injector,
+        ledgerBalance,
+      );
+
+      const [financialEntities, allowedUnbalancedBusinesses] = await Promise.all([
+        financialEntitiesPromise,
+        allowedUnbalancedBusinessesPromise,
+      ]);
 
       return getLedgerBalanceInfo(
         injector,

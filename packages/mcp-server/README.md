@@ -496,7 +496,10 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   whether it balances. It leaves out `ledger.validate.isValid`, which ignores the generator's errors
   once the stored records match a fresh generation (always, right after regenerating), and
   `ledger.balance.unbalancedEntities`, which lists every entity with a non-zero net balance, tax
-  categories included. Both calls are long-running.
+  categories included. Both calls are long-running. A failed read-back does not fail the call: the
+  regeneration has already been written. Upstream fails the whole read when one charge's field
+  fails, so the tool then reads the charges one at a time, and a charge whose own read fails is
+  reported with `ledgerStatus` and `needsAttention` null and the message in `readBackError`.
 
 - **`accounter_update_business`** — edit an existing business: mirrors `UpdateBusinessInput` field
   for field (the same fields as create, all optional, plus the required `businessId`), sending only

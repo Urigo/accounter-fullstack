@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { UpstreamGraphQLClient } from '../../upstream/graphql-client.js';
 import { updateDocumentTool } from '../documents-edit-write.js';
 import { regenerateLedgerTool } from '../ledger-write.js';
 import { deleteMiscExpenseTool } from '../misc-expenses-write.js';
@@ -221,6 +222,95 @@ describe('accounter_regenerate_ledger', () => {
       ],
     });
     expect((result.content[0] as { text: string }).text).toContain('1 still do not validate');
+  });
+
+  /**
+   * A client whose ledger read answers a GraphQL error, as upstream does for the whole query when
+   * one charge's field throws, whenever the read includes a charge in `failingChargeIds`.
+   */
+  function failingReadClient(failingChargeIds: string[], message = 'Unexpected error.') {
+    const reads: string[][] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string) as {
+        query: string;
+        variables: { chargeIds: string[] };
+      };
+      if (body.query.trimStart().startsWith('mutation')) {
+        const results = body.variables.chargeIds.map(() => ({ __typename: 'Ledger' }));
+        return { ok: true, status: 200, json: async () => ({ data: { regenerateLedgerRecords: results } }) };
+      }
+      const ids = body.variables.chargeIds;
+      reads.push(ids);
+      const json = ids.some(id => failingChargeIds.includes(id))
+        ? { errors: [{ message, path: ['nodes', 0, 'ledger', 'balance'] }], data: null }
+        : { data: { nodes: ids.map(id => ledgerState(id, 3, 'VALID')) } };
+      return { ok: true, status: 200, json: async () => json };
+    });
+    const client = new UpstreamGraphQLClient({
+      endpoint: 'http://localhost:4000/graphql',
+      timeoutMs: 1000,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    return { client, reads, fetchImpl };
+  }
+
+  it('keeps a regeneration that went through when reading the charge back fails', async () => {
+    const { client, fetchImpl } = failingReadClient([C1]);
+    const result = await runTool(regenerateLedgerTool, { chargeIds: [C1] }, client);
+
+    expect(result.isError).toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(result.structuredContent).toMatchObject({
+      requestedCount: 1,
+      regeneratedCount: 1,
+      failedCount: 0,
+      charges: [
+        {
+          chargeId: C1,
+          regenerated: true,
+          error: null,
+          ledgerCount: null,
+          ledgerStatus: null,
+          needsAttention: null,
+          validationErrors: [],
+          isBalanced: null,
+          readBackError: 'Unexpected error.',
+        },
+      ],
+    });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain('the ledger status of 1 could not be read back');
+    expect(text).not.toContain('still do not validate');
+  });
+
+  it('reads the charges one by one when one of them fails the read, keeping the others', async () => {
+    const { client, reads } = failingReadClient([C2]);
+    const result = await runTool(regenerateLedgerTool, { chargeIds: [C1, C2] }, client);
+
+    expect(result.isError).toBeUndefined();
+    expect(reads).toEqual(expect.arrayContaining([[C1, C2], [C1], [C2]]));
+    expect(reads).toHaveLength(3);
+    expect(result.structuredContent).toMatchObject({
+      regeneratedCount: 2,
+      charges: [
+        {
+          chargeId: C1,
+          regenerated: true,
+          ledgerCount: 3,
+          ledgerStatus: 'VALID',
+          needsAttention: false,
+          isBalanced: true,
+          readBackError: null,
+        },
+        {
+          chargeId: C2,
+          regenerated: true,
+          ledgerStatus: null,
+          needsAttention: null,
+          readBackError: 'Unexpected error.',
+        },
+      ],
+    });
   });
 
   it('reports neither the misleading isValid nor the per-entity balances', async () => {
