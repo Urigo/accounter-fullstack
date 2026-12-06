@@ -34,7 +34,7 @@ import { taxIncentivesForYear } from '../helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../providers/tax-incentives.provider.js';
 import type { TaxIncentivesModule } from '../types.js';
 
-/** The 6111 domestic revenue (codes 1010 + 1030) of the active owner, or an issue saying why not. */
+/** The 6111 domestic revenue (`FORM_6111_DOMESTIC_REVENUE_CODES`) of the active owner, or an issue saying why not. */
 async function form6111DomesticRevenue(
   injector: Injector,
   ownerId: string,

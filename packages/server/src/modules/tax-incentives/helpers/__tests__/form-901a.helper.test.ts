@@ -370,15 +370,34 @@ describe('competitiveness', () => {
   const unattributed = (amountLocal: number) =>
     record({ businessId: null, country: null, amountLocal });
 
-  it('is met by (c) alone: 25% or more to a market that meets the threshold', () => {
+  it('is met by both (b) and (c) with a market at exactly 25% and Israel at exactly 75%', () => {
     // Israel is exactly at the 75% cap, so (b) holds as well here
     const table = build(revenueByCountry({ ISR: 750, USA: 250 }));
     expect(table.competitiveness).toMatchObject({
       met: true,
       sectorConditionComputed: false,
+      singleMarketCap: { met: true },
       largeMarket: { met: true, marketCode: 'USA', sharePercent: 25, requiredSharePercent: 25 },
     });
     expect(codes(table)).not.toContain('COMPETITIVENESS_NOT_MET');
+  });
+
+  it('is met by (c) alone when one large market has over 75% of the sales', () => {
+    // the US has 80%: over the (b) cap, but at least 25% to a market that meets the threshold
+    const table = build(revenueByCountry({ USA: 800, ISR: 200 }));
+    expect(table.competitiveness.singleMarketCap).toMatchObject({
+      met: false,
+      marketCode: 'USA',
+      sharePercent: 80,
+    });
+    expect(table.competitiveness.largeMarket).toMatchObject({
+      met: true,
+      marketCode: 'USA',
+      sharePercent: 80,
+    });
+    expect(table.competitiveness.met).toBe(true);
+    expect(codes(table)).not.toContain('COMPETITIVENESS_NOT_MET');
+    expect(codes(table)).not.toContain('COMPETITIVENESS_UNDETERMINED');
   });
 
   it('is met by (b) when (c) fails: no market over 75%, none large enough with 25%', () => {
@@ -399,7 +418,7 @@ describe('competitiveness', () => {
     expect(codes(table)).not.toContain('COMPETITIVENESS_NOT_MET');
   });
 
-  it('is met by (c) when (b) fails: possible only with a market of net credit notes', () => {
+  it('is met by (c) when (b) fails, with a market of net credit notes too', () => {
     // Israel has 1000 of the total 1000 (100%), but the US has 300 (30%): net credits elsewhere
     const table = build(revenueByCountry({ ISR: 1000, USA: 300, DEU: -300 }));
     expect(table.competitiveness.singleMarketCap).toMatchObject({ met: false, marketCode: 'ISR' });
@@ -492,7 +511,7 @@ describe('competitiveness', () => {
   });
 
   it('is undetermined when unattributed revenue could break (b)', () => {
-    // Israel has 70% of the sales, 90% if the unattributed 200 is Israeli too; no large market
+    // Sweden has 70% of the sales, 90% if the unattributed 200 is Swedish too; no large market
     const table = build([...revenueByCountry({ SWE: 700, CHE: 100 }), unattributed(200)]);
     expect(table.competitiveness.singleMarketCap.met).toBeNull();
     expect(table.competitiveness.largeMarket.met).toBe(false);
@@ -525,6 +544,39 @@ describe('competitiveness', () => {
     expect(table.competitiveness.largeMarket.sharePercent).toBe(22.73);
     expect(table.competitiveness.largeMarket.met).toBeNull();
     expect(table.competitiveness.met).toBeNull();
+  });
+
+  it('is undetermined when unattributed credits could pull the largest market under 75%', () => {
+    // total 800 (1,100 attributed less 300 of unattributed credits): Sweden is 100% of it, but
+    // 62.5% if the credits are Swedish
+    const table = build([...revenueByCountry({ SWE: 800, CHE: 300 }), unattributed(-300)]);
+    expect(table.total).toBe(800);
+    expect(table.competitiveness.singleMarketCap.met).toBeNull();
+    expect(table.competitiveness.largeMarket.met).toBe(false);
+    expect(table.competitiveness.met).toBeNull();
+    expect(codes(table)).toContain('COMPETITIVENESS_UNDETERMINED');
+    expect(codes(table)).not.toContain('COMPETITIVENESS_NOT_MET');
+  });
+
+  it('is undetermined for (c) when unattributed credits could pull the best large market under 25%', () => {
+    // total 800: the US has 35%, but 22.5% if the unattributed credits (100) are American
+    const table = build([
+      ...revenueByCountry({ ISR: 600, USA: 280, DEU: 20 }),
+      unattributed(-100),
+    ]);
+    expect(table.competitiveness.largeMarket).toMatchObject({ met: null, marketCode: 'USA' });
+    // Israel's 75% is within the cap whatever the credits are
+    expect(table.competitiveness.singleMarketCap.met).toBe(true);
+    expect(table.competitiveness.met).toBe(true);
+  });
+
+  it('prints the share with enough decimals not to show the limit itself', () => {
+    // Sweden 75.001% of the sales: over the cap, but 75.00 at 2 decimals
+    const table = build(revenueByCountry({ SWE: 750_010, CHE: 249_990 }));
+    expect(table.competitiveness.met).toBe(false);
+    const message = table.issues.find(item => item.code === 'COMPETITIVENESS_NOT_MET')?.message;
+    expect(message).toContain('75.001%');
+    expect(message).not.toContain('75.00% of');
   });
 
   it('has no verdict when there is no revenue', () => {

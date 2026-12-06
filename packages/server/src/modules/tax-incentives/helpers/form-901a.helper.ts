@@ -208,7 +208,19 @@ export function findLikelyMisclassifiedIsraeliCustomers(
   }));
 }
 
-const formatPercent = (value: number) => `${value.toFixed(2)}%`;
+/**
+ * A percentage in a message that compares it with a limit: 2 decimals, but more when rounding
+ * would print the limit itself ("75.00% over the 75% cap") although the value is not on it.
+ */
+const formatPercentAgainst = (value: number, limit: number) => {
+  for (let decimals = 2; decimals <= 6; decimals += 1) {
+    const text = value.toFixed(decimals);
+    if (Number(text) !== limit || value === limit) {
+      return `${text}%`;
+    }
+  }
+  return `${value}%`;
+};
 const formatAmount = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 /**
@@ -411,9 +423,10 @@ export function buildForm901aMarketsTable(input: Form901aMarketsInput): Form901a
  * (c) at least 25% of the sales go to one market whose population meets the year's threshold.
  *
  * `met` is (b) or (c). A condition is `null` (undetermined) when revenue with no customer or
- * country could change it: (b) when the largest market is within 75% but would not be with the
- * unattributed revenue added; (c) when the best large market is below 25% but would not be with it
- * added. (c) is also undetermined when a market of unknown population has at least 25%. Comparisons
+ * country could change it: the unattributed revenue may belong to any market, so a market's cents
+ * lie between its attributed cents plus the unattributed credits and plus the unattributed
+ * invoices. (b) is null when the largest market is within 75% only on one side of that range; (c)
+ * when the best large market reaches 25% only on one side. (c) is also undetermined when a market of unknown population has at least 25%. Comparisons
  * are exact, in cents: exactly 75% passes (b) and exactly 25% passes (c).
  */
 function evaluateCompetitiveness(input: {
@@ -428,7 +441,10 @@ function evaluateCompetitiveness(input: {
   const { year, threshold, marketCents, unattributedCents, totalCents, marketName, shareOfMarket } =
     input;
   const hasSales = totalCents > 0;
-  const unattributedAtMost = Math.max(unattributedCents, 0);
+  // revenue with no customer could belong to any market: credits (negative) lower a market's
+  // cents, invoices raise them, so each market's cents lie between `+ low` and `+ high`
+  const unattributedLow = Math.min(unattributedCents, 0);
+  const unattributedHigh = Math.max(unattributedCents, 0);
   const byRevenue = (a: { code: string; cents: number }, b: { code: string; cents: number }) =>
     b.cents - a.cents || a.code.localeCompare(b.code);
   const markets = [...marketCents.entries()].map(([code, cents]) => ({ code, cents }));
@@ -440,15 +456,19 @@ function evaluateCompetitiveness(input: {
     if (!largest) {
       // every sale is unattributed: it could all be one market
       capMet = null;
-    } else if (largest.cents * 100 > SINGLE_MARKET_MAX_SHARE_PERCENT * totalCents) {
-      capMet = false;
     } else if (
-      (largest.cents + unattributedAtMost) * 100 >
+      (largest.cents + unattributedHigh) * 100 <=
       SINGLE_MARKET_MAX_SHARE_PERCENT * totalCents
     ) {
-      capMet = null;
-    } else {
       capMet = true;
+    } else if (
+      (largest.cents + unattributedLow) * 100 >
+      SINGLE_MARKET_MAX_SHARE_PERCENT * totalCents
+    ) {
+      capMet = false;
+    } else {
+      // the unattributed revenue could move the largest market across 75%
+      capMet = null;
     }
   }
 
@@ -467,12 +487,10 @@ function evaluateCompetitiveness(input: {
   );
   let largeMet: boolean | null = null;
   if (hasSales) {
-    if (best && reachesRequired(best.cents)) {
+    const bestCents = best?.cents ?? 0;
+    if (best && reachesRequired(bestCents + unattributedLow)) {
       largeMet = true;
-    } else if (
-      reachesRequired((best?.cents ?? 0) + unattributedAtMost) ||
-      unknownLarge.length > 0
-    ) {
+    } else if (reachesRequired(bestCents + unattributedHigh) || unknownLarge.length > 0) {
       largeMet = null;
     } else {
       largeMet = false;
@@ -508,18 +526,18 @@ function evaluateCompetitiveness(input: {
   const issues: Form901aIssue[] = [];
   const thresholdText = threshold.toLocaleString('en-US');
   if (met === false) {
-    const capShare = competitiveness.singleMarketCap.sharePercent;
+    const exactShare = (cents: number) => (cents / totalCents) * 100;
     const bestText = best
-      ? `the largest market that meets the population threshold (${thresholdText} inhabitants in ${year}) is ${marketName(best.code)}, with ${formatPercent(competitiveness.largeMarket.sharePercent ?? 0)}, under the required ${COMPETITIVENESS_MIN_SHARE_PERCENT}%`
+      ? `the largest market that meets the population threshold (${thresholdText} inhabitants in ${year}) is ${marketName(best.code)}, with ${formatPercentAgainst(exactShare(best.cents), COMPETITIVENESS_MIN_SHARE_PERCENT)}, under the required ${COMPETITIVENESS_MIN_SHARE_PERCENT}%`
       : `no market with sales meets the population threshold (${thresholdText} inhabitants in ${year})`;
     issues.push({
       code: 'COMPETITIVENESS_NOT_MET',
       severity: 'WARNING',
-      message: `Neither competitiveness condition of s.18A(c)(1) is met in ${year}. (b) ${marketName(largest!.code)} has ${formatPercent(capShare ?? 0)} of the sales, over the ${SINGLE_MARKET_MAX_SHARE_PERCENT}% cap on a single market; (c) ${bestText}. A biotech or nano sector approval (condition (a)) could still make the enterprise competitive: it is not computed here. To be confirmed with the accountant.`,
+      message: `Neither competitiveness condition of s.18A(c)(1) is met in ${year}. (b) ${marketName(largest!.code)} has ${formatPercentAgainst(exactShare(largest!.cents), SINGLE_MARKET_MAX_SHARE_PERCENT)} of the sales, over the ${SINGLE_MARKET_MAX_SHARE_PERCENT}% cap on a single market; (c) ${bestText}. A biotech or nano sector approval (condition (a)) could still make the enterprise competitive: it is not computed here. To be confirmed with the accountant.`,
     });
   } else if (met === null && hasSales) {
     const reasons: string[] = [];
-    if (unattributedCents > 0) {
+    if (unattributedCents !== 0) {
       reasons.push(
         `${formatAmount(unattributedCents / 100)} of the revenue has no customer or country and could change the result`,
       );

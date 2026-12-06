@@ -45,17 +45,23 @@ const unbuiltPackageStub = vi.hoisted(
 vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
 vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
 
-const ADMIN_ID = makeUUID('business', 'Admin Business');
+/**
+ * The business the suite reports for, with its own books: it is the active business of the test
+ * user. Nothing of the seeded admin business, which other suites share and run in parallel with
+ * this one, is written (only its admin context is read, to copy it).
+ */
+const OWNER_ID = makeUUID('business', 'form-901a-owner');
+const SEEDED_ADMIN_ID = makeUUID('business', 'Admin Business');
 const USER_ID = makeUUID('user', 'form-901a-user');
 /** A second business of the same user, which is not the active one */
 const OTHER_OWNER_ID = makeUUID('business', 'form-901a-other-owner');
-/** Owner of the second business only: outside the read scope of the seeded admin's */
+/** Owner of the second business only: outside the read scope of the report's owner */
 const OTHER_USER_ID = makeUUID('user', 'form-901a-other-user');
-/** Owner of the seeded admin, but only an employee of the second business */
+/** Owner of the report's business, but only an employee of the second business */
 const WEAK_USER_ID = makeUUID('user', 'form-901a-weak-user');
 
-/** What the seeded admin business is given, to assert the header (restored afterwards) */
-const ADMIN_DETAILS = {
+/** The identity of the report's business, to assert the header */
+const OWNER_DETAILS = {
   vatNumber: '514000009',
   hebrewName: 'חברה לדוגמה 901א בע"מ',
   address: 'הרצל 1',
@@ -259,10 +265,10 @@ async function execute<T>(query: string, variables: Record<string, unknown> = {}
   return json.data!;
 }
 
-async function withAdminClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+async function withOwnerClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await db.getPool().connect();
   try {
-    await client.query("SELECT set_config('app.current_business_id', $1, false)", [ADMIN_ID]);
+    await client.query("SELECT set_config('app.current_business_id', $1, false)", [OWNER_ID]);
     return await fn(client);
   } finally {
     client.release();
@@ -287,7 +293,7 @@ async function insertLedgerRecord(
         credit_entity1, credit_local_amount1, credit_foreign_amount1)
      VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10)`,
     [
-      ADMIN_ID,
+      OWNER_ID,
       chargeId,
       record.currency ?? 'ILS',
       record.invoiceDate,
@@ -302,20 +308,20 @@ async function insertLedgerRecord(
 }
 
 async function removeRegimesAndProfile() {
-  await withAdminClient(async client => {
+  await withOwnerClient(async client => {
     await client.query(`DELETE FROM ${qualifyTable('tax_incentive_regimes')} WHERE owner_id = $1`, [
-      ADMIN_ID,
+      OWNER_ID,
     ]);
     await client.query(
       `DELETE FROM ${qualifyTable('report_1214_profiles')} WHERE owner_id = $1 AND year = $2`,
-      [ADMIN_ID, YEAR],
+      [OWNER_ID, YEAR],
     );
   });
 }
 
 async function removeFixture() {
   await removeRegimesAndProfile();
-  await withAdminClient(async client => {
+  await withOwnerClient(async client => {
     const chargeIds = Object.values(CHARGES);
     await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = ANY($1)`, [
       chargeIds,
@@ -335,49 +341,36 @@ async function seedFixture({ unattributed = false }: { unattributed?: boolean } 
   const client = await db.getPool().connect();
   try {
     await client.query('BEGIN');
-    await client.query("SELECT set_config('app.current_business_id', $1, true)", [ADMIN_ID]);
-    // The seeded admin's `businesses_admin` row is shared with other suites running in parallel,
-    // which may create or delete it: ensure it before every test, and never delete it.
-    await client.query(
-      `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)
-       ON CONFLICT DO NOTHING`,
-      [ADMIN_ID],
-    );
-    await client.query(
-      `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-       VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
-      [USER_ID, ADMIN_ID],
-    );
-    // Sort codes are shared with other suites (810 in particular): add, never remove
+    await client.query("SELECT set_config('app.current_business_id', $1, true)", [OWNER_ID]);
     for (const { key, name } of SORT_CODES) {
       await client.query(
         `INSERT INTO ${qualifyTable('sort_codes')} (key, name, owner_id) VALUES ($1, $2, $3)
          ON CONFLICT (key, owner_id) DO NOTHING`,
-        [key, name, ADMIN_ID],
+        [key, name, OWNER_ID],
       );
     }
     for (const [name, { sortCode, irsCode }] of Object.entries(CATEGORIES)) {
       await client.query(
         `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id, sort_code, irs_code)
          VALUES ($1, $2, 'tax_category', $3, $4, $5)`,
-        [id(name), `Form 901a test ${name}`, ADMIN_ID, sortCode, irsCode],
+        [id(name), `Form 901a test ${name}`, OWNER_ID, sortCode, irsCode],
       );
     }
     for (const [name, { country }] of Object.entries(CUSTOMERS)) {
       await client.query(
         `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
          VALUES ($1, $2, 'business', $3)`,
-        [id(name), customerName(name), ADMIN_ID],
+        [id(name), customerName(name), OWNER_ID],
       );
       await client.query(
         `INSERT INTO ${qualifyTable('businesses')} (id, owner_id, country) VALUES ($1, $2, $3)`,
-        [id(name), ADMIN_ID, country],
+        [id(name), OWNER_ID, country],
       );
     }
     for (const chargeId of Object.values(CHARGES)) {
       await client.query(
         `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
-        [chargeId, ADMIN_ID, 'form 901a test'],
+        [chargeId, OWNER_ID, 'form 901a test'],
       );
     }
 
@@ -416,167 +409,121 @@ async function seedFixture({ unattributed = false }: { unattributed?: boolean } 
   }
 }
 
-/** A second business of the user with an admin context (a copy of the active one's) of its own */
-async function createOtherOwner() {
-  await withAdminClient(async client => {
+/**
+ * Creates a business of its own (financial entity, business, admin business and an admin context
+ * copied from the seeded admin's, which only reads it). The copy shares the seeded admin's tax
+ * categories, which nothing here writes.
+ */
+async function createBusiness(
+  client: PoolClient,
+  businessId: string,
+  name: string,
+  details: Partial<{
+    vatNumber: string;
+    hebrewName: string;
+    address: string;
+    city: string;
+    zipCode: string;
+    assessingOffice: string;
+  }> = {},
+) {
+  await client.query(
+    `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
+     VALUES ($1, $2, 'business', NULL)`,
+    [businessId, name],
+  );
+  await client.query(
+    `INSERT INTO ${qualifyTable('businesses')}
+       (id, country, owner_id, vat_number, hebrew_name, address, city, zip_code)
+     VALUES ($1, 'ISR', $1, $2, $3, $4, $5, $6)`,
+    [
+      businessId,
+      details.vatNumber ?? null,
+      details.hebrewName ?? null,
+      details.address ?? null,
+      details.city ?? null,
+      details.zipCode ?? null,
+    ],
+  );
+  await client.query(
+    `UPDATE ${qualifyTable('financial_entities')} SET owner_id = $1 WHERE id = $1`,
+    [businessId],
+  );
+  await client.query(
+    `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id, tax_assessing_office)
+     VALUES ($1, $1, $2)`,
+    [businessId, details.assessingOffice ?? null],
+  );
+  await client.query(
+    `CREATE TEMP TABLE form_901a_user_context AS
+       SELECT * FROM ${qualifyTable('user_context')} WHERE owner_id = $1`,
+    [SEEDED_ADMIN_ID],
+  );
+  await client.query('UPDATE form_901a_user_context SET owner_id = $1', [businessId]);
+  await client.query(
+    `INSERT INTO ${qualifyTable('user_context')} SELECT * FROM form_901a_user_context`,
+  );
+  await client.query('DROP TABLE form_901a_user_context');
+}
+
+/** Deletes everything the suite created, owner by owner; safe to run when nothing exists */
+async function removeOwners() {
+  await removeFixture();
+  const ids = [OWNER_ID, OTHER_OWNER_ID];
+  await withOwnerClient(async client => {
+    await client.query(`DELETE FROM ${qualifyTable('corporate_tax_variables')} WHERE owner_id = ANY($1)`, [ids]);
+    await client.query(`DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = ANY($1)`, [ids]);
+    await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = ANY($1)`, [ids]);
     await client.query(
-      `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
-       VALUES ($1, 'Form 901a other owner', 'business', NULL) ON CONFLICT (id) DO NOTHING`,
-      [OTHER_OWNER_ID],
+      `DELETE FROM ${qualifyTable('business_users')} WHERE business_id = ANY($1) OR user_id = ANY($2)`,
+      [ids, [USER_ID, OTHER_USER_ID, WEAK_USER_ID]],
     );
+    await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = ANY($1)`, [ids]);
     await client.query(
-      `INSERT INTO ${qualifyTable('businesses')} (id, country, owner_id) VALUES ($1, 'ISR', $1)
-       ON CONFLICT (id) DO NOTHING`,
-      [OTHER_OWNER_ID],
+      `UPDATE ${qualifyTable('financial_entities')} SET owner_id = NULL WHERE id = ANY($1)`,
+      [ids],
     );
-    await client.query(
-      `UPDATE ${qualifyTable('financial_entities')} SET owner_id = $1 WHERE id = $1`,
-      [OTHER_OWNER_ID],
-    );
-    await client.query(
-      `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)
-       ON CONFLICT DO NOTHING`,
-      [OTHER_OWNER_ID],
-    );
+    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = ANY($1)`, [ids]);
+    await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [ids]);
+  });
+}
+
+/**
+ * The report's business (with its identity, a corporate tax rate for form 6111 and the sort codes)
+ * and a second one, plus the memberships: the test user owns both and OWNER_ID is its active
+ * (primary, most recently updated) one; the weak user owns OWNER_ID and is only an employee of the
+ * other; the other user belongs to the other business alone.
+ */
+async function createOwners() {
+  await removeOwners();
+  await withOwnerClient(async client => {
+    await createBusiness(client, OWNER_ID, 'Form 901a owner', OWNER_DETAILS);
+    await createBusiness(client, OTHER_OWNER_ID, 'Form 901a other owner');
     for (const [userId, businessId, role] of [
       [USER_ID, OTHER_OWNER_ID, 'business_owner'],
       [OTHER_USER_ID, OTHER_OWNER_ID, 'business_owner'],
       [WEAK_USER_ID, OTHER_OWNER_ID, 'employee'],
-      [WEAK_USER_ID, ADMIN_ID, 'business_owner'],
+      [USER_ID, OWNER_ID, 'business_owner'],
+      [WEAK_USER_ID, OWNER_ID, 'business_owner'],
     ]) {
       await client.query(
         `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+         VALUES ($1, $2, $3)`,
         [userId, businessId, role],
       );
     }
-    // the primary membership is the most recently updated one: keep the seeded admin the active
-    // business, so the other one is not
+    // the primary membership is the most recently updated one
     await client.query(
       `UPDATE ${qualifyTable('business_users')} SET updated_at = now() + interval '1 minute'
        WHERE user_id = ANY($1) AND business_id = $2`,
-      [[USER_ID, WEAK_USER_ID], ADMIN_ID],
-    );
-    await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = $1`, [
-      OTHER_OWNER_ID,
-    ]);
-    await client.query(
-      `CREATE TEMP TABLE form_901a_user_context AS
-         SELECT * FROM ${qualifyTable('user_context')} WHERE owner_id = $1`,
-      [ADMIN_ID],
-    );
-    await client.query('UPDATE form_901a_user_context SET owner_id = $1', [OTHER_OWNER_ID]);
-    await client.query(
-      `INSERT INTO ${qualifyTable('user_context')} SELECT * FROM form_901a_user_context`,
-    );
-    await client.query('DROP TABLE form_901a_user_context');
-  });
-}
-
-async function removeOtherOwner() {
-  await withAdminClient(async client => {
-    await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = $1`, [
-      OTHER_OWNER_ID,
-    ]);
-    await client.query(
-      `DELETE FROM ${qualifyTable('business_users')} WHERE business_id = $1 OR user_id = ANY($2)`,
-      [OTHER_OWNER_ID, [USER_ID, OTHER_USER_ID, WEAK_USER_ID]],
-    );
-    await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [
-      OTHER_OWNER_ID,
-    ]);
-    await client.query(
-      `UPDATE ${qualifyTable('financial_entities')} SET owner_id = NULL WHERE id = $1`,
-      [OTHER_OWNER_ID],
-    );
-    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = $1`, [OTHER_OWNER_ID]);
-    await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = $1`, [
-      OTHER_OWNER_ID,
-    ]);
-  });
-}
-
-let createdCorporateTaxRow = false;
-let originalAdminDetails: {
-  business: Record<string, string | null>;
-  assessingOffice: string | null;
-} | null = null;
-
-/**
- * Gives the seeded admin business a file number, names, an address and an assessing office, for the
- * header (and form 6111, which needs the file number). The row is shared with other suites running
- * in parallel: the original values are put back afterwards.
- */
-async function setAdminDetails() {
-  await withAdminClient(async client => {
-    const business = await client.query(
-      `SELECT vat_number, hebrew_name, address, city, zip_code FROM ${qualifyTable('businesses')} WHERE id = $1`,
-      [ADMIN_ID],
-    );
-    const admin = await client.query(
-      `SELECT tax_assessing_office FROM ${qualifyTable('businesses_admin')} WHERE id = $1`,
-      [ADMIN_ID],
-    );
-    originalAdminDetails = {
-      business: business.rows[0],
-      assessingOffice: admin.rows[0]?.tax_assessing_office ?? null,
-    };
-    await client.query(
-      `UPDATE ${qualifyTable('businesses')}
-       SET vat_number = $2, hebrew_name = $3, address = $4, city = $5, zip_code = $6
-       WHERE id = $1`,
-      [
-        ADMIN_ID,
-        ADMIN_DETAILS.vatNumber,
-        ADMIN_DETAILS.hebrewName,
-        ADMIN_DETAILS.address,
-        ADMIN_DETAILS.city,
-        ADMIN_DETAILS.zipCode,
-      ],
-    );
-    await client.query(
-      `UPDATE ${qualifyTable('businesses_admin')} SET tax_assessing_office = $2 WHERE id = $1`,
-      [ADMIN_ID, ADMIN_DETAILS.assessingOffice],
+      [[USER_ID, WEAK_USER_ID], OWNER_ID],
     );
     // form 6111 needs a corporate tax rate
-    const corporateTax = await client.query(
+    await client.query(
       `INSERT INTO ${qualifyTable('corporate_tax_variables')}
          (corporate_id, date, tax_rate, original_tax_rate, owner_id)
-       VALUES ($1, '2000-01-01', 23, 23, $1) ON CONFLICT DO NOTHING`,
-      [ADMIN_ID],
-    );
-    createdCorporateTaxRow = corporateTax.rowCount === 1;
-  });
-}
-
-async function restoreAdminDetails() {
-  if (!originalAdminDetails) {
-    return;
-  }
-  const { business, assessingOffice } = originalAdminDetails;
-  await withAdminClient(async client => {
-    if (createdCorporateTaxRow) {
-      await client.query(
-        `DELETE FROM ${qualifyTable('corporate_tax_variables')} WHERE corporate_id = $1 AND date = '2000-01-01'`,
-        [ADMIN_ID],
-      );
-    }
-    await client.query(
-      `UPDATE ${qualifyTable('businesses')}
-       SET vat_number = $2, hebrew_name = $3, address = $4, city = $5, zip_code = $6
-       WHERE id = $1`,
-      [
-        ADMIN_ID,
-        business.vat_number,
-        business.hebrew_name,
-        business.address,
-        business.city,
-        business.zip_code,
-      ],
-    );
-    await client.query(
-      `UPDATE ${qualifyTable('businesses_admin')} SET tax_assessing_office = $2 WHERE id = $1`,
-      [ADMIN_ID, assessingOffice],
+       VALUES ($1, '2000-01-01', 23, 23, $1)`,
+      [OWNER_ID],
     );
   });
 }
@@ -590,7 +537,7 @@ const INSERT_REGIME = /* GraphQL */ `
 `;
 
 const insertRegime = (input: Record<string, unknown>) =>
-  execute(INSERT_REGIME, { ownerId: ADMIN_ID, input });
+  execute(INSERT_REGIME, { ownerId: OWNER_ID, input });
 
 const industrialPreferred = {
   regime: 'PREFERRED_ENTERPRISE',
@@ -623,6 +570,7 @@ beforeAll(async () => {
   await db.connect();
   await db.ensureLatestSchema();
   await db.seedAdmin();
+  await createOwners();
 
   const { application, transformedSchema } = await createGraphQLApp(env, db.getPool());
   const yogaFor = (userId: string) =>
@@ -639,9 +587,6 @@ beforeAll(async () => {
   yoga = yogaFor(USER_ID);
   otherYoga = yogaFor(OTHER_USER_ID);
   weakYoga = yogaFor(WEAK_USER_ID);
-
-  await setAdminDetails();
-  await createOtherOwner();
 });
 
 beforeEach(() => seedFixture());
@@ -650,9 +595,7 @@ afterAll(async () => {
   if (!db) {
     return;
   }
-  await removeFixture();
-  await removeOtherOwner();
-  await restoreAdminDetails();
+  await removeOwners();
 });
 
 describe('report901a', () => {
@@ -661,7 +604,7 @@ describe('report901a', () => {
     const result = await report();
 
     expect(result.year).toBe(YEAR);
-    expect(result.owner.id).toBe(ADMIN_ID);
+    expect(result.owner.id).toBe(OWNER_ID);
     expect(result.rows.map(item => [item.kind, item.marketCode, item.revenue.raw])).toEqual([
       // 10,000 + 2,000 of the customer recorded as Israeli
       ['ISRAEL', 'ISR', 12_000],
@@ -796,11 +739,11 @@ describe('report901a', () => {
     expect(issue(await report(), 'NO_ACTIVITY_DOMAIN')?.severity).toBe('WARNING');
     expect((await report()).header.activityDomain).toBeNull();
 
-    await withAdminClient(client =>
+    await withOwnerClient(client =>
       client.query(
         `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company)
          VALUES ($1, $2, $3::jsonb)`,
-        [ADMIN_ID, YEAR, JSON.stringify({ occupationDescription: 'פיתוח תוכנה' })],
+        [OWNER_ID, YEAR, JSON.stringify({ occupationDescription: 'פיתוח תוכנה' })],
       ),
     );
     const result = await report();
@@ -835,11 +778,11 @@ describe('report901a', () => {
     await insertRegime(industrialPreferred);
     const { header } = await report();
     expect(header).toEqual({
-      companyName: ADMIN_DETAILS.hebrewName,
-      taxFileNumber: ADMIN_DETAILS.vatNumber,
+      companyName: OWNER_DETAILS.hebrewName,
+      taxFileNumber: OWNER_DETAILS.vatNumber,
       address: 'הרצל 1, תל אביב 6100000',
       activityDomain: null,
-      assessingOffice: ADMIN_DETAILS.assessingOffice,
+      assessingOffice: OWNER_DETAILS.assessingOffice,
       form908FiledOn: '2015-06-30',
       form908Status: 'FILED',
       developmentArea: 'AREA_A',
@@ -847,12 +790,12 @@ describe('report901a', () => {
   });
 
   it('lets the form 1214 profile override the company name and address', async () => {
-    await withAdminClient(client =>
+    await withOwnerClient(client =>
       client.query(
         `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company)
          VALUES ($1, $2, $3::jsonb)`,
         [
-          ADMIN_ID,
+          OWNER_ID,
           YEAR,
           JSON.stringify({ registeredName: 'שם רשום בע"מ', businessAddress: 'דרך בגין 2, תל אביב' }),
         ],
@@ -884,12 +827,12 @@ describe('report901a', () => {
     });
 
     // the preferred regime has no 908 date and no area: the legacy values fill in
-    await withAdminClient(client =>
+    await withOwnerClient(client =>
       client.query(
         `UPDATE ${qualifyTable('tax_incentive_regimes')}
          SET form_908_filed_on = NULL, development_area = NULL
          WHERE owner_id = $1 AND regime = 'PREFERRED_ENTERPRISE'`,
-        [ADMIN_ID],
+        [OWNER_ID],
       ),
     );
     const fallback = await report();
@@ -915,7 +858,7 @@ describe('report901a', () => {
   it("forbids a business outside the caller's read scope", async () => {
     const json = await executeRaw<{ report901a: Report901a }>(
       REPORT_QUERY,
-      { ownerId: ADMIN_ID, year: YEAR },
+      { ownerId: OWNER_ID, year: YEAR },
       otherYoga,
     );
     expect(json.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
@@ -930,7 +873,7 @@ describe('report901a', () => {
     // while the same user reads the active business
     const own = await executeRaw<{ report901a: Report901a }>(
       REPORT_QUERY,
-      { ownerId: ADMIN_ID, year: YEAR },
+      { ownerId: OWNER_ID, year: YEAR },
       weakYoga,
     );
     expect(own.errors).toBeUndefined();
