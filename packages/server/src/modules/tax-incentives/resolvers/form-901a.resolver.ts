@@ -28,17 +28,11 @@ import {
   type Form901aHeader,
   type Form901aIssue,
 } from '../helpers/form-901a.helper.js';
+import { TAX_INCENTIVES_ROLES } from '../helpers/owner.helper.js';
 import { mapTaxIncentiveRegimeRow } from '../helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../providers/tax-incentives.provider.js';
 import type { TaxIncentivesModule } from '../types.js';
-
-/**
- * The roles that may read a business's form 901a. The typeDefs' `@requiresAnyRole` directive
- * repeats this list as a literal (a directive argument cannot reference a constant) and must be
- * kept in sync with it.
- */
-export const REPORT_901A_ROLES = ['business_owner', 'accountant'] as const;
 
 /** The 6111 domestic revenue (codes 1010 + 1030) of the active owner, or an issue saying why not. */
 async function form6111DomesticRevenue(
@@ -85,7 +79,7 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           );
         }
         const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
-          allowedRoles: REPORT_901A_ROLES,
+          allowedRoles: TAX_INCENTIVES_ROLES,
           subject: 'form 901a data',
         });
 

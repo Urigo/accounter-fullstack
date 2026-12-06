@@ -1,7 +1,8 @@
 import { gql } from 'graphql-modules';
 
-// The `@requiresAnyRole` role list below must match REPORT_901A_ROLES
-// (resolvers/form-901a.resolver.ts), which also gates the caller's role in the requested business.
+// The `@requiresAnyRole` role list below must match TAX_INCENTIVES_ROLES
+// (helpers/owner.helper.ts), which the resolver also uses to gate the caller's role in the
+// requested business.
 export default gql`
   extend type Query {
     " Form 901a (annual notice of an industrial preferred enterprise, s.18A of the Law for the Encouragement of Capital Investments, 1959): header, markets table and checks, computed from the books. Read-only. A year the owner's regimes do not require it for is still computed, with required = false "
