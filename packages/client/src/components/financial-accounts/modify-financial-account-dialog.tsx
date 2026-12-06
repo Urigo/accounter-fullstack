@@ -36,6 +36,7 @@ import { useCreateFinancialAccount } from '@/hooks/use-create-financial-account.
 import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useUpdateFinancialAccount } from '@/hooks/use-update-financial-account.js';
 import { ComboBox } from '../common/index.js';
+import type { AccountPrefill } from './account-prefill-params.js';
 import type { FinancialAccount } from './types.js';
 import { getAccountTypeLabel } from './utils.js';
 
@@ -61,7 +62,6 @@ const financialAccountSchema = z
     number: z.string().min(1, 'Account number is required'),
     isBusiness: z.boolean().default(false).optional(),
     type: z.enum(Object.values(FinancialAccountType), 'Account type is required'),
-    // currencies are display-only and managed separately by the server
     currencies: z.array(currencyTaxCategorySchema),
     bankNumber: optionalInt,
     branchNumber: optionalInt,
@@ -132,13 +132,55 @@ function convertToFinancialAccountForm(account: FinancialAccount): FinancialAcco
 
 type FinancialAccountForm = z.infer<typeof financialAccountSchema>;
 
+const EMPTY_FORM: FinancialAccountForm = {
+  name: '',
+  number: '',
+  isBusiness: false,
+  type: FinancialAccountType.BankAccount,
+  currencies: [],
+  bankNumber: undefined,
+  branchNumber: undefined,
+  iban: undefined,
+  swiftCode: undefined,
+  extendedBankNumber: undefined,
+  partyPreferredIndication: undefined,
+  partyAccountInvolvementCode: undefined,
+  accountDealDate: undefined,
+  accountUpdateDate: undefined,
+  metegDoarNet: undefined,
+  kodHarshaatPeilut: undefined,
+  accountClosingReasonCode: undefined,
+  accountAgreementOpeningDate: undefined,
+  serviceAuthorizationDesc: undefined,
+  branchTypeCode: undefined,
+  mymailEntitlementSwitch: undefined,
+  productLabel: undefined,
+};
+
+/**
+ * A new account's form with what a prefill link knows. Each currency gets a row with no tax
+ * category yet, for the user to pick: the ledger needs one per currency.
+ */
+function prefilledForm(prefill: AccountPrefill): FinancialAccountForm {
+  return {
+    ...EMPTY_FORM,
+    ...(prefill.name !== undefined && { name: prefill.name }),
+    ...(prefill.number !== undefined && { number: prefill.number }),
+    ...(prefill.type !== undefined && { type: prefill.type }),
+    ...(prefill.bankNumber !== undefined && { bankNumber: prefill.bankNumber }),
+    ...(prefill.branchNumber !== undefined && { branchNumber: prefill.branchNumber }),
+    currencies: (prefill.currencies ?? []).map(currency => ({ currency, taxCategoryId: '' })),
+  };
+}
+
 interface ModalProps {
   ownerId: string;
   onDone?: () => void;
 }
 
 export interface ModifyFinancialAccountModalRef {
-  open: (account?: FinancialAccount) => void;
+  /** Edits `account`, or creates a new one, starting from `prefill` when given. */
+  open: (account?: FinancialAccount, prefill?: AccountPrefill) => void;
 }
 
 export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModalRef, ModalProps>(
@@ -150,42 +192,21 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
     const form = useForm<FinancialAccountForm>({
       resolver: zodResolver(financialAccountSchema) as Resolver<FinancialAccountForm>,
-      defaultValues: {
-        name: '',
-        number: '',
-        isBusiness: false,
-        type: FinancialAccountType.BankAccount,
-        currencies: [],
-        bankNumber: undefined,
-        branchNumber: undefined,
-        iban: undefined,
-        swiftCode: undefined,
-        extendedBankNumber: undefined,
-        partyPreferredIndication: undefined,
-        partyAccountInvolvementCode: undefined,
-        accountDealDate: undefined,
-        accountUpdateDate: undefined,
-        metegDoarNet: undefined,
-        kodHarshaatPeilut: undefined,
-        accountClosingReasonCode: undefined,
-        accountAgreementOpeningDate: undefined,
-        serviceAuthorizationDesc: undefined,
-        branchTypeCode: undefined,
-        mymailEntitlementSwitch: undefined,
-        productLabel: undefined,
-      },
+      defaultValues: EMPTY_FORM,
       mode: 'onBlur',
     });
 
     const { control, handleSubmit: rhfHandleSubmit, watch, reset } = form;
 
-    const handleOpenModal = (account?: FinancialAccount): void => {
+    const handleOpenModal = (account?: FinancialAccount, prefill?: AccountPrefill): void => {
       if (account) {
         setEditingAccount(account);
         reset(convertToFinancialAccountForm(account));
       } else {
         setEditingAccount(null);
-        reset();
+        // An explicit value: `reset(values)` also replaces the form's defaults, so a bare
+        // `reset()` would bring back the last account edited or prefilled.
+        reset(prefill ? prefilledForm(prefill) : EMPTY_FORM);
       }
       setIsModalOpen(true);
     };
@@ -199,7 +220,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     const handleCloseModal = (): void => {
       setIsModalOpen(false);
       setEditingAccount(null);
-      reset();
+      reset(EMPTY_FORM);
     };
 
     const onSubmit = async (values: FinancialAccountForm): Promise<void> => {
@@ -208,7 +229,6 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
         const privateOrBusiness = values.isBusiness
           ? PrivateOrBusinessType.Business
           : PrivateOrBusinessType.Private;
-        // Note: currencies are display-only and managed separately by the server
 
         // Build bank account details for BANK_ACCOUNT type
         // Note: bankNumber and branchNumber are required in BankAccountInsertInput
@@ -284,6 +304,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
               type: values.type,
               privateOrBusiness,
               bankAccountDetails,
+              currencies: values.currencies,
             },
           });
         }
@@ -405,6 +426,11 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                     Add Currency
                   </Button>
                 </div>
+                {!editingAccount && (
+                  <p className="text-sm text-muted-foreground">
+                    The ledger needs a tax category for each currency the account uses.
+                  </p>
+                )}
                 <div className="space-y-3">
                   {currenciesFieldArray.fields.map((field, index) => (
                     <div key={field.id} className="flex gap-2 items-start">

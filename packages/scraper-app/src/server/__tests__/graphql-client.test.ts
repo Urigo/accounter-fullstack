@@ -575,6 +575,129 @@ describe('upload error messages', () => {
     expect(JSON.stringify(error)).not.toContain('"transactions"');
   });
 
+  it('reads the accounts the server says are not set up, and why', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          data: null,
+          errors: [
+            {
+              message: 'Poalim accounts are not set up in Accounter for this business.',
+              extensions: {
+                code: 'ACCOUNT_NOT_SET_UP',
+                accountNumbers: ['111', '222', '333'],
+                accounts: [
+                  { accountNumber: '111', bankNumber: 12, branchNumber: 532, reason: 'NOT_SET_UP' },
+                  { accountNumber: '222', bankNumber: 12, reason: 'NO_BANK_DETAILS' },
+                  {
+                    accountNumber: '333',
+                    bankNumber: 12,
+                    branchNumber: 600,
+                    reason: 'BANK_BRANCH_MISMATCH',
+                    setUpAs: [{ bankNumber: 12, branchNumber: 532 }],
+                  },
+                  // No number: nothing to create.
+                  { accountNumber: null, reason: 'NOT_SET_UP' },
+                ],
+                accountType: 'BANK_ACCOUNT',
+                businessId: 'business-1',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.details).toBe('Code: ACCOUNT_NOT_SET_UP');
+    expect(error.missingAccounts).toEqual({
+      businessId: 'business-1',
+      accounts: [
+        {
+          type: 'BANK_ACCOUNT',
+          number: '111',
+          bankNumber: 12,
+          branchNumber: 532,
+          currencies: [],
+          suggestedName: 'Account 111',
+          reason: 'NOT_SET_UP',
+        },
+        {
+          type: 'BANK_ACCOUNT',
+          number: '222',
+          bankNumber: 12,
+          branchNumber: null,
+          currencies: [],
+          suggestedName: 'Account 222',
+          reason: 'NO_BANK_DETAILS',
+        },
+        {
+          type: 'BANK_ACCOUNT',
+          number: '333',
+          bankNumber: 12,
+          branchNumber: 600,
+          currencies: [],
+          suggestedName: 'Account 333',
+          reason: 'BANK_BRANCH_MISMATCH',
+          setUpAs: [{ bankNumber: 12, branchNumber: 532 }],
+        },
+      ],
+    });
+  });
+
+  it('takes every listed number as not set up when the server sends no reasons', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          errors: [
+            {
+              message: 'not set up',
+              extensions: {
+                code: 'ACCOUNT_NOT_SET_UP',
+                accountNumbers: ['4444'],
+                accountType: 'CREDIT_CARD',
+                businessId: 'business-1',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.missingAccounts?.accounts).toEqual([
+      {
+        type: 'CREDIT_CARD',
+        number: '4444',
+        bankNumber: null,
+        branchNumber: null,
+        currencies: [],
+        suggestedName: 'Card 4444',
+        reason: 'NOT_SET_UP',
+      },
+    ]);
+  });
+
+  it('leaves the missing accounts out when the extensions are not the expected shape', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          errors: [
+            {
+              message: 'not set up',
+              // No business: nothing could be linked to.
+              extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['111'] },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.details).toBe('Code: ACCOUNT_NOT_SET_UP');
+    expect(error.missingAccounts).toBeUndefined();
+  });
+
   it('prefixes the operation name when the server message lacks it', async () => {
     server.use(
       graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
@@ -606,5 +729,43 @@ describe('upload error messages', () => {
 
     const error = await uploadError();
     expect(error.message).toContain(`Request to the Accounter server at ${MOCK_URL} failed`);
+  });
+});
+
+describe('accountsSetUp', () => {
+  it('asks for the source and accounts, and returns what the server says is missing', async () => {
+    let variables: unknown;
+    server.use(
+      graphql.link(MOCK_URL).query('ScraperAccountsSetUp', ({ variables: v }) => {
+        variables = v;
+        return HttpResponse.json({
+          data: {
+            scraperAccountsSetUp: {
+              businessId: 'business-1',
+              missing: [
+                {
+                  accountNumber: '111',
+                  accountType: 'BANK_ACCOUNT',
+                  reason: 'NO_BANK_DETAILS',
+                  setUpAs: null,
+                },
+              ],
+            },
+          },
+        });
+      }),
+    );
+
+    const result = await client().accountsSetUp('LEUMI', [
+      { accountNumber: '111', accountType: 'BANK_ACCOUNT' },
+    ]);
+
+    expect(variables).toEqual({
+      source: 'LEUMI',
+      accounts: [{ accountNumber: '111', accountType: 'BANK_ACCOUNT' }],
+    });
+    expect(result.missing).toEqual([
+      { accountNumber: '111', accountType: 'BANK_ACCOUNT', reason: 'NO_BANK_DETAILS', setUpAs: null },
+    ]);
   });
 });

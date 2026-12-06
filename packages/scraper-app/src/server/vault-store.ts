@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { VaultChangeItem, VaultChanges } from '../shared/types.js';
+import { migrateLegacyAccountFilters } from './legacy-account-filters.js';
 import { decryptVault, defaultVault, encryptVault, type Vault } from './vault.js';
 
 // The vault lives only in memory for the lifetime of the session. It is never written to disk:
@@ -56,7 +57,9 @@ export async function openVault(
   if (_session !== null) return 'already-open';
   _session = {
     id: randomUUID(),
-    vault,
+    // Settings an older version kept elsewhere move into place here. The baseline is the file as
+    // read, so the move shows as an unsaved change until the user saves the vault.
+    vault: migrateLegacyAccountFilters(vault),
     password,
     origin: 'opened',
     fileName: fileName || DEFAULT_FILE_NAME,

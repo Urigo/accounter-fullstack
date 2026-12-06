@@ -14,7 +14,9 @@ import type {
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { LeumiScraperIngestionProvider } from '../leumi-scraper-ingestion.provider.js';
+import { setUpAccount, unusedNumber } from './financial-accounts.fixtures.js';
 
 // Made-up accounts. Both businesses hold the same numbers on purpose: an accountant and a
 // client, or two partners, can each scrape one shared account.
@@ -44,10 +46,8 @@ function providerFor(businessId: string): LeumiScraperIngestionProvider {
         },
       }),
   } as unknown as AuthContextProvider;
-  return new LeumiScraperIngestionProvider(
-    new TenantAwareDBClient(new DBProvider(pool), auth),
-    auth,
-  );
+  const db = new TenantAwareDBClient(new DBProvider(pool), auth);
+  return new LeumiScraperIngestionProvider(db, auth, new ScraperAccountSetupProvider(db, auth));
 }
 
 async function createBusiness(name: string): Promise<string> {
@@ -72,6 +72,16 @@ async function createBusiness(name: string): Promise<string> {
          )`,
         [number, type, id],
       );
+      if (type === 'BANK_ACCOUNT') {
+        // Bank accounts are also matched on their bank (Leumi is 10).
+        await client.query(
+          `INSERT INTO accounter_schema.financial_bank_accounts (id, bank_number, branch_number, owner_id)
+           SELECT id, 10, 800, owner_id FROM accounter_schema.financial_accounts
+           WHERE account_number = $1 AND owner_id = $2
+           ON CONFLICT (id) DO NOTHING`,
+          [number, id],
+        );
+      }
     }
     return id;
   } finally {
@@ -229,7 +239,12 @@ describe('uploadLeumiIlsTransactions', () => {
     ]);
     await expect(upload).rejects.toThrow('Leumi account 111 is not set up in Accounter');
     await expect(upload).rejects.toMatchObject({
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['111'] },
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accountNumbers: ['111'],
+        accountType: 'BANK_ACCOUNT',
+        businessId: businessA,
+      },
     });
     expect(await transactionsOf(businessA)).toHaveLength(0);
   });
@@ -238,6 +253,40 @@ describe('uploadLeumiIlsTransactions', () => {
     await expect(
       providerFor(businessA).uploadLeumiIlsTransactions([{ ...ilsTx, accountNumber: CARD }]),
     ).rejects.toMatchObject({ extensions: { code: 'ACCOUNT_NOT_SET_UP' } });
+  });
+
+  it('refuses an account without bank details, or set up at another bank', async () => {
+    const noDetails = String(await unusedNumber(pool, 14));
+    const elsewhere = String(await unusedNumber(pool, 14));
+    const ids = [
+      await setUpAccount(pool, { accountNumber: noDetails, type: 'BANK_ACCOUNT', ownerId: businessA }),
+    ];
+    ids.push(await setUpAccount(pool, {
+      accountNumber: elsewhere,
+      type: 'BANK_ACCOUNT',
+      ownerId: businessA,
+      bankNumber: 12,
+      branchNumber: 600,
+    }));
+    try {
+      await expect(
+      providerFor(businessA).uploadLeumiIlsTransactions([
+        { ...ilsTx, accountNumber: noDetails },
+        { ...ilsTx, accountNumber: elsewhere },
+      ]),
+    ).rejects.toMatchObject({
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accounts: [
+          { accountNumber: noDetails, bankNumber: 10, reason: 'NO_BANK_DETAILS' },
+          { accountNumber: elsewhere, bankNumber: 10, reason: 'BANK_BRANCH_MISMATCH' },
+        ],
+      },
+    });
+      expect(await transactionsOf(businessA)).toHaveLength(0);
+    } finally {
+      await pool.query(`DELETE FROM accounter_schema.financial_accounts WHERE id = ANY($1)`, [ids]);
+    }
   });
 });
 

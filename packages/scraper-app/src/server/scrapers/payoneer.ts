@@ -3,6 +3,7 @@ import { payoneer, toPayoneerDay } from '@accounter/modern-poalim-scraper';
 import type { PayoneerItemDetails, PayoneerResult } from '@accounter/modern-poalim-scraper';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { checkProfileDir } from '../profile-dir.js';
+import type { SourceGate } from '../source-gate.js';
 import type { PayoneerAccountSchema } from '../vault.js';
 
 export type PayoneerCreds = z.infer<typeof PayoneerAccountSchema>;
@@ -57,6 +58,11 @@ export async function scrapePayoneer(
   dateFrom: Date,
   dateTo: Date,
   emit: (msg: ServerMessage) => void,
+  /**
+   * Called once signed in, with the account, before any activity is read: it may hold the scrape
+   * while the user approves the account. An ignored account is not read.
+   */
+  gate?: SourceGate,
 ): Promise<PayoneerData> {
   // Checked again here, not only when the source is saved: a vault saved before the check existed
   // can hold a relative folder, which would put the Payoneer session inside this checkout.
@@ -75,6 +81,13 @@ export async function scrapePayoneer(
   );
 
   try {
+    if (gate) {
+      const ignored = await gate([
+        { sourceType: 'payoneer', payload: [{ accountId: scraper.accountId }] },
+      ]);
+      if (ignored.has(scraper.accountId)) return { accountId: scraper.accountId, items: [] };
+    }
+
     emit({ type: 'task-month-fetching', sourceId: creds.id, month: PAYONEER_PROGRESS_KEY });
 
     const listed = unwrap(

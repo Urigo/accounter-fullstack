@@ -1,4 +1,3 @@
-import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import type {
@@ -10,19 +9,14 @@ import type {
 } from '../../../__generated__/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import { leumiAccountSetup, type ScraperAccountKind } from '../helpers/account-setup.helper.js';
 import { toCalendarDate } from '../helpers/utils.helper.js';
 import type {
-  IGetLeumiFinancialAccountsQuery,
   IUploadLeumiCreditCardTransactionsQuery,
   IUploadLeumiForeignTransactionsQuery,
   IUploadLeumiIlsTransactionsQuery,
 } from '../types.js';
-
-/** The business's accounts among the given numbers, as the insert triggers look them up. */
-const getLeumiFinancialAccounts = sql<IGetLeumiFinancialAccountsQuery>`
-  SELECT account_number, type
-  FROM accounter_schema.financial_accounts
-  WHERE owner_id = $ownerId AND account_number IN $$accountNumbers;`;
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 const uploadLeumiIlsTransactions = sql<IUploadLeumiIlsTransactionsQuery>`
   INSERT INTO accounter_schema.leumi_ils_account_transactions (
@@ -159,6 +153,7 @@ export class LeumiScraperIngestionProvider {
   constructor(
     private db: TenantAwareDBClient,
     private authContextProvider: AuthContextProvider,
+    private accountSetup: ScraperAccountSetupProvider,
   ) {}
 
   private async getBusinessId() {
@@ -184,35 +179,16 @@ export class LeumiScraperIngestionProvider {
     };
   }
 
-  /**
-   * Each insert trigger needs the account (or card) to be set up for the business and
-   * raises when it is not. That message cannot reach the scraper, since a trigger's
-   * message may quote uploaded data, so the scraper would only learn that "a trigger
-   * rejected the data". Checked here first instead, naming the missing accounts, which
-   * belong to the business that is uploading them.
-   */
+  /** Refuses the upload, before storing anything, when its accounts aren't set up. */
   private async assertAccountsSetUp(
     ownerId: string | null,
     numbers: readonly string[],
-    type: 'BANK_ACCOUNT' | 'CREDIT_CARD',
+    type: ScraperAccountKind,
   ): Promise<void> {
     // Without a business the insert is refused by row-level security anyway.
     if (!ownerId) return;
-    const accountNumbers = [...new Set(numbers)];
-    const found = await getLeumiFinancialAccounts.run({ ownerId, accountNumbers }, this.db);
-    const missing = accountNumbers.filter(
-      number => !found.some(a => a.account_number === number && a.type === type),
-    );
-    if (missing.length === 0) return;
-
-    const list = missing.join(', ');
-    const message =
-      type === 'CREDIT_CARD'
-        ? `Leumi card${missing.length > 1 ? 's' : ''} ending ${list} ${missing.length > 1 ? 'are' : 'is'} not set up in Accounter for this business. Add ${missing.length > 1 ? 'them' : 'it'} as a credit card, then run the scrape again.`
-        : `Leumi account${missing.length > 1 ? 's' : ''} ${list} ${missing.length > 1 ? 'are' : 'is'} not set up in Accounter for this business. Add ${missing.length > 1 ? 'them' : 'it'} as a bank account, then run the scrape again.`;
-    throw new GraphQLError(message, {
-      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: missing },
-    });
+    const { rule, refs } = leumiAccountSetup(type, ownerId, numbers);
+    await this.accountSetup.assertAccountsSetUp(rule, refs);
   }
 
   async uploadLeumiIlsTransactions(

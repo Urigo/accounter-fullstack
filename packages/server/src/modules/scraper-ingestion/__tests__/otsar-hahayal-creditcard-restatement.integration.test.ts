@@ -52,7 +52,6 @@ const SCRAPER_USER_ID = makeUUID('user', 'otsar-restatement-scraper');
 const RESOURCE_ID = makeUUID('otsar-card-resource', 'otsar-restatement-card');
 const CARD_PAN = 'OTSAR-RESTATEMENT-CARD-1';
 const REPLACEMENT_CARD_PAN = 'OTSAR-RESTATEMENT-CARD-2';
-const UNKNOWN_CARD_PAN = 'OTSAR-RESTATEMENT-CARD-UNKNOWN';
 const SUPPLIER_NAME = 'Otsar Restatement Supplier';
 
 const ILS = 'שקל חדש';
@@ -518,33 +517,55 @@ describe('Otsar Hahayal credit-card restatements', () => {
 
     const { pendingRestatements } = await uploadOk([restatedDeal, otherRestated]);
     expect(pendingRestatements).toHaveLength(2);
-    const approvals = pendingRestatements.map(p => ({
-      storedId: p.id,
-      transaction: [restatedDeal, otherRestated][p.incomingIndex],
-    }));
+    const storedIdFor = (deal: OtsarHahayalCreditCardTransactionInput) =>
+      pendingRestatements.find(p => [restatedDeal, otherRestated][p.incomingIndex] === deal)!.id;
+    const acmeApproval = { storedId: storedIdFor(restatedDeal), transaction: restatedDeal };
+    const otherApproval = { storedId: storedIdFor(otherRestated), transaction: otherRestated };
 
-    // The second restatement names a card with no account, so its update trigger raises after
-    // the first one has already been written in the same approval.
-    const failing = await apply(
-      approvals.map(a =>
-        a.transaction === otherRestated
-          ? { ...a, transaction: { ...a.transaction, maskedPan: UNKNOWN_CARD_PAN } }
-          : a,
+    // A row with exactly the second restatement's key appears meanwhile, so rewriting the second
+    // stored row violates the dedup key after the first one has been written.
+    await withAdminClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('otsar_hahayal_creditcard_transactions')}
+           (owner_id, resource_id, masked_pan, card_type, billing_period, date, charge_date, name,
+            deal_amount, charge_amount, notes, wallet_type, charge_currency, deal_currency, counter)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [
+          ADMIN_ID,
+          RESOURCE_ID,
+          otherRestated.maskedPan,
+          otherRestated.cardType,
+          otherRestated.dealGroup,
+          otherRestated.date,
+          otherRestated.chargeDate,
+          otherRestated.name,
+          otherRestated.dealAmount,
+          otherRestated.chargeAmount,
+          otherRestated.notes,
+          otherRestated.walletType,
+          otherRestated.chargeCurrency,
+          otherRestated.dealCurrency,
+          otherRestated.counter,
+        ],
       ),
     );
+
+    const failing = await apply([acmeApproval, otherApproval]);
     expect(failing.errors?.length).toBeGreaterThan(0);
 
     const afterFailure = await readState();
-    expect(afterFailure.sourceRows.map(r => r.date)).toEqual(['2026-01-15', '2026-01-15']);
+    expect(afterFailure.sourceRows.find(r => r.id === acmeApproval.storedId)).toMatchObject({
+      date: '2026-01-15',
+      name: 'ACME HARDWARE',
+    });
     expect(afterFailure.transactions.find(t => t.id === acme.id)).toMatchObject({
       event_date: '2026-01-15',
       accountant_status: 'APPROVED',
     });
 
-    await applyOk(approvals);
+    await applyOk([acmeApproval]);
 
     const afterRetry = await readState();
-    expect(afterRetry.transactions).toHaveLength(2);
     expect(afterRetry.transactions.find(t => t.id === acme.id)).toMatchObject({
       event_date: '2026-01-14',
       accountant_status: 'PENDING',

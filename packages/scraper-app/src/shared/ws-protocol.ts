@@ -28,11 +28,25 @@ export const OtpSubmitSchema = z.object({
 
 export type OtpSubmitMessage = z.infer<typeof OtpSubmitSchema>;
 
+/** "Check again" on a task paused for accounts: re-reads the Accounts tab and Accounter. */
+export const AccountsRecheckSchema = z.object({
+  type: z.literal('accounts-recheck'),
+  sourceId: z.string(),
+});
+
+/** Gives up on a task paused for accounts; it ends blocked, or failed with the missing ones. */
+export const AccountsCancelSchema = z.object({
+  type: z.literal('accounts-cancel'),
+  sourceId: z.string(),
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   CancelScrapeSchema,
   PingSchema,
   RunStartSchema,
   OtpSubmitSchema,
+  AccountsRecheckSchema,
+  AccountsCancelSchema,
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -99,6 +113,47 @@ export const TaskDoneSchema = z.object({
 
 export type TaskDoneMessage = z.infer<typeof TaskDoneSchema>;
 
+/**
+ * Why the server refused an account (`ACCOUNT_NOT_SET_UP`): it isn't in Accounter at all, it is
+ * there without bank details, or its bank details name another bank or branch.
+ */
+export const MissingAccountReasonSchema = z.enum([
+  'NOT_SET_UP',
+  'NO_BANK_DETAILS',
+  'BANK_BRANCH_MISMATCH',
+]);
+
+export type MissingAccountReason = z.infer<typeof MissingAccountReasonSchema>;
+
+/**
+ * An account or card the Accounter server refused an upload for because it isn't set up there
+ * (`ACCOUNT_NOT_SET_UP`), with what the scraper knows to fill in Accounter's "New Account" form.
+ */
+export const MissingAccountSchema = z.object({
+  type: z.enum(['BANK_ACCOUNT', 'CREDIT_CARD']),
+  /** Exactly as the server looks it up, so the account must be created with this number. */
+  number: z.string(),
+  bankNumber: z.number().nullable(),
+  branchNumber: z.number().nullable(),
+  /** Currencies seen on its transactions; each needs a tax category in Accounter. */
+  currencies: z.array(z.string()),
+  suggestedName: z.string(),
+  /** Only `NOT_SET_UP` is fixed by creating the account; the others by editing its bank details. */
+  reason: MissingAccountReasonSchema,
+  /** For `BANK_BRANCH_MISMATCH`: the bank details the account is set up with in Accounter. */
+  setUpAs: z.array(z.object({ bankNumber: z.number(), branchNumber: z.number() })).optional(),
+});
+
+export type MissingAccount = z.infer<typeof MissingAccountSchema>;
+
+export const MissingAccountsSchema = z.object({
+  /** The business the API key uploads for, which the accounts belong to. */
+  businessId: z.string(),
+  accounts: z.array(MissingAccountSchema).min(1),
+});
+
+export type MissingAccounts = z.infer<typeof MissingAccountsSchema>;
+
 export const TaskErrorSchema = z.object({
   type: z.literal('task-error'),
   sourceId: z.string(),
@@ -106,6 +161,8 @@ export const TaskErrorSchema = z.object({
   stack: z.string().optional(),
   /** Human-readable supporting lines (error code, server hint), shown instead of the stack. */
   details: z.string().optional(),
+  /** Set when the upload was refused for accounts that aren't set up in Accounter. */
+  missingAccounts: MissingAccountsSchema.optional(),
 });
 
 export type TaskErrorMessage = z.infer<typeof TaskErrorSchema>;
@@ -118,6 +175,28 @@ export const TaskBlockedSchema = z.object({
 });
 
 export type TaskBlockedMessage = z.infer<typeof TaskBlockedSchema>;
+
+/**
+ * The task stopped as soon as it found accounts that need the user, and waits with its browser
+ * session open: accounts to approve in the Accounts tab, accounts to create in Accounter, or
+ * both. `accounts-recheck` looks again; `accounts-cancel` gives up.
+ */
+export const TaskAccountsPendingSchema = z.object({
+  type: z.literal('task-accounts-pending'),
+  sourceId: z.string(),
+  /** Not approved in the Accounts tab yet. */
+  unknownAccounts: z.array(z.string()),
+  /** Approved, but not set up in Accounter, so their upload would be refused. */
+  missingAccounts: MissingAccountsSchema.optional(),
+});
+
+export type TaskAccountsPendingMessage = z.infer<typeof TaskAccountsPendingSchema>;
+
+/** A check found everything resolved: the paused task carries on. */
+export const TaskAccountsResolvedSchema = z.object({
+  type: z.literal('task-accounts-resolved'),
+  sourceId: z.string(),
+});
 
 export const OtpRequiredSchema = z.object({
   type: z.literal('otp-required'),
@@ -257,6 +336,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TaskDoneSchema,
   TaskErrorSchema,
   TaskBlockedSchema,
+  TaskAccountsPendingSchema,
+  TaskAccountsResolvedSchema,
   OtpRequiredSchema,
   RunCompleteSchema,
   RunErrorSchema,

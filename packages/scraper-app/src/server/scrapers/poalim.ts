@@ -12,12 +12,12 @@ import {
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { registerDiscoveredAccounts } from '../account-discovery.js';
 import { checkAccounts } from '../check-accounts.js';
-import { effectiveSet } from '../filter-payload.js';
 import type { OtpManager } from '../otp-manager.js';
 import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
 import { BlockedError } from '../scrape-runner.js';
+import type { SourceGate } from '../source-gate.js';
 import { validatePayload } from '../validate-payload.js';
 import { getVault } from '../vault-store.js';
 import type { PoalimAccountSchema } from '../vault.js';
@@ -80,6 +80,8 @@ export async function scrapePoalim(
   headless: boolean,
   otpManager: OtpManager,
   emit: (msg: ServerMessage) => void,
+  /** Holds the scrape while accounts need approving; without one, unknown accounts block it. */
+  gate?: SourceGate,
 ): Promise<
   {
     ils: HapoalimILSTransactions | null;
@@ -146,57 +148,49 @@ export async function scrapePoalim(
       })),
     });
 
-    const opts = creds.options;
-    const filteredAccounts: HapoalimAccountData = [];
-    for (const account of accounts) {
-      const { accountNumber, branchNumber } = account;
-      const allAccounts = [String(accountNumber)];
-      const allBranches = [String(branchNumber)];
-      const allowedAccounts = effectiveSet(
-        opts?.acceptedAccountNumbers,
-        opts?.ignoredAccountNumbers,
-        allAccounts,
+    const accountId = (account: HapoalimAccountData[number]) =>
+      `${account.branchNumber}-${account.accountNumber}`;
+    let ignored: ReadonlySet<string>;
+    if (gate) {
+      // Waits, with the bank session open, until the user has approved every account.
+      ignored = await gate(
+        accounts.map(account => ({ sourceType: 'poalim' as const, payload: account })),
       );
-      const allowedBranches = effectiveSet(
-        opts?.acceptedBranchNumbers,
-        opts?.ignoredBranchNumbers,
-        allBranches,
-      );
-      if (
-        !allowedAccounts.has(String(accountNumber)) ||
-        !allowedBranches.has(String(branchNumber))
-      ) {
-        continue;
+    } else {
+      // Register any newly discovered accounts as pending, then re-read to avoid stale closure
+      await registerDiscoveredAccounts('poalim', creds.id, accounts);
+      const currentAccountRecords = getVault().accountRecords;
+
+      // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
+      const allUnknown: string[] = [];
+      const allIgnored: string[] = [];
+      for (const account of accounts) {
+        const check = checkAccounts('poalim', account, currentAccountRecords);
+        allUnknown.push(...check.unknown);
+        allIgnored.push(...check.ignored);
       }
-      filteredAccounts.push(account);
+      if (allUnknown.length > 0) {
+        emit({
+          type: 'task-blocked',
+          sourceId: creds.id,
+          sourceType: 'poalim',
+          unknownAccounts: [...new Set(allUnknown)],
+        });
+        throw new BlockedError([...new Set(allUnknown)]);
+      }
+      ignored = new Set(allIgnored);
     }
-
-    // Register any newly discovered accounts as pending, then re-read to avoid stale closure
-    await registerDiscoveredAccounts('poalim', creds.id, filteredAccounts);
-    const currentAccountRecords = getVault().accountRecords;
-
-    // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
-    const allUnknown: string[] = [];
-    for (const account of filteredAccounts) {
-      const check = checkAccounts('poalim', account, currentAccountRecords);
-      allUnknown.push(...check.unknown);
-
-      // Emit vault-checked status based on whether account was excluded
+    // An account ignored in the Accounts tab is not read at all.
+    const acceptedAccounts: HapoalimAccountData = [];
+    for (const account of accounts) {
+      const isIgnored = ignored.has(accountId(account));
       emit({
         type: 'task-account-vault-checked',
         sourceId: creds.id,
-        accountId: `${account.branchNumber}-${account.accountNumber}`,
-        status: 'accepted',
+        accountId: accountId(account),
+        status: isIgnored ? 'ignored' : 'accepted',
       });
-    }
-    if (allUnknown.length > 0) {
-      emit({
-        type: 'task-blocked',
-        sourceId: creds.id,
-        sourceType: 'poalim',
-        unknownAccounts: [...new Set(allUnknown)],
-      });
-      throw new BlockedError([...new Set(allUnknown)]);
+      if (!isIgnored) acceptedAccounts.push(account);
     }
 
     const accountsData: {
@@ -214,7 +208,7 @@ export async function scrapePoalim(
     const fetchSecurities = creds.options?.fetchSecurities ?? false;
     const fetchDepositsTaxEvents = creds.options?.fetchDepositsTaxEvents ?? false;
 
-    for (const account of filteredAccounts) {
+    for (const account of acceptedAccounts) {
       let ils: HapoalimILSTransactions | null = null;
       let foreign:
         HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null = null;

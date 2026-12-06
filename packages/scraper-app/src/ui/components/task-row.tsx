@@ -1,11 +1,22 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import type { AccountStep, MonthStep, TaskState } from '../lib/ws.js';
+import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
 type Props = {
   sourceId: string;
   nickname: string;
   state: TaskState;
   onNavigateAccounts?: () => void;
+  onNavigateSettings?: () => void;
+  /** The Accounter web app's address, for links that create a missing account there. */
+  accounterWebUrl?: string;
+  /** Runs this one source again, e.g. after creating the accounts it was missing. */
+  onRerun?: () => void;
+  rerunDisabled?: boolean;
+  /** "Check again" on a task paused for accounts. */
+  onRecheck?: () => void;
+  /** Gives up on a task paused for accounts. */
+  onCancelPending?: () => void;
 };
 
 const BADGE_STYLES: Record<string, { background: string; color: string }> = {
@@ -15,6 +26,7 @@ const BADGE_STYLES: Record<string, { background: string; color: string }> = {
   error: { background: '#fee2e2', color: '#b91c1c' },
   blocked: { background: '#fef9c3', color: '#854d0e' },
   'otp-required': { background: '#ede9fe', color: '#6d28d9' },
+  'accounts-pending': { background: '#fef3c7', color: '#92400e' },
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -24,6 +36,7 @@ const STATUS_LABELS: Record<string, string> = {
   error: 'Error',
   blocked: 'Blocked',
   'otp-required': 'OTP Required',
+  'accounts-pending': 'Needs accounts',
 };
 
 const MONTH_PHASE_BADGE: Record<string, { background: string; color: string; label: string }> = {
@@ -284,8 +297,17 @@ export function TaskRow({
   nickname,
   state,
   onNavigateAccounts,
+  onNavigateSettings,
+  accounterWebUrl,
+  onRerun,
+  rerunDisabled,
+  onRecheck,
+  onCancelPending,
 }: Props): ReactElement {
   const [expanded, setExpanded] = useState(false);
+  // Between "Check again" and the server's answer, which is a new state either way.
+  const [checking, setChecking] = useState(false);
+  useEffect(() => setChecking(false), [state]);
   const badgeStyle = BADGE_STYLES[state.status] ?? BADGE_STYLES['pending']!;
 
   return (
@@ -375,6 +397,70 @@ export function TaskRow({
         <CollapsibleSection label="Months" count={state.monthSteps!.length} status={state.status}>
           <MonthStepsTable steps={state.monthSteps!} />
         </CollapsibleSection>
+      )}
+
+      {state.status === 'accounts-pending' && (
+        <section
+          aria-label="Waiting for accounts"
+          style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.9em' }}
+        >
+          <p style={{ margin: 0 }}>
+            Paused before uploading anything. Deal with the accounts below, then check again and the
+            run carries on from here.
+          </p>
+          {(state.pendingAccounts?.length ?? 0) > 0 && (
+            <div className="notice notice-amber" style={{ margin: 0 }}>
+              <strong>Not approved yet:</strong> {state.pendingAccounts!.join(', ')}.{' '}
+              {onNavigateAccounts ? (
+                <button type="button" className="btn-link" onClick={onNavigateAccounts}>
+                  Go to Accounts tab
+                </button>
+              ) : (
+                'Go to Accounts tab'
+              )}{' '}
+              to accept or ignore {state.pendingAccounts!.length === 1 ? 'it' : 'each one'}.
+            </div>
+          )}
+          {state.missingAccounts && (
+            <MissingAccountsPanel
+              missing={state.missingAccounts}
+              accounterWebUrl={accounterWebUrl}
+              onNavigateSettings={onNavigateSettings}
+              paused
+            />
+          )}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={!onRecheck || checking}
+              onClick={() => {
+                setChecking(true);
+                onRecheck?.();
+              }}
+            >
+              {checking ? 'Checking…' : 'Check again'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={!onCancelPending}
+              onClick={onCancelPending}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+
+      {state.status === 'error' && state.missingAccounts && (
+        <MissingAccountsPanel
+          missing={state.missingAccounts}
+          accounterWebUrl={accounterWebUrl}
+          onNavigateSettings={onNavigateSettings}
+          onRerun={onRerun}
+          rerunDisabled={rerunDisabled}
+        />
       )}
 
       {state.status === 'error' && expanded && (

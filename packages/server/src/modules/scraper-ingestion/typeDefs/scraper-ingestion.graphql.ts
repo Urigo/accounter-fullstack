@@ -851,6 +851,67 @@ export default gql`
     additionalInformationExistenceSwitch: Int
   }
 
+  # ── Account set-up check ─────────────────────────────────────────────────────
+
+  " A source whose accounts a scraper can check before uploading "
+  enum ScraperAccountSource {
+    LEUMI
+  }
+
+  " The kind of financial account a scraper uploads to "
+  enum ScraperAccountType {
+    BANK_ACCOUNT
+    CREDIT_CARD
+  }
+
+  " Why an upload would be refused for an account (ACCOUNT_NOT_SET_UP) "
+  enum ScraperAccountSetUpReason {
+    " Not in Accounter for this business "
+    NOT_SET_UP
+    " In Accounter, but without bank details "
+    NO_BANK_DETAILS
+    " In Accounter, under another bank or branch "
+    BANK_BRANCH_MISMATCH
+  }
+
+  " An account or card a scraper found, as its upload would name it "
+  input ScraperAccountInput {
+    " The number exactly as the upload sends it "
+    accountNumber: String!
+    accountType: ScraperAccountType!
+  }
+
+  " The bank details an account is set up with in Accounter "
+  type ScraperAccountBankDetails {
+    bankNumber: Int!
+    branchNumber: Int!
+  }
+
+  " An account or card an upload would be refused for, and why "
+  type ScraperMissingAccount {
+    accountNumber: String!
+    accountType: ScraperAccountType!
+    reason: ScraperAccountSetUpReason!
+    " For BANK_BRANCH_MISMATCH: the bank details it is set up with "
+    setUpAs: [ScraperAccountBankDetails!]
+  }
+
+  " Which of the given accounts the API key's business would be refused for on upload "
+  type ScraperAccountsSetUp {
+    " The business the API key uploads for "
+    businessId: UUID!
+    " The accounts an upload would be refused for (ACCOUNT_NOT_SET_UP), in input order "
+    missing: [ScraperMissingAccount!]!
+  }
+
+  extend type Query {
+    " Checks, without uploading, which accounts an upload from the source would be refused for "
+    scraperAccountsSetUp(
+      source: ScraperAccountSource!
+      accounts: [ScraperAccountInput!]!
+    ): ScraperAccountsSetUp! @requiresAuth @requiresRole(role: "scraper")
+  }
+
   # ── Mutations ────────────────────────────────────────────────────────────────
 
   extend type Mutation {

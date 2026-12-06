@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ClientMessage, RunCompleteMessage } from '../../shared/ws-protocol.js';
+import type {
+  ClientMessage,
+  MissingAccounts,
+  RunCompleteMessage,
+} from '../../shared/ws-protocol.js';
 import { ServerMessageSchema } from '../../shared/ws-protocol.js';
 
-export type TaskStatus = 'pending' | 'running' | 'done' | 'error' | 'blocked' | 'otp-required';
+export type TaskStatus =
+  'pending' | 'running' | 'done' | 'error' | 'blocked' | 'otp-required' | 'accounts-pending';
 
 export type InsertedTransactionSummary = {
   id: string;
@@ -59,6 +64,13 @@ export type TaskState = {
   error?: string;
   stack?: string;
   details?: string;
+  /**
+   * Accounts that aren't set up in Accounter: what the upload was refused for (`error`), or
+   * what the paused task waits for (`accounts-pending`).
+   */
+  missingAccounts?: MissingAccounts;
+  /** While `accounts-pending`: accounts still to approve in the Accounts tab. */
+  pendingAccounts?: string[];
   blockedAccounts?: string[];
   otpSourceId?: string;
   insertedTransactions?: InsertedTransactionSummary[];
@@ -158,18 +170,41 @@ export function useRunSocket(): UseRunSocketResult {
               changedTransactions: msg.changedTransactions,
             });
             break;
-          case 'task-error':
+          case 'task-error': {
+            // The steps stay: the accounts that did upload before the error are still shown.
+            const { accountSteps, monthSteps } = get(msg.sourceId);
             next.set(msg.sourceId, {
               status: 'error',
               error: msg.message,
               stack: msg.stack,
               details: msg.details,
+              missingAccounts: msg.missingAccounts,
+              accountSteps,
+              monthSteps,
             });
             break;
+          }
           case 'task-blocked':
             next.set(msg.sourceId, {
               status: 'blocked',
               blockedAccounts: msg.unknownAccounts,
+            });
+            break;
+          case 'task-accounts-pending':
+            // The steps stay: the task carries on from them once the accounts are dealt with.
+            next.set(msg.sourceId, {
+              ...get(msg.sourceId),
+              status: 'accounts-pending',
+              pendingAccounts: msg.unknownAccounts,
+              missingAccounts: msg.missingAccounts,
+            });
+            break;
+          case 'task-accounts-resolved':
+            next.set(msg.sourceId, {
+              ...get(msg.sourceId),
+              status: 'running',
+              pendingAccounts: undefined,
+              missingAccounts: undefined,
             });
             break;
           case 'otp-required':

@@ -2,9 +2,19 @@ import { useEffect, useState, type ChangeEvent, type ReactElement } from 'react'
 import type { Settings } from '../../../server/vault.js';
 import { loadSettings, saveSettings } from '../../lib/api.js';
 
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function SettingsTab(): ReactElement {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   useEffect(() => {
     loadSettings()
@@ -46,6 +56,18 @@ export function SettingsTab(): ReactElement {
       setSettings(s => (s ? { ...s, [key]: value } : s));
       void autoSave({ [key]: e.target.value || undefined });
     };
+  }
+
+  function handleAccounterWebUrlBlur(e: ChangeEvent<HTMLInputElement>) {
+    const value = e.target.value.trim();
+    if (value === (settings?.accounterWebUrl ?? '')) return;
+    if (value && !isHttpUrl(value)) {
+      setUrlError('Enter an address starting with http:// or https://');
+      return;
+    }
+    setUrlError(null);
+    // An empty string clears the setting; leaving the key out would change nothing.
+    void autoSave({ accounterWebUrl: value });
   }
 
   if (!settings) return <p>{error ?? 'Loading…'}</p>;
@@ -106,6 +128,38 @@ export function SettingsTab(): ReactElement {
             style={{ padding: '4px 8px', width: 80 }}
             placeholder="e.g. 6"
           />
+        </div>
+      </fieldset>
+
+      <fieldset style={{ border: 'none', padding: 0, margin: '20px 0 0' }}>
+        <legend style={{ fontWeight: 'bold', marginBottom: 12 }}>Accounter</legend>
+
+        <div style={{ marginBottom: 10 }}>
+          <label htmlFor="accounterWebUrl" style={{ display: 'block', marginBottom: 4 }}>
+            Accounter web app address
+          </label>
+          <input
+            id="accounterWebUrl"
+            type="url"
+            defaultValue={settings.accounterWebUrl ?? ''}
+            onBlur={handleAccounterWebUrlBlur}
+            aria-invalid={urlError ? true : undefined}
+            aria-describedby="accounterWebUrl-hint"
+            style={{ padding: '4px 8px', width: '100%', maxWidth: 400 }}
+            placeholder="http://localhost:3001"
+          />
+          {urlError && (
+            <p role="alert" style={{ margin: '4px 0 0', color: 'red', fontSize: '0.85em' }}>
+              {urlError}
+            </p>
+          )}
+          <p
+            id="accounterWebUrl-hint"
+            style={{ margin: '4px 0 0', fontSize: '0.85em', color: '#6b7280' }}
+          >
+            Where you open Accounter in the browser. Used to create an account Accounter
+            doesn&apos;t have yet, straight from a failed upload.
+          </p>
         </div>
       </fieldset>
 
