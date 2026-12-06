@@ -9,7 +9,7 @@ import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
 import type { ValidatedPayload } from './check-accounts.js';
-import { dropIgnored, filterPayload, type FilterableCreds } from './filter-payload.js';
+import { dropIgnored } from './filter-payload.js';
 import {
   createUploadClient,
   type ChangedTransaction,
@@ -775,35 +775,9 @@ function buildTask(
         }
       }
 
-      // Each source's own card/account filter (its settings) applies before any account check.
-      let filterCreds: FilterableCreds | undefined;
-      switch (src.type) {
-        case 'isracard':
-          filterCreds = vault.isracardAccounts.find(a => a.id === src.id);
-          break;
-        case 'amex':
-          filterCreds = vault.amexAccounts.find(a => a.id === src.id);
-          break;
-        case 'cal':
-          filterCreds = vault.calAccounts.find(a => a.id === src.id);
-          break;
-        case 'max':
-          filterCreds = vault.maxAccounts.find(a => a.id === src.id);
-          break;
-        case 'discount':
-          filterCreds = vault.discountAccounts.find(a => a.id === src.id);
-          break;
-      }
-
       // Checks what each month read as soon as it is read, so an account that needs the user
       // holds the scrape after the first month rather than failing it after the last.
-      const monthGate = (payload: ValidatedPayload) =>
-        gate([
-          {
-            sourceType: src.type,
-            payload: filterCreds ? filterPayload(src.type, payload, filterCreds) : payload,
-          },
-        ]);
+      const monthGate = (payload: ValidatedPayload) => gate([{ sourceType: src.type, payload }]);
 
       // isracard/amex return one payload per month; other scrapers return a single payload
       let isracardPayloads: (MonthlyIsracardPayload | MonthlyAmexPayload)[] | null = null;
@@ -871,14 +845,6 @@ function buildTask(
           insertedTransactions: [],
           changedTransactions: [],
         };
-
-      if (filterCreds) {
-        payloads = payloads.map(p => filterPayload(src.type, p, filterCreds) as ValidatedPayload);
-        isracardPayloads &&= isracardPayloads.map((p, i) => ({
-          ...p,
-          data: payloads[i] as (typeof p)['data'],
-        }));
-      }
 
       // Every month's accounts, not only the first's. Most were checked as they were read; Max
       // reads everything in one call, so this is where it holds.
