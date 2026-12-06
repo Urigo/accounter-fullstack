@@ -10,10 +10,17 @@ import {
   ContractSchema,
   downloadInvoicePdfSchema,
   Invoice,
+  PaymentReceipts,
   retrieveInvoicesSchema,
   retrievePaymentBreakdownSchema,
   retrievePaymentReceiptsSchema,
 } from './schemas.js';
+
+/**
+ * Most pages one list request follows. A year of Deel data is far below it: it only stops a paging
+ * bug from looping forever, and it throws rather than return a truncated list.
+ */
+export const MAX_PAGES = 1000;
 
 @Injectable({
   scope: Scope.Operation,
@@ -52,8 +59,12 @@ export class DeelClientProvider {
     return token;
   }
 
-  public async getPaymentReceipts() {
+  /**
+   * All payment receipts of the last year. Follows Deel's cursor until it reports no more pages.
+   */
+  public async getPaymentReceipts(): Promise<PaymentReceipts[]> {
     try {
+      const apiToken = await this.getApiToken();
       const queryVars: {
         date_from: TimelessDateString;
         date_to: TimelessDateString;
@@ -63,31 +74,56 @@ export class DeelClientProvider {
         date_from: addYearsToTimelessDate(todayTimelessDate(), -1),
         date_to: todayTimelessDate(),
       };
-      const url = new URL(`${this.host}/payments`);
-      Object.entries(queryVars).map(([key, value]) => {
-        url.searchParams.set(key, value as string);
-      });
-      const res = await fetch(url, {
-        headers: {
-          accept: 'application/json',
-          authorization: `Bearer ${await this.getApiToken()}`,
-        },
-      });
+      const receipts: PaymentReceipts[] = [];
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
 
-      if (!res.ok) {
-        console.error(await res.text());
-        throw new Error(`Deel API returned status ${res.status}`);
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const url = new URL(`${this.host}/payments`);
+        for (const [key, value] of Object.entries(queryVars)) {
+          url.searchParams.set(key, value);
+        }
+        if (cursor) {
+          url.searchParams.set('cursor', cursor);
+        }
+        const res = await fetch(url, {
+          headers: {
+            accept: 'application/json',
+            authorization: `Bearer ${apiToken}`,
+          },
+        });
+
+        if (!res.ok) {
+          console.error(await res.text());
+          throw new Error(`Deel API returned status ${res.status}`);
+        }
+        const rawData = await res.json();
+
+        if ('errors' in rawData) {
+          console.log(rawData);
+          throw new Error('Deel API returned an error');
+        }
+
+        const { data } = retrievePaymentReceiptsSchema.parse(rawData, { reportInput: true });
+        receipts.push(...data.rows);
+
+        if (data.has_more === false) {
+          return receipts;
+        }
+        if (!data.next_cursor) {
+          if (data.has_more) {
+            throw new Error('Deel reported more payment receipts but sent no cursor to fetch them');
+          }
+          return receipts;
+        }
+        if (seenCursors.has(data.next_cursor)) {
+          throw new Error(`Deel returned the payment receipts cursor ${data.next_cursor} twice`);
+        }
+        seenCursors.add(data.next_cursor);
+        cursor = data.next_cursor;
       }
-      const rawData = await res.json();
 
-      if ('errors' in rawData) {
-        console.log(rawData);
-        throw new Error('Deel API returned an error');
-      }
-
-      const data = retrievePaymentReceiptsSchema.parse(rawData, { reportInput: true });
-
-      return data;
+      throw new Error(`Deel payment receipts did not end within ${MAX_PAGES} pages`);
     } catch (error) {
       const message = 'Failed to fetch Deel payment receipts';
       console.error(`${message}: ${error}`);

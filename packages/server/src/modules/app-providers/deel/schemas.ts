@@ -340,6 +340,12 @@ export const paymentReceiptsSchema = z
 
 export type PaymentReceipts = z.infer<typeof paymentReceiptsSchema>;
 
+/** Deel documents `has_more` as a boolean, but its own examples send the string "true" */
+const booleanOrBooleanStringSchema = z.union([
+  z.boolean(),
+  z.enum(['true', 'false']).transform(value => value === 'true'),
+]);
+
 export const retrievePaymentReceiptsSchema = z
   .object({
     data: z
@@ -352,8 +358,7 @@ export const retrievePaymentReceiptsSchema = z
           .describe(
             'A cursor for pagination. Use the value returned in the ‘next_cursor’ field to get the next page of results. If there are no more results, this will be null.',
           ),
-        has_more: z
-          .boolean()
+        has_more: booleanOrBooleanStringSchema
           .nullable()
           .describe('Inform if there are more entries to be fetched using next cursor.'),
         total_count: z

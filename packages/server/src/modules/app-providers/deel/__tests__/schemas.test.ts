@@ -54,6 +54,19 @@ describe('retrievePaymentReceiptsSchema', () => {
     ).toThrow();
   });
 
+  it.each([
+    [true, true],
+    ['true', true],
+    [false, false],
+    ['false', false],
+  ])('reads has_more %j as %j', (raw, expected) => {
+    const page = payload();
+    const parsed = retrievePaymentReceiptsSchema.parse({
+      data: { ...page.data, has_more: raw },
+    });
+    expect(parsed.data.has_more).toBe(expected);
+  });
+
   it('accepts a worker without an id', () => {
     const parsed = retrievePaymentReceiptsSchema.parse(
       payload({ workers: [{ id: null, contract_id: 'contract-1', picUrl: null }] }),
