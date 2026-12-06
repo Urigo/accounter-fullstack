@@ -43,6 +43,8 @@ type Pending = {
  */
 export class AccountsGate {
   private readonly pending = new Map<string, Pending>();
+  /** Set by `cancelAll`: nobody is left to answer, so a later pause ends at once. */
+  private closed = false;
 
   /**
    * Resolves with the result once nothing is unknown or missing: at once when that is already
@@ -123,6 +125,11 @@ export class AccountsGate {
       const entry: Pending = { recheck, cancel: giveUp };
       const timer = setTimeout(giveUp, timeoutMs);
       this.pending.set(sourceId, entry);
+      // The window went away before this task got here, or during its first check.
+      if (this.closed) {
+        giveUp();
+        return;
+      }
       announce();
     });
   }
@@ -135,8 +142,12 @@ export class AccountsGate {
     this.pending.get(sourceId)?.cancel();
   }
 
-  /** Ends every paused task, as when the app's window goes away mid-run. */
+  /**
+   * Ends every paused task, as when the app's window goes away mid-run. A task that reaches the
+   * gate afterwards ends the same way instead of pausing, since no one can answer it.
+   */
   cancelAll(): void {
+    this.closed = true;
     // Each cancel deletes its own entry, which a Map's iteration allows.
     for (const entry of this.pending.values()) entry.cancel();
   }

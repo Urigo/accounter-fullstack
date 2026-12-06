@@ -104,6 +104,45 @@ describe('AccountsGate', () => {
     gate.cancelAll();
   });
 
+  it('does not pause a task that reaches it after cancelAll, as when the window closed', async () => {
+    const gate = new AccountsGate();
+    gate.cancelAll();
+    const error = await gate
+      .check({
+        sourceId: 's',
+        sourceType: 'poalim',
+        emit,
+        evaluate: async () => ({ unknown: ['1-2'], ignored: [], missing: null }),
+      })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BlockedError);
+    expect(gate.hasPending('s')).toBe(false);
+    expect(emitted.map(m => m.type)).toEqual(['task-blocked']);
+
+    // Nothing to ask the user: the task still goes on.
+    await expect(
+      gate.check({ sourceId: 't', sourceType: 'poalim', emit, evaluate: async () => clear }),
+    ).resolves.toEqual(clear);
+  });
+
+  it('does not pause a task whose first check was running when cancelAll came', async () => {
+    const gate = new AccountsGate();
+    let finish!: (result: GateResult) => void;
+    const check = gate.check({
+      sourceId: 's',
+      sourceType: 'leumi',
+      emit,
+      evaluate: () => new Promise<GateResult>(resolve => (finish = resolve)),
+    });
+    gate.cancelAll();
+    finish({ unknown: [], ignored: [], missing: MISSING });
+
+    const error = await check.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UploadError);
+    expect(gate.hasPending('s')).toBe(false);
+  });
+
   it('ends blocked when cancelled with accounts still to approve', async () => {
     const gate = new AccountsGate();
     const check = gate.check({
