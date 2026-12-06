@@ -30,9 +30,6 @@ import { launchScraperBrowser, newScraperPage } from './utils/playwright-browser
 // scraper but Otsar Hahayal keeps it.
 const VIEWPORT = { width: 1024, height: 768 };
 
-// Otsar Hahayal keeps Playwright's default viewport. Its foreign-transactions export is a download.
-const OTSAR_CONTEXT_OPTIONS = { acceptDownloads: true } as const;
-
 /** What `lazyBrowser` needs of a browser. */
 interface LaunchedBrowser {
   close(): Promise<void>;
@@ -93,7 +90,8 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
    * Hands a scraper a page in its own context on the shared Playwright browser. Contexts
    * are not tracked: the scraper's page outlives its function (the returned getters keep using it),
    * so only `close()` ends them, by closing the browser, which closes every context in it. A scraper
-   * that throws never returns its getters, so its context is closed right away instead.
+   * that throws never returns its getters, so its context is closed right away instead. The
+   * context options default to the 1024x768 viewport every scraper but Otsar Hahayal uses.
    */
   const withPlaywrightPage = async <T>(
     run: (page: PlaywrightPage) => Promise<T>,
@@ -136,11 +134,11 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
       return withPlaywrightPage(page => leumi(page, credentials, options));
     },
     otsarHahayal: async (credentials: OtsarHahayalCredentials, options?: OtsarHahayalOptions) => {
-      // Its own `close()` closes just its context; `init().close()` closes the browser.
-      return withPlaywrightPage(
-        page => otsarHahayal(page, credentials, options),
-        OTSAR_CONTEXT_OPTIONS,
-      );
+      // Playwright's default viewport (none set here) and downloads, for its foreign-transactions
+      // export. Its own `close()` closes just its context; `init().close()` closes the browser.
+      return withPlaywrightPage(page => otsarHahayal(page, credentials, options), {
+        acceptDownloads: true,
+      });
     },
     close: () => playwrightBrowser.close(),
   };
