@@ -17,4 +17,6 @@ Charges show sooner. React holds a component that suspended until 300 ms after t
 showed, so the rows and every screen behind a lazily loaded route waited for that. All Charges now
 reads its query and the rows' deferred parts from the store without suspending, and routes load
 their screens the same way. The rows render as a transition, in slices, so the page stays
-responsive while they do. The missing-info filter gets a Select all.
+responsive while they do. A charge's details, opened alone or with expand all, show as soon as
+they arrive too, and a page opened at All Charges downloads the screen's code alongside the app's
+own instead of after it. The missing-info filter gets a Select all.

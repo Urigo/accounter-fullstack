@@ -9,11 +9,12 @@ Everything Relay lives in this folder.
 
 ```
 src/relay/
-  network.ts          one POST per operation; reads @defer responses part by part
+  network.ts             one POST per operation; reads @defer responses part by part
   use-store-fragment.ts  reads fragments from the store without suspending
-  environment.tsx     the store, and <RelayProvider> for a screen that uses it
-  all-charges/        the All Charges screen
-  __generated__/      compiled artifacts (git-ignored)
+  use-store-query.ts     reads a query that way
+  environment.tsx        the store, and <RelayProvider> for a screen that uses it
+  all-charges/           the All Charges screen
+  __generated__/         compiled artifacts (git-ignored)
 ```
 
 ## Compiling
@@ -81,9 +82,10 @@ Run both after adding a field to a section, or removing one. `charge-expansion.t
 the copy is out of date, and says so. `mirror-charge-expansion.ts` explains what the copy changes
 and why.
 
-- **Each deferred fragment is a "part"**, read by its own `PartReader`, which suspends until the
-  part arrives. `expansion-data.ts` merges the parts read so far into the one growing object the
-  sections expect.
+- **Each deferred fragment is a "part"**, read from the store as it arrives, without suspending
+  (`charge-expansion-panel.tsx`). `expansion-data.ts` merges the parts read so far into the one
+  growing object the sections expect. The query itself is read the same way (`useStoreQuery`), so
+  the details show as soon as they are in, not after React's Suspense throttle.
 - **With every row expanded**, one `ChargeExpansionBatchQuery` (`nodes(ids:)`) brings the details of
   a whole window of the list, and each row reads its charge from that.
 - **After an action in the details**, the charge is read again with its row in one request

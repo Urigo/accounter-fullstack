@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRelayEnvironment } from 'react-relay';
 import {
   getFragment,
@@ -8,7 +8,8 @@ import {
   type SingularReaderSelector,
 } from 'relay-runtime';
 
-function singularSelector(
+/** The selector of a fragment on one record; null when the reference is. */
+export function singularSelector(
   fragment: GraphQLTaggedNode,
   fragmentRef: unknown,
 ): SingularReaderSelector | null {
@@ -19,7 +20,8 @@ function singularSelector(
   return selector as SingularReaderSelector | null;
 }
 
-function read<TData>(
+/** What the store has of a fragment: null while any of it is missing. */
+export function readSelector<TData>(
   environment: IEnvironment,
   selector: SingularReaderSelector | null,
 ): TData | null {
@@ -51,36 +53,50 @@ export function useStoreFragments<TData>(
   );
   // Bumped when the store changes any of the records, to read them again.
   const [version, setVersion] = useState(0);
+  const readAgain = useCallback(() => setVersion(v => v + 1), []);
   const data = useMemo(() => {
     void version;
-    return selectors.map(selector => read<TData>(environment, selector));
+    return selectors.map(selector => readSelector<TData>(environment, selector));
   }, [environment, selectors, version]);
+  useSelectorSubscriptions(
+    selectors,
+    useMemo(() => data.map(entry => entry === null), [data]),
+    readAgain,
+  );
+  return data;
+}
 
-  // What the last render showed, to tell whether anything arrived before the subscriptions began.
-  const shown = useRef(data);
+/**
+ * Calls `onChange` whenever the store changes what any of the selectors read, and once at the
+ * start if something arrived between the render and the subscriptions. `shownMissing` says, for
+ * each selector, whether the render showed it as missing.
+ */
+export function useSelectorSubscriptions(
+  selectors: readonly (SingularReaderSelector | null)[],
+  shownMissing: readonly boolean[],
+  onChange: () => void,
+): void {
+  const environment = useRelayEnvironment();
+  const shown = useRef(shownMissing);
   useEffect(() => {
-    shown.current = data;
-  }, [data]);
+    shown.current = shownMissing;
+  }, [shownMissing]);
 
   useEffect(() => {
     const subscriptions = selectors.flatMap(selector =>
-      selector
-        ? [environment.subscribe(environment.lookup(selector), () => setVersion(v => v + 1))]
-        : [],
+      selector ? [environment.subscribe(environment.lookup(selector), onChange)] : [],
     );
     const missedUpdate = selectors.some(
       (selector, index) =>
-        selector && (shown.current[index] === null) !== environment.lookup(selector).isMissingData,
+        selector && shown.current[index] !== environment.lookup(selector).isMissingData,
     );
     if (missedUpdate) {
-      setVersion(v => v + 1);
+      onChange();
     }
     return () => {
       for (const subscription of subscriptions) {
         subscription.dispose();
       }
     };
-  }, [environment, selectors]);
-
-  return data;
+  }, [environment, selectors, onChange]);
 }
