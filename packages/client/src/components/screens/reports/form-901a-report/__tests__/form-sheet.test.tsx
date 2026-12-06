@@ -11,6 +11,18 @@ import { Form901aSheet } from '../form-sheet.js';
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
+/** What the server sends as the Hebrew display name of the market with this (test) code */
+const NAMES: Record<string, string> = {
+  A: 'ארצות הברית',
+  B: 'גרמניה',
+  C: 'צרפת',
+  D: 'שווייץ',
+  E: 'הולנד',
+  F: 'הרפובליקה הדומיניקנית',
+  G: 'הממלכה המאוחדת',
+  H: 'איטליה',
+};
+
 type SheetData = Parameters<typeof Form901aSheet>[0]['data'];
 
 type Row = {
@@ -28,7 +40,7 @@ const fixedRows: Row[] = [
     id: 'il',
     kind: Report901aRowKind.Israel,
     marketCode: 'ISR',
-    marketName: 'Israel',
+    marketName: 'ישראל',
     revenue: { raw: 1_000_000 },
     sharePercent: 25,
     markOnForm: null,
@@ -106,7 +118,7 @@ const rowCells = (el: HTMLElement, id: string) =>
 
 describe('Form901aSheet', () => {
   it('prints the official form text, the company details and the filled year', async () => {
-    const el = await render(sheetData([marketRow('USA', 'United States', 2_000_000, 50, true)]));
+    const el = await render(sheetData([marketRow('USA', 'ארצות הברית', 2_000_000, 50, true)]));
     const text = el.textContent!;
 
     expect(el.querySelector('article')?.getAttribute('dir')).toBe('rtl');
@@ -151,8 +163,8 @@ describe('Form901aSheet', () => {
   it('renders the 7 lines with up to 4 markets, blank free lines and the √ boxes', async () => {
     const el = await render(
       sheetData([
-        marketRow('USA', 'United States', 2_000_000, 50, true),
-        marketRow('DEU', 'Germany', 600_000, 15, false),
+        marketRow('USA', 'ארצות הברית', 2_000_000, 50, true),
+        marketRow('DEU', 'גרמניה', 600_000, 15, false),
       ]),
     );
 
@@ -160,7 +172,7 @@ describe('Form901aSheet', () => {
     expect(rowCells(el, 'il')).toContain('1,000,000');
     expect(rowCells(el, 'il')).toContain('25.00%');
     expect(rowCells(el, 'USA')).toContain('☑');
-    expect(rowCells(el, 'USA')).toContain('United States');
+    expect(rowCells(el, 'USA')).toContain('ארצות הברית');
     expect(rowCells(el, 'USA')).toContain('2,000,000');
     expect(rowCells(el, 'USA')).toContain('50.00%');
     expect(rowCells(el, 'DEU')).toContain('☐');
@@ -177,12 +189,12 @@ describe('Form901aSheet', () => {
 
   it('renders every market when there are more than 4', async () => {
     const markets = ['A', 'B', 'C', 'D', 'E', 'F'].map((code, i) =>
-      marketRow(code, `Market ${code}`, 100_000 - i, 10, false),
+      marketRow(code, NAMES[code], 100_000 - i, 10, false),
     );
     const el = await render(sheetData(markets));
 
     for (const code of ['A', 'B', 'C', 'D', 'E', 'F']) {
-      expect(rowCells(el, code)).toContain(`Market ${code}`);
+      expect(rowCells(el, code)).toContain(NAMES[code]);
     }
     // Israel, 6 markets, other markets, total
     expect(el.querySelectorAll('[data-testid^="market-row-"]')).toHaveLength(9);
@@ -192,7 +204,7 @@ describe('Form901aSheet', () => {
 
   it('shows extra markets as "+" lines with no row number', async () => {
     const markets = ['A', 'B', 'C', 'D', 'E', 'F'].map(code =>
-      marketRow(code, `Market ${code}`, 100_000, 10, false),
+      marketRow(code, NAMES[code], 100_000, 10, false),
     );
     const el = await render(sheetData(markets));
 
@@ -205,7 +217,7 @@ describe('Form901aSheet', () => {
   });
 
   it('prints compact rows only when there are more than 4 markets', async () => {
-    const four = ['A', 'B', 'C', 'D'].map(code => marketRow(code, `M ${code}`, 1, 10, false));
+    const four = ['A', 'B', 'C', 'D'].map(code => marketRow(code, NAMES[code], 1, 10, false));
     let el = await render(sheetData(four));
     expect(el.querySelector('[data-testid="form-901a-sheet"]')?.getAttribute('data-compact')).toBe(
       'false',
@@ -216,7 +228,7 @@ describe('Form901aSheet', () => {
     act(() => root!.unmount());
     el.remove();
 
-    const eight = [...'ABCDEFGH'].map(code => marketRow(code, `M ${code}`, 1, 10, false));
+    const eight = [...'ABCDEFGH'].map(code => marketRow(code, NAMES[code], 1, 10, false));
     el = await render(sheetData(eight));
     expect(el.querySelector('[data-testid="form-901a-sheet"]')?.getAttribute('data-compact')).toBe(
       'true',
@@ -230,7 +242,7 @@ describe('Form901aSheet', () => {
 
   it('marks an undecided box on screen only, and prints it as an empty box', async () => {
     const el = await render(
-      sheetData([marketRow('XXX', 'Unknownia', 1, 10, null), marketRow('USA', 'USA', 1, 10, false)], {
+      sheetData([marketRow('XXX', 'ארץ לא ידועה', 1, 10, null), marketRow('USA', 'ארצות הברית', 1, 10, false)], {
         other: { ...fixedRows[1], markOnForm: null },
       }),
     );

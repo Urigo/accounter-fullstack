@@ -68,7 +68,7 @@ function report(overrides: Record<string, unknown> = {}) {
         id: 'il',
         kind: Report901aRowKind.Israel,
         marketCode: 'ISR',
-        marketName: 'Israel',
+        marketName: 'ישראל',
         revenue: { raw: 100 },
         sharePercent: 100,
         markOnForm: null,
@@ -91,7 +91,7 @@ function report(overrides: Record<string, unknown> = {}) {
       singleMarketCap: {
         met: false,
         marketCode: 'ISR',
-        marketName: 'Israel',
+        marketName: 'ישראל',
         sharePercent: 100,
         maxSharePercent: 75,
       },

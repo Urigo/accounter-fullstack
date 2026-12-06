@@ -31,7 +31,7 @@ const row = (
 const market = (code: string, revenue: number, share: number, mark = false) =>
   row(code, Report901aRowKind.Market, revenue, share, {
     marketCode: code,
-    marketName: `Market ${code}`,
+    marketName: `שוק ${code}`,
     markOnForm: mark,
   });
 
@@ -94,7 +94,7 @@ describe('buildFormTable', () => {
     expect(table.israel).toMatchObject({ number: 1, label: 'ישראל', box: null, revenue: 400_000 });
     expect(table.markets.map(line => line.number)).toEqual([2, 3, 4, 5]);
     expect(table.markets[0]).toMatchObject({
-      label: 'Market USA',
+      label: 'שוק USA',
       box: { checked: true },
       revenue: 450_000,
       sharePercent: 45,
