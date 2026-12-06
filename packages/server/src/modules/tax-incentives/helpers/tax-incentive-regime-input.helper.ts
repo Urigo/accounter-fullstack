@@ -1,0 +1,131 @@
+import { GraphQLError } from 'graphql';
+import type { TimelessDateString } from '../../../shared/types/index.js';
+import type { DevelopmentArea, TaxIncentiveRegimeProto, TaxIncentiveRegimeType } from '../types.js';
+
+/** Tax years the table accepts (DB CHECKs on `from_year`, `to_year` and `election_year`). */
+export const MIN_TAX_INCENTIVE_YEAR = 1959;
+export const MAX_TAX_INCENTIVE_YEAR = 2100;
+
+/** The longest ruling reference stored. */
+export const MAX_TAX_RULING_REFERENCE_LENGTH = 500;
+
+/** The editable fields of a regime as GraphQL delivers them (`TaxIncentiveRegimeInput`). */
+export interface RawTaxIncentiveRegimeInput {
+  regime: TaxIncentiveRegimeType;
+  isIndustrial: boolean;
+  developmentArea?: DevelopmentArea | null;
+  fromYear: number;
+  toYear?: number | null;
+  electionYear?: number | null;
+  form908FiledOn?: TimelessDateString | null;
+  noticeDate?: TimelessDateString | null;
+  taxRulingReference?: string | null;
+}
+
+/** A regime as the resolver hands it to the provider: validated and normalized. */
+export type TaxIncentiveRegimeRowInput = Omit<TaxIncentiveRegimeProto, 'id' | 'ownerId'>;
+
+function badUserInput(message: string): GraphQLError {
+  return new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT' } });
+}
+
+function assertYear(year: number, name: string): void {
+  if (!Number.isInteger(year) || year < MIN_TAX_INCENTIVE_YEAR || year > MAX_TAX_INCENTIVE_YEAR) {
+    throw badUserInput(
+      `${name} must be a year between ${MIN_TAX_INCENTIVE_YEAR} and ${MAX_TAX_INCENTIVE_YEAR} (got ${year})`,
+    );
+  }
+}
+
+/** A real calendar date in `YYYY-MM-DD` form. */
+function assertDate(value: string, name: string): void {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (match) {
+    const [, y, m, d] = match.map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    if (date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d) {
+      return;
+    }
+  }
+  throw badUserInput(`${name} must be a date in YYYY-MM-DD form (got "${value}")`);
+}
+
+/**
+ * Validates and normalizes a regime input: years within the table's range, `toYear` not before
+ * `fromYear`, real dates, a trimmed ruling reference (empty = not set). Throws `BAD_USER_INPUT`
+ * with the first problem found. Overlap with another row of the same regime is not checked here:
+ * the database constraint decides it (see `translateTaxIncentiveWriteError`).
+ */
+export function normalizeTaxIncentiveRegimeInput(
+  input: RawTaxIncentiveRegimeInput,
+): TaxIncentiveRegimeRowInput {
+  assertYear(input.fromYear, 'fromYear');
+  const toYear = input.toYear ?? null;
+  if (toYear !== null) {
+    assertYear(toYear, 'toYear');
+    if (toYear < input.fromYear) {
+      throw badUserInput(`toYear (${toYear}) cannot be before fromYear (${input.fromYear})`);
+    }
+  }
+  const electionYear = input.electionYear ?? null;
+  if (electionYear !== null) {
+    assertYear(electionYear, 'electionYear');
+  }
+  const form908FiledOn = input.form908FiledOn ?? null;
+  if (form908FiledOn !== null) {
+    assertDate(form908FiledOn, 'form908FiledOn');
+  }
+  const noticeDate = input.noticeDate ?? null;
+  if (noticeDate !== null) {
+    assertDate(noticeDate, 'noticeDate');
+  }
+  const taxRulingReference = input.taxRulingReference?.trim() || null;
+  if (taxRulingReference && taxRulingReference.length > MAX_TAX_RULING_REFERENCE_LENGTH) {
+    throw badUserInput(
+      `taxRulingReference can have at most ${MAX_TAX_RULING_REFERENCE_LENGTH} characters`,
+    );
+  }
+  return {
+    regime: input.regime,
+    isIndustrial: input.isIndustrial,
+    developmentArea: input.developmentArea ?? null,
+    fromYear: input.fromYear,
+    toYear,
+    electionYear,
+    form908FiledOn,
+    noticeDate,
+    taxRulingReference,
+  };
+}
+
+/** Postgres error codes a regime write translates into user-facing errors. */
+const PG_EXCLUSION_VIOLATION = '23P01';
+const PG_CHECK_VIOLATION = '23514';
+const PG_INSUFFICIENT_PRIVILEGE = '42501';
+
+function pgErrorCode(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * Turns the database errors a regime write can hit into GraphQL errors the caller can act on,
+ * instead of leaking the raw Postgres message. Anything else is rethrown as is.
+ */
+export function translateTaxIncentiveWriteError(error: unknown, ownerId: string): unknown {
+  switch (pgErrorCode(error)) {
+    case PG_EXCLUSION_VIOLATION:
+      return badUserInput(
+        'Another row of the same regime already covers some of these years: rows of one regime cannot overlap',
+      );
+    case PG_CHECK_VIOLATION:
+      return badUserInput('A regime value is out of range');
+    case PG_INSUFFICIENT_PRIVILEGE:
+      return new GraphQLError(
+        `Not authorized to change the tax incentive regimes of business ${ownerId}`,
+        { extensions: { code: 'FORBIDDEN' } },
+      );
+    default:
+      return error;
+  }
+}

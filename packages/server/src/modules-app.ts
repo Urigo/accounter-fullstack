@@ -49,6 +49,7 @@ import { salariesModule } from './modules/salaries/index.js';
 import { scraperIngestionModule } from './modules/scraper-ingestion/index.js';
 import { sortCodesModule } from './modules/sort-codes/index.js';
 import { tagsModule } from './modules/tags/index.js';
+import { taxIncentivesModule } from './modules/tax-incentives/index.js';
 import { transactionsModule } from './modules/transactions/index.js';
 import { vatModule } from './modules/vat/index.js';
 import { ENVIRONMENT, RAW_AUTH } from './shared/tokens.js';
@@ -92,6 +93,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       adminContextModule,
       annualAuditModule,
       report1214Module,
+      taxIncentivesModule,
       emailIngestionModule,
       scraperIngestionModule,
       onboardingModule,
