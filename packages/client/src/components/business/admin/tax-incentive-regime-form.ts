@@ -133,7 +133,7 @@ export function formStateToInput(
   };
 }
 
-/** `2020-2022`, or `2020-` for a regime still in force. */
+/** `2020–2022` (en dash), or `2020–` for a regime still in force. */
 export function formatYearRange(fromYear: number, toYear: number | null | undefined): string {
   return `${fromYear}–${toYear ?? ''}`;
 }

@@ -59,6 +59,8 @@ describe('normalizeTaxIncentiveRegimeInput', () => {
     [{ toYear: 2019 }, /toYear \(2019\) cannot be before fromYear \(2020\)/],
     [{ toYear: 2200 }, /toYear/],
     [{ electionYear: 1900 }, /electionYear/],
+    [{ regime: 'BENEFITED_ENTERPRISE', electionYear: 2019 }, /within its years/],
+    [{ regime: 'BENEFITED_ENTERPRISE', toYear: 2022, electionYear: 2023 }, /within its years/],
     [{ form908FiledOn: '2021-02-30' }, /form908FiledOn/],
     [{ noticeDate: '31/12/2021' }, /noticeDate/],
     [{ taxRulingReference: 'x'.repeat(501) }, /taxRulingReference/],
@@ -71,6 +73,18 @@ describe('normalizeTaxIncentiveRegimeInput', () => {
       expect((error as GraphQLError).message).toMatch(message);
       expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
     }
+  });
+
+  it('accepts a benefited enterprise election year within its years, and any year for other regimes', () => {
+    expect(
+      normalizeTaxIncentiveRegimeInput({ ...base, regime: 'BENEFITED_ENTERPRISE', electionYear: 2020 })
+        .electionYear,
+    ).toBe(2020);
+    expect(
+      normalizeTaxIncentiveRegimeInput({ ...base, regime: 'BENEFITED_ENTERPRISE', toYear: 2022, electionYear: 2022 })
+        .electionYear,
+    ).toBe(2022);
+    expect(normalizeTaxIncentiveRegimeInput({ ...base, electionYear: 2019 }).electionYear).toBe(2019);
   });
 
   it('accepts toYear equal to fromYear', () => {

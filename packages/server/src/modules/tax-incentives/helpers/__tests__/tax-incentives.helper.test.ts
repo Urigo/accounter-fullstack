@@ -198,16 +198,80 @@ describe('taxIncentivesForYear', () => {
       expect(result.benefitTypeCode102).toBe(4);
     });
 
-    it('reports the election year (2) when the report year is a regime election year', () => {
-      const rows = [regime({ electionYear: 2024, fromYear: 2024 })];
+    it('reports the election year (2) when the report year is a benefited enterprise election year', () => {
+      const rows = [regime({ regime: 'BENEFITED_ENTERPRISE', electionYear: 2024, fromYear: 2022 })];
       expect(taxIncentivesForYear(rows, 2024).benefitTypeCode102).toBe(2);
-      // the year after the election the benefit is claimed as preferred
-      expect(taxIncentivesForYear(rows, 2025).benefitTypeCode102).toBe(4);
+      // the other years of the regime claim the benefit
+      expect(taxIncentivesForYear(rows, 2023).benefitTypeCode102).toBe(1);
+      expect(taxIncentivesForYear(rows, 2025).benefitTypeCode102).toBe(1);
+    });
+
+    it('does not report the election year for a preferred or technology regime', () => {
+      expect(
+        taxIncentivesForYear([regime({ electionYear: 2024, fromYear: 2024 })], 2024)
+          .benefitTypeCode102,
+      ).toBe(4);
+      expect(
+        taxIncentivesForYear(
+          [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', electionYear: 2024 })],
+          2024,
+        ).benefitTypeCode102,
+      ).toBe(5);
     });
 
     it('does not report the election year for a regime that is not active that year', () => {
-      const rows = [regime({ electionYear: 2024, fromYear: 2025 })];
+      const rows = [regime({ regime: 'BENEFITED_ENTERPRISE', electionYear: 2024, fromYear: 2025 })];
       expect(taxIncentivesForYear(rows, 2024).benefitTypeCode102).toBeNull();
+    });
+
+    it('derives the notice date only when it is not before the start of the tax year', () => {
+      const rows = [regime({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2023-06-01' })];
+      // the regime stays active in later years, but the generator rejects an older notice date
+      expect(taxIncentivesForYear(rows, 2023).beneficiaryEnterpriseNoticeDate).toBe('2023-06-01');
+      expect(taxIncentivesForYear(rows, 2024).beneficiaryEnterpriseNoticeDate).toBeNull();
+      expect(taxIncentivesForYear(rows, 2024).claimsCapitalInvestmentLawBenefits).toBe(true);
+      expect(
+        taxIncentivesForYear(
+          [regime({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2024-01-01' })],
+          2024,
+        ).beneficiaryEnterpriseNoticeDate,
+      ).toBe('2024-01-01');
+      expect(
+        taxIncentivesForYear(
+          [regime({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2023-12-31' })],
+          2024,
+        ).beneficiaryEnterpriseNoticeDate,
+      ).toBeNull();
+    });
+  });
+
+  describe('company type code 018', () => {
+    const legacy = (type: 'APPROVED_ENTERPRISE' | 'BENEFITED_ENTERPRISE', toYear: number | null) =>
+      regime({ regime: type, fromYear: 2015, toYear });
+
+    it('is 2 for a legacy regime that ends later, or is open-ended', () => {
+      expect(taxIncentivesForYear([legacy('BENEFITED_ENTERPRISE', 2026)], 2024).companyTypeCode018).toBe(2);
+      expect(taxIncentivesForYear([legacy('APPROVED_ENTERPRISE', null)], 2024).companyTypeCode018).toBe(2);
+    });
+
+    it.each(['APPROVED_ENTERPRISE', 'BENEFITED_ENTERPRISE'] as const)(
+      'is 5 in the last benefit year and 6 the year before for %s',
+      type => {
+        const rows = [legacy(type, 2025)];
+        expect(taxIncentivesForYear(rows, 2025).companyTypeCode018).toBe(5);
+        expect(taxIncentivesForYear(rows, 2024).companyTypeCode018).toBe(6);
+        expect(taxIncentivesForYear(rows, 2023).companyTypeCode018).toBe(2);
+        expect(taxIncentivesForYear(rows, 2026).companyTypeCode018).toBeNull();
+      },
+    );
+
+    it('is 2 when a preferred or technology regime is active next to a legacy one', () => {
+      const rows = [legacy('BENEFITED_ENTERPRISE', 2025), regime()];
+      expect(taxIncentivesForYear(rows, 2025).companyTypeCode018).toBe(2);
+    });
+
+    it('is 2 for preferred regimes whatever their end year', () => {
+      expect(taxIncentivesForYear([regime({ toYear: 2024 })], 2024).companyTypeCode018).toBe(2);
     });
   });
 
@@ -281,14 +345,22 @@ describe('statutoryTaxRateOf', () => {
   it.each([
     ['PREFERRED_ENTERPRISE', null, 2024, 16],
     ['PREFERRED_ENTERPRISE', 'OTHER', 2014, 16],
-    ['PREFERRED_ENTERPRISE', 'OTHER', 2013, null],
+    ['PREFERRED_ENTERPRISE', 'OTHER', 2013, 12.5],
+    ['PREFERRED_ENTERPRISE', 'OTHER', 2011, 15],
+    ['PREFERRED_ENTERPRISE', 'OTHER', 2012, 15],
+    ['PREFERRED_ENTERPRISE', 'OTHER', 2010, null],
     ['PREFERRED_ENTERPRISE', 'AREA_A', 2014, 9],
     ['PREFERRED_ENTERPRISE', 'AREA_A', 2016, 9],
     ['PREFERRED_ENTERPRISE', 'AREA_A', 2017, 7.5],
-    ['PREFERRED_ENTERPRISE', 'AREA_A', 2013, null],
+    ['PREFERRED_ENTERPRISE', 'AREA_A', 2013, 7],
+    ['PREFERRED_ENTERPRISE', 'AREA_A', 2012, 10],
+    ['PREFERRED_ENTERPRISE', 'AREA_A', 2010, null],
     ['SPECIAL_PREFERRED_ENTERPRISE', 'OTHER', 2024, 8],
     ['SPECIAL_PREFERRED_ENTERPRISE', 'AREA_A', 2024, 5],
-    ['SPECIAL_PREFERRED_ENTERPRISE', 'OTHER', 2016, null],
+    ['SPECIAL_PREFERRED_ENTERPRISE', 'OTHER', 2011, 8],
+    ['SPECIAL_PREFERRED_ENTERPRISE', 'AREA_A', 2016, 5],
+    ['SPECIAL_PREFERRED_ENTERPRISE', 'OTHER', 2010, null],
+    ['PREFERRED_TECHNOLOGY_ENTERPRISE', 'OTHER', 2016, null],
     ['PREFERRED_TECHNOLOGY_ENTERPRISE', 'OTHER', 2024, 12],
     ['PREFERRED_TECHNOLOGY_ENTERPRISE', 'AREA_A', 2024, 7.5],
     ['SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE', 'OTHER', 2024, 6],

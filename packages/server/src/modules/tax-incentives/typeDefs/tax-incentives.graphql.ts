@@ -1,8 +1,8 @@
 import { gql } from 'graphql-modules';
 
-// The `@requiresAnyRole` role lists below must match REPORT_1214_ROLES
-// (report-1214/helpers/owner.helper.ts), which also gates an explicit `ownerId` by the caller's
-// role in that business.
+// The `@requiresAnyRole` role lists below must match TAX_INCENTIVES_ROLES
+// (helpers/owner.helper.ts), which also gates an explicit `ownerId` by the caller's role in that
+// business.
 export default gql`
   extend type Query {
     " What the owner's tax incentive regimes say about a tax year: active regimes, whether form 901a is required and the form 1214 defaults "
@@ -29,7 +29,7 @@ export default gql`
   }
 
   extend type AdminBusiness {
-    " The tax incentive regimes (Law for the Encouragement of Capital Investments) the business holds, by first year "
+    " The tax incentive regimes (Law for the Encouragement of Capital Investments) the business holds, by first year. Empty for a caller whose role in the business is not business_owner or accountant "
     taxIncentiveRegimes: [TaxIncentiveRegime!]!
   }
 
@@ -41,7 +41,7 @@ export default gql`
     BENEFITED_ENTERPRISE
     " Preferred enterprise (מפעל מועדף), 2011 amendment "
     PREFERRED_ENTERPRISE
-    " Special preferred enterprise (מפעל מועדף מיוחד), 2017 amendment "
+    " Special preferred enterprise (מפעל מועדף מיוחד), 2011 amendment (Amendment 68) "
     SPECIAL_PREFERRED_ENTERPRISE
     " Preferred technology enterprise (מפעל טכנולוגי מועדף), 2017 amendment "
     PREFERRED_TECHNOLOGY_ENTERPRISE
@@ -109,13 +109,13 @@ export default gql`
     claimsCapitalInvestmentLawBenefits: Boolean!
     " Default of form 1214 field 850: a preferred or special preferred regime is active "
     preferredEnterprise: Boolean!
-    " Default of form 1214 field 852: the notice date of the active benefited enterprise "
+    " Default of form 1214 field 852: the notice date of the active benefited enterprise, when it is not before the start of the year "
     beneficiaryEnterpriseNoticeDate: TimelessDate
-    " Default of form 1214 code 018 (company type): 2 when any regime is active "
+    " Default of form 1214 code 018 (company type): 2 when a regime is active, 5 or 6 for an approved or benefited enterprise in its last or second-to-last benefit year "
     companyTypeCode018: Int
-    " Default of form 1214 code 102 (benefit type): 1 benefited, 2 election year, 4 preferred, 5 technological, 6 preferred and technological "
+    " Default of form 1214 code 102 (benefit type): 1 benefited, 2 election year of a benefited enterprise, 4 preferred, 5 technological, 6 preferred and technological "
     benefitTypeCode102: Int
-    " The lowest statutory corporate tax rate (percent) of the active regimes; null when none has one. To confirm with the accountant "
+    " The lowest statutory corporate tax rate (percent) among the active regimes; null when none has one. To confirm with the accountant "
     statutoryTaxRate: Float
     " The distinct statutory corporate tax rates (percent) of the active regimes, ascending "
     statutoryTaxRates: [Float!]!

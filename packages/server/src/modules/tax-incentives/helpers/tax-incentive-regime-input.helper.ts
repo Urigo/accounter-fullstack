@@ -70,6 +70,16 @@ export function normalizeTaxIncentiveRegimeInput(
   const electionYear = input.electionYear ?? null;
   if (electionYear !== null) {
     assertYear(electionYear, 'electionYear');
+    // the benefited-enterprise election happens within the regime's years (form 1214 code 102 = 2
+    // is derived from it)
+    if (
+      input.regime === 'BENEFITED_ENTERPRISE' &&
+      (electionYear < input.fromYear || (toYear !== null && electionYear > toYear))
+    ) {
+      throw badUserInput(
+        `electionYear (${electionYear}) of a benefited enterprise must be within its years (${input.fromYear}-${toYear ?? ''})`,
+      );
+    }
   }
   const form908FiledOn = input.form908FiledOn ?? null;
   if (form908FiledOn !== null) {

@@ -235,7 +235,7 @@ beforeAll(async () => {
   await db.connect();
   await db.ensureLatestSchema();
   await ensureRlsRole(db.getPool(), {
-    grants: [{ table: 'tax_incentive_regimes', privileges: 'SELECT, INSERT, DELETE' }],
+    grants: [{ table: 'tax_incentive_regimes', privileges: 'SELECT, INSERT, UPDATE, DELETE' }],
   });
 
   await withSuperuserClient(async client => {
@@ -309,7 +309,7 @@ describe('tax incentive regimes', () => {
     const inserted = await insertRegime({
       ...preferred,
       developmentArea: 'AREA_A',
-      electionYear: 2019,
+      electionYear: 2020,
       form908FiledOn: '2020-03-31',
       noticeDate: '2021-01-15',
       taxRulingReference: '  ruling 7/2020 ',
@@ -321,7 +321,7 @@ describe('tax incentive regimes', () => {
       developmentArea: 'AREA_A',
       fromYear: 2020,
       toYear: 2022,
-      electionYear: 2019,
+      electionYear: 2020,
       form908FiledOn: '2020-03-31',
       noticeDate: '2021-01-15',
       taxRulingReference: 'ruling 7/2020',
@@ -494,7 +494,19 @@ describe('tax incentive regimes', () => {
         otherYoga,
       );
       expect(deleteError.code).toBe('NOT_FOUND');
-      expect(await regimesOf(OWNER_ID)).toHaveLength(1);
+      const updateError = await expectError(
+        UPDATE,
+        { ownerId: null, id: inserted.id, input: { ...preferred, fromYear: 2010 } },
+        otherYoga,
+      );
+      expect(updateError.code).toBe('NOT_FOUND');
+      expect(await regimesOf(OWNER_ID)).toEqual([inserted]);
+    });
+
+    it("shows no regimes in AdminBusiness to a caller without a role in that business", async () => {
+      await insertRegime(preferred);
+      expect(await regimesOf(OWNER_ID, otherYoga)).toEqual([]);
+      expect(await regimesOf(OWNER_ID, weakScopeYoga)).toHaveLength(1);
     });
   });
 
@@ -527,6 +539,47 @@ describe('tax incentive regimes', () => {
         await client.query('ROLLBACK');
         client.release();
       }
+    });
+
+    it('lets a multi-business scope read but not update or delete another business rows', async () => {
+      const inserted = await insertRegime(preferred);
+
+      const client = await db.getPool().connect();
+      try {
+        await client.query('BEGIN');
+        // both businesses are readable, but the current (write) business is the other one
+        await client.query(
+          `SELECT set_config('app.current_business_id', $1, true),
+                  set_config('app.current_business_scope', $2, true)`,
+          [OTHER_OWNER_ID, `{${OWNER_ID},${OTHER_OWNER_ID}}`],
+        );
+        const visible = await runAsRlsRole(client, () =>
+          client.query(`SELECT id FROM accounter_schema.tax_incentive_regimes WHERE id = $1`, [
+            inserted.id,
+          ]),
+        );
+        expect(visible.rowCount).toBe(1);
+
+        const updated = await runAsRlsRole(client, () =>
+          client.query(
+            `UPDATE accounter_schema.tax_incentive_regimes SET is_industrial = false WHERE id = $1`,
+            [inserted.id],
+          ),
+        );
+        expect(updated.rowCount).toBe(0);
+
+        const deleted = await runAsRlsRole(client, () =>
+          client.query(`DELETE FROM accounter_schema.tax_incentive_regimes WHERE id = $1`, [
+            inserted.id,
+          ]),
+        );
+        expect(deleted.rowCount).toBe(0);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+
+      expect(await regimesOf(OWNER_ID)).toEqual([inserted]);
     });
   });
 });

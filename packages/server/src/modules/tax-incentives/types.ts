@@ -37,13 +37,13 @@ export interface TaxIncentivesDerivation {
   claimsCapitalInvestmentLawBenefits: boolean;
   /** Form 1214 field 850: a preferred or special preferred enterprise is active. */
   preferredEnterprise: boolean;
-  /** Form 1214 field 852: the notice date of the active benefited enterprise, when it has one. */
+  /** Form 1214 field 852: the notice date of the active benefited enterprise, when it has one and it is not before the start of the tax year. */
   beneficiaryEnterpriseNoticeDate: TimelessDateString | null;
-  /** Form 1214 code 018: 2 (approved / benefited / preferred / technological) when any regime is active. */
+  /** Form 1214 code 018 (company type): 2 enterprise, or 5 / 6 for a legacy regime in its last / second-to-last benefit year; `null` when no regime is active. */
   companyTypeCode018: number | null;
   /** Form 1214 code 102 (benefit type); `null` when no regime says. */
   benefitTypeCode102: number | null;
-  /** The lowest statutory rate (percent) of the active regimes; `null` when none has one. */
+  /** The lowest statutory rate (percent) among the active regimes; `null` when none has one. */
   statutoryTaxRate: number | null;
   /** The distinct statutory rates (percent) of the active regimes, ascending. */
   statutoryTaxRates: number[];

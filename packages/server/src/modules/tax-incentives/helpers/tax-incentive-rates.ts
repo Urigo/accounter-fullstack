@@ -13,11 +13,12 @@ import type { DevelopmentArea, TaxIncentiveRegimeType } from '../types.js';
  * Unit: percent (16 means 16%), the same unit `corporate_tax_variables.tax_rate` is stored in.
  *
  * Sources (to be re-verified):
- * - Preferred enterprise (מפעל מועדף), s.51B of the Law (2011 amendment, Law 73/2010): 16% from
- *   2014; in development area A: 9% for 2014-2016 and 7.5% from 2017. Years before 2014 had
- *   other rates (2011-2013) that are not modelled here: they resolve to `null`.
- * - Special preferred enterprise (מפעל מועדף מיוחד), s.51B1 (2017 amendment, Law 2016): 8%, in
- *   development area A 5%, from 2017.
+ * - Preferred enterprise (מפעל מועדף), s.51B of the Law (2011 amendment, Amendment 68): 15% for
+ *   2011-2012 and 12.5% for 2013 (development area A: 10% and 7%); 16% from 2014 (area A: 9% for
+ *   2014-2016 and 7.5% from 2017). The earlier years were added later and are the least checked.
+ * - Special preferred enterprise (מפעל מועדף מיוחד), s.51B1: 8%, in development area A 5%, from
+ *   2011 (entered as part of Amendment 68; some summaries date it to the 2017 amendment, so the
+ *   start year in particular is to confirm).
  * - Preferred technology enterprise (מפעל טכנולוגי מועדף), s.51VG (2017 amendment): 12%, in
  *   development area A 7.5%, from 2017.
  * - Special preferred technology enterprise (מפעל טכנולוגי מועדף מיוחד), s.51VG1 (2017
@@ -48,15 +49,21 @@ export const STATUTORY_TAX_RATES: Readonly<Record<TaxIncentiveRegimeType, Regime
   APPROVED_ENTERPRISE: NO_RATE,
   BENEFITED_ENTERPRISE: NO_RATE,
   PREFERRED_ENTERPRISE: {
-    other: [{ fromYear: 2014, rate: 16 }],
+    other: [
+      { fromYear: 2011, toYear: 2012, rate: 15 },
+      { fromYear: 2013, toYear: 2013, rate: 12.5 },
+      { fromYear: 2014, rate: 16 },
+    ],
     areaA: [
+      { fromYear: 2011, toYear: 2012, rate: 10 },
+      { fromYear: 2013, toYear: 2013, rate: 7 },
       { fromYear: 2014, toYear: 2016, rate: 9 },
       { fromYear: 2017, rate: 7.5 },
     ],
   },
   SPECIAL_PREFERRED_ENTERPRISE: {
-    other: [{ fromYear: 2017, rate: 8 }],
-    areaA: [{ fromYear: 2017, rate: 5 }],
+    other: [{ fromYear: 2011, rate: 8 }],
+    areaA: [{ fromYear: 2011, rate: 5 }],
   },
   PREFERRED_TECHNOLOGY_ENTERPRISE: {
     other: [{ fromYear: 2017, rate: 12 }],

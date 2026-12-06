@@ -1,6 +1,7 @@
 ---
 '@accounter/server': minor
 '@accounter/client': minor
+'@accounter/opcn1214-generator': patch
 ---
 
 Tax incentive regimes: a new `tax_incentive_regimes` table records which regime of the Law for the
@@ -14,3 +15,6 @@ module (`AdminBusiness.taxIncentiveRegimes`, insert / update / delete mutations 
 1214 defaults and the statutory tax rate), and the admin business page gains a "Tax incentives"
 section to view, add, edit and delete regimes. Nothing reads the regimes yet: reports keep their
 current behaviour until they are wired to them.
+
+`@accounter/opcn1214-generator` now exports `earliestNoticeDate`, so the notice date derived from a
+regime stays inside the window its validation rule accepts.

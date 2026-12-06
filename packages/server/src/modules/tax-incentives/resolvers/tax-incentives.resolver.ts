@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { errorSimplifier } from '../../../shared/errors.js';
-import { resolveReport1214Owner } from '../../report-1214/helpers/owner.helper.js';
+import { canReadTaxIncentives, resolveTaxIncentivesOwner } from '../helpers/owner.helper.js';
 import { normalizeTaxIncentiveRegimeInput } from '../helpers/tax-incentive-regime-input.helper.js';
 import { taxIncentivesForYear } from '../helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../providers/tax-incentives.provider.js';
@@ -39,7 +39,7 @@ export const taxIncentivesResolvers: TaxIncentivesModule.Resolvers = {
   Query: {
     taxIncentivesForYear: async (_, { ownerId: requestedOwnerId, year }, { injector }) => {
       try {
-        const ownerId = await resolveReport1214Owner(injector, requestedOwnerId, 'read');
+        const ownerId = await resolveTaxIncentivesOwner(injector, requestedOwnerId, 'read');
         const rows = await injector
           .get(TaxIncentivesProvider)
           .getRegimesByOwnerIdLoader.load(ownerId);
@@ -53,7 +53,7 @@ export const taxIncentivesResolvers: TaxIncentivesModule.Resolvers = {
     insertTaxIncentiveRegime: async (_, { ownerId: requestedOwnerId, input }, { injector }) => {
       try {
         // access first: a caller without it gets FORBIDDEN, not input errors
-        const ownerId = await resolveReport1214Owner(injector, requestedOwnerId, 'write');
+        const ownerId = await resolveTaxIncentivesOwner(injector, requestedOwnerId, 'write');
         const row = normalizeTaxIncentiveRegimeInput(input);
         const inserted = await injector.get(TaxIncentivesProvider).insertRegime(ownerId, row);
         return mapTaxIncentiveRegimeRow(inserted);
@@ -63,7 +63,7 @@ export const taxIncentivesResolvers: TaxIncentivesModule.Resolvers = {
     },
     updateTaxIncentiveRegime: async (_, { ownerId: requestedOwnerId, id, input }, { injector }) => {
       try {
-        const ownerId = await resolveReport1214Owner(injector, requestedOwnerId, 'write');
+        const ownerId = await resolveTaxIncentivesOwner(injector, requestedOwnerId, 'write');
         const row = normalizeTaxIncentiveRegimeInput(input);
         const updated = await injector.get(TaxIncentivesProvider).updateRegime(ownerId, id, row);
         if (!updated) {
@@ -76,7 +76,7 @@ export const taxIncentivesResolvers: TaxIncentivesModule.Resolvers = {
     },
     deleteTaxIncentiveRegime: async (_, { ownerId: requestedOwnerId, id }, { injector }) => {
       try {
-        const ownerId = await resolveReport1214Owner(injector, requestedOwnerId, 'write');
+        const ownerId = await resolveTaxIncentivesOwner(injector, requestedOwnerId, 'write');
         const deleted = await injector.get(TaxIncentivesProvider).deleteRegime(ownerId, id);
         if (!deleted) {
           throw notFound(id);
@@ -92,6 +92,10 @@ export const taxIncentivesResolvers: TaxIncentivesModule.Resolvers = {
   },
   AdminBusiness: {
     taxIncentiveRegimes: async (admin, _, { injector }) => {
+      // a caller without a role in this business sees no regimes, rather than failing `adminBusiness`
+      if (!(await canReadTaxIncentives(injector, admin.id))) {
+        return [];
+      }
       const rows = await injector
         .get(TaxIncentivesProvider)
         .getRegimesByOwnerIdLoader.load(admin.id.toLowerCase());

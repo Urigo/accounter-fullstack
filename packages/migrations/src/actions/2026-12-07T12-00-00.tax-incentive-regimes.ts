@@ -34,7 +34,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
 export default {
   name: '2026-12-07T12-00-00.tax-incentive-regimes.sql',
   run: ({ sql }) => sql`
-CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
 
 DO $$
 BEGIN

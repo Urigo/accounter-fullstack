@@ -1,3 +1,4 @@
+import { earliestNoticeDate } from '@accounter/opcn1214-generator';
 import type {
   TaxIncentiveRegimeProto,
   TaxIncentiveRegimeType,
@@ -32,8 +33,63 @@ const REGIME_ORDER: readonly TaxIncentiveRegimeType[] = [
   'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
 ];
 
-/** Form 1214 code 018 value for "approved / benefited / preferred / technological enterprise". */
-export const COMPANY_TYPE_CODE_018_ENTERPRISE = 2;
+/**
+ * Form 1214 code 018 (company type) values that are about a tax incentive regime, per `codes.csv`
+ * of the 2024 layout: 2 approved / benefited / preferred / technological enterprise, 5 approved or
+ * benefited enterprise in its last benefit year, 6 approved or benefited enterprise in the year
+ * before its last benefit year. (3 financial institution, 4 other and 7 house company are not
+ * regime facts and are never derived.)
+ */
+export const COMPANY_TYPE_CODE_018 = {
+  enterprise: 2,
+  legacyLastBenefitYear: 5,
+  legacyYearBeforeLastBenefitYear: 6,
+} as const;
+
+/** The 018 values that claim a regime. */
+export const COMPANY_TYPE_CODE_018_REGIME_VALUES: ReadonlySet<number> = new Set(
+  Object.values(COMPANY_TYPE_CODE_018),
+);
+
+const LEGACY_REGIMES: ReadonlySet<TaxIncentiveRegimeType> = new Set([
+  'APPROVED_ENTERPRISE',
+  'BENEFITED_ENTERPRISE',
+]);
+
+/** Whether every one of the (non-empty) regimes is a legacy approved / benefited regime. */
+export function onlyLegacyRegimes(active: readonly TaxIncentiveRegimeProto[]): boolean {
+  return active.length > 0 && active.every(r => LEGACY_REGIMES.has(r.regime));
+}
+
+/**
+ * Form 1214 code 018 for the active regimes of a year, the one place the mapping lives.
+ *
+ * - No regime active: `null`.
+ * - Only legacy approved / benefited regimes active: 5 when one of them ends this year
+ *   (`toYear === year`, its last benefit year), else 6 when one ends next year
+ *   (`toYear === year + 1`, the year before its last), else 2.
+ * - Any preferred or technology regime active: 2.
+ *
+ * TO CONFIRM WITH THE ACCOUNTANT: that the last benefit year of a legacy regime is its recorded
+ * `toYear`, and that 5 and 6 only apply when no newer regime is active.
+ */
+function deriveCompanyTypeCode018(
+  active: readonly TaxIncentiveRegimeProto[],
+  year: number,
+): number | null {
+  if (active.length === 0) {
+    return null;
+  }
+  if (onlyLegacyRegimes(active)) {
+    if (active.some(r => r.toYear === year)) {
+      return COMPANY_TYPE_CODE_018.legacyLastBenefitYear;
+    }
+    if (active.some(r => r.toYear === year + 1)) {
+      return COMPANY_TYPE_CODE_018.legacyYearBeforeLastBenefitYear;
+    }
+  }
+  return COMPANY_TYPE_CODE_018.enterprise;
+}
 
 /**
  * Form 1214 code 102 (benefit type) values, per `codes.csv` of the 2024 layout:
@@ -58,19 +114,19 @@ export function isRegimeActiveInYear(regime: TaxIncentiveRegimeProto, year: numb
  * Form 1214 code 102 for the active regimes of a year.
  *
  * Precedence, because the code holds a single value while regimes may overlap:
- * 1. Election year (2): an active regime whose `electionYear` is the report year. Codes 4 / 5 / 6
- *    describe the benefit claimed, but code 2 says the year is the election year, a fact the
- *    report must state; the form has no way to give both. This is the least certain mapping:
- *    confirm with the accountant whether an election-year report should carry 2 or the claimed
- *    benefit.
+ * 1. Election year (2): an active BENEFITED_ENTERPRISE whose `electionYear` is the report year
+ *    ("the report year is the election year" belongs to the benefited-enterprise election). The
+ *    election year of a preferred or technology regime does not trigger it: those keep 4 / 5 / 6.
+ *    TO CONFIRM WITH THE ACCOUNTANT: whether an election-year report carries 2 or the benefit.
  * 2. Preferred family and technology family both active: 6; only preferred: 4; only technology: 5.
- * 3. A legacy approved / benefited regime active: 1. The legacy regimes can overlap a preferred
- *    one during the transition; the preferred / technology codes win then, as they describe the
- *    current regime.
+ * 3. A legacy approved / benefited regime active: 1. TO CONFIRM WITH THE ACCOUNTANT: that an
+ *    approved enterprise also takes 1 ("benefits claimed as a benefited enterprise"). The legacy
+ *    regimes can overlap a preferred one during the transition; the preferred / technology codes
+ *    win then, as they describe the current regime.
  * 4. Otherwise `null`: no regime says anything about code 102.
  */
 function deriveBenefitTypeCode102(active: readonly TaxIncentiveRegimeProto[], year: number) {
-  if (active.some(r => r.electionYear === year)) {
+  if (active.some(r => r.regime === 'BENEFITED_ENTERPRISE' && r.electionYear === year)) {
     return BENEFIT_TYPE_CODE_102.electionYear;
   }
   const preferred = active.some(r => PREFERRED_REGIMES.has(r.regime));
@@ -101,8 +157,9 @@ function deriveBenefitTypeCode102(active: readonly TaxIncentiveRegimeProto[], ye
  *   of one enterprise are expected to agree; a conflict is not resolved here.
  * - Form 1214 defaults (see the fields of `TaxIncentivesDerivation`): 849 any regime active; 850 a
  *   preferred or special preferred regime active; 851/852 the `noticeDate` of an active
- *   `BENEFITED_ENTERPRISE` (the date is not derived when the row has none); code 018 = 2 when any
- *   regime is active; code 102 as in `deriveBenefitTypeCode102`. Everything is `false` / `null`
+ *   `BENEFITED_ENTERPRISE`, only when the row has one and it is not before the start of the tax
+ *   year (the bound the generator enforces, `earliestNoticeDate`); code 018 as in
+ *   `deriveCompanyTypeCode018`; code 102 as in `deriveBenefitTypeCode102`. Everything is `false` / `null`
  *   when nothing is active: the defaults never say "no benefits", they only say what the regimes
  *   support, so a caller keeps an unset declaration unset.
  * - Statutory rate: the lowest rate among the active regimes that have one
@@ -124,9 +181,17 @@ export function taxIncentivesForYear(
   );
   const developmentArea =
     activeRegimes.find(r => r.developmentArea !== null)?.developmentArea ?? null;
+  // Fields 851-852: the generator rejects a notice date before the start of the tax year
+  // (`main.beneficiaryEnterprise.noticeDateBeforeTaxYear`), and a regime stays active for years
+  // after its notice, so an older notice is not a default for this year.
+  const noticeDateBound = earliestNoticeDate(year);
   const beneficiaryEnterpriseNoticeDate =
-    activeRegimes.find(r => r.regime === 'BENEFITED_ENTERPRISE' && r.noticeDate !== null)
-      ?.noticeDate ?? null;
+    activeRegimes.find(
+      r =>
+        r.regime === 'BENEFITED_ENTERPRISE' &&
+        r.noticeDate !== null &&
+        r.noticeDate >= noticeDateBound,
+    )?.noticeDate ?? null;
 
   const rates = new Set<number>();
   for (const regime of activeRegimes) {
@@ -144,7 +209,7 @@ export function taxIncentivesForYear(
     claimsCapitalInvestmentLawBenefits: activeRegimes.length > 0,
     preferredEnterprise: activeRegimes.some(r => PREFERRED_REGIMES.has(r.regime)),
     beneficiaryEnterpriseNoticeDate,
-    companyTypeCode018: activeRegimes.length > 0 ? COMPANY_TYPE_CODE_018_ENTERPRISE : null,
+    companyTypeCode018: deriveCompanyTypeCode018(activeRegimes, year),
     benefitTypeCode102: deriveBenefitTypeCode102(activeRegimes, year),
     statutoryTaxRate: statutoryTaxRates[0] ?? null,
     statutoryTaxRates,

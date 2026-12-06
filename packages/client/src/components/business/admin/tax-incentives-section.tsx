@@ -4,7 +4,6 @@ import { useQuery } from 'urql';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -270,9 +269,10 @@ function TaxIncentivesCard({ adminBusinessId }: Props): ReactElement {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingNow}>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={deletingNow} onClick={onConfirmDelete}>
+            {/* a plain button: an AlertDialogAction closes the dialog even when the delete fails */}
+            <Button type="button" disabled={deletingNow} onClick={onConfirmDelete}>
               Delete
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
