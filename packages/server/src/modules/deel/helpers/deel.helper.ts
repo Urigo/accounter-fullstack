@@ -205,7 +205,8 @@ export async function uploadDeelInvoice(
       date: utcDateToTimelessDate(new Date(match.issued_at)),
       amount: Number(match.breakdown_total_payment_currency),
       currencyCode: match.breakdown_payment_currency as Currency,
-      vat: Number(match.vat_total),
+      // Deel documents the VAT total as nullable; a missing total is recorded as no VAT
+      vat: Number(match.vat_total ?? 0),
       chargeId,
       vatReportDateOverride: null,
       noVatAmount: null,
@@ -283,7 +284,8 @@ export function convertMatchToDeelInvoiceRecord(
     createdAt: match.created_at,
     currency: match.currency as Currency,
     deductions: match.breakdown_deductions,
-    deelFee: match.deel_fee,
+    // Deel documents the fee as optional and nullable, but the column is required: no fee is 0
+    deelFee: match.deel_fee ?? '0.00',
     documentId,
     documentType: match.document_type,
     dueDate: match.due_date,
@@ -309,7 +311,7 @@ export function convertMatchToDeelInvoiceRecord(
     vatPercentage: nullifyEmptyStrings(match.vat_percentage),
     vatTotal: match.vat_total,
     work: match.breakdown_work,
-    recipientLegalEntityId: match.recipient_legal_entity_id,
+    recipientLegalEntityId: match.recipient_legal_entity_id ?? null,
   };
 }
 

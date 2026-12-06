@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEEL_PAYMENT_METHOD_TYPES, retrievePaymentReceiptsSchema } from '../schemas.js';
+import {
+  DEEL_PAYMENT_METHOD_TYPES,
+  retrieveInvoicesSchema,
+  retrievePaymentBreakdownSchema,
+  retrievePaymentReceiptsSchema,
+} from '../schemas.js';
 
 const unusedFunds = { amount: '0.00', original_amount: null, original_currency: null };
 
@@ -91,5 +96,130 @@ describe('retrievePaymentReceiptsSchema', () => {
       payload({ workers: [{ id: null, contract_id: 'contract-1', picUrl: null }] }),
     );
     expect(parsed.data.rows[0].workers?.[0].id).toBeNull();
+  });
+});
+
+function invoicesPayload(row: Record<string, unknown> = {}) {
+  return {
+    data: [
+      {
+        id: 'invoice-1',
+        amount: '100.00',
+        billing_type: 'WORK',
+        contract_id: 'contract-1',
+        created_at: '2026-01-01T00:00:00.000Z',
+        currency: 'USD',
+        deel_fee: '0.00',
+        document_type: 'INVOICE',
+        due_date: '2026-01-10T00:00:00.000Z',
+        is_overdue: false,
+        issued_at: '2026-01-01T00:00:00.000Z',
+        label: 'INV-1',
+        paid_at: '2026-01-05T00:00:00.000Z',
+        status: 'paid',
+        total: '100.00',
+        vat_id: '',
+        vat_percentage: '',
+        vat_total: '0.00',
+        recipient_legal_entity_id: '00000000-0000-4000-8000-000000000001',
+        ...row,
+      },
+    ],
+    page: { total_rows: 1, items_per_page: 50, offset: 0 },
+  };
+}
+
+describe('retrieveInvoicesSchema', () => {
+  it.each(['12.50', '0.00', null, undefined])('accepts the Deel fee %j', deelFee => {
+    const parsed = retrieveInvoicesSchema.parse(invoicesPayload({ deel_fee: deelFee }));
+    expect(parsed.data[0].deel_fee).toBe(deelFee);
+  });
+
+  it.each(['21.00', '0.00', null])('accepts the VAT total %j', vatTotal => {
+    const parsed = retrieveInvoicesSchema.parse(invoicesPayload({ vat_total: vatTotal }));
+    expect(parsed.data[0].vat_total).toBe(vatTotal);
+  });
+
+  it.each(['00000000-0000-4000-8000-000000000002', undefined])(
+    'accepts the recipient legal entity %j',
+    recipient => {
+      const parsed = retrieveInvoicesSchema.parse(
+        invoicesPayload({ recipient_legal_entity_id: recipient }),
+      );
+      expect(parsed.data[0].recipient_legal_entity_id).toBe(recipient);
+    },
+  );
+
+  it('rejects a recipient legal entity that cannot be stored as a UUID', () => {
+    expect(() =>
+      retrieveInvoicesSchema.parse(invoicesPayload({ recipient_legal_entity_id: 'entity-1' })),
+    ).toThrow();
+  });
+});
+
+function breakdownPayload(row: Record<string, unknown> = {}) {
+  return {
+    data: [
+      {
+        adjustment: '0.00',
+        approve_date: '',
+        approvers: '',
+        bonus: '0.00',
+        commissions: '0.00',
+        contract_country: 'US',
+        contract_id: null,
+        contract_start_date: '',
+        contract_type: 'ongoing_time_based',
+        contractor_email: 'worker@example.com',
+        contractor_employee_name: 'Sample Worker',
+        contractor_pic_url: null,
+        contractor_unique_identifier: '',
+        currency: 'USD',
+        date: '2026-01-01T00:00:00.000Z',
+        deductions: '0.00',
+        expenses: '0.00',
+        frequency: 'monthly',
+        general_ledger_account: '',
+        group_id: '',
+        invoice_id: 'invoice-1',
+        others: '0.00',
+        overtime: '0.00',
+        payment_currency: 'USD',
+        payment_date: '2026-01-02T00:00:00.000Z',
+        pro_rata: '0.00',
+        processing_fee: '0.00',
+        work: '100.00',
+        total: '100.00',
+        total_payment_currency: '100.00',
+        ...row,
+      },
+    ],
+  };
+}
+
+describe('retrievePaymentBreakdownSchema', () => {
+  it('accepts non-zero adjustments, bonuses, commissions, deductions and overtime', () => {
+    const amounts = {
+      adjustment: '-10.00',
+      bonus: '250.00',
+      commissions: '35.50',
+      deductions: '12.00',
+      overtime: '80.00',
+    };
+    const parsed = retrievePaymentBreakdownSchema.parse(breakdownPayload(amounts));
+    expect(parsed.data[0]).toMatchObject(amounts);
+  });
+
+  it('accepts a contract id and an avatar URL', () => {
+    const parsed = retrievePaymentBreakdownSchema.parse(
+      breakdownPayload({
+        contract_id: 'contract-1',
+        contractor_pic_url: 'https://example.com/avatar.png',
+      }),
+    );
+    expect(parsed.data[0]).toMatchObject({
+      contract_id: 'contract-1',
+      contractor_pic_url: 'https://example.com/avatar.png',
+    });
   });
 });

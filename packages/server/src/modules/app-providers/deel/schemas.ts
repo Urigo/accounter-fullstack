@@ -15,9 +15,7 @@ const invoiceSchema = z
       .datetime() // NOTE: by docs, nullable
       .describe('Date and time when the invoice was created (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
     currency: z.string().length(3).describe('Three-letter currency code for the invoice.'), // example: "GBP",
-    deel_fee: z
-      .literal('0.00') // NOTE: by docs, nullable & optional
-      .describe('Fee charged by Deel.'),
+    deel_fee: z.string().nullish().describe('Fee charged by Deel.'),
     document_type: z.enum(['INVOICE', 'FUNDING_STATEMENT']),
     due_date: z
       .union([z.literal(''), z.iso.datetime()]) // NOTE: by docs, nullable
@@ -104,8 +102,11 @@ const invoiceSchema = z
     // type: z.string().nullable().optional().describe('Type of the invoice.'),
     vat_id: z.literal('').describe('VAT identification number related to the invoice.'), // example: "string",
     vat_percentage: z.literal('').describe('Percentage of VAT charged on the invoice.'), // example: "21",
-    vat_total: z.literal('0.00').describe('Total amount of VAT charged on the invoice.'), // example: "210",
-    recipient_legal_entity_id: z.literal('1dee10b1-105b-4dc7-bcdb-5ed5c52ba868'), // TODO: replace with DB variable instead of hardcoding
+    vat_total: z.string().nullable().describe('Total amount of VAT charged on the invoice.'), // example: "210",
+    recipient_legal_entity_id: z
+      .guid() // NOTE: by docs, a plain string; stored in a UUID column
+      .optional()
+      .describe('Unique identifier for the recipient legal entity'),
   })
   .strict();
 
@@ -392,30 +393,30 @@ export type RetrievePaymentReceipts = z.infer<typeof retrievePaymentReceiptsSche
 
 const paymentBreakdownRecordSchema = z
   .object({
-    adjustment: z.literal('0.00').describe('Adjustment amount for the payment.'),
+    adjustment: z.string().describe('Adjustment amount for the payment.'),
     approve_date: z
       .union([z.literal(''), z.iso.datetime()])
       .describe('The date when the payment was approved.'),
     approvers: z.string().describe('Approvers of the payment breakdown.'),
-    bonus: z.literal('0.00').describe('Bonus payment amount.'),
-    commissions: z.literal('0.00').describe('Commissions included in the payment.'),
+    bonus: z.string().describe('Bonus payment amount.'),
+    commissions: z.string().describe('Commissions included in the payment.'),
     contract_country: z
       .union([z.literal(''), z.string().length(2)])
       .describe('Country where the contract is associated.'),
-    contract_id: z.null(),
+    contract_id: z.string().nullable().describe('Unique identifier of the related contract.'),
     contract_start_date: z
       .union([z.iso.datetime(), z.literal('')])
       .describe('Start date of the contract.'),
     contract_type: z.string(),
     contractor_email: z.union([z.literal(''), z.email()]).describe("Worker's email address."),
     contractor_employee_name: z.string().describe("Worker's name."),
-    contractor_pic_url: z.null(),
+    contractor_pic_url: z.string().nullable().describe("URL to the worker's avatar."),
     contractor_unique_identifier: z
       .union([z.literal(''), z.uuid()])
       .describe("Worker's unique identifier as a UUID."),
     currency: z.string().describe('Currency code used for this payment.'),
     date: z.iso.datetime().describe('The date associated with the payment breakdown.'),
-    deductions: z.literal('0.00').describe('Deductions from the payment.'),
+    deductions: z.string().describe('Deductions from the payment.'),
     expenses: z.string().describe('Expenses related to the payment.'),
     frequency: z
       .enum(['', 'hourly', 'daily', 'weekly', 'biweekly', 'semimonthly', 'monthly', 'custom'])
@@ -424,7 +425,7 @@ const paymentBreakdownRecordSchema = z
     group_id: z.string(),
     invoice_id: z.string().describe('Invoice number associated with the payment.'),
     others: z.string().describe('Other payment amounts.'),
-    overtime: z.literal('0.00').describe('Overtime payment amount.'),
+    overtime: z.string().describe('Overtime payment amount.'),
     payment_currency: z.string().describe('Currency in which the payment was made.'),
     payment_date: z.iso.datetime().describe('The date the payment was made.'),
     pro_rata: z.string().describe('Pro-rated payment amount.'),

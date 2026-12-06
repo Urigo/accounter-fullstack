@@ -140,6 +140,34 @@ describe('convertMatchToDeelInvoiceRecord', () => {
   it("links a worker's invoice to their contract", () => {
     expect(convertMatchToDeelInvoiceRecord(match({}), 'document-1').contractId).toBe('contract-1');
   });
+
+  it('keeps the Deel fee, VAT total and recipient legal entity Deel sends', () => {
+    const record = convertMatchToDeelInvoiceRecord(
+      match({
+        deel_fee: '12.50',
+        vat_total: '21.00',
+        recipient_legal_entity_id: '00000000-0000-4000-8000-000000000001',
+      }),
+      'document-1',
+    );
+    expect(record).toMatchObject({
+      deelFee: '12.50',
+      vatTotal: '21.00',
+      recipientLegalEntityId: '00000000-0000-4000-8000-000000000001',
+    });
+  });
+
+  it('stores a missing Deel fee as 0 and a missing recipient legal entity as null', () => {
+    const record = convertMatchToDeelInvoiceRecord(
+      match({ deel_fee: null, vat_total: null, recipient_legal_entity_id: undefined }),
+      'document-1',
+    );
+    expect(record).toMatchObject({
+      deelFee: '0.00',
+      vatTotal: null,
+      recipientLegalEntityId: null,
+    });
+  });
 });
 
 describe('fetchReceipts', () => {
