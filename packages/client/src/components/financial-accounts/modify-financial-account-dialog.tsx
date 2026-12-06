@@ -86,7 +86,7 @@ const financialAccountSchema = z
   .superRefine((values, context) => {
     // An account has one tax category per currency: the server refuses a second row for it.
     const seen = new Set<string>();
-    values.currencies.forEach(({ currency }, index) => {
+    for (const [index, { currency }] of values.currencies.entries()) {
       if (seen.has(currency)) {
         context.addIssue({
           code: 'custom',
@@ -95,7 +95,7 @@ const financialAccountSchema = z
         });
       }
       seen.add(currency);
-    });
+    }
 
     if (values.type !== FinancialAccountType.BankAccount) return;
     for (const [field, label] of [
