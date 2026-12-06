@@ -36,7 +36,11 @@ export interface StepAction {
   openInNewTab?: boolean;
   onClick?: () => void;
   disabled?: boolean;
+  /** The target has no screen yet: render disabled with a "Not available yet" hint */
+  unavailable?: boolean;
 }
+
+export const UNAVAILABLE_ACTION_HINT = 'Not available yet';
 
 export const getStatusIcon = (status: StepStatus) => {
   switch (status) {
@@ -168,16 +172,18 @@ export function BaseStepCard({
           <CardContent className="pt-0">
             <div className="flex flex-wrap gap-2">
               {actions.map((action, index) => {
+                const isDisabled = action.disabled || action.unavailable || disabled;
                 return (
                   <Button
                     key={index}
                     variant="outline"
                     size="sm"
-                    disabled={action.disabled || disabled}
+                    disabled={isDisabled}
+                    title={action.unavailable ? UNAVAILABLE_ACTION_HINT : undefined}
                     onClick={action.onClick}
-                    asChild={!!action.href && !disabled && !action.disabled}
+                    asChild={!!action.href && !isDisabled}
                   >
-                    {action.href ? (
+                    {action.href && !action.unavailable ? (
                       <a
                         href={action.href}
                         {...(action.openInNewTab
@@ -187,7 +193,14 @@ export function BaseStepCard({
                         {action.label}
                       </a>
                     ) : (
-                      action.label
+                      <>
+                        {action.label}
+                        {action.unavailable && (
+                          <span className="ml-1.5 text-xs text-muted-foreground">
+                            ({UNAVAILABLE_ACTION_HINT})
+                          </span>
+                        )}
+                      </>
                     )}
                   </Button>
                 );

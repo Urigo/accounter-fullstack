@@ -118,6 +118,10 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
   return queryParams;
 }
 
+function withYearParam(path: string, year?: number): string {
+  return year ? `${path}?year=${year}` : path;
+}
+
 /** The `?tab=` values of the tax category page */
 export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance', 'businesses'] as const;
 export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
@@ -273,6 +277,13 @@ export const ROUTES = {
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    /**
+     * Form 901א. NOT REGISTERED in `router/config.tsx` yet: the screen
+     * (`components/screens/reports/form-901a-report/`) lands in a later PR, which registers the
+     * route and flips `FORM_901A` in `AVAILABLE_AUDIT_LINKS` (annual-audit/audit-links.ts).
+     * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
+     */
+    FORM_901A: (year?: number) => (year ? `/reports/901a?year=${year}` : '/reports/901a'),
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
@@ -284,6 +295,22 @@ export const ROUTES = {
     CPI_CALCULATOR: '/reports/cpi-calculator',
     SECURITIES_SEMI_ANNUAL: '/reports/securities-semi-annual',
     VALIDATE_REPORTS: '/reports/validate-reports',
+  },
+
+  /**
+   * Targets of annual-audit steps whose screens don't exist yet. None of these is registered in
+   * `router/config.tsx`, so the audit screen shows their links disabled until one is (see
+   * `AVAILABLE_AUDIT_LINKS` in annual-audit/audit-links.ts). Register the route, then flip the flag.
+   */
+  PLANNED: {
+    FINANCIAL_REPORTS: (year?: number) => withYearParam('/reports/financial', year),
+    FORM_973: (year?: number) => withYearParam('/reports/973', year),
+    DIVIDEND_1214B: (year?: number) => withYearParam('/reports/dividend-1214b', year),
+    COMPARE_TAX_EXPENSES: (year?: number) => withYearParam('/tax/compare-expenses', year),
+    SIGNING_PREPARE: (year?: number) => withYearParam('/signing/prepare', year),
+    SIGNING_DIGITAL: (year?: number) => withYearParam('/signing/digital', year),
+    FILING_PREPARE: (year?: number) => withYearParam('/filing/prepare', year),
+    FILING_SUBMIT: (year?: number) => withYearParam('/filing/submit', year),
   },
 
   BANK_DEPOSITS: {
