@@ -146,6 +146,21 @@ export const MissingAccountSchema = z.object({
 
 export type MissingAccount = z.infer<typeof MissingAccountSchema>;
 
+/**
+ * Whether two refused accounts are the same one: the same type and number, and the same bank and
+ * branch where both name them. A number can be set up at more than one branch (Poalim, Discount),
+ * and each of those needs its own fix; an upload that names no branch matches any.
+ */
+export function isSameMissingAccount(a: MissingAccount, b: MissingAccount): boolean {
+  const agree = (x: number | null, y: number | null) => x === null || y === null || x === y;
+  return (
+    a.type === b.type &&
+    a.number === b.number &&
+    agree(a.bankNumber, b.bankNumber) &&
+    agree(a.branchNumber, b.branchNumber)
+  );
+}
+
 export const MissingAccountsSchema = z.object({
   /** The business the API key uploads for, which the accounts belong to. */
   businessId: z.string(),

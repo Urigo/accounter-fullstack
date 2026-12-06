@@ -82,7 +82,9 @@ export function MissingAccountsPanel({
               : buildCreateAccountUrl(accounterWebUrl, missing.businessId, account);
           }
           return (
-            <li key={`${account.type}-${account.number}`}>
+            <li
+              key={`${account.type}-${account.number}-${account.bankNumber}-${account.branchNumber}`}
+            >
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <span>
                   {describe(account)}

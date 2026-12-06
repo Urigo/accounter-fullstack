@@ -121,6 +121,7 @@ describe('scrapeLeumi with an account gate', () => {
     expect(emitted.filter(m => m.type === 'task-account-vault-checked')).toEqual([
       { type: 'task-account-vault-checked', sourceId: 'leumi-1', accountId: '801-222', status: 'ignored' },
       { type: 'task-account-vault-checked', sourceId: 'leumi-1', accountId: '333', status: 'ignored' },
+      { type: 'task-account-vault-checked', sourceId: 'leumi-1', accountId: '9999', status: 'ignored' },
     ]);
   });
 

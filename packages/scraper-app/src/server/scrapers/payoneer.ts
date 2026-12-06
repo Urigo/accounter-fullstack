@@ -85,7 +85,15 @@ export async function scrapePayoneer(
       const ignored = await gate([
         { sourceType: 'payoneer', payload: [{ accountId: scraper.accountId }] },
       ]);
-      if (ignored.has(scraper.accountId)) return { accountId: scraper.accountId, items: [] };
+      if (ignored.has(scraper.accountId)) {
+        emit({
+          type: 'task-account-vault-checked',
+          sourceId: creds.id,
+          accountId: scraper.accountId,
+          status: 'ignored',
+        });
+        return { accountId: scraper.accountId, items: [] };
+      }
     }
 
     emit({ type: 'task-month-fetching', sourceId: creds.id, month: PAYONEER_PROGRESS_KEY });

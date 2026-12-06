@@ -1,6 +1,7 @@
 import { ClientError } from 'graphql-request';
 import { z } from 'zod';
 import {
+  isSameMissingAccount,
   MissingAccountReasonSchema,
   type MissingAccount,
   type MissingAccounts,
@@ -88,8 +89,7 @@ function missingAccountsOf(
     for (const account of refused) {
       const number = account.accountNumber;
       if (number == null) continue;
-      if (accounts.some(a => a.number === number && a.type === type)) continue;
-      accounts.push({
+      const missing: MissingAccount = {
         type,
         number,
         bankNumber: account.bankNumber ?? null,
@@ -98,7 +98,9 @@ function missingAccountsOf(
         suggestedName: type === 'CREDIT_CARD' ? `Card ${number}` : `Account ${number}`,
         reason: account.reason,
         ...(account.setUpAs && { setUpAs: account.setUpAs }),
-      });
+      };
+      if (accounts.some(a => isSameMissingAccount(a, missing))) continue;
+      accounts.push(missing);
     }
   }
   return businessId && accounts.length > 0 ? { businessId, accounts } : undefined;

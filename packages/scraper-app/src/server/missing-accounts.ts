@@ -1,4 +1,8 @@
-import type { MissingAccount, MissingAccounts } from '../shared/ws-protocol.js';
+import {
+  isSameMissingAccount,
+  type MissingAccount,
+  type MissingAccounts,
+} from '../shared/ws-protocol.js';
 import { UploadError } from './graphql/upload-error.js';
 import {
   LEUMI_BANK_NUMBER,
@@ -34,7 +38,7 @@ export function combineMissingAccounts(errors: readonly UploadError[]): MissingA
 
   const accounts: MissingAccount[] = [];
   for (const account of missing.flatMap(m => m.accounts)) {
-    if (!accounts.some(a => a.type === account.type && a.number === account.number)) {
+    if (!accounts.some(a => isSameMissingAccount(a, account))) {
       accounts.push(account);
     }
   }
