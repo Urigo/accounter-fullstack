@@ -99,6 +99,47 @@ export const TaskDoneSchema = z.object({
 
 export type TaskDoneMessage = z.infer<typeof TaskDoneSchema>;
 
+/**
+ * Why the server refused an account (`ACCOUNT_NOT_SET_UP`): it isn't in Accounter at all, it is
+ * there without bank details, or its bank details name another bank or branch.
+ */
+export const MissingAccountReasonSchema = z.enum([
+  'NOT_SET_UP',
+  'NO_BANK_DETAILS',
+  'BANK_BRANCH_MISMATCH',
+]);
+
+export type MissingAccountReason = z.infer<typeof MissingAccountReasonSchema>;
+
+/**
+ * An account or card the Accounter server refused an upload for because it isn't set up there
+ * (`ACCOUNT_NOT_SET_UP`), with what the scraper knows to fill in Accounter's "New Account" form.
+ */
+export const MissingAccountSchema = z.object({
+  type: z.enum(['BANK_ACCOUNT', 'CREDIT_CARD']),
+  /** Exactly as the server looks it up, so the account must be created with this number. */
+  number: z.string(),
+  bankNumber: z.number().nullable(),
+  branchNumber: z.number().nullable(),
+  /** Currencies seen on its transactions; each needs a tax category in Accounter. */
+  currencies: z.array(z.string()),
+  suggestedName: z.string(),
+  /** Only `NOT_SET_UP` is fixed by creating the account; the others by editing its bank details. */
+  reason: MissingAccountReasonSchema,
+  /** For `BANK_BRANCH_MISMATCH`: the bank details the account is set up with in Accounter. */
+  setUpAs: z.array(z.object({ bankNumber: z.number(), branchNumber: z.number() })).optional(),
+});
+
+export type MissingAccount = z.infer<typeof MissingAccountSchema>;
+
+export const MissingAccountsSchema = z.object({
+  /** The business the API key uploads for, which the accounts belong to. */
+  businessId: z.string(),
+  accounts: z.array(MissingAccountSchema).min(1),
+});
+
+export type MissingAccounts = z.infer<typeof MissingAccountsSchema>;
+
 export const TaskErrorSchema = z.object({
   type: z.literal('task-error'),
   sourceId: z.string(),
@@ -106,6 +147,8 @@ export const TaskErrorSchema = z.object({
   stack: z.string().optional(),
   /** Human-readable supporting lines (error code, server hint), shown instead of the stack. */
   details: z.string().optional(),
+  /** Set when the upload was refused for accounts that aren't set up in Accounter. */
+  missingAccounts: MissingAccountsSchema.optional(),
 });
 
 export type TaskErrorMessage = z.infer<typeof TaskErrorSchema>;
