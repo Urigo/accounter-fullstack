@@ -65,4 +65,13 @@ describe('buildAccountsTabUrl', () => {
     );
     expect(buildAccountsTabUrl('ftp://example.com', 'biz-1')).toBeNull();
   });
+
+  it('keeps the sub-path of an address that has a query or a fragment, and drops those', () => {
+    expect(buildAccountsTabUrl('https://example.com/accounter?x=1', 'biz-1')).toBe(
+      'https://example.com/accounter/businesses/biz-1?tab=accounts',
+    );
+    expect(buildAccountsTabUrl('https://example.com/accounter/#/', 'biz-1')).toBe(
+      'https://example.com/accounter/businesses/biz-1?tab=accounts',
+    );
+  });
 });
