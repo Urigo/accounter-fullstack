@@ -18,7 +18,6 @@ function payload(row: Record<string, unknown> = {}) {
           deel_granted_credits_used: unusedFunds,
           eor_early_invoicing_funds_used: unusedFunds,
           general_funds_used: unusedFunds,
-          invoices: [{ id: 'invoice-1' }],
           label: 'Payment',
           paid_at: '2026-01-02T00:00:00.000Z',
           payment_currency: 'USD',
@@ -27,7 +26,6 @@ function payload(row: Record<string, unknown> = {}) {
           total: '100.00',
           total_due: '100.00',
           status: 'paid',
-          workers: [{ id: 'worker-1', contract_id: 'contract-1', picUrl: null }],
           timezone: null,
           deel_reference: null,
           ...row,
@@ -91,11 +89,48 @@ describe('retrievePaymentReceiptsSchema', () => {
     expect(parsed.data.has_more).toBe(expected);
   });
 
-  it('accepts a worker without an id', () => {
+  it('accepts a receipt with only the fields the sync keys on, as the docs make all optional', () => {
+    const parsed = retrievePaymentReceiptsSchema.parse({
+      data: { rows: [{ id: 'payment-1', status: 'paid' }] },
+    });
+    expect(parsed.data.rows).toEqual([{ id: 'payment-1', status: 'paid' }]);
+    expect(parsed.data.next_cursor).toBeUndefined();
+  });
+
+  it('requires the id and status the sync keys on', () => {
+    expect(() =>
+      retrievePaymentReceiptsSchema.parse({ data: { rows: [{ status: 'paid' }] } }),
+    ).toThrow();
+    expect(() =>
+      retrievePaymentReceiptsSchema.parse({ data: { rows: [{ id: 'payment-1' }] } }),
+    ).toThrow();
+  });
+
+  it('drops fields it does not list, such as the invoices and workers older versions sent', () => {
     const parsed = retrievePaymentReceiptsSchema.parse(
-      payload({ workers: [{ id: null, contract_id: 'contract-1', picUrl: null }] }),
+      payload({
+        invoices: [{ id: 'invoice-1' }],
+        workers: [{ id: 'worker-1', contract_id: 'contract-1', picUrl: null }],
+        some_new_field: 'value',
+      }),
     );
-    expect(parsed.data.rows[0].workers?.[0].id).toBeNull();
+    expect(parsed.data.rows[0]).not.toHaveProperty('invoices');
+    expect(parsed.data.rows[0]).not.toHaveProperty('workers');
+    expect(parsed.data.rows[0]).not.toHaveProperty('some_new_field');
+  });
+
+  it('accepts a stablecoin payment currency', () => {
+    const parsed = retrievePaymentReceiptsSchema.parse(
+      payload({
+        payment_currency: 'USDC',
+        general_funds_used: {
+          amount: '50.00',
+          original_amount: '50.00',
+          original_currency: 'USDC',
+        },
+      }),
+    );
+    expect(parsed.data.rows[0].payment_currency).toBe('USDC');
   });
 });
 
@@ -154,6 +189,28 @@ describe('retrieveInvoicesSchema', () => {
     expect(() =>
       retrieveInvoicesSchema.parse(invoicesPayload({ recipient_legal_entity_id: 'entity-1' })),
     ).toThrow();
+  });
+
+  it('accepts the credited status', () => {
+    const parsed = retrieveInvoicesSchema.parse(invoicesPayload({ status: 'credited' }));
+    expect(parsed.data[0].status).toBe('credited');
+  });
+
+  it('accepts a null VAT id and percentage', () => {
+    const parsed = retrieveInvoicesSchema.parse(
+      invoicesPayload({ vat_id: null, vat_percentage: null }),
+    );
+    expect(parsed.data[0]).toMatchObject({ vat_id: null, vat_percentage: null });
+  });
+
+  it('accepts the page cursor and drops fields it does not list', () => {
+    const payload = invoicesPayload({ some_new_field: 'value' });
+    const parsed = retrieveInvoicesSchema.parse({
+      ...payload,
+      page: { ...payload.page, cursor: 'cursor-1', items_per_page: 250 },
+    });
+    expect(parsed.page.cursor).toBe('cursor-1');
+    expect(parsed.data[0]).not.toHaveProperty('some_new_field');
   });
 });
 
@@ -221,5 +278,17 @@ describe('retrievePaymentBreakdownSchema', () => {
       contract_id: 'contract-1',
       contractor_pic_url: 'https://example.com/avatar.png',
     });
+  });
+
+  it('reads a null contract type as no contract type', () => {
+    const parsed = retrievePaymentBreakdownSchema.parse(breakdownPayload({ contract_type: null }));
+    expect(parsed.data[0].contract_type).toBe('');
+  });
+
+  it('drops fields it does not list', () => {
+    const parsed = retrievePaymentBreakdownSchema.parse(
+      breakdownPayload({ some_new_field: 'value' }),
+    );
+    expect(parsed.data[0]).not.toHaveProperty('some_new_field');
   });
 });

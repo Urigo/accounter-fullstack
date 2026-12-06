@@ -25,6 +25,26 @@ export const MAX_PAGES = 1000;
 /** Invoices requested per page of `GET /invoices` */
 export const INVOICES_PAGE_SIZE = 50;
 
+/**
+ * The API version each endpoint is called with, sent as `X-Version`
+ * (https://developer.deel.com/api/api-versioning). Deel versions endpoints one by one and answers
+ * 400 to a version an endpoint does not publish, so each is pinned to the newest stable version its
+ * reference lists (https://developer.deel.com/api/stable/reference/endpoints/accounting/llms.txt),
+ * the one its schema in `schemas.ts` follows. Without the header Deel serves the oldest version
+ * that is not sunset, whose response can differ from the one the schema expects.
+ *
+ * `GET /contracts/{contract_id}` is not listed: its reference page carries no version and documents
+ * no `X-Version` header, and it is only read to describe a contract missing from the DB.
+ */
+export const DEEL_API_VERSIONS = {
+  paymentReceipts: '2026-07-06',
+  paymentBreakdown: '2026-01-01',
+  invoices: '2026-01-01',
+  invoiceDownload: '2026-01-01',
+} as const;
+
+type DeelApiVersion = (typeof DEEL_API_VERSIONS)[keyof typeof DEEL_API_VERSIONS];
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -62,20 +82,32 @@ export class DeelClientProvider {
     return token;
   }
 
+  private async requestHeaders(version?: DeelApiVersion): Promise<Record<string, string>> {
+    return {
+      accept: 'application/json',
+      authorization: `Bearer ${await this.getApiToken()}`,
+      ...(version ? { 'x-version': version } : {}),
+    };
+  }
+
   /**
-   * All payment receipts of the last year. Follows Deel's cursor until it reports no more pages.
+   * All paid payment receipts of the last year. Follows Deel's cursor until it reports no more
+   * pages.
    */
   public async getPaymentReceipts(): Promise<PaymentReceipts[]> {
     try {
-      const apiToken = await this.getApiToken();
+      const headers = await this.requestHeaders(DEEL_API_VERSIONS.paymentReceipts);
       const queryVars: {
         date_from: TimelessDateString;
         date_to: TimelessDateString;
         currencies?: Currency;
         entities?: 'company' | 'individual';
+        statuses?: 'paid' | 'processing';
       } = {
         date_from: addYearsToTimelessDate(todayTimelessDate(), -1),
         date_to: todayTimelessDate(),
+        // only completed payments are synced; `fetchReceipts` filters again in case Deel ignores this
+        statuses: 'paid',
       };
       const receipts: PaymentReceipts[] = [];
       const seenCursors = new Set<string>();
@@ -89,12 +121,7 @@ export class DeelClientProvider {
         if (cursor) {
           url.searchParams.set('cursor', cursor);
         }
-        const res = await fetch(url, {
-          headers: {
-            accept: 'application/json',
-            authorization: `Bearer ${apiToken}`,
-          },
-        });
+        const res = await fetch(url, { headers });
 
         if (!res.ok) {
           console.error(await res.text());
@@ -138,10 +165,7 @@ export class DeelClientProvider {
     try {
       const url = new URL(`${this.host}/payments/${paymentId}/breakdown`);
       const res = await fetch(url, {
-        headers: {
-          accept: 'application/json',
-          authorization: `Bearer ${await this.getApiToken()}`,
-        },
+        headers: await this.requestHeaders(DEEL_API_VERSIONS.paymentBreakdown),
       });
 
       if (!res.ok) {
@@ -172,7 +196,7 @@ export class DeelClientProvider {
   public async getSalaryInvoices() {
     const invoices: Invoice[] = [];
     try {
-      const apiToken = await this.getApiToken();
+      const headers = await this.requestHeaders(DEEL_API_VERSIONS.invoices);
       const queryVars: {
         issued_from_date?: TimelessDateString;
         issued_to_date?: TimelessDateString;
@@ -189,12 +213,7 @@ export class DeelClientProvider {
         for (const [key, value] of Object.entries({ ...queryVars, offset })) {
           url.searchParams.set(key, String(value));
         }
-        const res = await fetch(url, {
-          headers: {
-            accept: 'application/json',
-            authorization: `Bearer ${apiToken}`,
-          },
-        });
+        const res = await fetch(url, { headers });
 
         if (!res.ok) {
           console.error(await res.text());
@@ -243,10 +262,7 @@ export class DeelClientProvider {
     try {
       const url = new URL(`${this.host}/invoices/${id}/download`);
       const res = await fetch(url, {
-        headers: {
-          accept: 'application/json',
-          authorization: `Bearer ${await this.getApiToken()}`,
-        },
+        headers: await this.requestHeaders(DEEL_API_VERSIONS.invoiceDownload),
       });
 
       if (!res.ok) {
@@ -281,12 +297,8 @@ export class DeelClientProvider {
   public async getContractDetails(contractId: string) {
     try {
       const url = new URL(`${this.host}/contracts/${contractId}`);
-      const res = await fetch(url, {
-        headers: {
-          accept: 'application/json',
-          authorization: `Bearer ${await this.getApiToken()}`,
-        },
-      });
+      // unversioned: see `DEEL_API_VERSIONS`
+      const res = await fetch(url, { headers: await this.requestHeaders() });
 
       if (!res.ok) {
         console.error(await res.text());

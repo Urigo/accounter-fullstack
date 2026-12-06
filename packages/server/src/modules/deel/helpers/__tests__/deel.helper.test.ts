@@ -2,10 +2,13 @@ import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
 import { DeelClientProvider } from '../../../app-providers/deel/deel-client.provider.js';
 import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
+import { DeelInvoicesProvider } from '../../providers/deel-invoices.provider.js';
 import {
   convertMatchToDeelInvoiceRecord,
   fetchReceipts,
+  getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
+  getReceiptContractIds,
   matchInvoicesWithPayments,
   type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
@@ -167,6 +170,50 @@ describe('convertMatchToDeelInvoiceRecord', () => {
       vatTotal: null,
       recipientLegalEntityId: null,
     });
+  });
+});
+
+describe('getReceiptContractIds', () => {
+  it("collects each worker contract a receipt paid, once, without Deel's fees", () => {
+    const matches = [
+      match({ id: 'a', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
+      match({ id: 'b', contract_id: 'contract-2', breakdown_receipt_id: 'r-1' }),
+      match({ id: 'c', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
+      match({ id: 'd', contract_id: null, breakdown_receipt_id: 'r-1' }),
+      match({ id: 'e', contract_id: 'contract-3', breakdown_receipt_id: 'r-2' }),
+      { ...feeRow, contract_id: 'contract-4', breakdown_receipt_id: 'r-1' },
+    ];
+
+    expect(getReceiptContractIds(matches, 'r-1')).toEqual(['contract-1', 'contract-2']);
+    expect(getReceiptContractIds(matches, 'r-3')).toEqual([]);
+  });
+});
+
+describe('getChargeMatchesForPayments', () => {
+  it("maps a charged receipt's invoices through its breakdown and lists the receipts without a charge", async () => {
+    const receipts = [
+      { id: 'r-old', status: 'paid' },
+      { id: 'r-new', status: 'paid' },
+    ] as PaymentReceipts[];
+    const breakdowns = [
+      { invoice_id: 'invoice-a', receipt_id: 'r-old' },
+      { invoice_id: 'invoice-b', receipt_id: 'r-new' },
+    ] as DecoratedPaymentBreakdown[];
+    const invoicesProvider = {
+      getReceiptToCharge: async () => new Map([['r-old', 'charge-1']]),
+    };
+    const injector = {
+      get: (token: unknown) => (token === DeelInvoicesProvider ? invoicesProvider : undefined),
+    } as unknown as Injector;
+
+    const { invoiceChargeMap, newReceipts } = await getChargeMatchesForPayments(
+      injector,
+      receipts,
+      breakdowns,
+    );
+
+    expect([...invoiceChargeMap]).toEqual([['invoice-a', 'charge-1']]);
+    expect(newReceipts.map(r => r.id)).toEqual(['r-new']);
   });
 });
 

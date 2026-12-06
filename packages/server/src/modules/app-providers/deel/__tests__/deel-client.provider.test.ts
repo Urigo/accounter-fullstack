@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Environment } from '../../../../shared/types/index.js';
 import type { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
-import { DeelClientProvider, INVOICES_PAGE_SIZE, MAX_PAGES } from '../deel-client.provider.js';
+import {
+  DEEL_API_VERSIONS,
+  DeelClientProvider,
+  INVOICES_PAGE_SIZE,
+  MAX_PAGES,
+} from '../deel-client.provider.js';
 
 const unusedFunds = { amount: '0.00', original_amount: null, original_currency: null };
 
@@ -12,7 +17,6 @@ function receiptRow(id: string) {
     deel_granted_credits_used: unusedFunds,
     eor_early_invoicing_funds_used: unusedFunds,
     general_funds_used: unusedFunds,
-    invoices: [{ id: `invoice-of-${id}` }],
     label: `REC-${id}`,
     paid_at: '2026-01-02T00:00:00.000Z',
     payment_currency: 'USD',
@@ -21,7 +25,6 @@ function receiptRow(id: string) {
     total: '100.00',
     total_due: '100.00',
     status: 'paid',
-    workers: [],
     timezone: null,
     deel_reference: null,
   };
@@ -92,6 +95,14 @@ function buildClient() {
 
 function requestedUrl(fetchMock: ReturnType<typeof vi.fn>, call: number): URL {
   return new URL(String(fetchMock.mock.calls[call][0]));
+}
+
+function requestedHeaders(
+  fetchMock: ReturnType<typeof vi.fn>,
+  call: number,
+): Record<string, string> {
+  const init = fetchMock.mock.calls[call][1] as RequestInit | undefined;
+  return (init?.headers ?? {}) as Record<string, string>;
 }
 
 /** The client wraps every failure; the cause carries the reason */
@@ -302,5 +313,74 @@ describe('DeelClientProvider.getSalaryInvoices', () => {
       new RegExp(`did not end within ${MAX_PAGES} pages`),
     );
     expect(fetchMock).toHaveBeenCalledTimes(MAX_PAGES);
+  });
+});
+
+describe('DeelClientProvider API versions', () => {
+  it('pins payment receipts to 2026-07-06 and asks only for paid ones', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse(receiptsPage(['r-1'], { next_cursor: null, has_more: false })),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await buildClient().getPaymentReceipts();
+
+    expect(DEEL_API_VERSIONS.paymentReceipts).toBe('2026-07-06');
+    expect(requestedHeaders(fetchMock, 0)).toMatchObject({
+      authorization: 'Bearer test-token',
+      'x-version': '2026-07-06',
+    });
+    expect(requestedUrl(fetchMock, 0).searchParams.get('statuses')).toBe('paid');
+  });
+
+  it('pins every page of the invoices to 2026-01-01', async () => {
+    const fetchMock = invoicesEndpoint(2 * INVOICES_PAGE_SIZE);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await buildClient().getSalaryInvoices();
+
+    for (const call of [0, 1]) {
+      expect(requestedHeaders(fetchMock, call)['x-version']).toBe('2026-01-01');
+    }
+  });
+
+  it('pins the payment breakdown to 2026-01-01', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await buildClient().getPaymentBreakdown('payment-1');
+
+    expect(requestedUrl(fetchMock, 0).pathname).toMatch(/\/payments\/payment-1\/breakdown$/);
+    expect(requestedHeaders(fetchMock, 0)['x-version']).toBe('2026-01-01');
+  });
+
+  it('pins the invoice download to 2026-01-01, but not the file request', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ data: { id: 'invoice-1', url: 'https://files.example.com/invoice-1.pdf' } }),
+      )
+      .mockResolvedValueOnce(new Response('%PDF-1.4', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await buildClient().getSalaryInvoiceFile('invoice-1');
+
+    expect(requestedHeaders(fetchMock, 0)['x-version']).toBe('2026-01-01');
+    expect(String(fetchMock.mock.calls[1][0])).toBe('https://files.example.com/invoice-1.pdf');
+    expect(requestedHeaders(fetchMock, 1)).not.toHaveProperty('x-version');
+  });
+
+  it('does not pin the unversioned contract endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await buildClient()
+      .getContractDetails('contract-1')
+      .catch(() => undefined);
+
+    expect(requestedHeaders(fetchMock, 0)).toHaveProperty('authorization', 'Bearer test-token');
+    expect(requestedHeaders(fetchMock, 0)).not.toHaveProperty('x-version');
   });
 });
