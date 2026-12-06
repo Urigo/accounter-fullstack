@@ -30,16 +30,20 @@ Enterprise or Preferred Enterprise.
 
 973 Part F must reconcile with the taxable-income-by-rate fields of 1214:
 
-| 1214 field | Meaning                                                                   | 973 Part F cell                    |
-| ---------- | ------------------------------------------------------------------------- | ---------------------------------- |
-| 151        | הכנסה ממפעל טכנולוגי בשיעור 7.5% (אזור פיתוח א)                           | row 35, 7.5%                       |
-| 152        | הכנסה ממפעל טכנולוגי בשיעור 12% (אזור אחר)                                | row 35, 12%                        |
-| 163        | מפעל טכנולוגי מועדף מיוחד 6%                                              | row 35, 6%                         |
-| 039 / 040  | מפעל מועדף 7.5% / 16%                                                     | row 36, 7.5% / 16%                 |
-| 064        | 6% (מועדף מיוחד)                                                          | row 36                             |
-| 164        | הפסד ממפעל טכנולוגי (loss carried forward)                                | context only                       |
-| 102        | "מפעל מוטב/מועדף" code: 4 מועדף, 5 טכנולוגי, 6 both, 9 forms not attached | must be consistent with filing 973 |
-| 018        | company type code 2 (מפעל מאושר/מוטב/מועדף/טכנולוגי)                      | must be consistent                 |
+| 1214 field | Meaning                                                                                                                                                                 | 973 Part F cell                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| 151        | מפעל טכנולוגי - אזור פיתוח א - בשיעור 7.5% (בחלק ו' של הטופס)                                                                                                           | row 35, 7.5%                       |
+| 152        | מפעל טכנולוגי - אזור אחר - בשיעור 12%                                                                                                                                   | row 35, 12%                        |
+| 163        | מפעל טכנולוגי - מועדף מיוחד - בשיעור 6%                                                                                                                                 | row 35, 6%                         |
+| 039 / 040  | מפעל מועדף 7.5% אזור פיתוח א / 16% אזור אחר. **To confirm with the accountant:** the 2024 form PDF labels them so, but the generator's layout CSV has no label for them | row 36, 7.5% / 16%                 |
+| 164        | הפסד ממפעל טכנולוגי (loss carried forward)                                                                                                                              | context only                       |
+| 102        | "מפעל מוטב/מועדף" code: 4 מועדף, 5 טכנולוגי, 6 both, 9 forms not attached                                                                                               | must be consistent with filing 973 |
+| 018        | company type code 2 (מפעל מאושר/מוטב/מועדף/טכנולוגי)                                                                                                                    | must be consistent                 |
+
+Labels of 151 / 152 / 163 / 164 are verified in
+`packages/opcn1214-generator/src/model/codes.generated.ts`. Not related to 973 Part F, despite
+similar wording: record 2000 codes 450–460 (technological-enterprise income and tax **in form
+1323**, the foreign tax credit appendix) and code 064 (a large-bank surcharge).
 
 The remaining (regular-rate) taxable income goes to 1214's 23% line and to Part F's "מס חברות"
 column.
@@ -190,7 +194,9 @@ and/or 5.
 - Part F: only the allowed cells may hold values; the 6% cell of row 35 only with SPTE (field 6 =
   כן); 7.5% vs 12% must follow the place of activity (field 2), both only for a distributed
   enterprise.
-- Part F total equals the 1214 taxable income; the row-35 cells equal 1214 fields 151 / 152 / 163.
+- Part F total equals the books' taxable income: in Accounter terms
+  `taxAmounts.taxableIncomeAmount + specialTaxableIncome.amount` (the former already excludes sort
+  code 991). The row-35 cells equal 1214 fields 151 / 152 / 163.
 - More than one benefited asset (without a reg. 5 election) → a per-asset annex is required.
 
 ## 6. Context: 2026 developments
