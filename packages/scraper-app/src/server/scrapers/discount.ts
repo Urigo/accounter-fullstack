@@ -27,6 +27,11 @@ export async function scrapeDiscount(
   dateTo: Date,
   emit: Emitter,
   headless = true,
+  /**
+   * Called after each month with what it read, so accounts the user hasn't approved stop the
+   * scrape early. It may hold the scrape open until the user deals with them.
+   */
+  gate?: (payload: DiscountPayload) => Promise<unknown>,
 ): Promise<DiscountPayload> {
   const { discount: discountFn, close } = await init({ headless });
 
@@ -46,6 +51,7 @@ export async function scrapeDiscount(
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
+      let fetched: DiscountPayload[number] | null = null;
       try {
         const { accountNumber, balance, transactions } = await scraper.getMonthTransactions(month);
         emit({
@@ -54,7 +60,8 @@ export async function scrapeDiscount(
           month: monthStr,
           transactionCount: transactions.length,
         });
-        results.push({ accountNumber, month: monthStr, balance, transactions });
+        fetched = { accountNumber, month: monthStr, balance, transactions };
+        results.push(fetched);
       } catch (err) {
         emit({
           type: 'task-month-error',
@@ -63,6 +70,8 @@ export async function scrapeDiscount(
           error: err instanceof Error ? err.message : String(err),
         });
       }
+      // Outside the try: a stop from the gate ends the scrape, not just this month.
+      if (fetched && gate) await gate([fetched]);
     }
 
     return validatePayload('discount', results);

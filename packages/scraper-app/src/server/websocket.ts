@@ -127,9 +127,12 @@ function buildTask(
             dateTo,
             headless,
             emit,
+            gate,
           );
 
-          // ILS and foreign accounts are both identified by account-branch.
+          // The scraper already held for these as it found them; this only catches an account
+          // that shows up in the data but was not listed. ILS and foreign accounts are both
+          // identified by account-branch.
           const foreignAccountEntries = foreignData.map(d => ({
             account: `${String(d.metadata.account)}-${d.metadata.subAccount}`,
             branch: String(d.metadata.branch),
@@ -262,8 +265,8 @@ function buildTask(
 
           // Opens a visible browser whatever `headless` says: the person signing in enters the
           // verification code Payoneer asks for there.
-          const data = await scrapePayoneer(creds, dateFrom, dateTo, emit);
-
+          // The account is checked right after signing in, before any activity is read.
+          const data = await scrapePayoneer(creds, dateFrom, dateTo, emit, gate);
           const ignored = await gate([
             { sourceType: 'payoneer', payload: [{ accountId: data.accountId }] },
           ]);
@@ -505,6 +508,7 @@ function buildTask(
             headless,
             otpManager,
             emit,
+            gate,
           );
 
           if (!uploadClient)
@@ -771,6 +775,36 @@ function buildTask(
         }
       }
 
+      // Each source's own card/account filter (its settings) applies before any account check.
+      let filterCreds: FilterableCreds | undefined;
+      switch (src.type) {
+        case 'isracard':
+          filterCreds = vault.isracardAccounts.find(a => a.id === src.id);
+          break;
+        case 'amex':
+          filterCreds = vault.amexAccounts.find(a => a.id === src.id);
+          break;
+        case 'cal':
+          filterCreds = vault.calAccounts.find(a => a.id === src.id);
+          break;
+        case 'max':
+          filterCreds = vault.maxAccounts.find(a => a.id === src.id);
+          break;
+        case 'discount':
+          filterCreds = vault.discountAccounts.find(a => a.id === src.id);
+          break;
+      }
+
+      // Checks what each month read as soon as it is read, so an account that needs the user
+      // holds the scrape after the first month rather than failing it after the last.
+      const monthGate = (payload: ValidatedPayload) =>
+        gate([
+          {
+            sourceType: src.type,
+            payload: filterCreds ? filterPayload(src.type, payload, filterCreds) : payload,
+          },
+        ]);
+
       // isracard/amex return one payload per month; other scrapers return a single payload
       let isracardPayloads: (MonthlyIsracardPayload | MonthlyAmexPayload)[] | null = null;
       let payloads: ValidatedPayload[];
@@ -779,27 +813,41 @@ function buildTask(
         case 'isracard': {
           const creds = vault.isracardAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Isracard account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeIsracard(creds, dateFrom, dateTo, emit, headless);
+          isracardPayloads = await scrapeIsracard(
+            creds,
+            dateFrom,
+            dateTo,
+            emit,
+            headless,
+            monthGate,
+          );
           payloads = isracardPayloads.map(p => p.data);
           break;
         }
         case 'amex': {
           const creds = vault.amexAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Amex account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeAmex(creds, dateFrom, dateTo, emit, headless);
+          isracardPayloads = await scrapeAmex(creds, dateFrom, dateTo, emit, headless, monthGate);
           payloads = isracardPayloads.map(p => p.data);
           break;
         }
         case 'cal': {
           const creds = vault.calAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Cal account ${src.id} not found in vault`);
+          // A Cal source with its card's digits set is known from its settings: checked before
+          // signing in. Without them it reads every card of the login, checked after the read.
+          if (creds.last4Digits) {
+            await monthGate([
+              { card: creds.last4Digits, month: '', transactions: [] },
+            ] satisfies CalPayload);
+          }
           payloads = [await scrapeCal(creds, dateFrom, dateTo, emit, headless)];
           break;
         }
         case 'discount': {
           const creds = vault.discountAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Discount account ${src.id} not found in vault`);
-          payloads = [await scrapeDiscount(creds, dateFrom, dateTo, emit, headless)];
+          payloads = [await scrapeDiscount(creds, dateFrom, dateTo, emit, headless, monthGate)];
           break;
         }
         case 'max': {
@@ -824,35 +872,16 @@ function buildTask(
           changedTransactions: [],
         };
 
-      // Apply per-source accepted/ignored filter after validation, before account check
-      let creds: FilterableCreds | undefined;
-      switch (src.type) {
-        case 'isracard':
-          creds = vault.isracardAccounts.find(a => a.id === src.id);
-          break;
-        case 'amex':
-          creds = vault.amexAccounts.find(a => a.id === src.id);
-          break;
-        case 'cal':
-          creds = vault.calAccounts.find(a => a.id === src.id);
-          break;
-        case 'max':
-          creds = vault.maxAccounts.find(a => a.id === src.id);
-          break;
-        case 'discount':
-          creds = vault.discountAccounts.find(a => a.id === src.id);
-          break;
-      }
-
-      if (creds) {
-        payloads = payloads.map(p => filterPayload(src.type, p, creds!) as ValidatedPayload);
+      if (filterCreds) {
+        payloads = payloads.map(p => filterPayload(src.type, p, filterCreds) as ValidatedPayload);
         isracardPayloads &&= isracardPayloads.map((p, i) => ({
           ...p,
           data: payloads[i] as (typeof p)['data'],
         }));
       }
 
-      // Every month's accounts, not only the first's.
+      // Every month's accounts, not only the first's. Most were checked as they were read; Max
+      // reads everything in one call, so this is where it holds.
       await gate(payloads.map(payload => ({ sourceType: src.type, payload })));
 
       if (!uploadClient)
@@ -1203,9 +1232,9 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
       });
 
       socket.on('close', () => {
-        app.log.info('[ws] client disconnected');
-        // Nobody is left to answer a paused task: end it rather than wait for the timeout.
+        // Nobody is left to answer a paused task: end it rather than hold the bank session.
         activeAccountsGate?.cancelAll();
+        app.log.info('[ws] client disconnected');
       });
     },
   );
