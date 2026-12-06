@@ -30,6 +30,17 @@ export default gql`
     insertedIds: [String!]!
     insertedTransactions: [InsertedTransactionSummary!]!
     changedTransactions: [ChangedTransaction!]!
+    " Stored rows the bank restated, held back until the user approves them (Otsar Hahayal credit cards only) "
+    pendingRestatements: [PendingRestatement!]
+  }
+
+  " A stored deal the bank restated: applied only once the user approves it "
+  type PendingRestatement {
+    " The stored row the restatement would rewrite "
+    id: ID!
+    " Index of the restating deal in the uploaded transactions "
+    incomingIndex: Int!
+    changedFields: [ChangedField!]!
   }
 
   # ── Poalim ILS ──────────────────────────────────────────────────────────────
@@ -700,6 +711,12 @@ export default gql`
 
   # ── Otsar HaHayal Credit Card ─────────────────────────────────────────────────
 
+  " A restatement the user approved: the stored row and the deal that restates it "
+  input OtsarHahayalCreditCardRestatementInput {
+    storedId: ID!
+    transaction: OtsarHahayalCreditCardTransactionInput!
+  }
+
   " Input for an Otsar HaHayal credit card transaction "
   input OtsarHahayalCreditCardTransactionInput {
     " UUID of the card resource (from CreditCardsResponse) "
@@ -885,6 +902,11 @@ export default gql`
 
     uploadOtsarHahayalCreditCardTransactions(
       transactions: [OtsarHahayalCreditCardTransactionInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    " Applies restatements the user approved from an upload's pendingRestatements "
+    applyOtsarHahayalCreditCardRestatements(
+      restatements: [OtsarHahayalCreditCardRestatementInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
     uploadLeumiIlsTransactions(transactions: [LeumiIlsTransactionInput!]!): ScraperUploadResult!

@@ -89,14 +89,26 @@ let supplierId: string;
 let createdBusinessUserRow = false;
 let createdBusinessesAdminRow = false;
 
+type ChangedTransactions = { id: string; changedFields: { field: string }[] }[];
+
 type UploadResult = {
   inserted: number;
   skipped: number;
   insertedIds: string[];
-  changedTransactions: { id: string; changedFields: { field: string }[] }[];
+  changedTransactions: ChangedTransactions;
+  pendingRestatements: {
+    id: string;
+    incomingIndex: number;
+    changedFields: { field: string }[];
+  }[];
 };
 
-type GraphQLResponse<T> = { data?: T | null; errors?: { message: string }[] };
+type ApplyResult = { changedTransactions: ChangedTransactions };
+
+type GraphQLResponse<T> = {
+  data?: T | null;
+  errors?: { message: string; extensions?: { code?: string } }[];
+};
 
 const UPLOAD_MUTATION = /* GraphQL */ `
   mutation UploadOtsarCreditCard($transactions: [OtsarHahayalCreditCardTransactionInput!]!) {
@@ -110,27 +122,70 @@ const UPLOAD_MUTATION = /* GraphQL */ `
           field
         }
       }
+      pendingRestatements {
+        id
+        incomingIndex
+        changedFields {
+          field
+        }
+      }
     }
   }
 `;
 
-async function upload(
-  transactions: OtsarHahayalCreditCardTransactionInput[],
-): Promise<GraphQLResponse<{ uploadOtsarHahayalCreditCardTransactions: UploadResult }>> {
+const APPLY_MUTATION = /* GraphQL */ `
+  mutation ApplyOtsarCreditCardRestatements(
+    $restatements: [OtsarHahayalCreditCardRestatementInput!]!
+  ) {
+    applyOtsarHahayalCreditCardRestatements(restatements: $restatements) {
+      changedTransactions {
+        id
+        changedFields {
+          field
+        }
+      }
+    }
+  }
+`;
+
+async function execute<T>(query: string, variables: object): Promise<GraphQLResponse<T>> {
   const response = await yoga.fetch('http://localhost/graphql', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ query: UPLOAD_MUTATION, variables: { transactions } }),
+    body: JSON.stringify({ query, variables }),
   });
-  return (await response.json()) as GraphQLResponse<{
-    uploadOtsarHahayalCreditCardTransactions: UploadResult;
-  }>;
+  return (await response.json()) as GraphQLResponse<T>;
 }
 
 async function uploadOk(transactions: OtsarHahayalCreditCardTransactionInput[]) {
-  const json = await upload(transactions);
+  const json = await execute<{ uploadOtsarHahayalCreditCardTransactions: UploadResult }>(
+    UPLOAD_MUTATION,
+    { transactions },
+  );
   expect(json.errors).toBeUndefined();
   return json.data!.uploadOtsarHahayalCreditCardTransactions;
+}
+
+type Approval = { storedId: string; transaction: OtsarHahayalCreditCardTransactionInput };
+
+function apply(restatements: Approval[]) {
+  return execute<{ applyOtsarHahayalCreditCardRestatements: ApplyResult }>(APPLY_MUTATION, {
+    restatements,
+  });
+}
+
+async function applyOk(restatements: Approval[]) {
+  const json = await apply(restatements);
+  expect(json.errors).toBeUndefined();
+  return json.data!.applyOtsarHahayalCreditCardRestatements;
+}
+
+/** Uploads `deals` and approves every restatement it holds back, the way scraper-app does. */
+async function uploadAndApproveAll(deals: OtsarHahayalCreditCardTransactionInput[]) {
+  const { pendingRestatements } = await uploadOk(deals);
+  return applyOk(
+    pendingRestatements.map(p => ({ storedId: p.id, transaction: deals[p.incomingIndex] })),
+  );
 }
 
 async function withAdminClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -323,18 +378,49 @@ afterAll(async () => {
   });
 });
 
-describe('uploadOtsarHahayalCreditCardTransactions — restatements', () => {
-  it('rewrites a restated deal in place, keeps its classification and re-flags its charge', async () => {
+describe('Otsar Hahayal credit-card restatements', () => {
+  it('holds a restated deal back for approval and changes nothing until it is applied', async () => {
     const first = await uploadOk([provisionalDeal]);
     expect(first.inserted).toBe(1);
-
-    const [original] = (await readState()).transactions;
+    const before = await readState();
+    const [original] = before.transactions;
     await classifyAndApprove(original.id, original.charge_id);
 
     const second = await uploadOk([restatedDeal]);
-    expect(second.inserted).toBe(0);
-    expect(second.changedTransactions).toHaveLength(1);
-    expect(second.changedTransactions[0].changedFields.map(f => f.field)).toEqual(
+    expect(second).toMatchObject({ inserted: 0, skipped: 1, changedTransactions: [] });
+    expect(second.pendingRestatements).toHaveLength(1);
+    expect(second.pendingRestatements[0]).toMatchObject({
+      id: before.sourceRows[0].id,
+      incomingIndex: 0,
+    });
+    expect(second.pendingRestatements[0].changedFields.map(f => f.field)).toEqual(
+      expect.arrayContaining(['date', 'name', 'notes']),
+    );
+
+    // Nothing was written: no second copy, the stored row and its transaction as they were.
+    const held = await readState();
+    expect(held.sourceRows).toHaveLength(1);
+    expect(held.sourceRows[0]).toMatchObject({ date: '2026-01-15', name: 'ACME HARDWARE' });
+    expect(held.transactions).toHaveLength(1);
+    expect(held.transactions[0]).toMatchObject({
+      id: original.id,
+      event_date: '2026-01-15',
+      accountant_status: 'APPROVED',
+    });
+
+    // Skipped: the next upload offers it again.
+    const again = await uploadOk([restatedDeal]);
+    expect(again.pendingRestatements).toHaveLength(1);
+  });
+
+  it('rewrites an approved restatement in place, keeps its classification and re-flags its charge', async () => {
+    await uploadOk([provisionalDeal]);
+    const [original] = (await readState()).transactions;
+    await classifyAndApprove(original.id, original.charge_id);
+
+    const applied = await uploadAndApproveAll([restatedDeal]);
+    expect(applied.changedTransactions).toHaveLength(1);
+    expect(applied.changedTransactions[0].changedFields.map(f => f.field)).toEqual(
       expect.arrayContaining(['date', 'name', 'notes']),
     );
 
@@ -363,23 +449,45 @@ describe('uploadOtsarHahayalCreditCardTransactions — restatements', () => {
     });
   });
 
-  it('treats a repeated upload of the restated deal as a no-op', async () => {
+  it('treats the restated deal as an existing row once applied, and refuses applying it again', async () => {
     await uploadOk([provisionalDeal]);
-    await uploadOk([restatedDeal]);
-    const [restated] = (await readState()).transactions;
-    await classifyAndApprove(restated.id, restated.charge_id);
+    await uploadAndApproveAll([restatedDeal]);
+    const { sourceRows, transactions } = await readState();
+    await classifyAndApprove(transactions[0].id, transactions[0].charge_id);
 
     const again = await uploadOk([restatedDeal]);
-    expect(again).toMatchObject({ inserted: 0, skipped: 1, changedTransactions: [] });
+    expect(again).toMatchObject({
+      inserted: 0,
+      skipped: 1,
+      changedTransactions: [],
+      pendingRestatements: [],
+    });
 
-    const { sourceRows, transactions } = await readState();
-    expect(sourceRows).toHaveLength(1);
-    expect(transactions).toHaveLength(1);
-    expect(transactions[0]).toMatchObject({
-      id: restated.id,
+    const repeated = await apply([{ storedId: sourceRows[0].id, transaction: restatedDeal }]);
+    expect(repeated.errors?.[0]?.extensions?.code).toBe('RESTATEMENT_NOT_APPLICABLE');
+
+    const after = await readState();
+    expect(after.sourceRows).toHaveLength(1);
+    expect(after.transactions).toHaveLength(1);
+    expect(after.transactions[0]).toMatchObject({
+      id: transactions[0].id,
       event_date: '2026-01-14',
       accountant_status: 'APPROVED',
     });
+  });
+
+  it('refuses a transaction that does not restate the stored deal', async () => {
+    await uploadOk([provisionalDeal]);
+    const { sourceRows } = await readState();
+
+    const refused = await apply([
+      { storedId: sourceRows[0].id, transaction: { ...restatedDeal, chargeAmount: 999 } },
+    ]);
+    expect(refused.errors?.[0]?.extensions?.code).toBe('RESTATEMENT_NOT_APPLICABLE');
+
+    const after = await readState();
+    expect(after.sourceRows[0]).toMatchObject({ date: '2026-01-15', name: 'ACME HARDWARE' });
+    expect(after.transactions[0].event_date).toBe('2026-01-15');
   });
 
   it('moves the transaction to the new card account when the restated deal has another PAN', async () => {
@@ -387,7 +495,7 @@ describe('uploadOtsarHahayalCreditCardTransactions — restatements', () => {
     const [original] = (await readState()).transactions;
     expect(original.account_id).toBe(await accountIdFor(CARD_PAN));
 
-    await uploadOk([{ ...restatedDeal, maskedPan: REPLACEMENT_CARD_PAN }]);
+    await uploadAndApproveAll([{ ...restatedDeal, maskedPan: REPLACEMENT_CARD_PAN }]);
 
     const { transactions } = await readState();
     expect(transactions).toHaveLength(1);
@@ -395,36 +503,49 @@ describe('uploadOtsarHahayalCreditCardTransactions — restatements', () => {
     expect(transactions[0].account_id).toBe(await accountIdFor(REPLACEMENT_CARD_PAN));
   });
 
-  it('rolls the whole upload back on failure, so a retry still re-flags the charge', async () => {
-    await uploadOk([provisionalDeal]);
-    const [original] = (await readState()).transactions;
-    await classifyAndApprove(original.id, original.charge_id);
+  it('rolls the whole approval back on failure, so a retry still re-flags the charge', async () => {
+    const otherProvisional: OtsarHahayalCreditCardTransactionInput = {
+      ...provisionalDeal,
+      name: 'OTHER SHOP',
+      dealAmount: 7,
+      chargeAmount: 7,
+    };
+    const otherRestated = { ...otherProvisional, date: '2026-01-14', name: 'Other Shop Ltd' };
+    await uploadOk([provisionalDeal, otherProvisional]);
+    const before = await readState();
+    const acme = before.transactions.find(t => t.source_description === 'ACME HARDWARE')!;
+    await classifyAndApprove(acme.id, acme.charge_id);
 
-    // The new deal's card has no account, so its insert trigger raises after the restatement
-    // update has already run in the same upload.
-    const failing = await upload([
-      restatedDeal,
-      { ...provisionalDeal, maskedPan: UNKNOWN_CARD_PAN, name: 'OTHER SHOP', dealAmount: 7, chargeAmount: 7 },
-    ]);
+    const { pendingRestatements } = await uploadOk([restatedDeal, otherRestated]);
+    expect(pendingRestatements).toHaveLength(2);
+    const approvals = pendingRestatements.map(p => ({
+      storedId: p.id,
+      transaction: [restatedDeal, otherRestated][p.incomingIndex],
+    }));
+
+    // The second restatement names a card with no account, so its update trigger raises after
+    // the first one has already been written in the same approval.
+    const failing = await apply(
+      approvals.map(a =>
+        a.transaction === otherRestated
+          ? { ...a, transaction: { ...a.transaction, maskedPan: UNKNOWN_CARD_PAN } }
+          : a,
+      ),
+    );
     expect(failing.errors?.length).toBeGreaterThan(0);
 
     const afterFailure = await readState();
-    expect(afterFailure.sourceRows).toHaveLength(1);
-    expect(afterFailure.sourceRows[0]).toMatchObject({ date: '2026-01-15', name: 'ACME HARDWARE' });
-    expect(afterFailure.transactions).toHaveLength(1);
-    expect(afterFailure.transactions[0]).toMatchObject({
-      id: original.id,
+    expect(afterFailure.sourceRows.map(r => r.date)).toEqual(['2026-01-15', '2026-01-15']);
+    expect(afterFailure.transactions.find(t => t.id === acme.id)).toMatchObject({
       event_date: '2026-01-15',
       accountant_status: 'APPROVED',
     });
 
-    const retry = await uploadOk([restatedDeal]);
-    expect(retry.changedTransactions).toHaveLength(1);
+    await applyOk(approvals);
 
     const afterRetry = await readState();
-    expect(afterRetry.transactions).toHaveLength(1);
-    expect(afterRetry.transactions[0]).toMatchObject({
-      id: original.id,
+    expect(afterRetry.transactions).toHaveLength(2);
+    expect(afterRetry.transactions.find(t => t.id === acme.id)).toMatchObject({
       event_date: '2026-01-14',
       accountant_status: 'PENDING',
     });

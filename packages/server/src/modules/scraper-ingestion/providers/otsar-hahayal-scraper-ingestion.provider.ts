@@ -1,10 +1,15 @@
+import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type {
   ChangedField,
   ChangedTransaction,
   InsertedTransactionSummary,
+  OtsarHahayalCreditCardRestatementInput,
   OtsarHahayalCreditCardTransactionInput,
+  PendingRestatement,
   OtsarHahayalForeignTransactionInput,
   OtsarHahayalIlsTransactionInput,
   ScraperUploadResult,
@@ -20,6 +25,7 @@ import {
 } from '../helpers/otsar-hahayal-restatement.helper.js';
 import { formatValue, toCalendarDate } from '../helpers/utils.helper.js';
 import type {
+  IFetchOtsarHahayalCreditCardByIdsQuery,
   IFetchOtsarHahayalCreditCardByStatementsQuery,
   IFetchOtsarHahayalCreditCardByStatementsResult,
   IFetchOtsarHahayalForeignByKeysQuery,
@@ -235,6 +241,30 @@ const fetchOtsarHahayalCreditCardByStatements = sql<IFetchOtsarHahayalCreditCard
     AND card_type = ANY($cardTypes!)
     AND charge_date = ANY($chargeDates!)
     AND owner_id = $ownerId
+`;
+
+// The rows a restatement approval names, locked until the approval commits.
+const fetchOtsarHahayalCreditCardByIds = sql<IFetchOtsarHahayalCreditCardByIdsQuery>`
+  SELECT
+    id,
+    resource_id,
+    masked_pan,
+    card_type,
+    billing_period,
+    date,
+    charge_date,
+    name,
+    deal_amount,
+    charge_amount,
+    notes,
+    wallet_type,
+    charge_currency,
+    deal_currency,
+    counter
+  FROM accounter_schema.otsar_hahayal_creditcard_transactions
+  WHERE id = ANY($ids!)
+    AND owner_id = $ownerId
+  FOR UPDATE
 `;
 
 // The update trigger carries date/name/notes over to the row's transaction.
@@ -677,15 +707,13 @@ export class OtsarHahayalScraperIngestionProvider {
    *
    * Deals that match a stored row exactly are skipped (with their non-key changes reported).
    * Deals that restate a stored row — the bank's post-charge rewrite of a provisional Visa deal,
-   * see `pairCreditCardRestatements` — update that row in place, so its transaction keeps its
-   * charge, business and edits. Everything else is inserted.
-   *
-   * `restatedChargeIds` (not part of the GraphQL result) lists the charges whose transaction was
-   * rewritten by a restatement, for the caller to re-flag for accountant review.
+   * see `pairCreditCardRestatements` — are neither inserted nor applied: they come back in
+   * `pendingRestatements` for the user to approve or skip, and an approval goes through
+   * `applyOtsarHahayalCreditCardRestatements`. Everything else is inserted.
    */
   async uploadOtsarHahayalCreditCardTransactions(
     transactions: readonly OtsarHahayalCreditCardTransactionInput[],
-  ): Promise<ScraperUploadResult & { restatedChargeIds: string[] }> {
+  ): Promise<ScraperUploadResult> {
     if (transactions.length === 0)
       return {
         inserted: 0,
@@ -693,7 +721,7 @@ export class OtsarHahayalScraperIngestionProvider {
         insertedIds: [],
         insertedTransactions: [],
         changedTransactions: [],
-        restatedChargeIds: [],
+        pendingRestatements: [],
       };
 
     const resourceIds = [...new Set(transactions.map(t => t.resourceId))];
@@ -723,29 +751,11 @@ export class OtsarHahayalScraperIngestionProvider {
 
     const changedTransactions: ChangedTransaction[] = [];
 
-    for (const { stored, incoming } of restatements) {
-      const t = incoming.input;
-      await updateOtsarHahayalCreditCardRestatement.run(
-        {
-          id: stored.row.id,
-          date: toCalendarDate(t.date),
-          name: t.name,
-          notes: t.notes,
-          counter: t.counter,
-          maskedPan: t.maskedPan,
-          billingPeriod: t.dealGroup,
-          walletType: t.walletType,
-        },
-        this.db,
-      );
-      changedTransactions.push({
-        id: stored.row.id,
-        changedFields: [
-          ...diffOtsarHahayalCreditCardRow(stored.row, t, OTSAR_HAHAYAL_CREDITCARD_RESTATED_FIELDS),
-          ...diffOtsarHahayalCreditCardRow(stored.row, t),
-        ],
-      });
-    }
+    const pendingRestatements: PendingRestatement[] = restatements.map(({ stored, incoming }) => ({
+      id: stored.row.id,
+      incomingIndex: incoming.index,
+      changedFields: restatementChangedFields(stored.row, incoming.input),
+    }));
 
     if (vanished.length > 0) {
       console.warn(
@@ -802,27 +812,120 @@ export class OtsarHahayalScraperIngestionProvider {
       }
     }
 
-    const restatedChargeIds =
-      restatements.length > 0
-        ? (
-            await getChargeIdsByOtsarHahayalCreditCardIds.run(
-              { sourceIds: restatements.map(({ stored }) => stored.row.id) },
-              this.db,
-            )
-          )
-            .map(r => r.charge_id)
-            .filter((id): id is string => typeof id === 'string')
-        : [];
-
     return {
       inserted: insertedIds.length,
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
       changedTransactions,
+      pendingRestatements,
+    };
+  }
+
+  /**
+   * Applies the restatements the user approved from an upload's `pendingRestatements`: each stored
+   * row is rewritten from its restated deal, and the update trigger carries the change over to the
+   * row's transaction, which keeps its charge, business and edits.
+   *
+   * Every pair is checked again (`pairCreditCardRestatements`) before anything is written; if one
+   * no longer qualifies, nothing is applied. Run it inside a transaction scope and pass its client.
+   *
+   * `restatedChargeIds` (not part of the GraphQL result) lists the charges whose transaction was
+   * rewritten, for the caller to re-flag for accountant review.
+   */
+  async applyOtsarHahayalCreditCardRestatements(
+    restatements: readonly OtsarHahayalCreditCardRestatementInput[],
+    client?: PoolClient,
+  ): Promise<ScraperUploadResult & { restatedChargeIds: string[] }> {
+    const db = client ?? this.db;
+    if (restatements.length === 0) {
+      return {
+        inserted: 0,
+        skipped: 0,
+        insertedIds: [],
+        insertedTransactions: [],
+        changedTransactions: [],
+        restatedChargeIds: [],
+      };
+    }
+
+    const storedIds = restatements.map(r => r.storedId);
+    if (new Set(storedIds).size !== storedIds.length) {
+      throw notApplicable('the same stored deal is listed more than once');
+    }
+
+    const businessId = await this.getBusinessId();
+    const rows = await fetchOtsarHahayalCreditCardByIds.run(
+      { ids: storedIds, ownerId: businessId },
+      db,
+    );
+    const rowsById = new Map(rows.map(row => [row.id, row]));
+
+    const approved = restatements.map(({ storedId, transaction }) => {
+      const row = rowsById.get(storedId);
+      if (!row) {
+        throw notApplicable(`stored deal ${storedId} was not found`);
+      }
+      const { pairs } = pairCreditCardRestatements(
+        [{ row, ...storedCreditCardDeal(row) }],
+        [{ input: transaction, ...incomingCreditCardDeal(transaction) }],
+      );
+      if (pairs.length !== 1) {
+        throw notApplicable(`deal ${storedId} is not restated by the given transaction`);
+      }
+      return { row, transaction };
+    });
+
+    const changedTransactions: ChangedTransaction[] = [];
+    for (const { row, transaction: t } of approved) {
+      await updateOtsarHahayalCreditCardRestatement.run(
+        {
+          id: row.id,
+          date: toCalendarDate(t.date),
+          name: t.name,
+          notes: t.notes,
+          counter: t.counter,
+          maskedPan: t.maskedPan,
+          billingPeriod: t.dealGroup,
+          walletType: t.walletType,
+        },
+        db,
+      );
+      changedTransactions.push({ id: row.id, changedFields: restatementChangedFields(row, t) });
+    }
+
+    const restatedChargeIds = (
+      await getChargeIdsByOtsarHahayalCreditCardIds.run({ sourceIds: storedIds }, db)
+    )
+      .map(r => r.charge_id)
+      .filter((id): id is string => typeof id === 'string');
+
+    return {
+      inserted: 0,
+      skipped: 0,
+      insertedIds: [],
+      insertedTransactions: [],
+      changedTransactions,
       restatedChargeIds,
     };
   }
+}
+
+/** What a restatement changes on its stored row: the restated fields, then any other difference. */
+function restatementChangedFields(
+  row: IFetchOtsarHahayalCreditCardByStatementsResult,
+  t: OtsarHahayalCreditCardTransactionInput,
+): ChangedField[] {
+  return [
+    ...diffOtsarHahayalCreditCardRow(row, t, OTSAR_HAHAYAL_CREDITCARD_RESTATED_FIELDS),
+    ...diffOtsarHahayalCreditCardRow(row, t),
+  ];
+}
+
+function notApplicable(reason: string): GraphQLError {
+  return new GraphQLError(`Restatement can't be applied: ${reason}. Run the scrape again.`, {
+    extensions: { code: 'RESTATEMENT_NOT_APPLICABLE' },
+  });
 }
 
 function storedCreditCardDeal(row: IFetchOtsarHahayalCreditCardByStatementsResult): CreditCardDeal {
