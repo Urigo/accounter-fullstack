@@ -1,7 +1,8 @@
 import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { endOfTimelessYear, startOfTimelessYear } from '../../../shared/helpers/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { isCryptoCurrency } from '../../exchange-rates/helpers/exchange.helper.js';
+import { CryptoExchangeProvider } from '../../exchange-rates/providers/crypto-exchange.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { AnnualRevenueReportProvider } from '../providers/annual-revenue-report.provider.js';
 import type { AnnualRevenueRecord } from './annual-revenue.helper.js';
@@ -43,43 +44,77 @@ export async function getAnnualRevenueRecords(
 }
 
 /**
- * Adds each record's revenue in the default foreign currency (USD), converted with the stored
- * exchange rates on or before the record's date. A record whose currency has no rate for its date
- * counts as 0 in that currency (and is logged), as it did before, but never affects the local
- * amounts.
+ * Adds each record's revenue in the default foreign currency (USD unless told otherwise).
+ *
+ * `localCurrency` is the owner's local currency, passed in so the result does not depend on the
+ * session's tenant. Fiat goes through `ExchangeProvider` (stored rates on or before the record's
+ * date), whose internal pivot currency is still read from the session's admin context. Crypto
+ * (USDC, GRT, ETH) only reads the latest stored rate against USD on or before the date, and never
+ * fetches or stores a rate, since a report must not write. A record with no rate counts as 0 in
+ * the foreign currency, never affects the local amounts, and is reported in one warning per call.
  */
 export async function withDefaultForeignAmounts<T extends AnnualRevenueRecord>(
   injector: Injector,
   records: readonly T[],
-  foreignCurrency: Currency = Currency.Usd,
+  {
+    localCurrency,
+    foreignCurrency = Currency.Usd,
+  }: { localCurrency: Currency; foreignCurrency?: Currency },
 ): Promise<Array<T & { amountDefaultForeign: number }>> {
   const exchangeProvider = injector.get(ExchangeProvider);
-  const { defaultLocalCurrency } = await injector
-    .get(AdminContextProvider)
-    .getVerifiedAdminContext();
+  const cryptoProvider = injector.get(CryptoExchangeProvider);
+  const missingRates = new Map<string, number>();
 
-  return Promise.all(
+  const converted = await Promise.all(
     records.map(async record => {
       // a record in the local currency has no foreign amount: convert the local one
-      const isLocal = record.currency === defaultLocalCurrency;
+      const isLocal = record.currency === localCurrency;
       const amount = isLocal ? record.amountLocal : record.amountOriginal;
-      const fromCurrency = isLocal ? defaultLocalCurrency : record.currency;
+      const fromCurrency = isLocal ? localCurrency : record.currency;
       let amountDefaultForeign = 0;
       if (amount) {
         try {
-          const rate = await exchangeProvider.getExchangeRates(
-            fromCurrency,
-            foreignCurrency,
-            record.date,
-          );
-          amountDefaultForeign = amount * rate;
-        } catch (error) {
-          console.warn(
-            `Annual revenue: no ${fromCurrency} to ${foreignCurrency} rate for ${record.date} (ledger record ${record.id}), counted as 0: ${error}`,
-          );
+          if (isCryptoCurrency(fromCurrency)) {
+            const usdRate = await cryptoProvider.getStoredUsdRateLoader.load({
+              coin: fromCurrency,
+              date: record.date,
+            });
+            if (usdRate == null) {
+              throw new Error('no stored rate');
+            }
+            const toForeign =
+              foreignCurrency === Currency.Usd
+                ? 1
+                : await exchangeProvider.getExchangeRates(
+                    Currency.Usd,
+                    foreignCurrency,
+                    record.date,
+                  );
+            amountDefaultForeign = amount * usdRate * toForeign;
+          } else {
+            const rate = await exchangeProvider.getExchangeRates(
+              fromCurrency,
+              foreignCurrency,
+              record.date,
+            );
+            amountDefaultForeign = amount * rate;
+          }
+        } catch {
+          const key = `${fromCurrency} on ${record.date}`;
+          missingRates.set(key, (missingRates.get(key) ?? 0) + 1);
         }
       }
       return { ...record, amountDefaultForeign };
     }),
   );
+
+  if (missingRates.size > 0) {
+    const total = Array.from(missingRates.values()).reduce((sum, count) => sum + count, 0);
+    const sample = Array.from(missingRates.keys()).slice(0, 5).join(', ');
+    console.warn(
+      `Annual revenue: no ${foreignCurrency} rate for ${total} record(s), counted as 0 in ${foreignCurrency} (${missingRates.size} currency and date pair(s), e.g. ${sample})`,
+    );
+  }
+
+  return converted;
 }

@@ -14,7 +14,7 @@ import {
   partitionRevenueRecords,
   sumRevenueDefaultForeign,
   sumRevenueLocal,
-  type AnnualRevenueRecord,
+  type ConvertedRevenueRecord,
 } from '../helpers/annual-revenue.helper.js';
 import type { ReportsModule } from '../types.js';
 
@@ -44,23 +44,22 @@ export const annualRevenueResolvers: ReportsModule.Resolvers = {
       // Revenue is exactly the P&L "Revenue" line, in the local currency, converted to the
       // default foreign currency (USD) as a separate step
       const revenueRecords = await getAnnualRevenueRecords(injector, { ownerId, year });
-      const records = await withDefaultForeignAmounts(injector, revenueRecords);
+      const records = await withDefaultForeignAmounts(injector, revenueRecords, {
+        localCurrency: targetAdminContext.defaultLocalCurrency,
+      });
 
       // Revenue with no customer attributed is reported separately, not dropped
       const { attributed, unattributed } = partitionRevenueRecords(records);
       const countryGroups = groupRevenueByCountry(attributed);
 
-      const toGraphqlRecord = (idPrefix: string, record: AnnualRevenueRecord) => ({
+      const toGraphqlRecord = (idPrefix: string, record: ConvertedRevenueRecord) => ({
         id: `${idPrefix}-record-${record.id}`,
         chargeId: record.chargeId,
         date: record.date,
         description: record.description,
         reference: record.reference,
         revenueLocal: formatFinancialAmount(record.amountLocal, Currency.Ils),
-        revenueDefaultForeign: formatFinancialAmount(
-          record.amountDefaultForeign ?? 0,
-          Currency.Usd,
-        ),
+        revenueDefaultForeign: formatFinancialAmount(record.amountDefaultForeign, Currency.Usd),
         revenueOriginal: formatFinancialAmount(record.amountOriginal, record.currency),
       });
 
@@ -84,7 +83,7 @@ export const annualRevenueResolvers: ReportsModule.Resolvers = {
                 name: business?.name ?? '',
                 revenueLocal: formatFinancialAmount(client.amountLocal, Currency.Ils),
                 revenueDefaultForeign: formatFinancialAmount(
-                  client.amountDefaultForeign,
+                  sumRevenueDefaultForeign(client.records),
                   Currency.Usd,
                 ),
                 records: client.records.map(record => toGraphqlRecord(clientIdPrefix, record)),
@@ -97,7 +96,10 @@ export const annualRevenueResolvers: ReportsModule.Resolvers = {
             code: countryCode,
             name: country?.name ?? countryCode,
             revenueLocal: formatFinancialAmount(group.amountLocal, Currency.Ils),
-            revenueDefaultForeign: formatFinancialAmount(group.amountDefaultForeign, Currency.Usd),
+            revenueDefaultForeign: formatFinancialAmount(
+              sumRevenueDefaultForeign(group.clients.flatMap(client => client.records)),
+              Currency.Usd,
+            ),
             clients,
           };
         }),

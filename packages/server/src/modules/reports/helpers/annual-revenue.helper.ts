@@ -21,9 +21,10 @@ export type AnnualRevenueRecord = {
   date: TimelessDateString;
   description: string | null;
   reference: string | null;
-  /** Revenue in the default foreign currency, once converted (see `withDefaultForeignAmounts`) */
-  amountDefaultForeign?: number;
 };
+
+/** A record with its revenue in the default foreign currency (see `withDefaultForeignAmounts`) */
+export type ConvertedRevenueRecord = AnnualRevenueRecord & { amountDefaultForeign: number };
 
 export type AttributedRevenueRecord = AnnualRevenueRecord & {
   businessId: string;
@@ -34,14 +35,12 @@ export type ClientRevenue<T extends AnnualRevenueRecord = AnnualRevenueRecord> =
   businessId: string;
   country: string;
   amountLocal: number;
-  amountDefaultForeign: number;
   records: T[];
 };
 
 export type CountryRevenue<T extends AnnualRevenueRecord = AnnualRevenueRecord> = {
   country: string;
   amountLocal: number;
-  amountDefaultForeign: number;
   clients: ClientRevenue<T>[];
 };
 
@@ -71,8 +70,9 @@ export function sumRevenueLocal(records: readonly AnnualRevenueRecord[]): number
   return records.reduce((sum, record) => sum + record.amountLocal, 0);
 }
 
-export function sumRevenueDefaultForeign(records: readonly AnnualRevenueRecord[]): number {
-  return records.reduce((sum, record) => sum + (record.amountDefaultForeign ?? 0), 0);
+/** Only for converted records: an unconverted record has no default foreign amount to sum */
+export function sumRevenueDefaultForeign(records: readonly ConvertedRevenueRecord[]): number {
+  return records.reduce((sum, record) => sum + record.amountDefaultForeign, 0);
 }
 
 /**
@@ -90,14 +90,12 @@ export function groupRevenueByClient<T extends AnnualRevenueRecord>(
     const existing = clients.get(record.businessId);
     if (existing) {
       existing.amountLocal += record.amountLocal;
-      existing.amountDefaultForeign += record.amountDefaultForeign ?? 0;
       existing.records.push(record);
     } else {
       clients.set(record.businessId, {
         businessId: record.businessId,
         country: record.country,
         amountLocal: record.amountLocal,
-        amountDefaultForeign: record.amountDefaultForeign ?? 0,
         records: [record],
       });
     }
@@ -117,13 +115,11 @@ export function groupRevenueByCountry<T extends AnnualRevenueRecord>(
     const existing = countries.get(client.country);
     if (existing) {
       existing.amountLocal += client.amountLocal;
-      existing.amountDefaultForeign += client.amountDefaultForeign;
       existing.clients.push(client);
     } else {
       countries.set(client.country, {
         country: client.country,
         amountLocal: client.amountLocal,
-        amountDefaultForeign: client.amountDefaultForeign,
         clients: [client],
       });
     }

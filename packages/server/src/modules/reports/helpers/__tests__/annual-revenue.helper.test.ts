@@ -53,19 +53,19 @@ describe('annual revenue helper', () => {
 
   describe('groupRevenueByClient', () => {
     it('sums amounts per customer, keeping records and first-appearance order', () => {
-      const a1 = record({ businessId: 'a', country: 'ISR', amountLocal: 100, amountDefaultForeign: 30 });
-      const b1 = record({ businessId: 'b', country: 'USA', amountLocal: 50, amountDefaultForeign: 14 });
-      const a2 = record({ businessId: 'a', country: 'ISR', amountLocal: -20, amountDefaultForeign: -6 });
+      const a1 = record({ businessId: 'a', country: 'ISR', amountLocal: 100 });
+      const b1 = record({ businessId: 'b', country: 'USA', amountLocal: 50 });
+      const a2 = record({ businessId: 'a', country: 'ISR', amountLocal: -20 });
 
       const clients = groupRevenueByClient([a1, b1, a2]);
 
       expect(clients).toEqual([
-        { businessId: 'a', country: 'ISR', amountLocal: 80, amountDefaultForeign: 24, records: [a1, a2] },
-        { businessId: 'b', country: 'USA', amountLocal: 50, amountDefaultForeign: 14, records: [b1] },
+        { businessId: 'a', country: 'ISR', amountLocal: 80, records: [a1, a2] },
+        { businessId: 'b', country: 'USA', amountLocal: 50, records: [b1] },
       ]);
     });
 
-    it('counts a missing default foreign amount as 0 and skips unattributed records', () => {
+    it('skips unattributed records', () => {
       const clients = groupRevenueByClient([
         record({ businessId: 'a', amountLocal: 10 }),
         record({ businessId: null, country: null, amountLocal: 999 }),
@@ -73,7 +73,6 @@ describe('annual revenue helper', () => {
 
       expect(clients).toHaveLength(1);
       expect(clients[0].amountLocal).toBe(10);
-      expect(clients[0].amountDefaultForeign).toBe(0);
     });
   });
 
@@ -127,11 +126,11 @@ describe('annual revenue helper', () => {
   describe('sums', () => {
     it('sums local and default foreign amounts', () => {
       const records = [
-        record({ amountLocal: 10, amountDefaultForeign: 3 }),
-        record({ amountLocal: -4 }),
+        { ...record({ amountLocal: 10 }), amountDefaultForeign: 3 },
+        { ...record({ amountLocal: -4 }), amountDefaultForeign: 1 },
       ];
       expect(sumRevenueLocal(records)).toBe(6);
-      expect(sumRevenueDefaultForeign(records)).toBe(3);
+      expect(sumRevenueDefaultForeign(records)).toBe(4);
       expect(sumRevenueLocal([])).toBe(0);
     });
   });

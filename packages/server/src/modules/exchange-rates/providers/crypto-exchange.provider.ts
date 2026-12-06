@@ -4,6 +4,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { Currency } from '../../../shared/enums.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CoinMarketCapProvider } from '../../app-providers/coinmarketcap.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -12,6 +13,7 @@ import {
   IGetCryptoCurrenciesBySymbolResult,
   IGetRateByCurrencyAndDateQuery,
   IGetRateByCurrencyAndDateResult,
+  IGetStoredUsdRatesQuery,
   IInsertRatesParams,
   IInsertRatesQuery,
 } from '../types.js';
@@ -21,6 +23,21 @@ const getRateByCurrencyAndDate = sql<IGetRateByCurrencyAndDateQuery>`
     FROM accounter_schema.crypto_exchange_rates
     WHERE coin_symbol = $currency
     AND date = $date;`;
+
+// Read-only: the latest stored USD rate of each coin on or before each day. A coin and day with no
+// stored rate gets no row. (No semicolons in comments: pgtyped reads one as the end of the query.)
+const getStoredUsdRates = sql<IGetStoredUsdRatesQuery>`
+    SELECT k.coin, k.day::text AS day, r.value
+    FROM unnest($coins::text[], $days::date[]) AS k(coin, day)
+    CROSS JOIN LATERAL (
+      SELECT cer.value
+      FROM accounter_schema.crypto_exchange_rates cer
+      WHERE cer.coin_symbol::text = k.coin
+        AND cer.against = 'USD'
+        AND cer.date <= k.day
+      ORDER BY cer.date DESC
+      LIMIT 1
+    ) r;`;
 
 const insertRates = sql<IInsertRatesQuery>`
   INSERT INTO accounter_schema.crypto_exchange_rates (date, coin_symbol, value, against, sample_date)
@@ -184,6 +201,30 @@ export class CryptoExchangeProvider {
         `${cryptoCurrency}-${date.getTime()}-${against}`,
     },
   );
+
+  private async getStoredUsdRates(
+    keys: readonly { coin: string; date: TimelessDateString }[],
+  ): Promise<Array<number | null>> {
+    const rows = await getStoredUsdRates.run(
+      { coins: keys.map(key => key.coin), days: keys.map(key => key.date) },
+      this.db,
+    );
+    const values = new Map(rows.map(row => [`${row.coin}|${row.day}`, Number(row.value)]));
+    return keys.map(key => values.get(`${key.coin}|${key.date}`) ?? null);
+  }
+
+  /**
+   * The latest stored rate of a coin against USD on or before a day, or null when none is stored.
+   * Unlike `getCryptoExchangeRateLoader` it only reads: it never calls CoinMarketCap or inserts
+   * rates, and it does not depend on the tenant's default conversion currency. For reports.
+   */
+  public getStoredUsdRateLoader = new DataLoader<
+    { coin: string; date: TimelessDateString },
+    number | null,
+    string
+  >(keys => this.getStoredUsdRates(keys), {
+    cacheKeyFn: ({ coin, date }) => `${coin}|${date}`,
+  });
 
   public clearCache() {
     this.getCryptoCurrenciesBySymbolLoader.clearAll();
