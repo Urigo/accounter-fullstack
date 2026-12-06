@@ -1,6 +1,5 @@
-// Pure computation behind the user-agent override: no Puppeteer, no Playwright, no I/O. The
-// transports (`user-agent-override.ts` for Puppeteer, `playwright-browser.ts` for Playwright) only
-// fetch the inputs and send the result over CDP.
+// Pure computation behind the user-agent override: no Playwright, no I/O. `playwright-browser.ts`
+// only fetches the inputs and sends the result over CDP.
 //
 // Based on the code from "puppeteer-extra-plugin-stealth":
 // https://github.com/berstend/puppeteer-extra/blob/master/packages/puppeteer-extra-plugin-stealth/evasions/user-agent-override/index.js
@@ -12,6 +11,8 @@ export interface UserAgentBrand {
 
 export interface UserAgentMetadata {
   brands: UserAgentBrand[];
+  /** The full-version counterpart of `brands`, as `Sec-CH-UA-Full-Version-List` carries it. */
+  fullVersionList: UserAgentBrand[];
   fullVersion: string;
   platform: string;
   platformVersion: string;
@@ -51,6 +52,18 @@ function getBrands(major: string): UserAgentBrand[] {
   return brands;
 }
 
+/**
+ * `brands` with the full versions Chrome reports for them (`getHighEntropyValues(['fullVersionList'])`
+ * and `Sec-CH-UA-Full-Version-List`): the real brands carry the full version, the grease brand
+ * `<version>.0.0.0`.
+ */
+function getFullVersionList(brands: UserAgentBrand[], fullVersion: string): UserAgentBrand[] {
+  return brands.map(({ brand, version }) => ({
+    brand,
+    version: brand === 'Chromium' || brand === 'Google Chrome' ? fullVersion : `${version}.0.0.0`,
+  }));
+}
+
 function getPlatform(ua: string, extended: boolean): string {
   if (ua.includes('Mac OS X')) {
     return extended ? 'Mac OS X' : 'MacIntel';
@@ -83,10 +96,16 @@ function getPlatformVersion(ua: string): string {
  * the client-hint metadata (brands, platform, ...) is derived from the same user agent so the two
  * never disagree.
  *
+ * The client hints carry a full version (`fullVersion`, and the `fullVersionList` built from it and
+ * `brands`). It is the one in the user agent's `Chrome/` token, except that Chrome's own user agent
+ * is reduced (`Chrome/158.0.0.0`) while its client hints carry the real build: when the token is
+ * such a reduced version of the browser's own major, the browser's full version is used instead.
+ *
  * @param userAgent The user agent the browser would send now (the configured one, if any, otherwise
  *   the real one).
- * @param browserVersion The browser's version, used only when `userAgent` carries no `Chrome/x.y`
- *   token. Accepts `Chrome/158.0.1.2`, `HeadlessChrome/158.0.1.2` or a bare `158.0.1.2`.
+ * @param browserVersion The browser's version: the full version of a reduced `Chrome/158.0.0.0`
+ *   token, and the version itself when `userAgent` carries no `Chrome/x.y` token. Accepts
+ *   `Chrome/158.0.1.2`, `HeadlessChrome/158.0.1.2` or a bare `158.0.1.2`.
  */
 export function buildUserAgentOverride(
   userAgent: string,
@@ -98,17 +117,23 @@ export function buildUserAgentOverride(
     ua = ua.replace(/\(([^)]+)\)/, '(Windows NT 10.0; Win64; x64)');
   }
 
+  const browserFullVersion = browserVersion.match(/(\d+(?:\.\d+)*)/)?.[1];
+  const tokenVersion = ua.includes('Chrome/') ? ua.match(/Chrome\/([\d.]+)/)?.[1] : undefined;
+  const isReducedToken =
+    tokenVersion !== undefined &&
+    browserFullVersion !== undefined &&
+    tokenVersion === `${browserFullVersion.split('.')[0]}.0.0.0`;
   const fullVersion =
-    (ua.includes('Chrome/')
-      ? ua.match(/Chrome\/([\d.]+)/)?.[1]
-      : browserVersion.match(/(\d+(?:\.\d+)*)/)?.[1]) ?? '0.0';
+    (isReducedToken ? browserFullVersion : (tokenVersion ?? browserFullVersion)) ?? '0.0';
   const mobile = ua.includes('Android');
+  const brands = getBrands(fullVersion.split('.')[0] ?? '0');
 
   return {
     userAgent: ua,
     platform: getPlatform(ua, false),
     userAgentMetadata: {
-      brands: getBrands(fullVersion.split('.')[0] ?? '0'),
+      brands,
+      fullVersionList: getFullVersionList(brands, fullVersion),
       fullVersion,
       platform: getPlatform(ua, true),
       platformVersion: getPlatformVersion(ua),

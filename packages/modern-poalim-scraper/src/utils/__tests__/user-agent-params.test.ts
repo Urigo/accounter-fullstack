@@ -86,6 +86,7 @@ describe('buildUserAgentOverride: platform', () => {
       platform: expected.platform,
       userAgentMetadata: {
         brands: expect.any(Array),
+        fullVersionList: expect.any(Array),
         fullVersion: '158.0.7000.1',
         ...expected.metadata,
       },
@@ -103,7 +104,7 @@ describe('buildUserAgentOverride: version', () => {
 
   it.each([
     { name: 'the user agent', ua: LINUX_CHROME, browserVersion: 'Chrome/1.2.3.4', expected: '158.0.7000.1' },
-    { name: 'a Puppeteer-style version', ua: NO_CHROME_TOKEN, browserVersion: 'HeadlessChrome/140.0.1.2', expected: '140.0.1.2' },
+    { name: 'a HeadlessChrome/ version', ua: NO_CHROME_TOKEN, browserVersion: 'HeadlessChrome/140.0.1.2', expected: '140.0.1.2' },
     { name: 'a Chrome/ version', ua: NO_CHROME_TOKEN, browserVersion: 'Chrome/141.0.3.4', expected: '141.0.3.4' },
     { name: 'a bare Playwright-style version', ua: NO_CHROME_TOKEN, browserVersion: '142.0.5.6', expected: '142.0.5.6' },
     { name: 'a placeholder when nothing parses', ua: NO_CHROME_TOKEN, browserVersion: '', expected: '0.0' },
@@ -169,5 +170,78 @@ describe('buildUserAgentOverride: platform details', () => {
       const result = buildUserAgentOverride(ua, '');
       expect(JSON.parse(JSON.stringify(result))).toEqual(result);
     }
+  });
+});
+
+describe('buildUserAgentOverride: fullVersionList', () => {
+  const GREASE_VERSION = '99.0.0.0';
+
+  it('mirrors brands, with the full version for the real brands and 99.0.0.0 for the grease brand', () => {
+    const { brands, fullVersionList, fullVersion } = buildUserAgentOverride(
+      WINDOWS_CHROME,
+      '',
+    ).userAgentMetadata;
+
+    expect(fullVersion).toBe('158.0.7000.1');
+    expect(fullVersionList.map(({ brand }) => brand)).toEqual(brands.map(({ brand }) => brand));
+    expect(fullVersionList).toEqual(
+      brands.map(({ brand }) => ({
+        brand,
+        version: brand === 'Chromium' || brand === 'Google Chrome' ? '158.0.7000.1' : GREASE_VERSION,
+      })),
+    );
+  });
+
+  it('agrees with a configured user agent of another major than the browser', () => {
+    // A configured Chrome 100 on a Chrome 158 browser: nothing may say 158.
+    const ua = LINUX_CHROME.replace('158.0.7000.1', '100.0.0.0');
+    const { brands, fullVersionList } = buildUserAgentOverride(ua, '158.0.7000.1').userAgentMetadata;
+
+    expect(brands).toContainEqual({ brand: 'Chromium', version: '100' });
+    expect(fullVersionList).toContainEqual({ brand: 'Chromium', version: '100.0.0.0' });
+    expect(fullVersionList).toContainEqual({ brand: 'Google Chrome', version: '100.0.0.0' });
+    expect(JSON.stringify(fullVersionList)).not.toContain('158');
+  });
+
+  it('keeps the brand order of brands', () => {
+    for (const major of [120, 121, 122, 123, 124, 125]) {
+      const ua = WINDOWS_CHROME.replace('158.0.7000.1', `${major}.0.0.0`);
+      const { brands, fullVersionList } = buildUserAgentOverride(ua, '').userAgentMetadata;
+      expect(fullVersionList.map(({ brand }) => brand)).toEqual(brands.map(({ brand }) => brand));
+    }
+  });
+
+  it("takes the browser's build for Chrome's reduced user agent, as real Chrome's hints do", () => {
+    const reduced = LINUX_HEADLESS.replace('158.0.7000.1', '158.0.0.0');
+
+    const { userAgent, userAgentMetadata } = buildUserAgentOverride(reduced, '158.0.7000.1');
+
+    // The user agent string stays reduced; only the client hints carry the build.
+    expect(userAgent).toContain('Chrome/158.0.0.0');
+    expect(userAgentMetadata.fullVersion).toBe('158.0.7000.1');
+    expect(userAgentMetadata.fullVersionList).toContainEqual({
+      brand: 'Chromium',
+      version: '158.0.7000.1',
+    });
+  });
+
+  it('does not take the browser build for a reduced token of another major', () => {
+    const reduced = LINUX_CHROME.replace('158.0.7000.1', '120.0.0.0');
+
+    const { userAgentMetadata } = buildUserAgentOverride(reduced, '158.0.7000.1');
+
+    expect(userAgentMetadata.fullVersion).toBe('120.0.0.0');
+  });
+
+  it('falls back to the browser version when the user agent has no Chrome token', () => {
+    const { userAgentMetadata } = buildUserAgentOverride(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Gecko/20100101',
+      '141.0.3.4',
+    );
+
+    expect(userAgentMetadata.fullVersionList).toContainEqual({
+      brand: 'Google Chrome',
+      version: '141.0.3.4',
+    });
   });
 });
