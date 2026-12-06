@@ -22,6 +22,7 @@ import { appendRun, recordSessionRun } from './history.js';
 import {
   accountsNotSetUpError,
   combineMissingAccounts,
+  leumiAccounterCandidates,
   refusedUploadWarning,
   withLeumiDetails,
 } from './missing-accounts.js';
@@ -39,12 +40,12 @@ import {
   scrapeIsracard,
   type MonthlyIsracardPayload,
 } from './scrapers/isracard.js';
-import { leumiProgressId, scrapeLeumi } from './scrapers/leumi.js';
+import { leumiProgressId, scrapeLeumi, type LeumiFound } from './scrapers/leumi.js';
 import { scrapeMax } from './scrapers/max.js';
 import { scrapeOtsarHahayal } from './scrapers/otsar-hahayal.js';
 import { PAYONEER_PROGRESS_KEY, scrapePayoneer } from './scrapers/payoneer.js';
 import { scrapePoalim } from './scrapers/poalim.js';
-import { createSourceGate } from './source-gate.js';
+import { createSourceGate, type FoundAccounts } from './source-gate.js';
 import { getVault, isLocked } from './vault-store.js';
 import type { Vault } from './vault.js';
 
@@ -71,6 +72,24 @@ function collectSourceRefs(vault: Vault): SourceRef[] {
   ];
 }
 
+/** A Leumi scrape's accounts and cards, as the Accounts tab lists them. */
+function leumiFoundAccounts(found: LeumiFound): FoundAccounts {
+  return [
+    {
+      sourceType: 'leumi',
+      payload: found.accounts.map(a => ({ accountNumber: a.accountNumber })),
+    },
+    ...(found.cards.length > 0
+      ? [
+          {
+            sourceType: 'leumi-credit-card' as const,
+            payload: found.cards.map(c => ({ cardLast4: c.cardLast4 })),
+          },
+        ]
+      : []),
+  ];
+}
+
 function buildTask(
   src: SourceRef,
   vault: Vault,
@@ -88,12 +107,14 @@ function buildTask(
     run: async () => {
       const headless = !vault.settings.showBrowser;
       // Checks the accounts a scrape found and holds the task while any need the user, instead
-      // of failing it: the browser session stays open, so it carries on once they are dealt with.
+      // of failing it. A scraper that checks before reading keeps its browser session open
+      // meanwhile, so it carries on where it stopped once they are dealt with.
       const gate = createSourceGate({
         gate: accountsGate,
         sourceId: src.id,
         sourceType: src.type,
         emit,
+        uploadClient,
       });
       if (src.type === 'otsar-hahayal') {
         try {
@@ -283,28 +304,42 @@ function buildTask(
           const creds = vault.leumiAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Leumi account ${src.id} not found in vault`);
 
+          // Leumi lists the accounts and cards first: they are checked, here and in Accounter,
+          // before any transactions are read.
           const { ilsData, foreignData, creditCardData } = await scrapeLeumi(
             creds,
             dateFrom,
             dateTo,
             headless,
             emit,
+            found => gate(leumiFoundAccounts(found), leumiAccounterCandidates(found)),
           );
 
-          // The shekel account and every foreign-currency account are separate accounts at Leumi.
-          const creditCardPayload = creditCardData.map(d => ({ cardLast4: d.cardLast4 }));
-          const ignored = await gate([
-            {
-              sourceType: 'leumi',
-              payload: [
-                ...ilsData.map(d => ({ accountNumber: d.accountNumber })),
-                ...foreignData.map(d => ({ accountNumber: d.accountNumber })),
+          // The scraper skipped what the user ignores; this catches only what it could not
+          // check before reading. The shekel account and every foreign-currency account are
+          // separate accounts at Leumi.
+          const ignored = await gate(
+            leumiFoundAccounts({
+              accounts: [
+                ...ilsData.map(d => ({
+                  accountNumber: d.accountNumber,
+                  branchNumber: d.branchNumber,
+                  kind: 'ils' as const,
+                  currency: 'ILS',
+                })),
+                ...foreignData.map(d => ({
+                  accountNumber: d.accountNumber,
+                  branchNumber: d.branchNumber,
+                  kind: 'foreign' as const,
+                  currency: null,
+                })),
               ],
-            },
-            ...(creditCardPayload.length > 0
-              ? [{ sourceType: 'leumi-credit-card' as const, payload: creditCardPayload }]
-              : []),
-          ]);
+              cards: creditCardData.map(d => ({
+                cardLast4: d.cardLast4,
+                relatedAccountNumber: d.relatedAccountNumber,
+              })),
+            }),
+          );
           const acceptedIlsData = ilsData.filter(d => !ignored.has(d.accountNumber));
           const acceptedForeignData = foreignData.filter(d => !ignored.has(d.accountNumber));
           const acceptedCreditCardData = creditCardData.filter(d => !ignored.has(d.cardLast4));

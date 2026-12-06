@@ -731,3 +731,41 @@ describe('upload error messages', () => {
     expect(error.message).toContain(`Request to the Accounter server at ${MOCK_URL} failed`);
   });
 });
+
+describe('accountsSetUp', () => {
+  it('asks for the source and accounts, and returns what the server says is missing', async () => {
+    let variables: unknown;
+    server.use(
+      graphql.link(MOCK_URL).query('ScraperAccountsSetUp', ({ variables: v }) => {
+        variables = v;
+        return HttpResponse.json({
+          data: {
+            scraperAccountsSetUp: {
+              businessId: 'business-1',
+              missing: [
+                {
+                  accountNumber: '111',
+                  accountType: 'BANK_ACCOUNT',
+                  reason: 'NO_BANK_DETAILS',
+                  setUpAs: null,
+                },
+              ],
+            },
+          },
+        });
+      }),
+    );
+
+    const result = await client().accountsSetUp('LEUMI', [
+      { accountNumber: '111', accountType: 'BANK_ACCOUNT' },
+    ]);
+
+    expect(variables).toEqual({
+      source: 'LEUMI',
+      accounts: [{ accountNumber: '111', accountType: 'BANK_ACCOUNT' }],
+    });
+    expect(result.missing).toEqual([
+      { accountNumber: '111', accountType: 'BANK_ACCOUNT', reason: 'NO_BANK_DETAILS', setUpAs: null },
+    ]);
+  });
+});
