@@ -249,6 +249,16 @@ describe('isracardAmexLooksUpCard', () => {
     );
   });
 
+  it('compares the card fee as the numeric(8,2) column stores it, rounded to two places', () => {
+    const fee = (paymentSum: unknown) =>
+      isracardAmexLooksUpCard({ supplierName: 'דמי כרטיס הנחה', paymentSum });
+    expect(fee('0.004')).toBe(false);
+    expect(fee(-0.004)).toBe(false);
+    expect(fee(1e-7)).toBe(false);
+    expect(fee('0.005')).toBe(true);
+    expect(fee(0.01)).toBe(true);
+  });
+
   it('skips a card fee with no amount, as SQL NULL makes the condition NULL', () => {
     expect(isracardAmexLooksUpCard({ supplierName: 'דמי כרטיס הנחה', paymentSum: null })).toBe(
       false,
