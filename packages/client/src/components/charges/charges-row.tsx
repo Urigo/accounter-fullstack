@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 import { useQuery } from 'urql';
 import { flexRender, type Row } from '@tanstack/react-table';
 import {
@@ -57,7 +65,11 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
   // Publish the same refetch under this charge's id, so a batch mutation elsewhere in the tree can
   // refresh this row without holding a reference to it. `row.original` is swapped out on every
   // refresh, but its id is stable, which is what the registry keys on.
-  useRegisterChargeRefresh(row.original.id, refetchCharge);
+  // The table reads a batch of rows in one request instead (`refreshMany`) and writes the result
+  // itself; the row is only told while that is in flight, so its open details follow it as they
+  // follow the row's own refetch (the `fetching` handed to `ChargeExtendedInfo`).
+  const [batchRefreshing, setBatchRefreshing] = useState(false);
+  useRegisterChargeRefresh(row.original.id, refetchCharge, setBatchRefreshing);
 
   // For actions that change what the expansion shows (documents, ledger), such as a drag & drop
   // upload or the actions menu. In expand-all mode the expansion reads the charge from the table's
@@ -93,11 +105,19 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
   );
   const newStringified = useMemo(() => (newRow ? JSON.stringify(newRow) : null), [newRow]);
 
+  // Each result of the row's own refetch is applied once. Comparing against `row.original` alone
+  // would apply it again whenever the row changed for another reason (a batched refresh), putting
+  // the older data back.
+  const appliedData = useRef<typeof newData>(undefined);
   useEffect(() => {
-    if (newRow && newStringified && !fetching && newStringified !== originalStringified) {
+    if (!newRow || !newStringified || fetching || appliedData.current === newData) {
+      return;
+    }
+    appliedData.current = newData;
+    if (newStringified !== originalStringified) {
       updateCharge(newRow);
     }
-  }, [newRow, newStringified, originalStringified, fetching, updateCharge]);
+  }, [newData, newRow, newStringified, originalStringified, fetching, updateCharge]);
 
   // react-table's row model is mutated in place to thread this row's refetch
   // handlers onto `row.original.onChange` and `row.original.onChangeWithExpansion`,
@@ -162,7 +182,7 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
                   chargeID={row.original.id}
                   onChange={refetchCharge}
                   onChargeDeleted={removeCharge}
-                  fetching={fetching}
+                  fetching={fetching || batchRefreshing}
                 />
               </Card>
             </div>

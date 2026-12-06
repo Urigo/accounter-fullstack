@@ -130,6 +130,21 @@ export const chargeRowRefetchQuery = graphql`
 `;
 
 /**
+ * Several charges again from the server in one request, after an action on many at once: each
+ * one's row, then its deferred parts. The answer lands in the store under each charge's id, where
+ * the rows read it, as `chargeRowRefetchQuery`'s does. Details that are open are not fetched again,
+ * as a batch action's own refresh never did.
+ */
+export const chargeRowsBatchRefetchQuery = graphql`
+  query ChargeRowsBatchRefetchQuery($ids: [UUID!]!) {
+    chargesByIDs(chargeIDs: $ids) {
+      ...ChargeRows_charges
+      ...ChargeRowsDeferred_charge @defer
+    }
+  }
+`;
+
+/**
  * Only ever written, never fetched: its shape is how a charge that a urql mutation handed back
  * (the fields of a row, see `ChargeMutationResultFields`) is filed into the store. `Query.charge`
  * returns a `Charge`, the type the row fragment is on, so the payload needs nothing but the charge.

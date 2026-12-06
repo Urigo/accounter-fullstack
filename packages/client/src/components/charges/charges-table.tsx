@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useClient } from 'urql';
 import type { DocumentTypeDecoration } from '@graphql-typed-document-node/core';
 import {
   flexRender,
@@ -22,6 +23,7 @@ import {
   ChargesTableDescriptionFieldsFragmentDoc,
   ChargesTableMoreInfoFieldsFragmentDoc,
   ChargesTableRowFieldsFragmentDoc,
+  ChargesTableRowsRefreshDocument,
   ChargesTableSuggestionsFieldsFragmentDoc,
   ChargesTableTagsFieldsFragmentDoc,
   ChargesTableTaxCategoryFieldsFragmentDoc,
@@ -120,6 +122,18 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
       }
     }
     ...ChargesTableSuggestionsFields @defer
+  }
+`;
+
+// Several rows read again in one request, after an action on many charges at once (see
+// `ChargeRefreshProvider`). The same fields as one row's own refetch (`charges-row.tsx`).
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query ChargesTableRowsRefresh($chargeIds: [UUID!]!) {
+    chargesByIDs(chargeIDs: $chargeIds) {
+      id
+      ...ChargeForChargesTableFields
+    }
   }
 `;
 
@@ -404,6 +418,32 @@ export const ChargesTable = ({
     setCharges(old => old.map(row => (row.id === updatedCharge.id ? updatedCharge : row)));
   }, []);
 
+  // Several rows read again in one request. Applied once the whole response is in, deferred parts
+  // included: an earlier, partial payload would blank each row's suggestions until the rest came.
+  const client = useClient();
+  const refreshRows = useCallback(
+    async (chargeIds: string[]) => {
+      const result = await client
+        .query(ChargesTableRowsRefreshDocument, { chargeIds }, { requestPolicy: 'network-only' })
+        .toPromise();
+      if (result.error) {
+        throw result.error;
+      }
+      const fresh = new Map(
+        (result.data?.chargesByIDs ?? []).map(charge => {
+          const row = convertChargeFragmentToTableRow(
+            getFragmentData(ChargeForChargesTableFieldsFragmentDoc, charge),
+          );
+          return [row.id, row] as const;
+        }),
+      );
+      if (fresh.size > 0) {
+        setCharges(old => old.map(row => fresh.get(row.id) ?? row));
+      }
+    },
+    [client],
+  );
+
   // Drop a deleted charge's row from the table. The charge no longer exists on the server, so
   // refetching it (the usual `onChange` path) would only fail and leave a stale row behind.
   // Its selection entry goes with it, so batch actions can't target a deleted charge.
@@ -485,8 +525,8 @@ export const ChargesTable = ({
 
   return (
     // Rows publish their refetch here, so a mutation that touched several charges at once can
-    // refresh whichever of them this table happens to be showing.
-    <ChargeRefreshProvider>
+    // refresh whichever of them this table happens to be showing, in one request per chunk.
+    <ChargeRefreshProvider refreshMany={refreshRows}>
       <BatchChargesExtendedInfoProvider chargeIds={chargeIds} active={isAllOpened}>
         <div className="flex flex-col gap-2 w-full">
           {showExport && (
