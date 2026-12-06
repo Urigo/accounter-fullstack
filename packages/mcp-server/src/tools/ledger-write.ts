@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { McpLedgerStateQuery, McpRegenerateLedgerRecordsMutation } from '../gql/index.js';
-import { UpstreamError } from '../upstream/graphql-client.js';
 import { shapeWriteResult, writeResultDescription } from './output.js';
 import type {
   ToolDefinition,
@@ -43,12 +42,6 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  *   categories such as income or expense accounts included, which normally carry one — not the
  *   entities that make a ledger unbalanced. Only `isBalanced` is reported; when it is false the
  *   errors name the unbalanced businesses.
- *
- * The read-back never turns a regeneration that went through into a failed call. Upstream answers
- * a GraphQL error for the whole query when one charge's field fails, so when the read of all the
- * charges fails the tool reads them one by one. A charge whose own read still fails keeps what the
- * mutation said about it (`regenerated`, `error`), with its status unknown (`ledgerStatus` and
- * `needsAttention` null) and the reason in `readBackError`.
  */
 
 export const REGENERATE_LEDGER_TOOL_NAME = 'accounter_regenerate_ledger';
@@ -101,54 +94,6 @@ const LEDGER_STATE_QUERY = /* GraphQL */ `
   }
 `;
 
-type LedgerStateNode = Extract<
-  NonNullable<NonNullable<McpLedgerStateQuery['nodes']>[number]>,
-  { ledger: unknown }
->;
-
-function ledgerStateNodes(state: McpLedgerStateQuery): Array<[string, LedgerStateNode]> {
-  return (state.nodes ?? []).flatMap(node => (node && 'ledger' in node ? [[node.id, node]] : []));
-}
-
-/**
- * Reads the charges back after the regeneration. Upstream fails the whole query when one charge's
- * field fails, so a failed read of all the charges is retried one charge at a time; a charge whose
- * own read fails gets its message in `readBackErrors` instead of failing the call.
- */
-async function readLedgerState(
-  chargeIds: string[],
-  context: ToolExecutionContext,
-): Promise<{ byId: Map<string, LedgerStateNode>; readBackErrors: Map<string, string> }> {
-  const read = (ids: string[]) =>
-    context.client.query<McpLedgerStateQuery>(
-      { query: LEDGER_STATE_QUERY, variables: { chargeIds: ids } },
-      context.upstream,
-      { longRunning: true },
-    );
-  const readBackErrors = new Map<string, string>();
-  try {
-    return { byId: new Map(ledgerStateNodes(await read(chargeIds))), readBackErrors };
-  } catch (error) {
-    if (!(error instanceof UpstreamError)) throw error;
-    if (chargeIds.length === 1) {
-      readBackErrors.set(chargeIds[0]!, error.message);
-      return { byId: new Map(), readBackErrors };
-    }
-  }
-  const byId = new Map<string, LedgerStateNode>();
-  await Promise.all(
-    chargeIds.map(async chargeId => {
-      try {
-        for (const [id, node] of ledgerStateNodes(await read([chargeId]))) byId.set(id, node);
-      } catch (error) {
-        if (!(error instanceof UpstreamError)) throw error;
-        readBackErrors.set(chargeId, error.message);
-      }
-    }),
-  );
-  return { byId, readBackErrors };
-}
-
 async function regenerateLedgerHandler(
   input: RegenerateLedgerInput,
   context: ToolExecutionContext,
@@ -165,11 +110,17 @@ async function regenerateLedgerHandler(
     if (result.__typename === 'CommonError') errors.set(chargeIds[index]!, result.message);
   }
 
-  const { byId, readBackErrors } = await readLedgerState(chargeIds, context);
+  const state = await context.client.query<McpLedgerStateQuery>(
+    { query: LEDGER_STATE_QUERY, variables: { chargeIds } },
+    context.upstream,
+    { longRunning: true },
+  );
+  const byId = new Map(
+    (state.nodes ?? []).flatMap(node => (node && 'ledger' in node ? [[node.id, node]] : [])),
+  );
 
   const charges = chargeIds.map(chargeId => {
     const charge = byId.get(chargeId);
-    const readBackError = readBackErrors.get(chargeId) ?? null;
     const ledgerStatus = charge?.metadata?.invalidLedger ?? null;
     return {
       chargeId,
@@ -177,15 +128,13 @@ async function regenerateLedgerHandler(
       error: errors.get(chargeId) ?? null,
       ledgerCount: charge?.metadata?.ledgerCount ?? null,
       ledgerStatus,
-      needsAttention: readBackError ? null : ledgerStatus !== 'VALID',
+      needsAttention: ledgerStatus !== 'VALID',
       validationErrors: charge ? charge.ledger.validate.errors : [],
       isBalanced: charge?.ledger.balance ? charge.ledger.balance.isBalanced : null,
-      readBackError,
     };
   });
   const failed = charges.filter(charge => !charge.regenerated).length;
   const invalid = charges.filter(charge => charge.regenerated && charge.needsAttention).length;
-  const unread = charges.filter(charge => charge.readBackError !== null).length;
 
   return shapeWriteResult({
     action: 'regenerate_ledger',
@@ -200,7 +149,6 @@ async function regenerateLedgerHandler(
       `Regenerated the ledger of ${chargeIds.length - failed} of ${chargeIds.length} charge(s)` +
       (failed > 0 ? `; ${failed} failed` : '') +
       (invalid > 0 ? `; ${invalid} still do not validate` : '') +
-      (unread > 0 ? `; the ledger status of ${unread} could not be read back` : '') +
       '.',
   });
 }
@@ -222,15 +170,13 @@ export const regenerateLedgerTool: ToolDefinition<typeof regenerateLedgerInput> 
     'others. Records that differ are replaced, missing ones added and surplus ones deleted; an ' +
     'APPROVED charge whose ledger changed goes back to PENDING. Each row under `charges` is read ' +
     'back afterwards: `{ chargeId, regenerated, error, ledgerCount, ledgerStatus, ' +
-    'needsAttention, validationErrors, isBalanced, readBackError }`. `ledgerStatus` is the status ' +
-    'the Accounter UI shows: VALID; DIFF (the stored records differ from what generating would ' +
-    'write); or INVALID (generation failed, reported errors or does not balance). ' +
-    '`needsAttention` is true for anything but VALID, and `validationErrors` says what to fix (a ' +
-    'missing counterparty, a missing rate, an internal-transfer charge without exactly two main, ' +
-    'non-fee transactions, …). When a charge could not be read back after regenerating, ' +
-    '`readBackError` says why and `ledgerStatus` and `needsAttention` are null; `regenerated` ' +
-    'still says whether the regeneration went through. Alongside them: `requestedCount`, ' +
-    '`regeneratedCount` and `failedCount`. ' +
+    'needsAttention, validationErrors, isBalanced }`. `ledgerStatus` is the status the Accounter ' +
+    'UI shows: VALID; DIFF (the stored records differ from what generating would write); or ' +
+    'INVALID (generation failed, reported errors or does not balance). `needsAttention` is true ' +
+    'for anything but VALID, and `validationErrors` says what to fix (a missing counterparty, a ' +
+    'missing rate, an internal-transfer charge without exactly two main, non-fee transactions, …). ' +
+    'Alongside ' +
+    'them: `requestedCount`, `regeneratedCount` and `failedCount`. ' +
     writeResultDescription('charges') +
     ' ' +
     WRITE_SCOPE_DESCRIPTION_SUFFIX,
