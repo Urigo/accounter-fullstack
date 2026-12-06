@@ -22,6 +22,9 @@ import {
  */
 export const MAX_PAGES = 1000;
 
+/** Invoices requested per page of `GET /invoices` */
+export const INVOICES_PAGE_SIZE = 50;
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -162,6 +165,10 @@ export class DeelClientProvider {
     }
   }
 
+  /**
+   * All invoices issued in the last year. Pages by offset until Deel's `total_rows` is reached or a
+   * page comes back empty.
+   */
   public async getSalaryInvoices() {
     const invoices: Invoice[] = [];
     try {
@@ -171,17 +178,17 @@ export class DeelClientProvider {
         issued_to_date?: TimelessDateString;
         entities?: 'company' | 'individual';
         limit?: number;
-        offset?: number;
       } = {
-        limit: 50,
-        offset: 0,
+        limit: INVOICES_PAGE_SIZE,
         issued_from_date: addYearsToTimelessDate(todayTimelessDate(), -1),
       };
-      for (let i = 0; i < 10; i++) {
+      let offset = 0;
+
+      for (let page = 1; page <= MAX_PAGES; page++) {
         const url = new URL(`${this.host}/invoices`);
-        Object.entries({ ...queryVars, offset: i * 50 }).map(([key, value]) => {
-          url.searchParams.set(key, value as string);
-        });
+        for (const [key, value] of Object.entries({ ...queryVars, offset })) {
+          url.searchParams.set(key, String(value));
+        }
         const res = await fetch(url, {
           headers: {
             accept: 'application/json',
@@ -200,28 +207,31 @@ export class DeelClientProvider {
           throw new Error('Deel API returned an error');
         }
 
-        const data = retrieveInvoicesSchema.parse(rawData, { reportInput: true });
+        const { data: rows, page: pageInfo } = retrieveInvoicesSchema.parse(rawData, {
+          reportInput: true,
+        });
 
-        if (data.data.length) {
-          data.data = data.data.map(invoice => {
-            return {
-              ...invoice,
-              issued_at: this.timeZoneFix(invoice.issued_at),
-              due_date: this.timeZoneFix(invoice.due_date),
-            };
-          });
-        } else {
-          break;
+        if (rows.length === 0) {
+          return invoices;
         }
-        const normalizedData = data.data.map(invoice => ({
-          ...invoice,
-          // NOTE: contract ID -261 refers to "independent contractor", so we normalize it to null
-          contract_id: invoice.contract_id === '-261' ? null : invoice.contract_id,
-        }));
-        invoices.push(...normalizedData);
+        invoices.push(
+          ...rows.map(invoice => ({
+            ...invoice,
+            issued_at: this.timeZoneFix(invoice.issued_at),
+            due_date: this.timeZoneFix(invoice.due_date),
+            // NOTE: contract ID -261 refers to "independent contractor", so we normalize it to null
+            contract_id: invoice.contract_id === '-261' ? null : invoice.contract_id,
+          })),
+        );
+
+        // advance by what was received, in case Deel caps the page below the requested limit
+        offset += rows.length;
+        if (offset >= pageInfo.total_rows) {
+          return invoices;
+        }
       }
 
-      return invoices;
+      throw new Error(`Deel invoices did not end within ${MAX_PAGES} pages`);
     } catch (error) {
       const message = 'Failed to fetch Deel salary invoices';
       console.error(`${message}: ${error}`);

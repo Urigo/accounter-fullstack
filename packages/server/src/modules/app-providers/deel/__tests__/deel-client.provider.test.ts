@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Environment } from '../../../../shared/types/index.js';
 import type { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
-import { DeelClientProvider, MAX_PAGES } from '../deel-client.provider.js';
+import { DeelClientProvider, INVOICES_PAGE_SIZE, MAX_PAGES } from '../deel-client.provider.js';
 
 const unusedFunds = { amount: '0.00', original_amount: null, original_currency: null };
 
@@ -34,6 +34,47 @@ function receiptsPage(
   return {
     data: { rows: ids.map(receiptRow), total: ids.length, total_count: ids.length, ...paging },
   };
+}
+
+function invoiceRow(id: string) {
+  return {
+    id,
+    amount: '100.00',
+    billing_type: 'WORK',
+    contract_id: 'contract-1',
+    created_at: '2026-01-01T00:00:00.000Z',
+    currency: 'USD',
+    deel_fee: '0.00',
+    document_type: 'INVOICE',
+    due_date: '2026-01-10T00:00:00.000Z',
+    is_overdue: false,
+    issued_at: '2026-01-01T00:00:00.000Z',
+    label: `INV-${id}`,
+    paid_at: '2026-01-05T00:00:00.000Z',
+    status: 'paid',
+    total: '100.00',
+    vat_id: '',
+    vat_percentage: '',
+    vat_total: '0.00',
+    recipient_legal_entity_id: '00000000-0000-4000-8000-000000000001',
+  };
+}
+
+/**
+ * A fake `GET /invoices` over `totalRows` invoices that serves at most `pageCap` rows per page, or
+ * the requested limit when that is lower.
+ */
+function invoicesEndpoint(totalRows: number, pageCap = Number.POSITIVE_INFINITY) {
+  return vi.fn(async (input: string | URL) => {
+    const params = new URL(String(input)).searchParams;
+    const offset = Number(params.get('offset'));
+    const limit = Math.min(Number(params.get('limit')), pageCap);
+    const count = Math.max(0, Math.min(limit, totalRows - offset));
+    return jsonResponse({
+      data: Array.from({ length: count }, (_, index) => invoiceRow(`i-${offset + index}`)),
+      page: { total_rows: totalRows, items_per_page: limit, offset },
+    });
+  });
 }
 
 const jsonResponse = (body: unknown) =>
@@ -163,6 +204,101 @@ describe('DeelClientProvider.getPaymentReceipts', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     expect(await failureReason(buildClient().getPaymentReceipts())).toMatch(
+      new RegExp(`did not end within ${MAX_PAGES} pages`),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(MAX_PAGES);
+  });
+});
+
+describe('DeelClientProvider.getSalaryInvoices', () => {
+  it('reads past the first 10 pages until total_rows is reached', async () => {
+    const totalRows = 12 * INVOICES_PAGE_SIZE + 7;
+    const fetchMock = invoicesEndpoint(totalRows);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const invoices = await buildClient().getSalaryInvoices();
+
+    expect(invoices).toHaveLength(totalRows);
+    expect(new Set(invoices.map(invoice => invoice.id)).size).toBe(totalRows);
+    expect(fetchMock).toHaveBeenCalledTimes(13);
+    expect(
+      fetchMock.mock.calls.map((_, call) =>
+        requestedUrl(fetchMock, call).searchParams.get('offset'),
+      ),
+    ).toEqual(Array.from({ length: 13 }, (_, page) => String(page * INVOICES_PAGE_SIZE)));
+    expect(requestedUrl(fetchMock, 0).searchParams.get('limit')).toBe(String(INVOICES_PAGE_SIZE));
+  });
+
+  it('does not request another page once total_rows is reached', async () => {
+    const fetchMock = invoicesEndpoint(2 * INVOICES_PAGE_SIZE);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(buildClient().getSalaryInvoices()).resolves.toHaveLength(2 * INVOICES_PAGE_SIZE);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('advances by the rows received when Deel serves fewer than requested', async () => {
+    const fetchMock = invoicesEndpoint(30, 10);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(buildClient().getSalaryInvoices()).resolves.toHaveLength(30);
+    expect(
+      fetchMock.mock.calls.map((_, call) =>
+        requestedUrl(fetchMock, call).searchParams.get('offset'),
+      ),
+    ).toEqual(['0', '10', '20']);
+  });
+
+  it('returns no invoices when Deel has none', async () => {
+    const fetchMock = invoicesEndpoint(0);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(buildClient().getSalaryInvoices()).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at an empty page', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [invoiceRow('i-0')],
+          page: { total_rows: 5, items_per_page: INVOICES_PAGE_SIZE, offset: 0 },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [],
+          page: { total_rows: 5, items_per_page: INVOICES_PAGE_SIZE, offset: 1 },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(buildClient().getSalaryInvoices()).resolves.toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('normalizes the independent contractor contract ID to null', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          data: [{ ...invoiceRow('i-0'), contract_id: '-261' }],
+          page: { total_rows: 1, items_per_page: INVOICES_PAGE_SIZE, offset: 0 },
+        }),
+      ),
+    );
+
+    const [invoice] = await buildClient().getSalaryInvoices();
+
+    expect(invoice.contract_id).toBeNull();
+  });
+
+  it('fails instead of truncating when paging does not end', async () => {
+    const fetchMock = invoicesEndpoint(Number.MAX_SAFE_INTEGER, 1);
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await failureReason(buildClient().getSalaryInvoices())).toMatch(
       new RegExp(`did not end within ${MAX_PAGES} pages`),
     );
     expect(fetchMock).toHaveBeenCalledTimes(MAX_PAGES);
