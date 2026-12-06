@@ -45,12 +45,17 @@ function fakePlaywrightBrowser() {
     newContext: vi.fn(async (_options?: Record<string, unknown>) => context),
     version: () => '158.0.7000.1',
     close: vi.fn(async () => undefined),
+    on: vi.fn(),
   };
   return { browser, context, page };
 }
 
 function fakePuppeteerBrowser() {
-  return { newPage: vi.fn(async () => ({ setViewport: vi.fn() })), close: vi.fn(async () => undefined) };
+  return {
+    newPage: vi.fn(async () => ({ setViewport: vi.fn() })),
+    close: vi.fn(async () => undefined),
+    on: vi.fn(),
+  };
 }
 
 /** A promise settled from outside, to hold a launch in flight. */
@@ -163,6 +168,72 @@ describe('init: lazy launches', () => {
 
     await isracard(credentials);
     expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(2);
+  });
+});
+
+/** Fires the `disconnected` listener `lazyBrowser` registered on a fake browser. */
+function disconnect(browser: { on: ReturnType<typeof vi.fn> }) {
+  const call = browser.on.mock.calls.find(([event]) => event === 'disconnected');
+  (call?.[1] as () => void)();
+}
+
+describe('init: crashed browsers', () => {
+  it('relaunches Playwright on the next call after the browser disconnects', async () => {
+    const second = fakePlaywrightBrowser();
+    mocks.playwrightLaunch.mockResolvedValueOnce(playwright.browser).mockResolvedValueOnce(second.browser);
+    const { isracard } = await init();
+
+    await isracard(credentials);
+    disconnect(playwright.browser);
+    await isracard(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(2);
+    expect(second.browser.newContext).toHaveBeenCalledTimes(1);
+  });
+
+  it('relaunches Puppeteer on the next call after the browser disconnects', async () => {
+    const { amex } = await init();
+
+    await amex(credentials);
+    disconnect(puppeteer);
+    await amex(credentials);
+
+    expect(mocks.puppeteerLaunch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the browser while it stays connected', async () => {
+    const { isracard } = await init();
+
+    await isracard(credentials);
+    await isracard(credentials);
+
+    expect(playwright.browser.on).toHaveBeenCalledWith('disconnected', expect.any(Function));
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores the late disconnect of an older browser once a newer one runs', async () => {
+    const second = fakePlaywrightBrowser();
+    mocks.playwrightLaunch.mockResolvedValueOnce(playwright.browser).mockResolvedValueOnce(second.browser);
+    const { isracard } = await init();
+    await isracard(credentials);
+    disconnect(playwright.browser);
+    await isracard(credentials);
+
+    disconnect(playwright.browser);
+    await isracard(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not relaunch after close() when a closing browser disconnects', async () => {
+    const { isracard, close } = await init();
+    await isracard(credentials);
+    await close();
+
+    disconnect(playwright.browser);
+
+    await expect(isracard(credentials)).rejects.toThrow('closed');
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -15,13 +15,27 @@ export interface EvaluablePage {
   evaluate<R>(pageFunction: (arg: any) => R | Promise<R>, arg: unknown): Promise<R>;
 }
 
+/**
+ * `page.evaluate` with the argument typed against the in-page function again, which `EvaluablePage`
+ * gives up for the sake of Puppeteer: a parameter annotation that disagrees with `arg` fails to
+ * compile here.
+ */
+function evaluateWith<A, R>(
+  page: EvaluablePage,
+  fn: (arg: A) => R | Promise<R>,
+  arg: A,
+): Promise<R> {
+  return page.evaluate(fn, arg);
+}
+
 export async function fetchPostWithinPage<TResult>(
   page: EvaluablePage,
   url: string,
   data: Record<string, unknown>,
   extraHeaders: Record<string, string> = {},
 ): Promise<TResult | null> {
-  return page.evaluate(
+  return evaluateWith(
+    page,
     ({
       url,
       data,
@@ -66,21 +80,25 @@ export async function fetchGetWithinPage<TResult>(
   page: EvaluablePage,
   url: string,
 ): Promise<TResult | null> {
-  return page.evaluate((url: string) => {
-    return new Promise<TResult | null>((resolve, reject) => {
-      fetch(url, { credentials: 'include' })
-        .then(result => {
-          if (result.status === 204) {
-            resolve(null);
-          } else {
-            resolve(result.json());
-          }
-        })
-        .catch(e => {
-          reject(e);
-        });
-    });
-  }, url);
+  return evaluateWith(
+    page,
+    (url: string) => {
+      return new Promise<TResult | null>((resolve, reject) => {
+        fetch(url, { credentials: 'include' })
+          .then(result => {
+            if (result.status === 204) {
+              resolve(null);
+            } else {
+              resolve(result.json());
+            }
+          })
+          .catch(e => {
+            reject(e);
+          });
+      });
+    },
+    url,
+  );
 }
 
 /** Matches a hostname against a cookie's domain, honouring the leading-dot wildcard form. */

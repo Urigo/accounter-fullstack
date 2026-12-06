@@ -35,13 +35,21 @@ puppeteer.use(StealthPlugin());
 // Puppeteer's `newPage()` (browser-util.ts) uses this size; migrated scrapers keep it.
 const VIEWPORT = { width: 1024, height: 768 };
 
+/** What `lazyBrowser` needs of a browser; Puppeteer's and Playwright's both have it. */
+interface LaunchedBrowser {
+  close(): Promise<void>;
+  on(event: 'disconnected', listener: () => void): unknown;
+}
+
 /**
  * A browser that is launched on first use. The launch promise is memoised, so concurrent first calls
- * share one launch, and it is dropped when the launch fails, so the next call tries again.
+ * share one launch, and it is dropped when the launch fails, so the next call tries again. It is
+ * dropped as well when the launched browser disconnects (it crashed or was killed), so the next call
+ * relaunches instead of reusing a dead browser.
  * `close()` closes the browser if one was (or is being) launched, and makes later `get()` calls
  * fail, because a browser relaunched after `close()` would never be closed.
  */
-function lazyBrowser<B extends { close(): Promise<void> }>(name: string, launch: () => Promise<B>) {
+function lazyBrowser<B extends LaunchedBrowser>(name: string, launch: () => Promise<B>) {
   let launching: Promise<B> | undefined;
   let closed = false;
   return {
@@ -49,10 +57,21 @@ function lazyBrowser<B extends { close(): Promise<void> }>(name: string, launch:
       if (closed) {
         return Promise.reject(new Error(`The ${name} browser was closed by close()`));
       }
-      return (launching ??= launch().catch((error: unknown) => {
-        launching = undefined;
-        throw error;
-      }));
+      const current: Promise<B> = (launching ??= launch()
+        .then(browser => {
+          browser.on('disconnected', () => {
+            // A newer launch must survive the late event of an older browser.
+            if (launching === current) {
+              launching = undefined;
+            }
+          });
+          return browser;
+        })
+        .catch((error: unknown) => {
+          launching = undefined;
+          throw error;
+        }));
+      return current;
     },
     async close() {
       closed = true;

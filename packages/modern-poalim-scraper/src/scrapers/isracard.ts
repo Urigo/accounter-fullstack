@@ -108,7 +108,9 @@ export async function isracard(
   // The login call below needs the session the site's own scripts set up on load, so give them a
   // moment to settle. Best effort: a page with background traffic never goes fully idle, and that
   // must not fail the scrape (Puppeteer's `networkidle2` tolerated two open connections).
-  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {
+    console.debug('Isracard login page did not go network-idle within 15s, logging in anyway');
+  });
 
   await login(credentials, page);
 

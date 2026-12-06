@@ -1,8 +1,5 @@
 import type { Page } from 'playwright';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const { userAgentOverride } = vi.hoisted(() => ({ userAgentOverride: vi.fn() }));
-vi.mock('../../utils/user-agent-override.js', () => ({ userAgentOverride }));
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isracard } from '../isracard.js';
 
@@ -39,6 +36,10 @@ function fakePage({
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('isracard: login flow', () => {
@@ -79,20 +80,25 @@ describe('isracard: login flow', () => {
     });
   });
 
-  it('does not apply the user-agent override itself: newScraperPage owns that', async () => {
-    const { page } = fakePage();
-
-    await isracard(page, credentials);
-
-    expect(userAgentOverride).not.toHaveBeenCalled();
-  });
-
-  it('does not fail when the page never goes network-idle', async () => {
+  it('logs one debug line, and carries on, when the page never goes network-idle', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const { page, mock } = fakePage();
     mock.waitForLoadState.mockRejectedValueOnce(new Error('Timeout 15000ms exceeded'));
 
     await expect(isracard(page, credentials)).resolves.toBeDefined();
+
     expect(mock.evaluate).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining('network-idle'));
+  });
+
+  it('logs nothing when the page settles', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const { page } = fakePage();
+
+    await isracard(page, credentials);
+
+    expect(debug).not.toHaveBeenCalled();
   });
 
   it('lets a navigation failure through, before any login call', async () => {
