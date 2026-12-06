@@ -25,8 +25,8 @@ Should be easy to migrate more scrapers from
 
 ## Trying a scraper locally
 
-Scrapers that run on Playwright (Isracard so far) need Playwright's Chromium, installed once per
-machine and after every Playwright upgrade:
+Every scraper runs on Playwright and needs its Chromium, installed once per machine and after every
+Playwright upgrade:
 
 ```bash
 yarn workspace @accounter/modern-poalim-scraper playwright install chromium

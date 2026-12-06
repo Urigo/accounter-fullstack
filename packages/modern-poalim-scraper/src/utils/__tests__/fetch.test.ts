@@ -1,5 +1,4 @@
 import type { Page } from 'playwright';
-import type { Page as PuppeteerPage } from 'puppeteer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   captureMytradeSession,
@@ -9,7 +8,6 @@ import {
   fetchPoalimXSRFWithinPage,
   fetchPostWithinPage,
   getXsrfToken,
-  type EvaluablePage,
 } from '../fetch.js';
 
 // A scraper's context holds the cookies of every site it visited (the mytrade tab shares it), so
@@ -166,18 +164,12 @@ describe('captureMytradeSession', () => {
 });
 
 /**
- * Fake pages that run the in-page function in this process, against a stubbed `fetch`. They differ
- * the way the two libraries do: Playwright's `evaluate(fn, arg)` takes one argument, Puppeteer's
- * `evaluate(fn, ...args)` takes any number. The helpers must work with both.
+ * A fake page that runs the in-page function in this process, against a stubbed `fetch`, with
+ * Playwright's `evaluate(fn, arg)`: one argument.
  */
-const playwrightStylePage: EvaluablePage = {
-  evaluate: async (fn, arg) => fn(arg),
-};
-const puppeteerStylePage = {
-  evaluate: async (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
-} as EvaluablePage;
-
-const pages = { Playwright: playwrightStylePage, Puppeteer: puppeteerStylePage };
+const page = {
+  evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
+} as unknown as Page;
 
 function stubFetch(response: { status?: number; json?: unknown } = {}) {
   const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
@@ -193,17 +185,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('in-page fetch helpers accept both libraries', () => {
-  it('type-checks against Puppeteer and Playwright pages', () => {
-    // Compile-time only: tsc fails this file if either library's Page stops satisfying the type.
-    const accept = (page: EvaluablePage) => page;
-    accept({} as PuppeteerPage);
-    accept({} as Page);
-    expect(true).toBe(true);
-  });
-});
-
-describe.each(Object.entries(pages))('fetchGetWithinPage (%s-style evaluate)', (_name, page) => {
+describe('fetchGetWithinPage', () => {
   it('GETs with credentials and returns the parsed JSON', async () => {
     const fetchMock = stubFetch({ json: { ok: 1 } });
 
@@ -225,7 +207,7 @@ describe.each(Object.entries(pages))('fetchGetWithinPage (%s-style evaluate)', (
   });
 });
 
-describe.each(Object.entries(pages))('fetchPostWithinPage (%s-style evaluate)', (_name, page) => {
+describe('fetchPostWithinPage', () => {
   it('POSTs the JSON body with credentials and the default content type', async () => {
     const fetchMock = stubFetch({ json: { status: '1' } });
 
@@ -271,7 +253,7 @@ describe('in-page fetch helpers call evaluate with one argument', () => {
   it('passes the POST inputs as a single object, as Playwright requires', async () => {
     const evaluate = vi.fn(async () => null);
 
-    await fetchPostWithinPage({ evaluate } as unknown as EvaluablePage, 'u', { a: 1 }, { h: 'v' });
+    await fetchPostWithinPage({ evaluate } as unknown as Page, 'u', { a: 1 }, { h: 'v' });
 
     const call = evaluate.mock.calls[0] as unknown as unknown[];
     expect(call).toHaveLength(2);
