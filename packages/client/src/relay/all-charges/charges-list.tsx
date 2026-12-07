@@ -50,6 +50,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.js';
+import { useHeightVariable } from '../../hooks/use-height-variable.js';
 import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
@@ -306,6 +307,7 @@ export function ChargesList({
   const selectedIds = Object.keys(rowSelection).filter(id => rowSelection[id]);
   const exportIds = selectedIds.length > 0 ? selectedIds : chargeIds;
   const clearSelection = useCallback(() => onRowSelectionChange({}), [onRowSelectionChange]);
+  const toolbarHeight = useHeightVariable('--charges-toolbar-height');
   const { rows } = table.getRowModel();
 
   return (
@@ -317,16 +319,14 @@ export function ChargesList({
           onDetails={addBatchDetails}
           onClear={clearBatchDetails}
         />
-        <div className="flex flex-col gap-2 w-full">
+        <div className="flex flex-col w-full">
           {/* One row whatever is selected: the bar shows up in it, so the rows below never move. */}
-          {/* With charges selected it sticks to the top while the list scrolls, so their actions
-              stay in reach. */}
+          {/* It sticks below the screen's filters while the list scrolls, so the actions on the
+              selected charges stay in reach, and passes its height to the column header, which
+              sticks below it. */}
           <div
-            className={
-              selectedIds.length > 0
-                ? 'sticky top-0 z-20 flex min-h-10 items-center gap-3 bg-gray-100'
-                : 'flex min-h-10 items-center gap-3'
-            }
+            ref={toolbarHeight}
+            className="sticky top-[var(--charges-filters-height,0px)] z-20 flex min-h-12 items-center gap-3 bg-gray-100 pb-2"
           >
             <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
               Showing {loaded} of {connection.totalCount} charges
@@ -343,12 +343,16 @@ export function ChargesList({
           </div>
           {/* White, like a card on the page's grey: on grey, an unticked checkbox and the hover
               tint were barely visible. */}
+          {/* Nothing between the page and the column header may scroll, or the header would stick
+              inside it instead of to the page: the card clips its corners without scrolling, and the
+              table's own horizontal scroll is turned off (the cells wrap, and an expanded row
+              scrolls by itself). */}
           <div
-            className="overflow-hidden rounded-md border w-full bg-white dark:bg-gray-950"
+            className="overflow-clip rounded-md border w-full bg-white dark:bg-gray-950 [&>[data-slot=table-container]]:overflow-visible"
             {...approach}
           >
             <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
-              <TableHeader>
+              <TableHeader className="sticky top-[calc(var(--charges-filters-height,0px)+var(--charges-toolbar-height,0px))] z-10 bg-white shadow-[0_1px_0_var(--color-border)] dark:bg-gray-950">
                 {table.getHeaderGroups().map(headerGroup => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map(header => (
@@ -386,7 +390,7 @@ export function ChargesList({
             </Table>
           </div>
           {hasNext && (
-            <div ref={endRef} className="flex h-12 items-center justify-center">
+            <div ref={endRef} className="mt-2 flex h-12 items-center justify-center">
               {isLoadingNext ? (
                 <AccounterBarSpinner />
               ) : (
