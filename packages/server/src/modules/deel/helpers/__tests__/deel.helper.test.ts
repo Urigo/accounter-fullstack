@@ -8,6 +8,7 @@ import { ChargesProvider } from '../../../charges/providers/charges.provider.js'
 import { uploadToCloudinary } from '../../../documents/helpers/upload.helper.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import type { IGetDocumentsByChargeIdResult } from '../../../documents/types.js';
+import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import { DeelContractsProvider } from '../../providers/deel-contracts.provider.js';
 import { DeelInvoicesProvider } from '../../providers/deel-invoices.provider.js';
@@ -17,6 +18,7 @@ import {
   fetchReceipts,
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
+  getDeelBookkeepingSettings,
   getDeelBusinessId,
   getDeelChargeDescription,
   insertDeelInvoiceRecord,
@@ -35,7 +37,8 @@ import {
 } from '../deel.helper.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import type { IGetInvoicesByIdsResult, IGetInvoicesByIssueDatesResult } from '../../types.js';
-import { DocumentType } from '../../../../shared/enums.js';
+import { Currency, DocumentType } from '../../../../shared/enums.js';
+import type { DeelMiscExpense } from '../deel-bookkeeping.helper.js';
 
 vi.mock('../../../documents/helpers/upload.helper.js', () => ({
   uploadToCloudinary: vi.fn(),
@@ -400,6 +403,14 @@ describe('insertDeelInvoiceRecord', () => {
       }
       return [];
     });
+    const getExpensesByChargeIdWithChargeLock = vi.fn(async (chargeId: string) => {
+      steps.push(`lock ${chargeId}`);
+      return [];
+    });
+    const insertExpenses = vi.fn(async ({ miscExpenses }: { miscExpenses: unknown[] }) => {
+      steps.push(`book ${miscExpenses.length} entries`);
+      return [];
+    });
     const providers = new Map<unknown, unknown>([
       [TenantAwareDBClient, { transaction }],
       [DeelClientProvider, { getSalaryInvoiceFile }],
@@ -413,6 +424,7 @@ describe('insertDeelInvoiceRecord', () => {
           getDocumentsByDeelInvoiceIdLoader: { load: async () => existingDocuments },
         },
       ],
+      [MiscExpensesProvider, { getExpensesByChargeIdWithChargeLock, insertExpenses }],
     ]);
     const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
     return {
@@ -424,8 +436,159 @@ describe('insertDeelInvoiceRecord', () => {
       generateCharge,
       insertDocuments,
       insertDeelInvoiceRecords,
+      getExpensesByChargeIdWithChargeLock,
+      insertExpenses,
     };
   }
+
+  /** A credits purchase entry, as `getCreditPurchaseBookings` makes them */
+  const PURCHASE_ENTRY: DeelMiscExpense = {
+    debtorId: 'category-credits',
+    creditorId: DEEL_BUSINESS,
+    amount: 1000,
+    currency: Currency.Usd,
+    description: 'INV-0001: prepaid Deel credits purchase',
+    invoiceDate: '2025-12-01' as TimelessDateString,
+    valueDate: new Date('2025-11-30T22:30:00.000Z'),
+  };
+  /** A receipt credits entry, as `getReceiptCreditBookings` makes them */
+  const RECEIPT_ENTRY: DeelMiscExpense = {
+    debtorId: DEEL_BUSINESS,
+    creditorId: 'category-fees',
+    amount: 50,
+    currency: Currency.Usd,
+    description: 'REC-0001: 50.00 USD paid from Deel granted credits',
+    invoiceDate: '2025-12-01' as TimelessDateString,
+    valueDate: new Date('2025-11-30T22:30:00.000Z'),
+  };
+
+  it("books the invoice's entries on its charge, after its records, in the same transaction", async () => {
+    const { injector, steps, client, insertExpenses } = buildInjector();
+
+    await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { chargeId: 'charge-1' },
+      DEEL_BUSINESS,
+      [PURCHASE_ENTRY],
+    );
+
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'insert document',
+      'insert invoice record',
+      'lock charge-1',
+      'book 1 entries',
+      'commit',
+    ]);
+    expect(insertExpenses).toHaveBeenCalledWith(
+      {
+        miscExpenses: [
+          {
+            chargeId: 'charge-1',
+            ownerId: 'owner-1',
+            debtorId: 'category-credits',
+            creditorId: DEEL_BUSINESS,
+            amount: 1000,
+            currency: Currency.Usd,
+            description: 'INV-0001: prepaid Deel credits purchase',
+            invoiceDate: '2025-12-01',
+            valueDate: new Date('2025-11-30T22:30:00.000Z'),
+          },
+        ],
+      },
+      client,
+    );
+  });
+
+  it("books a new charge's entries when it creates it, and the invoice's own after its records", async () => {
+    const { injector, steps, client, getExpensesByChargeIdWithChargeLock, insertExpenses } =
+      buildInjector();
+
+    await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { newCharge: { userDescription: 'Deel payroll', expenses: [RECEIPT_ENTRY] } },
+      DEEL_BUSINESS,
+      [PURCHASE_ENTRY],
+    );
+
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'generate charge',
+      'lock new-charge',
+      'book 1 entries',
+      'insert document',
+      'insert invoice record',
+      'lock new-charge',
+      'book 1 entries',
+      'commit',
+    ]);
+    expect(getExpensesByChargeIdWithChargeLock).toHaveBeenCalledWith('new-charge', client);
+    expect(insertExpenses).toHaveBeenNthCalledWith(
+      1,
+      {
+        miscExpenses: [
+          expect.objectContaining({
+            chargeId: 'new-charge',
+            ownerId: 'owner-1',
+            description: RECEIPT_ENTRY.description,
+          }),
+        ],
+      },
+      client,
+    );
+    expect(insertExpenses).toHaveBeenNthCalledWith(
+      2,
+      {
+        miscExpenses: [
+          expect.objectContaining({
+            chargeId: 'new-charge',
+            ownerId: 'owner-1',
+            description: PURCHASE_ENTRY.description,
+          }),
+        ],
+      },
+      client,
+    );
+  });
+
+  it('books nothing when it links a document an earlier sync left behind', async () => {
+    const { injector, getExpensesByChargeIdWithChargeLock, insertExpenses } = buildInjector({
+      existingDocuments: [{ id: 'document-oldest', charge_id: 'charge-earlier' }],
+    });
+
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { newCharge: { userDescription: 'Deel payroll', expenses: [RECEIPT_ENTRY] } },
+      DEEL_BUSINESS,
+      [PURCHASE_ENTRY],
+    );
+
+    expect(inserted.linkedExistingDocument).toBe(true);
+    expect(getExpensesByChargeIdWithChargeLock).not.toHaveBeenCalled();
+    expect(insertExpenses).not.toHaveBeenCalled();
+  });
+
+  it('rolls the entries back with the invoice when its records cannot be written', async () => {
+    const { injector, steps, insertExpenses } = buildInjector({
+      insertRecordError: new Error('duplicate key value violates unique constraint'),
+    });
+
+    await expect(
+      insertDeelInvoiceRecord(
+        injector,
+        invoiceMatch,
+        { newCharge: { userDescription: 'Deel payroll', expenses: [RECEIPT_ENTRY] } },
+        DEEL_BUSINESS,
+        [PURCHASE_ENTRY],
+      ),
+    ).rejects.toThrow('Error recording Deel invoice invoice-1');
+    // the receipt's entries were booked in the transaction, which is not committed
+    expect(insertExpenses).toHaveBeenCalledTimes(1);
+    expect(steps).not.toContain('commit');
+  });
 
   beforeEach(() => {
     vi.mocked(uploadToCloudinary).mockReset();
@@ -585,6 +748,14 @@ describe('updateDeelInvoiceRecord', () => {
       steps.push('generate charge');
       return { id: 'new-charge' };
     });
+    const getExpensesByChargeIdWithChargeLock = vi.fn(async (chargeId: string) => {
+      steps.push(`lock ${chargeId}`);
+      return [];
+    });
+    const insertExpenses = vi.fn(async ({ miscExpenses }: { miscExpenses: unknown[] }) => {
+      steps.push(`book ${miscExpenses.length} entries`);
+      return [];
+    });
     const providers = new Map<unknown, unknown>([
       [TenantAwareDBClient, { transaction }],
       [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
@@ -599,10 +770,64 @@ describe('updateDeelInvoiceRecord', () => {
           },
         },
       ],
+      [MiscExpensesProvider, { getExpensesByChargeIdWithChargeLock, insertExpenses }],
     ]);
     const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
-    return { injector, steps, client, updateDocument, updateDeelInvoiceRecords, generateCharge };
+    return {
+      injector,
+      steps,
+      client,
+      updateDocument,
+      updateDeelInvoiceRecords,
+      generateCharge,
+      insertExpenses,
+    };
   }
+
+  it("books a new charge's entries when it creates it, in the same transaction", async () => {
+    const { injector, steps, client, insertExpenses } = buildInjector();
+    const entry: DeelMiscExpense = {
+      debtorId: DEEL_BUSINESS,
+      creditorId: 'category-credits',
+      amount: 75.5,
+      currency: Currency.Eur,
+      description: 'REC-0001: 75.50 EUR paid from prepaid credits',
+      invoiceDate: '2025-12-01' as TimelessDateString,
+      valueDate: new Date('2025-11-30T22:30:00.000Z'),
+    };
+
+    await updateDeelInvoiceRecord(injector, paidMatch, {
+      newCharge: { userDescription: 'Deel payroll', expenses: [entry] },
+    });
+
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'generate charge',
+      'lock new-charge',
+      'book 1 entries',
+      'move document',
+      'update invoice record',
+      'commit',
+    ]);
+    expect(insertExpenses).toHaveBeenCalledWith(
+      {
+        miscExpenses: [
+          {
+            chargeId: 'new-charge',
+            ownerId: 'owner-1',
+            debtorId: DEEL_BUSINESS,
+            creditorId: 'category-credits',
+            amount: 75.5,
+            currency: Currency.Eur,
+            description: 'REC-0001: 75.50 EUR paid from prepaid credits',
+            invoiceDate: '2025-12-01',
+            valueDate: new Date('2025-11-30T22:30:00.000Z'),
+          },
+        ],
+      },
+      client,
+    );
+  });
 
   it("moves the document and stores the payment in one transaction, reporting the charge it left", async () => {
     const { injector, steps, client, updateDocument, updateDeelInvoiceRecords } = buildInjector();
@@ -673,8 +898,15 @@ describe('updateDeelInvoiceRecord', () => {
   });
 });
 
-describe('getDeelBusinessId', () => {
-  function buildInjector(statuses: { provider: string; businessId: string | null }[]) {
+describe('getDeelBusinessId and getDeelBookkeepingSettings', () => {
+  function buildInjector(
+    statuses: {
+      provider: string;
+      businessId: string | null;
+      prepaidCreditsTaxCategoryId?: string | null;
+      feesTaxCategoryId?: string | null;
+    }[],
+  ) {
     const getProviderStatuses = vi.fn(async () =>
       statuses.map(status => ({ ...status, configuredAt: '2025-01-01T00:00:00.000Z' })),
     );
@@ -709,6 +941,53 @@ describe('getDeelBusinessId', () => {
     ]);
 
     await expect(getDeelBusinessId(injector)).resolves.toBe(DEFAULT_DEEL_BUSINESS_ID);
+  });
+
+  it('returns the tax categories set on the tenant Deel integration', async () => {
+    const injector = buildInjector([
+      {
+        provider: 'green_invoice',
+        businessId: 'business-green-invoice',
+        prepaidCreditsTaxCategoryId: 'category-other',
+        feesTaxCategoryId: 'category-other',
+      },
+      {
+        provider: 'deel',
+        businessId: DEEL_BUSINESS,
+        prepaidCreditsTaxCategoryId: 'category-credits',
+        feesTaxCategoryId: 'category-fees',
+      },
+    ]);
+
+    await expect(getDeelBookkeepingSettings(injector)).resolves.toEqual({
+      deelBusinessId: DEEL_BUSINESS,
+      prepaidCreditsTaxCategoryId: 'category-credits',
+      feesTaxCategoryId: 'category-fees',
+    });
+  });
+
+  it('sets no tax categories while the integration has none, or the tenant has no integration', async () => {
+    await expect(
+      getDeelBookkeepingSettings(
+        buildInjector([
+          {
+            provider: 'deel',
+            businessId: null,
+            prepaidCreditsTaxCategoryId: null,
+            feesTaxCategoryId: 'category-fees',
+          },
+        ]),
+      ),
+    ).resolves.toEqual({
+      deelBusinessId: DEFAULT_DEEL_BUSINESS_ID,
+      prepaidCreditsTaxCategoryId: null,
+      feesTaxCategoryId: 'category-fees',
+    });
+    await expect(getDeelBookkeepingSettings(buildInjector([]))).resolves.toEqual({
+      deelBusinessId: DEFAULT_DEEL_BUSINESS_ID,
+      prepaidCreditsTaxCategoryId: null,
+      feesTaxCategoryId: null,
+    });
   });
 });
 

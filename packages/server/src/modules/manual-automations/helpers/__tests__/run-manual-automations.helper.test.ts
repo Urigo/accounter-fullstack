@@ -169,7 +169,7 @@ describe('runManualAutomations', () => {
   beforeEach(() => {
     vi.mocked(mergeChargesExecutor).mockReset().mockResolvedValue(undefined);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
-    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [] });
+    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [] });
   });
 
   it('streams every change and a status per step', async () => {
@@ -193,6 +193,7 @@ describe('runManualAutomations', () => {
     const deelCharge = buildCharge('deel-charge');
     vi.mocked(syncDeelDocuments).mockResolvedValue({
       charges: [{ charge: deelCharge, isNew: true, invoiceCount: 2 }],
+      bookingIssues: [],
     });
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
@@ -270,6 +271,30 @@ describe('runManualAutomations', () => {
     ]);
     expect(events.at(-1)).toMatchObject({ affectedCount: 0, errors: null });
     expect(syncDeelDocuments).not.toHaveBeenCalled();
+  });
+
+  it('completes the Deel step with errors for the credits it could not book', async () => {
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      [],
+      { deelCredentials: { apiToken: 'token' } },
+    );
+    const deelCharge = buildCharge('deel-charge');
+    const issue =
+      'REC-0001: prepaid credits used not booked: they were held in EUR, but the receipt is paid in USD';
+    vi.mocked(syncDeelDocuments).mockResolvedValue({
+      charges: [{ charge: deelCharge, isNew: true, invoiceCount: 1 }],
+      bookingIssues: [issue],
+    });
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(statuses(events).at(-1)).toBe('FETCH_DEEL_DOCUMENTS:COMPLETED_WITH_ERRORS');
+    expect(events.at(-1)).toMatchObject({ affectedCount: 1, errors: [issue] });
   });
 
   it('reports the underlying cause when the Deel step fails', async () => {
