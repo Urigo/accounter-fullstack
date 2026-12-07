@@ -30,14 +30,16 @@ export default gql`
     nontaxableLinkage: ReportCommentary!
 
     taxableIncome: FinancialAmount!
+    " tax rate of the income outside sort code 991: the preferred rate under a tax incentive regime, otherwise the regular rate "
     taxRate: Float!
     specialTaxableIncome: ReportCommentary!
+    " regular (non-preferred) tax rate, applied to the sort code 991 income "
     specialTaxRate: Float!
     " current tax for the year; never negative (0 in a loss year) "
     annualTaxExpense: FinancialAmount!
     " total taxable loss for the year as a positive amount, or 0 "
     taxableLoss: FinancialAmount!
-    " regular-rate and preferred-rate (sort code 991) incomes have opposite signs, so the tax nets a loss against a profit at different rates; confirm with the accountant "
+    " the income outside sort code 991 (taxed at taxRate, the year's possibly preferred rate) and the sort code 991 income (taxed at specialTaxRate, the regular rate) have opposite signs, so the tax nets a loss against a profit at different rates; confirm with the accountant "
     mixedRateLoss: Boolean!
   }
 
