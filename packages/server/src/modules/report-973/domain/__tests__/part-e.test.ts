@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildPartE, partEBaselineYears, partECellId, type PartERow } from '../index.js';
+import {
+  buildPartE,
+  partEBaselineYears,
+  partECellId,
+  type PartERow,
+  type PartERowInput,
+} from '../index.js';
 import { partEInput } from './fixtures.js';
 
 function build(rows: Parameters<typeof partEInput>[0] = {}, overrides = {}) {
@@ -78,6 +84,93 @@ describe('Part E calculation', () => {
     expect(values[31]).toMatchObject({ baseline: 10.42, year: 12.13, changeAmount: 1.71 });
     // average 1,000,000.5 -> 1,000,001 (half away from zero)
     expect(values[33]).toMatchObject({ baseline: 1_000_001, changeAmount: 999_999 });
+  });
+});
+
+describe('Part E given baseline (the profile stores one two-year average per row)', () => {
+  const given = (row: PartERowInput) => build({ 31: row });
+
+  it('takes precedence over the two years, as an INPUT cell', () => {
+    const { cell, values, ruleIds } = given({
+      baseline: 14,
+      baselineYear1: 10,
+      baselineYear2: 12,
+      taxYear: 20,
+    });
+    expect(cell(31, 'baseline')).toEqual({
+      id: 'E.r31.baseline',
+      value: 14,
+      source: 'INPUT',
+      computedValue: null,
+    });
+    expect(values[31]).toEqual({ baseline: 14, year: 20, changeAmount: 6, changeRate: 42.86 });
+    expect(ruleIds).toEqual([]);
+  });
+
+  it('needs no per-year values and raises no "missing" issue', () => {
+    const { values, ruleIds } = given({
+      baseline: 14,
+      baselineYear1: null,
+      baselineYear2: null,
+      taxYear: 20,
+    });
+    expect(values[31].baseline).toBe(14);
+    expect(ruleIds).toEqual([]);
+  });
+
+  it('is INPUT whatever the source of the measure says, and rounds like a computed one', () => {
+    const { cell } = given({
+      baseline: { value: 14.126, source: 'COMPUTED' },
+      baselineYear1: null,
+      baselineYear2: null,
+      taxYear: 20,
+    });
+    expect(cell(31, 'baseline')).toMatchObject({ value: 14.13, source: 'INPUT' });
+  });
+
+  it('is ignored when null or absent: the years decide', () => {
+    for (const baseline of [null, undefined]) {
+      const { cell, values } = given({
+        baseline,
+        baselineYear1: 10,
+        baselineYear2: 12,
+        taxYear: 20,
+      });
+      expect(values[31].baseline).toBe(11);
+      expect(cell(31, 'baseline').source).toBe('COMPUTED');
+    }
+    expect(
+      given({ baseline: null, baselineYear1: 10, baselineYear2: null, taxYear: 20 }).ruleIds,
+    ).toEqual(['973.partE.valueMissing']);
+  });
+
+  it('keeps a zero baseline (a given 0 is an answer) and warns about the rate', () => {
+    const { values, ruleIds } = given({
+      baseline: 0,
+      baselineYear1: null,
+      baselineYear2: null,
+      taxYear: 20,
+    });
+    expect(values[31]).toMatchObject({ baseline: 0, changeAmount: 20, changeRate: null });
+    expect(ruleIds).toEqual(['973.partE.zeroBaseline']);
+  });
+
+  it('warns about a negative baseline', () => {
+    expect(
+      given({ baseline: -1, baselineYear1: null, baselineYear2: null, taxYear: 20 }).ruleIds,
+    ).toContain('973.partE.negativeValue');
+  });
+
+  it('can still be overridden, keeping no computed value', () => {
+    const { cell } = build(
+      { 31: { baseline: 14, baselineYear1: null, baselineYear2: null, taxYear: 20 } },
+      { 'E.r31.baseline': 8 },
+    );
+    expect(cell(31, 'baseline')).toMatchObject({
+      value: 8,
+      source: 'OVERRIDE',
+      computedValue: null,
+    });
   });
 });
 

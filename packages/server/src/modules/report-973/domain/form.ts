@@ -1,6 +1,11 @@
 import { applyOverrides, checkOverrides } from './cells.js';
 import { buildDeclaration, type DeclarationInput } from './declaration.js';
-import { resolveFormLayout, type Form973LayoutVersion } from './form-layout.js';
+import {
+  CHECKBOX_CHECKED,
+  PART_A_CELLS,
+  resolveFormLayout,
+  type Form973LayoutVersion,
+} from './form-layout.js';
 import { buildPartA, type PartAInput } from './part-a.js';
 import { buildPartE, type PartEInput, type PartERowValues } from './part-e.js';
 import {
@@ -35,10 +40,40 @@ export interface Form973Input {
   area: Form973AreaInput;
   partA: Omit<PartAInput, 'taxYear' | 'regimes' | 'area' | 'overrides'>;
   partE: PartEInput['rows'];
+  /**
+   * `statutoryRates` are the rates of the active PFE/SPFE regime (SPFE wins when both are active):
+   * the caller calls `statutoryTaxRateOf(regime, 'AREA_A', taxYear)` and
+   * `statutoryTaxRateOf(regime, 'OTHER', taxYear)` once each. With only a technological regime
+   * active the rates are unused (no row 36 default is placed), so `null`s are fine.
+   */
   partF: Pick<PartFInput, 'taxableIncomeAmount' | 'specialTaxableIncomeAmount' | 'statutoryRates'>;
   declaration: DeclarationInput;
   /** Cell overrides by cell ID, as stored in the profile. Checked by `checkOverrides`. */
   overrides?: Form973CellOverrides;
+}
+
+/**
+ * The development area Part F works from. It is the input area, unless a person overrode a box of
+ * field 2 (`A.f2.areaA`, `A.f2.other`): then the final boxes decide (both = distributed, keeping
+ * the input's Area A share; one = that area; none = not stated), so the override reaches the Part F
+ * area checks and the default split. Part A's own area issues (`areaUnanswered`, the share checks)
+ * still judge the input area.
+ */
+function effectiveArea(
+  area: Form973AreaInput,
+  partACells: readonly Form973Cell[],
+): Form973AreaInput {
+  const areaA = partACells.find(cell => cell.id === PART_A_CELLS.areaA);
+  const other = partACells.find(cell => cell.id === PART_A_CELLS.otherArea);
+  if (areaA?.source !== 'OVERRIDE' && other?.source !== 'OVERRIDE') {
+    return area;
+  }
+  const inAreaA = areaA?.value === CHECKBOX_CHECKED;
+  const inOther = other?.value === CHECKBOX_CHECKED;
+  if (inAreaA && inOther) {
+    return { area: 'DISTRIBUTED', areaAShare: area.areaAShare ?? null };
+  }
+  return { area: inAreaA ? 'AREA_A' : inOther ? 'OTHER' : null };
 }
 
 /** The form: cells by part, derived figures, applicability and every issue. */
@@ -74,7 +109,9 @@ export interface Form973 {
  * It resolves the layout of the tax year (an unknown year gives `version: null`, no cells and a
  * `973.version.unknownYear` issue), reports the regime set, checks the overrides (invalid ones are
  * reported and ignored), builds each part with the valid overrides, and reconciles Part F with the
- * books. Issues come in that order. Parts B to D and rows 35 and 37 are listed in
+ * books (skipped with an INFO issue when the row 36 default was withheld on purpose and no override
+ * fills row 36). An override of a field 2 box reaches Part F's area checks and default split.
+ * Issues come in that order. Parts B to D and rows 35 and 37 are listed in
  * `applicableParts` as not yet computed for a technological enterprise.
  */
 export function buildForm973(input: Form973Input): Form973 {
@@ -114,13 +151,21 @@ export function buildForm973(input: Form973Input): Form973 {
   const partF = buildPartF({
     ...input.partF,
     regimes: input.regimes,
-    area: input.area,
+    area: effectiveArea(input.area, partA.cells),
     overrides,
   });
+  // A row 36 default withheld on purpose makes the total differ from the books by design; an
+  // override that fills row 36 re-enables the check.
+  const row36Overridden = partF.cells.some(
+    cell => cell.id.startsWith('F.r36.') && cell.source === 'OVERRIDE',
+  );
   const reconciliation = reconcilePartFTotal({
     partFTotal: partF.grandTotal,
     taxableIncomeAmount: input.partF.taxableIncomeAmount,
     specialTaxableIncomeAmount: input.partF.specialTaxableIncomeAmount,
+    ...(partF.defaultWithheldReason === null || row36Overridden
+      ? {}
+      : { skipReason: partF.defaultWithheldReason }),
   });
   // The declaration cells are the profile's own answers: an override replaces them like any other.
   const declaration = applyOverrides(buildDeclaration(input.declaration), overrides);

@@ -304,6 +304,10 @@ export interface PartFInput {
    * The statutory rates (percent) of the regime in each area, from `statutoryTaxRateOf` (called once
    * per area). A company in Area A uses `areaA`, outside it (or with the area unstated) `other`,
    * and a distributed one both.
+   *
+   * The caller passes the rates of the **active PFE/SPFE regime** (SPFE wins when both are active),
+   * i.e. `statutoryTaxRateOf(regime, 'AREA_A', year)` and `statutoryTaxRateOf(regime, 'OTHER',
+   * year)`. A technological regime has no row 36 default here, so its rates are not needed.
    */
   statutoryRates: { areaA: number | null; other: number | null };
   /**
@@ -322,7 +326,29 @@ export interface PartFResult {
   totals: Partial<Record<PartFColumn, number>>;
   /** The sum of the totals: compare it with the books' taxable income. */
   grandTotal: number;
+  /**
+   * `true` when the row 36 default was placed (or there was nothing to place). `false` when it was
+   * deliberately withheld, see `defaultWithheldReason`. Row 38 is placed either way. A withheld
+   * default makes the total differ from the books by design, so `buildForm973` does not reconcile
+   * it unless an override fills row 36.
+   */
+  defaultPlaced: boolean;
+  /** Why the row 36 default was withheld; `null` when `defaultPlaced`. */
+  defaultWithheldReason: PartFDefaultWithheldReason | null;
 }
+
+/** Why `buildPartF` did not place the row 36 default. */
+export type PartFDefaultWithheldReason =
+  'LOSS_YEAR' | 'TECHNOLOGY_REGIME' | 'SHARE_MISSING' | 'SHARE_INVALID' | 'NO_RATE_COLUMN';
+
+/** A readable phrase for each withheld reason, as `973.partF.reconciliationSkipped` quotes it. */
+export const PART_F_WITHHELD_REASON_TEXT: Readonly<Record<PartFDefaultWithheldReason, string>> = {
+  LOSS_YEAR: 'the taxable income is a loss, so no row 36 default was placed',
+  TECHNOLOGY_REGIME: 'a technological regime is active, so no row 36 default was placed',
+  SHARE_MISSING: 'the Area A share is missing, so row 36 was not split',
+  SHARE_INVALID: 'the Area A share is invalid, so row 36 was not split',
+  NO_RATE_COLUMN: 'a statutory rate has no row 36 column, so row 36 is incomplete',
+};
 
 function setAmount(amounts: PartFAmounts, row: PartFRow, column: PartFColumn, value: number): void {
   const rowAmounts = (amounts[row] ??= {});
@@ -340,7 +366,8 @@ function setAmount(amounts: PartFAmounts, row: PartFRow, column: PartFColumn, va
  *   column, and Part A warns about it). This assumes all of it is preferred income, which an INFO
  *   issue says (`defaultAssumesAllPreferred`): finance income, rent and capital gains belong in
  *   row 38 and need an override.
- * - **Row 38** = the sort code 991 income, in מס חברות.
+ * - **Row 38** = the sort code 991 income, in מס חברות. It is ALWAYS placed, whatever the regime,
+ *   loss year or share state. Whether the row 36 default was placed is `defaultPlaced`.
  * - A **loss** (negative `taxableIncomeAmount`) gets no default in row 36, only a warning: the loss
  *   is carried forward and the accountant decides the figures.
  * - An invalid Area A share is reported by Part A (`distributedShareInvalid`); row 36 is then left
@@ -356,7 +383,9 @@ export function buildPartF(input: PartFInput): PartFResult {
   const computed: PartFAmounts = {};
   const { regimes, area } = input;
 
+  let defaultWithheldReason: PartFDefaultWithheldReason | null;
   if (hasTechnologyRegime(regimes)) {
+    defaultWithheldReason = 'TECHNOLOGY_REGIME';
     issues.push(
       issue(
         '973.partF.technologyRowsPending',
@@ -365,11 +394,13 @@ export function buildPartF(input: PartFInput): PartFResult {
       ),
     );
   } else {
-    placePreferredIncome(computed, input, issues);
-    const special = roundHalfAwayFromZero(finiteOrNull(input.specialTaxableIncomeAmount) ?? 0);
-    if (special !== 0) {
-      setAmount(computed, 38, 'corp', special);
-    }
+    defaultWithheldReason = placePreferredIncome(computed, input, issues);
+  }
+  // Row 38 (the sort code 991 income, taxed at the regular rate) is placed whatever the regime,
+  // loss year or share state: it does not depend on the row 36 split.
+  const special = roundHalfAwayFromZero(finiteOrNull(input.specialTaxableIncomeAmount) ?? 0);
+  if (special !== 0) {
+    setAmount(computed, 38, 'corp', special);
   }
 
   // Cells, with overrides applied cell by cell.
@@ -418,7 +449,15 @@ export function buildPartF(input: PartFInput): PartFResult {
   }
 
   issues.push(...validatePartF(amounts, { regimes, area }));
-  return { cells, issues, amounts, totals, grandTotal };
+  return {
+    cells,
+    issues,
+    amounts,
+    totals,
+    grandTotal,
+    defaultPlaced: defaultWithheldReason === null,
+    defaultWithheldReason,
+  };
 }
 
 function numericOverride(overrides: Form973CellOverrides, id: string): number | undefined {
@@ -429,15 +468,18 @@ function numericOverride(overrides: Form973CellOverrides, id: string): number | 
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-/** Places the row 36 default (preferred enterprise) into `computed`. */
+/**
+ * Places the row 36 default (preferred enterprise) into `computed`. Returns why it was withheld, or
+ * `null` when it was placed (a zero income has nothing to place and counts as placed).
+ */
 function placePreferredIncome(
   computed: PartFAmounts,
   input: PartFInput,
   issues: Form973Issue[],
-): void {
+): PartFDefaultWithheldReason | null {
   const income = roundHalfAwayFromZero(finiteOrNull(input.taxableIncomeAmount) ?? 0);
   if (income === 0) {
-    return;
+    return null;
   }
   const row36Path = partFCellId(36, 'corp');
   if (income < 0) {
@@ -448,7 +490,7 @@ function placePreferredIncome(
         row36Path,
       ),
     );
-    return;
+    return 'LOSS_YEAR';
   }
   const { area, statutoryRates } = input;
   const columnFor = (rate: number | null, areaName: string): PartFColumn | null => {
@@ -467,6 +509,7 @@ function placePreferredIncome(
   };
 
   let placed = false;
+  let withheld: PartFDefaultWithheldReason | null = null;
   if (area.area === 'DISTRIBUTED') {
     const share = area.areaAShare;
     if (share === null || share === undefined) {
@@ -477,22 +520,26 @@ function placePreferredIncome(
           row36Path,
         ),
       );
-      return;
+      return 'SHARE_MISSING';
     }
     if (!Number.isFinite(share) || share < 0 || share > 100) {
-      return; // Part A reports the invalid share.
+      return 'SHARE_INVALID'; // Part A reports the invalid share.
     }
     const split = splitByAreaShare(income, share);
     if (split.areaA !== 0) {
       const column = columnFor(statutoryRates.areaA, 'Area A');
-      if (column !== null) {
+      if (column === null) {
+        withheld = 'NO_RATE_COLUMN';
+      } else {
         setAmount(computed, 36, column, split.areaA);
         placed = true;
       }
     }
     if (split.other !== 0) {
       const column = columnFor(statutoryRates.other, 'the other area');
-      if (column !== null) {
+      if (column === null) {
+        withheld = 'NO_RATE_COLUMN';
+      } else {
         setAmount(computed, 36, column, split.other);
         placed = true;
       }
@@ -503,7 +550,9 @@ function placePreferredIncome(
       inAreaA ? statutoryRates.areaA : statutoryRates.other,
       inAreaA ? 'Area A' : 'the area outside Area A',
     );
-    if (column !== null) {
+    if (column === null) {
+      withheld = 'NO_RATE_COLUMN';
+    } else {
       setAmount(computed, 36, column, income);
       placed = true;
     }
@@ -517,6 +566,7 @@ function placePreferredIncome(
       ),
     );
   }
+  return withheld;
 }
 
 export interface PartFReconciliationInput {
@@ -528,6 +578,12 @@ export interface PartFReconciliationInput {
   specialTaxableIncomeAmount: number;
   /** The accepted difference in shekels; defaults to `PART_F_RECONCILIATION_TOLERANCE`. */
   tolerance?: number;
+  /**
+   * Set when the row 36 default was withheld on purpose (`PartFResult.defaultWithheldReason`) and no
+   * override fills row 36: the total is expected to differ, so no `totalMismatch` is raised. A single
+   * INFO `973.partF.reconciliationSkipped` names the reason instead.
+   */
+  skipReason?: PartFDefaultWithheldReason;
 }
 
 export interface PartFReconciliation {
@@ -536,6 +592,8 @@ export interface PartFReconciliation {
   /** `partFTotal − expected`. */
   difference: number;
   withinTolerance: boolean;
+  /** `true` when the comparison was not enforced (`skipReason`); `difference` is still reported. */
+  skipped: boolean;
   issues: Form973Issue[];
 }
 
@@ -550,16 +608,36 @@ export const PART_F_RECONCILIATION_TOLERANCE = 1;
  * `taxableIncomeAmount + specialTaxableIncome.amount`. A difference above the tolerance is a
  * `973.partF.totalMismatch` warning. Its `path` is the pseudo-path `F.total` (all total cells
  * together), not a layout cell ID.
+ *
+ * With `skipReason` (the row 36 default was withheld on purpose) the check is not enforced: the
+ * result carries one INFO `973.partF.reconciliationSkipped` naming the reason, and never a
+ * `totalMismatch`. `difference` and `withinTolerance` are still computed for display.
  */
 export function reconcilePartFTotal(input: PartFReconciliationInput): PartFReconciliation {
   const tolerance = input.tolerance ?? PART_F_RECONCILIATION_TOLERANCE;
   const expected = input.taxableIncomeAmount + input.specialTaxableIncomeAmount;
   const difference = input.partFTotal - expected;
   const withinTolerance = Math.abs(difference) <= tolerance;
+  if (input.skipReason !== undefined) {
+    return {
+      expected,
+      difference,
+      withinTolerance,
+      skipped: true,
+      issues: [
+        issue(
+          '973.partF.reconciliationSkipped',
+          `The Part F total was not reconciled with the books: ${PART_F_WITHHELD_REASON_TEXT[input.skipReason]}.`,
+          'F.total',
+        ),
+      ],
+    };
+  }
   return {
     expected,
     difference,
     withinTolerance,
+    skipped: false,
     issues: withinTolerance
       ? []
       : [
