@@ -31,6 +31,7 @@ import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import { FinancialAccountsSection } from './admin/financial-account-section.js';
 import { SecuritiesSettingsSection } from './admin/securities-settings-section.js';
+import { TaxIncentivesSection } from './admin/tax-incentives-section.js';
 import { BusinessHeader } from './business-header.js';
 import { getBusinessRoles, isBusinessTabEnabled } from './business-tabs.js';
 import { ChartsSection } from './client/charts-section.js';
@@ -184,6 +185,7 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
           <AdminBusinessSection data={business} refetchBusiness={refetchBusiness} />
           <SecuritiesSettingsSection adminBusinessId={business.id} />
           <DepreciationSettingsSection adminBusinessId={business.id} />
+          <TaxIncentivesSection adminBusinessId={business.id} />
         </div>
       ),
     },

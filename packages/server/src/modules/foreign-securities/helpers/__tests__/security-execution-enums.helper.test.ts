@@ -42,6 +42,7 @@ describe('toSecurityTransactionType', () => {
     ['מכירה', SecurityTransactionType.Sell],
     ['תשלומים ואירועי חברה', SecurityTransactionType.PaymentsAndCorporateActions],
     ['העברות', SecurityTransactionType.Transfers],
+    ['אחר', SecurityTransactionType.Other],
   ])('maps every value the scraper accepts: %s', (raw, expected) => {
     expect(toSecurityTransactionType(raw)).toBe(expected);
   });

@@ -2,11 +2,17 @@ import { validate1214 } from '@accounter/opcn1214-generator';
 import type { Report1214Issue } from '../../../__generated__/types.js';
 import type { Report1214BuildResult, Report1214IssueProto } from '../types.js';
 
+const SEVERITIES = {
+  error: 'ERROR',
+  warning: 'WARNING',
+  info: 'INFO',
+} as const satisfies Record<Report1214IssueProto['severity'], Report1214Issue['severity']>;
+
 /** A generator `Issue` or a mapping issue → GraphQL `Report1214Issue`. */
 export function issueToGql(issue: Report1214IssueProto): Report1214Issue {
   return {
     ruleId: issue.ruleId,
-    severity: issue.severity === 'error' ? 'ERROR' : 'WARNING',
+    severity: SEVERITIES[issue.severity],
     message: issue.message,
     path: issue.path || null,
     code: issue.code ?? null,
@@ -49,7 +55,7 @@ export function collectReport1214Issues({
       ...result.errors.filter(notRepeated),
     ],
     warnings: [
-      ...mappingIssues.filter(issue => issue.severity === 'warning'),
+      ...mappingIssues.filter(issue => issue.severity !== 'error'),
       ...result.warnings.filter(notRepeated),
     ],
   };

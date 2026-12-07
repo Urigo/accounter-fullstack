@@ -328,6 +328,32 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution[0]?.TradeCurrency).toBe(currency);
   });
 
+  it('accepts a TASE-listed share with a 6-digit security number', () => {
+    const result = validatePayload('poalim-securities-transactions', {
+      Account: {
+        Execution: [{ ...MINIMAL_EXECUTION, Security: '123456', SecurityGroup: 'מניות' }],
+      },
+    });
+    expect(result.Account.Execution[0]?.SecurityGroup).toBe('מניות');
+  });
+
+  it('accepts a buy filed under the catch-all "אחר" on a non-tradable equity ETF', () => {
+    const result = validatePayload('poalim-securities-transactions', {
+      Account: {
+        Execution: [
+          {
+            ...MINIMAL_EXECUTION,
+            TransactionType: 'אחר',
+            TradeType: 'קניה',
+            SecurityGroup: 'תעודות סל מניתיות',
+            IsTradable: 'לא סחיר',
+          },
+        ],
+      },
+    });
+    expect(result.Account.Execution[0]?.TransactionType).toBe('אחר');
+  });
+
   it('accepts a consolidation / capital reduction corporate action', () => {
     const result = validatePayload('poalim-securities-transactions', {
       Account: {

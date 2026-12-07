@@ -183,6 +183,16 @@ export default gql`
     errors: [String!]!
     " securities tax categories the tenant has yet to configure to generate this ledger "
     missingSecuritiesTaxCategories: [SecuritiesTaxCategoryKey!]!
+    " financial accounts the ledger books in a currency they have no tax category for "
+    missingFinancialAccountTaxCategories: [MissingFinancialAccountTaxCategory!]!
+  }
+
+  " a financial account with no tax category for a currency the ledger books it in "
+  type MissingFinancialAccountTaxCategory {
+    account: FinancialAccount!
+    currency: Currency!
+    " the business whose accounts list sets the account's tax categories "
+    ownerId: UUID!
   }
 
   " result type for ledger records "

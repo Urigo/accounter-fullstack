@@ -1,4 +1,5 @@
 import { Currency, FinancialAccountType } from '@/gql/graphql.js';
+import { EDIT_ACCOUNT_PARAM } from './account-link-params.js';
 
 /**
  * A link can open the "New Account" dialog with some fields already filled in. The scraper app
@@ -14,6 +15,7 @@ export const NEW_ACCOUNT_PARAM = 'newAccount';
 /** Every search param a prefill link sets, removed once the dialog has opened. */
 export const ACCOUNT_PREFILL_PARAMS = [
   NEW_ACCOUNT_PARAM,
+  EDIT_ACCOUNT_PARAM,
   'type',
   'number',
   'name',
@@ -71,8 +73,30 @@ export function parseAccountPrefill(params: URLSearchParams): AccountPrefill | n
   const branchNumber = nonNegativeInt(params.get('branchNumber'));
   if (branchNumber !== undefined) prefill.branchNumber = branchNumber;
 
+  const currencies = parseCurrencies(params);
+  if (currencies.length > 0) prefill.currencies = currencies;
+
+  return prefill;
+}
+
+/**
+ * Reads an edit link's search params (see `account-link-params.ts`). Returns `null` unless the link names an account
+ * (`editAccount=<id>`). Only the currencies carry over: the account's other fields are its own.
+ */
+export function parseEditAccountLink(
+  params: URLSearchParams,
+): { accountId: string; prefill: AccountPrefill } | null {
+  const accountId = params.get(EDIT_ACCOUNT_PARAM)?.trim();
+  if (!accountId) return null;
+
+  const currencies = parseCurrencies(params);
+  return { accountId, prefill: currencies.length > 0 ? { currencies } : {} };
+}
+
+/** The known currencies of `currencies=`, once each; unknown ones are left out */
+function parseCurrencies(params: URLSearchParams): Currency[] {
   const knownCurrencies = new Set<string>(Object.values(Currency));
-  const currencies = [
+  return [
     ...new Set(
       (params.get('currencies') ?? '')
         .split(',')
@@ -80,9 +104,6 @@ export function parseAccountPrefill(params: URLSearchParams): AccountPrefill | n
         .filter(c => knownCurrencies.has(c)),
     ),
   ] as Currency[];
-  if (currencies.length > 0) prefill.currencies = currencies;
-
-  return prefill;
 }
 
 /** The same search params without the prefill ones, so a reload doesn't open the dialog again. */

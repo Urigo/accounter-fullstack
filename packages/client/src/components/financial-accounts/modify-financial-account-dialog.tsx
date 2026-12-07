@@ -192,7 +192,10 @@ interface ModalProps {
 }
 
 export interface ModifyFinancialAccountModalRef {
-  /** Edits `account`, or creates a new one, starting from `prefill` when given. */
+  /**
+   * Edits `account`, or creates a new one, starting from `prefill` when given. When editing, only
+   * `prefill.currencies` applies: a row is added for each the account has none for.
+   */
   open: (account?: FinancialAccount, prefill?: AccountPrefill) => void;
 }
 
@@ -214,7 +217,15 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     const handleOpenModal = (account?: FinancialAccount, prefill?: AccountPrefill): void => {
       if (account) {
         setEditingAccount(account);
-        reset(convertToFinancialAccountForm(account));
+        const values = convertToFinancialAccountForm(account);
+        const missingCurrencies = (prefill?.currencies ?? []).filter(
+          currency => !values.currencies.some(row => row.currency === currency),
+        );
+        values.currencies = [
+          ...values.currencies,
+          ...missingCurrencies.map(currency => ({ currency, taxCategoryId: '' })),
+        ];
+        reset(values);
       } else {
         setEditingAccount(null);
         // An explicit value: `reset(values)` also replaces the form's defaults, so a bare
