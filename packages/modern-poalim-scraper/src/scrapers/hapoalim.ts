@@ -64,7 +64,11 @@ import {
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
 import { fetchAllExecutions } from './hapoalim-securities-paging.js';
-import { fetchAllTransferOrders } from './hapoalim-transfer-orders-paging.js';
+import {
+  clampTransferOrdersWindow,
+  fetchAllTransferOrders,
+  TRANSFER_ORDERS_HISTORY_YEARS,
+} from './hapoalim-transfer-orders-paging.js';
 
 type ForeignTransactionsSchema<T extends boolean> = T extends true
   ? HapoalimForeignTransactionsBusiness
@@ -534,11 +538,19 @@ export async function hapoalim(
       truncated?: string;
     }> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
-      const from = range ? toYyyymmdd(range.fromDate) : startDateString;
-      const to = range ? toYyyymmdd(range.toDate) : endDateString;
+      const window = range ? clampTransferOrdersWindow(range.fromDate, range.toDate) : null;
+      const from = window ? toYyyymmdd(window.fromDate) : startDateString;
+      const to = window ? toYyyymmdd(window.toDate) : endDateString;
+      const historyNote = window?.clampedFrom
+        ? `the bank keeps transfer orders for ${TRANSFER_ORDERS_HISTORY_YEARS} years: orders before ${from} were not read`
+        : undefined;
+      if (window && window.fromDate > window.toDate) {
+        // the whole window is older than the bank keeps: nothing to ask for
+        return { data: null, isValid: true, ...(historyNote ? { truncated: historyNote } : {}) };
+      }
       const firstPageUrl = `${apiSiteUrl}/foreign-trade/v3/transfersStatus?accountId=${fullAccountNumber}&offset=0&limit=50&startDate=${from}&endDate=${to}&lang=he`;
 
-      const { firstPage, orders, truncated } = await fetchAllTransferOrders(params => {
+      const fetched = await fetchAllTransferOrders(params => {
         if (!params) {
           return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, firstPageUrl);
         }
@@ -549,6 +561,9 @@ export async function hapoalim(
         }
         return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, url.toString());
       });
+      const { firstPage, orders } = fetched;
+      // what was left unread: pages the bank did not serve, or years it no longer keeps
+      const truncated = [fetched.truncated, historyNote].filter(Boolean).join('; ') || undefined;
 
       // No content (204) means no orders in the window
       const data = firstPage

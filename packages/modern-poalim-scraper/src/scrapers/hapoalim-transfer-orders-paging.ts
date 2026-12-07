@@ -12,6 +12,32 @@
  * without a bank session — see `__tests__`.
  */
 
+/**
+ * How far back the bank lets the orders be searched: it refuses a start date more than seven years
+ * before today (message code 87, "the earliest date transfers can be searched from is …").
+ */
+export const TRANSFER_ORDERS_HISTORY_YEARS = 7;
+
+/**
+ * The window to ask the bank for, with its start moved up to the earliest date the bank accepts.
+ * Asking for more would fail the whole request, not just its older part. `clampedFrom` is set when
+ * the start was moved, so the caller can say so.
+ */
+export function clampTransferOrdersWindow(
+  fromDate: Date,
+  toDate: Date,
+  today: Date = new Date(),
+): { fromDate: Date; toDate: Date; clampedFrom?: Date } {
+  const earliest = new Date(
+    today.getFullYear() - TRANSFER_ORDERS_HISTORY_YEARS,
+    today.getMonth(),
+    today.getDate(),
+  );
+  return fromDate < earliest
+    ? { fromDate: earliest, toDate, clampedFrom: fromDate }
+    : { fromDate, toDate };
+}
+
 /** Backstop on the paging loop: catches a `next` link that never runs out. */
 export const TRANSFER_ORDERS_MAX_PAGES = 50;
 

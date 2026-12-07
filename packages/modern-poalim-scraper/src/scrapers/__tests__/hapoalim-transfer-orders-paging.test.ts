@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampTransferOrdersWindow,
   fetchAllTransferOrders,
   nextPageParams,
   type RawTransferOrdersPage,
@@ -55,5 +56,28 @@ describe('fetchAllTransferOrders', () => {
     }, 3);
     expect(result.orders).toHaveLength(3);
     expect(result.truncated).toMatch(/Stopped after 3 pages/);
+  });
+});
+
+describe('clampTransferOrdersWindow', () => {
+  const today = new Date(2026, 11, 8);
+
+  it('keeps a window the bank still has', () => {
+    const fromDate = new Date(2025, 0, 1);
+    expect(clampTransferOrdersWindow(fromDate, today, today)).toEqual({ fromDate, toDate: today });
+  });
+
+  it('moves the start up to seven years before today', () => {
+    const fromDate = new Date(2018, 0, 1);
+    expect(clampTransferOrdersWindow(fromDate, today, today)).toEqual({
+      fromDate: new Date(2019, 11, 8),
+      toDate: today,
+      clampedFrom: fromDate,
+    });
+  });
+
+  it('keeps a start exactly seven years back', () => {
+    const fromDate = new Date(2019, 11, 8);
+    expect(clampTransferOrdersWindow(fromDate, today, today).clampedFrom).toBeUndefined();
   });
 });
