@@ -330,10 +330,15 @@ type CellExtras = {
   /** `data-testid` of the cell */
   testId?: string;
   /**
-   * The form does not allow a value here: the cell is empty and crossed out with a diagonal X, as
-   * on the official form.
+   * The form does not allow a value here: the cell is crossed out with a diagonal X, as on the
+   * official form. A value the cell nevertheless holds is still printed (and its marker shown):
+   * crossing never hides data.
    */
   crossed?: boolean;
+  /** Classes of the cell itself (a tint), next to the kit's own */
+  cellClassName?: string;
+  /** Tooltip of the cell */
+  title?: string;
   /**
    * On-screen annotation of the cell (such as a dot for an overridden value); never printed. The
    * cell is a positioning context while it has one, so the marker can overlay the whole cell.
@@ -350,6 +355,8 @@ export function FormTextCell({
   testId,
   crossed = false,
   marker,
+  cellClassName,
+  title,
   className,
   children,
 }: CellExtras & { className?: string; children?: ReactNode }): ReactElement {
@@ -357,11 +364,16 @@ export function FormTextCell({
     <td
       data-testid={testId}
       data-crossed={crossed || undefined}
-      className={cn('px-2 align-middle text-xs', (crossed || marker != null) && 'relative')}
+      title={title}
+      className={cn(
+        'px-2 align-middle text-xs',
+        (crossed || marker != null) && 'relative',
+        cellClassName,
+      )}
     >
       <div className={cn('min-h-5 border-b border-gray-900 text-center font-semibold', className)}>
-        {crossed ? null : children}
-        {crossed ? null : <CellMarker marker={marker} />}
+        {children}
+        <CellMarker marker={marker} />
       </div>
       {crossed && <CrossedOut />}
     </td>
@@ -381,6 +393,8 @@ export function FormNumberCell({
   testId,
   crossed = false,
   marker,
+  cellClassName,
+  title,
 }: CellExtras & {
   value: number | null | undefined;
   kind?: 'amount' | 'percent';
@@ -390,7 +404,7 @@ export function FormNumberCell({
   total?: boolean;
 }): ReactElement {
   let content: ReactNode;
-  if (crossed || value == null) {
+  if (value == null) {
     content = total && !crossed ? <>&nbsp;</> : null;
   } else {
     content =
@@ -400,7 +414,12 @@ export function FormNumberCell({
     <td
       data-testid={testId}
       data-crossed={crossed || undefined}
-      className={cn('px-2 align-middle text-xs', (crossed || marker != null) && 'relative')}
+      title={title}
+      className={cn(
+        'px-2 align-middle text-xs',
+        (crossed || marker != null) && 'relative',
+        cellClassName,
+      )}
     >
       <div
         dir="ltr"
@@ -410,7 +429,7 @@ export function FormNumberCell({
         )}
       >
         {content}
-        {crossed ? null : <CellMarker marker={marker} />}
+        <CellMarker marker={marker} />
       </div>
       {crossed && <CrossedOut />}
     </td>

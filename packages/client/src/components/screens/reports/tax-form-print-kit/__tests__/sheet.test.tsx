@@ -341,10 +341,8 @@ describe('cell options', () => {
     expect(byTestId(number, 'number-cell').textContent).toBe('5');
   });
 
-  it('crosses out a number cell and leaves it empty, whatever the value', async () => {
-    const el = await render(
-      inRow(<FormNumberCell testId="c" value={1234} crossed marker={<i>dot</i>} />),
-    );
+  it('crosses out an empty number cell', async () => {
+    const el = await render(inRow(<FormNumberCell testId="c" value={null} crossed />));
     const cell = byTestId(el, 'c');
     expect(cell.getAttribute('data-crossed')).toBe('true');
     expect(cell.textContent).toBe('');
@@ -354,20 +352,44 @@ describe('cell options', () => {
     expect(cross.querySelectorAll('line')).toHaveLength(2);
   });
 
-  it('crosses out a text cell and a total cell', async () => {
+  it('never drops a value or a marker for the cross: a crossed cell that holds data shows it', async () => {
+    const el = await render(
+      inRow(<FormNumberCell testId="c" value={1234} crossed marker={<i>dot</i>} />),
+    );
+    const cell = byTestId(el, 'c');
+    expect(cell.getAttribute('data-crossed')).toBe('true');
+    expect(cell.textContent).toContain('1,234');
+    expect(cell.textContent).toContain('dot');
+    expect(cell.querySelector('svg')).not.toBeNull();
+    cleanup();
     const text = await render(
       inRow(
-        <FormTextCell testId="t" crossed>
-          hidden
+        <FormTextCell testId="t" crossed marker={<i>dot</i>}>
+          kept
         </FormTextCell>,
       ),
     );
+    expect(byTestId(text, 't').textContent).toContain('kept');
+    expect(byTestId(text, 't').textContent).toContain('dot');
+    expect(byTestId(text, 't').querySelector('svg')).not.toBeNull();
+  });
+
+  it('crosses out an empty text cell and a total cell', async () => {
+    const text = await render(inRow(<FormTextCell testId="t" crossed />));
     expect(byTestId(text, 't').textContent).toBe('');
     expect(byTestId(text, 't').querySelector('svg')).not.toBeNull();
     cleanup();
     const total = await render(inRow(<FormNumberCell testId="n" value={null} total crossed />));
     expect(byTestId(total, 'n').querySelector('svg')).not.toBeNull();
     expect(byTestId(total, 'n').textContent).toBe('');
+  });
+
+  it('takes a cell class and a tooltip on the cell itself', async () => {
+    const el = await render(
+      inRow(<FormNumberCell testId="n" value={1} cellClassName="bg-gray-100" title="why" />),
+    );
+    expect(byTestId(el, 'n').className).toContain('bg-gray-100');
+    expect(byTestId(el, 'n').getAttribute('title')).toBe('why');
   });
 
   it('does not cross out a cell by default', async () => {
