@@ -16,6 +16,7 @@ import {
   getReceiptContractIds,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
+  updateDeelInvoiceRecord,
   type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
@@ -439,5 +440,121 @@ describe('insertDeelInvoiceRecord', () => {
     ).rejects.toThrow('Error recording Deel invoice invoice-1');
     // the document is rolled back with the transaction: no commit, and no compensating delete
     expect(steps).not.toContain('commit');
+  });
+});
+
+describe('updateDeelInvoiceRecord', () => {
+  const paidMatch = match({ id: 'invoice-1', breakdown_receipt_id: 'receipt-1' });
+
+  function buildInjector({ documentChargeId = 'unmatched-charge' } = {}) {
+    const steps: string[] = [];
+    const client = { name: 'transaction-client' };
+    const transaction = vi.fn(async (scope: (scopeClient: typeof client) => Promise<unknown>) => {
+      steps.push('begin');
+      const result = await scope(client);
+      steps.push('commit');
+      return result;
+    });
+    const loadDocument = vi.fn(async () => {
+      steps.push('read document');
+      return { id: 'document-1', charge_id: documentChargeId };
+    });
+    const updateDocument = vi.fn(async () => {
+      steps.push('move document');
+      return [];
+    });
+    const updateDeelInvoiceRecords = vi.fn(async () => {
+      steps.push('update invoice record');
+      return [];
+    });
+    const generateCharge = vi.fn(async () => {
+      steps.push('generate charge');
+      return { id: 'new-charge' };
+    });
+    const providers = new Map<unknown, unknown>([
+      [TenantAwareDBClient, { transaction }],
+      [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
+      [ChargesProvider, { generateCharge }],
+      [DocumentsProvider, { updateDocument, getDocumentsByIdLoader: { load: loadDocument } }],
+      [
+        DeelInvoicesProvider,
+        {
+          updateDeelInvoiceRecords,
+          getInvoicesByIdLoader: {
+            load: async () => ({ id: 'invoice-1', document_id: 'document-1', payment_id: '' }),
+          },
+        },
+      ],
+    ]);
+    const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+    return { injector, steps, client, updateDocument, updateDeelInvoiceRecords, generateCharge };
+  }
+
+  it("moves the document and stores the payment in one transaction, reporting the charge it left", async () => {
+    const { injector, steps, client, updateDocument, updateDeelInvoiceRecords } = buildInjector();
+
+    const updated = await updateDeelInvoiceRecord(injector, paidMatch, {
+      chargeId: 'receipt-charge',
+    });
+
+    expect(steps).toEqual([
+      'read document',
+      'begin',
+      'move document',
+      'update invoice record',
+      'commit',
+    ]);
+    expect(updateDocument).toHaveBeenCalledWith(
+      { documentId: 'document-1', chargeId: 'receipt-charge' },
+      client,
+    );
+    expect(updateDeelInvoiceRecords).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'invoice-1', paymentId: 'receipt-1' }),
+      client,
+    );
+    expect(updated).toEqual({
+      chargeId: 'receipt-charge',
+      formerChargeId: 'unmatched-charge',
+      isNewCharge: false,
+    });
+  });
+
+  it('reports no former charge when the document is already on the target charge', async () => {
+    const { injector } = buildInjector({ documentChargeId: 'receipt-charge' });
+
+    const updated = await updateDeelInvoiceRecord(injector, paidMatch, {
+      chargeId: 'receipt-charge',
+    });
+
+    expect(updated.formerChargeId).toBeNull();
+  });
+
+  it('creates a requested new charge inside the same transaction', async () => {
+    const { injector, steps, client, generateCharge, updateDocument } = buildInjector();
+
+    const updated = await updateDeelInvoiceRecord(injector, paidMatch, {
+      newCharge: { userDescription: 'Deel payroll' },
+    });
+
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'generate charge',
+      'move document',
+      'update invoice record',
+      'commit',
+    ]);
+    expect(generateCharge).toHaveBeenCalledWith(
+      { ownerId: 'owner-1', userDescription: 'Deel payroll' },
+      client,
+    );
+    expect(updateDocument).toHaveBeenCalledWith(
+      { documentId: 'document-1', chargeId: 'new-charge' },
+      client,
+    );
+    expect(updated).toEqual({
+      chargeId: 'new-charge',
+      formerChargeId: 'unmatched-charge',
+      isNewCharge: true,
+    });
   });
 });

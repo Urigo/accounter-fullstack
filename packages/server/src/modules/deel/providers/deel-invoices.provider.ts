@@ -436,9 +436,15 @@ export class DeelInvoicesProvider {
     }
   }
 
-  public async updateDeelInvoiceRecords(params: IUpdateDeelInvoiceRecordsParams) {
+  public async updateDeelInvoiceRecords(
+    params: IUpdateDeelInvoiceRecordsParams,
+    client?: PoolClient,
+  ) {
     try {
-      return updateDeelInvoiceRecords.run(params, this.db);
+      if (params.id) {
+        this.getInvoicesByIdLoader.clear(params.id);
+      }
+      return await updateDeelInvoiceRecords.run(params, client ?? this.db);
     } catch (e) {
       const message = `Error updating Deel invoice`;
       console.error(message, e);

@@ -671,15 +671,29 @@ export async function matchInvoicesWithPayments(
   return { matches, unmatched };
 }
 
+export type UpdatedDeelInvoice = {
+  /** The charge the invoice's document is on now */
+  chargeId: string;
+  /** The charge the document was moved off, which may be left empty; null when it did not move */
+  formerChargeId: string | null;
+  /** True when this call created the charge */
+  isNewCharge: boolean;
+};
+
+/**
+ * Records the payment of a Deel invoice recorded earlier without one: moves its document to the
+ * payment's charge (created in the same transaction when `target` asks for a new one) and stores
+ * the payment breakdown on its invoice record, in one transaction.
+ */
 export async function updateDeelInvoiceRecord(
   injector: Injector,
   match: DeelInvoiceMatch,
-  chargeId: string,
-) {
+  target: DeelInvoiceChargeTarget,
+): Promise<UpdatedDeelInvoice> {
   try {
-    const deelInvoice = await injector
-      .get(DeelInvoicesProvider)
-      .getInvoicesByIdLoader.load(match.id);
+    const invoicesProvider = injector.get(DeelInvoicesProvider);
+    const documentsProvider = injector.get(DocumentsProvider);
+    const deelInvoice = await invoicesProvider.getInvoicesByIdLoader.load(match.id);
     if (!deelInvoice) {
       throw new Error(`Deel invoice ${match.id} not found in DB`);
     }
@@ -687,23 +701,41 @@ export async function updateDeelInvoiceRecord(
       throw new Error(`Deel invoice ${match.id} has no associated document_id`);
     }
     const documentId = deelInvoice.document_id;
-    await injector
-      .get(DocumentsProvider)
-      .updateDocument({ documentId, chargeId })
-      .catch(error => {
-        const message = 'Error updating Deel invoice document';
-        console.error(`${message}: ${error}`);
-        throw new Error(message, { cause: error });
-      });
+    // the charge the document leaves; loading the document here also keeps the update's own
+    // cache-invalidating read out of the transaction
+    const document = await documentsProvider.getDocumentsByIdLoader.load(documentId);
+    const currentChargeId = document?.charge_id ?? null;
+    const ownerId =
+      'newCharge' in target
+        ? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId
+        : null;
 
-    await injector
-      .get(DeelInvoicesProvider)
-      .updateDeelInvoiceRecords(convertMatchToPartialDeelInvoiceRecord(match))
-      .catch(error => {
-        const message = 'Error updating Deel invoice record';
-        console.error(`${message}: ${error}`);
-        throw new Error(message, { cause: error });
-      });
+    return await injector.get(TenantAwareDBClient).transaction(async client => {
+      let chargeId: string;
+      if ('chargeId' in target) {
+        chargeId = target.chargeId;
+      } else {
+        const charge = await injector
+          .get(ChargesProvider)
+          .generateCharge({ ownerId, userDescription: target.newCharge.userDescription }, client);
+        if (!charge?.id) {
+          throw new Error(`Failed to create a charge for Deel invoice ${match.id}`);
+        }
+        chargeId = charge.id;
+      }
+
+      await documentsProvider.updateDocument({ documentId, chargeId }, client);
+      await invoicesProvider.updateDeelInvoiceRecords(
+        convertMatchToPartialDeelInvoiceRecord(match),
+        client,
+      );
+
+      return {
+        chargeId,
+        formerChargeId: currentChargeId && currentChargeId !== chargeId ? currentChargeId : null,
+        isNewCharge: !('chargeId' in target),
+      };
+    });
   } catch (error) {
     const message = 'Error updating Deel invoice record';
     console.error(`${message}: ${error}`);
