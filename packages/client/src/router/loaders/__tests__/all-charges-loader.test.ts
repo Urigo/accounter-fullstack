@@ -1,5 +1,5 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allChargesLoader } from '../all-charges-loader.js';
 
 /**
@@ -30,6 +30,12 @@ function withFilter(filter: Record<string, unknown>): string {
 
 /** Lets the loader's chunk import and session check resolve. */
 const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
+
+// The loader imports the filter schema when it runs. Loaded once up front, that import resolves
+// within `flush` instead of racing it.
+beforeAll(async () => {
+  await import('../../../components/charges/charges-filters/schema.js');
+});
 
 beforeEach(() => {
   preloadAllCharges.mockReset();

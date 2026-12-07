@@ -1,9 +1,4 @@
 import type { LoaderFunctionArgs, ShouldRevalidateFunction } from 'react-router-dom';
-import {
-  chargeFilterUrlSchema,
-  CHARGES_FILTER_PARAM,
-} from '../../components/charges/charges-filters/schema.js';
-import type { ChargeFilter } from '../../gql/graphql.js';
 import { canSendAuthenticatedRequests } from '../../providers/urql.js';
 import { decodeFilters } from '../routes.js';
 
@@ -22,27 +17,36 @@ export function loadAllChargesScreen() {
   return import('../../relay/all-charges/all-charges-screen.js');
 }
 
-/** The filter the screen will read from this URL (see `useChargesFilter`). */
-export function allChargesFilterFromUrl(url: URL): Partial<ChargeFilter> {
-  return decodeFilters(url.searchParams.get(CHARGES_FILTER_PARAM), chargeFilterUrlSchema);
+/**
+ * The filter schema, imported when the loader runs rather than with the router: it is built on
+ * `zod`, which would otherwise be in the first bundle of every screen. The screen's chunk imports
+ * it too, so it is fetched alongside that chunk.
+ */
+function loadFilterSchema() {
+  return import('../../components/charges/charges-filters/schema.js');
 }
 
 export function allChargesLoader({ request }: LoaderFunctionArgs): null {
-  const screen = loadAllChargesScreen();
-  const filter = allChargesFilterFromUrl(new URL(request.url));
-  // The screen fetches nothing until a filter is applied.
-  if (Object.keys(filter).length > 0) {
-    // Without a session the request would only start the re-login flow, for a screen that has not
-    // asked for anything yet; the screen then makes its own request as usual.
-    void Promise.all([screen, canSendAuthenticatedRequests()])
-      .then(([module, canSend]) => {
-        if (canSend) {
-          module.preloadAllCharges(filter);
-        }
-      })
-      // A chunk that failed to load is the route's `lazy()` to report.
-      .catch(() => undefined);
-  }
+  const url = new URL(request.url);
+  void Promise.all([loadAllChargesScreen(), loadFilterSchema()])
+    .then(async ([screen, { chargeFilterUrlSchema, CHARGES_FILTER_PARAM }]) => {
+      // The filter the screen will read from this URL (see `useChargesFilter`).
+      const filter = decodeFilters(
+        url.searchParams.get(CHARGES_FILTER_PARAM),
+        chargeFilterUrlSchema,
+      );
+      // The screen fetches nothing until a filter is applied.
+      if (Object.keys(filter).length === 0) {
+        return;
+      }
+      // Without a session the request would only start the re-login flow, for a screen that has
+      // not asked for anything yet; the screen then makes its own request as usual.
+      if (await canSendAuthenticatedRequests()) {
+        screen.preloadAllCharges(filter);
+      }
+    })
+    // A chunk that failed to load is the route's `lazy()` to report.
+    .catch(() => undefined);
   return null;
 }
 

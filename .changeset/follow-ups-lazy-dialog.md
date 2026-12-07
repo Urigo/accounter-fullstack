@@ -2,6 +2,8 @@
 '@accounter/client': patch
 ---
 
-The follow-ups review dialog and its similar-charges query load when they are first needed, instead
-of with the app's first bundle. Putting them at the root of the app had added about 450 KB to every
-first load and slowed the All Charges screen down.
+The first bundle every screen loads is down from 1.92 MB to 0.93 MB. Code that is only needed after
+a click now loads when it is first needed: the follow-ups review dialog, the Sync Documents, Balance
+Charge and Uniform Format files dialogs, the business picker's search list, and the All Charges
+filter schema (with `zod`). The unused MUI theme wrapper and `deep-equal` are gone from the root of
+the app.
