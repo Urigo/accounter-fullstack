@@ -1,6 +1,12 @@
 import { GraphQLError } from 'graphql';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import type { DevelopmentArea, TaxIncentiveRegimeProto, TaxIncentiveRegimeType } from '../types.js';
+import type {
+  DevelopmentArea,
+  TaxIncentiveApprovalAuthority,
+  TaxIncentiveApprovalStatus,
+  TaxIncentiveRegimeProto,
+  TaxIncentiveRegimeType,
+} from '../types.js';
 
 /** Tax years the table accepts (DB CHECKs on `from_year`, `to_year` and `election_year`). */
 export const MIN_TAX_INCENTIVE_YEAR = 1959;
@@ -14,12 +20,16 @@ export interface RawTaxIncentiveRegimeInput {
   regime: TaxIncentiveRegimeType;
   isIndustrial: boolean;
   developmentArea?: DevelopmentArea | null;
+  areaAShare?: number | null;
   fromYear: number;
   toYear?: number | null;
   electionYear?: number | null;
   form908FiledOn?: TimelessDateString | null;
   noticeDate?: TimelessDateString | null;
   taxRulingReference?: string | null;
+  approvalStatus?: TaxIncentiveApprovalStatus | null;
+  approvalAuthority?: TaxIncentiveApprovalAuthority | null;
+  approvalDate?: TimelessDateString | null;
 }
 
 /** A regime as the resolver hands it to the provider: validated and normalized. */
@@ -52,9 +62,18 @@ function assertDate(value: string, name: string): void {
 
 /**
  * Validates and normalizes a regime input: years within the table's range, `toYear` not before
- * `fromYear`, real dates, a trimmed ruling reference (empty = not set). Throws `BAD_USER_INPUT`
- * with the first problem found. Overlap with another row of the same regime is not checked here:
- * the database constraint decides it (see `translateTaxIncentiveWriteError`).
+ * `fromYear`, real dates, a trimmed ruling reference (empty = not set), and the form 973 fields:
+ *
+ * - `areaAShare` (percent, rounded to the 2 decimals the column keeps) is required for a
+ *   `DISTRIBUTED` development area, between 0 and 100 inclusive (a degenerate 0 or 100 is the
+ *   accountant's call, not rejected), and rejected for any other area: it means nothing there.
+ * - `approvalAuthority` and `approvalDate` describe a received approval, so they are rejected
+ *   unless `approvalStatus` is `RECEIVED` (the database enforces the same). With `RECEIVED` both
+ *   are optional here: the approval may be known before its authority or date are filled in, and
+ *   form 973 raises the gap as an issue rather than blocking the save.
+ *
+ * Throws `BAD_USER_INPUT` with the first problem found. Overlap with another row of the same
+ * regime is not checked here: the database constraint decides it (see `translateTaxIncentiveWriteError`).
  */
 export function normalizeTaxIncentiveRegimeInput(
   input: RawTaxIncentiveRegimeInput,
@@ -95,17 +114,54 @@ export function normalizeTaxIncentiveRegimeInput(
       `taxRulingReference can have at most ${MAX_TAX_RULING_REFERENCE_LENGTH} characters`,
     );
   }
+  const developmentArea = input.developmentArea ?? null;
+  const areaAShare = normalizeAreaAShare(developmentArea, input.areaAShare ?? null);
+  const approvalStatus = input.approvalStatus ?? null;
+  const approvalAuthority = input.approvalAuthority ?? null;
+  const approvalDate = input.approvalDate ?? null;
+  if (approvalDate !== null) {
+    assertDate(approvalDate, 'approvalDate');
+  }
+  if (approvalStatus !== 'RECEIVED' && (approvalAuthority !== null || approvalDate !== null)) {
+    throw badUserInput(
+      'approvalAuthority and approvalDate are only accepted when approvalStatus is RECEIVED',
+    );
+  }
   return {
     regime: input.regime,
     isIndustrial: input.isIndustrial,
-    developmentArea: input.developmentArea ?? null,
+    developmentArea,
+    areaAShare,
     fromYear: input.fromYear,
     toYear,
     electionYear,
     form908FiledOn,
     noticeDate,
     taxRulingReference,
+    approvalStatus,
+    approvalAuthority,
+    approvalDate,
   };
+}
+
+/** The area A share: required (0-100) for a `DISTRIBUTED` area, rejected for any other. */
+function normalizeAreaAShare(
+  developmentArea: DevelopmentArea | null,
+  areaAShare: number | null,
+): number | null {
+  if (developmentArea !== 'DISTRIBUTED') {
+    if (areaAShare !== null) {
+      throw badUserInput('areaAShare is only accepted when developmentArea is DISTRIBUTED');
+    }
+    return null;
+  }
+  if (areaAShare === null) {
+    throw badUserInput('areaAShare is required when developmentArea is DISTRIBUTED');
+  }
+  if (!Number.isFinite(areaAShare) || areaAShare < 0 || areaAShare > 100) {
+    throw badUserInput(`areaAShare must be a percentage between 0 and 100 (got ${areaAShare})`);
+  }
+  return Math.round(areaAShare * 100) / 100;
 }
 
 /** Postgres error codes a regime write translates into user-facing errors. */
