@@ -47,11 +47,27 @@ export function form973FileName(year: number): string {
 // The layout: IDs and labels, as the server's layout (form 973 updated to 10.2021) defines them
 // ---------------------------------------------------------------------------------------------
 
+// The printed texts of the form, verbatim from the Tax Authority's paper form (10.2021)
+export const FORM_973_NUMBER = '973';
 export const FORM_973_TITLE = 'הודעה שנתית למפעל טכנולוגי / מועדף';
+/** The marker after the title and the footnote it points to */
+export const FORM_973_TITLE_MARKER = '(1)';
+export const FORM_973_FOOTNOTE =
+  '(1) מפעל מועדף שעל הכנסתו המועדפת חלה הגדרת ״הכנסה מועדפת״ כנוסחה לאחר תיקון מס׳ 73 לחוק.';
+export const FORM_973_TAX_YEAR_LEAD = 'לשנת המס';
+export const FORM_973_TAX_YEAR_TAIL = '(להלן ״שנת המס״)';
+export const FORM_973_TERMS_NOTE =
+  'לכל מונח בטופס זה תהא המשמעות הנודעת לו בחוק לעידוד השקעות הון, התשי״ט - 1959 (להלן: ״החוק״) ובתקנות לעידוד השקעות הון (הכנסה טכנולוגית מועדפת ורווח הון למפעל טכנולוגי) התשע״ז - 2017 (להלן: ״התקנות״)';
 export const FORM_973_PART_TITLES = { A: 'חלק א', E: 'חלק ה', F: 'חלק ו' } as const;
-export const PART_E_HEADING = 'היקף פעילות';
-export const PART_F_HEADING = 'שיעור מס החל על הכנסות החברה המועדפת';
+/** Parts of a technological enterprise the report does not compute: printed empty, filled by hand */
+export const FORM_973_MANUAL_PART_TITLES = { B: 'חלק ב', C: 'חלק ג', D: 'חלק ד' } as const;
+export const MANUAL_BOX_LABEL = 'ימולא ידנית';
 export const DECLARATION_TITLE = 'הצהרה';
+export const DECLARATION_TEXT =
+  'אני הח״מ, מצהיר/ה בזה כי כל הנתונים בדוח זה על נספחיו, הם נכונים ומלאים וכי החברה עומדת בהגדרת ״חברה מועדפת״ שבסעיף 51 לחוק ובכל התנאים הקבועים בו ובדרישות התיעוד והמעקב הקבועות בתקנה 8 ו/או 5 לתקנות. ידוע לי כי מסירת נתונים שאינם נכונים מהווה עבירה על פי חוק.';
+/** What the page asks before printing while Parts B to D are left to fill in by hand */
+export const MANUAL_PARTS_PRINT_NOTICE =
+  'Parts B, C and D of the form are not computed: they print as empty boxes to fill in by hand.';
 
 export const PART_A_CELLS = {
   companyName: 'A.companyName',
@@ -137,6 +153,15 @@ export function partFTotalCellId(column: PartFColumn): string {
 
 export type CellKind = 'TEXT' | 'DATE' | 'NUMBER' | 'PERCENT' | 'CHOICE' | 'CHECKBOX' | 'MANUAL';
 export type CellSource = 'COMPUTED' | 'OVERRIDE' | 'INPUT';
+
+/** A finding of the report about one cell (its `path` is the cell's ID) */
+export type CellIssue = {
+  id: string;
+  ruleId: string;
+  severity: string;
+  message: string;
+  path?: string | null;
+};
 export type PartStatus = 'AVAILABLE' | 'NOT_YET_COMPUTED' | 'NOT_APPLICABLE';
 
 /** One cell of the form, as the sheet reads it */
@@ -152,6 +177,8 @@ export type CellView = {
   source: CellSource;
   computedNumberValue: number | null;
   computedTextValue: string | null;
+  /** The report's findings about this cell, errors first as the report orders them */
+  issues: readonly CellIssue[];
 };
 
 export type Form973View = {
@@ -160,6 +187,8 @@ export type Form973View = {
   version: string | null;
   /** The cell with this layout ID; a blank computed cell for an ID the report does not have */
   cell: (cellId: string) => CellView;
+  /** The layout IDs of the cells the report has (a profile override of any other ID is stale) */
+  cellIds: ReadonlySet<string>;
   /** Whether the form computes the part for the company's regimes */
   partStatus: (part: string) => PartStatus;
   /** The same for a row of Part F */
@@ -169,46 +198,52 @@ export type Form973View = {
    * null when the report does not say
    */
   partFAllowedColumns: (row: PartFRow) => readonly PartFColumn[] | null;
+  /**
+   * The columns the paper form leaves open in a Part F row (it crosses out the others); null when
+   * the report does not say
+   */
+  partFFormColumns: (row: PartFRow) => readonly PartFColumn[] | null;
+  /** The row's label as the server prints it; the layout's own when the report has none */
+  partERowLabel: (row: PartERow) => string;
+  /** The column's heading as the server prints it; the layout's own when the report has none */
+  partFColumnLabel: (column: PartFColumn) => string;
   /** The year of the profile Part E's baseline comes from; null when there is none */
   partEBaselineSourceYear: number | null;
 };
 
 /**
- * Whether the sheet crosses this Part F cell out, as the official form does for a cell that may
- * not hold a value. The server decides (its list is narrowed by the company's regimes and place of
- * activity, and is empty for a row the company does not file, which is crossed out whole), so
- * nothing is crossed only when the report does not list the row at all.
+ * Whether the sheet crosses this Part F cell out: the paper form crosses out the cells outside its
+ * matrix for the row (`formColumns`), whatever the company. Nothing is crossed when the report
+ * does not list the row.
  */
 export function isPartFCellCrossed(view: Form973View, row: PartFRow, column: PartFColumn): boolean {
-  const allowed = view.partFAllowedColumns(row);
-  return allowed !== null && !allowed.includes(column);
+  const open = view.partFFormColumns(row);
+  return open !== null && !open.includes(column);
 }
 
 /**
- * The cell the report leaves out. A Part F cell the company may use but that holds nothing is not
- * sent, yet it is still printed and can still be overridden, so a blank cell takes its kind and
- * label from its layout ID: Parts E and F are numbers (the rate of change a percent).
+ * Whether the paper form leaves this Part F cell open but the company's regimes and place of
+ * activity cannot produce a value in it (the server's `allowedColumns` is narrower than the form's
+ * matrix). The sheet prints it empty and uncrossed and tints it on screen only.
  */
-function blankCell(cellId: string): CellView {
-  const rowF = /^F\.r(\d+)\.(\w+)$/.exec(cellId);
-  const rowE = /^E\.r(\d+)\.(\w+)$/.exec(cellId);
-  let label = cellId;
-  let kind: CellKind = 'TEXT';
-  if (rowF) {
-    const column = PART_F_COLUMNS.find(item => item.column === rowF[2]);
-    const rowLabel = PART_F_ROW_LABELS[Number(rowF[1]) as PartFRow] ?? cellId;
-    label = `${rowLabel}: ${column?.label ?? rowF[2]}`;
-    kind = 'NUMBER';
-  } else if (rowE) {
-    const column = PART_E_COLUMNS.find(item => item.column === rowE[2]);
-    const rowLabel = PART_E_ROW_LABELS[Number(rowE[1]) as PartERow] ?? cellId;
-    label = `${rowLabel}: ${column?.label ?? rowE[2]}`;
-    kind = rowE[2] === 'changeRate' ? 'PERCENT' : 'NUMBER';
-  }
+export function isPartFCellRegimeExcluded(
+  view: Form973View,
+  row: PartFRow,
+  column: PartFColumn,
+): boolean {
+  const allowed = view.partFAllowedColumns(row);
+  return !isPartFCellCrossed(view, row, column) && allowed !== null && !allowed.includes(column);
+}
+
+/** The tooltip of a cell the company's regimes cannot fill */
+export const REGIME_EXCLUDED_NOTE = 'Not expected for this company’s regime/area';
+
+/** A cell the report does not have: a blank computed one, so the sheet and an override still work */
+function blankCell(cellId: string, issues: readonly CellIssue[]): CellView {
   return {
     cellId,
-    label,
-    kind,
+    label: cellId,
+    kind: 'TEXT',
     options: [],
     unit: null,
     numberValue: null,
@@ -216,6 +251,7 @@ function blankCell(cellId: string): CellView {
     source: 'COMPUTED',
     computedNumberValue: null,
     computedTextValue: null,
+    issues,
   };
 }
 
@@ -223,9 +259,13 @@ function blankCell(cellId: string): CellView {
  * The report as the sheet reads it: every cell by its layout ID, and which parts and Part F rows
  * the form computes. Parts and rows the server does not list count as available.
  */
-export function buildForm973View(data: FragmentType<typeof Form973SheetFragmentDoc>): Form973View {
+export function buildForm973View(
+  data: FragmentType<typeof Form973SheetFragmentDoc>,
+  issues: readonly CellIssue[] = [],
+): Form973View {
   const report = getFragmentData(Form973SheetFragmentDoc, data);
   const cells = new Map<string, CellView>();
+  const issuesOf = (cellId: string): CellIssue[] => issues.filter(issue => issue.path === cellId);
   for (const list of [report.partA, report.partE.cells, report.partF.cells, report.declaration]) {
     for (const item of list) {
       const cell = getFragmentData(Form973CellFragmentDoc, item);
@@ -240,20 +280,31 @@ export function buildForm973View(data: FragmentType<typeof Form973SheetFragmentD
         source: cell.source as CellSource,
         computedNumberValue: cell.computedNumberValue ?? null,
         computedTextValue: cell.computedTextValue ?? null,
+        issues: issuesOf(cell.cellId),
       });
     }
   }
   const parts = new Map(report.applicableParts.map(item => [item.part as string, item.status]));
   const rows = new Map(report.partFRows.map(item => [item.row, item]));
+  const rowLabels = new Map(report.partE.rows.map(item => [item.row, item.label]));
+  const columnLabels = new Map(
+    report.partF.totals.map(item => [item.column.toLowerCase(), item.label]),
+  );
+  // the server's column enum (C7_5) is the cell ID's token (c7_5) in capitals
+  const columnsOf = (list: readonly string[] | undefined): PartFColumn[] | null =>
+    list?.map(column => column.toLowerCase() as PartFColumn) ?? null;
   return {
     year: report.year,
     version: report.version ?? null,
-    cell: cellId => cells.get(cellId) ?? blankCell(cellId),
+    cell: cellId => cells.get(cellId) ?? blankCell(cellId, issuesOf(cellId)),
+    cellIds: new Set(cells.keys()),
     partStatus: part => (parts.get(part) ?? 'AVAILABLE') as PartStatus,
     partFRowStatus: row => (rows.get(row)?.status ?? 'AVAILABLE') as PartStatus,
-    // the server's column enum (C7_5) is the cell ID's token (c7_5) in capitals
-    partFAllowedColumns: row =>
-      rows.get(row)?.allowedColumns.map(column => column.toLowerCase() as PartFColumn) ?? null,
+    partFAllowedColumns: row => columnsOf(rows.get(row)?.allowedColumns),
+    partFFormColumns: row => columnsOf(rows.get(row)?.formColumns),
+    partERowLabel: row => rowLabels.get(row) ?? PART_E_ROW_LABELS[row],
+    partFColumnLabel: column =>
+      columnLabels.get(column) ?? PART_F_COLUMNS.find(item => item.column === column)!.label,
     partEBaselineSourceYear: report.partE.effectiveBaselineSourceYear ?? null,
   };
 }
@@ -324,13 +375,22 @@ export function sourceNote(cell: CellView): string | null {
 }
 
 /**
- * A cell the page lets a person override. The title's year, the hand-signed cells and the Part F
- * totals (the sum of their column, always computed) are not.
+ * A cell the page lets a person override. The title's year, the hand-signed cells, the Part F
+ * totals (the sum of their column, always computed) and the declaration (edited in the profile
+ * editor) are not.
  */
 export function isCellEditable(cell: CellView): boolean {
   return (
-    cell.kind !== 'MANUAL' && cell.cellId !== 'A.taxYear' && !cell.cellId.startsWith('F.total.')
+    cell.kind !== 'MANUAL' &&
+    cell.cellId !== 'A.taxYear' &&
+    !cell.cellId.startsWith('F.total.') &&
+    !cell.cellId.startsWith('DECLARATION.')
   );
+}
+
+/** Whether a cell holds a value (a number, a text or a ticked or unticked box) */
+export function hasValue(cell: CellView): boolean {
+  return cell.numberValue !== null || cell.textValue !== null;
 }
 
 // ---------------------------------------------------------------------------------------------

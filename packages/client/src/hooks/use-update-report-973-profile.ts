@@ -12,21 +12,35 @@ import { useApiMutation } from './use-api-mutation.js';
     updateReport973Profile(year: $year, input: $input) {
       id
       updatedAt
+      cellOverrides {
+        cellId
+        numberValue
+        textValue
+      }
     }
   }
 `;
 
+/** What a save hands back that the page needs before the profile is read again */
+export type SavedReport973Profile = {
+  cellOverrides: readonly {
+    cellId: string;
+    numberValue?: number | null;
+    textValue?: string | null;
+  }[];
+};
+
 type UseUpdateReport973Profile = {
   fetching: boolean;
   /**
-   * Saves the given profile blocks; resolves to `true` once saved. `blockName` names what is saved
-   * in the notifications (e.g. "group figures"). A failure is reported by the error toast, which
-   * carries the server's message.
+   * Saves the given profile blocks; resolves to what the server stored once saved, or `null` when
+   * it did not. `blockName` names what is saved in the notifications (e.g. "group figures"). A
+   * failure is reported by the error toast, which carries the server's message.
    */
   updateReport973Profile: (
     variables: UpdateReport973ProfileMutationVariables,
     blockName: string,
-  ) => Promise<boolean>;
+  ) => Promise<SavedReport973Profile | null>;
 };
 
 /**
@@ -41,13 +55,13 @@ export const useUpdateReport973Profile = (): UseUpdateReport973Profile => {
     UpdateReport973ProfileMutation,
     UpdateReport973ProfileMutationVariables,
     undefined,
-    true
+    SavedReport973Profile
   >({
     document: UpdateReport973ProfileDocument,
     notificationId: variables => `updateReport973Profile-${variables.year}-${blockName.current}`,
     loadingMessage: () => `Saving the form 973 ${blockName.current}`,
     errorMessage: () => `Error saving the form 973 ${blockName.current}`,
-    select: () => true,
+    select: data => data.updateReport973Profile,
     successToast: (_result, variables) => ({
       title: 'Saved',
       description: `Saved the form 973 ${blockName.current} for ${variables.year}`,
@@ -57,7 +71,7 @@ export const useUpdateReport973Profile = (): UseUpdateReport973Profile => {
   const updateReport973Profile = useCallback(
     async (variables: UpdateReport973ProfileMutationVariables, name: string) => {
       blockName.current = name;
-      return (await execute(variables)) === true;
+      return (await execute(variables)) ?? null;
     },
     [execute],
   );

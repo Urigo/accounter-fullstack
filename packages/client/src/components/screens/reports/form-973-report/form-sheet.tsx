@@ -22,27 +22,37 @@ import { CellMarker } from './cell-marker.js';
 import {
   buildForm973View,
   DECLARATION_CELLS,
+  DECLARATION_TEXT,
   DECLARATION_TITLE,
+  FORM_973_FOOTNOTE,
+  FORM_973_MANUAL_PART_TITLES,
+  FORM_973_NUMBER,
   FORM_973_PART_TITLES,
+  FORM_973_TAX_YEAR_LEAD,
+  FORM_973_TAX_YEAR_TAIL,
+  FORM_973_TERMS_NOTE,
   FORM_973_TITLE,
+  FORM_973_TITLE_MARKER,
   formatCount,
+  hasValue,
   formatPartEValue,
   isChecked,
   isChosen,
   isPartFCellCrossed,
+  isPartFCellRegimeExcluded,
+  MANUAL_BOX_LABEL,
   PART_A_CELLS,
   PART_E_COLUMNS,
-  PART_E_HEADING,
-  PART_E_ROW_LABELS,
   PART_E_ROWS,
   PART_F_COLUMNS,
-  PART_F_HEADING,
   PART_F_ROW_LABELS,
   PART_F_ROWS,
   PART_F_TOTAL_LABEL,
   partECellId,
   partFCellId,
   partFTotalCellId,
+  REGIME_EXCLUDED_NOTE,
+  type CellIssue,
   type CellView,
   type Form973View,
   type PartFRow,
@@ -84,6 +94,7 @@ import {
       row
       status
       allowedColumns
+      formColumns
     }
     partA {
       ...Form973Cell
@@ -91,12 +102,22 @@ import {
     partE {
       id
       effectiveBaselineSourceYear
+      rows {
+        id
+        row
+        label
+      }
       cells {
         ...Form973Cell
       }
     }
     partF {
       id
+      totals {
+        id
+        column
+        label
+      }
       cells {
         ...Form973Cell
       }
@@ -280,7 +301,7 @@ function PartA({ view }: { view: Form973View }): ReactElement {
 function PartE({ view }: { view: Form973View }): ReactElement {
   const sourceYear = view.partEBaselineSourceYear;
   return (
-    <FormSection title={`${FORM_973_PART_TITLES.E}: ${PART_E_HEADING}`}>
+    <FormSection title={FORM_973_PART_TITLES.E}>
       <FormTable
         columns={['w-[36%]', 'w-[16%]', 'w-[16%]', 'w-[16%]', 'w-[16%]']}
         head={
@@ -295,7 +316,7 @@ function PartE({ view }: { view: Form973View }): ReactElement {
         {PART_E_ROWS.map(row => (
           <FormRow key={row} testId={`part-e-row-${row}`}>
             <td className="px-2 align-middle text-xs">
-              ({row}) {PART_E_ROW_LABELS[row]}
+              ({row}) {view.partERowLabel(row)}
             </td>
             {PART_E_COLUMNS.map(({ column }) => {
               const cell = view.cell(partECellId(row, column));
@@ -346,14 +367,14 @@ function PartFRowLabel({ view, row }: { view: Form973View; row: PartFRow }): Rea
 
 function PartF({ view }: { view: Form973View }): ReactElement {
   return (
-    <FormSection title={`${FORM_973_PART_TITLES.F}: ${PART_F_HEADING}`}>
+    <FormSection title={FORM_973_PART_TITLES.F}>
       <FormTable
         columns={['w-[27%]', ...PART_F_COLUMNS.map(() => undefined)]}
         head={
           <FormHeadRow>
             <th />
-            {PART_F_COLUMNS.map(({ column, label }) => (
-              <FormHeadCell key={column}>{label}</FormHeadCell>
+            {PART_F_COLUMNS.map(({ column }) => (
+              <FormHeadCell key={column}>{view.partFColumnLabel(column)}</FormHeadCell>
             ))}
           </FormHeadRow>
         }
@@ -363,13 +384,19 @@ function PartF({ view }: { view: Form973View }): ReactElement {
             <PartFRowLabel view={view} row={row} />
             {PART_F_COLUMNS.map(({ column }) => {
               const cell = view.cell(partFCellId(row, column));
+              const crossed = isPartFCellCrossed(view, row, column);
+              const excluded = isPartFCellRegimeExcluded(view, row, column);
               return (
                 <FormNumberCell
                   key={column}
                   testId={`cell-${cell.cellId}`}
                   value={cell.numberValue}
-                  crossed={isPartFCellCrossed(view, row, column)}
-                  marker={<CellMarker cell={cell} />}
+                  crossed={crossed}
+                  // on screen only: the paper form has nothing to show for it
+                  cellClassName={excluded ? 'bg-gray-100 print:bg-transparent' : undefined}
+                  title={excluded ? REGIME_EXCLUDED_NOTE : undefined}
+                  // a crossed cell holds nothing to override, unless a stale value is in it
+                  marker={<CellMarker cell={cell} locked={crossed && !hasValue(cell)} />}
                 />
               );
             })}
@@ -391,6 +418,23 @@ function PartF({ view }: { view: Form973View }): ReactElement {
           })}
         </FormRow>
       </FormTable>
+    </FormSection>
+  );
+}
+
+/**
+ * A part of a technological enterprise's form the report does not compute (B, C or D): its heading
+ * and an empty box to fill in by hand
+ */
+function ManualPart({ part }: { part: keyof typeof FORM_973_MANUAL_PART_TITLES }): ReactElement {
+  return (
+    <FormSection title={FORM_973_MANUAL_PART_TITLES[part]}>
+      <div
+        data-testid={`manual-part-${part}`}
+        className={cn('h-14 px-2 py-1 text-[10px] text-gray-500', FORM_BORDER)}
+      >
+        {MANUAL_BOX_LABEL}
+      </div>
     </FormSection>
   );
 }
@@ -419,6 +463,9 @@ function Declaration({ view }: { view: Form973View }): ReactElement {
 
   return (
     <FormBoxedSection title={DECLARATION_TITLE} className="mt-4">
+      <p data-testid="declaration-text" className="mt-2 text-xs leading-relaxed">
+        {DECLARATION_TEXT}
+      </p>
       <div className="mt-6 grid grid-cols-5 items-end gap-3 text-center text-xs">
         {filled(DECLARATION_CELLS.date, 'value-declaration-date')}
         {filled(DECLARATION_CELLS.name, 'value-declaration-name')}
@@ -432,49 +479,73 @@ function Declaration({ view }: { view: Form973View }): ReactElement {
 
 type Props = {
   data: FragmentType<typeof Form973SheetFragmentDoc>;
+  /** The report's findings: those about one cell (`path` is its ID) mark it and show in its popover */
+  issues?: readonly CellIssue[];
 };
 
 /**
  * Form 973 (annual notice of a technological / preferred enterprise) as the Tax Authority's paper
- * form, on two A4 pages in Hebrew, right to left: Parts A and E, then Part F and the declaration.
- * The company and its figures are filled in; the signature and the stamp are left blank to be put
- * on by hand. Parts B to D (technological enterprises) are not computed yet, so they are not
- * printed. Cells that are not computed (an override, a profile answer) carry an on-screen dot, and
- * with editing on the page a click opens the override form; none of that is printed.
+ * form, on two A4 pages in Hebrew, right to left: Parts A, B to D and E, then Part F and the
+ * declaration. The company and its figures are filled in; the signature and the stamp, and Parts B
+ * to D of a technological enterprise (not computed yet), are left blank to be filled in by hand.
+ * Part F crosses out the cells the paper form crosses out. Cells that are not computed (an
+ * override, a profile answer) carry an on-screen dot, and with editing on the page a click opens
+ * the override form; none of that is printed.
  */
-export function Form973Sheet({ data }: Props): ReactElement {
-  const view = useMemo(() => buildForm973View(data), [data]);
-  const laterParts = (['B', 'C', 'D'] as const).some(
+export function Form973Sheet({ data, issues }: Props): ReactElement {
+  const view = useMemo(() => buildForm973View(data, issues), [data, issues]);
+  const manualParts = (['B', 'C', 'D'] as const).filter(
     part => view.partStatus(part) === 'NOT_YET_COMPUTED',
   );
 
   return (
     <div data-testid="form-973-sheets" className="flex flex-col">
       <FormSheet testId="form-973-sheet-1" className="form-973">
-        <div className="mb-1 text-[10px] font-semibold text-gray-700">973</div>
-        <FormTitleBlock
-          title={FORM_973_TITLE}
-          subtitle={
-            <>
-              לשנת המס{' '}
-              <FilledBlank className="min-w-24">
-                <span data-testid="value-year">{view.year}</span>
-              </FilledBlank>
-            </>
-          }
-        />
+        <div className="relative">
+          <div
+            data-testid="form-number"
+            className="absolute start-0 top-0 text-4xl font-bold leading-none"
+          >
+            {FORM_973_NUMBER}
+          </div>
+          <FormTitleBlock
+            title={
+              <>
+                {FORM_973_TITLE}
+                <sup data-testid="title-marker">{FORM_973_TITLE_MARKER}</sup>
+              </>
+            }
+            subtitle={
+              <>
+                {FORM_973_TAX_YEAR_LEAD}{' '}
+                <FilledBlank className="min-w-24">
+                  <span data-testid="value-year">{view.year}</span>
+                </FilledBlank>{' '}
+                {FORM_973_TAX_YEAR_TAIL}
+              </>
+            }
+          />
+        </div>
+        <p data-testid="terms-note" className="mb-3 text-center text-[9px] leading-snug">
+          {FORM_973_TERMS_NOTE}
+        </p>
         <PartA view={view} />
-        {laterParts && (
+        {manualParts.map(part => (
+          <ManualPart key={part} part={part} />
+        ))}
+        {manualParts.length > 0 && (
           <p
             className="mb-3 rounded border border-dashed border-gray-400 px-2 py-1 text-xs text-gray-600 print:hidden"
             data-testid="later-parts-note"
           >
-            Parts B, C and D (eligibility tests, the benefited intangible asset, R&amp;D and the
-            nexus ratio) apply to a technological enterprise. They are not computed yet and are not
-            printed: fill them in on the printed form.
+            Parts {manualParts.join(', ')} are not computed yet. They print as empty boxes to fill
+            in by hand.
           </p>
         )}
         <PartE view={view} />
+        <p data-testid="footnote-1" className="mt-2 text-[10px]">
+          {FORM_973_FOOTNOTE}
+        </p>
       </FormSheet>
       <FormSheet testId="form-973-sheet-2" className="form-973" breakBefore>
         <PartF view={view} />
