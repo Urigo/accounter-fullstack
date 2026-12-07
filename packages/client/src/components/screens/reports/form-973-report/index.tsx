@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import {
@@ -8,6 +8,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { useUpdateReport973Profile } from '../../../../hooks/use-update-report-973-profile.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
+import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import {
   countErrors,
   FormIssues,
@@ -19,10 +20,13 @@ import {
 import { Form973EditingContext, type Form973Editing } from './editing-context.js';
 import { Form973Sheet } from './form-sheet.js';
 import {
+  buildForm973View,
   form973FileName,
+  MANUAL_PARTS_PRINT_NOTICE,
   resolveForm973Year,
   selectableForm973Years,
   toOverrideInput,
+  withoutOverride,
   type CellOverrideValue,
 } from './helpers.js';
 import { ProfileEditorDialog } from './profile-editor.js';
@@ -124,44 +128,75 @@ export function Form973Report(): ReactElement {
   // urql keeps the previous result while another year loads: never show one year as another
   const report = data?.report973.year === year ? data.report973 : undefined;
 
-  const [{ data: profileData }, reloadProfile] = useQuery({
-    query: Form973ProfileDocument,
-    variables: { year },
-    context: QUERY_CONTEXT,
-  });
+  const [{ data: profileData, fetching: profileFetching, error: profileError }, reloadProfile] =
+    useQuery({
+      query: Form973ProfileDocument,
+      variables: { year },
+      context: QUERY_CONTEXT,
+    });
   const profile = profileData?.report973Profile.year === year ? profileData.report973Profile : null;
+
+  // What the last save stored, until the profile is read again. Two saves in a row must not build
+  // on the list the page read before the first: each starts from what the server returned last.
+  const [saved, setSaved] = useState<{ year: number; overrides: CellOverrideValue[] } | null>(null);
+  const refetch = useRef<'idle' | 'waiting' | 'running'>('idle');
+  useEffect(() => {
+    if (refetch.current === 'waiting' && profileFetching) {
+      refetch.current = 'running';
+    } else if (refetch.current === 'running' && !profileFetching) {
+      refetch.current = 'idle';
+      setSaved(null);
+    }
+  }, [profileFetching]);
+  const overrides = useMemo<readonly CellOverrideValue[]>(
+    () => (saved?.year === year ? saved.overrides : (profile?.cellOverrides ?? [])),
+    [saved, year, profile],
+  );
 
   const refresh = useCallback(() => {
     reloadReport({ requestPolicy: 'network-only' });
     reloadProfile({ requestPolicy: 'network-only' });
   }, [reloadReport, reloadProfile]);
 
-  const { fetching: saving, updateReport973Profile } = useUpdateReport973Profile();
+  const { fetching: mutating, updateReport973Profile } = useUpdateReport973Profile();
+  // a save is not over until the profile is read again
+  const saving = mutating || profileFetching;
 
   const saveProfile = useCallback(
     async (input: Report973ProfileInput, what: string) => {
-      const saved = await updateReport973Profile({ year, input }, what);
-      if (saved) {
+      const result = await updateReport973Profile({ year, input }, what);
+      if (result) {
+        setSaved({ year, overrides: [...result.cellOverrides] });
+        if (refetch.current === 'idle') {
+          refetch.current = 'waiting';
+        }
         refresh();
       }
-      return saved;
+      return result !== null;
     },
     [year, updateReport973Profile, refresh],
   );
 
   // The whole list of overrides is sent: the block is replaced as a whole
-  const editing = useMemo<Form973Editing | null>(
-    () =>
-      profile
-        ? {
-            overrides: profile.cellOverrides,
-            saving,
-            saveOverrides: (overrides: CellOverrideValue[], what: string) =>
-              saveProfile({ cellOverrides: toOverrideInput(overrides) }, what),
-          }
-        : null,
-    [profile, saving, saveProfile],
+  const saveOverrides = useCallback(
+    (next: CellOverrideValue[], what: string) =>
+      saveProfile({ cellOverrides: toOverrideInput(next) }, what),
+    [saveProfile],
   );
+  const editing = useMemo<Form973Editing | null>(
+    () => (profile ? { overrides, saving, saveOverrides } : null),
+    [profile, overrides, saving, saveOverrides],
+  );
+
+  // overrides saved under an ID the form does not have (the layout changed): listed in the editor
+  const view = useMemo(() => (report ? buildForm973View(report) : null), [report]);
+  const staleOverrides = useMemo(
+    () => (view ? overrides.filter(override => !view.cellIds.has(override.cellId)) : []),
+    [view, overrides],
+  );
+  const manualParts =
+    view !== null &&
+    (['B', 'C', 'D'] as const).some(part => view.partStatus(part) === 'NOT_YET_COMPUTED');
 
   const selectYear = useCallback(
     (next: number) => navigate({ search: `?year=${next}` }, { replace: true }),
@@ -177,6 +212,7 @@ export function Form973Report(): ReactElement {
       fetching={fetching}
       error={error}
       errorCount={report ? countErrors(report.issues) : 0}
+      printNotice={manualParts ? MANUAL_PARTS_PRINT_NOTICE : undefined}
       controls={
         <ReportControls year={year} onYearChange={selectYear} years={selectableForm973Years()}>
           <ProfileEditorDialog
@@ -184,10 +220,24 @@ export function Form973Report(): ReactElement {
             profile={profile}
             saving={saving}
             onSave={input => saveProfile(input, 'profile')}
+            staleOverrides={staleOverrides}
+            onRemoveOverride={cellId =>
+              saveOverrides(withoutOverride(overrides, cellId), `removed override of ${cellId}`)
+            }
           />
         </ReportControls>
       }
     >
+      {profileError && (
+        <Alert variant="destructive" className="print:hidden" data-testid="profile-error">
+          <AlertTitle>Could not load the form 973 profile</AlertTitle>
+          <AlertDescription>
+            {profileError.graphQLErrors[0]?.message ??
+              profileError.networkError?.message ??
+              profileError.message}
+          </AlertDescription>
+        </Alert>
+      )}
       {report && (
         <>
           {!report.required && (
@@ -200,7 +250,7 @@ export function Form973Report(): ReactElement {
           <FormIssues issues={report.issues} testId="form-973-issues" />
           <Form973EditingContext.Provider value={editing}>
             <ReloadingFade fetching={fetching}>
-              <Form973Sheet data={report} />
+              <Form973Sheet data={report} issues={report.issues} />
             </ReloadingFade>
           </Form973EditingContext.Provider>
         </>

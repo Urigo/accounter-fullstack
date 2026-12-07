@@ -10,6 +10,7 @@ import {
   isChecked,
   isChosen,
   isPartFCellCrossed,
+  isPartFCellRegimeExcluded,
   overrideDraftFor,
   parseOverrideDraft,
   resolveForm973Year,
@@ -81,18 +82,47 @@ describe('buildForm973View', () => {
     expect(view.cell('A.f6.groupRevenue').unit).toBe('NIS_BILLIONS');
   });
 
-  it('gives a Part F or Part E cell the report leaves out its kind and label, so it can be overridden', () => {
+  it('has every cell of the form’s matrix, blank ones too, with their kind and label', () => {
     const view = buildForm973View(sheetData());
     expect(view.cell('F.r36.corp')).toMatchObject({
       kind: 'NUMBER',
-      label: 'הכנסה חייבת מועדפת לרבות המיוחסת לייצור: מס חברות',
+      label: 'row 36 corp',
       numberValue: null,
     });
+    expect(view.cellIds.has('F.r36.corp')).toBe(true);
+    expect(view.cellIds.has('F.total.c7_5')).toBe(true);
     expect(view.cell('E.r31.changeRate').kind).toBe('PERCENT');
-    expect(view.cell('E.r32.baseline')).toMatchObject({
-      kind: 'NUMBER',
-      label: 'row 32 baseline',
-    });
+    // a cell outside the matrix that holds a value is kept
+    const kept = buildForm973View(sheetData({ cells: { 'F.r35.c5': { numberValue: 5 } } }));
+    expect(kept.cell('F.r35.c5').numberValue).toBe(5);
+    expect(view.cellIds.has('F.r35.c5')).toBe(false);
+  });
+
+  it('uses the server’s labels for Part E rows and Part F columns', () => {
+    const view = buildForm973View(sheetData());
+    expect(view.partERowLabel(33)).toBe('שכר עובדים בישראל');
+    expect(view.partFColumnLabel('c7_5')).toBe('7.5%');
+    expect(view.partFColumnLabel('corp')).toBe('מס חברות');
+    // a report without them falls back to the layout's own
+    const bare = buildForm973View({
+      ...(sheetData() as unknown as Record<string, unknown>),
+      partE: { id: 'e', effectiveBaselineSourceYear: null, rows: [], cells: [] },
+      partF: { id: 'f', totals: [], cells: [] },
+    } as unknown as ReturnType<typeof sheetData>);
+    expect(bare.partERowLabel(31)).toBe('מספר עובדים בישראל');
+    expect(bare.partFColumnLabel('c16')).toBe('16%');
+  });
+
+  it('attaches the findings whose path is a cell’s ID to that cell', () => {
+    const issue = { id: 'i', ruleId: 'r', severity: 'ERROR', message: 'm', path: 'F.r36.c7_5' };
+    const other = { id: 'j', ruleId: 'r2', severity: 'INFO', message: 'n', path: null };
+    const view = buildForm973View(sheetData(), [issue, other]);
+    expect(view.cell('F.r36.c7_5').issues).toEqual([issue]);
+    expect(view.cell('F.r36.corp').issues).toEqual([]);
+    // also a finding about an ID the report does not have
+    expect(
+      buildForm973View(sheetData({ version: null }), [issue]).cell('F.r36.c7_5').issues,
+    ).toEqual([issue]);
   });
 
   it('gives a blank computed cell for an ID the report does not have', () => {
@@ -139,22 +169,44 @@ describe('crossed-out Part F cells', () => {
     );
   }
 
-  it('crosses out what the server does not allow in a row it computes', () => {
+  it('crosses out only what the paper form crosses out, whatever the company', () => {
     expect(crossed(PFE_AREA_A_ROWS)).toEqual({
-      // a row the company does not file is crossed out whole
-      35: ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16', 'corp'],
-      36: ['c5', 'c6', 'c8', 'c12', 'c16'],
-      37: ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16', 'corp'],
+      35: ['c5', 'c8', 'c16', 'corp'],
+      36: ['c6', 'c12'],
+      37: ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16'],
       38: ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16'],
     });
-    expect(crossed(DISTRIBUTED_ROWS)[36]).toEqual(['c5', 'c6', 'c8', 'c12']);
+    // the same for a distributed enterprise and for a technological one
+    expect(crossed(DISTRIBUTED_ROWS)).toEqual(crossed(PFE_AREA_A_ROWS));
+    expect(crossed(PTE_ROWS)).toEqual(crossed(PFE_AREA_A_ROWS));
   });
 
-  it('crosses out only what is not allowed in a row that is not computed yet', () => {
-    const result = crossed(PTE_ROWS);
-    expect(result[35]).toEqual(['c5', 'c8', 'c16', 'corp']);
-    expect(result[37]).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
-    expect(result[36]).toEqual(['c5', 'c6', 'c8', 'c12']);
+  it('follows the matrix the report sends for a row', () => {
+    expect(crossed({ ...PFE_AREA_A_ROWS, 36: { status: 'AVAILABLE', allowed: ['CORP'], form: ['CORP'] } })[36]).toEqual(
+      ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16'],
+    );
+  });
+
+  it('marks an open cell the company’s regime cannot fill, which is never one that is crossed', () => {
+    const excluded = (rows: ReportOptions['rows']) => {
+      const view = buildForm973View(sheetData({ rows }));
+      return Object.fromEntries(
+        ROWS.map(row => [
+          row,
+          COLUMNS.filter(column => isPartFCellRegimeExcluded(view, row, column)),
+        ]),
+      );
+    };
+    // area A: row 36 is open at 5%, 8% and 16% on the form, but only 7.5% and corporate are allowed
+    expect(excluded(PFE_AREA_A_ROWS)).toEqual({
+      35: ['c6', 'c7_5', 'c12'],
+      36: ['c5', 'c8', 'c16'],
+      37: ['corp'],
+      38: [],
+    });
+    // a technological enterprise without SPTE: row 35 only at 7.5% and 12%
+    expect(excluded(PTE_ROWS)[35]).toEqual(['c6']);
+    expect(excluded(DISTRIBUTED_ROWS)[36]).toEqual(['c5', 'c8']);
   });
 
   it('crosses nothing when the report does not list the row', () => {
@@ -164,8 +216,9 @@ describe('crossed-out Part F cells', () => {
       ...(sheetData() as unknown as Record<string, unknown>),
       partFRows: [],
     } as unknown as ReturnType<typeof sheetData>);
-    expect(isPartFCellCrossed(bare, 36, 'c5')).toBe(false);
-    expect(isPartFCellCrossed(view, 36, 'c5')).toBe(true);
+    expect(isPartFCellCrossed(bare, 36, 'c6')).toBe(false);
+    expect(isPartFCellRegimeExcluded(bare, 36, 'c5')).toBe(false);
+    expect(isPartFCellCrossed(view, 36, 'c6')).toBe(true);
   });
 });
 
@@ -191,6 +244,7 @@ describe('values', () => {
     source: 'COMPUTED',
     computedNumberValue: null,
     computedTextValue: null,
+    issues: [],
     ...over,
   });
 
@@ -231,6 +285,9 @@ describe('values', () => {
     expect(isCellEditable(cell({ cellId: 'A.taxYear', kind: 'NUMBER' }))).toBe(false);
     // a total is the sum of its column: always computed
     expect(isCellEditable(cell({ cellId: 'F.total.c7_5', kind: 'NUMBER' }))).toBe(false);
+    // the declaration is edited in the profile editor only
+    expect(isCellEditable(cell({ cellId: 'DECLARATION.name', kind: 'TEXT' }))).toBe(false);
+    expect(isCellEditable(cell({ cellId: 'DECLARATION.date', kind: 'DATE' }))).toBe(false);
     expect(isCellEditable(cell({ cellId: 'DECLARATION.signature', kind: 'MANUAL' }))).toBe(false);
   });
 });

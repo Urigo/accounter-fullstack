@@ -238,8 +238,12 @@ export function isPartFCellRegimeExcluded(
 /** The tooltip of a cell the company's regimes cannot fill */
 export const REGIME_EXCLUDED_NOTE = 'Not expected for this company’s regime/area';
 
-/** A cell the report does not have: a blank computed one, so the sheet and an override still work */
-function blankCell(cellId: string, issues: readonly CellIssue[]): CellView {
+/**
+ * A cell the report does not have, which only happens for a year without a layout (the report has
+ * no cells then): an empty computed one, so the sheet still renders. The server sends every cell of
+ * the form's matrix otherwise, blank ones with their label and kind.
+ */
+function missingCell(cellId: string, issues: readonly CellIssue[]): CellView {
   return {
     cellId,
     label: cellId,
@@ -296,7 +300,7 @@ export function buildForm973View(
   return {
     year: report.year,
     version: report.version ?? null,
-    cell: cellId => cells.get(cellId) ?? blankCell(cellId, issuesOf(cellId)),
+    cell: cellId => cells.get(cellId) ?? missingCell(cellId, issuesOf(cellId)),
     cellIds: new Set(cells.keys()),
     partStatus: part => (parts.get(part) ?? 'AVAILABLE') as PartStatus,
     partFRowStatus: row => (rows.get(row)?.status ?? 'AVAILABLE') as PartStatus,

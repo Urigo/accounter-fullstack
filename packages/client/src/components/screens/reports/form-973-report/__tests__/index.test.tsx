@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   Form973ProfileDocument,
@@ -39,9 +39,12 @@ vi.mock('../../../../ui/select.js', () => ({
 import { Form973Report } from '../index.js';
 import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import { buttonByText, click, typeInto } from './dom.js';
-import { pfeAreaACells, sheetData } from './fixtures.js';
+import { PTE_ROWS, pfeAreaACells, sheetData } from './fixtures.js';
 
 type Result = { data?: unknown; fetching?: boolean; error?: unknown };
+type SavedInput = {
+  cellOverrides?: { cellId: string; numberValue?: number | null; textValue?: string | null }[];
+};
 
 const issue = (id: string, severity: string, message: string, path: string | null = null) => ({
   id,
@@ -104,7 +107,14 @@ describe('Form973Report', () => {
     confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     navigateMock.mockClear();
     useQueryMock.mockReset();
-    updateMock.mockReset().mockResolvedValue(true);
+    // a save answers with the overrides it stored, as the server does
+    updateMock.mockReset().mockImplementation(async ({ input }: { input: SavedInput }) => ({
+      cellOverrides: (input.cellOverrides ?? PROFILE.cellOverrides).map(override => ({
+        cellId: override.cellId,
+        numberValue: override.numberValue ?? null,
+        textValue: override.textValue ?? null,
+      })),
+    }));
     reloadReportMock.mockClear();
     reloadProfileMock.mockClear();
     location.search = '?year=2024';
@@ -160,6 +170,20 @@ describe('Form973Report', () => {
     expect(byTestId(el, 'form-973-issues').className).toContain('print:hidden');
   });
 
+  it('shows a finding about a cell in its popover, and a red mark on the cell', async () => {
+    answer(reportResult({ issues: [issue('e', 'ERROR', 'Broken rule', 'F.r36.c7_5')] }));
+    const el = await render(<Form973Report />);
+    const cell = byTestId(el, 'cell-F.r36.c7_5');
+    expect(cell.querySelector('[data-testid="cell-issue-mark"]')).not.toBeNull();
+    await click(cell.querySelector('[data-testid="cell-edit"]'));
+    const list = document.body.querySelector('[data-testid="cell-issues"]') as HTMLElement;
+    expect(list.textContent).toContain('Broken rule');
+    // another cell has none
+    expect(
+      byTestId(el, 'cell-F.r38.corp').querySelector('[data-testid="cell-issue-mark"]'),
+    ).toBeNull();
+  });
+
   it('hides everything but the form in print', async () => {
     answer(reportResult({ required: false, issues: [issue('w', 'WARNING', 'Check this')] }));
     const el = await render(<Form973Report />);
@@ -193,6 +217,21 @@ describe('Form973Report', () => {
     expect(printSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a failed profile query inline, like the report error, and keeps the form', async () => {
+    answer(reportResult(), {
+      data: undefined,
+      fetching: false,
+      error: { message: 'boom', graphQLErrors: [{ message: 'No profile for you' }] },
+    });
+    const el = await render(<Form973Report />);
+    const alert = byTestId(el, 'profile-error');
+    expect(alert.textContent).toContain('Could not load the form 973 profile');
+    expect(alert.textContent).toContain('No profile for you');
+    expect(alert.className).toContain('print:hidden');
+    expect(el.querySelector('[data-testid="form-973-sheet-1"]')).not.toBeNull();
+    expect(buttonByText(el, 'Form 973 profile').disabled).toBe(true);
+  });
+
   it('shows the load error inline', async () => {
     answer({ data: undefined, fetching: false, error: { message: 'boom', graphQLErrors: [{ message: 'Not allowed' }] } });
     const failed = await render(<Form973Report />);
@@ -206,6 +245,26 @@ describe('Form973Report', () => {
     const el = await render(<Form973Report />);
     expect(el.querySelector('[data-testid="form-973-sheet-1"]')).toBeNull();
     expect(printButton(el).disabled).toBe(true);
+  });
+
+  it('asks before printing a form whose Parts B to D are left to fill in by hand', async () => {
+    const technological = {
+      ...(sheetData({
+        cells: pfeAreaACells(),
+        rows: PTE_ROWS,
+        laterParts: 'NOT_YET_COMPUTED',
+      }) as unknown as Record<string, unknown>),
+    };
+    answer(reportResult(technological));
+    confirmSpy.mockReturnValueOnce(false);
+    const el = await render(<Form973Report />);
+    expect(byTestId(el, 'manual-part-B')).not.toBeNull();
+    await click(printButton(el));
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(confirmSpy.mock.calls[0][0]).toContain('Parts B, C and D');
+    expect(printSpy).not.toHaveBeenCalled();
+    await click(printButton(el));
+    expect(printSpy).toHaveBeenCalledTimes(1);
   });
 
   it('replaces a missing or invalid ?year= with the resolved year, and leaves a valid one alone', async () => {
@@ -282,8 +341,64 @@ describe('Form973Report', () => {
     expect(reloadReportMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
+  it('builds a second save on what the first stored, not on the profile read before it', async () => {
+    answer(reportResult());
+    const el = await render(<Form973Report />);
+    const overrideCell = async (cellId: string, value: string) => {
+      await click(byTestId(el, `cell-${cellId}`).querySelector('[data-testid="cell-edit"]'));
+      const form = document.body.querySelector('[data-testid="override-form"]') as HTMLElement;
+      await typeInto(form.querySelector('input') as HTMLInputElement, value);
+      await click(buttonByText(form, 'Save override'));
+    };
+    await overrideCell('F.r36.c7_5', '1900000');
+    // let the first popover finish closing
+    await act(async () => new Promise(resolve => setTimeout(resolve, 50)));
+    // the profile query has not returned yet (it still shows the single stored override)
+    await overrideCell('F.r38.corp', '400000');
+
+    expect(updateMock).toHaveBeenCalledTimes(2);
+    expect(updateMock.mock.calls[1][0].input.cellOverrides).toEqual([
+      { cellId: 'A.address', textValue: 'כתובת אחרת' },
+      { cellId: 'F.r36.c7_5', numberValue: 1_900_000 },
+      { cellId: 'F.r38.corp', numberValue: 400_000 },
+    ]);
+  });
+
+  it('counts the profile being read again as saving: nothing can be saved meanwhile', async () => {
+    answer(reportResult(), { data: { report973Profile: PROFILE }, fetching: true });
+    const el = await render(<Form973Report />);
+    await click(byTestId(el, 'cell-F.r36.c7_5').querySelector('[data-testid="cell-edit"]'));
+    const form = document.body.querySelector('[data-testid="override-form"]') as HTMLElement;
+    expect(buttonByText(form, 'Save override').disabled).toBe(true);
+  });
+
+  it('lists the overrides that match no cell, each with a remove button', async () => {
+    answer(reportResult(), {
+      data: {
+        report973Profile: {
+          ...PROFILE,
+          cellOverrides: [
+            ...PROFILE.cellOverrides,
+            { cellId: 'Z.gone', numberValue: 7, textValue: null },
+          ],
+        },
+      },
+    });
+    const el = await render(<Form973Report />);
+    await click(buttonByText(el, 'Form 973 profile'));
+    const list = document.body.querySelector('[data-testid="stale-overrides"]') as HTMLElement;
+    expect(list.textContent).toContain('Z.gone');
+    // an override of a cell the form has is not listed
+    expect(list.textContent).not.toContain('A.address');
+    await click(buttonByText(list, 'Remove'));
+    expect(updateMock).toHaveBeenCalledWith(
+      { year: 2024, input: { cellOverrides: [{ cellId: 'A.address', textValue: 'כתובת אחרת' }] } },
+      'removed override of Z.gone',
+    );
+  });
+
   it('does not reload when the save fails', async () => {
-    updateMock.mockResolvedValue(false);
+    updateMock.mockResolvedValue(null);
     answer(reportResult());
     const el = await render(<Form973Report />);
     await click(byTestId(el, 'cell-F.r36.c7_5').querySelector('[data-testid="cell-edit"]'));
