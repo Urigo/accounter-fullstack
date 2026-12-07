@@ -156,7 +156,8 @@ export function sheetData(options: ReportOptions = {}): SheetData {
       effectiveBaselineSourceYear: options.baselineSourceYear ?? null,
       cells: withValues(PART_E),
     },
-    partF: { id: 'part-f', cells: withValues(PART_F) },
+    // the server sends only the Part F cells that hold a value
+    partF: { id: 'part-f', cells: withValues(PART_F).filter(cell => cell.numberValue !== null) },
     declaration: withValues(DECLARATION),
   } as unknown as SheetData;
 }

@@ -126,6 +126,8 @@ describe('Form973Sheet: a preferred enterprise in area A', () => {
     expect(cellText(el, 'F.total.c5')).toBe('\u00a0');
     expect(crossedCells(el, 36)).toEqual(['c5', 'c6', 'c8', 'c12', 'c16']);
     expect(crossedCells(el, 38)).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
+    // an allowed cell with no value is still printed, empty and not crossed
+    expect(cellText(el, 'F.r36.corp')).toBe('');
     // a crossed cell is empty and carries the X
     const crossed = byTestId(el, 'cell-F.r36.c5');
     expect(crossed.textContent).toBe('');
@@ -134,10 +136,10 @@ describe('Form973Sheet: a preferred enterprise in area A', () => {
     expect(byTestId(el, 'cell-F.total.c5').getAttribute('data-crossed')).toBeNull();
   });
 
-  it('prints rows the form does not compute as blank rows, with an on-screen note only', async () => {
+  it('crosses out a row the company does not file whole, but still prints it, with an on-screen note', async () => {
     const el = await renderSheet(options);
     for (const row of [35, 37]) {
-      expect(crossedCells(el, row)).toEqual([]);
+      expect(crossedCells(el, row)).toEqual(F_COLUMNS);
       const status = byTestId(el, `part-f-row-${row}-status`);
       expect(status.getAttribute('data-status')).toBe('NOT_APPLICABLE');
       expect(status.className).toContain('print:hidden');
@@ -194,7 +196,7 @@ describe('Form973Sheet: other regimes', () => {
     expect(cellText(el, 'F.r36.c16')).toBe('750,000');
   });
 
-  it('prints a technological enterprise’s rows 35 and 37 blank, and notes the later parts', async () => {
+  it('prints a technological enterprise’s rows 35 and 37 empty where allowed, and notes the later parts', async () => {
     const el = await renderSheet({
       cells: pfeAreaACells(),
       rows: PTE_ROWS,
@@ -207,9 +209,11 @@ describe('Form973Sheet: other regimes', () => {
       expect(byTestId(el, `part-f-row-${row}-status`).getAttribute('data-status')).toBe(
         'NOT_YET_COMPUTED',
       );
-      expect(crossedCells(el, row)).toEqual([]);
       expect(cellText(el, `F.r${row}.corp`)).toBe('');
     }
+    // only the columns the company may use stay open
+    expect(crossedCells(el, 35)).toEqual(['c5', 'c8', 'c16', 'corp']);
+    expect(crossedCells(el, 37)).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
     // a value typed over a row that is not computed yet still prints
     cleanup();
     const typed = await renderSheet({
@@ -284,7 +288,11 @@ describe('on-screen markers and editing', () => {
     expect(targets).not.toContain('Edit חתימה');
     expect(targets).not.toContain('Edit חותמת');
     // a crossed-out cell cannot be edited
-    expect(targets).not.toContain('Edit row 36 c5');
+    expect(targets).not.toContain('Edit הכנסה חייבת מועדפת לרבות המיוחסת לייצור: 5%');
+    // an allowed cell that holds nothing can: the report does not send it
+    expect(targets).toContain('Edit הכנסה חייבת מועדפת לרבות המיוחסת לייצור: מס חברות');
+    // a total is computed: no override
+    expect(targets).not.toContain('Edit total c7_5');
     for (const target of el.querySelectorAll('[data-testid="cell-edit"]')) {
       expect(target.closest('.print\\:hidden')).not.toBeNull();
     }

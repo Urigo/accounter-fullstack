@@ -176,19 +176,39 @@ export type Form973View = {
 /**
  * Whether the sheet crosses this Part F cell out, as the official form does for a cell that may
  * not hold a value. The server decides (its list is narrowed by the company's regimes and place of
- * activity), so nothing is crossed for a row the form does not compute, or when the report does
- * not list the row's columns.
+ * activity, and is empty for a row the company does not file, which is crossed out whole), so
+ * nothing is crossed only when the report does not list the row at all.
  */
 export function isPartFCellCrossed(view: Form973View, row: PartFRow, column: PartFColumn): boolean {
   const allowed = view.partFAllowedColumns(row);
-  return view.partFRowStatus(row) === 'AVAILABLE' && allowed !== null && !allowed.includes(column);
+  return allowed !== null && !allowed.includes(column);
 }
 
+/**
+ * The cell the report leaves out. A Part F cell the company may use but that holds nothing is not
+ * sent, yet it is still printed and can still be overridden, so a blank cell takes its kind and
+ * label from its layout ID: Parts E and F are numbers (the rate of change a percent).
+ */
 function blankCell(cellId: string): CellView {
+  const rowF = /^F\.r(\d+)\.(\w+)$/.exec(cellId);
+  const rowE = /^E\.r(\d+)\.(\w+)$/.exec(cellId);
+  let label = cellId;
+  let kind: CellKind = 'TEXT';
+  if (rowF) {
+    const column = PART_F_COLUMNS.find(item => item.column === rowF[2]);
+    const rowLabel = PART_F_ROW_LABELS[Number(rowF[1]) as PartFRow] ?? cellId;
+    label = `${rowLabel}: ${column?.label ?? rowF[2]}`;
+    kind = 'NUMBER';
+  } else if (rowE) {
+    const column = PART_E_COLUMNS.find(item => item.column === rowE[2]);
+    const rowLabel = PART_E_ROW_LABELS[Number(rowE[1]) as PartERow] ?? cellId;
+    label = `${rowLabel}: ${column?.label ?? rowE[2]}`;
+    kind = rowE[2] === 'changeRate' ? 'PERCENT' : 'NUMBER';
+  }
   return {
     cellId,
-    label: cellId,
-    kind: 'TEXT',
+    label,
+    kind,
     options: [],
     unit: null,
     numberValue: null,
@@ -303,9 +323,14 @@ export function sourceNote(cell: CellView): string | null {
   return cell.source === 'INPUT' ? 'From the form 973 profile' : null;
 }
 
-/** A cell the page lets a person override: the title's year and the hand-signed cells are not */
+/**
+ * A cell the page lets a person override. The title's year, the hand-signed cells and the Part F
+ * totals (the sum of their column, always computed) are not.
+ */
 export function isCellEditable(cell: CellView): boolean {
-  return cell.kind !== 'MANUAL' && cell.cellId !== 'A.taxYear';
+  return (
+    cell.kind !== 'MANUAL' && cell.cellId !== 'A.taxYear' && !cell.cellId.startsWith('F.total.')
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
