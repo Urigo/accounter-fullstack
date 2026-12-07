@@ -9,6 +9,7 @@ import type {
   IGetSalaryRecordsByChargeIdsQuery,
   IGetSalaryRecordsByDatesParams,
   IGetSalaryRecordsByDatesQuery,
+  IGetSalaryRecordsByEmployerAndYearsQuery,
   IGetSalaryRecordsByMonthQuery,
   IInsertSalaryRecordsParams,
   IInsertSalaryRecordsQuery,
@@ -36,6 +37,16 @@ const getSalaryRecordsByChargeIds = sql<IGetSalaryRecordsByChargeIdsQuery>`
   SELECT *
   FROM accounter_schema.salaries
   WHERE $chargeIds && ARRAY[charge_id];
+`;
+
+// The year is the first four characters of the yyyy-MM month. Filtering on employer as well as on
+// RLS keeps the result to one business when the session can see several.
+const getSalaryRecordsByEmployerAndYears = sql<IGetSalaryRecordsByEmployerAndYearsQuery>`
+  SELECT *
+  FROM accounter_schema.salaries
+  WHERE employer = $employerId!
+    AND left(month, 4) = ANY($years!::text[])
+  ORDER BY month, employee_id;
 `;
 
 const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
@@ -301,6 +312,19 @@ export class SalariesProvider {
   public getSalaryRecordsByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>
     this.batchGetSalaryRecordsByChargeIds(chargeIds as stringArray),
   );
+
+  /**
+   * The salary records (one per employee-month) that `employerId` paid in the given calendar
+   * years. Filters on `employer` explicitly, on top of row-level security, so a session that sees
+   * several businesses still gets one employer's payroll. Not cached or batched: callers ask for
+   * one employer and a handful of years.
+   */
+  public getSalaryRecordsByEmployerAndYears(employerId: string, years: readonly number[]) {
+    return getSalaryRecordsByEmployerAndYears.run(
+      { employerId, years: years.map(String) },
+      this.db,
+    );
+  }
 
   private allSalariesCache: Promise<IGetAllSalaryRecordsResult[]> | null = null;
   public getAllSalaryRecords() {
