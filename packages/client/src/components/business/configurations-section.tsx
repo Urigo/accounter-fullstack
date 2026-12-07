@@ -598,12 +598,13 @@ function DefaultSettingsSubSection({
             <FormItem>
               <FormLabel>Contra IRS Code</FormLabel>
               <FormControl>
-                <NumberInput
-                  value={field.value ?? undefined}
-                  onValueChange={value => field.onChange(value ?? null)}
-                  hideControls
-                  decimalScale={0}
-                  className={dirtyFieldMarker(fieldState)}
+                <IrsCodeSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  formPart
+                  triggerClassName={dirtyFieldMarker(fieldState)}
                 />
               </FormControl>
               <FormMessage />

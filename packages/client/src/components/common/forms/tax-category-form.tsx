@@ -48,7 +48,7 @@ export function TaxCategoryForm({
     sortCode: taxCategory.sortCode?.key,
     name: taxCategory.name,
     irsCode: taxCategory.irsCode,
-    contraIrsCode: taxCategory.contraIrsCode,
+    contraIrsCode: taxCategory.contraIrsCode ?? undefined,
     taxExcluded: taxCategory.taxExcluded,
     isActive: taxCategory.isActive,
   };
