@@ -248,13 +248,17 @@ export function CellMarker({
   if (note === null && !editable && !hasIssues) {
     return null;
   }
+  const issueNote = cell.issues.map(issue => issue.message).join('\n');
+  // with an edit target over the cell the marks sit under it and cannot be hovered: its tooltip
+  // carries what they say. Without one the marks take the pointer themselves.
+  const hover = editable ? 'pointer-events-none' : 'pointer-events-auto size-2.5';
   return (
     <>
       {hasIssues && (
         <span
           data-testid="cell-issue-mark"
-          title={cell.issues.map(issue => issue.message).join('\n')}
-          className="pointer-events-none absolute start-0.5 top-0.5 size-1.5 rounded-full bg-red-600"
+          title={issueNote}
+          className={cn('absolute start-0.5 top-0.5 size-1.5 rounded-full bg-red-600', hover)}
         />
       )}
       {note !== null && (
@@ -263,12 +267,19 @@ export function CellMarker({
           data-source={cell.source}
           title={note}
           className={cn(
-            'pointer-events-none absolute end-0.5 top-0.5 size-1.5 rounded-full',
+            'absolute end-0.5 top-0.5 size-1.5 rounded-full',
+            hover,
             cell.source === 'OVERRIDE' ? 'bg-amber-500' : 'bg-blue-500',
           )}
         />
       )}
-      {editable && <OverridePopover cell={cell} editing={editing} note={note} />}
+      {editable && (
+        <OverridePopover
+          cell={cell}
+          editing={editing}
+          note={[note, issueNote || null].filter(part => part !== null).join('\n') || null}
+        />
+      )}
     </>
   );
 }

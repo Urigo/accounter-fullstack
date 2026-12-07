@@ -408,3 +408,61 @@ describe('findings about a cell', () => {
     expect(mark.closest('.print\\:hidden')).not.toBeNull();
   });
 });
+
+describe('findings and marks you can reach without a click', () => {
+  const issues: CellIssue[] = [
+    { id: 'i1', ruleId: 'r1', severity: 'ERROR', message: 'Total is off', path: 'F.total.c7_5' },
+    { id: 'i2', ruleId: 'r2', severity: 'WARNING', message: 'Check the name', path: 'DECLARATION.name' },
+    { id: 'i3', ruleId: 'r3', severity: 'ERROR', message: 'Negative amount', path: 'F.r36.c7_5' },
+    { id: 'i4', ruleId: 'r4', severity: 'ERROR', message: 'Crossed but filled', path: 'F.r36.c6' },
+  ];
+  const editing: Form973Editing = {
+    overrides: [],
+    saving: false,
+    saveOverrides: vi.fn(async () => true),
+  };
+
+  it('lets the pointer hover a mark on a cell without an edit target, and shows its message', async () => {
+    const el = await renderSheet({ cells: pfeAreaACells() }, editing, issues);
+    // a total, a declaration cell and a crossed empty cell have no edit target
+    const marks = [...el.querySelectorAll('[data-testid="cell-issue-mark"]')];
+    for (const message of ['Total is off', 'Check the name', 'Crossed but filled']) {
+      const mark = marks.find(item => item.getAttribute('title') === message)!;
+      expect(mark, message).toBeDefined();
+      expect(mark.parentElement!.querySelector('[data-testid="cell-edit"]')).toBeNull();
+      expect(mark.className).toContain('pointer-events-auto');
+      expect(mark.className).not.toContain('pointer-events-none');
+    }
+  });
+
+  it('shows the marks of a read-only sheet too, hoverable', async () => {
+    const el = await renderSheet({ cells: pfeAreaACells() }, null, issues);
+    const mark = byTestId(el, 'cell-F.r36.c7_5').querySelector('[data-testid="cell-issue-mark"]')!;
+    expect(mark.className).toContain('pointer-events-auto');
+    expect(mark.getAttribute('title')).toBe('Negative amount');
+  });
+
+  it('puts the source and the findings in the tooltip of the edit target over a cell', async () => {
+    const el = await renderSheet(
+      {
+        cells: {
+          ...pfeAreaACells(),
+          'F.r36.c7_5': { numberValue: 1, source: 'OVERRIDE', computedNumberValue: 2 },
+        },
+      },
+      editing,
+      issues,
+    );
+    const cell = byTestId(el, 'cell-F.r36.c7_5');
+    expect(cell.querySelector('[data-testid="cell-edit"]')!.getAttribute('title')).toBe(
+      'Overridden; computed value 2\nNegative amount',
+    );
+    // the marks sit under the target: they do not take the pointer
+    expect(cell.querySelector('[data-testid="cell-issue-mark"]')!.className).toContain(
+      'pointer-events-none',
+    );
+    expect(cell.querySelector('[data-testid="cell-source-mark"]')!.className).toContain(
+      'pointer-events-none',
+    );
+  });
+});
