@@ -83,7 +83,7 @@ export default gql`
     FAILED
   }
 
-  " The tax-rate columns of Part F, in the order the form prints them. In a cellId the column is the lowercase name: c5, c6, c7_5, c8, c12, c16, corp (so F.r36.c7_5 is row 36 at 7.5%, F.r38.corp is row 38 at מס חברות, and F.total.c7_5 is the 7.5% column total) "
+  " The tax-rate columns of Part F, in the order the form prints them. In a cellId the column is the lowercase name: c5, c6, c7_5, c8, c12, c16, corp (so F.r36.c7_5 is row 36 at 7.5%, F.r38.corp is row 38 at מס חברות, and F.total.c7_5 is the 7.5% column total; a total cellId only identifies the cell, a total cannot be overridden) "
   enum Report973PartFColumn {
     C5
     C6
@@ -112,7 +112,7 @@ export default gql`
   type Report973Cell {
     " Unique across reports: use cellId as the key of an override "
     id: ID!
-    " The stable layout ID of the cell (e.g. E.r31.baseline, F.r36.c7_5): the key a cell override is saved under with updateReport973Profile "
+    " The stable layout ID of the cell (e.g. E.r31.baseline, F.r36.c7_5): the key a cell override is saved under with updateReport973Profile. Part F totals (F.total.<column>) are computed and cannot be overridden "
     cellId: String!
     part: Report973Part!
     " The label as the form prints it (Hebrew) "
@@ -152,12 +152,14 @@ export default gql`
     status: Report973PartStatus!
   }
 
-  " A row of the Part F grid (35 to 38): whether it applies, and which rate columns this company may fill. Draw every cell of the row that is NOT in allowedColumns crossed out (the form does not allow it, or the company's regimes and place of activity cannot produce it). The key to override an allowed cell is F.r<row>.<column>, with the column in lowercase: c5, c6, c7_5, c8, c12, c16 or corp (e.g. F.r36.c7_5). An allowed cell with no value is missing from partF.cells but can still be overridden under that key "
+  " A row of the Part F grid (35 to 38): whether it applies, the columns the paper form has for it, and the columns this company is expected to fill. Cross out every cell of the row that is NOT in formColumns: the paper form itself has no such cell. A cell in formColumns but not in allowedColumns is open on paper but not expected for this company (its regimes and place of activity cannot produce it): print it empty. A value in such a cell is still shown, and the report's issues explain it. Every cell of formColumns is in partF.cells, blank or not. The key to override a cell is F.r<row>.<column>, with the column in lowercase: c5, c6, c7_5, c8, c12, c16 or corp (e.g. F.r36.c7_5) "
   type Report973PartFRowApplicability {
     id: ID!
     row: Int!
     status: Report973PartStatus!
-    " The columns of this row the company may use, in the order the form prints them; empty for a row the company does not file "
+    " The columns the paper form has for this row, whatever the company: row 35 has C6, C7_5 and C12; row 36 has C5, C7_5, C8, C16 and CORP; rows 37 and 38 have CORP. In the order the form prints them "
+    formColumns: [Report973PartFColumn!]!
+    " The columns of formColumns this company is expected to use, from its regimes and place of activity, in the order the form prints them; empty for a row the company does not file "
     allowedColumns: [Report973PartFColumn!]!
   }
 
@@ -187,10 +189,10 @@ export default gql`
     rows: [Report973PartERow!]!
   }
 
-  " The total of one rate column of Part F, after overrides "
+  " The total of one rate column of Part F: the sum of the cells of the column after overrides. A total is computed and cannot be overridden "
   type Report973PartFTotal {
     id: ID!
-    " The key to override this total: F.total.<column>, e.g. F.total.c7_5 "
+    " The layout ID of the total cell, F.total.<column> (e.g. F.total.c7_5), as in partF.cells. An identifier only: it is not an override key "
     cellId: String!
     column: Report973PartFColumn!
     " The column's heading, e.g. 7.5% or מס חברות "
@@ -201,6 +203,7 @@ export default gql`
   " Part F, taxable income by rate: the cells (rows 35 to 38 by column, and the totals), the column totals and the grand total "
   type Report973PartF {
     id: ID!
+    " Every cell of the form matrix in print order (each row of partFRows by its formColumns, then one total per column), blank or not: a blank cell has a null value and source COMPUTED. A cell outside the matrix appears only when it holds a value "
     cells: [Report973Cell!]!
     totals: [Report973PartFTotal!]!
     " The sum of the column totals. Null when the books were not read and nothing is placed or overridden in Part F "

@@ -108,6 +108,7 @@ const REPORT_QUERY = /* GraphQL */ `
       partFRows {
         row
         status
+        formColumns
         allowedColumns
       }
       header {
@@ -218,7 +219,7 @@ type Report973 = {
   regimeCodes: string[];
   version: string | null;
   applicableParts: { part: string; status: string }[];
-  partFRows: { row: number; status: string; allowedColumns: string[] }[];
+  partFRows: { row: number; status: string; formColumns: string[]; allowedColumns: string[] }[];
   header: Record<string, string | null>;
   partA: Cell[];
   partE: {
@@ -675,6 +676,21 @@ describe('report 973', () => {
     expect(issue(result, '973.partF.defaultAssumesAllPreferred')?.severity).toBe('INFO');
     // the columns a person may fill, for the client to cross out the rest
     const allowed = (row: number) => result.partFRows.find(found => found.row === row)?.allowedColumns;
+    // the paper matrix is the same for every company; the blank cells of it carry their label
+    expect(result.partFRows.find(found => found.row === 35)).toMatchObject({
+      formColumns: ['C6', 'C7_5', 'C12'],
+      allowedColumns: [],
+    });
+    expect(result.partFRows.find(found => found.row === 36)?.formColumns).toEqual([
+      'C5',
+      'C7_5',
+      'C8',
+      'C16',
+      'CORP',
+    ]);
+    const blank = cell(result.partF.cells, 'F.r36.c16');
+    expect(blank).toMatchObject({ numberValue: null, source: 'COMPUTED', kind: 'NUMBER' });
+    expect(blank?.label).toContain('16%');
     expect(allowed(36)).toContain('C7_5');
     expect(allowed(36)).not.toContain('C16');
     expect(result.partF.totals.find(found => found.column === 'C7_5')?.cellId).toBe('F.total.c7_5');

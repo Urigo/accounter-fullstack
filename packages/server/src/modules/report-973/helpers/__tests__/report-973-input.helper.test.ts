@@ -563,6 +563,86 @@ describe('mapReport973Result', () => {
     expect(report.partF.totals.find(found => found.column === 'CORP')?.cellId).toBe('F.total.corp');
   });
 
+  it('lists the paper matrix of every row in formColumns, whatever the company', () => {
+    const rows = mapped().partFRows;
+    expect(rows.map(found => [found.row, found.formColumns])).toEqual([
+      [35, ['C6', 'C7_5', 'C12']],
+      [36, ['C5', 'C7_5', 'C8', 'C16', 'CORP']],
+      [37, ['CORP']],
+      [38, ['CORP']],
+    ]);
+    // the company's columns are a subset: a preferred enterprise has no row 35, and no 16% in Area A
+    for (const found of rows) {
+      expect(found.allowedColumns.every(column => found.formColumns.includes(column))).toBe(true);
+    }
+    expect(rows.find(found => found.row === 35)?.allowedColumns).toEqual([]);
+    expect(rows.find(found => found.row === 36)?.formColumns).toContain('C16');
+  });
+
+  it('emits every cell of the Part F matrix, blank ones with their label and a null value', () => {
+    const report = mapped();
+    const ids = report.partF.cells.map(found => found.cellId);
+    const expected = [
+      ...[35, 36, 37, 38].flatMap(row =>
+        report.partFRows
+          .find(found => found.row === row)!
+          .formColumns.map(column => `F.r${row}.${column.toLowerCase()}`),
+      ),
+      ...['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16', 'corp'].map(column => `F.total.${column}`),
+    ];
+    expect(ids).toEqual(expected);
+    // a blank cell: nothing in it, computed, with the layout's label and kind
+    const blank = report.partF.cells.find(found => found.cellId === 'F.r35.c6')!;
+    expect(blank).toMatchObject({
+      part: 'F',
+      kind: 'NUMBER',
+      numberValue: null,
+      textValue: null,
+      source: 'COMPUTED',
+      computedNumberValue: null,
+    });
+    expect(blank.label.length).toBeGreaterThan(0);
+    expect(blank.footnote).toBe(35);
+    // a filled cell is not duplicated or blanked
+    expect(report.partF.cells.filter(found => found.cellId === 'F.r36.c7_5')).toHaveLength(1);
+    expect(report.partF.cells.find(found => found.cellId === 'F.r36.c7_5')?.numberValue).toBe(
+      1_000_000,
+    );
+    // a total without a value is blank too
+    expect(report.partF.cells.find(found => found.cellId === 'F.total.c5')).toMatchObject({
+      numberValue: null,
+      source: 'COMPUTED',
+    });
+  });
+
+  it('keeps a value placed outside the matrix, and every blank cell when the books are skipped', () => {
+    const outside = mapReport973Result(
+      assembleReport973(
+        data({
+          profile: profile({ cellOverrides: [{ cellId: 'F.r37.c5', value: 10 }] }),
+        }),
+      ),
+      { ownerId: OWNER, year: YEAR },
+    );
+    expect(outside.partF.cells.find(found => found.cellId === 'F.r37.c5')?.numberValue).toBe(10);
+    const skipped = mapReport973Result(assembleReport973(data({ books: { status: 'SKIPPED' } })), {
+      ownerId: OWNER,
+      year: YEAR,
+    });
+    // 3 + 5 + 1 + 1 matrix cells and 7 totals, all blank
+    expect(skipped.partF.cells).toHaveLength(17);
+    expect(skipped.partF.cells.every(found => found.numberValue === null)).toBe(true);
+  });
+
+  it('computes a total: an override of it is dropped with an invalid-value issue', () => {
+    const result = assembleReport973(
+      data({ profile: profile({ cellOverrides: [{ cellId: 'F.total.corp', value: 5 }] }) }),
+    );
+    expect(cell(result, 'F.total.corp')).toMatchObject({ value: 50_000, source: 'COMPUTED' });
+    const found = result.issues.find(item => item.ruleId === '973.override.invalidValue');
+    expect(found?.path).toBe('F.total.corp');
+  });
+
   it('has no grand total without books, unless a person placed something', () => {
     const skipped = mapReport973Result(
       assembleReport973(data({ books: { status: 'SKIPPED' } })),
@@ -613,7 +693,7 @@ describe('mapReport973Result', () => {
     expect(report.version).toBeNull();
     expect(report.partA).toEqual([]);
     expect(report.partE.rows).toEqual([]);
-    expect(report.partF).toMatchObject({ totals: [], grandTotal: null });
+    expect(report.partF).toMatchObject({ cells: [], totals: [], grandTotal: null });
     expect(report.reconciliation).toBeNull();
   });
 });
