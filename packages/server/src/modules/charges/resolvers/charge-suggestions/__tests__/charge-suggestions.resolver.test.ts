@@ -135,6 +135,15 @@ describe('missingInfoSuggestions phrase matching', () => {
     expect(loadTagByName).not.toHaveBeenCalled();
   });
 
+  it('suggests nothing for a Deel transfer whose business has no suggestion data', async () => {
+    transactionDescriptions = { c1: 'deel payment 12/24' };
+
+    const result = await suggest('c1', makeInjector());
+
+    expect(result).toBeNull();
+    expect(loadTagByName).not.toHaveBeenCalled();
+  });
+
   it('resolves legacy tag names by name', async () => {
     businesses = [business('b-1', { phrases: ['ACME'], description: 'Acme' })];
     // The schema accepts only ids today, so patch the request's table to cover older rows. The
