@@ -59,6 +59,8 @@ export interface CellDefinition {
   kind: CellKind;
   /** The Hebrew labels of a `choice` cell. */
   options?: readonly string[];
+  /** The unit of a number the form does not print in the label (`NIS_BILLIONS`). */
+  unit?: string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -67,6 +69,8 @@ export interface CellDefinition {
 
 /** Part A cell IDs. The `fN` segment is the footnote number of the field. */
 export const PART_A_CELLS = {
+  /** The title: "לשנת המס ____" */
+  taxYear: 'A.taxYear',
   companyName: 'A.companyName',
   fileNumber: 'A.fileNumber',
   address: 'A.address',
@@ -80,8 +84,6 @@ export const PART_A_CELLS = {
   approvalStatus: 'A.f3.status',
   /** (3) the authority that issued the approval */
   approvalAuthority: 'A.f3.authority',
-  /** (3) the date of the approval */
-  approvalDate: 'A.f3.date',
   /** (4) ☐ כן / ☐ לא */
   vcStatus: 'A.f4.status',
   /** (4) "כן, בשנת ____" */
@@ -212,6 +214,7 @@ export interface Form973Layout {
 }
 
 const PART_A_DEFINITIONS: readonly CellDefinition[] = [
+  { id: PART_A_CELLS.taxYear, part: 'A', label: 'לשנת המס', kind: 'number' },
   { id: PART_A_CELLS.companyName, part: 'A', label: 'שם החברה/השותפות', kind: 'text' },
   { id: PART_A_CELLS.fileNumber, part: 'A', label: 'מספר תיק', kind: 'text' },
   { id: PART_A_CELLS.address, part: 'A', label: 'כתובת', kind: 'text' },
@@ -246,7 +249,6 @@ const PART_A_DEFINITIONS: readonly CellDefinition[] = [
     footnote: 3,
     kind: 'text',
   },
-  { id: PART_A_CELLS.approvalDate, part: 'A', label: 'תאריך האישור', footnote: 3, kind: 'date' },
   {
     id: PART_A_CELLS.vcStatus,
     part: 'A',
@@ -281,9 +283,10 @@ const PART_A_DEFINITIONS: readonly CellDefinition[] = [
   {
     id: PART_A_CELLS.groupRevenue,
     part: 'A',
-    label: 'כן, הכנסות הקבוצה (במיליארדי ש״ח)',
+    label: 'כן, הכנסות הקבוצה',
     footnote: 6,
     kind: 'number',
+    unit: 'NIS_BILLIONS',
   },
   {
     id: PART_A_CELLS.regulation10,

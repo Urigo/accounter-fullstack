@@ -90,7 +90,8 @@ function numericOverride(overrides: Form973CellOverrides, id: string): number | 
  * Part E (activity scope): for each of rows (31) to (34), the two-year average (28), the tax-year
  * value, the change amount (29) and the change rate (30).
  *
- * - The baseline is the average of the two baseline years. A year that is not known leaves the
+ * - The baseline is the average of the two baseline years (an INPUT cell when both years are
+ *   INPUT measures). A year that is not known leaves the
  *   baseline, and so the change cells, blank, with a warning.
  * - All figures are rounded as they print (headcounts to 2 decimals, salaries to whole shekels),
  *   and the change is computed from the printed figures, so the form adds up as printed.
@@ -189,7 +190,13 @@ export function buildPartE(input: PartEInput): PartEResult {
     // The cells. `computedValue` of a derived cell is what the chain gives before its own override;
     // the baseline cell's is the average of the two years even when the baseline itself is overridden.
     cells.push(
-      withOverride(computedCell(baselineId, computedBaseline), baselineOverride),
+      withOverride(
+        // An average of two figures a person typed is theirs: an INPUT cell, like the tax year.
+        year1.source === 'INPUT' && year2.source === 'INPUT'
+          ? { id: baselineId, value: computedBaseline, source: 'INPUT', computedValue: null }
+          : computedCell(baselineId, computedBaseline),
+        baselineOverride,
+      ),
       withOverride(
         taxYear.source === 'INPUT'
           ? { id: yearId, value: computedYear, source: 'INPUT', computedValue: null }

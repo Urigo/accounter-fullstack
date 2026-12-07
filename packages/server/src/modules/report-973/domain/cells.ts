@@ -1,4 +1,4 @@
-import type { CellDefinition } from './form-layout.js';
+import { CHECKBOX_CHECKED, CHECKBOX_UNCHECKED, type CellDefinition } from './form-layout.js';
 import { issue, type Form973Issue } from './rules.js';
 import type {
   Form973Cell,
@@ -40,18 +40,89 @@ export function applyOverrides(
   return cells.map(cell => applyOverride(cell, overrides));
 }
 
+/** A checkbox override may be the printed box or boolean-ish text, as the profile stores it. */
+function checkboxOverride(value: Form973CellValue): string | null {
+  if (value === CHECKBOX_CHECKED || value === CHECKBOX_UNCHECKED) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const text = value.trim().toLowerCase();
+    if (text === 'true') {
+      return CHECKBOX_CHECKED;
+    }
+    if (text === 'false') {
+      return CHECKBOX_UNCHECKED;
+    }
+  }
+  return null;
+}
+
 /**
- * One `973.override.unknownCell` warning per override whose cell ID is not in the layout. The part
- * builders ignore overrides that are not theirs, so a typo would vanish without this check.
+ * Checks overrides against the layout and returns the usable ones.
+ *
+ * - `973.override.unknownCell`: the cell ID is not in the layout (the part builders ignore
+ *   overrides that are not theirs, so a typo would vanish without this check);
+ * - `973.override.invalidValue`: text on a number or percent cell, a choice that is not one of the
+ *   cell's options, or a checkbox that is not ☑, ☐, `true` or `false`.
+ *
+ * `valid` holds only the overrides that passed, with a boolean-ish checkbox value normalised to
+ * ☑ / ☐. Callers pass `valid` to the part builders, so a bad override is ignored, as the rule says.
  */
-export function unknownOverrideIssues(
+export function checkOverrides(
   cells: readonly CellDefinition[],
   overrides: Form973CellOverrides,
-): Form973Issue[] {
-  const known = new Set(cells.map(cell => cell.id));
-  return Object.keys(overrides)
-    .filter(id => !known.has(id))
-    .map(id => issue('973.override.unknownCell', `The override of "${id}" matches no cell.`, id));
+): { valid: Form973CellOverrides; issues: Form973Issue[] } {
+  const byId = new Map(cells.map(cell => [cell.id, cell]));
+  const valid: Record<string, Form973CellValue> = {};
+  const issues: Form973Issue[] = [];
+  for (const [id, value] of Object.entries(overrides)) {
+    const definition = byId.get(id);
+    if (!definition) {
+      issues.push(
+        issue('973.override.unknownCell', `The override of "${id}" matches no cell.`, id),
+      );
+      continue;
+    }
+    let accepted: Form973CellValue | null = value;
+    let problem: string | null = null;
+    switch (definition.kind) {
+      case 'number':
+      case 'percent': {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+          problem = 'a number is needed';
+        }
+        break;
+      }
+      case 'choice': {
+        if (typeof value !== 'string' || !definition.options?.includes(value)) {
+          problem = `it must be one of ${definition.options?.join(' / ') ?? 'the options'}`;
+        }
+        break;
+      }
+      case 'checkbox': {
+        accepted = checkboxOverride(value);
+        if (accepted === null) {
+          problem = `it must be ${CHECKBOX_CHECKED}, ${CHECKBOX_UNCHECKED}, true or false`;
+        }
+        break;
+      }
+      default: {
+        break;
+      }
+    }
+    if (problem === null && accepted !== null) {
+      valid[id] = accepted;
+    } else {
+      issues.push(
+        issue(
+          '973.override.invalidValue',
+          `The override ${JSON.stringify(value)} of "${id}" was ignored: ${problem}.`,
+          id,
+        ),
+      );
+    }
+  }
+  return { valid, issues };
 }
 
 /** `2024-03-31` as the form prints a date, `31/03/2024`; anything else is returned unchanged. */

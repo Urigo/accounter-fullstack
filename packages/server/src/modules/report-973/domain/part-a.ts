@@ -26,7 +26,10 @@ export const SPTE_GROUP_REVENUE_THRESHOLD_BILLIONS = 10;
 export type Form973ApprovalAuthority =
   'TAX_AUTHORITY' | 'INVESTMENT_AUTHORITY' | 'INNOVATION_AUTHORITY' | 'MANAGERS_APPROVAL';
 
-/** The authorities as the form lists them. */
+/**
+ * The authorities as the form lists them. `MANAGERS_APPROVAL` is named after the form text "אישור
+ * מנהלים"; what it stands for is to confirm with the accountant.
+ */
 export const APPROVAL_AUTHORITY_LABELS: Readonly<Record<Form973ApprovalAuthority, string>> = {
   TAX_AUTHORITY: 'רשות המסים',
   INVESTMENT_AUTHORITY: 'הרשות להשקעות',
@@ -48,8 +51,8 @@ export interface PartAApprovalInput {
   /** `null` is treated as no approval. */
   status: 'RECEIVED' | 'REQUESTED' | 'NONE' | null;
   authority: Form973ApprovalAuthority | null;
-  /** `YYYY-MM-DD`. */
-  date: string | null;
+  // The approval date is data of the regime (it goes with the attached approval); the form does
+  // not print it, so it is not an input here.
 }
 
 /** What field 5 is derived from. */
@@ -65,16 +68,20 @@ export interface PartAInput {
   /** The families of the regimes active in the year (see `regimeFamilies`). */
   regimes: readonly Form973RegimeFamily[];
   identity: PartAIdentityInput;
-  /** Field 2, with the Area A share of a distributed enterprise. */
+  /** Field 2, with the Area A share (percent, 0 to 100) of a distributed enterprise. */
   area: Form973AreaInput;
   approval: PartAApprovalInput;
   /** Field 4: the year of the venture-capital investment of at least NIS 8M; `null` = none. */
   vcInvestmentYear: number | null;
   competitive: PartACompetitiveInput;
-  /** Field 6: the group's revenue in NIS billions. */
+  /** Field 6: the group's revenue, in NIS billions (the unit is not printed in the label). */
   groupRevenueBillions: number | null;
   /** Field 7 for tax years up to 2021: the profile answer. Ignored for later years. */
   regulation10Applied: boolean | null;
+  /**
+   * Cell overrides, already checked: use `checkOverrides` first (it normalises boolean-ish
+   * checkbox text and drops invalid values), as `buildForm973` does.
+   */
   overrides?: Form973CellOverrides;
 }
 
@@ -109,6 +116,9 @@ export function buildPartA(input: PartAInput): PartAResult {
   const issues: Form973Issue[] = [];
   const cells: Form973Cell[] = [];
   const { identity, regimes, area, approval, competitive } = input;
+
+  // The title: "לשנת המס ____".
+  cells.push(computedCell(PART_A_CELLS.taxYear, input.taxYear));
 
   // Identity.
   const identityCells: [string, string | null, string][] = [
@@ -156,15 +166,25 @@ export function buildPartA(input: PartAInput): PartAResult {
     );
   }
   if (area.area === 'DISTRIBUTED') {
-    const share = finiteOrNull(area.areaAShare);
-    if (share !== null && (share <= 0 || share >= 1)) {
-      issues.push(
-        issue(
-          '973.partA.distributedShareInvalid',
-          `The Area A share ${share} of a distributed enterprise must be strictly between 0 and 1.`,
-          PART_A_CELLS.areaA,
-        ),
-      );
+    const share = area.areaAShare;
+    if (typeof share === 'number') {
+      if (!Number.isFinite(share) || share < 0 || share > 100) {
+        issues.push(
+          issue(
+            '973.partA.distributedShareInvalid',
+            `The Area A share ${share} of a distributed enterprise must be a percent from 0 to 100.`,
+            PART_A_CELLS.areaA,
+          ),
+        );
+      } else if (share === 0 || share === 100) {
+        issues.push(
+          issue(
+            '973.partA.distributedShareDegenerate',
+            `An Area A share of ${share}% means the enterprise is not really distributed: tick ${share === 100 ? 'Area A' : 'the other area'} only.`,
+            PART_A_CELLS.areaA,
+          ),
+        );
+      }
     }
   }
 
@@ -178,10 +198,6 @@ export function buildPartA(input: PartAInput): PartAResult {
     computedCell(
       PART_A_CELLS.approvalAuthority,
       received && approval.authority ? APPROVAL_AUTHORITY_LABELS[approval.authority] : null,
-    ),
-    computedCell(
-      PART_A_CELLS.approvalDate,
-      received && approval.date ? formatFormDate(approval.date) : null,
     ),
   );
 
@@ -259,9 +275,12 @@ export function buildPartA(input: PartAInput): PartAResult {
 
   // Field 7: regulation 10.
   const afterTransition = input.taxYear > REGULATION_10_LAST_YEAR;
+  // Reported once, whether the profile flag, an override or both say "כן".
+  let regulation10Reported = false;
   if (afterTransition) {
     cells.push(computedCell(PART_A_CELLS.regulation10, CHOICE_NO));
     if (input.regulation10Applied === true) {
+      regulation10Reported = true;
       issues.push(
         issue(
           '973.partA.regulation10AfterTransition',
@@ -289,7 +308,12 @@ export function buildPartA(input: PartAInput): PartAResult {
 
   // An override can still put "כן" in field 7 after the transition years.
   const field7 = finalCells.find(cell => cell.id === PART_A_CELLS.regulation10);
-  if (afterTransition && field7?.source === 'OVERRIDE' && field7.value === CHOICE_YES) {
+  if (
+    afterTransition &&
+    !regulation10Reported &&
+    field7?.source === 'OVERRIDE' &&
+    field7.value === CHOICE_YES
+  ) {
     issues.push(
       issue(
         '973.partA.regulation10AfterTransition',

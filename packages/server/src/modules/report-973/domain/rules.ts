@@ -16,7 +16,7 @@ interface RuleMeta {
  *
  * 1. here (`RULES`, metadata: severity, part, description);
  * 2. a row of the "Rule IDs" table in `docs/form-973/knowledge.md` §5
- *    (`__tests__/rules-docs-sync.test.ts`);
+ *    (checked by `__tests__/rules.test.ts`);
  * 3. a pass case and a fail case in `RULE_CASES` (`__tests__/rule-cases.ts`, typed per `RuleId`,
  *    run by `__tests__/rules.test.ts`).
  *
@@ -45,6 +45,13 @@ export const RULES = [
     description: 'An override names a cell that is not in the form layout; it was ignored.',
   },
   {
+    id: '973.override.invalidValue',
+    severity: 'WARNING',
+    part: null,
+    description:
+      'An override value does not fit its cell: text on a numeric cell, a choice that is not one of the cell options, or a checkbox that is not ☑, ☐, true or false. It was ignored.',
+  },
+  {
     id: '973.partA.identityMissing',
     severity: 'WARNING',
     part: 'A',
@@ -69,7 +76,14 @@ export const RULES = [
     severity: 'ERROR',
     part: 'A',
     description:
-      'A distributed enterprise (field 2 shows both boxes) has an Area A share that is not strictly between 0 and 1.',
+      'A distributed enterprise (field 2 shows both boxes) has an Area A share that is not a finite percent from 0 to 100.',
+  },
+  {
+    id: '973.partA.distributedShareDegenerate',
+    severity: 'WARNING',
+    part: 'A',
+    description:
+      'A distributed enterprise has an Area A share of exactly 0 or 100 percent: it is not really distributed, so tick one box of field 2 instead. The split puts everything in one column.',
   },
   {
     id: '973.partA.competitiveUnanswered',
@@ -162,18 +176,25 @@ export const RULES = [
       'A rate column contradicts the place of activity (field 2): 5% and 7.5% are Area A rates, 8%, 12% and 16% are other-area rates, and both sets only fit a distributed enterprise.',
   },
   {
+    id: '973.partF.areaUnknown',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'An area-dependent rate column (5%, 7.5%, 8%, 12% or 16%) holds a value but the place of activity (field 2) is unanswered, so the column cannot be checked against it.',
+  },
+  {
     id: '973.partF.rateRegimeMismatch',
     severity: 'WARNING',
     part: 'F',
     description:
-      'A rate column of row 36 does not belong to any active regime (5% and 8% to a special preferred enterprise, 7.5% and 16% to a preferred enterprise, 7.5% and 12% to a technological one).',
+      'A rate column does not belong to any active regime for its row: row 35 takes the technological rates (7.5% and 12% PTE, 6% SPTE), row 36 the preferred rates (5% and 8% SPFE, 7.5% and 16% PFE) or מס חברות.',
   },
   {
     id: '973.partF.distributedShareMissing',
     severity: 'WARNING',
     part: 'F',
     description:
-      'A distributed enterprise has no Area A share, so the row 36 amount could not be split between the Area A and the other-area columns.',
+      'A distributed enterprise has no Area A share, so the row 36 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.',
   },
   {
     id: '973.partF.noRateColumn',
@@ -188,6 +209,20 @@ export const RULES = [
     part: 'F',
     description:
       'A technological enterprise is active: rows 35 and 37 and the production attribution of row 36 are not computed yet, so no default split was made.',
+  },
+  {
+    id: '973.partF.lossYear',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36; the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.',
+  },
+  {
+    id: '973.partF.defaultAssumesAllPreferred',
+    severity: 'INFO',
+    part: 'F',
+    description:
+      'The default split puts all taxable income outside sort code 991 in row 36 as preferred income; finance income, rent and capital gains belong in row 38 (footnote 38) and need an override.',
   },
   {
     id: '973.partF.totalMismatch',

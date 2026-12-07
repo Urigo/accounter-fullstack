@@ -81,6 +81,50 @@ describe('Part E calculation', () => {
   });
 });
 
+describe('Part E baseline source', () => {
+  const input = (source: 'COMPUTED' | 'INPUT', other: 'COMPUTED' | 'INPUT') =>
+    build({
+      31: {
+        baselineYear1: { value: 10, source },
+        baselineYear2: { value: 12, source: other },
+        taxYear: 20,
+      },
+    });
+
+  it('is INPUT when both baseline years are INPUT, with no computed value behind it', () => {
+    expect(input('INPUT', 'INPUT').cell(31, 'baseline')).toEqual({
+      id: 'E.r31.baseline',
+      value: 11,
+      source: 'INPUT',
+      computedValue: null,
+    });
+  });
+
+  it('is COMPUTED when either year comes from the books', () => {
+    expect(input('INPUT', 'COMPUTED').cell(31, 'baseline').source).toBe('COMPUTED');
+    expect(input('COMPUTED', 'INPUT').cell(31, 'baseline').source).toBe('COMPUTED');
+    expect(input('COMPUTED', 'COMPUTED').cell(31, 'baseline').source).toBe('COMPUTED');
+  });
+
+  it('is an OVERRIDE with no computed value behind it when a person replaces it', () => {
+    const { cell } = build(
+        {
+          31: {
+            baselineYear1: { value: 10, source: 'INPUT' },
+            baselineYear2: { value: 12, source: 'INPUT' },
+            taxYear: 20,
+          },
+        },
+        { 'E.r31.baseline': 8 },
+      );
+    expect(cell(31, 'baseline')).toMatchObject({
+      value: 8,
+      source: 'OVERRIDE',
+      computedValue: null,
+    });
+  });
+});
+
 describe('Part E zero baseline', () => {
   it('leaves the rate blank with a warning, not 0 and not infinite', () => {
     const { values, cell, issues } = build({

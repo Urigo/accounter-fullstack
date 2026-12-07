@@ -70,7 +70,7 @@ describe('Part A field 2 (place of activity)', () => {
     ['OTHER', CHECKBOX_UNCHECKED, CHECKBOX_CHECKED],
     ['DISTRIBUTED', CHECKBOX_CHECKED, CHECKBOX_CHECKED],
   ] as const)('%s ticks area A %s and other %s', (area, areaA, other) => {
-    const { cell } = build({ area: { area, areaAShare: area === 'DISTRIBUTED' ? 0.5 : null } });
+    const { cell } = build({ area: { area, areaAShare: area === 'DISTRIBUTED' ? 50 : null } });
     expect(cell(PART_A_CELLS.areaA).value).toBe(areaA);
     expect(cell(PART_A_CELLS.otherArea).value).toBe(other);
   });
@@ -83,25 +83,45 @@ describe('Part A field 2 (place of activity)', () => {
   });
 
   it.each([
-    [0, true],
-    [1, true],
     [-0.2, true],
-    [1.5, true],
-    [0.01, false],
+    [-1, true],
+    [100.5, true],
+    [1000, true],
+    [Number.NaN, true],
+    [Number.POSITIVE_INFINITY, true],
+    [0, false],
     [0.5, false],
-    [0.99, false],
-  ])('the Area A share %s is invalid: %s', (areaAShare, invalid) => {
+    [35, false],
+    [99.99, false],
+    [100, false],
+  ])('the Area A share %s is invalid (not a percent from 0 to 100): %s', (areaAShare, invalid) => {
     const { ruleIds } = build({ area: { area: 'DISTRIBUTED', areaAShare } });
     expect(ruleIds.includes('973.partA.distributedShareInvalid')).toBe(invalid);
   });
 
+  it.each([
+    [0, true],
+    [100, true],
+    [0.01, false],
+    [50, false],
+    [99.99, false],
+    [-5, false],
+    [101, false],
+  ])('the Area A share %s is degenerate (a warning, not an error): %s', (areaAShare, degenerate) => {
+    const { issues } = build({ area: { area: 'DISTRIBUTED', areaAShare } });
+    const found = issues.filter(issue => issue.ruleId === '973.partA.distributedShareDegenerate');
+    expect(found.length > 0).toBe(degenerate);
+    for (const hit of found) {
+      expect(hit.severity).toBe('WARNING');
+    }
+  });
+
   it('does not judge the share of an enterprise that is not distributed, or a missing one', () => {
-    expect(build({ area: { area: 'AREA_A', areaAShare: 7 } }).ruleIds).not.toContain(
-      '973.partA.distributedShareInvalid',
-    );
-    expect(build({ area: { area: 'DISTRIBUTED', areaAShare: null } }).ruleIds).not.toContain(
-      '973.partA.distributedShareInvalid',
-    );
+    for (const area of ['AREA_A', 'OTHER'] as const) {
+      expect(build({ area: { area, areaAShare: 7 } }).ruleIds).toEqual([]);
+      expect(build({ area: { area, areaAShare: 1000 } }).ruleIds).toEqual([]);
+    }
+    expect(build({ area: { area: 'DISTRIBUTED', areaAShare: null } }).ruleIds).toEqual([]);
   });
 });
 
@@ -112,21 +132,39 @@ describe('Part A field 3 (approval)', () => {
     ['NONE', 'לא'],
     [null, 'לא'],
   ] as const)('status %s shows %s', (status, text) => {
-    const { cell } = build({ approval: { status, authority: null, date: null } });
+    const { cell } = build({ approval: { status, authority: null } });
     expect(cell(PART_A_CELLS.approvalStatus).value).toBe(text);
   });
 
-  it('prints the authority and date of a received approval only', () => {
+  it('prints the authority of a received approval only, and has no date cell', () => {
     const received = build({
-      approval: { status: 'RECEIVED', authority: 'INNOVATION_AUTHORITY', date: '2023-06-30' },
+      approval: { status: 'RECEIVED', authority: 'INNOVATION_AUTHORITY' },
     });
     expect(received.cell(PART_A_CELLS.approvalAuthority).value).toBe('הרשות לחדשנות');
-    expect(received.cell(PART_A_CELLS.approvalDate).value).toBe('30/06/2023');
-    const requested = build({
-      approval: { status: 'REQUESTED', authority: 'TAX_AUTHORITY', date: '2023-06-30' },
-    });
+    const requested = build({ approval: { status: 'REQUESTED', authority: 'TAX_AUTHORITY' } });
     expect(requested.cell(PART_A_CELLS.approvalAuthority).value).toBeNull();
-    expect(requested.cell(PART_A_CELLS.approvalDate).value).toBeNull();
+    expect(received.cells.map(found => found.id)).not.toContain('A.f3.date');
+  });
+
+  it.each([
+    ['TAX_AUTHORITY', 'רשות המסים'],
+    ['INVESTMENT_AUTHORITY', 'הרשות להשקעות'],
+    ['INNOVATION_AUTHORITY', 'הרשות לחדשנות'],
+    ['MANAGERS_APPROVAL', 'אישור מנהלים'],
+  ] as const)('prints the authority %s as %s', (authority, label) => {
+    const { cell } = build({ approval: { status: 'RECEIVED', authority } });
+    expect(cell(PART_A_CELLS.approvalAuthority).value).toBe(label);
+  });
+});
+
+describe('Part A title', () => {
+  it('shows the tax year, computed', () => {
+    expect(build({ taxYear: 2023 }).cell(PART_A_CELLS.taxYear)).toEqual({
+      id: 'A.taxYear',
+      value: 2023,
+      source: 'COMPUTED',
+      computedValue: 2023,
+    });
   });
 });
 
@@ -243,6 +281,15 @@ describe('Part A field 7 (regulation 10)', () => {
       expect(cell(PART_A_CELLS.regulation10)).toMatchObject({ value: 'לא', source: 'COMPUTED' });
       expect(issues).toEqual([]);
     }
+  });
+
+  it('reports the error once when both the profile answer and an override say "כן"', () => {
+    const { ruleIds } = build({
+      taxYear: 2023,
+      regulation10Applied: true,
+      overrides: { [PART_A_CELLS.regulation10]: 'כן' },
+    });
+    expect(ruleIds).toEqual(['973.partA.regulation10AfterTransition']);
   });
 
   it('ignores an "applied" answer after 2021 and raises an error', () => {

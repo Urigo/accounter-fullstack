@@ -136,7 +136,17 @@ describe('form layout', () => {
     expect(byId.get(PART_A_CELLS.competitiveDirect)).toMatchObject({ footnote: 5 });
     expect(byId.get(PART_A_CELLS.competitiveIndirect)).toMatchObject({ footnote: 5 });
     expect(byId.get(PART_A_CELLS.spteStatus)).toMatchObject({ footnote: 6 });
-    expect(byId.get(PART_A_CELLS.groupRevenue)).toMatchObject({ footnote: 6 });
+    expect(byId.get(PART_A_CELLS.groupRevenue)).toMatchObject({
+      footnote: 6,
+      label: 'כן, הכנסות הקבוצה',
+      unit: 'NIS_BILLIONS',
+    });
+    // The title carries the tax year; field 3 has no date cell (the form prints one blank).
+    expect(byId.get(PART_A_CELLS.taxYear)).toMatchObject({ label: 'לשנת המס', kind: 'number' });
+    expect([...byId.keys()].filter(id => id.startsWith('A.f3.'))).toEqual([
+      'A.f3.status',
+      'A.f3.authority',
+    ]);
     expect(byId.get(PART_A_CELLS.regulation10)).toMatchObject({
       footnote: 7,
       label: 'יישום תקנה 10 (הוראת השעה)',
