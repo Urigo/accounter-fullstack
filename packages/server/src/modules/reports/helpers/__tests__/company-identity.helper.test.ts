@@ -25,8 +25,6 @@ const BUSINESS: CompanyIdentityBusiness = {
 };
 
 const ADMIN: CompanyIdentityAdminBusiness = {
-  name: 'Acme Admin',
-  vat_number: '514000017',
   registration_date: '2015-04-01',
   tax_assessing_office: 'תל אביב 3',
   tax_representative_name: 'רואה חשבון לדוגמה',
@@ -51,12 +49,11 @@ describe('resolveCompanyIdentity', () => {
     ).toEqual({
       companyName: 'אקמי בע"מ',
       name: 'Acme Ltd',
-      adminName: 'Acme Admin',
       hebrewName: 'אקמי בע"מ',
       fileNumber: '514000009',
-      adminFileNumber: '514000017',
       booksAddress: 'רחוב הרצל 1, תל אביב 6100000',
       businessAddressOverride: undefined,
+      address: 'רחוב הרצל 1, תל אביב 6100000',
       phone: '03-1234567',
       email: 'office@example.com',
       occupationDescription: undefined,
@@ -81,6 +78,7 @@ describe('resolveCompanyIdentity', () => {
     expect(identity).toMatchObject({
       companyName: 'שם רשום בע"מ',
       businessAddressOverride: 'דרך בגין 2, תל אביב',
+      address: 'דרך בגין 2, תל אביב',
       email: 'books@example.com',
       occupationDescription: 'פיתוח תוכנה',
       // the books stay available next to the override
@@ -132,16 +130,33 @@ describe('resolveCompanyIdentity', () => {
     });
   });
 
-  it('keeps the raw names and the admin file number that form 1342 prints as stored', () => {
+  it('keeps the name as stored (form 1342 prints it untrimmed)', () => {
     const identity = resolveCompanyIdentity({
       business: { ...BUSINESS, name: ' Acme Ltd ' },
-      adminBusiness: { name: ' Acme Admin ', vat_number: ' 514000017 ' },
+      adminBusiness: ADMIN,
     });
-    expect(identity).toMatchObject({
-      name: ' Acme Ltd ',
-      adminName: ' Acme Admin ',
-      adminFileNumber: ' 514000017 ',
+    expect(identity).toMatchObject({ name: ' Acme Ltd ', companyName: 'אקמי בע"מ' });
+  });
+
+  it('resolves the business address: the profile override, else the books address', () => {
+    const address = (businessAddress?: string) =>
+      resolveCompanyIdentity({
+        business: BUSINESS,
+        adminBusiness: null,
+        profile1214: { businessAddress },
+      });
+    expect(address().address).toBe('רחוב הרצל 1, תל אביב 6100000');
+    expect(address(' ').address).toBe('רחוב הרצל 1, תל אביב 6100000');
+    expect(address('דרך בגין 2, תל אביב')).toMatchObject({
+      address: 'דרך בגין 2, תל אביב',
+      booksAddress: 'רחוב הרצל 1, תל אביב 6100000',
     });
+    expect(
+      resolveCompanyIdentity({
+        business: { ...BUSINESS, address: null, address_hebrew: null, city: null, zip_code: null },
+        adminBusiness: null,
+      }).address,
+    ).toBeUndefined();
   });
 
   it('has no facts for a missing business and admin business', () => {
@@ -195,9 +210,11 @@ describe('loadCompanyIdentity', () => {
     expect(identity.companyName).toBe('אקמי בע"מ');
   });
 
-  it('reads no profile for year null: the books alone', async () => {
+  it('reads no profile with apply1214Profile: false: the books alone', async () => {
     const injector = injectorOf(BUSINESS, { company: { registeredName: 'שם רשום בע"מ' } });
-    const identity = await loadCompanyIdentity(injector, OWNER_ID, null);
+    const identity = await loadCompanyIdentity(injector, OWNER_ID, 2024, {
+      apply1214Profile: false,
+    });
     expect(identity.companyName).toBe('אקמי בע"מ');
     expect(loads).toEqual([]);
   });
@@ -209,7 +226,7 @@ describe('loadCompanyIdentity', () => {
       assessingOffice: 'תל אביב 3',
     });
     await expect(
-      loadCompanyIdentity(injector, OWNER_ID, null, { requireBusiness: true }),
+      loadCompanyIdentity(injector, OWNER_ID, 2024, { requireBusiness: true }),
     ).rejects.toThrow(`Business ID="${OWNER_ID}" not found`);
   });
 });

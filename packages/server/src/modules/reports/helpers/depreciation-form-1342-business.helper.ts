@@ -20,13 +20,17 @@ import type { RoundedDepreciationReportData } from './depreciation-report-data.h
 async function loadForm1342Business(
   injector: Injector,
   ownerId: string,
+  year: number,
 ): Promise<Form1342BusinessInput> {
   // the books alone: form 1342 does not apply the year's 1214 profile overrides
-  const identity = await loadCompanyIdentity(injector, ownerId, null, { requireBusiness: true });
+  const identity = await loadCompanyIdentity(injector, ownerId, year, {
+    requireBusiness: true,
+    apply1214Profile: false,
+  });
   return {
-    name: identity.adminName ?? identity.name ?? '',
+    name: identity.name ?? '',
     hebrewName: identity.hebrewName,
-    governmentId: identity.adminFileNumber ?? identity.fileNumber,
+    governmentId: identity.fileNumber,
     taxAssessingOffice: identity.assessingOffice,
     taxRepresentativeName: identity.taxRepresentativeName,
     taxRepresentativeLicense: identity.taxRepresentativeLicense,
@@ -45,5 +49,9 @@ export async function buildForm1342ForReport(
   report: RoundedDepreciationReportData,
   generatedAt: Date,
 ): Promise<Form1342> {
-  return buildForm1342(report, await loadForm1342Business(injector, report.ownerId), generatedAt);
+  return buildForm1342(
+    report,
+    await loadForm1342Business(injector, report.ownerId, report.year),
+    generatedAt,
+  );
 }

@@ -221,9 +221,12 @@ export interface AssembleReport1214InputParams {
 }
 
 /**
- * Builds the company details: the books first, profile overrides win (the shared identity,
- * `resolveCompanyIdentity`, with the 1214-only members on top). Missing required members are
- * reported as mapping issues and left out (the generator then reports `input.shape` as well).
+ * Builds the company details: the books first, profile overrides win. The name, the business
+ * address, the email and the occupation description come from the shared identity
+ * (`resolveCompanyIdentity`, which applies those overrides); the mailing address, the books
+ * address, the phone, the fax and the withholding file come raw from `overrides` (1214-only).
+ * Missing required members are reported as mapping issues and left out (the generator then reports
+ * `input.shape` as well).
  */
 function assembleCompany(
   identity: CompanyIdentity,
@@ -245,7 +248,7 @@ function assembleCompany(
   }
 
   const mailingAddress = overrides.mailingAddress ?? identity.booksAddress;
-  const businessAddress = identity.businessAddressOverride ?? identity.booksAddress;
+  const businessAddress = identity.address;
   for (const [member, value] of [
     ['mailingAddress', mailingAddress],
     ['businessAddress', businessAddress],
