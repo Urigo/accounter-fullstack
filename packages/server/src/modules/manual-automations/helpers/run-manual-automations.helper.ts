@@ -318,11 +318,12 @@ async function* fetchDeelDocuments(
 
   // The sync only knows which charges are left once it cleans up empty ones at the end, so its
   // changes are reported together, after it is done
-  const { charges } = await syncDeelDocuments(injector);
+  const { charges, bookingIssues } = await syncDeelDocuments(injector);
   for (const { charge, isNew, invoiceCount } of charges) {
     yield { __typename: 'DeelChargeSynced', charge, isNew, invoiceCount };
   }
-  return { affectedCount: charges.length, errors: [] };
+  // credits the tenant's settings ask to book but the sync could not are left for a person to book
+  return { affectedCount: charges.length, errors: bookingIssues };
 }
 
 async function loadReferenceMergePlans(injector: Injector, ownerId: string) {

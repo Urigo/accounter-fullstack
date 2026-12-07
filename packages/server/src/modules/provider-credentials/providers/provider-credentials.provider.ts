@@ -14,10 +14,12 @@ import {
 } from '../helpers/payload-schemas.js';
 import {
   IDeleteProviderCredentialsQuery,
+  IGetOwnTaxCategoryIdsQuery,
   IGetProviderCredentialPayloadQuery,
   IGetProviderStatusesQuery,
   IIsOwnBusinessQuery,
   ISetProviderBusinessQuery,
+  ISetProviderTaxCategoriesQuery,
   IUpsertProviderCredentialsQuery,
 } from '../types.js';
 
@@ -33,6 +35,18 @@ export type ProviderStatus = {
   configuredAt: string;
   /** The business entity that represents the provider in the tenant's books, if set */
   businessId: string | null;
+  /** The asset tax category prepaid credits bought from the provider are held in, if set */
+  prepaidCreditsTaxCategoryId: string | null;
+  /** The tax category of the provider's fees, which credits it grants are a discount on, if set */
+  feesTaxCategoryId: string | null;
+};
+
+/**
+ * The tax categories a provider's sync books to. A field left out keeps its value; null clears it.
+ */
+export type ProviderTaxCategories = {
+  prepaidCreditsTaxCategoryId?: string | null;
+  feesTaxCategoryId?: string | null;
 };
 
 const upsertProviderCredentials = sql<IUpsertProviderCredentialsQuery>`
@@ -70,13 +84,36 @@ const setProviderBusiness = sql<ISetProviderBusinessQuery>`
     )
   RETURNING updated_at;`;
 
+// like a business, a tax category must belong to the tenant
+const getOwnTaxCategoryIds = sql<IGetOwnTaxCategoryIdsQuery>`
+  SELECT id
+  FROM accounter_schema.tax_categories
+  WHERE id IN $$taxCategoryIds
+    AND owner_id = accounter_schema.get_current_business_id();`;
+
+// a category is written only when its flag is set, so a field left out keeps its value
+const setProviderTaxCategories = sql<ISetProviderTaxCategoriesQuery>`
+  UPDATE accounter_schema.provider_credentials
+  SET
+    prepaid_credits_tax_category_id = CASE
+      WHEN $setPrepaidCredits!::boolean THEN $prepaidCreditsTaxCategoryId::uuid
+      ELSE prepaid_credits_tax_category_id
+    END,
+    fees_tax_category_id = CASE
+      WHEN $setFees!::boolean THEN $feesTaxCategoryId::uuid
+      ELSE fees_tax_category_id
+    END
+  WHERE owner_id = accounter_schema.get_current_business_id()
+    AND provider = $provider
+  RETURNING updated_at;`;
+
 const deleteProviderCredentials = sql<IDeleteProviderCredentialsQuery>`
   DELETE FROM accounter_schema.provider_credentials
   WHERE owner_id = accounter_schema.get_current_business_id()
     AND provider = $provider;`;
 
 const getProviderStatuses = sql<IGetProviderStatusesQuery>`
-  SELECT provider, updated_at, business_id
+  SELECT provider, updated_at, business_id, prepaid_credits_tax_category_id, fees_tax_category_id
   FROM accounter_schema.provider_credentials
   WHERE owner_id = accounter_schema.get_current_business_id();`;
 
@@ -156,6 +193,39 @@ export class ProviderCredentialsProvider {
     return row.updated_at;
   }
 
+  /**
+   * Set the tax categories the provider's sync books to (see `ProviderTaxCategories`). The provider
+   * must already be connected, and each category must belong to the tenant.
+   */
+  async setProviderTaxCategories(
+    provider: ProviderKey,
+    taxCategories: ProviderTaxCategories,
+  ): Promise<Date> {
+    const { prepaidCreditsTaxCategoryId, feesTaxCategoryId } = taxCategories;
+    await this.assertOwnTaxCategories(
+      [prepaidCreditsTaxCategoryId, feesTaxCategoryId].filter((id): id is string => !!id),
+    );
+    const [row] = await this.write(() =>
+      setProviderTaxCategories.run(
+        {
+          provider,
+          setPrepaidCredits: prepaidCreditsTaxCategoryId !== undefined,
+          prepaidCreditsTaxCategoryId: prepaidCreditsTaxCategoryId ?? null,
+          setFees: feesTaxCategoryId !== undefined,
+          feesTaxCategoryId: feesTaxCategoryId ?? null,
+        },
+        this.db,
+      ),
+    );
+    if (!row?.updated_at) {
+      throw new GraphQLError(
+        `Provider "${provider}" is not connected — connect it before choosing its tax categories`,
+        { extensions: { code: 'NOT_FOUND' } },
+      );
+    }
+    return row.updated_at;
+  }
+
   async deleteCredentials(provider: ProviderKey): Promise<void> {
     await this.evictingCachedToken(provider, () =>
       this.write(() => deleteProviderCredentials.run({ provider }, this.db)),
@@ -189,6 +259,21 @@ export class ProviderCredentialsProvider {
     }
   }
 
+  private async assertOwnTaxCategories(taxCategoryIds: string[]): Promise<void> {
+    const ids = [...new Set(taxCategoryIds)];
+    if (ids.length === 0) {
+      return;
+    }
+    const rows = await getOwnTaxCategoryIds.run({ taxCategoryIds: ids }, this.db);
+    const ownIds = new Set(rows.map(row => row.id));
+    const foreignId = ids.find(id => !ownIds.has(id));
+    if (foreignId) {
+      throw new GraphQLError(`Tax category [${foreignId}] doesn't belong to this workspace`, {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+  }
+
   /**
    * Run a write, dropping the memoized statuses both before and after it: a read that starts while
    * the write is in flight would otherwise cache the pre-write rows for the rest of the operation.
@@ -210,6 +295,8 @@ export class ProviderCredentialsProvider {
           provider: row.provider!,
           configuredAt: row.updated_at!.toISOString(),
           businessId: row.business_id ?? null,
+          prepaidCreditsTaxCategoryId: row.prepaid_credits_tax_category_id ?? null,
+          feesTaxCategoryId: row.fees_tax_category_id ?? null,
         })),
       )
       .catch(error => {

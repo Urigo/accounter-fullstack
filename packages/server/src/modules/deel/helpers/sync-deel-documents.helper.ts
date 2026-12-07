@@ -1,9 +1,16 @@
 import type { Injector } from 'graphql-modules';
+import { DocumentType } from '../../../shared/enums.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import type { Invoice } from '../../app-providers/deel/schemas.js';
 import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
+import {
+  getCreditPurchaseBookings,
+  getCreditPurchaseDescription,
+  getReceiptCreditBookings,
+  type DeelBookings,
+} from './deel-bookkeeping.helper.js';
 import {
   createDeelInvoiceMatchFromUnmatchedInvoice,
   fetchAndFilterInvoices,
@@ -11,7 +18,7 @@ import {
   fetchReceipts,
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
-  getDeelBusinessId,
+  getDeelBookkeepingSettings,
   getDeelChargeDescription,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
@@ -19,6 +26,7 @@ import {
   updateDeelInvoiceRecord,
   validateContracts,
   type DeelInvoiceChargeTarget,
+  type DeelInvoiceMatch,
 } from './deel.helper.js';
 
 /** A charge that got Deel invoice records in a sync run. */
@@ -41,7 +49,65 @@ type SyncTally = {
   createdChargeIds: Set<string>;
   /** Charges a document was moved off in this run */
   formerChargeIds: Set<string>;
+  /** Entries the tenant's settings ask for that this run could not book, and why */
+  bookingIssues: string[];
 };
+
+/**
+ * Adds to `tally` the entries of `bookings` that need a person's attention: the ones that cannot be
+ * booked when the write they belong to booked its entries (`booked`), or every entry when it did
+ * not, because the invoice or receipt was already recorded (`notBookedReason`).
+ */
+function reportBookings(
+  tally: SyncTally,
+  bookings: DeelBookings,
+  { booked, notBookedReason }: { booked: boolean; notBookedReason: string },
+) {
+  if (booked) {
+    tally.bookingIssues.push(...bookings.issues);
+    return;
+  }
+  tally.bookingIssues.push(
+    ...bookings.expenses.map(expense => `${expense.description} not booked: ${notBookedReason}`),
+  );
+}
+
+/**
+ * Adds to `tally` what needs a person's attention in a credits purchase an earlier sync recorded
+ * before it was paid (see `updateDeelInvoiceRecord`): what could not be booked with it, or, when
+ * its document was changed by hand since, its entries, which are left to that person.
+ */
+function reportRecordedCreditsPurchase(
+  tally: SyncTally,
+  match: DeelInvoiceMatch,
+  bookings: DeelBookings,
+  {
+    booked,
+    documentType,
+    prepaidCreditsTaxCategoryId,
+  }: { booked: boolean; documentType: string | null; prepaidCreditsTaxCategoryId: string | null },
+) {
+  if (booked) {
+    tally.bookingIssues.push(...bookings.issues);
+    return;
+  }
+  if (documentType !== DocumentType.Invoice) {
+    reportBookings(tally, bookings, {
+      booked: false,
+      notBookedReason: `its document is ${documentType ?? 'missing'}, no longer the invoice an earlier sync recorded`,
+    });
+    return;
+  }
+  // the document stays the invoice the earlier sync made until the purchase can be booked with it
+  const keptInvoice = 'its document stays an invoice';
+  if (bookings.issues.length > 0) {
+    tally.bookingIssues.push(...bookings.issues.map(issue => `${issue}; ${keptInvoice}`));
+  } else if (!prepaidCreditsTaxCategoryId) {
+    tally.bookingIssues.push(
+      `${getCreditPurchaseDescription(match)} not booked: no prepaid credits tax category is set; ${keptInvoice}`,
+    );
+  }
+}
 
 function countWrittenInvoice(
   tally: SyncTally,
@@ -63,12 +129,20 @@ function countWrittenInvoice(
  * off, are deleted; the existing charges whose documents changed are re-flagged for accountant
  * review. Returns the remaining charges that got invoice records or document changes.
  *
+ * The credits of the invoices and receipts the run records for the first time are booked as misc
+ * expenses, in the same transaction, to the tax categories set on the tenant's Deel integration
+ * (see `getCreditPurchaseBookings` and `getReceiptCreditBookings`). Nothing is booked for what an
+ * earlier run recorded, except a credits purchase it recorded before it was paid, while its
+ * document is still the invoice that run made (see `updateDeelInvoiceRecord`). The entries the
+ * settings ask for that cannot be booked are returned as `bookingIssues`, for a person to book by
+ * hand.
+ *
  * Runs for the admin context's owner: new charges take it from the same place as the invoice
  * records, documents and contracts the Deel helpers write.
  */
 export async function syncDeelDocuments(
   injector: Injector,
-): Promise<{ charges: SyncedDeelCharge[] }> {
+): Promise<{ charges: SyncedDeelCharge[]; bookingIssues: string[] }> {
   const { newInvoices, unmatchedExistingInvoices, changedInvoices } =
     await fetchAndFilterInvoices(injector);
 
@@ -76,6 +150,7 @@ export async function syncDeelDocuments(
     invoiceCountByChargeId: new Map(),
     createdChargeIds: new Set(),
     formerChargeIds: new Set(),
+    bookingIssues: [],
   };
 
   // bring the recorded invoices Deel changed up to date before any of them is matched to a payment
@@ -92,9 +167,9 @@ export async function syncDeelDocuments(
     await recordInvoices(injector, { newInvoices, unmatchedExistingInvoices }, tally);
   }
 
-  const { invoiceCountByChargeId, createdChargeIds, formerChargeIds } = tally;
+  const { invoiceCountByChargeId, createdChargeIds, formerChargeIds, bookingIssues } = tally;
   if (invoiceCountByChargeId.size === 0 && formerChargeIds.size === 0) {
-    return { charges: [] };
+    return { charges: [], bookingIssues };
   }
 
   // delete the charges left empty, both the ones written to and the ones documents moved off
@@ -123,13 +198,17 @@ export async function syncDeelDocuments(
         isNew: createdChargeIds.has(charge.id),
         invoiceCount: invoiceCountByChargeId.get(charge.id) ?? 0,
       })),
+    bookingIssues,
   };
 }
 
 /**
  * Matches the new invoices and the recorded ones still without a payment to Deel's payments, and
  * records them on charges: the new ones are inserted, and a recorded one that is now paid moves to
- * its payment's charge. Adds the charges it writes to, creates or moves documents off to `tally`.
+ * its payment's charge. A new invoice's credits purchase is booked with it, and a receipt's credits
+ * with the charge this run creates for it. A credits purchase recorded before it was paid is booked
+ * when its payment is, unless its document was changed by hand since. Adds the charges it writes
+ * to, creates or moves documents off, and the entries it could not book to `tally`.
  */
 async function recordInvoices(
   injector: Injector,
@@ -154,8 +233,10 @@ async function recordInvoices(
     return;
   }
 
-  // the business that issues the Deel documents, set on the tenant's Deel integration
-  const deelBusinessId = await getDeelBusinessId(injector);
+  // the business that issues the Deel documents, and the accounts credits are booked to, set on
+  // the tenant's Deel integration
+  const bookkeepingSettings = await getDeelBookkeepingSettings(injector);
+  const { deelBusinessId } = bookkeepingSettings;
 
   // fetch contacts and validate
   const contractsInfo = getContractsFromPaymentBreakdowns(matches);
@@ -198,8 +279,10 @@ async function recordInvoices(
     const chargeId =
       receiptChargeMap.get(match.breakdown_receipt_id) ?? invoiceChargeMap.get(match.id);
 
-    // without a charge, the invoice goes on a new charge for its receipt
+    // without a charge, the invoice goes on a new charge for its receipt, created with the
+    // receipt's credits booked on it
     let target: DeelInvoiceChargeTarget;
+    let receiptBookings: DeelBookings | null = null;
     if (chargeId) {
       target = { chargeId };
     } else {
@@ -211,21 +294,54 @@ async function recordInvoices(
         ...newInvoices,
         ...unmatchedExistingInvoices,
       ]);
-      target = { newCharge: { userDescription } };
+      receiptBookings = getReceiptCreditBookings(receipt, bookkeepingSettings);
+      target = { newCharge: { userDescription, expenses: receiptBookings.expenses } };
       // TODO: upload receipt file (currently not available from Deel API)
     }
 
     let written: { chargeId: string | null; isNewCharge: boolean };
     if (unmatchedExistingInvoicesSet.has(match.id)) {
-      // update existing invoice record, moving its document to the payment's charge
-      const updated = await updateDeelInvoiceRecord(injector, match, target);
+      // update existing invoice record, moving its document to the payment's charge; a credits
+      // purchase recorded before it was paid is booked now, while its document is still the
+      // invoice the earlier sync made
+      const invoiceBookings = getCreditPurchaseBookings(match, bookkeepingSettings);
+      const updated = await updateDeelInvoiceRecord(
+        injector,
+        match,
+        target,
+        invoiceBookings.expenses,
+      );
       if (updated.formerChargeId) {
         tally.formerChargeIds.add(updated.formerChargeId);
       }
+      if (updated.creditsPurchase) {
+        reportRecordedCreditsPurchase(tally, match, invoiceBookings, {
+          ...updated.creditsPurchase,
+          prepaidCreditsTaxCategoryId: bookkeepingSettings.prepaidCreditsTaxCategoryId,
+        });
+      }
       written = updated;
     } else {
-      // insert new invoice record
-      written = await insertDeelInvoiceRecord(injector, match, target, deelBusinessId);
+      // insert new invoice record, with its credits purchase if it is one
+      const invoiceBookings = getCreditPurchaseBookings(match, bookkeepingSettings);
+      const inserted = await insertDeelInvoiceRecord(
+        injector,
+        match,
+        target,
+        deelBusinessId,
+        invoiceBookings.expenses,
+      );
+      reportBookings(tally, invoiceBookings, {
+        booked: !inserted.linkedExistingDocument,
+        notBookedReason: 'an earlier sync recorded its document',
+      });
+      written = inserted;
+    }
+    if (receiptBookings) {
+      reportBookings(tally, receiptBookings, {
+        booked: written.isNewCharge,
+        notBookedReason: "an earlier sync recorded the receipt's charge",
+      });
     }
     if (written.chargeId && !receiptChargeMap.has(match.breakdown_receipt_id)) {
       // the receipt's other invoices join the charge this one went on
