@@ -331,6 +331,7 @@ export const TxnTypeSchema = z.enum([
   'ils',
   'foreign',
   'swift',
+  'transferOrders',
   'securitiesInfo',
   'securitiesTransactions',
   'depositTaxEvents',

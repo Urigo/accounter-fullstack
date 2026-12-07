@@ -28,7 +28,7 @@ import type {
   OtsarHahayalIlsData,
 } from '../scrapers/otsar-hahayal.js';
 import type { PayoneerData } from '../scrapers/payoneer.js';
-import type { DecoratedSwiftTransactions } from '../scrapers/poalim.js';
+import type { DecoratedSwiftTransactions, DecoratedTransferOrders } from '../scrapers/poalim.js';
 import {
   amexVars,
   APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
@@ -50,6 +50,7 @@ import {
   poalimSecuritiesInfoVars,
   poalimSecuritiesTransactionsVars,
   poalimSwiftVars,
+  poalimTransferOrdersVars,
   SCRAPER_ACCOUNTS_SET_UP,
   UPLOAD_AMEX,
   UPLOAD_CAL,
@@ -70,6 +71,7 @@ import {
   UPLOAD_POALIM_SECURITIES,
   UPLOAD_POALIM_SECURITIES_TRANSACTIONS,
   UPLOAD_POALIM_SWIFT,
+  UPLOAD_POALIM_TRANSFER_ORDERS,
 } from './mutations.js';
 import { toUploadError } from './upload-error.js';
 
@@ -162,6 +164,17 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
         UPLOAD_POALIM_SWIFT,
         poalimSwiftVars(payload, bankAccount),
         'uploadPoalimSwiftTransactions',
+      );
+    },
+
+    async uploadPoalimTransferOrders(
+      payload: DecoratedTransferOrders,
+      bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number },
+    ): Promise<ScraperUploadResult> {
+      return request(
+        UPLOAD_POALIM_TRANSFER_ORDERS,
+        poalimTransferOrdersVars(payload, bankAccount),
+        'uploadPoalimForeignTransferOrders',
       );
     },
 

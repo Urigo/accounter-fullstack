@@ -683,6 +683,42 @@ function buildTask(
               changedTransactions.push(...(rs.changedTransactions ?? []));
             }
 
+            // After the foreign statement upload, so each order finds its statement row and links
+            // to its transaction in the same scrape. Orders only describe those transactions: they
+            // are counted on their own and not added to the transaction totals.
+            if (accountData.transferOrdersWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                message: accountData.transferOrdersWarning,
+              });
+            }
+            const transferOrdersPayload = accountData.transferOrders;
+            if (transferOrdersPayload && transferOrdersPayload.orders.length > 0) {
+              emit({
+                type: 'task-account-txns-uploading',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                count: transferOrdersPayload.orders.length,
+              });
+              const rto = await uploadClient.uploadPoalimTransferOrders(
+                transferOrdersPayload,
+                accountData.bankAccount,
+              );
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                inserted: rto.inserted,
+                skipped: rto.skipped,
+              });
+              changedTransactions.push(...(rto.changedTransactions ?? []));
+            }
+
             const securitiesInfoPayload = accountData.securitiesInfo;
             if (securitiesInfoPayload) {
               // Static reference rows — no TODAY/FUTURE pending filter applies.

@@ -19,6 +19,8 @@ export default gql`
     | ChargesMergedByReference
     | CreditcardDebitDateFilled
     | DeelChargeSynced
+    | TransferOrderCounterpartyAssigned
+    | BusinessDetailsFilledFromTransferOrder
 
   " manual automation steps, in execution order "
   enum ManualAutomationStep {
@@ -28,6 +30,10 @@ export default gql`
     MERGE_CHARGES_BY_REFERENCE
     " merge each charge that holds only a SWIFT fee into the charge of its transfer "
     MERGE_SWIFT_CHARGES
+    " link bank transfer orders to their transactions, and give each transaction without a counterparty the business its beneficiary is "
+    ASSIGN_TRANSFER_ORDER_COUNTERPARTIES
+    " fill the empty address and country of counterparty businesses from the transfer orders that paid them "
+    FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
     " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
     " pull the business's Deel invoices into charges, creating a charge where needed. Calls the Deel API "
@@ -103,5 +109,37 @@ export default gql`
     isNew: Boolean!
     " number of Deel invoices recorded on the charge by this run "
     invoiceCount: Int!
+  }
+
+  " why a transfer order beneficiary was matched to a business "
+  enum TransferOrderMatchReason {
+    " an earlier transfer to the same beneficiary account (IBAN) had this counterparty "
+    ACCOUNT_HISTORY
+    " an earlier transfer to the same saved beneficiary had this counterparty "
+    SAVED_BENEFICIARY_HISTORY
+    " an earlier transfer to a beneficiary of the same name had this counterparty "
+    NAME_HISTORY
+    " the business name is the beneficiary name "
+    NAME
+    " a business suggestion phrase is in the beneficiary name "
+    PHRASE
+  }
+
+  " a transaction that got its counterparty from the beneficiary of its bank transfer order "
+  type TransferOrderCounterpartyAssigned {
+    transaction: Transaction!
+    counterparty: FinancialEntity!
+    " the beneficiary name on the transfer order "
+    beneficiaryName: String!
+    reason: TransferOrderMatchReason!
+  }
+
+  " a business whose empty address was filled from a bank transfer order that paid it "
+  type BusinessDetailsFilledFromTransferOrder {
+    business: FinancialEntity!
+    address: String
+    city: String
+    zipCode: String
+    country: String
   }
 `;

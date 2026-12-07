@@ -276,6 +276,64 @@ export default gql`
 
   # ── Poalim Swift ────────────────────────────────────────────────────────────
 
+  " Input for a Poalim outgoing foreign transfer order: the list row, and the order details when they were fetched "
+  input PoalimForeignTransferOrderInput {
+    " the account the order was sent from "
+    bankNumber: Int!
+    branchNumber: Int!
+    accountNumber: Int!
+    orderNumber: Int!
+    " the bank's order status code; 06 is executed "
+    statusCode: String!
+    statusDescription: String
+    beneficiaryName: String!
+    " the free-text reference typed when the transfer was sent "
+    reference: String
+    amount: Float!
+    " ISO 4217 code of the transfer currency "
+    currency: String!
+    " the Bank of Israel transfer purpose "
+    transferPurpose: String
+    " the beneficiary bank's SWIFT (BIC) prefix, from the list row "
+    beneficiaryBankId: String
+    " ISO timestamp of the order's last status change "
+    lastUpdatedAt: String
+    " 12-digit serial; its last 5 digits are the account statement row's reference "
+    eventSerialId: String
+    eventId: String
+    " YYYY-MM-DD "
+    debitDate: String
+    debitCurrency: String
+    debitAccountType: String
+    transferPurposeCode: String
+    transferMethod: String
+    bankFeeTerms: String
+    foreignFeeTerms: String
+    foreignFeeTermsCode: String
+    taxAmount: Float
+    " the payment details sent with the transfer, one line per bank field "
+    paymentDetails: String
+    " the beneficiary's id in the account's saved-beneficiaries list "
+    beneficiaryId: String
+    beneficiaryType: String
+    beneficiaryStreet: String
+    beneficiaryBuildingNumber: String
+    beneficiaryCity: String
+    beneficiaryZipCode: String
+    beneficiaryCountry: String
+    " the beneficiary's account at their bank: an IBAN, or a local account number "
+    beneficiaryAccount: String
+    beneficiaryBankName: String
+    beneficiaryBankSwift: String
+    beneficiaryBankAddress: String
+    beneficiaryBankCountry: String
+    beneficiaryBankClearingId: String
+    " the list row as the bank returned it, as JSON "
+    rawSummary: String!
+    " the order details as the bank returned them, as JSON "
+    rawDetails: String
+  }
+
   " Input for a Poalim SWIFT international wire transfer "
   input PoalimSwiftTransactionInput {
     accountNumber: Int
@@ -924,6 +982,11 @@ export default gql`
 
     uploadPoalimSwiftTransactions(swifts: [PoalimSwiftTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
+
+    " Upserts outgoing foreign transfer orders and links them to the transactions of their account statement rows "
+    uploadPoalimForeignTransferOrders(
+      orders: [PoalimForeignTransferOrderInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
 
     uploadPoalimSecurities(securities: [PoalimSecurityInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
