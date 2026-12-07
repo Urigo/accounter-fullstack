@@ -24,8 +24,8 @@ Enterprise or Preferred Enterprise.
   filled PDF, plus annexes (per-IP breakdown when there is more than one benefited intangible,
   transfer-pricing study for production/marketing attribution, approvals).
 - A Preferred Enterprise that is a "בר תחרות" must also attach form **901א** (and 902 where
-  relevant). 901א has its own plan; the two forms share the regime data, the identity header and the
-  competitiveness test (field 5).
+  relevant). 901א is implemented in the `tax-incentives` server module (`report901a`); the two forms
+  share the regime data, the identity header and the competitiveness test (field 5).
 
 ### Which parts apply to which regime
 
