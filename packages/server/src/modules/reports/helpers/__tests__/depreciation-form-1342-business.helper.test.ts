@@ -48,9 +48,8 @@ const BUSINESS: BusinessRow = {
   vat_number: '514000009',
 };
 
+// the admin settings only: the admin business's name and VAT number are the business's own
 const ADMIN: BusinessRow = {
-  name: 'Acme Admin',
-  vat_number: '514000017',
   tax_assessing_office: 'תל אביב 3',
   tax_representative_name: 'רואה חשבון לדוגמה',
   tax_representative_license: '12345',
@@ -78,10 +77,10 @@ const build = (business: BusinessRow | undefined, admin: BusinessRow | undefined
   buildForm1342ForReport(injectorOf(business, admin), report, GENERATED_AT);
 
 describe('buildForm1342ForReport (characterisation of the header)', () => {
-  it('names the Hebrew name, with the admin business file number and settings', async () => {
+  it('names the Hebrew name, with the business file number and the admin settings', async () => {
     const form = await build(BUSINESS, ADMIN);
     expect(form.header).toEqual({
-      taxFileNumber: '514000017', // the admin business's number wins over the business's
+      taxFileNumber: '514000009',
       name: 'אקמי בע"מ',
       taxYear: YEAR,
       assessingOffice: 'תל אביב 3',
@@ -92,14 +91,11 @@ describe('buildForm1342ForReport (characterisation of the header)', () => {
     });
   });
 
-  it('falls back to the admin business name, not the business name, without a Hebrew name', async () => {
-    const form = await build({ ...BUSINESS, hebrew_name: ' ' }, ADMIN);
-    expect(form.header.name).toBe('Acme Admin');
-  });
-
-  it('keeps the name as stored (no trimming) when it is the fallback', async () => {
-    const form = await build({ ...BUSINESS, hebrew_name: null }, { ...ADMIN, name: ' Acme Admin ' });
-    expect(form.header.name).toBe(' Acme Admin ');
+  it('falls back to the business name, as stored (no trimming), without a Hebrew name', async () => {
+    const blank = await build({ ...BUSINESS, hebrew_name: ' ', name: ' Acme Ltd ' }, ADMIN);
+    expect(blank.header.name).toBe(' Acme Ltd ');
+    const unset = await build({ ...BUSINESS, hebrew_name: null }, ADMIN);
+    expect(unset.header.name).toBe('Acme Ltd');
   });
 
   it('uses the business for a business that is not an admin business', async () => {
@@ -113,15 +109,10 @@ describe('buildForm1342ForReport (characterisation of the header)', () => {
     expect(form.footer.representative).toMatchObject({ name: null, license: null });
   });
 
-  it('takes the business file number when the admin business has none stored', async () => {
-    const form = await build(BUSINESS, { ...ADMIN, vat_number: null });
-    expect(form.header.taxFileNumber).toBe('514000009');
-  });
-
   it('leaves a blank assessing office and file number empty', async () => {
     const form = await build(
       { ...BUSINESS, vat_number: null },
-      { ...ADMIN, vat_number: null, tax_assessing_office: '  ' },
+      { ...ADMIN, tax_assessing_office: '  ' },
     );
     expect(form.header).toMatchObject({ taxFileNumber: null, assessingOffice: null });
   });

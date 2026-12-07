@@ -108,9 +108,9 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
         });
 
         const header: Form901aHeader = {
-          companyName: identity.companyName ?? admin.name,
+          companyName: identity.companyName ?? '',
           taxFileNumber: identity.fileNumber ?? null,
-          address: identity.businessAddressOverride ?? identity.booksAddress ?? null,
+          address: identity.address ?? null,
           activityDomain: identity.occupationDescription ?? null,
           assessingOffice: identity.assessingOffice ?? null,
           form908FiledOn: form908FiledOnOf(incentives),

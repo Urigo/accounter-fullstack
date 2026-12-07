@@ -37,7 +37,7 @@ const BUSINESS: Row = {
   city: 'תל אביב',
   zip_code: '6100000',
 };
-const ADMIN: Row = { name: 'Acme Admin', tax_assessing_office: 'תל אביב 3' };
+const ADMIN: Row = { name: 'Acme Ltd', tax_assessing_office: 'תל אביב 3' };
 
 let business: Row | undefined;
 let admin: Row | undefined;
@@ -115,13 +115,9 @@ describe('report901a header (characterisation of the company details)', () => {
     });
   });
 
-  it('names the business when it has no Hebrew name, then the admin business when it has no name', async () => {
+  it('names the business when it has no Hebrew name', async () => {
     business = { ...BUSINESS, hebrew_name: ' ' };
     expect((await header()).companyName).toBe('Acme Ltd');
-    business = { ...BUSINESS, hebrew_name: null, name: '  ' };
-    expect((await header()).companyName).toBe('Acme Admin');
-    business = undefined;
-    expect((await header()).companyName).toBe('Acme Admin');
   });
 
   it('composes the address from the English address when the Hebrew one is blank', async () => {
@@ -133,8 +129,6 @@ describe('report901a header (characterisation of the company details)', () => {
     business = { ...BUSINESS, city: null, zip_code: ' ' };
     expect((await header()).address).toBe('רחוב הרצל 1');
     business = { ...BUSINESS, address: null, address_hebrew: null, city: null, zip_code: null };
-    expect((await header()).address).toBeNull();
-    business = undefined;
     expect((await header()).address).toBeNull();
   });
 
