@@ -52,6 +52,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
         <UpdateAccountantStatus
           chargeId={row.original.id}
           value={row.original.accountantApproval}
+          variant="segmented"
           // Approving changes the status alone. A table that keeps its rows in a store takes the
           // new status from `onStatusChange` below; any other loads the row again.
           onChange={row.original.onApprovalSaved ? undefined : () => row.original.onSaved()}
