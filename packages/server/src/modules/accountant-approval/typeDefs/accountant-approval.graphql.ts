@@ -20,6 +20,13 @@ export default gql`
       chargeId: UUID!
       approvalStatus: AccountantStatus!
     ): AccountantStatus! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " set one accountant status on many charges at once (up to 500); returns the updated charges "
+    batchUpdateChargesAccountantApproval(
+      chargeIds: [UUID!]!
+      approvalStatus: AccountantStatus!
+    ): BatchUpdateChargesResult!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
     updateBusinessTripAccountantApproval(
       businessTripId: UUID!
       approvalStatus: AccountantStatus!
