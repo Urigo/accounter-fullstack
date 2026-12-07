@@ -241,6 +241,7 @@ import migration_2026_12_07T12_00_00_tax_incentive_regimes from './actions/2026-
 import migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger from './actions/2026-12-07T18-00-00.tax-incentive-regimes-overlap-trigger.js';
 import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from './actions/2026-12-07T21-00-00.provider-credentials-tax-categories.js';
 import migration_2026_12_08T09_00_00_agent_feedback from './actions/2026-12-08T09-00-00.agent-feedback.js';
+import migration_2026_12_08T10_00_00_tax_incentive_regimes_form_973 from './actions/2026-12-08T10-00-00.tax-incentive-regimes-form-973.js';
 import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
 import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
 import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address from './actions/2026-12-10T12-00-00.poalim-swift-latest-beneficiary-address.js';
@@ -530,6 +531,7 @@ export const MIGRATIONS = [
   migration_2026_12_17T12_00_00_payroll_employer_settings,
   migration_2026_12_15T12_00_00_drop_user_context,
   migration_2026_12_18T12_00_00_security_prices,
+  migration_2026_12_08T10_00_00_tax_incentive_regimes_form_973,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
