@@ -13,8 +13,10 @@ import {
   getDeelChargeDescription,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
+  refreshDeelInvoiceRecord,
   updateDeelInvoiceRecord,
   validateContracts,
+  type ChangedDeelInvoice,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
 import { syncDeelDocuments } from '../sync-deel-documents.helper.js';
@@ -30,6 +32,7 @@ vi.mock('../deel.helper.js', () => ({
   getDeelChargeDescription: vi.fn(() => 'Deel Nov 2025 USD payroll — Dana · REC-0001'),
   insertDeelInvoiceRecord: vi.fn(),
   matchInvoicesWithPayments: vi.fn(),
+  refreshDeelInvoiceRecord: vi.fn(),
   updateDeelInvoiceRecord: vi.fn(),
   validateContracts: vi.fn(),
 }));
@@ -44,6 +47,8 @@ const invoice = (id: string) => ({ id, label: `INV-${id}` }) as Invoice;
 const match = (id: string, receiptId: string) =>
   ({ id, label: `INV-${id}`, breakdown_receipt_id: receiptId }) as DeelInvoiceMatch;
 const receipt = (id: string): PaymentReceipts => ({ id, status: 'paid' });
+const changed = (id: string) =>
+  ({ invoice: invoice(id), record: { id, document_id: `document-${id}` } }) as ChangedDeelInvoice;
 
 function buildCharge(id: string): IGetChargesByIdsResult {
   return { id, user_description: `charge ${id}` } as IGetChargesByIdsResult;
@@ -82,6 +87,13 @@ describe('syncDeelDocuments', () => {
         formerChargeId: `unmatched-charge-${invoiceMatch.id}`,
         isNewCharge: !('chargeId' in target),
       }));
+    // a refreshed invoice's document sits on its own charge
+    vi.mocked(refreshDeelInvoiceRecord)
+      .mockReset()
+      .mockImplementation(async (_injector, { invoice: { id } }) => ({
+        chargeId: `refreshed-charge-${id}`,
+        documentChanged: true,
+      }));
     vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
     vi.mocked(getChargeMatchesForPayments).mockReset().mockResolvedValue({
@@ -95,6 +107,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [],
       unmatchedExistingInvoices: [],
+      changedInvoices: [],
     });
     const { injector } = buildInjector();
 
@@ -106,6 +119,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [invoice('a'), invoice('b'), invoice('c'), invoice('d')],
       unmatchedExistingInvoices: [invoice('e')],
+      changedInvoices: [],
     });
     vi.mocked(fetchReceipts).mockResolvedValue([receipt('r-new')]);
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
@@ -175,6 +189,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [],
       unmatchedExistingInvoices: [invoice('e')],
+      changedInvoices: [],
     });
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
       matches: [match('e', 'r-old')],
@@ -207,6 +222,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [invoice('a')],
       unmatchedExistingInvoices: [invoice('e')],
+      changedInvoices: [],
     });
     vi.mocked(fetchReceipts).mockResolvedValue([receipt('r-new')]);
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
@@ -241,6 +257,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [invoice('a'), invoice('b')],
       unmatchedExistingInvoices: [],
+      changedInvoices: [],
     });
     vi.mocked(fetchReceipts).mockResolvedValue([receipt('r-new')]);
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
@@ -272,6 +289,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [invoice('a'), invoice('b')],
       unmatchedExistingInvoices: [],
+      changedInvoices: [],
     });
     vi.mocked(fetchReceipts).mockResolvedValue([receipt('r-new')]);
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
@@ -310,6 +328,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [invoice('f')],
       unmatchedExistingInvoices: [],
+      changedInvoices: [],
     });
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
       matches: [],
@@ -340,6 +359,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [invoice('a'), invoice('b')],
       unmatchedExistingInvoices: [],
+      changedInvoices: [],
     });
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
       matches: [],
@@ -361,6 +381,7 @@ describe('syncDeelDocuments', () => {
     vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
       newInvoices: [],
       unmatchedExistingInvoices: [invoice('e')],
+      changedInvoices: [],
     });
     vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
       matches: [],
@@ -371,5 +392,89 @@ describe('syncDeelDocuments', () => {
     await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [] });
     expect(generateCharge).not.toHaveBeenCalled();
     expect(insertDeelInvoiceRecord).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the recorded invoices Deel changed, and re-flags the charges whose documents changed', async () => {
+    vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+      newInvoices: [],
+      unmatchedExistingInvoices: [],
+      changedInvoices: [changed('g'), changed('h')],
+    });
+    // h's change stays on its invoice record
+    vi.mocked(refreshDeelInvoiceRecord).mockImplementation(async (_injector, { invoice: { id } }) =>
+      id === 'g'
+        ? { chargeId: 'refreshed-charge-g', documentChanged: true }
+        : { chargeId: null, documentChanged: false },
+    );
+    const degraded = { ...buildCharge('refreshed-charge-g'), accountant_status: 'PENDING' };
+    vi.mocked(degradeChargesAccountantApproval).mockResolvedValue(
+      new Map([['refreshed-charge-g', degraded as IGetChargesByIdsResult]]),
+    );
+    const { injector } = buildInjector();
+
+    const { charges } = await syncDeelDocuments(injector);
+
+    expect(refreshDeelInvoiceRecord).toHaveBeenCalledWith(injector, changed('g'));
+    expect(refreshDeelInvoiceRecord).toHaveBeenCalledWith(injector, changed('h'));
+    // with nothing new or unpaid, no payment is fetched
+    expect(fetchReceipts).not.toHaveBeenCalled();
+    expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [
+      'refreshed-charge-g',
+    ]);
+    expect(charges).toEqual([{ charge: degraded, isNew: false, invoiceCount: 1 }]);
+  });
+
+  it('reports no charge when a refresh only changes invoice records', async () => {
+    vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+      newInvoices: [],
+      unmatchedExistingInvoices: [],
+      changedInvoices: [changed('h')],
+    });
+    vi.mocked(refreshDeelInvoiceRecord).mockResolvedValue({
+      chargeId: null,
+      documentChanged: false,
+    });
+    const { injector } = buildInjector();
+
+    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [] });
+    expect(deleteChargesIfEmpty).not.toHaveBeenCalled();
+    expect(degradeChargesAccountantApproval).not.toHaveBeenCalled();
+  });
+
+  it('refreshes a changed unpaid invoice before recording its payment', async () => {
+    vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+      newInvoices: [],
+      unmatchedExistingInvoices: [invoice('e')],
+      changedInvoices: [changed('e')],
+    });
+    vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
+      matches: [match('e', 'r-old')],
+      unmatched: [],
+    });
+    vi.mocked(getChargeMatchesForPayments).mockResolvedValue({
+      receiptChargeMap: new Map([['r-old', 'existing-charge']]),
+      invoiceChargeMap: new Map(),
+      newReceipts: [],
+    });
+    // the refreshed document is the one the payment then moves
+    vi.mocked(refreshDeelInvoiceRecord).mockResolvedValue({
+      chargeId: 'unmatched-charge-e',
+      documentChanged: true,
+    });
+    vi.mocked(deleteChargesIfEmpty).mockResolvedValue(['unmatched-charge-e']);
+    const { injector } = buildInjector();
+
+    const { charges } = await syncDeelDocuments(injector);
+
+    expect(vi.mocked(refreshDeelInvoiceRecord).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(updateDeelInvoiceRecord).mock.invocationCallOrder[0],
+    );
+    expect(deleteChargesIfEmpty).toHaveBeenCalledWith(
+      ['unmatched-charge-e', 'existing-charge', 'unmatched-charge-e'],
+      injector,
+    );
+    expect(
+      charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
+    ).toEqual([['existing-charge', false, 1]]);
   });
 });

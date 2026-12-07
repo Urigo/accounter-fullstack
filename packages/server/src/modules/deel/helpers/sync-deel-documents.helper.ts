@@ -1,5 +1,6 @@
 import type { Injector } from 'graphql-modules';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import type { Invoice } from '../../app-providers/deel/schemas.js';
 import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
@@ -14,6 +15,7 @@ import {
   getDeelChargeDescription,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
+  refreshDeelInvoiceRecord,
   updateDeelInvoiceRecord,
   validateContracts,
   type DeelInvoiceChargeTarget,
@@ -24,15 +26,42 @@ export type SyncedDeelCharge = {
   charge: IGetChargesByIdsResult;
   /** True when the charge was created by this run, false when an existing charge was reused */
   isNew: boolean;
-  /** Number of Deel invoice records inserted or updated for the charge in this run */
+  /**
+   * Number of Deel invoices recorded on the charge in this run: inserted, moved to it, or with a
+   * document updated to a change Deel made to the invoice
+   */
   invoiceCount: number;
 };
 
+/** The charges a sync run touched */
+type SyncTally = {
+  /** Charge ID → number of invoices written to it. Insertion order is the returned order */
+  invoiceCountByChargeId: Map<string, number>;
+  /** Charges this run created */
+  createdChargeIds: Set<string>;
+  /** Charges a document was moved off in this run */
+  formerChargeIds: Set<string>;
+};
+
+function countWrittenInvoice(
+  tally: SyncTally,
+  { chargeId, isNewCharge }: { chargeId: string | null; isNewCharge: boolean },
+) {
+  if (!chargeId) {
+    return;
+  }
+  if (isNewCharge) {
+    tally.createdChargeIds.add(chargeId);
+  }
+  tally.invoiceCountByChargeId.set(chargeId, (tally.invoiceCountByChargeId.get(chargeId) ?? 0) + 1);
+}
+
 /**
  * Pulls new Deel invoices and payments, records them, and attaches them to charges (creating
- * charges where needed). Charges left empty, including the ones a document was moved off, are
- * deleted; the existing charges whose documents changed are re-flagged for accountant review.
- * Returns the remaining charges that got invoice records.
+ * charges where needed). Recorded invoices whose status or amounts Deel has changed are brought up
+ * to date first, documents included. Charges left empty, including the ones a document was moved
+ * off, are deleted; the existing charges whose documents changed are re-flagged for accountant
+ * review. Returns the remaining charges that got invoice records or document changes.
  *
  * Runs for the admin context's owner: new charges take it from the same place as the invoice
  * records, documents and contracts the Deel helpers write.
@@ -40,12 +69,76 @@ export type SyncedDeelCharge = {
 export async function syncDeelDocuments(
   injector: Injector,
 ): Promise<{ charges: SyncedDeelCharge[] }> {
-  const { newInvoices, unmatchedExistingInvoices } = await fetchAndFilterInvoices(injector);
-  if (newInvoices.length === 0 && unmatchedExistingInvoices.length === 0) {
-    // nothing to fetch or reconcile — skip the Deel API calls below
+  const { newInvoices, unmatchedExistingInvoices, changedInvoices } =
+    await fetchAndFilterInvoices(injector);
+
+  const tally: SyncTally = {
+    invoiceCountByChargeId: new Map(),
+    createdChargeIds: new Set(),
+    formerChargeIds: new Set(),
+  };
+
+  // bring the recorded invoices Deel changed up to date before any of them is matched to a payment
+  for (const changedInvoice of changedInvoices) {
+    const refreshed = await refreshDeelInvoiceRecord(injector, changedInvoice);
+    if (refreshed.documentChanged) {
+      // only a changed document changes the charge
+      countWrittenInvoice(tally, { chargeId: refreshed.chargeId, isNewCharge: false });
+    }
+  }
+
+  // with nothing new or unmatched, there is nothing to match: skip the Deel API calls it needs
+  if (newInvoices.length > 0 || unmatchedExistingInvoices.length > 0) {
+    await recordInvoices(injector, { newInvoices, unmatchedExistingInvoices }, tally);
+  }
+
+  const { invoiceCountByChargeId, createdChargeIds, formerChargeIds } = tally;
+  if (invoiceCountByChargeId.size === 0 && formerChargeIds.size === 0) {
     return { charges: [] };
   }
 
+  // delete the charges left empty, both the ones written to and the ones documents moved off
+  const updatedChargeIds = Array.from(invoiceCountByChargeId.keys());
+  const deletedChargeIds = new Set(
+    await deleteChargesIfEmpty([...updatedChargeIds, ...formerChargeIds], injector),
+  );
+  const remainingChargeIds = updatedChargeIds.filter(chargeId => !deletedChargeIds.has(chargeId));
+
+  // re-flag for accountant review the existing charges whose documents changed: the ones that
+  // got invoices, and the ones that lost one but were not deleted
+  const degradedCharges = await degradeChargesAccountantApproval(injector, [
+    ...remainingChargeIds.filter(chargeId => !createdChargeIds.has(chargeId)),
+    ...[...formerChargeIds].filter(chargeId => !deletedChargeIds.has(chargeId)),
+  ]);
+
+  const charges = await injector
+    .get(ChargesProvider)
+    .getChargeByIdLoader.loadMany(remainingChargeIds);
+
+  return {
+    charges: charges
+      .filter((charge): charge is IGetChargesByIdsResult => !!charge && !(charge instanceof Error))
+      .map(charge => ({
+        charge: degradedCharges.get(charge.id) ?? charge,
+        isNew: createdChargeIds.has(charge.id),
+        invoiceCount: invoiceCountByChargeId.get(charge.id) ?? 0,
+      })),
+  };
+}
+
+/**
+ * Matches the new invoices and the recorded ones still without a payment to Deel's payments, and
+ * records them on charges: the new ones are inserted, and a recorded one that is now paid moves to
+ * its payment's charge. Adds the charges it writes to, creates or moves documents off to `tally`.
+ */
+async function recordInvoices(
+  injector: Injector,
+  {
+    newInvoices,
+    unmatchedExistingInvoices,
+  }: { newInvoices: Invoice[]; unmatchedExistingInvoices: Invoice[] },
+  tally: SyncTally,
+): Promise<void> {
   const unmatchedExistingInvoicesSet = new Set(unmatchedExistingInvoices.map(i => i.id));
 
   // NOTE: avoiding fetching receipts and invoices in parallel to avoid hitting Deel API rate limits
@@ -58,7 +151,7 @@ export async function syncDeelDocuments(
   );
 
   if (matches.length + unmatched.length <= 0) {
-    return { charges: [] };
+    return;
   }
 
   // the business that issues the Deel documents, set on the tenant's Deel integration
@@ -73,27 +166,6 @@ export async function syncDeelDocuments(
     receipts,
     paymentBreakdowns,
   );
-
-  // charge ID → number of invoice records written to it. Insertion order is the returned order
-  const invoiceCountByChargeId = new Map<string, number>();
-  const createdChargeIds = new Set<string>();
-  // charges a document was moved off in this run
-  const formerChargeIds = new Set<string>();
-  const countWrittenInvoice = ({
-    chargeId,
-    isNewCharge,
-  }: {
-    chargeId: string | null;
-    isNewCharge: boolean;
-  }) => {
-    if (!chargeId) {
-      return;
-    }
-    if (isNewCharge) {
-      createdChargeIds.add(chargeId);
-    }
-    invoiceCountByChargeId.set(chargeId, (invoiceCountByChargeId.get(chargeId) ?? 0) + 1);
-  };
 
   // insert unmatched Deel invoice records
   for (const invoice of unmatched) {
@@ -116,7 +188,7 @@ export async function syncDeelDocuments(
       chargeId ? { chargeId } : { newCharge: { userDescription: `Deel invoice ${invoice.label}` } },
       deelBusinessId,
     );
-    countWrittenInvoice(inserted);
+    countWrittenInvoice(tally, inserted);
   }
 
   // insert/update matched Deel invoice records
@@ -148,7 +220,7 @@ export async function syncDeelDocuments(
       // update existing invoice record, moving its document to the payment's charge
       const updated = await updateDeelInvoiceRecord(injector, match, target);
       if (updated.formerChargeId) {
-        formerChargeIds.add(updated.formerChargeId);
+        tally.formerChargeIds.add(updated.formerChargeId);
       }
       written = updated;
     } else {
@@ -159,34 +231,6 @@ export async function syncDeelDocuments(
       // the receipt's other invoices join the charge this one went on
       receiptChargeMap.set(match.breakdown_receipt_id, written.chargeId);
     }
-    countWrittenInvoice(written);
+    countWrittenInvoice(tally, written);
   }
-
-  // delete the charges left empty, both the ones written to and the ones documents moved off
-  const updatedChargeIds = Array.from(invoiceCountByChargeId.keys());
-  const deletedChargeIds = new Set(
-    await deleteChargesIfEmpty([...updatedChargeIds, ...formerChargeIds], injector),
-  );
-  const remainingChargeIds = updatedChargeIds.filter(chargeId => !deletedChargeIds.has(chargeId));
-
-  // re-flag for accountant review the existing charges whose documents changed: the ones that
-  // got invoices, and the ones that lost one but were not deleted
-  const degradedCharges = await degradeChargesAccountantApproval(injector, [
-    ...remainingChargeIds.filter(chargeId => !createdChargeIds.has(chargeId)),
-    ...[...formerChargeIds].filter(chargeId => !deletedChargeIds.has(chargeId)),
-  ]);
-
-  const charges = await injector
-    .get(ChargesProvider)
-    .getChargeByIdLoader.loadMany(remainingChargeIds);
-
-  return {
-    charges: charges
-      .filter((charge): charge is IGetChargesByIdsResult => !!charge && !(charge instanceof Error))
-      .map(charge => ({
-        charge: degradedCharges.get(charge.id) ?? charge,
-        isNew: createdChargeIds.has(charge.id),
-        invoiceCount: invoiceCountByChargeId.get(charge.id) ?? 0,
-      })),
-  };
 }

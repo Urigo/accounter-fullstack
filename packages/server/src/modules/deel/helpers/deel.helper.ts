@@ -23,6 +23,7 @@ import { DocumentsProvider } from '../../documents/providers/documents.provider.
 import type {
   IGetDocumentsByChargeIdResult,
   IInsertDocumentsParams,
+  IUpdateDocumentParams,
 } from '../../documents/types.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
@@ -30,6 +31,7 @@ import { DeelContractsProvider } from '../providers/deel-contracts.provider.js';
 import { DeelInvoicesProvider } from '../providers/deel-invoices.provider.js';
 import type {
   IGetEmployeeIDsByContractIdsResult,
+  IGetInvoicesByIdsResult,
   IInsertDeelInvoiceRecordsParams,
   IUpdateDeelInvoiceRecordsParams,
 } from '../types.js';
@@ -195,6 +197,23 @@ export const createDeelInvoiceMatchFromUnmatchedInvoice = (invoice: Invoice): De
   breakdown_total_payment_currency: invoice.amount,
 });
 
+/**
+ * The type of a Deel invoice's document: a prepaid billing is not an invoice, and a refunded
+ * invoice is credited back. `contractType` is the payment breakdown's contract type.
+ */
+export function getDeelDocumentType(
+  contractType: string | null | undefined,
+  status: string,
+): DocumentType {
+  if (contractType === 'prepaid_billing') {
+    return DocumentType.Other;
+  }
+  if (status === 'refunded') {
+    return DocumentType.CreditInvoice;
+  }
+  return DocumentType.Invoice;
+}
+
 /** A Deel invoice's document, before the charge it is recorded on is known */
 export type DeelInvoiceDocument = Omit<IInsertDocumentsParams['documents'][number], 'chargeId'>;
 
@@ -223,12 +242,7 @@ export async function prepareDeelInvoiceDocument(
       ownerId,
       image: imageUrl ?? null,
       file: fileUrl ?? null,
-      documentType:
-        match.breakdown_contract_type === 'prepaid_billing'
-          ? DocumentType.Other
-          : match.status === 'refunded'
-            ? DocumentType.CreditInvoice
-            : DocumentType.Invoice,
+      documentType: getDeelDocumentType(match.breakdown_contract_type, match.status),
       serialNumber: match.label,
       // the UTC day of the `issued_at` instant, as Postgres used to cast the raw string
       date: utcDateToTimelessDate(new Date(match.issued_at)),
@@ -493,6 +507,146 @@ export function getDeelChargeDescription(
   return `${heading}${workers}${label ? ` · ${label}` : ''}`;
 }
 
+/** A recorded Deel invoice whose status or amounts Deel has changed since it was recorded */
+export type ChangedDeelInvoice = {
+  /** The invoice as Deel returns it now */
+  invoice: Invoice;
+  /** Its stored invoice record */
+  record: IGetInvoicesByIdsResult;
+};
+
+/** Compares two Deel amounts by value ("1000" is "1000.00"), a missing amount being 0 */
+function isSameAmount(stored: string | null, received: string | null | undefined): boolean {
+  return Number(stored ?? 0) === Number(received ?? 0);
+}
+
+/**
+ * The update that brings a stored Deel invoice record's status and amounts in line with the
+ * invoice Deel returns now, or null when they already are. Only the fields that changed are set.
+ */
+export function getDeelInvoiceRecordChanges(
+  record: IGetInvoicesByIdsResult,
+  invoice: Invoice,
+): IUpdateDeelInvoiceRecordsParams | null {
+  const changes: IUpdateDeelInvoiceRecordsParams = {};
+  if (record.status !== invoice.status) {
+    changes.status = invoice.status;
+  }
+  if (!isSameAmount(record.amount, invoice.amount)) {
+    changes.amount = invoice.amount;
+    if (!record.payment_id) {
+      // a record without a payment carries the invoice amount as its payment total (see
+      // `createDeelInvoiceMatchFromUnmatchedInvoice`)
+      changes.totalPaymentCurrency = invoice.amount;
+    }
+  }
+  if (!isSameAmount(record.total, invoice.total)) {
+    changes.total = invoice.total;
+  }
+  // the update keeps a column whose value is null, so a total or fee that is gone is set to 0
+  if (!isSameAmount(record.vat_total, invoice.vat_total)) {
+    changes.vatTotal = invoice.vat_total ?? '0.00';
+  }
+  if (!isSameAmount(record.deel_fee, invoice.deel_fee)) {
+    changes.deelFee = invoice.deel_fee ?? '0.00';
+  }
+  // Deel sends no payment date for an unpaid invoice; the stored one is kept, as the column is
+  // required
+  if (invoice.paid_at && new Date(invoice.paid_at).getTime() !== record.paid_at.getTime()) {
+    changes.paidAt = invoice.paid_at;
+  }
+  if (record.is_overdue !== invoice.is_overdue) {
+    changes.isOverdue = invoice.is_overdue;
+  }
+
+  return Object.keys(changes).length > 0 ? { id: record.id, ...changes } : null;
+}
+
+/**
+ * The update that carries a Deel invoice's change to its document, or null when the document is
+ * not affected. A document field is set only when the value the invoice record gave it changes,
+ * so a field edited by hand is left alone while Deel's value for it stays the same.
+ *
+ * - The type follows the status: a refunded invoice becomes a credit invoice.
+ * - The VAT is the invoice's VAT total.
+ * - The amount is the invoice amount only on a document without a payment. A paid invoice's
+ *   document carries its payment breakdown's total, which the invoice does not change.
+ */
+export function getDeelDocumentChanges(
+  record: IGetInvoicesByIdsResult,
+  invoice: Invoice,
+): Omit<IUpdateDocumentParams, 'documentId'> | null {
+  const changes: Omit<IUpdateDocumentParams, 'documentId'> = {};
+  const recordedType = getDeelDocumentType(record.contract_type, record.status);
+  const type = getDeelDocumentType(record.contract_type, invoice.status);
+  if (type !== recordedType) {
+    changes.type = type;
+  }
+  if (!record.payment_id && !isSameAmount(record.amount, invoice.amount)) {
+    changes.totalAmount = Number(invoice.amount);
+  }
+  if (!isSameAmount(record.vat_total, invoice.vat_total)) {
+    changes.vatAmount = Number(invoice.vat_total ?? 0);
+  }
+
+  return Object.keys(changes).length > 0 ? changes : null;
+}
+
+export type RefreshedDeelInvoice = {
+  /** The charge of the invoice's document, when the document changed */
+  chargeId: string | null;
+  /** True when the invoice's document was updated too */
+  documentChanged: boolean;
+};
+
+/**
+ * Brings a recorded Deel invoice up to date with Deel: its record's status and amounts and, when
+ * they affect it, its document's type and amounts (see `getDeelDocumentChanges`), in one
+ * transaction.
+ */
+export async function refreshDeelInvoiceRecord(
+  injector: Injector,
+  { invoice, record }: ChangedDeelInvoice,
+): Promise<RefreshedDeelInvoice> {
+  try {
+    const recordChanges = getDeelInvoiceRecordChanges(record, invoice);
+    if (!recordChanges) {
+      return { chargeId: null, documentChanged: false };
+    }
+    const documentChanges = getDeelDocumentChanges(record, invoice);
+    const documentsProvider = injector.get(DocumentsProvider);
+    // loading the document here keeps the update's own cache-invalidating read out of the
+    // transaction; a document deleted since is not recreated
+    const document =
+      documentChanges && record.document_id
+        ? await documentsProvider.getDocumentsByIdLoader.load(record.document_id)
+        : undefined;
+
+    await injector.get(TenantAwareDBClient).transaction(async client => {
+      await injector.get(DeelInvoicesProvider).updateDeelInvoiceRecords(recordChanges, client);
+      if (document && documentChanges) {
+        await documentsProvider.updateDocument(
+          { documentId: document.id, ...documentChanges },
+          client,
+        );
+      }
+    });
+
+    return document
+      ? { chargeId: document.charge_id, documentChanged: true }
+      : { chargeId: null, documentChanged: false };
+  } catch (error) {
+    const message = `Error refreshing Deel invoice ${invoice.id}`;
+    console.error(`${message}: ${error}`);
+    throw new Error(message, { cause: error });
+  }
+}
+
+/**
+ * The Deel invoices to process: the ones not recorded yet, the recorded ones still without a
+ * payment, and the recorded ones whose status or amounts Deel has changed since. Throws when an
+ * invoice belongs to a contract missing from the DB.
+ */
 export async function fetchAndFilterInvoices(injector: Injector) {
   try {
     const invoices = await injector.get(DeelClientProvider).getSalaryInvoices(); // TODO: enable setting up period
@@ -509,6 +663,7 @@ export async function fetchAndFilterInvoices(injector: Injector) {
 
     const newInvoices: Invoice[] = [];
     const unmatchedExistingInvoices: Invoice[] = [];
+    const changedInvoices: ChangedDeelInvoice[] = [];
 
     // validate contract sequentially to prevent Deel API rate limit issues
     for (const invoice of invoices) {
@@ -541,15 +696,17 @@ export async function fetchAndFilterInvoices(injector: Injector) {
           newInvoices.push(invoice);
           return;
         }
+        if (getDeelInvoiceRecordChanges(dbInvoice, invoice)) {
+          changedInvoices.push({ invoice, record: dbInvoice });
+        }
         if (!dbInvoice.payment_id) {
           unmatchedExistingInvoices.push(invoice);
-          return;
         }
         return;
       }),
     );
 
-    return { newInvoices, unmatchedExistingInvoices };
+    return { newInvoices, unmatchedExistingInvoices, changedInvoices };
   } catch (error) {
     const message = 'Error fetching Deel invoices';
     console.error(`${message}: ${error}`);
