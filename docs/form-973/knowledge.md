@@ -184,7 +184,10 @@ Columns: 5%, 6%, 7.5%, 8%, 12%, 16%, מס חברות (regular corporate rate, 23
 | (38) הכנסה חייבת אחרת                        | corp. only               | Everything else (finance income, rent, non-tech income, the non-nexus portion).                                                                                                                                                                                                                                                                                                                                                           |
 | סה"כ                                         | all                      | Column totals.                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
-Cross-check: the total of Part F equals the company's total taxable income (1214) for the year.
+Cross-check: the total of Part F equals the company's total taxable income (1214) for the year. **To
+confirm with the accountant:** the report compares it with the taxable income before offsetting
+carried-forward losses (the figure 1214 and 6111 start from); should it be the income after the
+offsets?
 
 ### Declaration (הצהרה)
 
@@ -269,9 +272,9 @@ The report builder (`report-973/helpers/report-973-input.helper.ts`) adds three 
 it could not read. They are not in `RULES`, because they say nothing about the form's contents:
 
 - `973.books.skipped` (WARNING, F): the books were not read because the owner is not the active
-  business. Part F has no default and the reconciliation is skipped.
-- `973.books.failed` (WARNING, F): the tax computation of the year failed. Part F has no default and
-  the reconciliation is skipped.
+  business. Part F has no default, there is no reconciliation and no other issue about the total.
+- `973.books.failed` (WARNING, F): the tax computation of the year failed. Part F has no default,
+  there is no reconciliation and no other issue about the total.
 - `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
   so field 5 ("ישיר") is left to the profile.
 

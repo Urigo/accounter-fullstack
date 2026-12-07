@@ -1,10 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
-import {
-  withActiveOwnerBooks,
-  type ActiveOwnerBooksSkipReason,
-} from '../../reports/helpers/active-owner-books.helper.js';
+import { withActiveOwnerBooks } from '../../reports/helpers/active-owner-books.helper.js';
 import { loadAnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
 import {
   loadCompanyIdentity,
@@ -17,16 +14,19 @@ import {
   type HeadcountRecord,
 } from '../../salaries/helpers/employer-cost.helper.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
-import { loadForm901aCompetitiveness } from '../../tax-incentives/helpers/form-901a-competitiveness.helper.js';
+import { loadForm901aCompetitiveness } from '../../tax-incentives/helpers/form-901a-sources.helper.js';
 import { statutoryTaxRateOf } from '../../tax-incentives/helpers/tax-incentive-rates.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
-import type { TaxIncentiveRegimeProto } from '../../tax-incentives/types.js';
+import type { TaxIncentivesDerivation } from '../../tax-incentives/types.js';
 import {
+  allowedPartFColumns,
   buildForm973,
+  effectiveArea,
   hasPreferredRegime,
   PART_A_CELLS,
+  PART_F_ROWS,
   partEBaselineYears,
   regimeFamilies,
   type Form973,
@@ -37,6 +37,9 @@ import {
   type PartEMeasure,
   type PartERow,
   type PartERowInput,
+  type PartFColumn,
+  type PartFRow,
+  type RuleId,
 } from '../domain/index.js';
 import { Report973ProfileProvider } from '../providers/report-973-profile.provider.js';
 import type {
@@ -70,7 +73,11 @@ export type Report973BooksOutcome =
       /** `taxAmounts.specialTaxableIncome.amount`: the sort code 991 income. */
       specialTaxableIncomeAmount: number;
     }
-  | { status: 'SKIPPED'; reason: ActiveOwnerBooksSkipReason }
+  /**
+   * The owner is not the active business, so the tax computation (which reads session settings)
+   * cannot run. A request with no active business fails earlier, in the owner check.
+   */
+  | { status: 'SKIPPED' }
   | { status: 'FAILED'; reason: string };
 
 /** The 901א competitiveness result field 5 takes ("ישיר"). */
@@ -84,8 +91,8 @@ export type Report973CompetitivenessOutcome =
 /** Everything the report reads, before any mapping. */
 export interface Report973Data {
   year: number;
-  /** All the owner's regimes (the derivation picks the ones active in `year`). */
-  regimes: readonly TaxIncentiveRegimeProto[];
+  /** What the owner's regimes say about `year`, derived once per request (`taxIncentivesForYear`). */
+  incentives: TaxIncentivesDerivation;
   identity: CompanyIdentity;
   profile: Report973ProfileProto;
   /** The Part E baseline in force: the latest profile baseline up to `year`. */
@@ -133,7 +140,7 @@ export type Report973LoadRuleId = keyof typeof REPORT_973_LOAD_RULES;
 
 /** A finding of the report: a domain issue, or one of {@link REPORT_973_LOAD_RULES}. */
 export interface Report973Issue {
-  ruleId: string;
+  ruleId: RuleId | Report973LoadRuleId;
   severity: Form973Severity;
   message: string;
   path?: string;
@@ -168,9 +175,7 @@ function booksIssues(books: Report973BooksOutcome): Report973Issue[] {
       return [
         loadIssue(
           '973.books.skipped',
-          books.reason === 'NOT_ACTIVE_OWNER'
-            ? 'Part F was not computed from the books: the company is not the active business. Switch to it to compute them, or fill Part F with overrides.'
-            : 'Part F was not computed from the books: the request has no active business.',
+          'Part F was not computed from the books: the company is not the active business. Switch to it to compute them, or fill Part F with overrides.',
         ),
       ];
     case 'FAILED':
@@ -198,16 +203,6 @@ function competitivenessIssues(outcome: Report973CompetitivenessOutcome): Report
 // Mapping
 // ---------------------------------------------------------------------------------------------
 
-type IncentivesDerivation = ReturnType<typeof taxIncentivesForYear>;
-
-/** The regime derivation of the year: the one place the loader and the mapping agree on. */
-export function report973Incentives(
-  regimes: readonly TaxIncentiveRegimeProto[],
-  year: number,
-): IncentivesDerivation {
-  return taxIncentivesForYear(regimes, year);
-}
-
 /**
  * Field 4 (venture capital). The profile has no block for it, so the year is taken from a cell
  * override of `A.f4.year` when one is defined (then the "כן" box follows it), and is otherwise
@@ -226,7 +221,7 @@ function vcInvestmentYearOf(profile: Report973ProfileProto): number | null {
  * are active (the lower rate is the special regime's). No active preferred regime: no rate.
  */
 function statutoryRatesOf(
-  incentives: IncentivesDerivation,
+  incentives: TaxIncentivesDerivation,
   year: number,
 ): { areaA: number | null; other: number | null } {
   const active = incentives.activeRegimes.map(regime => regime.regime);
@@ -301,15 +296,16 @@ function partERows(
  *   profile's.
  * - **Part E**: see `partERows`.
  * - **Part F**: the books' `taxableIncomeAmount` and the sort code 991 income. Without the books
- *   (skipped or failed) both are 0: the loading issue says why, and the reconciliation is
- *   dropped by `assembleReport973`.
+ *   (skipped or failed) both are `null`: the domain places no default and does not reconcile, and
+ *   the loading issue says why.
  * - **Declaration and overrides**: the profile's.
  */
 export function buildReport973Input(data: Report973Data): Form973Input {
   const { year, identity, profile } = data;
-  const incentives = report973Incentives(data.regimes, year);
+  const { incentives } = data;
   const regimes = regimeFamilies(incentives.activeRegimes.map(regime => regime.regime));
   const baseline = data.effectivePartEBaseline?.values ?? {};
+  // without books (skipped or failed) the domain gets `null`: no default, no reconciliation
   const books = data.books.status === 'LOADED' ? data.books : null;
 
   return {
@@ -345,8 +341,8 @@ export function buildReport973Input(data: Report973Data): Form973Input {
       profile.groupFigures,
     ),
     partF: {
-      taxableIncomeAmount: books?.taxableIncomeAmount ?? 0,
-      specialTaxableIncomeAmount: books?.specialTaxableIncomeAmount ?? 0,
+      taxableIncomeAmount: books?.taxableIncomeAmount ?? null,
+      specialTaxableIncomeAmount: books?.specialTaxableIncomeAmount ?? null,
       statutoryRates: statutoryRatesOf(incentives, year),
     },
     declaration: {
@@ -373,15 +369,25 @@ export interface Report973Result {
    * or the books were not read.
    */
   reconciliation: Form973['reconciliation'];
+  /**
+   * The columns each Part F row may use for this company, from its regimes and place of activity
+   * (field 2 after overrides): the domain's `allowedPartFColumns`. A row the company does not file
+   * has none. The other cells of the grid are crossed out on the form.
+   */
+  allowedColumns: Record<PartFRow, PartFColumn[]>;
+  /** The year of the profile the Part E baseline in force came from; `null` when there is none. */
+  effectiveBaselineSourceYear: number | null;
   /** Every issue, errors first: the loading step's, then the form's. */
   issues: Report973Issue[];
 }
 
 /** Builds the form from loaded data and adds the issues of the loading step. */
 export function assembleReport973(data: Report973Data): Report973Result {
-  const incentives = report973Incentives(data.regimes, data.year);
-  const form = buildForm973(buildReport973Input(data));
+  const { incentives } = data;
+  const input = buildReport973Input(data);
+  const form = buildForm973(input);
   const formIssues: Form973Issue[] = form.issues;
+  const area = effectiveArea(input.area, form.parts.A);
   return {
     required: incentives.requiresForm973,
     regimeCodes: regimeFamilies(incentives.activeRegimes.map(regime => regime.regime)).map(
@@ -389,7 +395,11 @@ export function assembleReport973(data: Report973Data): Report973Result {
     ),
     form,
     books: data.books.status,
-    reconciliation: data.books.status === 'LOADED' ? form.reconciliation : null,
+    reconciliation: form.reconciliation,
+    allowedColumns: Object.fromEntries(
+      PART_F_ROWS.map(row => [row, allowedPartFColumns(row, input.regimes, area)]),
+    ) as Record<PartFRow, PartFColumn[]>,
+    effectiveBaselineSourceYear: data.effectivePartEBaseline?.sourceYear ?? null,
     issues: sortReport973Issues([
       ...booksIssues(data.books),
       ...competitivenessIssues(data.competitiveness),
@@ -426,13 +436,13 @@ export async function loadReport973Data(
   ownerId: string,
   year: number,
 ): Promise<Report973Data> {
-  const regimesPromise = injector
+  // the regimes of the year, derived once and shared by the sources that depend on them
+  const incentivesPromise = injector
     .get(TaxIncentivesProvider)
     .getRegimesByOwnerIdLoader.load(ownerId)
-    .then(rows => rows.map(mapTaxIncentiveRegimeRow));
+    .then(rows => taxIncentivesForYear(rows.map(mapTaxIncentiveRegimeRow), year));
 
-  const salariesPromise = regimesPromise.then(async regimes => {
-    const { firstBenefitYear } = report973Incentives(regimes, year);
+  const salariesPromise = incentivesPromise.then(async ({ firstBenefitYear }) => {
     const years =
       firstBenefitYear === null ? [year] : [...partEBaselineYears(firstBenefitYear), year];
     const rows = await injector
@@ -441,9 +451,8 @@ export async function loadReport973Data(
     return rows as Report973SalaryRow[];
   });
 
-  const competitivenessPromise = regimesPromise.then(
-    async (regimes): Promise<Report973CompetitivenessOutcome> => {
-      const incentives = report973Incentives(regimes, year);
+  const competitivenessPromise = incentivesPromise.then(
+    async (incentives): Promise<Report973CompetitivenessOutcome> => {
       const families = regimeFamilies(incentives.activeRegimes.map(regime => regime.regime));
       if (!hasPreferredRegime(families)) {
         return { status: 'NOT_NEEDED' };
@@ -477,7 +486,7 @@ export async function loadReport973Data(
         };
       }
       case 'SKIPPED':
-        return { status: 'SKIPPED', reason: outcome.reason };
+        return { status: 'SKIPPED' };
       case 'FAILED':
         console.error(`The books for the form 973 of ${year} failed:`, outcome.error);
         return {
@@ -488,7 +497,7 @@ export async function loadReport973Data(
   });
 
   const [
-    regimes,
+    incentives,
     identity,
     profileRow,
     effectivePartEBaseline,
@@ -496,7 +505,7 @@ export async function loadReport973Data(
     books,
     competitiveness,
   ] = await Promise.all([
-    regimesPromise,
+    incentivesPromise,
     loadCompanyIdentity(injector, ownerId, year),
     injector.get(Report973ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
     injector.get(Report973ProfileProvider).getLatestPartEBaseline(ownerId, year),
@@ -507,7 +516,7 @@ export async function loadReport973Data(
 
   return {
     year,
-    regimes,
+    incentives,
     identity,
     profile: mapReport973ProfileRow(profileRow, ownerId, year),
     effectivePartEBaseline,

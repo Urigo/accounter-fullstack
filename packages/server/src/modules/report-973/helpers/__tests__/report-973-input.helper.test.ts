@@ -1,15 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import { mapReport973ProfileRow } from '../report-973-profile.helper.js';
 import {
   assembleReport973,
   buildReport973Input,
+  REPORT_973_LOAD_RULES,
   sortReport973Issues,
   type Report973Data,
   type Report973Result,
   type Report973SalaryRow,
 } from '../report-973-input.helper.js';
-import { mapReport973Result } from '../report-973-gql.helper.js';
+import { mapCell, mapReport973Result } from '../report-973-gql.helper.js';
 import type { Report973ProfileProto } from '../../types.js';
 
 const OWNER = '00000000-0000-4000-8000-000000000001';
@@ -47,9 +50,14 @@ const salaries = (year: number, monthly = 10_000, jobPercentage = 100): Report97
     base_salary: monthly,
   }));
 
-const data = (over: Partial<Report973Data> = {}): Report973Data => ({
-  year: YEAR,
-  regimes: [regime()],
+/** `regimes` stands in for `incentives`, which the tests derive from it as the loader does. */
+type DataOverrides = Partial<Omit<Report973Data, 'incentives'>> & {
+  regimes?: TaxIncentiveRegimeProto[];
+};
+
+const data = ({ regimes = [regime()], ...over }: DataOverrides = {}): Report973Data => ({
+  year: over.year ?? YEAR,
+  incentives: taxIncentivesForYear(regimes, over.year ?? YEAR),
   identity: {
     companyName: 'Example Ltd',
     fileNumber: '123456789',
@@ -122,7 +130,7 @@ describe('buildReport973Input', () => {
         regimes: [],
         identity: {},
         competitiveness: { status: 'NOT_NEEDED' },
-        books: { status: 'SKIPPED', reason: 'NOT_ACTIVE_OWNER' },
+        books: { status: 'SKIPPED' },
       }),
     );
     expect(input.regimes).toEqual([]);
@@ -135,9 +143,10 @@ describe('buildReport973Input', () => {
       indirect: null,
     });
     expect(input.partA.regulation10Applied).toBeNull();
+    // no books: the amounts are unknown (null), not zero
     expect(input.partF).toEqual({
-      taxableIncomeAmount: 0,
-      specialTaxableIncomeAmount: 0,
+      taxableIncomeAmount: null,
+      specialTaxableIncomeAmount: null,
       statutoryRates: { areaA: null, other: null },
     });
   });
@@ -369,7 +378,7 @@ describe('assembleReport973', () => {
 
   it('reports that the books were skipped, without a reconciliation', () => {
     const result = assembleReport973(
-      data({ books: { status: 'SKIPPED', reason: 'NOT_ACTIVE_OWNER' } }),
+      data({ books: { status: 'SKIPPED' } }),
     );
     expect(result.books).toBe('SKIPPED');
     expect(result.reconciliation).toBeNull();
@@ -379,6 +388,34 @@ describe('assembleReport973', () => {
     });
     // the report does not invent a total mismatch of its own
     expect(ruleIds(result)).not.toContain('973.partF.totalMismatch');
+    expect(ruleIds(result)).not.toContain('973.partF.reconciliationSkipped');
+    // no books, so no row 36 default
+    expect(cell(result, 'F.r36.c7_5')?.value ?? null).toBeNull();
+  });
+
+  it('does not compare an override of row 36 with books it never read', () => {
+    const result = assembleReport973(
+      data({
+        books: { status: 'SKIPPED' },
+        profile: profile({ cellOverrides: [{ cellId: 'F.r36.c7_5', value: 900_000 }] }),
+      }),
+    );
+    expect(result.reconciliation).toBeNull();
+    expect(ruleIds(result)).not.toContain('973.partF.totalMismatch');
+    expect(ruleIds(result)).not.toContain('973.partF.reconciliationSkipped');
+    expect(cell(result, 'F.r36.c7_5')).toMatchObject({ value: 900_000, source: 'OVERRIDE' });
+  });
+
+  it('adds no reconciliation-skipped note for a technology regime without books', () => {
+    const result = assembleReport973(
+      data({
+        regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
+        books: { status: 'SKIPPED' },
+      }),
+    );
+    expect(ruleIds(result)).toContain('973.partF.technologyRowsPending');
+    expect(ruleIds(result)).not.toContain('973.partF.reconciliationSkipped');
+    expect(result.reconciliation).toBeNull();
   });
 
   it('reports a failed tax computation and a failed competitiveness test', () => {
@@ -500,7 +537,72 @@ describe('mapReport973Result', () => {
     expect(report.booksStatus).toBe('LOADED');
     expect(report.applicableParts.find(found => found.part === 'B')?.status).toBe('NOT_APPLICABLE');
     expect(report.partFRows.find(found => found.row === 36)?.status).toBe('AVAILABLE');
-    expect(report.issues[0]).toMatchObject({ id: `form-973:${OWNER}:${YEAR}:issue:0` });
+  });
+
+  it('keys an issue by its rule, its path and its place among the same ones', () => {
+    const report = mapped();
+    const ids = report.issues.map(found => found.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const first = report.issues[0]!;
+    expect(first.id).toMatch(
+      new RegExp(`^form-973:${OWNER}:${YEAR}:issue:${first.ruleId.replaceAll('.', '\\.')}:.+:0$`),
+    );
+  });
+
+  it('lists the allowed columns of each Part F row, from the regimes and the area', () => {
+    const report = mapped();
+    const row = (number: number) => report.partFRows.find(found => found.row === number);
+    // a preferred enterprise in Area A: the 7.5% column of row 36, not the 16% one
+    expect(row(36)?.allowedColumns).toContain('C7_5');
+    expect(row(36)?.allowedColumns).not.toContain('C16');
+    for (const found of report.partFRows) {
+      expect(found.allowedColumns.every(column => column === column.toUpperCase())).toBe(true);
+    }
+    // every Part F total names the override key of its cell
+    expect(report.partF.totals.find(found => found.column === 'C7_5')?.cellId).toBe('F.total.c7_5');
+    expect(report.partF.totals.find(found => found.column === 'CORP')?.cellId).toBe('F.total.corp');
+  });
+
+  it('has no grand total without books, unless a person placed something', () => {
+    const skipped = mapReport973Result(
+      assembleReport973(data({ books: { status: 'SKIPPED' } })),
+      { ownerId: OWNER, year: YEAR },
+    );
+    expect(skipped.partF.grandTotal).toBeNull();
+    expect(skipped.partF.totals).toEqual([]);
+    const overridden = mapReport973Result(
+      assembleReport973(
+        data({
+          books: { status: 'SKIPPED' },
+          profile: profile({ cellOverrides: [{ cellId: 'F.r36.c7_5', value: 900_000 }] }),
+        }),
+      ),
+      { ownerId: OWNER, year: YEAR },
+    );
+    expect(overridden.partF.grandTotal).toBe(900_000);
+  });
+
+  it('exposes the year the Part E baseline came from', () => {
+    const none = mapped();
+    expect(none.partE.effectiveBaselineSourceYear).toBeNull();
+    const fromProfile = mapReport973Result(
+      assembleReport973(
+        data({
+          salaryRows: salaries(2024),
+          effectivePartEBaseline: { sourceYear: 2023, values: { israelEmployees: 4 } },
+        }),
+      ),
+      { ownerId: OWNER, year: YEAR },
+    );
+    expect(fromProfile.partE.effectiveBaselineSourceYear).toBe(2023);
+  });
+
+  it('refuses a cell that has no layout definition', () => {
+    const result = assembleReport973(data({ salaryRows: salaries(2024) }));
+    const stray = { ...result.form.cells[0]!, id: 'Z.nothere', cellId: 'Z.nothere' };
+    expect(() => mapCell(`form-973:${OWNER}:${YEAR}`, stray, new Map())).toThrow(
+      /no layout definition/,
+    );
   });
 
   it('returns empty parts for a year without a layout', () => {
@@ -511,7 +613,34 @@ describe('mapReport973Result', () => {
     expect(report.version).toBeNull();
     expect(report.partA).toEqual([]);
     expect(report.partE.rows).toEqual([]);
-    expect(report.partF).toMatchObject({ totals: [], grandTotal: 0 });
+    expect(report.partF).toMatchObject({ totals: [], grandTotal: null });
     expect(report.reconciliation).toBeNull();
+  });
+});
+
+describe('REPORT_973_LOAD_RULES and docs/form-973/knowledge.md §5', () => {
+  const doc = readFileSync(
+    new URL('../../../../../../../docs/form-973/knowledge.md', import.meta.url),
+    'utf8',
+  );
+
+  it('lists each loader rule once, with its severity and part', () => {
+    const start = doc.indexOf('\n### Rule IDs');
+    const end = doc.indexOf('\n## 6. ', start);
+    expect(end).toBeGreaterThan(start);
+    const section = doc.slice(start, end);
+    const listed = [...section.matchAll(/^- `(973\.[A-Za-z.]+)` \((\w+), (\w+)\)/gm)].map(match => ({
+      id: match[1],
+      severity: match[2],
+      part: match[3],
+    }));
+    const declared = Object.entries(REPORT_973_LOAD_RULES).map(([id, rule]) => ({
+      id,
+      severity: rule.severity,
+      part: rule.part,
+    }));
+    expect(listed.toSorted((a, b) => a.id!.localeCompare(b.id!))).toEqual(
+      declared.toSorted((a, b) => a.id.localeCompare(b.id)),
+    );
   });
 });

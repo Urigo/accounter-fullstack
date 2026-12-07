@@ -15,10 +15,12 @@ import {
   PART_F_COLUMN_LABELS,
   PART_F_COLUMNS,
   PART_F_ROWS,
+  partFTotalCellId,
   type CellDefinition,
   type Form973Cell,
   type Form973LayoutVersion,
   type Form973Part,
+  type PartFColumn,
 } from '../domain/index.js';
 import type { Report973Result } from './report-973-input.helper.js';
 
@@ -40,6 +42,10 @@ export function mapCell(
   definitions: ReadonlyMap<string, CellDefinition>,
 ): Report973Cell {
   const definition = definitions.get(cell.id);
+  if (!definition) {
+    // the form builds its cells from the layout: a cell with no definition is a bug, not data
+    throw new Error(`Form 973 cell ${cell.id} has no layout definition`);
+  }
   const split = (value: number | string | null) => ({
     number: typeof value === 'number' ? value : null,
     text: typeof value === 'string' ? value : null,
@@ -49,19 +55,40 @@ export function mapCell(
   return {
     id: `${reportId}:cell:${cell.id}`,
     cellId: cell.id,
-    // a cell of a built form always has a definition: the form builds its cells from the layout
-    part: (definition?.part ?? 'A') as GqlPart,
-    label: definition?.label ?? cell.id,
-    footnote: definition?.footnote ?? null,
-    kind: (definition?.kind ?? 'text').toUpperCase() as Report973Cell['kind'],
-    options: definition?.options ? [...definition.options] : null,
-    unit: definition?.unit ?? null,
+    part: definition.part as GqlPart,
+    label: definition.label,
+    footnote: definition.footnote ?? null,
+    kind: definition.kind.toUpperCase() as Report973Cell['kind'],
+    options: definition.options ? [...definition.options] : null,
+    unit: definition.unit ?? null,
     numberValue: value.number,
     textValue: value.text,
     source: cell.source,
     computedNumberValue: computed.number,
     computedTextValue: computed.text,
   };
+}
+
+/** The GraphQL enum value of a Part F column: `c7_5` is `C7_5`. */
+function toGqlColumn(column: PartFColumn): Report973PartFColumn {
+  return column.toUpperCase() as Report973PartFColumn;
+}
+
+/**
+ * Issue keys that do not depend on the order of the list: the rule, the path and the position among
+ * the issues of that rule and path (`<ruleId>:<path or ->:<n>`), so an issue keeps its ID across
+ * refetches while others come and go.
+ */
+function issueIds(
+  issues: Report973Result['issues'],
+): { issue: Report973Result['issues'][number]; key: string }[] {
+  const seen = new Map<string, number>();
+  return issues.map(issue => {
+    const base = `${issue.ruleId}:${issue.path ?? '-'}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return { issue, key: `${base}:${n}` };
+  });
 }
 
 /** The form's cells of a layout version, by ID. */
@@ -99,6 +126,7 @@ export function mapReport973Result(
       id: `${id}:part-f-row:${row}`,
       row,
       status: form.applicableParts.partFRows[row] as Report973PartStatus,
+      allowedColumns: result.allowedColumns[row].map(column => toGqlColumn(column)),
     })),
     header: {
       id: `${id}:header`,
@@ -111,6 +139,7 @@ export function mapReport973Result(
     partA: cells(form.parts.A),
     partE: {
       id: `${id}:part-e`,
+      effectiveBaselineSourceYear: result.effectiveBaselineSourceYear,
       cells: cells(form.parts.E),
       rows: form.partE
         ? PART_E_ROWS.map(row => ({
@@ -132,14 +161,19 @@ export function mapReport973Result(
               : [
                   {
                     id: `${id}:part-f-total:${column}`,
-                    column: column.toUpperCase() as Report973PartFColumn,
+                    cellId: partFTotalCellId(column),
+                    column: toGqlColumn(column),
                     label: PART_F_COLUMN_LABELS[column],
                     amount,
                   },
                 ];
           })
         : [],
-      grandTotal: form.partF?.grandTotal ?? 0,
+      // nothing to show without books, unless a person placed something
+      grandTotal:
+        form.partF && (result.books === 'LOADED' || Object.keys(form.partF.totals).length > 0)
+          ? form.partF.grandTotal
+          : null,
     },
     declaration: cells(form.parts.DECLARATION),
     booksStatus: result.books,
@@ -153,8 +187,8 @@ export function mapReport973Result(
           skipped: result.reconciliation.skipped,
         }
       : null,
-    issues: result.issues.map((issue, index) => ({
-      id: `${id}:issue:${index}`,
+    issues: issueIds(result.issues).map(({ issue, key }) => ({
+      id: `${id}:issue:${key}`,
       ruleId: issue.ruleId,
       severity: issue.severity,
       message: issue.message,
