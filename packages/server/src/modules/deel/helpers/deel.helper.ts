@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import type { PoolClient } from 'pg';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import {
   addDaysToTimelessDate,
@@ -41,6 +42,12 @@ import type {
   IInsertDeelInvoiceRecordsParams,
   IUpdateDeelInvoiceRecordsParams,
 } from '../types.js';
+import {
+  insertDeelMiscExpenses,
+  PREPAID_BILLING_CONTRACT_TYPE,
+  type DeelBookkeepingSettings,
+  type DeelMiscExpense,
+} from './deel-bookkeeping.helper.js';
 
 /**
  * The Deel business of a tenant whose Deel integration has none set: the one the Deel documents
@@ -49,15 +56,29 @@ import type {
 export const DEFAULT_DEEL_BUSINESS_ID = '8d34f668-7233-4ce3-9c9c-82550b0839ff';
 
 /**
+ * The accounts the Deel sync books to, from the tenant's Deel integration: its business (see
+ * `getDeelBusinessId`), and the tax categories credits are booked to, each null while not set.
+ * The provider statuses are read once per operation.
+ */
+export async function getDeelBookkeepingSettings(
+  injector: Injector,
+): Promise<DeelBookkeepingSettings> {
+  const statuses = await injector.get(ProviderCredentialsProvider).getProviderStatuses();
+  const deel = statuses.find(status => status.provider === 'deel');
+  return {
+    deelBusinessId: deel?.businessId ?? DEFAULT_DEEL_BUSINESS_ID,
+    prepaidCreditsTaxCategoryId: deel?.prepaidCreditsTaxCategoryId ?? null,
+    feesTaxCategoryId: deel?.feesTaxCategoryId ?? null,
+  };
+}
+
+/**
  * The business that represents Deel in the tenant's books: the one set on the tenant's Deel
  * integration (`provider_credentials.business_id`), or `DEFAULT_DEEL_BUSINESS_ID` while none is.
  * The provider statuses are read once per operation.
  */
 export async function getDeelBusinessId(injector: Injector): Promise<string> {
-  const statuses = await injector.get(ProviderCredentialsProvider).getProviderStatuses();
-  return (
-    statuses.find(status => status.provider === 'deel')?.businessId ?? DEFAULT_DEEL_BUSINESS_ID
-  );
+  return (await getDeelBookkeepingSettings(injector)).deelBusinessId;
 }
 
 export function isDeelDocument(
@@ -229,7 +250,7 @@ export function getDeelDocumentType(
   contractType: string | null | undefined,
   status: string,
 ): DocumentType {
-  if (contractType === 'prepaid_billing') {
+  if (contractType === PREPAID_BILLING_CONTRACT_TYPE) {
     return DocumentType.Other;
   }
   if (status === 'refunded') {
@@ -503,7 +524,7 @@ export function getDeelChargeDescription(
   const workerRows = rows.filter(
     ({ row, invoice }) =>
       !isDeelFeeRow(row, invoice) &&
-      row.contract_type !== 'prepaid_billing' &&
+      row.contract_type !== PREPAID_BILLING_CONTRACT_TYPE &&
       !NON_WORKER_BILLING_TYPES.includes(invoice?.billing_type ?? ''),
   );
   const isFeesOnly =
@@ -974,17 +995,30 @@ export type UpdatedDeelInvoice = {
   formerChargeId: string | null;
   /** True when this call created the charge */
   isNewCharge: boolean;
+  /**
+   * For a credits purchase, whether its document was made an `OTHER` document with its entries
+   * (`booked`), and the type the document had before; null for any other invoice
+   */
+  creditsPurchase: { booked: boolean; documentType: string | null } | null;
 };
 
 /**
  * Records the payment of a Deel invoice recorded earlier without one: moves its document to the
- * payment's charge (created in the same transaction when `target` asks for a new one) and stores
- * the payment breakdown on its invoice record, in one transaction.
+ * payment's charge (created in the same transaction when `target` asks for a new one, with the
+ * entries it asks for) and stores the payment breakdown on its invoice record, in one transaction.
+ *
+ * The payment breakdown is what tells a prepaid credits purchase apart, so an earlier sync recorded
+ * one as an `INVOICE` document. While its document is still that invoice, it becomes an `OTHER`
+ * document, as a new purchase is recorded, and `creditsPurchase` (its entries, see
+ * `getCreditPurchaseBookings`) is booked on the charge, in the same transaction; with no entries
+ * to book, the document stays an invoice, so that the purchase does not leave the books. A
+ * document of any other type was changed by hand and is left as it is, with nothing booked.
  */
 export async function updateDeelInvoiceRecord(
   injector: Injector,
   match: DeelInvoiceMatch,
   target: DeelInvoiceChargeTarget,
+  creditsPurchase: readonly DeelMiscExpense[] = [],
 ): Promise<UpdatedDeelInvoice> {
   try {
     const invoicesProvider = injector.get(DeelInvoicesProvider);
@@ -1001,35 +1035,42 @@ export async function updateDeelInvoiceRecord(
     // cache-invalidating read out of the transaction
     const document = await documentsProvider.getDocumentsByIdLoader.load(documentId);
     const currentChargeId = document?.charge_id ?? null;
+    const documentType = document?.type ?? null;
+    const isCreditsPurchase = match.breakdown_contract_type === PREPAID_BILLING_CONTRACT_TYPE;
+    const bookCreditsPurchase =
+      isCreditsPurchase && documentType === DocumentType.Invoice && creditsPurchase.length > 0;
     const ownerId =
-      'newCharge' in target
+      'newCharge' in target || bookCreditsPurchase
         ? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId
         : null;
 
     return await injector.get(TenantAwareDBClient).transaction(async client => {
-      let chargeId: string;
-      if ('chargeId' in target) {
-        chargeId = target.chargeId;
-      } else {
-        const charge = await injector
-          .get(ChargesProvider)
-          .generateCharge({ ownerId, userDescription: target.newCharge.userDescription }, client);
-        if (!charge?.id) {
-          throw new Error(`Failed to create a charge for Deel invoice ${match.id}`);
-        }
-        chargeId = charge.id;
-      }
+      const chargeId = await resolveDeelChargeTarget(injector, client, target, {
+        ownerId,
+        invoiceId: match.id,
+      });
 
-      await documentsProvider.updateDocument({ documentId, chargeId }, client);
+      await documentsProvider.updateDocument(
+        { documentId, chargeId, ...(bookCreditsPurchase ? { type: DocumentType.Other } : {}) },
+        client,
+      );
       await invoicesProvider.updateDeelInvoiceRecords(
         convertMatchToPartialDeelInvoiceRecord(match),
         client,
       );
+      if (bookCreditsPurchase) {
+        await insertDeelMiscExpenses(injector, client, {
+          chargeId,
+          ownerId,
+          expenses: creditsPurchase,
+        });
+      }
 
       return {
         chargeId,
         formerChargeId: currentChargeId && currentChargeId !== chargeId ? currentChargeId : null,
         isNewCharge: !('chargeId' in target),
+        creditsPurchase: isCreditsPurchase ? { booked: bookCreditsPurchase, documentType } : null,
       };
     });
   } catch (error) {
@@ -1045,8 +1086,38 @@ export async function updateDeelInvoiceRecord(
 /** The charge a Deel invoice's document goes on */
 export type DeelInvoiceChargeTarget =
   | { chargeId: string }
-  /** A charge created in the same transaction as the invoice's records */
-  | { newCharge: { userDescription: string } };
+  /**
+   * A charge created in the same transaction as the invoice's records, with `expenses` booked on
+   * it (the credits its receipt used, see `getReceiptCreditBookings`)
+   */
+  | { newCharge: { userDescription: string; expenses?: readonly DeelMiscExpense[] } };
+
+/**
+ * The charge `target` names, inside the transaction of `client`: the given one, or one created
+ * there, owned by `ownerId`, with the entries the target asks for.
+ */
+async function resolveDeelChargeTarget(
+  injector: Injector,
+  client: PoolClient,
+  target: DeelInvoiceChargeTarget,
+  { ownerId, invoiceId }: { ownerId: string | null; invoiceId: string },
+): Promise<string> {
+  if ('chargeId' in target) {
+    return target.chargeId;
+  }
+  const charge = await injector
+    .get(ChargesProvider)
+    .generateCharge({ ownerId, userDescription: target.newCharge.userDescription }, client);
+  if (!charge?.id) {
+    throw new Error(`Failed to create a charge for Deel invoice ${invoiceId}`);
+  }
+  await insertDeelMiscExpenses(injector, client, {
+    chargeId: charge.id,
+    ownerId,
+    expenses: target.newCharge.expenses ?? [],
+  });
+  return charge.id;
+}
 
 export type InsertedDeelInvoice = {
   documentId: string;
@@ -1060,12 +1131,15 @@ export type InsertedDeelInvoice = {
 
 /**
  * Records a Deel invoice that has no invoice record yet. Its document and its invoice record are
- * written in one transaction, with the charge when `target` asks for a new one, so a failure leaves
- * none of them behind. The file is downloaded and uploaded before the transaction opens.
+ * written in one transaction, with the charge when `target` asks for a new one and the invoice's
+ * own `expenses` (a credits purchase, see `getCreditPurchaseBookings`) on the charge it goes on,
+ * so a failure leaves none of them behind. The file is downloaded and uploaded before the
+ * transaction opens.
  *
  * Safe to repeat: when the invoice already has a document (left by a sync that failed between the
  * two writes, before they shared a transaction), no second document is created. The invoice record
- * links the existing document (the oldest, when there are several), which stays on its charge.
+ * links the existing document (the oldest, when there are several), which stays on its charge, and
+ * nothing is booked: a charge an earlier sync recorded is never back-filled.
  *
  * A new document is issued by `deelBusinessId`, the tenant's Deel business (see
  * `getDeelBusinessId`).
@@ -1075,6 +1149,7 @@ export async function insertDeelInvoiceRecord(
   match: DeelInvoiceMatch,
   target: DeelInvoiceChargeTarget,
   deelBusinessId: string,
+  expenses: readonly DeelMiscExpense[] = [],
 ): Promise<InsertedDeelInvoice> {
   try {
     const invoicesProvider = injector.get(DeelInvoicesProvider);
@@ -1103,18 +1178,10 @@ export async function insertDeelInvoiceRecord(
     const document = await prepareDeelInvoiceDocument(injector, match, { ownerId, deelBusinessId });
 
     return await injector.get(TenantAwareDBClient).transaction(async client => {
-      let chargeId: string;
-      if ('chargeId' in target) {
-        chargeId = target.chargeId;
-      } else {
-        const charge = await injector
-          .get(ChargesProvider)
-          .generateCharge({ ownerId, userDescription: target.newCharge.userDescription }, client);
-        if (!charge?.id) {
-          throw new Error(`Failed to create a charge for Deel invoice ${match.id}`);
-        }
-        chargeId = charge.id;
-      }
+      const chargeId = await resolveDeelChargeTarget(injector, client, target, {
+        ownerId,
+        invoiceId: match.id,
+      });
 
       const [insertedDocument] = await injector
         .get(DocumentsProvider)
@@ -1127,6 +1194,8 @@ export async function insertDeelInvoiceRecord(
         convertMatchToDeelInvoiceRecord(match, insertedDocument.id),
         client,
       );
+
+      await insertDeelMiscExpenses(injector, client, { chargeId, ownerId, expenses });
 
       return {
         documentId: insertedDocument.id,
