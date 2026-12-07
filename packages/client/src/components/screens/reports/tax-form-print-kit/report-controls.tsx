@@ -13,28 +13,15 @@ type Props = {
   onYearChange: (year: number) => void;
   /** The years to pick from, latest first (each form has its own first year) */
   years: readonly number[];
-  /**
-   * The companies the report can be run for. The picker shows only when there is more than one
-   * and `onOwnerChange` is set; a report that always runs for the active business omits both.
-   */
-  owners?: readonly { id: string; name: string }[];
-  ownerId?: string;
-  onOwnerChange?: (ownerId: string) => void;
   /** Further controls of the report, after the year */
   children?: ReactNode;
 };
 
-/** The company (when there is a choice) and the tax year to report on. On screen only */
-export function ReportControls({
-  year,
-  onYearChange,
-  years,
-  owners,
-  ownerId,
-  onOwnerChange,
-  children,
-}: Props): ReactElement {
-  const showOwners = onOwnerChange != null && owners != null && owners.length > 1;
+/**
+ * The tax year to report on, and any further controls of the report. On screen only. The forms of
+ * the kit run on the active business, so there is no company picker.
+ */
+export function ReportControls({ year, onYearChange, years, children }: Props): ReactElement {
   return (
     <div
       data-testid="report-controls"
@@ -55,24 +42,6 @@ export function ReportControls({
           </SelectContent>
         </Select>
       </div>
-
-      {showOwners && (
-        <div className="space-y-1.5">
-          <Label>Company</Label>
-          <Select value={ownerId} onValueChange={onOwnerChange}>
-            <SelectTrigger className="w-56">
-              <SelectValue placeholder="Select a company" />
-            </SelectTrigger>
-            <SelectContent>
-              {owners.map(owner => (
-                <SelectItem key={owner.id} value={owner.id}>
-                  {owner.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
 
       {children}
     </div>

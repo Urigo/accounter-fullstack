@@ -22,8 +22,13 @@ type SheetProps = {
    * `data-compact` for tests.
    */
   compact?: boolean;
-  /** Extra classes on the page, e.g. a class naming the form */
+  /** Extra classes on the page, e.g. a class naming the form. They win over the page's own */
   className?: string;
+  /**
+   * Starts a new printed page: a form that prints on more than one page stacks one sheet per page,
+   * and every sheet after the first sets this. On screen it also leaves a gap above the sheet.
+   */
+  breakBefore?: boolean;
   children: ReactNode;
 };
 
@@ -35,6 +40,7 @@ export function FormSheet({
   testId,
   compact = false,
   className,
+  breakBefore = false,
   children,
 }: SheetProps): ReactElement {
   return (
@@ -44,8 +50,9 @@ export function FormSheet({
       data-testid={testId}
       data-compact={compact}
       className={cn(
-        className,
         'mx-auto w-full max-w-[210mm] rounded-xl border border-gray-200 bg-white p-8 text-gray-900 shadow-sm [print-color-adjust:exact] print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none',
+        breakBefore && 'mt-6 print:mt-0 print:break-before-page',
+        className,
       )}
     >
       {children}
@@ -192,25 +199,34 @@ const SIGNATURE_COLUMNS: Record<number, string> = {
   6: 'grid-cols-6',
 };
 
+type SignatureField = { label: string; above?: ReactNode };
+
+/** From 2 to 6 fields, in reading order (the sheet is right to left): the grid has no more columns */
+export type SignatureFields =
+  | readonly [SignatureField, SignatureField]
+  | readonly [SignatureField, SignatureField, SignatureField]
+  | readonly [SignatureField, SignatureField, SignatureField, SignatureField]
+  | readonly [SignatureField, SignatureField, SignatureField, SignatureField, SignatureField]
+  | readonly [
+      SignatureField,
+      SignatureField,
+      SignatureField,
+      SignatureField,
+      SignatureField,
+      SignatureField,
+    ];
+
 /**
  * The row of lines to sign on (date, name, signature, stamp...), each with its caption under it.
  * A field can carry content above its line, such as a choice of role.
  */
-export function FormSignatureRow({
-  fields,
-}: {
-  /** From 2 to 6 fields, in reading order (the sheet is right to left) */
-  fields: readonly { label: string; above?: ReactNode }[];
-}): ReactElement {
+export function FormSignatureRow({ fields }: { fields: SignatureFields }): ReactElement {
   return (
     <div
-      className={cn(
-        'grid items-end gap-3 text-center text-xs',
-        SIGNATURE_COLUMNS[fields.length] ?? 'grid-cols-4',
-      )}
+      className={cn('grid items-end gap-3 text-center text-xs', SIGNATURE_COLUMNS[fields.length])}
     >
-      {fields.map(field => (
-        <div key={field.label}>
+      {fields.map((field, index) => (
+        <div key={index}>
           {field.above}
           <Blank className="w-full" />
           <div>{field.label}</div>
@@ -281,11 +297,70 @@ export function FormRow({
   );
 }
 
-/** A text cell: the value over a line, centred. Empty when there is no value */
-export function FormTextCell({ children }: { children?: ReactNode }): ReactElement {
+/** The diagonal cross the official form draws over a cell that may not hold a value */
+function CrossedOut(): ReactElement {
   return (
-    <td className="px-2 align-middle text-xs">
-      <div className="min-h-5 border-b border-gray-900 text-center font-semibold">{children}</div>
+    <svg
+      aria-hidden
+      className="pointer-events-none absolute inset-0 size-full text-gray-900"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+    >
+      <line
+        x1="0"
+        y1="0"
+        x2="100"
+        y2="100"
+        stroke="currentColor"
+        vectorEffect="non-scaling-stroke"
+      />
+      <line
+        x1="0"
+        y1="100"
+        x2="100"
+        y2="0"
+        stroke="currentColor"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
+type CellExtras = {
+  /** `data-testid` of the cell */
+  testId?: string;
+  /**
+   * The form does not allow a value here: the cell is empty and crossed out with a diagonal X, as
+   * on the official form.
+   */
+  crossed?: boolean;
+  /** On-screen annotation of the cell (such as a dot for an overridden value); never printed */
+  marker?: ReactNode;
+};
+
+function CellMarker({ marker }: { marker: ReactNode }): ReactElement | null {
+  return marker == null ? null : <span className="print:hidden">{marker}</span>;
+}
+
+/** A text cell: the value over a line, centred. Empty when there is no value */
+export function FormTextCell({
+  testId,
+  crossed = false,
+  marker,
+  className,
+  children,
+}: CellExtras & { className?: string; children?: ReactNode }): ReactElement {
+  return (
+    <td
+      data-testid={testId}
+      data-crossed={crossed || undefined}
+      className={cn('px-2 align-middle text-xs', crossed && 'relative')}
+    >
+      <div className={cn('min-h-5 border-b border-gray-900 text-center font-semibold', className)}>
+        {crossed ? null : children}
+        {crossed ? null : <CellMarker marker={marker} />}
+      </div>
+      {crossed && <CrossedOut />}
     </td>
   );
 }
@@ -299,20 +374,27 @@ export function FormNumberCell({
   value,
   kind = 'amount',
   total = false,
-}: {
+  testId,
+  crossed = false,
+  marker,
+}: CellExtras & {
   value: number | null | undefined;
   kind?: 'amount' | 'percent';
   /** The total row: bold, over a double line */
   total?: boolean;
 }): ReactElement {
   let content: ReactNode;
-  if (value == null) {
-    content = total ? <>&nbsp;</> : null;
+  if (crossed || value == null) {
+    content = total && !crossed ? <>&nbsp;</> : null;
   } else {
     content = kind === 'percent' ? formatFormPercent(value) : formatFormAmount(value);
   }
   return (
-    <td className="px-2 align-middle text-xs">
+    <td
+      data-testid={testId}
+      data-crossed={crossed || undefined}
+      className={cn('px-2 align-middle text-xs', crossed && 'relative')}
+    >
       <div
         dir="ltr"
         className={cn(
@@ -321,7 +403,9 @@ export function FormNumberCell({
         )}
       >
         {content}
+        {crossed ? null : <CellMarker marker={marker} />}
       </div>
+      {crossed && <CrossedOut />}
     </td>
   );
 }

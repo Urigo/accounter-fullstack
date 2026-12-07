@@ -1,5 +1,5 @@
 import React, { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
@@ -34,13 +34,14 @@ const page = (props: PageProps = {}) => (
 );
 
 describe('PrintableReportPage', () => {
-  let printSpy: ReturnType<typeof vi.fn>;
-  let confirmSpy: ReturnType<typeof vi.fn>;
+  let printSpy: MockInstance<typeof window.print>;
+  let confirmSpy: MockInstance<typeof window.confirm>;
   beforeEach(() => {
-    printSpy = vi.fn();
-    confirmSpy = vi.fn();
-    window.print = printSpy as unknown as typeof window.print;
-    window.confirm = confirmSpy as unknown as typeof window.confirm;
+    // happy-dom has no print() or confirm() to spy on
+    window.print ??= () => undefined;
+    window.confirm ??= () => true;
+    printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     document.title = 'Accounter';
   });
   afterEach(() => {

@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   Blank,
@@ -37,6 +38,36 @@ describe('FormSheet', () => {
     expect(sheet.className).toContain('print:border-0');
     expect(sheet.className).toContain('print:shadow-none');
     expect(sheet.textContent).toBe('content');
+  });
+
+  it('lets the caller\'s classes win over the page\'s own', async () => {
+    const el = await render(
+      <FormSheet testId="sheet" className="max-w-none p-0">
+        x
+      </FormSheet>,
+    );
+    const { className } = byTestId(el, 'sheet');
+    expect(className).toContain('max-w-none');
+    expect(className).not.toContain('max-w-[210mm]');
+    expect(className).toContain('p-0');
+    expect(className).not.toContain('p-8');
+  });
+
+  it('starts a new printed page, with a gap on screen, only when asked', async () => {
+    const el = await render(
+      <>
+        <FormSheet testId="first">1</FormSheet>
+        <FormSheet testId="second" breakBefore>
+          2
+        </FormSheet>
+      </>,
+    );
+    expect(byTestId(el, 'first').className).not.toContain('break-before-page');
+    expect(byTestId(el, 'first').className).not.toContain('mt-6');
+    const second = byTestId(el, 'second').className;
+    expect(second).toContain('print:break-before-page');
+    expect(second).toContain('mt-6');
+    expect(second).toContain('print:mt-0');
   });
 
   it('marks a compact page', async () => {
@@ -164,6 +195,7 @@ describe('FormSignatureRow', () => {
       'חתימה',
     ]);
     expect(row.querySelectorAll('span.border-b')).toHaveLength(3);
+    expect(row.children).toHaveLength(3);
     expect(byTestId(el, 'role').parentElement?.children[1].tagName).toBe('SPAN');
   });
 });
@@ -283,5 +315,82 @@ describe('number and text cells', () => {
     expect(cellDiv(el).textContent).toBe('גרמניה');
     expect(cellDiv(el).className).toContain('text-center');
     expect(cellDiv(el).className).toContain('border-b');
+  });
+});
+
+describe('cell options', () => {
+  const inRow = (cell: ReactElement) => (
+    <table>
+      <tbody>
+        <tr>{cell}</tr>
+      </tbody>
+    </table>
+  );
+
+  it('takes a test id, and an extra class on the text', async () => {
+    const el = await render(
+      inRow(
+        <FormTextCell testId="text-cell" className="text-start">
+          x
+        </FormTextCell>,
+      ),
+    );
+    expect(byTestId(el, 'text-cell').querySelector('div')?.className).toContain('text-start');
+    cleanup();
+    const number = await render(inRow(<FormNumberCell testId="number-cell" value={5} />));
+    expect(byTestId(number, 'number-cell').textContent).toBe('5');
+  });
+
+  it('crosses out a number cell and leaves it empty, whatever the value', async () => {
+    const el = await render(
+      inRow(<FormNumberCell testId="c" value={1234} crossed marker={<i>dot</i>} />),
+    );
+    const cell = byTestId(el, 'c');
+    expect(cell.getAttribute('data-crossed')).toBe('true');
+    expect(cell.textContent).toBe('');
+    expect(cell.className).toContain('relative');
+    const cross = cell.querySelector('svg')!;
+    expect(cross.getAttribute('aria-hidden')).toBe('true');
+    expect(cross.querySelectorAll('line')).toHaveLength(2);
+  });
+
+  it('crosses out a text cell and a total cell', async () => {
+    const text = await render(
+      inRow(
+        <FormTextCell testId="t" crossed>
+          hidden
+        </FormTextCell>,
+      ),
+    );
+    expect(byTestId(text, 't').textContent).toBe('');
+    expect(byTestId(text, 't').querySelector('svg')).not.toBeNull();
+    cleanup();
+    const total = await render(inRow(<FormNumberCell testId="n" value={null} total crossed />));
+    expect(byTestId(total, 'n').querySelector('svg')).not.toBeNull();
+    expect(byTestId(total, 'n').textContent).toBe('');
+  });
+
+  it('does not cross out a cell by default', async () => {
+    const el = await render(inRow(<FormNumberCell testId="n" value={1} />));
+    expect(byTestId(el, 'n').getAttribute('data-crossed')).toBeNull();
+    expect(byTestId(el, 'n').querySelector('svg')).toBeNull();
+  });
+
+  it('shows a marker on screen only, beside the value', async () => {
+    const el = await render(
+      inRow(
+        <>
+          <FormNumberCell testId="n" value={1000} marker={<b data-testid="dot">dot</b>} />
+          <FormTextCell testId="t" marker={<b data-testid="dot2">dot</b>}>
+            x
+          </FormTextCell>
+        </>,
+      ),
+    );
+    for (const id of ['dot', 'dot2']) {
+      const dot = byTestId(el, id);
+      expect(dot.parentElement?.className).toContain('print:hidden');
+    }
+    expect(byTestId(el, 'n').textContent).toBe('1,000dot');
   });
 });
