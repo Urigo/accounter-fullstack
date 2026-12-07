@@ -9,6 +9,7 @@ import { Checkbox } from '../ui/checkbox.js';
 import type { DateProps } from './cells/date.js';
 import {
   Amount,
+  BankDeposit,
   BusinessTrip,
   Counterparty,
   DateCell,
@@ -125,9 +126,10 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   {
     accessorKey: 'taxCategory.taxCategory.name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Tax Category / Trip" />,
-    // The business trip, when the charge belongs to one, is a line under the tax category.
+    // The business trip, when the charge belongs to one, is a line under the tax category; so is
+    // a bank deposit charge's deposit, or a warning when it is not assigned to one yet.
     cell: ({ row }) =>
-      row.original.taxCategory || row.original.businessTrip ? (
+      row.original.taxCategory || row.original.businessTrip || row.original.bankDeposit ? (
         <div className="flex flex-col gap-1">
           {row.original.taxCategory && <TaxCategory {...row.original.taxCategory} />}
           {row.original.businessTrip && (
@@ -135,6 +137,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
               Trip: <BusinessTrip {...row.original.businessTrip} />
             </span>
           )}
+          {row.original.bankDeposit && <BankDeposit {...row.original.bankDeposit} />}
         </div>
       ) : null,
   },
