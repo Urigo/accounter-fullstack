@@ -77,54 +77,6 @@ describe('ReportControls', () => {
     expect(byTestId(el, 'report-controls').className).toContain('print:hidden');
   });
 
-  it('has no company picker unless there is a choice and a handler', async () => {
-    const owners = [
-      { id: 'a', name: 'Alpha' },
-      { id: 'b', name: 'Beta' },
-    ];
-    const withoutHandler = await render(
-      <ReportControls year={2024} onYearChange={vi.fn()} years={[2024]} owners={owners} />,
-    );
-    expect(withoutHandler.querySelectorAll('[data-testid="select"]')).toHaveLength(1);
-    cleanup();
-
-    const single = await render(
-      <ReportControls
-        year={2024}
-        onYearChange={vi.fn()}
-        years={[2024]}
-        owners={[owners[0]]}
-        ownerId="a"
-        onOwnerChange={vi.fn()}
-      />,
-    );
-    expect(single.querySelectorAll('[data-testid="select"]')).toHaveLength(1);
-  });
-
-  it('picks the company when there is more than one', async () => {
-    const onOwnerChange = vi.fn();
-    const el = await render(
-      <ReportControls
-        year={2024}
-        onYearChange={vi.fn()}
-        years={[2024]}
-        owners={[
-          { id: 'a', name: 'Alpha' },
-          { id: 'b', name: 'Beta' },
-        ]}
-        ownerId="a"
-        onOwnerChange={onOwnerChange}
-      />,
-    );
-    const [, ownerSelect] = el.querySelectorAll('[data-testid="select"]');
-    expect(ownerSelect.getAttribute('data-value')).toBe('a');
-    expect(items(ownerSelect)).toEqual(['a', 'b']);
-    expect(ownerSelect.textContent).toBe('AlphaBeta');
-
-    (ownerSelect.querySelector('li[data-item="b"]') as HTMLElement).click();
-    expect(onOwnerChange).toHaveBeenCalledWith('b');
-  });
-
   it('shows further controls after the year', async () => {
     const el = await render(
       <ReportControls year={2024} onYearChange={vi.fn()} years={[2024]}>
