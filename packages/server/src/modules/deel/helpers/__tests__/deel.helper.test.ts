@@ -28,11 +28,13 @@ import {
   getDeelDocumentChanges,
   getDeelDocumentType,
   getDeelInvoiceRecordChanges,
+  getDeelInvoicesIssuedOn,
   refreshDeelInvoiceRecord,
   type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
-import type { IGetInvoicesByIdsResult } from '../../types.js';
+import type { TimelessDateString } from '../../../../shared/types/index.js';
+import type { IGetInvoicesByIdsResult, IGetInvoicesByIssueDatesResult } from '../../types.js';
 import { DocumentType } from '../../../../shared/enums.js';
 
 vi.mock('../../../documents/helpers/upload.helper.js', () => ({
@@ -346,7 +348,8 @@ describe('insertDeelInvoiceRecord', () => {
   const invoiceMatch = match({
     id: 'invoice-1',
     label: 'INV-0001',
-    issued_at: '2025-11-30T10:00:00.000Z',
+    // 1 December in Jerusalem, still 30 November in UTC
+    issued_at: '2025-11-30T22:30:00.000Z',
     status: 'paid',
     vat_total: null,
     breakdown_payment_currency: 'USD',
@@ -457,6 +460,8 @@ describe('insertDeelInvoiceRecord', () => {
             // issued by the tenant's Deel business to its owner
             creditorId: DEEL_BUSINESS,
             debtorId: 'owner-1',
+            // dated on the tenant's day of the issue instant
+            date: '2025-12-01',
           }),
         ],
       },
@@ -1063,5 +1068,38 @@ describe('fetchAndFilterInvoices', () => {
       { invoice: refunded.invoice, record: refunded.record },
       { invoice: unpaid.invoice, record: unpaid.record },
     ]);
+  });
+});
+
+describe('getDeelInvoicesIssuedOn', () => {
+  it("finds the records issued on the tenant's day, and the older ones dated by their UTC day", async () => {
+    const record = (id: string, issuedAt: string) =>
+      ({ id, issued_at: new Date(issuedAt) }) as IGetInvoicesByIssueDatesResult;
+    const records = [
+      // 1 December in Jerusalem (UTC+2), 30 November in UTC: dated by the tenant's day
+      record('tenant-day', '2025-11-30T22:30:00.000Z'),
+      // 2 December in Jerusalem, 1 December in UTC: an older record, dated by its UTC day
+      record('utc-day', '2025-12-01T23:00:00.000Z'),
+      // 30 November on both
+      record('day-before', '2025-11-30T21:00:00.000Z'),
+    ];
+    const getInvoicesByIssueDates = vi.fn(async () => records);
+    const injector = {
+      get: (token: unknown) => {
+        if (token === DeelInvoicesProvider) {
+          return { getInvoicesByIssueDates };
+        }
+        throw new Error(`Unexpected provider requested: ${String(token)}`);
+      },
+    } as unknown as Injector;
+
+    const issued = await getDeelInvoicesIssuedOn(injector, '2025-12-01' as TimelessDateString);
+
+    // from the start of the tenant's day to the end of the UTC day
+    expect(getInvoicesByIssueDates).toHaveBeenCalledWith(
+      new Date('2025-11-30T22:00:00.000Z'),
+      new Date('2025-12-01T23:59:59.999Z'),
+    );
+    expect(issued.map(({ id }) => id)).toEqual(['tenant-day', 'utc-day']);
   });
 });

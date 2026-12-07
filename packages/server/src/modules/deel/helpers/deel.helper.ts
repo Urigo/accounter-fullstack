@@ -5,10 +5,15 @@ import {
   addDaysToTimelessDate,
   hashStringToInt,
   instantToTimelessDate,
+  timelessDateToTenantInstant,
   timelessDateToUtcDate,
   utcDateToTimelessDate,
 } from '../../../shared/helpers/index.js';
-import type { LedgerProto, StrictLedgerProto } from '../../../shared/types/index.js';
+import type {
+  LedgerProto,
+  StrictLedgerProto,
+  TimelessDateString,
+} from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { DeelClientProvider } from '../../app-providers/deel/deel-client.provider.js';
 import type {
@@ -32,6 +37,7 @@ import { DeelInvoicesProvider } from '../providers/deel-invoices.provider.js';
 import type {
   IGetEmployeeIDsByContractIdsResult,
   IGetInvoicesByIdsResult,
+  IGetInvoicesByIssueDatesResult,
   IInsertDeelInvoiceRecordsParams,
   IUpdateDeelInvoiceRecordsParams,
 } from '../types.js';
@@ -68,6 +74,32 @@ export function isDeelDocument(
   return isDeelSide && isFinancialDocument;
 }
 
+/**
+ * The Deel invoice records a Deel document dated `date` may come from. A document is dated on the
+ * tenant's calendar day of its invoice's `issued_at` instant. Documents recorded before that was
+ * so carry the UTC day of an `issued_at` that was stored 7 hours late, so a record whose stored
+ * `issued_at` falls on `date` in UTC is one of them too.
+ */
+export async function getDeelInvoicesIssuedOn(
+  injector: Injector,
+  date: TimelessDateString,
+): Promise<IGetInvoicesByIssueDatesResult[]> {
+  const nextDate = addDaysToTimelessDate(date, 1);
+  const tenantDayStart = timelessDateToTenantInstant(date);
+  const tenantDayEnd = timelessDateToTenantInstant(nextDate);
+  const utcDayStart = timelessDateToUtcDate(date);
+  const utcDayEnd = timelessDateToUtcDate(nextDate);
+  const from = new Date(Math.min(tenantDayStart.getTime(), utcDayStart.getTime()));
+  const to = new Date(Math.max(tenantDayEnd.getTime(), utcDayEnd.getTime()) - 1);
+
+  const records = await injector.get(DeelInvoicesProvider).getInvoicesByIssueDates(from, to);
+  return records.filter(
+    record =>
+      instantToTimelessDate(record.issued_at) === date ||
+      utcDateToTimelessDate(record.issued_at) === date,
+  );
+}
+
 export async function getDeelEmployeeId(
   injector: Injector,
   document: IGetDocumentsByChargeIdResult,
@@ -87,18 +119,10 @@ export async function getDeelEmployeeId(
     .getEmployeeIdByDocumentIdLoader.load(document.id);
 
   if (!employeeId && document.date && document.type) {
-    // figure out through deel records: Deel documents carry the UTC day of the invoice's
-    // `issued_at` instant (see `uploadDeelInvoice`)
-    const dayStart = timelessDateToUtcDate(document.date);
-    const nextDayStart = timelessDateToUtcDate(addDaysToTimelessDate(document.date, 1));
-    const records = await injector
-      .get(DeelInvoicesProvider)
-      .getInvoicesByIssueDates(dayStart, new Date(nextDayStart.getTime() - 1));
+    // figure out through deel records issued on the document's day
+    const records = await getDeelInvoicesIssuedOn(injector, document.date);
 
     const matchingRecord = records.find(r => {
-      if (utcDateToTimelessDate(r.issued_at) !== document.date) {
-        return false;
-      }
       if (r.label !== document.serial_number) {
         return false;
       }
@@ -244,8 +268,8 @@ export async function prepareDeelInvoiceDocument(
       file: fileUrl ?? null,
       documentType: getDeelDocumentType(match.breakdown_contract_type, match.status),
       serialNumber: match.label,
-      // the UTC day of the `issued_at` instant, as Postgres used to cast the raw string
-      date: utcDateToTimelessDate(new Date(match.issued_at)),
+      // the tenant's calendar day of the `issued_at` instant
+      date: instantToTimelessDate(new Date(match.issued_at)),
       amount: Number(match.breakdown_total_payment_currency),
       currencyCode: match.breakdown_payment_currency as Currency,
       // Deel documents the VAT total as nullable; a missing total is recorded as no VAT
