@@ -1,11 +1,14 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IGetChargeIdsByPaymentIdsQuery,
+  IGetDocumentsByDeelInvoiceIdsQuery,
   IGetInvoicesByIdsQuery,
   IGetInvoicesByIssueDatesQuery,
   IGetReceiptToChargeQuery,
@@ -32,6 +35,13 @@ const getChargeIdsByPaymentIds = sql<IGetChargeIdsByPaymentIdsQuery>`
   LEFT JOIN accounter_schema.documents d
     ON i.document_id = d.id AND d.charge_id IS NOT NULL
   WHERE i.payment_id in $$paymentIds;`;
+
+// Deel documents carry their Deel invoice ID in their remarks (see \`prepareDeelInvoiceDocument\`)
+const getDocumentsByDeelInvoiceIds = sql<IGetDocumentsByDeelInvoiceIdsQuery>`
+  SELECT id, charge_id, remarks, created_at
+  FROM accounter_schema.documents
+  WHERE remarks IN $$invoiceIds
+  ORDER BY created_at ASC, id ASC;`;
 
 const getReceiptToCharge = sql<IGetReceiptToChargeQuery>`
 SELECT DISTINCT ON (di.payment_id)
@@ -373,6 +383,22 @@ export class DeelInvoicesProvider {
     this.batchChargeIdsByPaymentIds(paymentIds),
   );
 
+  private async batchDocumentsByDeelInvoiceIds(invoiceIds: readonly string[]) {
+    const documents = await getDocumentsByDeelInvoiceIds.run({ invoiceIds }, this.db);
+    return invoiceIds.map(invoiceId =>
+      documents.filter(document => document.remarks === invoiceId),
+    );
+  }
+
+  /**
+   * The documents recorded for each Deel invoice, oldest first, whether or not an invoice record
+   * links them. A document without a record is left by a sync that failed between the two writes
+   * before they shared a transaction.
+   */
+  public getDocumentsByDeelInvoiceIdLoader = new DataLoader((invoiceIds: readonly string[]) =>
+    this.batchDocumentsByDeelInvoiceIds(invoiceIds),
+  );
+
   public async getReceiptToCharge() {
     try {
       const records = await getReceiptToCharge.run(undefined, this.db);
@@ -390,11 +416,19 @@ export class DeelInvoicesProvider {
     }
   }
 
-  public async insertDeelInvoiceRecords(params: IInsertDeelInvoiceRecordsParams) {
+  public async insertDeelInvoiceRecords(
+    params: IInsertDeelInvoiceRecordsParams,
+    client?: PoolClient,
+  ) {
     try {
       const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-      // invalidate cache
-      return insertDeelInvoiceRecords.run(reassureOwnerIdExists(params, ownerId), this.db);
+      if (params.id) {
+        this.getInvoicesByIdLoader.clear(params.id);
+      }
+      return await insertDeelInvoiceRecords.run(
+        reassureOwnerIdExists(params, ownerId),
+        client ?? this.db,
+      );
     } catch (e) {
       const message = `Error inserting Deel invoice`;
       console.error(message, e);

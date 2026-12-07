@@ -1,7 +1,12 @@
 import type { Injector } from 'graphql-modules';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { DeelClientProvider } from '../../../app-providers/deel/deel-client.provider.js';
 import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import { uploadToCloudinary } from '../../../documents/helpers/upload.helper.js';
+import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import { DeelInvoicesProvider } from '../../providers/deel-invoices.provider.js';
 import {
   convertMatchToDeelInvoiceRecord,
@@ -9,10 +14,15 @@ import {
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
   getReceiptContractIds,
+  insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
   type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
+
+vi.mock('../../../documents/helpers/upload.helper.js', () => ({
+  uploadToCloudinary: vi.fn(),
+}));
 
 const invoice = { id: 'invoice-1', currency: 'GBP', amount: '120.00' } as Invoice;
 
@@ -235,5 +245,199 @@ describe('fetchReceipts', () => {
     const receipts = await fetchReceipts(injector);
 
     expect(receipts.map(r => r.id)).toEqual(['r-paid']);
+  });
+});
+
+describe('insertDeelInvoiceRecord', () => {
+  const invoiceMatch = match({
+    id: 'invoice-1',
+    label: 'INV-0001',
+    issued_at: '2025-11-30T10:00:00.000Z',
+    status: 'paid',
+    vat_total: null,
+    breakdown_payment_currency: 'USD',
+    breakdown_total_payment_currency: '1000.00',
+  });
+
+  /** A fake transaction records each step and runs the scope on its own client */
+  function buildInjector({
+    existingDocuments = [],
+    insertRecordError,
+  }: {
+    existingDocuments?: Array<{ id: string; charge_id: string | null }>;
+    insertRecordError?: Error;
+  } = {}) {
+    const steps: string[] = [];
+    const client = { name: 'transaction-client' };
+    const transaction = vi.fn(async (scope: (scopeClient: typeof client) => Promise<unknown>) => {
+      steps.push('begin');
+      const result = await scope(client);
+      steps.push('commit');
+      return result;
+    });
+    const getSalaryInvoiceFile = vi.fn(async () => {
+      steps.push('download');
+      return new Blob(['fictional invoice file']);
+    });
+    vi.mocked(uploadToCloudinary).mockImplementation(async () => {
+      steps.push('upload');
+      return {
+        fileUrl: 'https://files.example.com/invoice.pdf',
+        imageUrl: 'https://files.example.com/invoice.png',
+        publicId: 'invoice',
+        resourceType: 'raw' as const,
+      };
+    });
+    const generateCharge = vi.fn(async () => {
+      steps.push('generate charge');
+      return { id: 'new-charge' };
+    });
+    const insertDocuments = vi.fn(async () => {
+      steps.push('insert document');
+      return [{ id: 'document-new' }];
+    });
+    const insertDeelInvoiceRecords = vi.fn(async () => {
+      steps.push('insert invoice record');
+      if (insertRecordError) {
+        throw insertRecordError;
+      }
+      return [];
+    });
+    const providers = new Map<unknown, unknown>([
+      [TenantAwareDBClient, { transaction }],
+      [DeelClientProvider, { getSalaryInvoiceFile }],
+      [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
+      [ChargesProvider, { generateCharge }],
+      [DocumentsProvider, { insertDocuments }],
+      [
+        DeelInvoicesProvider,
+        {
+          insertDeelInvoiceRecords,
+          getDocumentsByDeelInvoiceIdLoader: { load: async () => existingDocuments },
+        },
+      ],
+    ]);
+    const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+    return {
+      injector,
+      steps,
+      client,
+      transaction,
+      getSalaryInvoiceFile,
+      generateCharge,
+      insertDocuments,
+      insertDeelInvoiceRecords,
+    };
+  }
+
+  beforeEach(() => {
+    vi.mocked(uploadToCloudinary).mockReset();
+  });
+
+  it('uploads the file first, then writes the document and the invoice record in one transaction', async () => {
+    const { injector, steps, client, insertDocuments, insertDeelInvoiceRecords, generateCharge } =
+      buildInjector();
+
+    const inserted = await insertDeelInvoiceRecord(injector, invoiceMatch, {
+      chargeId: 'charge-1',
+    });
+
+    expect(steps).toEqual([
+      'download',
+      'upload',
+      'begin',
+      'insert document',
+      'insert invoice record',
+      'commit',
+    ]);
+    expect(insertDocuments).toHaveBeenCalledWith(
+      {
+        documents: [
+          expect.objectContaining({ chargeId: 'charge-1', remarks: 'invoice-1', amount: 1000 }),
+        ],
+      },
+      client,
+    );
+    expect(insertDeelInvoiceRecords).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'invoice-1', documentId: 'document-new' }),
+      client,
+    );
+    expect(generateCharge).not.toHaveBeenCalled();
+    expect(inserted).toEqual({
+      documentId: 'document-new',
+      chargeId: 'charge-1',
+      isNewCharge: false,
+      linkedExistingDocument: false,
+    });
+  });
+
+  it('creates a requested new charge inside the same transaction', async () => {
+    const { injector, steps, client, generateCharge, insertDocuments } = buildInjector();
+
+    const inserted = await insertDeelInvoiceRecord(injector, invoiceMatch, {
+      newCharge: { userDescription: 'Deel invoice INV-0001' },
+    });
+
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'generate charge',
+      'insert document',
+      'insert invoice record',
+      'commit',
+    ]);
+    expect(generateCharge).toHaveBeenCalledWith(
+      { ownerId: 'owner-1', userDescription: 'Deel invoice INV-0001' },
+      client,
+    );
+    expect(insertDocuments).toHaveBeenCalledWith(
+      { documents: [expect.objectContaining({ chargeId: 'new-charge' })] },
+      client,
+    );
+    expect(inserted).toMatchObject({ chargeId: 'new-charge', isNewCharge: true });
+  });
+
+  it('links an invoice that already has a document instead of creating a second one', async () => {
+    const {
+      injector,
+      transaction,
+      getSalaryInvoiceFile,
+      insertDocuments,
+      insertDeelInvoiceRecords,
+    } = buildInjector({
+      existingDocuments: [
+        { id: 'document-oldest', charge_id: 'charge-earlier' },
+        { id: 'document-duplicate', charge_id: 'charge-other' },
+      ],
+    });
+
+    const inserted = await insertDeelInvoiceRecord(injector, invoiceMatch, {
+      newCharge: { userDescription: 'Deel invoice INV-0001' },
+    });
+
+    expect(getSalaryInvoiceFile).not.toHaveBeenCalled();
+    expect(uploadToCloudinary).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(insertDocuments).not.toHaveBeenCalled();
+    expect(insertDeelInvoiceRecords).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'invoice-1', documentId: 'document-oldest' }),
+    );
+    expect(inserted).toEqual({
+      documentId: 'document-oldest',
+      chargeId: 'charge-earlier',
+      isNewCharge: false,
+      linkedExistingDocument: true,
+    });
+  });
+
+  it('fails without committing when the invoice record cannot be written', async () => {
+    const { injector, steps } = buildInjector({
+      insertRecordError: new Error('duplicate key value violates unique constraint'),
+    });
+
+    await expect(
+      insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }),
+    ).rejects.toThrow('Error recording Deel invoice invoice-1');
+    // the document is rolled back with the transaction: no commit, and no compensating delete
+    expect(steps).not.toContain('commit');
   });
 });

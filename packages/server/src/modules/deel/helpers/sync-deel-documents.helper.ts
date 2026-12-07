@@ -16,6 +16,7 @@ import {
   matchInvoicesWithPayments,
   updateDeelInvoiceRecord,
   validateContracts,
+  type InsertedDeelInvoice,
 } from './deel.helper.js';
 
 /** A charge that got Deel invoice records in a sync run. */
@@ -74,6 +75,15 @@ export async function syncDeelDocuments(
   const createdChargeIds = new Set<string>();
   const countInvoice = (chargeId: string) =>
     invoiceCountByChargeId.set(chargeId, (invoiceCountByChargeId.get(chargeId) ?? 0) + 1);
+  const countInsertedInvoice = ({ chargeId, isNewCharge }: InsertedDeelInvoice) => {
+    if (!chargeId) {
+      return;
+    }
+    if (isNewCharge) {
+      createdChargeIds.add(chargeId);
+    }
+    countInvoice(chargeId);
+  };
 
   // insert unmatched Deel invoice records
   for (const invoice of unmatched) {
@@ -84,21 +94,18 @@ export async function syncDeelDocuments(
       continue;
     }
 
-    let chargeId = invoiceChargeMap.get(invoice.id);
+    const chargeId = invoiceChargeMap.get(invoice.id);
     if (chargeId) {
       console.log('Found missing match for invoice via invoiceChargeMap:', invoice.id);
-    } else {
-      const charge = await injector.get(ChargesProvider).generateCharge({
-        ownerId,
-        userDescription: `Deel invoice ${invoice.label}`,
-      });
-      chargeId = charge.id;
-      createdChargeIds.add(chargeId);
     }
 
     const match = createDeelInvoiceMatchFromUnmatchedInvoice(invoice);
-    await insertDeelInvoiceRecord(injector, match, chargeId);
-    countInvoice(chargeId);
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      match,
+      chargeId ? { chargeId } : { newCharge: { userDescription: `Deel invoice ${invoice.label}` } },
+    );
+    countInsertedInvoice(inserted);
   }
 
   // insert/update matched Deel invoice records
@@ -108,38 +115,47 @@ export async function syncDeelDocuments(
     let chargeId =
       receiptChargeMap.get(match.breakdown_receipt_id) ?? invoiceChargeMap.get(match.id);
 
-    // if no charge found, create one from receipt
+    // without a charge, the invoice goes on a new charge for its receipt
+    let newChargeDescription: string | undefined;
     if (!chargeId) {
       const receipt = newReceipts.find(r => r.id === match.breakdown_receipt_id);
-      if (receipt) {
-        const description = await getDeelChargeDescription(
-          injector,
-          getReceiptContractIds(matches, receipt.id),
-        );
-        const charge = await injector.get(ChargesProvider).generateCharge({
-          ownerId,
-          userDescription: description,
-        });
-        chargeId = charge.id;
-        createdChargeIds.add(chargeId);
-        receiptChargeMap.set(match.breakdown_receipt_id, chargeId);
-
-        // TODO: upload receipt file (currently not available from Deel API)
+      if (!receipt) {
+        throw new Error('Charge not found for invoice');
       }
-    }
-
-    if (!chargeId) {
-      throw new Error('Charge not found for invoice');
+      newChargeDescription = await getDeelChargeDescription(
+        injector,
+        getReceiptContractIds(matches, receipt.id),
+      );
+      // TODO: upload receipt file (currently not available from Deel API)
     }
 
     if (unmatchedExistingInvoicesSet.has(match.id)) {
       // update existing invoice record
+      if (!chargeId) {
+        const charge = await injector.get(ChargesProvider).generateCharge({
+          ownerId,
+          userDescription: newChargeDescription,
+        });
+        chargeId = charge.id;
+        createdChargeIds.add(chargeId);
+        receiptChargeMap.set(match.breakdown_receipt_id, chargeId);
+      }
       await updateDeelInvoiceRecord(injector, match, chargeId);
-    } else {
-      // insert new invoice record
-      await insertDeelInvoiceRecord(injector, match, chargeId);
+      countInvoice(chargeId);
+      continue;
     }
-    countInvoice(chargeId);
+
+    // insert new invoice record, with the receipt's new charge if it has none yet
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      match,
+      chargeId ? { chargeId } : { newCharge: { userDescription: newChargeDescription! } },
+    );
+    if (inserted.chargeId && !receiptChargeMap.has(match.breakdown_receipt_id)) {
+      // the receipt's other invoices join the charge this one went on
+      receiptChargeMap.set(match.breakdown_receipt_id, inserted.chargeId);
+    }
+    countInsertedInvoice(inserted);
   }
 
   // clean empty charges, fetch the remaining ones

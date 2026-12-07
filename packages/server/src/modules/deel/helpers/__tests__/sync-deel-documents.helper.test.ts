@@ -65,7 +65,16 @@ describe('syncDeelDocuments', () => {
   beforeEach(() => {
     vi.mocked(fetchReceipts).mockReset().mockResolvedValue([]);
     vi.mocked(fetchPaymentBreakdowns).mockReset().mockResolvedValue([]);
-    vi.mocked(insertDeelInvoiceRecord).mockReset();
+    // a new charge comes from the insert's own transaction
+    let inserted = 0;
+    vi.mocked(insertDeelInvoiceRecord)
+      .mockReset()
+      .mockImplementation(async (_injector, invoiceMatch, target) => ({
+        documentId: `document-${invoiceMatch.id}`,
+        chargeId: 'chargeId' in target ? target.chargeId : `inserted-charge-${++inserted}`,
+        isNewCharge: !('chargeId' in target),
+        linkedExistingDocument: false,
+      }));
     vi.mocked(updateDeelInvoiceRecord).mockReset();
     vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
     vi.mocked(getChargeMatchesForPayments).mockReset().mockResolvedValue({
@@ -111,23 +120,84 @@ describe('syncDeelDocuments', () => {
     expect(
       charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
     ).toEqual([
-      ['new-charge-1', true, 1], // invoice d
+      ['inserted-charge-1', true, 1], // invoice d
       ['existing-charge', false, 3], // invoices a, b, e
-      ['new-charge-2', true, 1], // invoice c
+      ['inserted-charge-2', true, 1], // invoice c
     ]);
-    expect(generateCharge).toHaveBeenCalledWith({
-      ownerId: 'owner-1',
-      userDescription: 'Deel invoice INV-d',
+    // new charges are created with the invoice that needs them, in its transaction
+    expect(generateCharge).not.toHaveBeenCalled();
+    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, invoice('d'), {
+      newCharge: { userDescription: 'Deel invoice INV-d' },
     });
-    expect(generateCharge).toHaveBeenCalledWith({
-      ownerId: 'owner-1',
-      userDescription: 'Deel payment for Dana',
+    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('c', 'r-new'), {
+      newCharge: { userDescription: 'Deel payment for Dana' },
     });
     // the new receipt's charge is described by the workers of the invoices it paid
     expect(getReceiptContractIds).toHaveBeenCalledWith(expect.any(Array), 'r-new');
     expect(getDeelChargeDescription).toHaveBeenCalledWith(injector, ['contract-c']);
     expect(updateDeelInvoiceRecord).toHaveBeenCalledTimes(1);
     expect(insertDeelInvoiceRecord).toHaveBeenCalledTimes(4);
+  });
+
+  it("puts a new receipt's invoices on the one charge the first of them created", async () => {
+    vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+      newInvoices: [invoice('a'), invoice('b')],
+      unmatchedExistingInvoices: [],
+    });
+    vi.mocked(fetchReceipts).mockResolvedValue([receipt('r-new')]);
+    vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
+      matches: [match('a', 'r-new'), match('b', 'r-new')],
+      unmatched: [],
+    });
+    vi.mocked(getChargeMatchesForPayments).mockResolvedValue({
+      receiptChargeMap: new Map(),
+      invoiceChargeMap: new Map(),
+      newReceipts: [receipt('r-new')],
+    });
+    const { injector } = buildInjector();
+
+    const { charges } = await syncDeelDocuments(injector);
+
+    expect(insertDeelInvoiceRecord).toHaveBeenNthCalledWith(2, injector, match('b', 'r-new'), {
+      chargeId: 'inserted-charge-1',
+    });
+    expect(
+      charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
+    ).toEqual([['inserted-charge-1', true, 2]]);
+  });
+
+  it("joins a receipt's invoices to the charge of a document an earlier sync left behind", async () => {
+    vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+      newInvoices: [invoice('a'), invoice('b')],
+      unmatchedExistingInvoices: [],
+    });
+    vi.mocked(fetchReceipts).mockResolvedValue([receipt('r-new')]);
+    vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
+      matches: [match('a', 'r-new'), match('b', 'r-new')],
+      unmatched: [],
+    });
+    vi.mocked(getChargeMatchesForPayments).mockResolvedValue({
+      receiptChargeMap: new Map(),
+      invoiceChargeMap: new Map(),
+      newReceipts: [receipt('r-new')],
+    });
+    // invoice a already has a document, on the charge the failed sync created
+    vi.mocked(insertDeelInvoiceRecord).mockResolvedValueOnce({
+      documentId: 'document-a',
+      chargeId: 'earlier-charge',
+      isNewCharge: false,
+      linkedExistingDocument: true,
+    });
+    const { injector } = buildInjector();
+
+    const { charges } = await syncDeelDocuments(injector);
+
+    expect(insertDeelInvoiceRecord).toHaveBeenNthCalledWith(2, injector, match('b', 'r-new'), {
+      chargeId: 'earlier-charge',
+    });
+    expect(
+      charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
+    ).toEqual([['earlier-charge', false, 2]]);
   });
 
   it('reuses the charge an unmatched invoice is already mapped to', async () => {
@@ -152,7 +222,9 @@ describe('syncDeelDocuments', () => {
       charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
     ).toEqual([['mapped-charge', false, 1]]);
     expect(generateCharge).not.toHaveBeenCalled();
-    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, invoice('f'), 'mapped-charge');
+    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, invoice('f'), {
+      chargeId: 'mapped-charge',
+    });
   });
 
   it('leaves out charges deleted as empty', async () => {
@@ -164,13 +236,16 @@ describe('syncDeelDocuments', () => {
       matches: [],
       unmatched: [invoice('a'), invoice('b')],
     });
-    vi.mocked(deleteChargesIfEmpty).mockResolvedValue(['new-charge-1']);
+    vi.mocked(deleteChargesIfEmpty).mockResolvedValue(['inserted-charge-1']);
     const { injector } = buildInjector();
 
     const { charges } = await syncDeelDocuments(injector);
 
-    expect(deleteChargesIfEmpty).toHaveBeenCalledWith(['new-charge-1', 'new-charge-2'], injector);
-    expect(charges.map(({ charge }) => charge.id)).toEqual(['new-charge-2']);
+    expect(deleteChargesIfEmpty).toHaveBeenCalledWith(
+      ['inserted-charge-1', 'inserted-charge-2'],
+      injector,
+    );
+    expect(charges.map(({ charge }) => charge.id)).toEqual(['inserted-charge-2']);
   });
 
   it('does not create a charge for an already-recorded invoice that is still unmatched', async () => {

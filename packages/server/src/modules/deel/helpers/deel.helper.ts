@@ -15,6 +15,8 @@ import type {
   PaymentBreakdownRecord,
   PaymentReceipts,
 } from '../../app-providers/deel/schemas.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { uploadToCloudinary } from '../../documents/helpers/upload.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import type {
@@ -171,12 +173,19 @@ export const createDeelInvoiceMatchFromUnmatchedInvoice = (invoice: Invoice): De
   breakdown_total_payment_currency: invoice.amount,
 });
 
-export async function uploadDeelInvoice(
-  chargeId: string,
-  match: DeelInvoiceMatch,
+/** A Deel invoice's document, before the charge it is recorded on is known */
+export type DeelInvoiceDocument = Omit<IInsertDocumentsParams['documents'][number], 'chargeId'>;
+
+/**
+ * Downloads a Deel invoice's file, uploads it, and builds the document the invoice is recorded as.
+ * Runs before the transaction that inserts the document, so that no download or upload holds its
+ * connection open.
+ */
+export async function prepareDeelInvoiceDocument(
   injector: Injector,
+  match: DeelInvoiceMatch,
   ownerId: string,
-): Promise<string> {
+): Promise<DeelInvoiceDocument> {
   try {
     // fetch file from Deel
     const file = await injector.get(DeelClientProvider).getSalaryInvoiceFile(match.id);
@@ -188,8 +197,7 @@ export async function uploadDeelInvoice(
 
     const [{ fileUrl, imageUrl }, fileHash] = await Promise.all([fileUrlsPromise, fileHashPromise]);
 
-    // create the new document object
-    const newDocumentFromInvoice: IInsertDocumentsParams['documents'][number] = {
+    return {
       ownerId,
       image: imageUrl ?? null,
       file: fileUrl ?? null,
@@ -206,7 +214,6 @@ export async function uploadDeelInvoice(
       currencyCode: match.breakdown_payment_currency as Currency,
       // Deel documents the VAT total as nullable; a missing total is recorded as no VAT
       vat: Number(match.vat_total ?? 0),
-      chargeId,
       vatReportDateOverride: null,
       noVatAmount: null,
       debtorId: ownerId,
@@ -215,19 +222,9 @@ export async function uploadDeelInvoice(
       exchangeRateOverride: null,
       fileHash,
       description: match.breakdown_contractor_employee_name,
+      // the Deel invoice ID: `getDocumentsByDeelInvoiceIdLoader` finds an invoice's documents by it
       remarks: match.id,
     };
-
-    // upload the document
-    const [document] = await injector.get(DocumentsProvider).insertDocuments({
-      documents: [newDocumentFromInvoice],
-    });
-
-    if (!document.id) {
-      throw new Error('Document not uploaded to DB');
-    }
-
-    return document.id;
   } catch (error) {
     const message = 'Error uploading Deel invoice';
     console.error(`${message}: ${error}`);
@@ -717,29 +714,97 @@ export async function updateDeelInvoiceRecord(
   }
 }
 
+/** The charge a Deel invoice's document goes on */
+export type DeelInvoiceChargeTarget =
+  | { chargeId: string }
+  /** A charge created in the same transaction as the invoice's records */
+  | { newCharge: { userDescription: string } };
+
+export type InsertedDeelInvoice = {
+  documentId: string;
+  /** The charge the invoice's document is on. Null only for an existing document without one */
+  chargeId: string | null;
+  /** True when this call created the charge */
+  isNewCharge: boolean;
+  /** True when the invoice already had a document, which its record now links instead */
+  linkedExistingDocument: boolean;
+};
+
+/**
+ * Records a Deel invoice that has no invoice record yet. Its document and its invoice record are
+ * written in one transaction, with the charge when `target` asks for a new one, so a failure leaves
+ * none of them behind. The file is downloaded and uploaded before the transaction opens.
+ *
+ * Safe to repeat: when the invoice already has a document (left by a sync that failed between the
+ * two writes, before they shared a transaction), no second document is created. The invoice record
+ * links the existing document (the oldest, when there are several), which stays on its charge.
+ */
 export async function insertDeelInvoiceRecord(
   injector: Injector,
   match: DeelInvoiceMatch,
-  chargeId: string,
-) {
+  target: DeelInvoiceChargeTarget,
+): Promise<InsertedDeelInvoice> {
   try {
-    const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-    const documentId = await uploadDeelInvoice(chargeId, match, injector, ownerId).catch(error => {
-      const message = 'Error uploading Deel invoice';
-      console.error(`${message}: ${error}`);
-      throw new Error(message, { cause: error });
-    });
+    const invoicesProvider = injector.get(DeelInvoicesProvider);
+    const existingDocuments = await invoicesProvider.getDocumentsByDeelInvoiceIdLoader.load(
+      match.id,
+    );
+    if (existingDocuments.length > 0) {
+      const [document, ...duplicates] = existingDocuments;
+      if (duplicates.length > 0) {
+        console.warn(
+          `Deel invoice ${match.id} has ${existingDocuments.length} documents: linking the oldest, ${document.id}, and leaving ${duplicates.map(duplicate => duplicate.id).join(', ')}`,
+        );
+      }
+      await invoicesProvider.insertDeelInvoiceRecords(
+        convertMatchToDeelInvoiceRecord(match, document.id),
+      );
+      return {
+        documentId: document.id,
+        chargeId: document.charge_id,
+        isNewCharge: false,
+        linkedExistingDocument: true,
+      };
+    }
 
-    await injector
-      .get(DeelInvoicesProvider)
-      .insertDeelInvoiceRecords(convertMatchToDeelInvoiceRecord(match, documentId))
-      .catch(error => {
-        const message = 'Error inserting Deel invoice record';
-        console.error(`${message}: ${error}`);
-        throw new Error(message, { cause: error });
-      });
+    const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+    const document = await prepareDeelInvoiceDocument(injector, match, ownerId);
+
+    return await injector.get(TenantAwareDBClient).transaction(async client => {
+      let chargeId: string;
+      if ('chargeId' in target) {
+        chargeId = target.chargeId;
+      } else {
+        const charge = await injector
+          .get(ChargesProvider)
+          .generateCharge({ ownerId, userDescription: target.newCharge.userDescription }, client);
+        if (!charge?.id) {
+          throw new Error(`Failed to create a charge for Deel invoice ${match.id}`);
+        }
+        chargeId = charge.id;
+      }
+
+      const [insertedDocument] = await injector
+        .get(DocumentsProvider)
+        .insertDocuments({ documents: [{ ...document, chargeId }] }, client);
+      if (!insertedDocument?.id) {
+        throw new Error('Document not uploaded to DB');
+      }
+
+      await invoicesProvider.insertDeelInvoiceRecords(
+        convertMatchToDeelInvoiceRecord(match, insertedDocument.id),
+        client,
+      );
+
+      return {
+        documentId: insertedDocument.id,
+        chargeId,
+        isNewCharge: !('chargeId' in target),
+        linkedExistingDocument: false,
+      };
+    });
   } catch (error) {
-    const message = 'Error uploading Deel invoice record';
+    const message = `Error recording Deel invoice ${match.id}`;
     console.error(`${message}: ${error}`);
     if (error instanceof GraphQLError) {
       throw error;
