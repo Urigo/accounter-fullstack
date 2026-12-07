@@ -35,6 +35,39 @@ export function launchScraperBrowser(settings?: Pick<ScraperBrowserSettings, 'he
   return chromium.launch(scraperLaunchOptions(settings));
 }
 
+/** The override `newScraperPage` sent to the first page of a context, for the pages it opens later. */
+const contextOverrides = new WeakMap<BrowserContext, UserAgentOverrideParams>();
+
+/** The override of each later page of a `newScraperPage` context, while it is in flight. */
+const pendingOverrides = new WeakMap<Page, Promise<unknown>>();
+
+/**
+ * Sends the override to a page of a `newScraperPage` context (once per page: the context's `page`
+ * listener and `openScraperTab` share the result).
+ */
+function overrideLaterPage(context: BrowserContext, page: Page): Promise<unknown> {
+  let pending = pendingOverrides.get(page);
+  if (!pending) {
+    pending = playwrightUserAgentOverride(page, contextOverrides.get(context));
+    pendingOverrides.set(page, pending);
+  }
+  return pending;
+}
+
+/**
+ * Opens another tab in a `newScraperPage` context and returns it once its user-agent override has
+ * been sent, so that its first navigation already carries the final user agent and client hints.
+ * Use it instead of `context.newPage()` for a tab the scraper navigates at once (a sibling tab
+ * sharing the login): the context's `page` listener overrides the tab too, but a few milliseconds
+ * after it exists, and nothing else can wait for that. It does not depend on the listener having
+ * run yet. Never rejects because of the override (see `playwrightUserAgentOverride`).
+ */
+export async function openScraperTab(context: BrowserContext): Promise<Page> {
+  const tab = await context.newPage();
+  await overrideLaterPage(context, tab);
+  return tab;
+}
+
 /**
  * The standard way for a Playwright scraper to open its page: a fresh context on an
  * already-launched `browser` (it never launches or closes one), and one page in it. It is the single
@@ -56,11 +89,14 @@ export function launchScraperBrowser(settings?: Pick<ScraperBrowserSettings, 'he
  *   agent. Only the client hints (`Sec-CH-UA*`) of a popup's first request still come from the
  *   browser's defaults, until the override lands a few milliseconds later (about 30 ms measured with
  *   Chrome 158). The popup needs no `evaluate`, because the same override is sent to every page.
- * - Without one, the real user agent is only known by asking the page (`navigator.userAgent`), so a
- *   popup's override also lands about 30 ms after it exists. Requests it makes in that window
- *   (typically its first navigation) carry the headless user agent and default client hints. That is
- *   accepted: popups here only serve downloads and date pickers on the bank's own site, and the page
- *   that logs in is overridden before it is returned.
+ * - Without one, the real user agent is learned from the first page (`navigator.userAgent`) and the
+ *   override computed from it is sent to every later page too, with no `evaluate` of their own:
+ *   asking a page that is being navigated fails ("Execution context was destroyed"). The override
+ *   still lands about 30 ms after a popup exists, so requests it makes in that window (typically
+ *   its first navigation) carry the headless user agent and default client hints. That is accepted
+ *   for popups, which only serve downloads and date pickers on the bank's own site. A caller that
+ *   opens a tab and navigates it at once (a sibling tab) uses `openScraperTab`, which closes the
+ *   window.
  */
 export async function newScraperPage(
   browser: Browser,
@@ -78,9 +114,14 @@ export async function newScraperPage(
   });
   try {
     const page = await context.newPage();
-    // Registered after the first page exists, which is overridden right here, so no page is done twice.
-    context.on('page', popup => void playwrightUserAgentOverride(popup, configured));
-    await playwrightUserAgentOverride(page, configured);
+    // Later pages reuse the first page's override instead of asking for their own user agent (see
+    // the popups note above). If the first page's override failed there is none, and they ask.
+    const override = (await playwrightUserAgentOverride(page, configured)) ?? configured;
+    if (override) {
+      contextOverrides.set(context, override);
+    }
+    // Registered after the first page exists and is overridden, so no page is done twice.
+    context.on('page', popup => void overrideLaterPage(context, popup));
     return { context, page };
   } catch (error) {
     await context.close().catch(() => {});
@@ -105,9 +146,12 @@ export async function newScraperPage(
  * across navigations and in iframes. It is per page: other pages of the context are not covered.
  *
  * Never throws: on failure it warns and the page keeps its current user agent. A page that closed
- * meanwhile is skipped silently.
+ * meanwhile is skipped silently. Resolves with the override it sent, or undefined when it sent none.
  */
-export async function playwrightUserAgentOverride(page: Page, override?: UserAgentOverrideParams) {
+export async function playwrightUserAgentOverride(
+  page: Page,
+  override?: UserAgentOverrideParams,
+): Promise<UserAgentOverrideParams | undefined> {
   try {
     const params =
       override ??
@@ -119,10 +163,11 @@ export async function playwrightUserAgentOverride(page: Page, override?: UserAge
     // Keep the session attached: the override is dropped when it detaches. It closes with the page.
     const client = await page.context().newCDPSession(page);
     await client.send('Network.setUserAgentOverride', params);
+    return params;
   } catch (error) {
-    if (page.isClosed()) {
-      return;
+    if (!page.isClosed()) {
+      console.warn('Failed to set user agent override:', error);
     }
-    console.warn('Failed to set user agent override:', error);
+    return undefined;
   }
 }

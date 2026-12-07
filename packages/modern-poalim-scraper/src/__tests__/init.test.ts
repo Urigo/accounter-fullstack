@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   discount: vi.fn(),
   leumi: vi.fn(),
   max: vi.fn(),
+  hapoalim: vi.fn(),
 }));
 
 vi.mock('playwright', () => ({ chromium: { launch: mocks.playwrightLaunch } }));
@@ -32,7 +33,7 @@ vi.mock('../scrapers/scrapers-index.js', () => ({
   amex: mocks.amex,
   cal: mocks.cal,
   discount: mocks.discount,
-  hapoalim: vi.fn(),
+  hapoalim: mocks.hapoalim,
 }));
 
 import { init } from '../index.js';
@@ -104,6 +105,7 @@ beforeEach(() => {
   mocks.discount.mockResolvedValue({ scraper: 'discount' });
   mocks[puppeteerStandIn].mockResolvedValue({ scraper: puppeteerStandIn });
   mocks.max.mockResolvedValue({ scraper: 'max' });
+  mocks.hapoalim.mockResolvedValue({ scraper: 'hapoalim' });
 });
 
 describe('init: lazy launches', () => {
@@ -129,6 +131,15 @@ describe('init: lazy launches', () => {
     const { discount } = await init();
 
     await discount({ ID: '1', password: 'p' });
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
+  });
+
+  it('launches only Playwright for a migrated scraper (Hapoalim)', async () => {
+    const { hapoalim } = await init();
+
+    await hapoalim({ userCode: 'u', password: 'p' });
 
     expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
     expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
@@ -464,6 +475,67 @@ describe('init: max', () => {
     );
 
     expect(playwright.context.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('init: hapoalim', () => {
+  it('hands the scraper a page of its own 1024x768 context, with the credentials and options', async () => {
+    const { hapoalim } = await init();
+    const hapoalimCredentials = { userCode: 'u', password: 'p' };
+    const otpCallback = async () => '123456';
+    const options = { isBusiness: true, validateSchema: true, duration: 3, otpCallback };
+
+    await expect(hapoalim(hapoalimCredentials, options)).resolves.toEqual({
+      scraper: 'hapoalim',
+    });
+
+    expect(playwright.browser.newContext).toHaveBeenCalledTimes(1);
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ viewport: { width: 1024, height: 768 }, acceptDownloads: true }),
+    );
+    expect(mocks.hapoalim).toHaveBeenCalledWith(playwright.page, hapoalimCredentials, options);
+    // The very same callback: the scraper-app's wait for the SMS code runs through it.
+    expect(mocks.hapoalim.mock.calls[0]![2].otpCallback).toBe(otpCallback);
+  });
+
+  it('passes no options through as undefined', async () => {
+    const { hapoalim } = await init();
+
+    await hapoalim({ userCode: 'u', password: 'p' });
+
+    expect(mocks.hapoalim).toHaveBeenCalledWith(playwright.page, expect.anything(), undefined);
+  });
+
+  it('keeps the context open after a successful login (the getters still use the page)', async () => {
+    const { hapoalim } = await init();
+
+    await hapoalim({ userCode: 'u', password: 'p' });
+
+    expect(playwright.context.close).not.toHaveBeenCalled();
+  });
+
+  it('closes the context and rethrows when the login fails', async () => {
+    mocks.hapoalim.mockRejectedValueOnce(new Error('Timeout 30000ms exceeded.'));
+    const { hapoalim } = await init();
+
+    await expect(hapoalim({ userCode: 'u', password: 'bad' })).rejects.toThrow(
+      'Timeout 30000ms exceeded.',
+    );
+
+    expect(playwright.context.close).toHaveBeenCalledTimes(1);
+    expect(playwright.browser.close).not.toHaveBeenCalled();
+  });
+
+  it('gives the context the configured user agent', async () => {
+    const userAgent =
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36';
+    const { hapoalim } = await init({ userAgent });
+
+    await hapoalim({ userCode: 'u', password: 'p' });
+
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ userAgent: expect.stringContaining('Windows NT 10.0') }),
+    );
   });
 });
 

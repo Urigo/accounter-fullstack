@@ -1,6 +1,10 @@
 import type { Browser, Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newScraperPage, playwrightUserAgentOverride } from '../playwright-browser.js';
+import {
+  newScraperPage,
+  playwrightUserAgentOverride,
+  openScraperTab,
+} from '../playwright-browser.js';
 import { buildUserAgentOverride } from '../user-agent-params.js';
 
 const HEADLESS_LINUX_UA =
@@ -203,14 +207,16 @@ describe('newScraperPage: user-agent override on every page', () => {
     const { browser, pageHandlers, context } = fakeBrowser();
     await newScraperPage(browser);
     const closed = {
-      evaluate: vi.fn(async () => Promise.reject(new Error('Target closed'))),
+      evaluate: vi.fn(async () => HEADLESS_LINUX_UA),
       context: () => context,
       isClosed: () => true,
     } as unknown as Page;
+    context.newCDPSession.mockRejectedValueOnce(new Error('Target closed'));
 
     pageHandlers[0]?.(closed);
-    await vi.waitFor(() => expect(closed.evaluate).toHaveBeenCalled());
-    await Promise.resolve();
+    // The first page's session and the popup's (which fails).
+    await vi.waitFor(() => expect(context.newCDPSession).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => setTimeout(resolve, 0));
 
     expect(warn).not.toHaveBeenCalled();
   });
@@ -280,6 +286,20 @@ describe('newScraperPage: failure and configured user agent', () => {
     expect(overrideSentTo(sessions, popup)).toEqual(overrideSentTo(sessions, firstPage));
   });
 
+  it("sends a popup the first page's override without asking the popup for its user agent", async () => {
+    // Asking a popup that is being navigated for `navigator.userAgent` fails (the execution
+    // context is destroyed), which left such a tab on the headless user agent.
+    const { browser, sessions, pageHandlers, makePage, firstPage } = fakeBrowser();
+    await newScraperPage(browser);
+
+    const popup = makePage();
+    pageHandlers[0]?.(popup);
+    await vi.waitFor(() => expect(sessions.has(popup)).toBe(true));
+
+    expect(popup.evaluate).not.toHaveBeenCalled();
+    expect(overrideSentTo(sessions, popup)).toEqual(overrideSentTo(sessions, firstPage));
+  });
+
   it("uses the browser's version for a configured user agent without a Chrome token", async () => {
     const { browser, newContext, sessions, firstPage } = fakeBrowser({ browserVersion: '141.0.1.2' });
 
@@ -291,6 +311,151 @@ describe('newScraperPage: failure and configured user agent', () => {
         userAgent: 'UA/1.0',
         userAgentMetadata: expect.objectContaining({ fullVersion: '141.0.1.2' }),
       }),
+    );
+  });
+});
+
+describe('openScraperTab', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  /** Holds the next CDP session until `release()`, as a slow `newCDPSession` would. */
+  function holdNextSession(fake: ReturnType<typeof fakeBrowser>) {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    fake.context.newCDPSession.mockImplementationOnce(async (page: unknown) => {
+      await held;
+      const session = { send: vi.fn(async () => undefined), detach: vi.fn() };
+      fake.sessions.set(page, session);
+      return session;
+    });
+    return release;
+  }
+
+  it('returns the tab only once its override has been sent', async () => {
+    const fake = fakeBrowser();
+    const { browser, context, sessions, pageHandlers, makePage, firstPage } = fake;
+    const { context: scraperContext } = await newScraperPage(browser);
+    const tab = makePage();
+    // The `page` event fires while `newPage` runs, so the listener starts the override first.
+    context.newPage.mockImplementationOnce(async () => {
+      pageHandlers[0]?.(tab);
+      return tab;
+    });
+    const release = holdNextSession(fake);
+
+    let opened = false;
+    const opening = openScraperTab(scraperContext).then(result => {
+      opened = true;
+      return result;
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(opened).toBe(false);
+
+    release();
+
+    await expect(opening).resolves.toBe(tab);
+    expect(overrideSentTo(sessions, tab)).toEqual(overrideSentTo(sessions, firstPage));
+    // One session for the first page, one for the tab: the listener's override is the one awaited.
+    expect(context.newCDPSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('still overrides the tab, once, when the `page` listener has not run yet', async () => {
+    const { browser, context, sessions, pageHandlers, makePage, firstPage } = fakeBrowser();
+    const { context: scraperContext } = await newScraperPage(browser);
+    const tab = makePage();
+    context.newPage.mockResolvedValueOnce(tab);
+
+    await expect(openScraperTab(scraperContext)).resolves.toBe(tab);
+
+    expect(overrideSentTo(sessions, tab)).toEqual(overrideSentTo(sessions, firstPage));
+    expect(tab.evaluate).not.toHaveBeenCalled();
+    // The listener fires late, and does not send a second override.
+    pageHandlers[0]?.(tab);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(context.newCDPSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('overrides with the configured user agent', async () => {
+    const { browser, context, sessions, makePage } = fakeBrowser();
+    const { context: scraperContext } = await newScraperPage(browser, {
+      userAgent: CONFIGURED_LINUX_UA,
+    });
+    const tab = makePage();
+    context.newPage.mockResolvedValueOnce(tab);
+
+    await openScraperTab(scraperContext);
+
+    expect(overrideSentTo(sessions, tab)).toEqual(
+      expect.objectContaining({
+        userAgent: CONFIGURED_LINUX_UA.replace('X11; Linux x86_64', 'Windows NT 10.0; Win64; x64'),
+      }),
+    );
+    expect(tab.evaluate).not.toHaveBeenCalled();
+  });
+
+  it('still returns the tab, with a warning, when the override fails', async () => {
+    const { browser, context, makePage } = fakeBrowser();
+    const { context: scraperContext } = await newScraperPage(browser);
+    const tab = makePage();
+    context.newPage.mockResolvedValueOnce(tab);
+    const failure = new Error('session failed');
+    context.newCDPSession.mockRejectedValueOnce(failure);
+
+    await expect(openScraperTab(scraperContext)).resolves.toBe(tab);
+
+    expect(warn).toHaveBeenCalledWith('Failed to set user agent override:', failure);
+  });
+});
+
+describe('newScraperPage: the first page override failed', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  it('has no override to reuse, so later pages ask for their own user agent', async () => {
+    const { browser, context, sessions, pageHandlers, makePage } = fakeBrowser();
+    context.newCDPSession.mockRejectedValueOnce(new Error('first session failed'));
+    await newScraperPage(browser);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    const popup = makePage();
+    pageHandlers[0]?.(popup);
+    await vi.waitFor(() => expect(sessions.has(popup)).toBe(true));
+
+    expect(popup.evaluate).toHaveBeenCalledTimes(1);
+    expect(overrideSentTo(sessions, popup)).toEqual(
+      expect.objectContaining({ userAgent: WINDOWS_158_UA, platform: 'Win32' }),
+    );
+  });
+
+  it('does the same for a tab from openScraperTab', async () => {
+    const { browser, context, sessions, makePage } = fakeBrowser();
+    context.newCDPSession.mockRejectedValueOnce(new Error('first session failed'));
+    const { context: scraperContext } = await newScraperPage(browser);
+    const tab = makePage();
+    context.newPage.mockResolvedValueOnce(tab);
+
+    await openScraperTab(scraperContext);
+
+    expect(tab.evaluate).toHaveBeenCalledTimes(1);
+    expect(overrideSentTo(sessions, tab)).toEqual(
+      expect.objectContaining({ userAgent: WINDOWS_158_UA }),
     );
   });
 });
