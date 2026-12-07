@@ -125,9 +125,18 @@ async function renderPage(result: Record<string, unknown>): Promise<HTMLElement>
   return container;
 }
 
-/** One element per line, so a snapshot diff points at the element that changed */
+/**
+ * One element per line, so a snapshot diff points at the element that changed. The tokens of a
+ * `class` attribute are sorted: their order does not change what is rendered (the stylesheet
+ * decides precedence), so regrouping the classes of a primitive is not a visual change.
+ */
 function markup(el: HTMLElement): string {
-  return el.innerHTML.replaceAll('><', '>\n<');
+  return el.innerHTML
+    .replaceAll(/ class="([^"]*)"/g, (_, classes: string) => {
+      const sorted = classes.split(/\s+/).filter(Boolean).sort().join(' ');
+      return ` class="${sorted}"`;
+    })
+    .replaceAll('><', '>\n<');
 }
 
 describe('Form901aReport markup', () => {
