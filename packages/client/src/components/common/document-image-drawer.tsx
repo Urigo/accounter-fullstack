@@ -5,6 +5,7 @@ import {
   useState,
   type ReactElement,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Maximize2, Minus, Plus, X } from 'lucide-react';
@@ -51,6 +52,9 @@ function clampZoom(zoom: number): number {
  * non-modal, became the topmost Radix layer and switched off pointer events on everything under it.
  * `pointer-events-auto` keeps the panel itself clickable when it is opened from inside a modal
  * layer, which switches them off on `body`.
+ *
+ * Escape closes it while focus is inside it, or while nothing outside it has been clicked since it
+ * opened (see `useCloseOnEscape`).
  */
 export const DocumentImageDrawer = ({ src, opened, onClose }: Props): ReactElement | null => {
   if (!src || !opened) {
@@ -62,7 +66,54 @@ export const DocumentImageDrawer = ({ src, opened, onClose }: Props): ReactEleme
   );
 };
 
+/**
+ * Closes the panel on Escape while it is the thing the user is working with: focus is inside it,
+ * or nothing outside it has been pressed since it opened (the button that opened it keeps focus,
+ * so focus alone cannot tell). Pressing anywhere outside hands Escape back to the page; pressing
+ * inside the panel takes it again.
+ *
+ * The listener is on `window` in the capture phase, so it runs before Radix's own Escape handling
+ * (on `document`, also capturing): when the panel was opened from a dialog or drawer, the first
+ * Escape closes only the panel, and the next one the dialog.
+ */
+function useCloseOnEscape(panelRef: RefObject<HTMLElement | null>, onClose: () => void): void {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    let engaged = true;
+    const isInside = (target: EventTarget | null): boolean =>
+      target instanceof Node && !!panelRef.current?.contains(target);
+
+    const onPointerDown = (event: PointerEvent): void => {
+      engaged = isInside(event.target);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) {
+        return;
+      }
+      if (!engaged && !isInside(document.activeElement)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [panelRef]);
+}
+
 function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => void }): ReactElement {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useCloseOnEscape(panelRef, onClose);
   const [width, setWidth] = useState(initialWidth);
   // Relative to the panel's width: 1 fits the scan to it.
   const [zoom, setZoom] = useState(1);
@@ -137,6 +188,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops propagation; the panel's own controls are buttons
     <div
+      ref={panelRef}
       role="complementary"
       aria-label="Document preview"
       style={{ width }}
