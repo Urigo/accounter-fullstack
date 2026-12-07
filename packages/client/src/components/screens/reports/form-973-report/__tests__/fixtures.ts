@@ -74,11 +74,39 @@ const PART_E: CellFields[] = E_ROWS.flatMap(row =>
   ),
 );
 
+const E_ROW_LABELS: Record<number, string> = {
+  31: 'מספר עובדים בישראל',
+  32: 'מספר עובדים בקבוצה',
+  33: 'שכר עובדים בישראל',
+  34: 'שכר עובדים בקבוצה',
+};
+
 const F_ROWS = [35, 36, 37, 38];
 export const F_COLUMNS = ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16', 'corp'];
+const F_COLUMN_LABELS: Record<string, string> = {
+  c5: '5%',
+  c6: '6%',
+  c7_5: '7.5%',
+  c8: '8%',
+  c12: '12%',
+  c16: '16%',
+  corp: 'מס חברות',
+};
+
+/** The paper form's matrix: the columns each Part F row leaves open (it crosses out the others) */
+export const FORM_MATRIX: Record<number, string[]> = {
+  35: ['C6', 'C7_5', 'C12'],
+  36: ['C5', 'C7_5', 'C8', 'C16', 'CORP'],
+  37: ['CORP'],
+  38: ['CORP'],
+};
+
+/** Every cell of the matrix, blank, then the column totals: as the server sends Part F */
 const PART_F: CellFields[] = [
   ...F_ROWS.flatMap(row =>
-    F_COLUMNS.map(column => blank(`F.r${row}.${column}`, `row ${row} ${column}`, 'NUMBER')),
+    FORM_MATRIX[row].map(column =>
+      blank(`F.r${row}.${column.toLowerCase()}`, `row ${row} ${column.toLowerCase()}`, 'NUMBER'),
+    ),
   ),
   ...F_COLUMNS.map(column => blank(`F.total.${column}`, `total ${column}`, 'NUMBER')),
 ];
@@ -98,8 +126,11 @@ export type ReportOptions = {
   version?: string | null;
   /** The status of Parts B to D */
   laterParts?: 'NOT_APPLICABLE' | 'NOT_YET_COMPUTED';
-  /** The status and allowed columns (the server's enum, `C7_5`) of each Part F row */
-  rows?: Record<number, { status: RowStatus; allowed: string[] }>;
+  /**
+   * The status of each Part F row, the columns the company may use (the server's enum, `C7_5`) and
+   * the columns the paper form leaves open (the form's matrix when left out)
+   */
+  rows?: Record<number, { status: RowStatus; allowed: string[]; form?: string[] }>;
   /** Values for cells, by cell ID, replacing the blank cell */
   cells?: Record<string, Partial<CellFields>>;
   baselineSourceYear?: number | null;
@@ -121,7 +152,8 @@ export const DISTRIBUTED_ROWS: NonNullable<ReportOptions['rows']> = {
 
 /** A technological enterprise: rows 35 and 37 apply but are not computed yet */
 export const PTE_ROWS: NonNullable<ReportOptions['rows']> = {
-  35: { status: 'NOT_YET_COMPUTED', allowed: ['C6', 'C7_5', 'C12'] },
+  // a technological enterprise that is not a special one: row 35 only at 7.5% and 12%
+  35: { status: 'NOT_YET_COMPUTED', allowed: ['C7_5', 'C12'] },
   36: { status: 'AVAILABLE', allowed: ['C7_5', 'C16', 'CORP'] },
   37: { status: 'NOT_YET_COMPUTED', allowed: ['CORP'] },
   38: { status: 'AVAILABLE', allowed: ['CORP'] },
@@ -133,6 +165,11 @@ export function sheetData(options: ReportOptions = {}): SheetData {
   const rows = options.rows ?? PFE_AREA_A_ROWS;
   const withValues = (list: CellFields[]) =>
     list.map(cell => ({ id: `cell:${cell.cellId}`, ...cell, ...options.cells?.[cell.cellId] }));
+  // a cell outside the matrix that holds a value is kept by the server
+  const known = new Set(PART_F.map(cell => cell.cellId));
+  const extraF = Object.keys(options.cells ?? {})
+    .filter(cellId => cellId.startsWith('F.r') && !known.has(cellId))
+    .map(cellId => blank(cellId, cellId, 'NUMBER'));
   const later = options.laterParts ?? 'NOT_APPLICABLE';
 
   return {
@@ -149,15 +186,24 @@ export function sheetData(options: ReportOptions = {}): SheetData {
       row,
       status: rows[row].status,
       allowedColumns: rows[row].allowed,
+      formColumns: rows[row].form ?? FORM_MATRIX[row],
     })),
     partA: withValues(PART_A),
     partE: {
       id: 'part-e',
       effectiveBaselineSourceYear: options.baselineSourceYear ?? null,
+      rows: E_ROWS.map(row => ({ id: `e-row:${row}`, row, label: E_ROW_LABELS[row] })),
       cells: withValues(PART_E),
     },
-    // the server sends only the Part F cells that hold a value
-    partF: { id: 'part-f', cells: withValues(PART_F).filter(cell => cell.numberValue !== null) },
+    partF: {
+      id: 'part-f',
+      totals: F_COLUMNS.map(column => ({
+        id: `total:${column}`,
+        column: column.toUpperCase(),
+        label: F_COLUMN_LABELS[column],
+      })),
+      cells: withValues([...PART_F, ...extraF]),
+    },
     declaration: withValues(DECLARATION),
   } as unknown as SheetData;
 }

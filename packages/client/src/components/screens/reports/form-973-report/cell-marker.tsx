@@ -21,6 +21,7 @@ import {
   sourceNote,
   withoutOverride,
   withOverride,
+  type CellIssue,
   type CellOverrideValue,
   type CellView,
 } from './helpers.js';
@@ -153,6 +154,22 @@ export function OverrideForm({
   );
 }
 
+/** The report's findings about one cell, for its popover */
+function CellIssues({ issues }: { issues: readonly CellIssue[] }): ReactElement | null {
+  if (issues.length === 0) {
+    return null;
+  }
+  return (
+    <ul data-testid="cell-issues" className="space-y-1 text-xs text-red-700">
+      {issues.map(issue => (
+        <li key={issue.id}>
+          <span className="font-semibold">{issue.severity}</span> {issue.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function OverridePopover({
   cell,
   editing,
@@ -183,6 +200,7 @@ function OverridePopover({
         />
       </PopoverTrigger>
       <PopoverContent align="center" className="w-80">
+        <CellIssues issues={cell.issues} />
         {open && (
           <OverrideForm
             cell={cell}
@@ -215,15 +233,30 @@ function OverridePopover({
  * (`relative`). Never printed: pass it as the `marker` of a kit cell, or inside a `print:hidden`
  * wrapper.
  */
-export function CellMarker({ cell }: { cell: CellView }): ReactElement | null {
+export function CellMarker({
+  cell,
+  locked = false,
+}: {
+  cell: CellView;
+  /** The cell cannot be overridden here (a crossed-out cell that holds nothing) */
+  locked?: boolean;
+}): ReactElement | null {
   const editing = useForm973Editing();
   const note = sourceNote(cell);
-  const editable = editing !== null && isCellEditable(cell);
-  if (note === null && !editable) {
+  const editable = editing !== null && !locked && isCellEditable(cell);
+  const hasIssues = cell.issues.length > 0;
+  if (note === null && !editable && !hasIssues) {
     return null;
   }
   return (
     <>
+      {hasIssues && (
+        <span
+          data-testid="cell-issue-mark"
+          title={cell.issues.map(issue => issue.message).join('\n')}
+          className="pointer-events-none absolute start-0.5 top-0.5 size-1.5 rounded-full bg-red-600"
+        />
+      )}
       {note !== null && (
         <span
           data-testid="cell-source-mark"

@@ -13,6 +13,7 @@ import {
 } from '../../../ui/dialog.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
+import type { CellOverrideValue } from './helpers.js';
 import {
   draftToInput,
   hasChanges,
@@ -117,7 +118,58 @@ type FormProps = {
   /** Called with the blocks that changed; the editor stays open until the caller closes it */
   onSave: (input: Report973ProfileInput) => void;
   onCancel: () => void;
+  /** Overrides saved under an ID the form no longer has, each with a way to remove it */
+  staleOverrides?: readonly CellOverrideValue[];
+  onRemoveOverride?: (cellId: string) => void;
 };
+
+/** The overrides that match no cell of the form: nothing on the sheet shows or clears them */
+function StaleOverrides({
+  overrides,
+  saving,
+  onRemove,
+}: {
+  overrides: readonly CellOverrideValue[];
+  saving: boolean;
+  onRemove: (cellId: string) => void;
+}): ReactElement {
+  return (
+    <fieldset
+      className="space-y-2 border-t pt-4"
+      data-testid="stale-overrides"
+      aria-label="Overrides that match no cell"
+    >
+      <legend className="font-semibold">Overrides that match no cell</legend>
+      <p className="text-sm text-muted-foreground">
+        These were saved under a cell ID the form does not have, so they change nothing. Remove
+        them.
+      </p>
+      <ul className="space-y-1">
+        {overrides.map(override => (
+          <li
+            key={override.cellId}
+            className="flex items-center justify-between gap-2 text-sm"
+            data-testid={`stale-override-${override.cellId}`}
+          >
+            <span dir="ltr">
+              {override.cellId}: {override.numberValue ?? override.textValue}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={saving}
+              aria-label={`Remove override ${override.cellId}`}
+              onClick={() => onRemove(override.cellId)}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  );
+}
 
 /**
  * The profile blocks of a tax year as one form: group figures, the Part E baseline, field 5 and
@@ -133,6 +185,8 @@ export function ProfileEditorForm({
   saving,
   onSave,
   onCancel,
+  staleOverrides = [],
+  onRemoveOverride,
 }: FormProps): ReactElement {
   const initial = useMemo(() => profileToDraft(profile), [profile]);
   const [draft, setDraft] = useState(initial);
@@ -198,6 +252,9 @@ export function ProfileEditorForm({
           </div>
         </fieldset>
       ))}
+      {staleOverrides.length > 0 && onRemoveOverride && (
+        <StaleOverrides overrides={staleOverrides} saving={saving} onRemove={onRemoveOverride} />
+      )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
           Cancel
@@ -217,10 +274,19 @@ type DialogProps = {
   saving: boolean;
   /** Saves the blocks, resolving to whether it saved (the dialog closes then) */
   onSave: (input: Report973ProfileInput) => Promise<boolean>;
+  staleOverrides?: readonly CellOverrideValue[];
+  onRemoveOverride?: (cellId: string) => Promise<boolean>;
 };
 
 /** The button on the page that opens the profile editor. On screen only */
-export function ProfileEditorDialog({ year, profile, saving, onSave }: DialogProps): ReactElement {
+export function ProfileEditorDialog({
+  year,
+  profile,
+  saving,
+  onSave,
+  staleOverrides,
+  onRemoveOverride,
+}: DialogProps): ReactElement {
   const [open, setOpen] = useState(false);
   const effective = profile?.effectivePartEBaseline;
   // only worth a note when this year inherits the baseline of an earlier one
@@ -249,6 +315,8 @@ export function ProfileEditorDialog({ year, profile, saving, onSave }: DialogPro
             effectiveBaseline={inherited}
             year={year}
             saving={saving}
+            staleOverrides={staleOverrides}
+            onRemoveOverride={onRemoveOverride}
             onCancel={() => setOpen(false)}
             onSave={async input => {
               if (await onSave(input)) {

@@ -4,6 +4,7 @@ import {
   type Form973Editing,
 } from '../editing-context.js';
 import { Form973Sheet } from '../form-sheet.js';
+import type { CellIssue } from '../helpers.js';
 import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';
 import {
   DISTRIBUTED_ROWS,
@@ -16,10 +17,14 @@ import {
 
 afterEach(cleanup);
 
-const renderSheet = (options: ReportOptions = {}, editing: Form973Editing | null = null) =>
+const renderSheet = (
+  options: ReportOptions = {},
+  editing: Form973Editing | null = null,
+  issues?: readonly CellIssue[],
+) =>
   render(
     <Form973EditingContext.Provider value={editing}>
-      <Form973Sheet data={sheetData(options)} />
+      <Form973Sheet data={sheetData(options)} issues={issues} />
     </Form973EditingContext.Provider>,
   );
 
@@ -48,12 +53,42 @@ describe('Form973Sheet: a preferred enterprise in area A', () => {
     const first = byTestId(el, 'form-973-sheet-1').textContent!;
     expect(first).toContain('הודעה שנתית למפעל טכנולוגי / מועדף');
     expect(first).toContain('לשנת המס');
+    expect(first).toContain('(להלן ״שנת המס״)');
     expect(byTestId(el, 'value-year').textContent).toBe('2024');
     expect(byTestId(el, 'value-A.companyName').textContent).toBe('חברת בדיקה בע״מ');
     expect(byTestId(el, 'value-A.fileNumber').textContent).toBe('514000000');
     expect(byTestId(el, 'value-A.address').textContent).toBe('הרצל 1, תל אביב');
     expect(byTestId(el, 'value-A.assessingOffice').textContent).toBe('תל אביב 3');
     expect(byTestId(el, 'value-A.incorporationDate').textContent).toBe('01/02/2015');
+  });
+
+  it('prints the official texts of the form, verbatim', async () => {
+    const el = await renderSheet(options);
+    const first = byTestId(el, 'form-973-sheet-1');
+    // the form number, large, in the corner
+    expect(byTestId(el, 'form-number').textContent).toBe('973');
+    expect(byTestId(el, 'form-number').className).toContain('text-4xl');
+    // the title with its footnote marker, the year in the blank, the terms note, the footnote
+    expect(first.querySelector('h2')!.textContent).toBe('הודעה שנתית למפעל טכנולוגי / מועדף(1)');
+    expect(byTestId(el, 'title-marker').textContent).toBe('(1)');
+    expect(byTestId(el, 'terms-note').textContent).toBe(
+      'לכל מונח בטופס זה תהא המשמעות הנודעת לו בחוק לעידוד השקעות הון, התשי״ט - 1959 (להלן: ״החוק״) ובתקנות לעידוד השקעות הון (הכנסה טכנולוגית מועדפת ורווח הון למפעל טכנולוגי) התשע״ז - 2017 (להלן: ״התקנות״)',
+    );
+    expect(byTestId(el, 'footnote-1').textContent).toBe(
+      '(1) מפעל מועדף שעל הכנסתו המועדפת חלה הגדרת ״הכנסה מועדפת״ כנוסחה לאחר תיקון מס׳ 73 לחוק.',
+    );
+    // the declaration's paragraph, above the signature row
+    expect(byTestId(el, 'declaration-text').textContent).toBe(
+      'אני הח״מ, מצהיר/ה בזה כי כל הנתונים בדוח זה על נספחיו, הם נכונים ומלאים וכי החברה עומדת בהגדרת ״חברה מועדפת״ שבסעיף 51 לחוק ובכל התנאים הקבועים בו ובדרישות התיעוד והמעקב הקבועות בתקנה 8 ו/או 5 לתקנות. ידוע לי כי מסירת נתונים שאינם נכונים מהווה עבירה על פי חוק.',
+    );
+  });
+
+  it('heads the parts with the official names alone, without invented subtitles', async () => {
+    const el = await renderSheet(options);
+    const headings = [...el.querySelectorAll('h3')].map(heading => heading.textContent);
+    expect(headings).toEqual(['חלק א', 'חלק ה', 'חלק ו', 'הצהרה']);
+    expect(el.textContent).not.toContain('היקף פעילות');
+    expect(el.textContent).not.toContain('שיעור מס החל');
   });
 
   it('ticks the boxes of fields 2 to 7 from the cells', async () => {
@@ -124,22 +159,61 @@ describe('Form973Sheet: a preferred enterprise in area A', () => {
     expect(cellText(el, 'F.total.corp')).toBe('500,000');
     // an empty total keeps its double line
     expect(cellText(el, 'F.total.c5')).toBe('\u00a0');
-    expect(crossedCells(el, 36)).toEqual(['c5', 'c6', 'c8', 'c12', 'c16']);
+    // only the paper form's own crosses are drawn: row 36 leaves 5%, 7.5%, 8%, 16% and corporate
+    expect(crossedCells(el, 36)).toEqual(['c6', 'c12']);
     expect(crossedCells(el, 38)).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
     // an allowed cell with no value is still printed, empty and not crossed
     expect(cellText(el, 'F.r36.corp')).toBe('');
+    expect(byTestId(el, 'cell-F.r36.corp').getAttribute('data-crossed')).toBeNull();
     // a crossed cell is empty and carries the X
-    const crossed = byTestId(el, 'cell-F.r36.c5');
+    const crossed = byTestId(el, 'cell-F.r36.c6');
     expect(crossed.textContent).toBe('');
     expect(crossed.querySelector('svg')).not.toBeNull();
     // the totals are never crossed
     expect(byTestId(el, 'cell-F.total.c5').getAttribute('data-crossed')).toBeNull();
   });
 
-  it('crosses out a row the company does not file whole, but still prints it, with an on-screen note', async () => {
+  it('tints, on screen only, an open cell the company’s regime cannot fill, without crossing it', async () => {
+    const el = await renderSheet(options);
+    // row 36 is open at 5% on the paper form, but this company may use only 7.5% and corporate
+    const excluded = byTestId(el, 'cell-F.r36.c5');
+    expect(excluded.getAttribute('data-crossed')).toBeNull();
+    expect(excluded.querySelector('svg')).toBeNull();
+    expect(excluded.className).toContain('bg-gray-100');
+    expect(excluded.className).toContain('print:bg-transparent');
+    expect(excluded.getAttribute('title')).toBe('Not expected for this company’s regime/area');
+    // an allowed cell, and a cell the form crosses out, carry neither
+    for (const id of ['F.r36.c7_5', 'F.r36.corp', 'F.r36.c6']) {
+      expect(byTestId(el, `cell-${id}`).className).not.toContain('bg-gray-100');
+      expect(byTestId(el, `cell-${id}`).getAttribute('title')).toBeNull();
+    }
+  });
+
+  it('keeps the value and the marker of a cell the form crosses out', async () => {
+    const el = await renderSheet({
+      cells: { 'F.r36.c6': { numberValue: 12_345, source: 'OVERRIDE', computedNumberValue: null } },
+    });
+    const cell = byTestId(el, 'cell-F.r36.c6');
+    expect(cell.getAttribute('data-crossed')).toBe('true');
+    expect(cell.querySelector('svg')).not.toBeNull();
+    expect(cell.textContent).toContain('12,345');
+    expect(cell.querySelector('[data-testid="cell-source-mark"]')).not.toBeNull();
+  });
+
+  it('crosses out the paper form’s crosses in a row the company does not file, and tints the rest', async () => {
     const el = await renderSheet(options);
     for (const row of [35, 37]) {
-      expect(crossedCells(el, row)).toEqual(F_COLUMNS);
+      expect(crossedCells(el, row)).toEqual(
+        F_COLUMNS.filter(column => !{ 35: ['c6', 'c7_5', 'c12'], 37: ['corp'] }[row]!.includes(column)),
+      );
+      // what the form leaves open is empty, tinted and not crossed
+      expect(byTestId(el, `cell-F.r${row}.corp`).getAttribute('data-crossed')).toBe(
+        row === 35 ? 'true' : null,
+      );
+    }
+    expect(byTestId(el, 'cell-F.r37.corp').className).toContain('bg-gray-100');
+    expect(byTestId(el, 'cell-F.r35.c7_5').className).toContain('bg-gray-100');
+    for (const row of [35, 37]) {
       const status = byTestId(el, `part-f-row-${row}-status`);
       expect(status.getAttribute('data-status')).toBe('NOT_APPLICABLE');
       expect(status.className).toContain('print:hidden');
@@ -161,9 +235,10 @@ describe('Form973Sheet: a preferred enterprise in area A', () => {
     expect(text).toContain('תאריך');
   });
 
-  it('shows no note about Parts B to D, which do not apply', async () => {
+  it('shows no note and prints no box for Parts B to D, which do not apply', async () => {
     const el = await renderSheet(options);
     expect(el.querySelector('[data-testid="later-parts-note"]')).toBeNull();
+    expect(el.querySelector('[data-testid^="manual-part-"]')).toBeNull();
   });
 
   it('shows the baseline note only when it comes from an earlier year', async () => {
@@ -192,8 +267,11 @@ describe('Form973Sheet: other regimes', () => {
       box => box.textContent,
     );
     expect(boxes).toEqual(['☑', '☑']);
-    expect(crossedCells(el, 36)).toEqual(['c5', 'c6', 'c8', 'c12']);
+    expect(crossedCells(el, 36)).toEqual(['c6', 'c12']);
     expect(cellText(el, 'F.r36.c16')).toBe('750,000');
+    // 16% is allowed for a distributed enterprise, 5% still is not
+    expect(byTestId(el, 'cell-F.r36.c16').className).not.toContain('bg-gray-100');
+    expect(byTestId(el, 'cell-F.r36.c5').className).toContain('bg-gray-100');
   });
 
   it('prints a technological enterprise’s rows 35 and 37 empty where allowed, and notes the later parts', async () => {
@@ -204,16 +282,25 @@ describe('Form973Sheet: other regimes', () => {
     });
     const note = byTestId(el, 'later-parts-note');
     expect(note.className).toContain('print:hidden');
-    expect(note.textContent).toContain('Parts B, C and D');
+    expect(note.textContent).toContain('Parts B, C, D');
+    // the parts print as headed, empty boxes to fill in by hand
+    for (const [part, title] of [['B', 'חלק ב'], ['C', 'חלק ג'], ['D', 'חלק ד']]) {
+      const box = byTestId(el, `manual-part-${part}`);
+      expect(box.textContent).toBe('ימולא ידנית');
+      expect(box.closest('section')!.querySelector('h3')!.textContent).toBe(title);
+    }
     for (const row of [35, 37]) {
       expect(byTestId(el, `part-f-row-${row}-status`).getAttribute('data-status')).toBe(
         'NOT_YET_COMPUTED',
       );
       expect(cellText(el, `F.r${row}.corp`)).toBe('');
     }
-    // only the columns the company may use stay open
+    // the paper form's crosses only; a technological enterprise that is not a special one may use
+    // only 7.5% and 12% in row 35, so 6% stays open and tinted
     expect(crossedCells(el, 35)).toEqual(['c5', 'c8', 'c16', 'corp']);
     expect(crossedCells(el, 37)).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
+    expect(byTestId(el, 'cell-F.r35.c6').className).toContain('bg-gray-100');
+    expect(byTestId(el, 'cell-F.r35.c7_5').className).not.toContain('bg-gray-100');
     // a value typed over a row that is not computed yet still prints
     cleanup();
     const typed = await renderSheet({
@@ -283,18 +370,41 @@ describe('on-screen markers and editing', () => {
     );
     expect(targets).toContain('Edit row 36 c7_5');
     expect(targets).toContain('Edit שם החברה/השותפות');
-    expect(targets).toContain('Edit תאריך');
+    expect(targets).toContain('Edit תאריך התאגדות');
+    // the declaration is edited in the profile editor only
+    expect(targets).not.toContain('Edit תאריך');
+    expect(targets).not.toContain('Edit שם');
+    expect(targets).not.toContain('Edit תפקיד');
     expect(targets).not.toContain('Edit לשנת המס');
     expect(targets).not.toContain('Edit חתימה');
     expect(targets).not.toContain('Edit חותמת');
-    // a crossed-out cell cannot be edited
-    expect(targets).not.toContain('Edit הכנסה חייבת מועדפת לרבות המיוחסת לייצור: 5%');
-    // an allowed cell that holds nothing can: the report does not send it
-    expect(targets).toContain('Edit הכנסה חייבת מועדפת לרבות המיוחסת לייצור: מס חברות');
+    // a crossed-out cell that holds nothing cannot be edited
+    expect(targets).not.toContain('Edit row 36 c6');
+    // an open cell can, even one the company's regime does not fill, and one that holds nothing
+    expect(targets).toContain('Edit row 36 c5');
+    expect(targets).toContain('Edit row 36 corp');
     // a total is computed: no override
     expect(targets).not.toContain('Edit total c7_5');
+    expect(targets.filter(target => target?.startsWith('Edit total'))).toEqual([]);
     for (const target of el.querySelectorAll('[data-testid="cell-edit"]')) {
       expect(target.closest('.print\\:hidden')).not.toBeNull();
     }
+  });
+});
+
+describe('findings about a cell', () => {
+  const issues: CellIssue[] = [
+    { id: 'i1', ruleId: '973.partF.negative', severity: 'ERROR', message: 'Negative amount', path: 'F.r36.c7_5' },
+    { id: 'i2', ruleId: '973.report.other', severity: 'INFO', message: 'About the report', path: null },
+  ];
+
+  it('marks the cell a finding is about with a red mark on screen only, and no other cell', async () => {
+    const el = await renderSheet({ cells: pfeAreaACells() }, null, issues);
+    const marks = el.querySelectorAll('[data-testid="cell-issue-mark"]');
+    expect(marks).toHaveLength(1);
+    const mark = byTestId(byTestId(el, 'cell-F.r36.c7_5'), 'cell-issue-mark');
+    expect(mark.className).toContain('bg-red-600');
+    expect(mark.getAttribute('title')).toBe('Negative amount');
+    expect(mark.closest('.print\\:hidden')).not.toBeNull();
   });
 });
