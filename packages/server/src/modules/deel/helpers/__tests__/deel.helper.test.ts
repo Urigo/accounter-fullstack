@@ -13,7 +13,7 @@ import {
   fetchReceipts,
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
-  getReceiptContractIds,
+  getDeelChargeDescription,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
   updateDeelInvoiceRecord,
@@ -184,19 +184,95 @@ describe('convertMatchToDeelInvoiceRecord', () => {
   });
 });
 
-describe('getReceiptContractIds', () => {
-  it("collects each worker contract a receipt paid, once, without Deel's fees", () => {
-    const matches = [
-      match({ id: 'a', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
-      match({ id: 'b', contract_id: 'contract-2', breakdown_receipt_id: 'r-1' }),
-      match({ id: 'c', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
-      match({ id: 'd', contract_id: null, breakdown_receipt_id: 'r-1' }),
-      match({ id: 'e', contract_id: 'contract-3', breakdown_receipt_id: 'r-2' }),
-      { ...feeRow, contract_id: 'contract-4', breakdown_receipt_id: 'r-1' },
+describe('getDeelChargeDescription', () => {
+  const paidReceipt = {
+    id: 'receipt-1',
+    status: 'paid',
+    label: 'REC-2025-0001',
+    payment_currency: 'USD',
+    paid_at: '2025-12-03T09:00:00.000Z',
+  } as PaymentReceipts;
+
+  /** A breakdown row of the receipt, dated in November 2025 */
+  function row(
+    invoiceId: string,
+    employeeName: string,
+    contractType = 'ongoing_time_based',
+  ): DecoratedPaymentBreakdown {
+    return {
+      receipt_id: 'receipt-1',
+      invoice_id: invoiceId,
+      contractor_employee_name: employeeName,
+      contract_type: contractType,
+      payment_currency: 'USD',
+      date: '2025-11-28T00:00:00.000Z',
+    } as DecoratedPaymentBreakdown;
+  }
+
+  function fetchedInvoice(id: string, issuedAt: string, billingType: Invoice['billing_type']) {
+    return { id, issued_at: issuedAt, billing_type: billingType } as Invoice;
+  }
+
+  it('names every worker once, contractors and EOR employees alike, without fee rows or "Deel"', () => {
+    const rows = [
+      row('invoice-1', 'Bob Fictional'),
+      row('invoice-2', 'Alice Example', 'eor'),
+      row('invoice-3', 'Bob Fictional'),
+      row('invoice-4', 'Deel Carol Sample', 'eor'),
+      row('invoice-5', 'Deel platform fee', 'unknown'),
+      row('invoice-6', 'IC contract fees - (contract-1)', 'ic_contract_fees'),
+      row('invoice-7', 'EOR management fee', 'eor_management_fee'),
+      row('invoice-8', 'Payment processing fee', 'payment_processing_fee'),
+      // another receipt's worker
+      { ...row('invoice-9', 'Zed Other'), receipt_id: 'receipt-2' },
     ];
 
-    expect(getReceiptContractIds(matches, 'r-1')).toEqual(['contract-1', 'contract-2']);
-    expect(getReceiptContractIds(matches, 'r-3')).toEqual([]);
+    expect(getDeelChargeDescription(paidReceipt, rows, [])).toBe(
+      'Deel Nov 2025 USD payroll — Alice, Bob, Carol · REC-2025-0001',
+    );
+  });
+
+  it("takes the month most of the receipt's invoices were issued in, on the tenant's calendar", () => {
+    const rows = [row('invoice-1', 'Alice'), row('invoice-2', 'Bob'), row('invoice-3', 'Carol')];
+    const invoices = [
+      // 23:30 UTC on 31 October is already 1 November in Asia/Jerusalem
+      fetchedInvoice('invoice-1', '2025-10-31T23:30:00.000Z', 'WORK'),
+      fetchedInvoice('invoice-2', '2025-11-14T10:00:00.000Z', 'WORK'),
+      fetchedInvoice('invoice-3', '2025-12-01T10:00:00.000Z', 'WORK'),
+    ];
+
+    expect(getDeelChargeDescription(paidReceipt, rows, invoices)).toBe(
+      'Deel Nov 2025 USD payroll — Alice, Bob, Carol · REC-2025-0001',
+    );
+  });
+
+  it("leaves out rows whose invoice is one of Deel's fees", () => {
+    const rows = [row('invoice-1', 'Alice'), row('invoice-2', 'Deel billing', '')];
+    const invoices = [
+      fetchedInvoice('invoice-1', '2025-11-14T10:00:00.000Z', 'WORK'),
+      fetchedInvoice('invoice-2', '2025-11-14T10:00:00.000Z', 'FEE'),
+    ];
+
+    expect(getDeelChargeDescription(paidReceipt, rows, invoices)).toBe(
+      'Deel Nov 2025 USD payroll — Alice · REC-2025-0001',
+    );
+  });
+
+  it('describes a receipt of fees only as fees', () => {
+    const rows = [
+      row('invoice-1', 'Deel platform fee', 'unknown'),
+      row('invoice-2', 'Payment processing fee', 'payment_processing_fee'),
+    ];
+
+    expect(getDeelChargeDescription(paidReceipt, rows, [])).toBe(
+      'Deel Nov 2025 USD fees · REC-2025-0001',
+    );
+  });
+
+  it('falls back to the payment date, and leaves out what Deel does not provide', () => {
+    expect(
+      getDeelChargeDescription({ ...paidReceipt, label: undefined, payment_currency: undefined }, [], []),
+    ).toBe('Deel Dec 2025 payroll');
   });
 });
 

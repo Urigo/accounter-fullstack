@@ -4,6 +4,7 @@ import { Currency, DocumentType } from '../../../shared/enums.js';
 import {
   addDaysToTimelessDate,
   hashStringToInt,
+  instantToTimelessDate,
   timelessDateToUtcDate,
   utcDateToTimelessDate,
 } from '../../../shared/helpers/index.js';
@@ -345,42 +346,130 @@ export function convertMatchToPartialDeelInvoiceRecord(
   return updateParams;
 }
 
+const MONTH_ABBREVIATIONS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+/** Invoice billing types that bill no worker */
+const NON_WORKER_BILLING_TYPES: readonly string[] = ['FEE', 'RESERVE', 'PREPAID_BILLING'];
+
 /**
- * The worker contracts a payment receipt paid: the contracts of the invoices matched to it, without
- * Deel's own fees. Deel's payment receipts used to list their workers; since API version 2026-07-06
- * they come from the payment breakdown, which the matches are built from.
+ * Whether a breakdown row is one of Deel's own fees (a platform, processing, management or
+ * contract fee) rather than a worker's pay: by its contract type, its invoice's billing type, or,
+ * for fee rows that carry neither, by its name.
  */
-export function getReceiptContractIds(matches: DeelInvoiceMatch[], receiptId: string): string[] {
-  const contractIds = new Set<string>();
-  for (const match of matches) {
-    if (match.breakdown_receipt_id !== receiptId) {
-      continue;
-    }
-    const contractId = nullifyFeeInvoices(match.breakdown_contract_type, match.contract_id);
-    if (contractId) {
-      contractIds.add(contractId);
-    }
-  }
-  return Array.from(contractIds);
+function isDeelFeeRow(row: DecoratedPaymentBreakdown, invoice: Invoice | undefined): boolean {
+  return (
+    isFeeContractType(row.contract_type) ||
+    invoice?.billing_type === 'FEE' ||
+    /\bfees?\b/i.test(row.contractor_employee_name)
+  );
 }
 
-export async function getDeelChargeDescription(
-  injector: Injector,
-  contractIds: string[],
-): Promise<string> {
-  const contracts = await injector
-    .get(DeelContractsProvider)
-    .getEmployeeByContractIdLoader.loadMany(contractIds)
-    .then(
-      contract =>
-        contract.filter(
-          id => !!id && !(id instanceof Error),
-        ) as IGetEmployeeIDsByContractIdsResult[],
-    );
-  const workerNames = contracts.map(c => c.contractor_name.split(' ')[0]);
-  const workersDescription = workerNames?.length ? ` for ${workerNames.join(', ')}` : '';
-  const description = `Deel payment${workersDescription}`;
-  return description;
+/** A worker's first name as a breakdown row shows it, without the word "Deel" */
+function workerFirstName(employeeName: string): string | null {
+  const [firstName] = employeeName
+    .replace(/\bdeel\b/gi, ' ')
+    .trim()
+    .split(/\s+/);
+  return firstName || null;
+}
+
+/**
+ * The month most of the dates fall in, as "Mon YYYY" (the later month on a tie), on the tenant's
+ * calendar.
+ */
+function describeMonth(isoDates: ReadonlyArray<string | null | undefined>): string | null {
+  const counts = new Map<string, number>();
+  for (const isoDate of isoDates) {
+    const instant = isoDate ? new Date(isoDate) : null;
+    if (!instant || Number.isNaN(instant.getTime())) {
+      continue;
+    }
+    // `yyyy-mm`
+    const month = instantToTimelessDate(instant).slice(0, 7);
+    counts.set(month, (counts.get(month) ?? 0) + 1);
+  }
+  let commonest: { month: string; count: number } | null = null;
+  for (const [month, count] of counts) {
+    if (
+      !commonest ||
+      count > commonest.count ||
+      (count === commonest.count && month > commonest.month)
+    ) {
+      commonest = { month, count };
+    }
+  }
+  if (!commonest) {
+    return null;
+  }
+  const [year, monthNumber] = commonest.month.split('-').map(Number);
+  return `${MONTH_ABBREVIATIONS[monthNumber - 1]} ${year}`;
+}
+
+/**
+ * The description of a new Deel payment receipt's charge:
+ * `Deel <Mon YYYY> <CUR> payroll — <first names> · <receipt label>`, for example
+ * `Deel Nov 2025 USD payroll — Alice, Bob · REC-0001`.
+ *
+ * - The names are the first names of every worker the receipt's breakdown lists, contractors and
+ *   employer-of-record employees alike, each once, in alphabetical order. Deel's fee rows and the
+ *   word "Deel" are left out.
+ * - A receipt with nothing but fee rows is `Deel <Mon YYYY> <CUR> fees · <receipt label>`.
+ * - The month is the one most of the receipt's invoices were issued in (a row of an invoice not
+ *   fetched counts by its breakdown date), falling back to the receipt's payment date. The currency
+ *   is the receipt's payment currency.
+ * - A part Deel does not provide is left out.
+ */
+export function getDeelChargeDescription(
+  receipt: PaymentReceipts,
+  paymentBreakdowns: readonly DecoratedPaymentBreakdown[],
+  invoices: readonly Invoice[],
+): string {
+  const invoicesById = new Map(invoices.map(invoice => [invoice.id, invoice]));
+  const rows = paymentBreakdowns
+    .filter(row => row.receipt_id === receipt.id)
+    .map(row => ({ row, invoice: invoicesById.get(row.invoice_id) }));
+  const workerRows = rows.filter(
+    ({ row, invoice }) =>
+      !isDeelFeeRow(row, invoice) &&
+      row.contract_type !== 'prepaid_billing' &&
+      !NON_WORKER_BILLING_TYPES.includes(invoice?.billing_type ?? ''),
+  );
+  const isFeesOnly =
+    rows.length > 0 && rows.every(({ row, invoice }) => isDeelFeeRow(row, invoice));
+
+  const names = [
+    ...new Set(
+      workerRows
+        .map(({ row }) => workerFirstName(row.contractor_employee_name))
+        .filter((name): name is string => !!name),
+    ),
+  ].sort((a, b) => a.localeCompare(b, 'en'));
+
+  const datedRows = workerRows.length > 0 ? workerRows : rows;
+  const month =
+    describeMonth(datedRows.map(({ row, invoice }) => invoice?.issued_at ?? row.date)) ??
+    describeMonth([receipt.paid_at ?? receipt.created_at]);
+  const currency = receipt.payment_currency || rows[0]?.row.payment_currency || null;
+  const label = receipt.label || receipt.deel_reference || null;
+
+  const heading = ['Deel', month, currency, isFeesOnly ? 'fees' : 'payroll']
+    .filter(Boolean)
+    .join(' ');
+  const workers = names.length > 0 ? ` — ${names.join(', ')}` : '';
+  return `${heading}${workers}${label ? ` · ${label}` : ''}`;
 }
 
 export async function fetchAndFilterInvoices(injector: Injector) {

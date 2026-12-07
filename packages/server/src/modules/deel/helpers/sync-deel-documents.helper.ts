@@ -11,7 +11,6 @@ import {
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
   getDeelChargeDescription,
-  getReceiptContractIds,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
   updateDeelInvoiceRecord,
@@ -131,10 +130,10 @@ export async function syncDeelDocuments(
       if (!receipt) {
         throw new Error('Charge not found for invoice');
       }
-      const userDescription = await getDeelChargeDescription(
-        injector,
-        getReceiptContractIds(matches, receipt.id),
-      );
+      const userDescription = getDeelChargeDescription(receipt, paymentBreakdowns, [
+        ...newInvoices,
+        ...unmatchedExistingInvoices,
+      ]);
       target = { newCharge: { userDescription } };
       // TODO: upload receipt file (currently not available from Deel API)
     }

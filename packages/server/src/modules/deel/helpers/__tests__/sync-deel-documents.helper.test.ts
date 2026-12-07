@@ -11,7 +11,6 @@ import {
   fetchReceipts,
   getChargeMatchesForPayments,
   getDeelChargeDescription,
-  getReceiptContractIds,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
   updateDeelInvoiceRecord,
@@ -26,8 +25,7 @@ vi.mock('../deel.helper.js', () => ({
   fetchReceipts: vi.fn(),
   getChargeMatchesForPayments: vi.fn(),
   getContractsFromPaymentBreakdowns: vi.fn(() => []),
-  getDeelChargeDescription: vi.fn(async () => 'Deel payment for Dana'),
-  getReceiptContractIds: vi.fn(() => ['contract-c']),
+  getDeelChargeDescription: vi.fn(() => 'Deel Nov 2025 USD payroll — Dana · REC-0001'),
   insertDeelInvoiceRecord: vi.fn(),
   matchInvoicesWithPayments: vi.fn(),
   updateDeelInvoiceRecord: vi.fn(),
@@ -137,11 +135,16 @@ describe('syncDeelDocuments', () => {
       newCharge: { userDescription: 'Deel invoice INV-d' },
     });
     expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('c', 'r-new'), {
-      newCharge: { userDescription: 'Deel payment for Dana' },
+      newCharge: { userDescription: 'Deel Nov 2025 USD payroll — Dana · REC-0001' },
     });
-    // the new receipt's charge is described by the workers of the invoices it paid
-    expect(getReceiptContractIds).toHaveBeenCalledWith(expect.any(Array), 'r-new');
-    expect(getDeelChargeDescription).toHaveBeenCalledWith(injector, ['contract-c']);
+    // the new receipt's charge is described from its breakdown and the invoices of this run
+    expect(getDeelChargeDescription).toHaveBeenCalledWith(receipt('r-new'), expect.any(Array), [
+      invoice('a'),
+      invoice('b'),
+      invoice('c'),
+      invoice('d'),
+      invoice('e'),
+    ]);
     expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('e', 'r-old'), {
       chargeId: 'existing-charge',
     });
@@ -211,7 +214,7 @@ describe('syncDeelDocuments', () => {
 
     expect(generateCharge).not.toHaveBeenCalled();
     expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('e', 'r-new'), {
-      newCharge: { userDescription: 'Deel payment for Dana' },
+      newCharge: { userDescription: 'Deel Nov 2025 USD payroll — Dana · REC-0001' },
     });
     expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('a', 'r-new'), {
       chargeId: 'inserted-charge-1',
