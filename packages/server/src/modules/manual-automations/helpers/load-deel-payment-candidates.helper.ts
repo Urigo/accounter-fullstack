@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import { timelessDateToTenantInstant } from '../../../shared/helpers/tenant-timezone.js';
 import {
   addDaysToTimelessDate,
   maxTimelessDate,
@@ -6,7 +7,7 @@ import {
   timelessDateToUtcDate,
 } from '../../../shared/helpers/timeless-date.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { DEEL_BUSINESS_ID } from '../../deel/helpers/deel.helper.js';
+import { getDeelBusinessId } from '../../deel/helpers/deel.helper.js';
 import { DeelInvoicesProvider } from '../../deel/providers/deel-invoices.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
@@ -44,11 +45,16 @@ export async function loadDeelPaymentMergeCandidates(
   ownerId: string,
   window: DeelPaymentMatchWindow = DEEL_PAYMENT_MATCH_WINDOW,
 ): Promise<DeelPaymentMergeCandidates> {
-  const receipts = await loadDeelReceiptCandidates(injector, ownerId);
+  // The business that represents Deel in this tenant's books (see `getDeelBusinessId`)
+  const deelBusinessId = await getDeelBusinessId(injector);
+  const receipts = await loadDeelReceiptCandidates(injector, ownerId, deelBusinessId);
   if (receipts.length === 0) {
     return { receipts, transfers: [], transferTransactions: [] };
   }
-  return { receipts, ...(await loadDeelTransferCandidates(injector, ownerId, receipts, window)) };
+  return {
+    receipts,
+    ...(await loadDeelTransferCandidates(injector, ownerId, deelBusinessId, receipts, window)),
+  };
 }
 
 /**
@@ -58,6 +64,7 @@ export async function loadDeelPaymentMergeCandidates(
 async function loadDeelReceiptCandidates(
   injector: Injector,
   ownerId: string,
+  deelBusinessId: string,
 ): Promise<DeelReceiptCandidate[]> {
   const receiptChargeMap = await injector.get(DeelInvoicesProvider).getReceiptToCharge();
   const receiptChargeIds = [...new Set(receiptChargeMap.values())];
@@ -95,15 +102,22 @@ async function loadDeelReceiptCandidates(
     return [];
   }
 
-  // A Deel invoice document is dated the UTC day its invoice was issued (see `uploadDeelInvoice`),
-  // so the records of these documents were all issued within these days. They are matched to their
-  // documents by `document_id`.
+  // A Deel invoice document is dated the tenant's calendar day its invoice was issued on, and one
+  // recorded before that was so the UTC day (see `getDeelInvoicesIssuedOn`). So the records of these
+  // documents were all issued within these days, in either sense. They are matched to their
+  // documents by `document_id`, so a wider range only adds records that are left out.
+  const afterLastDate = addDaysToTimelessDate(lastDate, 1);
+  const from = Math.min(
+    timelessDateToTenantInstant(firstDate).getTime(),
+    timelessDateToUtcDate(firstDate).getTime(),
+  );
+  const to = Math.max(
+    timelessDateToTenantInstant(afterLastDate).getTime(),
+    timelessDateToUtcDate(afterLastDate).getTime(),
+  );
   const records = await injector
     .get(DeelInvoicesProvider)
-    .getInvoicesByIssueDates(
-      timelessDateToUtcDate(firstDate),
-      new Date(timelessDateToUtcDate(addDaysToTimelessDate(lastDate, 1)).getTime() - 1),
-    );
+    .getInvoicesByIssueDates(new Date(from), new Date(to - 1));
   const recordByDocumentId = new Map<string, (typeof records)[number]>();
   for (const record of records) {
     if (record.document_id && record.owner_id === ownerId) {
@@ -120,7 +134,7 @@ async function loadDeelReceiptCandidates(
       const record = recordByDocumentId.get(document.id);
       return record ? [record] : [];
     });
-    const receipt = buildDeelReceiptCandidate(chargeId, documents, chargeRecords, DEEL_BUSINESS_ID);
+    const receipt = buildDeelReceiptCandidate(chargeId, documents, chargeRecords, deelBusinessId);
     return receipt ? [receipt] : [];
   });
 }
@@ -128,13 +142,14 @@ async function loadDeelReceiptCandidates(
 /**
  * Bank transfers that could have paid one of the receipts: charges with no documents whose one
  * transaction, besides fees, is an outgoing transaction of a bank account, matching a receipt (see
- * `isDeelPaymentMatch`), whose counterparty is the Deel business. A transaction without a
- * counterparty counts when the transaction suggestions would give it the Deel business, by the
- * phrases of its suggestion data.
+ * `isDeelPaymentMatch`), whose counterparty is the tenant's Deel business. A transaction without a
+ * counterparty counts when the transaction suggestions would give it that business, by the phrases
+ * of its suggestion data.
  */
 async function loadDeelTransferCandidates(
   injector: Injector,
   ownerId: string,
+  deelBusinessId: string,
   receipts: readonly DeelReceiptCandidate[],
   window: DeelPaymentMatchWindow,
 ): Promise<Omit<DeelPaymentMergeCandidates, 'receipts'>> {
@@ -208,7 +223,9 @@ async function loadDeelTransferCandidates(
     );
   });
   const isToDeel = await Promise.all(
-    bankTransfers.map(({ transaction }) => isDeelCounterparty(injector, transaction)),
+    bankTransfers.map(({ transaction }) =>
+      isDeelCounterparty(injector, transaction, deelBusinessId),
+    ),
   );
   const deelTransfers = bankTransfers.filter((_, index) => isToDeel[index]);
 
@@ -221,18 +238,19 @@ async function loadDeelTransferCandidates(
 }
 
 /**
- * Whether the transaction's counterparty is the Deel business, or, when it has none, whether the
- * transaction suggestions would make it the Deel business.
+ * Whether the transaction's counterparty is the tenant's Deel business, or, when it has none,
+ * whether the transaction suggestions would make it that business.
  */
 async function isDeelCounterparty(
   injector: Injector,
   transaction: Pick<IGetTransactionsByChargeIdsResult, 'id' | 'business_id'>,
+  deelBusinessId: string,
 ): Promise<boolean> {
   if (transaction.business_id) {
-    return transaction.business_id === DEEL_BUSINESS_ID;
+    return transaction.business_id === deelBusinessId;
   }
   try {
-    return (await suggestTransactionBusinessId(injector, transaction.id)) === DEEL_BUSINESS_ID;
+    return (await suggestTransactionBusinessId(injector, transaction.id)) === deelBusinessId;
   } catch (error) {
     // the suggestions throw when a bank business they need is not set; then it is not a match
     console.error(`Failed to suggest a counterparty for transaction ID=${transaction.id}:`, error);
