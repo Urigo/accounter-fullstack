@@ -168,6 +168,45 @@ describe('HapoalimSecuritiesTransactionsSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  // TASE-listed shares carry their TASE number, 6 digits for older listings,
+  // and a plain "מניות" group rather than the foreign "מניות ניע\"ז".
+  it('accepts a TASE-listed share with a 6-digit security number', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...israeliFund, Security: '123456', SecurityGroup: 'מניות' }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full fund name longer than 30 characters', () => {
+    const name = 'קרן כספית שקלית ללא קונצרני ארוכה';
+    expect(name.length).toBeGreaterThan(30);
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...israeliFund, EngNameFull: name, HebNameFull: name }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a plain buy filed under the catch-all "אחר"', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...buy, TransactionType: 'אחר' }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a non-tradable TASE equity ETF', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...israeliFund, SecurityGroup: 'תעודות סל מניתיות', IsTradable: 'לא סחיר' }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts the catch-all "אחר" transaction type on a non-trade', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...transfer, TransactionType: 'אחר' }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
   it('accepts a corporate-action execution', () => {
     const result = HapoalimSecuritiesTransactionsSchema.safeParse(response([dividend]));
     expect(result.success).toBe(true);
@@ -319,7 +358,7 @@ describe('HapoalimSecuritiesTransactionsSchema', () => {
     ['SecurityGroup', 'אופציות'],
     ['IsCancelTransaction', 'yes'],
     ['IsUSEquity', 'true'],
-    ['IsTradable', 'לא סחיר'],
+    ['IsTradable', 'סחיר חלקית'],
   ])('rejects an unknown %s and points at the constant to extend', (field, value) => {
     const payload = response([{ ...buy, [field]: value }]);
     const result = HapoalimSecuritiesTransactionsSchema.safeParse(payload);

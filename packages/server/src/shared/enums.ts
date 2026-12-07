@@ -55,6 +55,7 @@ export enum SecurityTradeType {
 
 export enum SecurityTransactionType {
   Buy = 'BUY',
+  Other = 'OTHER',
   PaymentsAndCorporateActions = 'PAYMENTS_AND_CORPORATE_ACTIONS',
   Sell = 'SELL',
   Transfers = 'TRANSFERS',
