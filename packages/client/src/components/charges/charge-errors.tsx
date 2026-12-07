@@ -1,6 +1,10 @@
 import type { ReactElement } from 'react';
+import { Wallet } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ChargesTableErrorsFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { ROUTES } from '../../router/routes.js';
+import { Button } from '../ui/button.js';
 import { Card } from '../ui/card.js';
 import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js';
 
@@ -12,6 +16,14 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
       validate {
         errors
         missingSecuritiesTaxCategories
+        missingFinancialAccountTaxCategories {
+          currency
+          ownerId
+          account {
+            id
+            name
+          }
+        }
       }
     }
   }
@@ -28,8 +40,13 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
   const errors = charge?.errorsLedger?.validate?.errors ?? [];
   const missingSecuritiesTaxCategories =
     charge?.errorsLedger?.validate?.missingSecuritiesTaxCategories ?? [];
+  const missingAccountTaxCategories =
+    charge?.errorsLedger?.validate?.missingFinancialAccountTaxCategories ?? [];
 
-  return charge && (errors.length || missingSecuritiesTaxCategories.length) ? (
+  return charge &&
+    (errors.length ||
+      missingSecuritiesTaxCategories.length ||
+      missingAccountTaxCategories.length) ? (
     // Mantine's `Paper shadow="xs" p="md"` carried its own 16px padding; shadcn's Card
     // carries none. `List withPadding` indented by theme.spacing.xl (32px), and its
     // list-style-position was inside with no padding of its own.
@@ -42,6 +59,18 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
           </li>
         ))}
       </ul>
+      {missingAccountTaxCategories.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+          {missingAccountTaxCategories.map(({ account, currency, ownerId }) => (
+            <Button key={`${account.id}-${currency}`} size="sm" variant="outline" asChild>
+              <Link to={ROUTES.BUSINESSES.EDIT_FINANCIAL_ACCOUNT(ownerId, account.id, currency)}>
+                <Wallet className="size-4" aria-hidden="true" />
+                Set {currency} tax category for {account.name}
+              </Link>
+            </Button>
+          ))}
+        </div>
+      )}
       {missingSecuritiesTaxCategories.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
           {missingSecuritiesTaxCategories.map(taxCategoryKey => (
