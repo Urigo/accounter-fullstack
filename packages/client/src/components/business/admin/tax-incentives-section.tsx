@@ -518,6 +518,10 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
               </div>
             </>
           )}
+          <p className="text-xs text-muted-foreground md:col-span-2">
+            If the status changed over the years (requested → received), split the regime into
+            consecutive rows.
+          </p>
         </div>
         {problem && (
           <Alert variant="destructive">

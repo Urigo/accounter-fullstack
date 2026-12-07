@@ -29,6 +29,10 @@ const FORM_901A_REGIMES = PREFERRED_REGIMES;
 /**
  * The regimes whose enterprise files annual form 973 (footnote (1) of the form): the preferred
  * family of the 2011 amendment and the technology family of the 2017 one.
+ *
+ * TO CONFIRM WITH THE ACCOUNTANT: footnote (1) covers a preferred enterprise only when its
+ * preferred income follows the post-Amendment 73 definition. Every active preferred enterprise
+ * counts for now.
  */
 const FORM_973_REGIMES: ReadonlySet<TaxIncentiveRegimeType> = new Set([
   ...PREFERRED_REGIMES,
@@ -195,8 +199,9 @@ const APPROVAL_STATUS_PRECEDENCE: readonly TaxIncentiveApprovalStatus[] = [
  * The approval form 973 field 3 reports, from the active form 973 regimes that record an approval
  * status. The field is one answer about "the enterprise" while several regimes may be active (a
  * preferred and a technology one), so the most affirmative status wins: `RECEIVED` over
- * `REQUESTED` over `NONE`. Among regimes with the same status the first in regime order wins, and
- * its authority and date are the ones returned. A regime that is not recorded (`null` status) says
+ * `REQUESTED` over `NONE`. Among the regimes with the winning status, the authority and the date
+ * are each the first non-null one in regime order, so a later row's data is not lost because an
+ * earlier row left it empty (they may come from different rows). A regime that is not recorded (`null` status) says
  * nothing; with none recorded the result is `null`.
  *
  * TO CONFIRM WITH THE ACCOUNTANT: that "the most affirmative status wins" is how the form is
@@ -207,9 +212,13 @@ function deriveApproval(
 ): TaxIncentiveApprovalProto | null {
   const candidates = active.filter(r => isForm973Regime(r) && r.approvalStatus !== null);
   for (const status of APPROVAL_STATUS_PRECEDENCE) {
-    const regime = candidates.find(r => r.approvalStatus === status);
-    if (regime) {
-      return { status, authority: regime.approvalAuthority, date: regime.approvalDate };
+    const winners = candidates.filter(r => r.approvalStatus === status);
+    if (winners.length > 0) {
+      return {
+        status,
+        authority: winners.find(r => r.approvalAuthority !== null)?.approvalAuthority ?? null,
+        date: winners.find(r => r.approvalDate !== null)?.approvalDate ?? null,
+      };
     }
   }
   return null;

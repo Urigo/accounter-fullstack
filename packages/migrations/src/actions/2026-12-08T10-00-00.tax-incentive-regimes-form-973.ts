@@ -56,7 +56,7 @@ BEGIN
         'TAX_AUTHORITY',
         'INVESTMENT_AUTHORITY',
         'INNOVATION_AUTHORITY',
-        'PRE_RULING'
+        'MANAGERS_APPROVAL'
     );
 EXCEPTION
     WHEN duplicate_object THEN NULL;
@@ -93,7 +93,7 @@ comment on column accounter_schema.tax_incentive_regimes.area_a_share is
 comment on column accounter_schema.tax_incentive_regimes.approval_status is
     'Form 973 Part A field 3: whether an approval for the enterprise was RECEIVED, one was REQUESTED (הוגשה בקשה), or NONE; NULL when not recorded.';
 comment on column accounter_schema.tax_incentive_regimes.approval_authority is
-    'Form 973 Part A field 3: the authority that granted the approval (TAX_AUTHORITY, INVESTMENT_AUTHORITY, INNOVATION_AUTHORITY, or PRE_RULING for a managers'' approval, אישור מנהלים); only with approval_status RECEIVED.';
+    'Form 973 Part A field 3: the authority that granted the approval (TAX_AUTHORITY, INVESTMENT_AUTHORITY, INNOVATION_AUTHORITY, or MANAGERS_APPROVAL for a managers'' approval, אישור מנהלים); only with approval_status RECEIVED.';
 comment on column accounter_schema.tax_incentive_regimes.approval_date is
     'Date of the received approval; only with approval_status RECEIVED.';
 `,

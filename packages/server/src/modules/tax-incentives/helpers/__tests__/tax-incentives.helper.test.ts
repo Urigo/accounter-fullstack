@@ -497,6 +497,47 @@ describe('taxIncentivesForYear', () => {
       ).toBe('REQUESTED');
     });
 
+    it('falls back field by field among the regimes with the winning status', () => {
+      const rows = [
+        // first in regime order, received, but with no authority or date recorded yet
+        regime({ regime: 'PREFERRED_ENTERPRISE', approvalStatus: 'RECEIVED' }),
+        approved({
+          regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+          approvalAuthority: 'INNOVATION_AUTHORITY',
+          approvalDate: '2022-01-01',
+        }),
+        approved({
+          regime: 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+          approvalAuthority: 'TAX_AUTHORITY',
+          approvalDate: '2023-01-01',
+        }),
+        // another status: its data is never taken
+        regime({
+          regime: 'SPECIAL_PREFERRED_ENTERPRISE',
+          approvalStatus: 'REQUESTED',
+        }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).approval).toEqual({
+        status: 'RECEIVED',
+        authority: 'INNOVATION_AUTHORITY',
+        date: '2022-01-01',
+      });
+      // authority and date can come from different rows
+      const split = [
+        regime({ regime: 'PREFERRED_ENTERPRISE', approvalStatus: 'RECEIVED', approvalDate: '2021-05-05' }),
+        regime({
+          regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+          approvalStatus: 'RECEIVED',
+          approvalAuthority: 'INVESTMENT_AUTHORITY',
+        }),
+      ];
+      expect(taxIncentivesForYear(split, 2024).approval).toEqual({
+        status: 'RECEIVED',
+        authority: 'INVESTMENT_AUTHORITY',
+        date: '2021-05-05',
+      });
+    });
+
     it('takes the first regime in regime order among equal statuses', () => {
       const rows = [
         approved({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', approvalAuthority: 'INNOVATION_AUTHORITY' }),

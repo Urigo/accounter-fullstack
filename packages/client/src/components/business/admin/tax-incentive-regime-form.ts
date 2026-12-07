@@ -47,7 +47,7 @@ export const APPROVAL_AUTHORITY_OPTIONS = [
   { value: 'TAX_AUTHORITY', label: 'Tax Authority (רשות המסים)' },
   { value: 'INVESTMENT_AUTHORITY', label: 'Investment Authority (הרשות להשקעות)' },
   { value: 'INNOVATION_AUTHORITY', label: 'Innovation Authority (הרשות לחדשנות)' },
-  { value: 'PRE_RULING', label: "Managers' approval (אישור מנהלים)" },
+  { value: 'MANAGERS_APPROVAL', label: "Managers' approval (אישור מנהלים)" },
 ] as const satisfies ReadonlyArray<{ value: TaxIncentiveApprovalAuthority; label: string }>;
 
 /** The area for a table cell: a distributed enterprise shows its area A share. */
