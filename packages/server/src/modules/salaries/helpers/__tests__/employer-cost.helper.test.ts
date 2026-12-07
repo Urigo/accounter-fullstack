@@ -171,17 +171,37 @@ describe('weightedHeadcount', () => {
 
   it('treats a missing job percentage as 100', () => {
     expect(weightedHeadcount(rows(2024, null), 2024)).toBe(1);
-    expect(weightedHeadcount([{ month: '2024-01' }], 2024)).toBeCloseTo(1 / 12, 10);
+    expect(
+      weightedHeadcount([{ month: '2024-01', base_salary: '9000.00' }], 2024),
+    ).toBeCloseTo(1 / 12, 10);
   });
 
-  it('is zero for no rows', () => {
-    expect(weightedHeadcount([], 2024)).toBe(0);
+  it('is null, not zero, for a year with no rows', () => {
+    expect(weightedHeadcount([], 2024)).toBeNull();
+    expect(weightedHeadcount(rows(2023, '100.00'), 2024)).toBeNull();
+  });
+
+  it('is zero for a year whose only record is at a 0% job percentage', () => {
+    expect(weightedHeadcount([{ ...rows(2024, '0.00', 1, 1)[0] }], 2024)).toBe(0);
+  });
+
+  it('does not count a settlement-only record without a base salary', () => {
+    const settlement = { month: '2024-07', job_percentage: '100.00', vacation_takeout: '3000.00' };
+    const all = [...rows(2024, '100.00', 1, 6), { ...settlement, base_salary: null }];
+    expect(weightedHeadcount(all, 2024)).toBe(0.5);
+    expect(weightedHeadcount([...all, { ...settlement, month: '2024-08', base_salary: '0.00' }], 2024)).toBe(0.5);
+  });
+
+  it('is zero, not null, for a year with only settlement-only records', () => {
+    expect(
+      weightedHeadcount([{ month: '2024-02', job_percentage: '100.00', base_salary: null }], 2024),
+    ).toBe(0);
   });
 
   it('ignores records of other years', () => {
     const all = [...rows(2023, '100.00'), ...rows(2024, '100.00', 1, 6), ...rows(2025, '100.00')];
     expect(weightedHeadcount(all, 2024)).toBe(0.5);
-    expect(weightedHeadcount(all, 2022)).toBe(0);
+    expect(weightedHeadcount(all, 2022)).toBeNull();
   });
 });
 
@@ -195,14 +215,31 @@ describe('employerCostTotal', () => {
     expect(employerCostTotal(rows(2024, '100.00', 7, 12), 2024)).toBe(63000);
   });
 
-  it('is zero for no rows', () => {
-    expect(employerCostTotal([], 2024)).toBe(0);
+  it('is null, not zero, for a year with no rows', () => {
+    expect(employerCostTotal([], 2024)).toBeNull();
+    expect(employerCostTotal(rows(2023, '100.00'), 2024)).toBeNull();
+  });
+
+  it('is zero for a year whose records carry no amounts', () => {
+    expect(employerCostTotal([{ month: '2024-01' }], 2024)).toBe(0);
+  });
+
+  it('counts a settlement-only record, whose cost is real', () => {
+    const settlement = {
+      month: '2024-07',
+      base_salary: null,
+      vacation_takeout: '3000.00',
+      social_security_amount_employer: '150.00',
+    };
+    expect(employerCostTotal([...rows(2024, '100.00', 1, 6), settlement], 2024)).toBe(
+      63000 + 3150,
+    );
   });
 
   it('ignores records of other years', () => {
     const all = [...rows(2023, '100.00'), ...rows(2024, '100.00', 1, 3), ...rows(2025, '100.00')];
     expect(employerCostTotal(all, 2024)).toBe(31500);
-    expect(employerCostTotal(all, 2022)).toBe(0);
+    expect(employerCostTotal(all, 2022)).toBeNull();
   });
 
   it('uses the same cost per record as employerCostOfSalaryRecord', () => {

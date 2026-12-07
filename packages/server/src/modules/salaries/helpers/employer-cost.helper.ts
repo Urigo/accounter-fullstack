@@ -28,8 +28,17 @@ export interface EmployerCostRecord {
 /** The columns of a salary record that headcount needs. */
 export interface HeadcountRecord {
   month: string;
-  /** Percentage of a full-time position (`numeric(5,2)`, 100 by default in the database). */
+  /**
+   * Percentage of a full-time position. The column is `numeric(5,2) NOT NULL DEFAULT 100`, so a
+   * row from the database always has one.
+   */
   job_percentage?: NumericField;
+  /**
+   * The base salary of the month. A record without one (null or 0) is a settlement-only payslip,
+   * for example a vacation takeout or recovery paid after the employee left, and is not an
+   * employed month.
+   */
+  base_salary?: NumericField;
 }
 
 /** The parts of an employer's cost of one employee-month, as the salary ledger books them. */
@@ -145,8 +154,9 @@ function rowsOfYear<T extends { month: string }>(rows: readonly T[], year: numbe
 /**
  * The share of a full-time position that a salary record stands for, as a fraction.
  *
- * `job_percentage` is a `numeric(5,2)` column that defaults to 100, so a missing or unreadable
- * value is treated as a full-time position, and 50 is half of one.
+ * `job_percentage` is `NOT NULL DEFAULT 100` in the database, so the missing-value branch is
+ * defensive only (rows built by hand, or a future schema change): a missing or unreadable value
+ * is treated as a full-time position. 50 is half of one.
  */
 function jobFraction(row: HeadcountRecord): number {
   if (row.job_percentage === null || row.job_percentage === undefined) {
@@ -156,6 +166,11 @@ function jobFraction(row: HeadcountRecord): number {
   return Number.isFinite(percentage) ? percentage / 100 : 1;
 }
 
+/** Whether a record is an employed month: it has a base salary. */
+function isEmployedMonth(row: HeadcountRecord): boolean {
+  return amount(row.base_salary) !== 0;
+}
+
 /**
  * The weighted annual headcount of `year`, the figure of form 973 field (13) (סך עובדים בחברה):
  * the employment period times the job percentage, summed over the employees.
@@ -163,19 +178,31 @@ function jobFraction(row: HeadcountRecord): number {
  * Every salary record is one employee-month, so the headcount is
  *
  * ```
- * Σ (job_percentage / 100 over the year's records) / 12
+ * Σ (job_percentage / 100 over the year's employed months) / 12
  * ```
  *
  * An employee paid for all 12 months at 100% counts as 1; one who joined in July counts as 0.5; a
- * 50% position for the full year counts as 0.5. `job_percentage` defaults to 100 when missing.
- * Records of other years are ignored, so the same rows can be passed for several years. The
- * result is not rounded.
+ * 50% position for the full year counts as 0.5. Records of other years are ignored, so the same
+ * rows can be passed for several years. The result is not rounded.
  *
- * Note that a month in which an employee has no salary record (unpaid leave, for example) does
- * not count as employed.
+ * Which months are "employed" (footnote 13 counts the period employed):
+ * - a month with no salary record (unpaid leave, for example) is not employed;
+ * - a settlement-only record, with no base salary (null or 0), is not employed either: a vacation
+ *   takeout or recovery paid after the employee left is pay for a past period, not a month of
+ *   work. It still counts in {@link employerCostTotal}, because the cost is real.
+ *
+ * Returns `null` when the year has no salary records at all, which is not the same as a headcount
+ * of 0: the books do not cover that year, so the caller should fall back to the profile's
+ * baseline. A year whose records are all settlement-only, or all at 0%, gives 0.
  */
-export function weightedHeadcount(rows: readonly HeadcountRecord[], year: number): number {
-  const fractions = rowsOfYear(rows, year).reduce((sum, row) => sum + jobFraction(row), 0);
+export function weightedHeadcount(rows: readonly HeadcountRecord[], year: number): number | null {
+  const yearRows = rowsOfYear(rows, year);
+  if (yearRows.length === 0) {
+    return null;
+  }
+  const fractions = yearRows
+    .filter(isEmployedMonth)
+    .reduce((sum, row) => sum + jobFraction(row), 0);
   return fractions / 12;
 }
 
@@ -183,10 +210,20 @@ export function weightedHeadcount(rows: readonly HeadcountRecord[], year: number
  * The total employer cost of `year`: the sum of {@link employerCostOfSalaryRecord} over the
  * records of that year (form 973 Part E rows 33 and 34, Israel side). Records of other years
  * are ignored. The result is not rounded.
+ *
+ * Every record counts, settlement-only ones included, since the employer really paid them (unlike
+ * {@link weightedHeadcount}, which counts employed months only).
+ *
+ * Returns `null` when the year has no salary records at all, so the caller can tell "the books do
+ * not cover this year" from a cost of 0 and fall back to the profile's baseline.
  */
 export function employerCostTotal(
   rows: readonly (EmployerCostRecord & { month: string })[],
   year: number,
-): number {
-  return rowsOfYear(rows, year).reduce((sum, row) => sum + employerCostOfSalaryRecord(row), 0);
+): number | null {
+  const yearRows = rowsOfYear(rows, year);
+  if (yearRows.length === 0) {
+    return null;
+  }
+  return yearRows.reduce((sum, row) => sum + employerCostOfSalaryRecord(row), 0);
 }
