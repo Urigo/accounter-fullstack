@@ -241,7 +241,27 @@ and below), and on `main` once the stack is merged.
    registry, lint guard, unit tests.
 6. `salaries/helpers/employer-cost.helper.ts` and weighted headcount (the ledger helper uses it).
 7. Migration `report_973_profiles`; provider; profile query and mutation.
-8. `report973` query for Parts A, E, F; field 5 from the 901א markets; reconciliation.
+8. `report973` query for Parts A, E, F; field 5 from the 901א markets; reconciliation. _Built as
+   follows._
+   - `report-973/helpers/report-973-input.helper.ts`: `loadReport973Data` reads the sources in
+     parallel, `buildReport973Input` (pure) maps them onto the domain input, and `assembleReport973`
+     runs `buildForm973` and adds the loading issues. `report-973-gql.helper.ts` maps the result to
+     GraphQL (labels, footnotes and kinds come from the layout, which the domain cells do not
+     carry).
+   - Field 5 reuses the 901א tests through a new `loadForm901aCompetitiveness` in
+     `tax-incentives/helpers`. The `report901a` resolver was **not** changed: it interleaves the
+     same two loads with the customer and market names, so nothing was lifted out of it and no
+     characterisation test was needed. The 901א result is only loaded for a preferred enterprise.
+   - The books go through `withActiveOwnerBooks` (`noActiveBusiness: 'THROW'`,
+     `loadFailure: 'CAPTURE'`). A skipped or failed read raises `973.books.skipped` /
+     `973.books.failed` (WARNING, Part F), gives Part F no default and drops the reconciliation.
+     These loading rules are not in the domain registry; they are listed in knowledge.md §5.
+   - Cells are returned per part with their stable `cellId` (the override key) and a report-unique
+     `id`. Part E rows and Part F column totals are also returned as figures. Every type has an
+     `id`, so the `strict-id-in-types` rule needs no exception.
+   - Field 4 (venture capital): the profile has no block for it, so the domain is told "none" and
+     the cells `A.f4.status` / `A.f4.year` can only be set with cell overrides. Stage 2 adds the
+     source (`businesses_admin.vc_investment_year`).
 9. Client: report page, profile editor, print view, and extraction of the shared print kit from
    901א.
 10. Route, sidebar, and turning on the `FORM_973` audit link.
