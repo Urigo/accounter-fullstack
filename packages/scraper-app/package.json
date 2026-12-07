@@ -29,7 +29,7 @@
   "dependencies": {
     "@accounter/modern-poalim-scraper": "workspace:^",
     "@fastify/static": "11.0.0",
-    "@fastify/websocket": "11.3.7",
+    "@fastify/websocket": "11.3.8",
     "date-fns": "4.4.0",
     "fast-xml-parser": "5.12.1",
     "fastify": "5.12.8",
@@ -37,20 +37,20 @@
     "lucide-react": "1.85.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "ws": "8.23.0",
+    "ws": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.13",
-    "@vitejs/plugin-react": "6.3.0",
+    "@testing-library/user-event": "14.6.14",
+    "@vitejs/plugin-react": "6.3.1",
     "concurrently": "10.1.0",
-    "msw": "3.0.7",
+    "msw": "3.0.9",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
-    "vite": "8.4.0",
-    "vitest": "5.1.1"
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
