@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   cal: vi.fn(),
   discount: vi.fn(),
   leumi: vi.fn(),
+  max: vi.fn(),
 }));
 
 vi.mock('playwright', () => ({ chromium: { launch: mocks.playwrightLaunch } }));
@@ -25,6 +26,7 @@ vi.mock('../scrapers/leumi/index.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../scrapers/leumi/index.js')>()),
   leumi: mocks.leumi,
 }));
+vi.mock('../scrapers/max.js', () => ({ max: mocks.max }));
 vi.mock('../scrapers/scrapers-index.js', () => ({
   isracard: mocks.isracard,
   amex: mocks.amex,
@@ -37,9 +39,13 @@ import { init } from '../index.js';
 
 const credentials = { ID: '1', password: 'p', card6Digits: '123456' };
 const calCredentials = { username: 'u', password: 'p', last4Digits: '1234' };
-// The scraper the Puppeteer tests (lazy launch, crashes, settings, close) use as "one that is still
-// on Puppeteer". It must be an unmigrated scraper of `init()`; when its PR migrates it, point this at
-// the next one, and mock that scraper above (`mocks` and its `vi.mock`); nothing else changes.
+/**
+ * The scraper that stands in for "a scraper still on Puppeteer": the one that migrates last, so the
+ * Puppeteer-side tests keep a real subject until then. This is the single place to change it. The
+ * stand-in calls (`standIn(standInCredentials)`) rely on Leumi's signature (credentials or
+ * `undefined`, then options); another stand-in needs its own arguments. These tests go away when
+ * Leumi migrates: no scraper is left on Puppeteer, and `init()` stops launching its browser.
+ */
 const puppeteerStandIn = 'leumi' as const;
 type StandIn = Awaited<ReturnType<typeof init>>[typeof puppeteerStandIn];
 const standInCredentials: Parameters<StandIn>[0] = undefined; // Leumi's credentials are optional
@@ -97,6 +103,7 @@ beforeEach(() => {
   mocks.cal.mockResolvedValue({ scraper: 'cal' });
   mocks.discount.mockResolvedValue({ scraper: 'discount' });
   mocks[puppeteerStandIn].mockResolvedValue({ scraper: puppeteerStandIn });
+  mocks.max.mockResolvedValue({ scraper: 'max' });
 });
 
 describe('init: lazy launches', () => {
@@ -414,6 +421,47 @@ describe('init: Cal', () => {
     const { cal } = await init();
 
     await expect(cal(calCredentials)).rejects.toThrow('Login failed');
+
+    expect(playwright.context.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('init: max', () => {
+  it('launches only Playwright and shares the browser with the other migrated scrapers', async () => {
+    const { isracard, max } = await init();
+
+    await isracard(credentials);
+    await max({ username: 'u', password: 'p' });
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
+  });
+
+  it('hands the scraper a page of its own 1024x768 context, with the credentials and options', async () => {
+    const { max } = await init();
+    const maxCredentials = { username: 'u', password: 'p' };
+    const startDate = new Date(2024, 0, 1);
+
+    await expect(max(maxCredentials, { startDate, futureMonthsToScrape: 1 })).resolves.toEqual({
+      scraper: 'max',
+    });
+
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ viewport: { width: 1024, height: 768 } }),
+    );
+    expect(mocks.max).toHaveBeenCalledWith(playwright.page, maxCredentials, {
+      startDate,
+      futureMonthsToScrape: 1,
+    });
+  });
+
+  it('closes the context and rethrows when the login fails', async () => {
+    mocks.max.mockRejectedValueOnce(new Error('Login failed with INVALID_PASSWORD error'));
+    const { max } = await init();
+
+    await expect(max({ username: 'u', password: 'bad' })).rejects.toThrow(
+      'Login failed with INVALID_PASSWORD error',
+    );
 
     expect(playwright.context.close).toHaveBeenCalledTimes(1);
   });
