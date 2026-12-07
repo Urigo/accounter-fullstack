@@ -75,19 +75,19 @@ Numbers in parentheses are the form's footnote numbers.
 
 ### Part A (חלק א) — identity and status (all years)
 
-| Field                          | Content                                                                                                         | Source                                             |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| שם החברה/השותפות               | Company name                                                                                                    | business entity                                    |
-| מספר תיק                       | Tax file number (9 digits)                                                                                      | business / admin context                           |
-| כתובת                          | Address                                                                                                         | business entity                                    |
-| משרד השומה                     | Assessment office                                                                                               | business setting (new)                             |
-| תאריך התאגדות                  | Incorporation date                                                                                              | business setting (new)                             |
-| (2) מקום פעילות                | ☐ אז"פ א' (Development Area A) ☐ אזור אחר; both if distributed (מפעל מבוזר)                                     | business/enterprise setting                        |
-| (3) התקבל אישור בגין המפעל     | ☐ כן (which: רשות המסים / הרשות להשקעות / הרשות לחדשנות / אישור מנהלים) ☐ הוגשה בקשה ☐ לא. Attach the approval. | per-year input                                     |
-| (4) השקעה של קרן הון סיכון     | ☐ כן, בשנת ____ ☐ לא — cumulative VC investment ≥ NIS 8M and activity unchanged since                           | enterprise setting                                 |
-| (5) מפעל בר תחרות              | ☐ ישיר (s.18A(c)(1)(a/b/c) or renewable energy) ☐ עקיף (s.18A(c)(2)); attach 901א                               | per-year input / derivable from export sales share |
-| (6) מפעל טכנולוגי מועדף מיוחד  | ☐ כן, הכנסות הקבוצה ____ (NIS billions; group revenue ≥ NIS 10bn) ☐ לא                                          | enterprise setting                                 |
-| (7) יישום תקנה 10 (הוראת השעה) | ☐ כן ☐ לא — the transitional provision applied only for tax years 2017–2021, so **always "לא" from 2022**       | derived from year                                  |
+| Field                          | Content                                                                                                                                | Source                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| שם החברה/השותפות               | Company name                                                                                                                           | business entity                                    |
+| מספר תיק                       | Tax file number (9 digits)                                                                                                             | business / admin context                           |
+| כתובת                          | Address                                                                                                                                | business entity                                    |
+| משרד השומה                     | Assessment office                                                                                                                      | business setting (new)                             |
+| תאריך התאגדות                  | Incorporation date                                                                                                                     | business setting (new)                             |
+| (2) מקום פעילות                | ☐ אז"פ א' (Development Area A) ☐ אזור אחר; both if distributed (מפעל מבוזר)                                                            | business/enterprise setting                        |
+| (3) התקבל אישור בגין המפעל     | ☐ כן (which: רשות המסים / הרשות להשקעות / הרשות לחדשנות / אישור מנהלים, and the approval date) ☐ הוגשה בקשה ☐ לא. Attach the approval. | per-year input                                     |
+| (4) השקעה של קרן הון סיכון     | ☐ כן, בשנת ____ ☐ לא — cumulative VC investment ≥ NIS 8M and activity unchanged since                                                  | enterprise setting                                 |
+| (5) מפעל בר תחרות              | ☐ ישיר (s.18A(c)(1)(a/b/c) or renewable energy) ☐ עקיף (s.18A(c)(2)); attach 901א                                                      | per-year input / derivable from export sales share |
+| (6) מפעל טכנולוגי מועדף מיוחד  | ☐ כן, הכנסות הקבוצה ____ (NIS billions; group revenue ≥ NIS 10bn) ☐ לא                                                                 | enterprise setting                                 |
+| (7) יישום תקנה 10 (הוראת השעה) | ☐ כן ☐ לא — the transitional provision applied only for tax years 2017–2021, so **always "לא" from 2022**                              | derived from year                                  |
 
 ### Part B (חלק ב) — PTE eligibility tests (only for a technological enterprise) (8)
 
@@ -219,6 +219,42 @@ and/or 5.
   `taxAmounts.taxableIncomeAmount + specialTaxableIncome.amount` (the former already excludes sort
   code 991). The row-35 cells equal 1214 fields 151 / 152 / 163.
 - More than one benefited asset (without a reg. 5 election) → a per-asset annex is required.
+
+### Rule IDs
+
+Every rule the domain code (`packages/server/src/modules/report-973/domain/`) raises has a stable
+ID. The rule IDs, severities and parts live in `RULES` (`rules.ts`); this table is kept equal to it
+by `__tests__/rules-docs-sync.test.ts`, and each rule has a pass and a fail case in `RULE_CASES`.
+Stage 1 covers Parts A, E and F and the form version; stage 2 adds its rules (Parts B to D, nexus)
+with its calculators.
+
+| Rule ID                                 | Severity | Part | Description                                                                                                                                                                              |
+| --------------------------------------- | -------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `973.version.unknownYear`               | ERROR    | -    | The tax year has no supported form layout version.                                                                                                                                       |
+| `973.regime.noneActive`                 | INFO     | -    | No preferred or technological enterprise regime is active in the tax year: the form is not required. It is still computed, as for a preferred enterprise.                                |
+| `973.override.unknownCell`              | WARNING  | -    | An override names a cell that is not in the form layout; it was ignored.                                                                                                                 |
+| `973.partA.identityMissing`             | WARNING  | A    | A mandatory identity cell is blank: company name, tax file number, address, assessment office or incorporation date.                                                                     |
+| `973.partA.fileNumberFormat`            | WARNING  | A    | The tax file number is not 9 digits.                                                                                                                                                     |
+| `973.partA.areaUnanswered`              | WARNING  | A    | Field 2 (place of activity) is unanswered: no regime states a development area, so neither box is ticked.                                                                                |
+| `973.partA.distributedShareInvalid`     | ERROR    | A    | A distributed enterprise (field 2 shows both boxes) has an Area A share that is not strictly between 0 and 1.                                                                            |
+| `973.partA.competitiveUnanswered`       | WARNING  | A    | Field 5 (competitive enterprise) is unanswered for a preferred enterprise: the 901א competitiveness test is undetermined and no indirect-exporter answer was given.                      |
+| `973.partA.spteGroupRevenueMissing`     | WARNING  | A    | A special preferred technological enterprise has no group revenue (NIS billions) for field 6.                                                                                            |
+| `973.partA.spteGroupRevenueThreshold`   | WARNING  | A    | Field 6 contradicts the group revenue threshold: an SPTE needs group revenue of at least NIS 10 billion, and a group at or above it is an SPTE.                                          |
+| `973.partA.regulation10AfterTransition` | ERROR    | A    | Field 7 (regulation 10, the transitional provision) shows "כן" for a tax year after 2021: it applied only to 2017 to 2021.                                                               |
+| `973.partA.regulation10Unanswered`      | WARNING  | A    | Field 7 (regulation 10) is unanswered for a tax year up to 2021, where it is a per-year answer.                                                                                          |
+| `973.partE.valueMissing`                | WARNING  | E    | A Part E input is missing (a baseline year or the tax year), so the cells derived from it are blank.                                                                                     |
+| `973.partE.negativeValue`               | ERROR    | E    | A Part E headcount or salary input is negative.                                                                                                                                          |
+| `973.partE.zeroBaseline`                | WARNING  | E    | The two-year average of a Part E row is 0: the change rate (column 30) is undefined and left blank.                                                                                      |
+| `973.partE.groupBelowIsrael`            | WARNING  | E    | A group figure (row 32 or 34) is below the matching Israel figure (row 31 or 33): the group includes Israel.                                                                             |
+| `973.partF.disallowedCell`              | ERROR    | F    | A Part F cell holds a value although the form does not allow that row and rate column to be filled.                                                                                      |
+| `973.partF.rowNotApplicable`            | ERROR    | F    | A Part F row 35 or 37 holds a value for a preferred enterprise: those rows belong to technological enterprises.                                                                          |
+| `973.partF.specialRateWithoutSpte`      | ERROR    | F    | The 6% cell of row 35 holds a value but no special technological regime is active.                                                                                                       |
+| `973.partF.areaMismatch`                | ERROR    | F    | A rate column contradicts the place of activity (field 2): 5% and 7.5% are Area A rates, 8%, 12% and 16% are other-area rates, and both sets only fit a distributed enterprise.          |
+| `973.partF.rateRegimeMismatch`          | WARNING  | F    | A rate column of row 36 does not belong to any active regime (5% and 8% to a special preferred enterprise, 7.5% and 16% to a preferred enterprise, 7.5% and 12% to a technological one). |
+| `973.partF.distributedShareMissing`     | WARNING  | F    | A distributed enterprise has no Area A share, so the row 36 amount could not be split between the Area A and the other-area columns.                                                     |
+| `973.partF.noRateColumn`                | WARNING  | F    | The statutory rate of the regime is unknown or has no Part F column in the form version (for example a historical rate), so the row 36 amount was not placed.                            |
+| `973.partF.technologyRowsPending`       | INFO     | F    | A technological enterprise is active: rows 35 and 37 and the production attribution of row 36 are not computed yet, so no default split was made.                                        |
+| `973.partF.totalMismatch`               | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                   |
 
 ## 6. Context: 2026 developments
 
