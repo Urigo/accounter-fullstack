@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import type { Currency } from '../../../../shared/enums.js';
 import type { AnnualRevenueRecord } from '../../../reports/helpers/annual-revenue.helper.js';
@@ -11,6 +12,7 @@ import {
 import {
   buildForm901aMarketsTable,
   compareIsraelRowTo6111,
+  form6111UnavailableIssue,
   findLikelyMisclassifiedIsraeliCustomers,
   form901aGateIssues,
   form901aHeaderIssues,
@@ -340,12 +342,12 @@ describe('population threshold per market', () => {
     expect(populationThreshold(2012)).toBeGreaterThan(13_000_000);
   });
 
-  it('marks on the form the markets BELOW the threshold, and not Israel or other markets', () => {
+  it('marks on the form the markets BELOW the threshold, and not Israel or an empty other markets', () => {
     const table = build(revenueByCountry({ ISR: 100, USA: 500, SWE: 400 }));
     expect(rowOf(table, 'USA')?.markOnForm).toBe(false);
     expect(rowOf(table, 'SWE')?.markOnForm).toBe(true);
     expect(rowOf(table, 'ISR')?.markOnForm).toBeNull();
-    expect(rowOf(table, null)?.markOnForm).toBeNull();
+    expect(rowOf(table, null)?.markOnForm).toBe(false);
   });
 
   it('gives null and an issue for an unknown population', () => {
@@ -605,8 +607,11 @@ describe('other markets box and table metadata', () => {
     const unknown = build(revenueByCountry({ ISR: 500, USA: 450, SWE: 30, ZZZ: 20 }));
     expect(rowOf(unknown, null)?.markOnForm).toBeNull();
 
-    // an empty bucket
-    expect(rowOf(build(revenueByCountry({ ISR: 500, USA: 500 })), null)?.markOnForm).toBeNull();
+    // an empty bucket: nothing to tick, which is not "undecided"
+    expect(rowOf(build(revenueByCountry({ ISR: 500, USA: 500 })), null)).toMatchObject({
+      revenue: 0,
+      markOnForm: false,
+    });
   });
 
   it('returns the unattributed share from the same rounding, and the population source year', () => {
@@ -859,17 +864,56 @@ describe('header regime source with mixed regimes', () => {
 });
 
 describe('6111 cross-check', () => {
-  it('accepts a difference of up to 1 shekel of rounding', () => {
-    expect(compareIsraelRowTo6111(1000, 1000)).toBeNull();
-    expect(compareIsraelRowTo6111(1000, 1001)).toBeNull();
-    expect(compareIsraelRowTo6111(1001, 1000)).toBeNull();
+  it('accepts a difference of up to 1 shekel of rounding with one domestic line', () => {
+    // the Israel row and one 6111 line: 2 rounded amounts, tolerance 1.5
+    expect(compareIsraelRowTo6111(1000, 1000, 2)).toBeNull();
+    expect(compareIsraelRowTo6111(1000, 1001, 2)).toBeNull();
+    expect(compareIsraelRowTo6111(1001, 1000, 2)).toBeNull();
   });
 
-  it('warns beyond that', () => {
-    const issue = compareIsraelRowTo6111(1000, 1002);
+  it('warns beyond the rounding tolerance', () => {
+    const issue = compareIsraelRowTo6111(1000, 1002, 2);
     expect(issue).toMatchObject({ code: 'FORM_6111_DOMESTIC_REVENUE_MISMATCH', severity: 'WARNING' });
     expect(issue?.message).toContain('1010 + 1015 + 1025 + 1030 + 1051');
-    expect(compareIsraelRowTo6111(1000, 990)?.severity).toBe('WARNING');
+    expect(compareIsraelRowTo6111(1000, 990, 2)?.severity).toBe('WARNING');
+  });
+
+  it('widens the tolerance with the number of rounded lines', () => {
+    // two non-zero domestic lines and the Israel row: 3 amounts, tolerance 2
+    const gapOfAboutOneAndAHalf = 1.5;
+    expect(compareIsraelRowTo6111(1000 + gapOfAboutOneAndAHalf, 1000, 3)).toBeNull();
+    expect(compareIsraelRowTo6111(1000, 1000 + gapOfAboutOneAndAHalf, 3)).toBeNull();
+    expect(compareIsraelRowTo6111(1000, 1002, 3)).toBeNull();
+    expect(compareIsraelRowTo6111(1000, 1003, 3)).not.toBeNull();
+    // with a single domestic line (tolerance 1.5) a gap of 1.6 is flagged
+    expect(compareIsraelRowTo6111(1000, 1001.6, 2)).not.toBeNull();
+  });
+});
+
+describe('6111 cross-check unavailable', () => {
+  it('shows the message of a GraphQLError', () => {
+    const issue = form6111UnavailableIssue(new GraphQLError('No tax rate for year 2024'));
+    expect(issue).toMatchObject({ code: 'FORM_6111_CROSS_CHECK_UNAVAILABLE', severity: 'INFO' });
+    expect(issue.message).toContain('No tax rate for year 2024');
+  });
+
+  it('shows the missing VAT number precondition', () => {
+    const issue = form6111UnavailableIssue(new Error('Business does not have a VAT number'));
+    expect(issue.message).toContain('Business does not have a VAT number');
+  });
+
+  it('keeps the text of any other error out of the issue', () => {
+    for (const error of [
+      new Error('connection to server at "db.internal" (10.0.0.5), port 5432 failed'),
+      'relation "accounter_schema.ledger" does not exist',
+      undefined,
+    ]) {
+      const issue = form6111UnavailableIssue(error);
+      expect(issue.code).toBe('FORM_6111_CROSS_CHECK_UNAVAILABLE');
+      expect(issue.message).toBe(
+        'The Israel row was not compared with form 6111: the 6111 cross-check could not be computed.',
+      );
+    }
   });
 });
 

@@ -60,7 +60,7 @@ export default gql`
     population: Int
     " Whether the population is at or above the year's threshold (s.18A(c)(1)(c)); null when unknown, and for OTHER_MARKETS "
     meetsPopulationThreshold: Boolean
-    " Whether the row's box (√) is ticked on the paper form. The form says to mark markets whose population is BELOW the threshold (the form's note reads: mark √ in markets with fewer than 12M inhabitants in 2011, 14M in 2012, 14M updated by 1.4% a year from 2013), so this is the opposite of meetsPopulationThreshold. Null for the ISRAEL row (it has no box) and when the population is unknown (tick it by hand: see the issues). For OTHER_MARKETS it is true when every market in the bucket has a known population below the threshold, otherwise null (to confirm with the accountant) "
+    " Whether the row's box (√) is ticked on the paper form. The form says to mark markets whose population is BELOW the threshold (the form's note reads: mark √ in markets with fewer than 12M inhabitants in 2011, 14M in 2012, 14M updated by 1.4% a year from 2013), so this is the opposite of meetsPopulationThreshold. Null for the ISRAEL row (it has no box) and when the population is unknown (tick it by hand: see the issues). For OTHER_MARKETS it is true when every market in the bucket has a known population below the threshold, false when the bucket is empty (nothing to tick), otherwise null (to confirm with the accountant) "
     markOnForm: Boolean
   }
 

@@ -1,5 +1,10 @@
+import { GraphQLError } from 'graphql';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AnnualRevenueRecord } from '../../reports/helpers/annual-revenue.helper.js';
+import {
+  roundingTolerance,
+  SHAAM6111_MISSING_VAT_NUMBER_MESSAGE,
+} from '../../reports/helpers/shaam6111-computation.helper.js';
 import type {
   DevelopmentArea,
   TaxIncentiveRegimeProto,
@@ -52,7 +57,8 @@ export interface Form901aRow {
    * Whether the row's box (√) is ticked on the paper form. The form marks the markets whose
    * population is BELOW the threshold ("פחות מ"). `null` for the Israel row (no box) and for a
    * market of unknown population. On the "other markets" row it is `true` when every market in
-   * the bucket has a known population below the threshold, otherwise `null` (to confirm with the
+   * the bucket has a known population below the threshold, `false` when the bucket is empty, and
+   * otherwise `null` (a market of unknown or at-or-above-threshold population: to confirm with the
    * accountant).
    */
   markOnForm: boolean | null;
@@ -317,14 +323,19 @@ export function buildForm901aMarketsTable(input: Form901aMarketsInput): Form901a
     let markOnForm: boolean | null = null;
     if (draft.kind === 'MARKET' && meets !== null) {
       markOnForm = !meets;
-    } else if (draft.kind === 'OTHER_MARKETS' && otherBucket.length > 0) {
-      // every market of the bucket is known to be below the threshold
-      markOnForm = otherBucket.every(market => {
-        const known = populationOf(market.code);
-        return known !== null && known.population < threshold;
-      })
-        ? true
-        : null;
+    } else if (draft.kind === 'OTHER_MARKETS') {
+      if (otherBucket.length === 0) {
+        // nothing in the bucket (a 0 line): nothing to tick
+        markOnForm = false;
+      } else if (
+        // every market of the bucket is known to be below the threshold
+        otherBucket.every(market => {
+          const known = populationOf(market.code);
+          return known !== null && known.population < threshold;
+        })
+      ) {
+        markOnForm = true;
+      }
     }
     return {
       kind: draft.kind,
@@ -714,25 +725,47 @@ export function form901aHeaderIssues(
  */
 export const FORM_6111_DOMESTIC_REVENUE_CODES = [1010, 1015, 1025, 1030, 1051] as const;
 
-/** A difference up to this many shekels is rounding (each 6111 line is rounded on its own). */
-export const FORM_6111_ROUNDING_TOLERANCE = 1;
-
 /**
- * Compares the Israel row with the 6111 domestic revenue (`FORM_6111_DOMESTIC_REVENUE_CODES`). Returns a WARNING
- * when they differ by more than the ₪1 of rounding, `null` otherwise.
+ * Compares the Israel row with the 6111 domestic revenue (`FORM_6111_DOMESTIC_REVENUE_CODES`).
+ * Returns a WARNING when they differ by more than rounding can explain, `null` otherwise.
+ *
+ * Each 6111 line is rounded to the shekel on its own, and the Israel row has its own
+ * largest-remainder rounding, so books that agree exactly can still differ by nearly two shekels.
+ *
+ * @param lineCount how many rounded amounts the two sides come from: the non-zero domestic 6111
+ *   lines that were summed, plus one for the Israel row (see `roundingTolerance`)
  */
 export function compareIsraelRowTo6111(
   israelRevenue: number,
   form6111DomesticRevenue: number,
+  lineCount: number,
 ): Form901aIssue | null {
   const difference = israelRevenue - form6111DomesticRevenue;
-  if (Math.abs(difference) <= FORM_6111_ROUNDING_TOLERANCE) {
+  if (Math.abs(difference) <= roundingTolerance(lineCount)) {
     return null;
   }
   return {
     code: 'FORM_6111_DOMESTIC_REVENUE_MISMATCH',
     severity: 'WARNING',
     message: `The Israel row (${formatAmount(israelRevenue)}) differs from the domestic revenue of form 6111 (codes ${FORM_6111_DOMESTIC_REVENUE_CODES.join(' + ')}: ${formatAmount(form6111DomesticRevenue)}) by ${formatAmount(difference)}. Check the IRS codes of the revenue entities and the countries of the customers.`,
+  };
+}
+
+/**
+ * The INFO issue for a 6111 computation that failed. The error text is shown only when it is
+ * meant for people (a `GraphQLError`, or the known missing-VAT-number precondition); anything
+ * else (a database error, say) stays out of the response, so the text is generic.
+ */
+export function form6111UnavailableIssue(error: unknown): Form901aIssue {
+  const isSafeToShow =
+    error instanceof GraphQLError ||
+    (error instanceof Error && error.message === SHAAM6111_MISSING_VAT_NUMBER_MESSAGE);
+  return {
+    code: 'FORM_6111_CROSS_CHECK_UNAVAILABLE',
+    severity: 'INFO',
+    message: isSafeToShow
+      ? `The Israel row was not compared with form 6111, which could not be computed: ${(error as Error).message}`
+      : 'The Israel row was not compared with form 6111: the 6111 cross-check could not be computed.',
   };
 }
 

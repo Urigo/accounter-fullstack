@@ -17,6 +17,7 @@ import {
   FIRST_FORM_901A_YEAR,
   hebrewMarketName,
   ISRAEL_COUNTRY_CODE,
+  marketOf,
 } from '../helpers/form-901a-markets.js';
 import {
   buildForm901aMarketsTable,
@@ -28,6 +29,7 @@ import {
   form901aHeaderIssues,
   form908FiledOnOf,
   form908StatusOf,
+  form6111UnavailableIssue,
   sortIssuesBySeverity,
   type Form901aHeader,
   type Form901aIssue,
@@ -43,7 +45,7 @@ async function form6111DomesticRevenue(
   injector: Injector,
   ownerId: string,
   year: number,
-): Promise<{ amount: number } | { issue: Form901aIssue }> {
+): Promise<{ amount: number; lineCount: number } | { issue: Form901aIssue }> {
   // the 6111 computation reads the session's admin context: only right for the active business
   if (!(await isActiveReportOwner(injector, ownerId))) {
     return {
@@ -57,18 +59,17 @@ async function form6111DomesticRevenue(
   }
   try {
     const { reportData } = await getShaam6111Data(injector, ownerId, year);
-    const amount = reportData.profitAndLoss
-      .filter(entry => (FORM_6111_DOMESTIC_REVENUE_CODES as readonly number[]).includes(entry.code))
-      .reduce((sum, entry) => sum + entry.amount, 0);
-    return { amount };
-  } catch (error) {
+    const lines = reportData.profitAndLoss.filter(entry =>
+      (FORM_6111_DOMESTIC_REVENUE_CODES as readonly number[]).includes(entry.code),
+    );
     return {
-      issue: {
-        code: 'FORM_6111_CROSS_CHECK_UNAVAILABLE',
-        severity: 'INFO',
-        message: `The Israel row was not compared with form 6111, which could not be computed: ${error instanceof Error ? error.message : String(error)}`,
-      },
+      amount: lines.reduce((sum, entry) => sum + entry.amount, 0),
+      // the non-zero lines were each rounded on their own
+      lineCount: lines.filter(entry => entry.amount !== 0).length,
     };
+  } catch (error) {
+    console.error(`The 6111 cross-check of the form 901a of ${year} failed:`, error);
+    return { issue: form6111UnavailableIssue(error) };
   }
 }
 
@@ -116,8 +117,13 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           finding => finding.businessId,
         );
         // the Israel row is named even when no revenue record is Israeli
+        // (keyed by market, as the rows look them up, so `marketOf` stays the one place that
+        // decides what a market is)
         const countryCodes = [
-          ...new Set([ISRAEL_COUNTRY_CODE, ...records.map(record => record.country)]),
+          ...new Set([
+            ISRAEL_COUNTRY_CODE,
+            ...records.map(record => (record.country ? marketOf(record.country) : null)),
+          ]),
         ].filter((code): code is string => !!code);
         const [customers, countries] = await Promise.all([
           Promise.all(suspectIds.map(id => businessesProvider.getBusinessByIdLoader.load(id))),
@@ -178,7 +184,12 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           issues.push(domestic.issue);
         } else {
           const israel = table.rows.find(row => row.kind === 'ISRAEL');
-          const mismatch = compareIsraelRowTo6111(israel?.revenue ?? 0, domestic.amount);
+          const mismatch = compareIsraelRowTo6111(
+            israel?.revenue ?? 0,
+            domestic.amount,
+            // the domestic 6111 lines, plus the Israel row
+            domestic.lineCount + 1,
+          );
           if (mismatch) {
             issues.push(mismatch);
           }

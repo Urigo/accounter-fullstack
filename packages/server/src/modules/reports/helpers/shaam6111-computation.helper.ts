@@ -318,6 +318,9 @@ function leafAmounts(
   return rounded;
 }
 
+/** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
+export const SHAAM6111_MISSING_VAT_NUMBER_MESSAGE = 'Business does not have a VAT number';
+
 /**
  * The most a total can differ from the rounded total of its unrounded parts when it is summed from
  * `lineCount` lines that were each rounded to the shekel: half a shekel per line, plus the half
