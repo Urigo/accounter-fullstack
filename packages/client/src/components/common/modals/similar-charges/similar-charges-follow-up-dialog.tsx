@@ -1,11 +1,11 @@
 import { useCallback, useEffect, type ReactElement } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { useQuery } from 'urql';
+import { useQuery, type Client } from 'urql';
 import { SimilarChargesDocument } from '../../../../gql/graphql.js';
 import { ChargeRefreshScope } from '../../../../providers/charge-refresh.js';
 import type { SimilarChargesFollowUp } from '../../../../providers/follow-ups.js';
 import { Dialog, DialogContent, DialogDescription } from '../../../ui/dialog.js';
-import { AccounterLoader } from '../../index.js';
+import { AccounterLoader } from '../../loaders/loader.js';
 import { SimilarChargesTable } from './similar-charges-table.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -30,6 +30,39 @@ import { SimilarChargesTable } from './similar-charges-table.js';
   }
 `;
 
+type Criteria = Pick<
+  SimilarChargesFollowUp,
+  'chargeId' | 'tagIds' | 'description' | 'showChargesWithExistingSuggestions'
+>;
+
+function similarChargesVariables({
+  chargeId,
+  tagIds,
+  description,
+  showChargesWithExistingSuggestions: showExisting,
+}: Criteria) {
+  return {
+    chargeId,
+    withMissingTags: !showExisting && !!tagIds,
+    withMissingDescription: !showExisting && !!description,
+    tagsDifferentThan: showExisting ? tagIds?.map(tag => tag.id) : undefined,
+    descriptionDifferentThan: showExisting ? description : undefined,
+  };
+}
+
+/** How many charges are like this one and could take the same tags or description. */
+export async function countSimilarCharges(client: Client, criteria: Criteria): Promise<number> {
+  const result = await client
+    .query(
+      SimilarChargesDocument,
+      similarChargesVariables(criteria),
+      // The charge was mutated just now, so a cached answer is stale by definition.
+      { requestPolicy: 'network-only' },
+    )
+    .toPromise();
+  return result.data?.similarCharges.length ?? 0;
+}
+
 type Props = {
   followUp: SimilarChargesFollowUp;
   /** The dialog was closed without a decision: the follow-up stays in the inbox. */
@@ -47,21 +80,10 @@ export function SimilarChargesFollowUpDialog({
   onClose,
   onResolved,
 }: Props): ReactElement {
-  const {
-    chargeId,
-    tagIds,
-    description,
-    showChargesWithExistingSuggestions: showExisting,
-  } = followUp;
+  const { tagIds, description } = followUp;
   const [{ data, fetching, error }] = useQuery({
     query: SimilarChargesDocument,
-    variables: {
-      chargeId,
-      withMissingTags: !showExisting && !!tagIds,
-      withMissingDescription: !showExisting && !!description,
-      tagsDifferentThan: showExisting ? tagIds?.map(tag => tag.id) : undefined,
-      descriptionDifferentThan: showExisting ? description : undefined,
-    },
+    variables: similarChargesVariables(followUp),
     // Charges may have been edited since the offer was made.
     requestPolicy: 'network-only',
   });
