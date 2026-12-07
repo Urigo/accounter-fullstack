@@ -161,6 +161,8 @@ runs:
       shell: bash
       run: yarn generate:graphql
 
+    # The key includes the migrations, which define the enums and columns pgtyped types carry.
+    # Keep it identical to the server-tests workflow's key, so the two share entries.
     - name: Cache PgTyped Generated Types
       if: ${{ inputs.pgTyped == 'true' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -173,7 +175,8 @@ runs:
           pgtyped-${{ runner.os }}-${{ hashFiles('docker/pgconfig.json',
           'packages/server/pgconfig.json', 'yarn.lock',
           'packages/server/src/**/providers/*.provider.ts',
-          'packages/server/src/plugins/admin-context-plugin.ts') }}
+          'packages/server/src/plugins/admin-context-plugin.ts',
+          'packages/migrations/src/actions/*.ts') }}
         restore-keys: |
           pgtyped-${{ runner.os }}-
 
