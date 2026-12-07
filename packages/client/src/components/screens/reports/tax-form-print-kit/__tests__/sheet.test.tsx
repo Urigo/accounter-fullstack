@@ -393,4 +393,24 @@ describe('cell options', () => {
     }
     expect(byTestId(el, 'n').textContent).toBe('1,000dot');
   });
+
+  it('formats the value with the given function instead of its kind', async () => {
+    const el = await render(
+      inRow(<FormNumberCell testId="n" value={12.345} format={value => `${value.toFixed(1)} bn`} />),
+    );
+    expect(byTestId(el, 'n').textContent).toBe('12.3 bn');
+  });
+
+  it('makes a cell with a marker a positioning context, so the marker can overlay it', async () => {
+    const el = await render(
+      inRow(
+        <>
+          <FormNumberCell testId="with" value={1} marker={<b>m</b>} />
+          <FormNumberCell testId="without" value={1} />
+        </>,
+      ),
+    );
+    expect(byTestId(el, 'with').className).toContain('relative');
+    expect(byTestId(el, 'without').className).not.toContain('relative');
+  });
 });

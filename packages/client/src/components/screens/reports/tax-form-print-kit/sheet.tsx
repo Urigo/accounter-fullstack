@@ -334,7 +334,10 @@ type CellExtras = {
    * on the official form.
    */
   crossed?: boolean;
-  /** On-screen annotation of the cell (such as a dot for an overridden value); never printed */
+  /**
+   * On-screen annotation of the cell (such as a dot for an overridden value); never printed. The
+   * cell is a positioning context while it has one, so the marker can overlay the whole cell.
+   */
   marker?: ReactNode;
 };
 
@@ -354,7 +357,7 @@ export function FormTextCell({
     <td
       data-testid={testId}
       data-crossed={crossed || undefined}
-      className={cn('px-2 align-middle text-xs', crossed && 'relative')}
+      className={cn('px-2 align-middle text-xs', (crossed || marker != null) && 'relative')}
     >
       <div className={cn('min-h-5 border-b border-gray-900 text-center font-semibold', className)}>
         {crossed ? null : children}
@@ -373,6 +376,7 @@ export function FormTextCell({
 export function FormNumberCell({
   value,
   kind = 'amount',
+  format,
   total = false,
   testId,
   crossed = false,
@@ -380,6 +384,8 @@ export function FormNumberCell({
 }: CellExtras & {
   value: number | null | undefined;
   kind?: 'amount' | 'percent';
+  /** Formats the value in place of `kind` (a count with decimals, a number of billions) */
+  format?: (value: number) => string;
   /** The total row: bold, over a double line */
   total?: boolean;
 }): ReactElement {
@@ -387,13 +393,14 @@ export function FormNumberCell({
   if (crossed || value == null) {
     content = total && !crossed ? <>&nbsp;</> : null;
   } else {
-    content = kind === 'percent' ? formatFormPercent(value) : formatFormAmount(value);
+    content =
+      format?.(value) ?? (kind === 'percent' ? formatFormPercent(value) : formatFormAmount(value));
   }
   return (
     <td
       data-testid={testId}
       data-crossed={crossed || undefined}
-      className={cn('px-2 align-middle text-xs', crossed && 'relative')}
+      className={cn('px-2 align-middle text-xs', (crossed || marker != null) && 'relative')}
     >
       <div
         dir="ltr"
