@@ -134,9 +134,7 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
       return cal(page, credentials, options);
     },
     discount: async (credentials: DiscountCredentials, options?: DiscountOptions) => {
-      //return discount.init
-      const page = await newPuppeteerPage();
-      return discount(page, credentials, options);
+      return withPlaywrightPage(page => discount(page, credentials, options));
     },
     max: async (credentials: MaxCredentials, options?: MaxOptions) => {
       const page = await newPuppeteerPage();

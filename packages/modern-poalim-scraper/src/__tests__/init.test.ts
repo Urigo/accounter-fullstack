@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   isracard: vi.fn(),
   amex: vi.fn(),
   cal: vi.fn(),
+  discount: vi.fn(),
 }));
 
 vi.mock('playwright', () => ({ chromium: { launch: mocks.playwrightLaunch } }));
@@ -23,7 +24,7 @@ vi.mock('../scrapers/scrapers-index.js', () => ({
   isracard: mocks.isracard,
   amex: mocks.amex,
   cal: mocks.cal,
-  discount: vi.fn(),
+  discount: mocks.discount,
   hapoalim: vi.fn(),
 }));
 
@@ -83,6 +84,7 @@ beforeEach(() => {
   mocks.isracard.mockResolvedValue({ scraper: 'isracard' });
   mocks.amex.mockResolvedValue({ scraper: 'amex' });
   mocks.cal.mockResolvedValue({ scraper: 'cal' });
+  mocks.discount.mockResolvedValue({ scraper: 'discount' });
 });
 
 describe('init: lazy launches', () => {
@@ -99,6 +101,15 @@ describe('init: lazy launches', () => {
     const { isracard } = await init();
 
     await isracard(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
+  });
+
+  it('launches only Playwright for a migrated scraper (Discount)', async () => {
+    const { discount } = await init();
+
+    await discount({ ID: '1', password: 'p' });
 
     expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
     expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
@@ -332,6 +343,34 @@ describe('init: Amex', () => {
 
     expect(playwright.context.close).toHaveBeenCalledTimes(1);
     expect(playwright.browser.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('init: discount', () => {
+  it('hands the scraper a page of its own 1024x768 context, with the credentials and options', async () => {
+    const { discount } = await init();
+    const discountCredentials = { ID: '1', password: 'p' };
+    const startDate = new Date(2024, 0, 1);
+
+    await expect(discount(discountCredentials, { startDate })).resolves.toEqual({
+      scraper: 'discount',
+    });
+
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ viewport: { width: 1024, height: 768 } }),
+    );
+    expect(mocks.discount).toHaveBeenCalledWith(playwright.page, discountCredentials, {
+      startDate,
+    });
+  });
+
+  it('closes the context and rethrows when the login fails', async () => {
+    mocks.discount.mockRejectedValueOnce(new Error('Login failed'));
+    const { discount } = await init();
+
+    await expect(discount({ ID: '1', password: 'bad' })).rejects.toThrow('Login failed');
+
+    expect(playwright.context.close).toHaveBeenCalledTimes(1);
   });
 });
 
