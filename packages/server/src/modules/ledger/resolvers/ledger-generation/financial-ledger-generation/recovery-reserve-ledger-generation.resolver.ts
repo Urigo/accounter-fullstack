@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../../../shared/constants.js';
 import { currentTenantYear, endOfTimelessYear } from '../../../../../shared/helpers/index.js';
 import type { LedgerProto } from '../../../../../shared/types/index.js';
@@ -12,13 +6,13 @@ import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.h
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { calculateRecoveryReserveAmount } from '../../../helpers/recovery-reserve.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import type { LedgerGenerator } from '../../../types.js';
 
-export const generateLedgerRecordsForRecoveryReserveExpenses: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForRecoveryReserveExpenses: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   try {
     const {
       defaultLocalCurrency,

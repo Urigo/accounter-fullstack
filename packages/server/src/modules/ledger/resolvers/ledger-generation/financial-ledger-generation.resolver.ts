@@ -1,12 +1,7 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../__generated__/types.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { getChargeTaxCategoryId } from '../../../charges/helpers/common.helper.js';
 import { isChargeLocked } from '../../helpers/ledger-lock.js';
+import type { LedgerGenerator } from '../../types.js';
 import { generateLedgerRecordsForBalance } from './financial-ledger-generation/balance-ledger-generation.resolver.js';
 import { generateLedgerRecordsForBankDepositsRevaluation } from './financial-ledger-generation/bank-deposits-revaluation-ledger-generation.resolver.js';
 import { generateLedgerRecordsForDepreciationExpenses } from './financial-ledger-generation/depreciation-expenses-ledger-generation.resolver.js';
@@ -17,12 +12,12 @@ import { generateLedgerRecordsForVacationReserveExpenses } from './financial-led
 
 export const REVALUATION_LEDGER_DESCRIPTION = 'Revaluation of account';
 
-export const generateLedgerRecordsForFinancialCharge: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, context, info) => {
+export const generateLedgerRecordsForFinancialCharge: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  context,
+  info,
+) => {
   const { injector } = context;
 
   const {

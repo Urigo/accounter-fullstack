@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../__generated__/types.js';
 import type { Currency } from '../../../../shared/enums.js';
 import { formatStringifyAmount } from '../../../../shared/helpers/index.js';
 import type { LedgerProto, StrictLedgerProto } from '../../../../shared/types/index.js';
@@ -59,13 +53,13 @@ import {
 } from '../../helpers/utils.helper.js';
 import { BalanceCancellationProvider } from '../../providers/balance-cancellation.provider.js';
 import { UnbalancedBusinessesProvider } from '../../providers/unbalanced-businesses.provider.js';
+import type { LedgerGenerator } from '../../types.js';
 
-export const generateLedgerRecordsForCommonCharge: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   const {
     defaultLocalCurrency,
     defaultTaxCategoryId,
