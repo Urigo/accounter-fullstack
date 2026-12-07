@@ -20,6 +20,7 @@ import {
   UploadPayoneerTransactionsMutationVariables,
   UploadPoalimDepositTaxEventsMutationVariables,
   UploadPoalimForeignTransactionsMutationVariables,
+  UploadPoalimForeignTransferOrdersMutationVariables,
   UploadPoalimIlsTransactionsMutationVariables,
   UploadPoalimSecuritiesMutationVariables,
   UploadPoalimSecuritiesTransactionsMutationVariables,
@@ -39,7 +40,7 @@ import type {
   OtsarHahayalIlsData,
 } from '../scrapers/otsar-hahayal.js';
 import type { PayoneerActivityItem, PayoneerData } from '../scrapers/payoneer.js';
-import { DecoratedSwiftTransactions } from '../scrapers/poalim.js';
+import type { DecoratedSwiftTransactions, DecoratedTransferOrders } from '../scrapers/poalim.js';
 import {
   convertNumberDateToString,
   convertPoalimCurrencyCodeToSymbol,
@@ -76,6 +77,31 @@ export const UPLOAD_POALIM_ILS = /* GraphQL */ `
 export const UPLOAD_POALIM_FOREIGN = /* GraphQL */ `
   mutation UploadPoalimForeignTransactions($transactions: [PoalimForeignTransactionInput!]!) {
     uploadPoalimForeignTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+export const UPLOAD_POALIM_TRANSFER_ORDERS = /* GraphQL */ `
+  mutation UploadPoalimForeignTransferOrders($orders: [PoalimForeignTransferOrderInput!]!) {
+    uploadPoalimForeignTransferOrders(orders: $orders) {
       inserted
       skipped
       insertedIds
@@ -661,6 +687,106 @@ export function poalimForeignVars(
       });
     });
   return { transactions } as UploadPoalimForeignTransactionsMutationVariables;
+}
+
+/** `yyyyMMdd` as `yyyy-MM-dd`, or null for anything else. */
+function poalimDateToIso(value: number | null | undefined): string | null {
+  const text = value == null ? '' : String(value);
+  return /^\d{8}$/.test(text)
+    ? `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
+    : null;
+}
+
+/** The text with blanks dropped, or null when nothing is left. */
+function joinText(parts: readonly (string | null | undefined)[], separator: string): string | null {
+  const kept = parts.map(part => part?.trim()).filter(Boolean);
+  return kept.length > 0 ? kept.join(separator) : null;
+}
+
+export function poalimTransferOrdersVars(
+  payload: DecoratedTransferOrders,
+  bankAccount: {
+    bankNumber: number;
+    branchNumber: number;
+    accountNumber: number;
+  },
+): UploadPoalimForeignTransferOrdersMutationVariables {
+  const orders = payload.orders.map(({ summary, details }) => {
+    const order = details?.orderDetailsData;
+    const beneficiary = details?.beneficiaryData;
+    const bank = details?.bankExtraData;
+    return {
+      bankNumber: bankAccount.bankNumber,
+      branchNumber: bankAccount.branchNumber,
+      accountNumber: bankAccount.accountNumber,
+      orderNumber: summary.orderNumber,
+      statusCode: order?.foreignTradeEventStatusCode ?? summary.foreignTradeEventStatusCode,
+      statusDescription: order?.foreignTradeEventStatusDesc ?? summary.foreignTradeEventStatusDesc,
+      beneficiaryName:
+        joinText([beneficiary?.beneficiaryName], '') ?? summary.beneficiaryEnglishName,
+      reference: summary.referenceNumber,
+      amount: summary.eventAmount,
+      currency: summary.currencySwiftCode,
+      transferPurpose: summary.foreignTradeTransferEssenceDescription,
+      beneficiaryBankId: summary.foreignTradeBankId,
+      lastUpdatedAt: summary.formattedLastUpdatingDateTime,
+      eventSerialId: order?.foreignTradeEventSerialId ?? null,
+      eventId: order ? String(order.eventId) : null,
+      debitDate: poalimDateToIso(order?.debitDate),
+      debitCurrency: order?.debitCurrencySwiftDescription ?? null,
+      debitAccountType: order?.debitDetailedAccountTypeDescription ?? null,
+      transferPurposeCode: order?.foreignTradeTransferEssenceCode ?? null,
+      transferMethod: order?.transferMethodDescription ?? null,
+      bankFeeTerms: order?.bankCommissionDescription ?? null,
+      foreignFeeTerms: order?.foreignBankCommissionDescription ?? null,
+      foreignFeeTermsCode: order?.foreignBankCommissionCode ?? null,
+      taxAmount: order?.eventTaxAmount ?? null,
+      paymentDetails: joinText(
+        [
+          order?.paymentDetailsText1,
+          order?.paymentDetailsText2,
+          order?.paymentDetailsText3,
+          order?.paymentDetailsText4,
+        ],
+        '\n',
+      ),
+      beneficiaryId: details?.beneficiaryIdentifierData.foreignTradeBeneficiaryId ?? null,
+      beneficiaryType: order?.beneficiaryTypeDescription ?? null,
+      beneficiaryStreet: joinText(
+        [beneficiary?.streetName ?? beneficiary?.beneficiaryEnglishStreetName1],
+        '',
+      ),
+      beneficiaryBuildingNumber: joinText([beneficiary?.buildingNumber], ''),
+      beneficiaryCity: joinText(
+        [beneficiary?.cityName ?? beneficiary?.beneficiaryEnglishCityName1],
+        '',
+      ),
+      beneficiaryZipCode: joinText([beneficiary?.zipCode], ''),
+      beneficiaryCountry: joinText(
+        [
+          beneficiary?.beneficiaryEnglishCountryDescription ??
+            beneficiary?.beneficiaryEnglishCountryName,
+        ],
+        '',
+      ),
+      beneficiaryAccount: joinText([bank?.accountNumber], ''),
+      beneficiaryBankName: joinText([bank?.englishBankName], ''),
+      beneficiaryBankSwift:
+        joinText([bank?.catenatedSwiftBankCode], '') ?? summary.foreignTradeBankId,
+      beneficiaryBankAddress: joinText(
+        [bank?.bankEnglishStreetName, bank?.bankEnglishCityName],
+        ', ',
+      ),
+      beneficiaryBankCountry: joinText(
+        [bank?.bankEnglishCountryDescription ?? bank?.bankEnglishCountryName],
+        '',
+      ),
+      beneficiaryBankClearingId: joinText([bank?.clearingId], ''),
+      rawSummary: JSON.stringify(summary),
+      rawDetails: details ? JSON.stringify(details) : null,
+    };
+  });
+  return { orders };
 }
 
 export function poalimSwiftVars(

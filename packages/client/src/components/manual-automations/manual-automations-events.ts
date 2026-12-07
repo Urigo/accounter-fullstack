@@ -16,6 +16,8 @@ export type FlaggedFee = EventOf<'ForeignFeeTransactionFlagged'>;
 export type MergedCharges = EventOf<'ChargesMergedByReference'>;
 export type FilledDebitDate = EventOf<'CreditcardDebitDateFilled'>;
 export type DeelCharge = EventOf<'DeelChargeSynced'>;
+export type AssignedCounterparty = EventOf<'TransferOrderCounterpartyAssigned'>;
+export type FilledBusinessDetails = EventOf<'BusinessDetailsFilledFromTransferOrder'>;
 
 /** A step that has not reported any status yet is `PENDING`. */
 export type AutomationStepView = {
@@ -30,6 +32,10 @@ export type ManualAutomationsRunView = {
   mergedCharges: MergedCharges[];
   /** SWIFT fee charges merged into the charges of their transfers */
   swiftMerges: MergedCharges[];
+  /** Transactions that got their counterparty from the beneficiary of their bank transfer order */
+  assignedCounterparties: AssignedCounterparty[];
+  /** Businesses whose empty address was filled from a bank transfer order */
+  filledBusinessDetails: FilledBusinessDetails[];
   filledDebitDates: FilledDebitDate[];
   deelCharges: DeelCharge[];
   /** Bank transfer charges merged into the charges of the Deel payments they paid */
@@ -41,6 +47,8 @@ export const AUTOMATION_STEPS = [
   ManualAutomationStep.FlagForeignFees,
   ManualAutomationStep.MergeChargesByReference,
   ManualAutomationStep.MergeSwiftCharges,
+  ManualAutomationStep.AssignTransferOrderCounterparties,
+  ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
   ManualAutomationStep.FillCreditcardDebitDates,
   ManualAutomationStep.FetchDeelDocuments,
   ManualAutomationStep.MergeDeelPaymentCharges,
@@ -57,6 +65,8 @@ export function groupAutomationEvents(
       [ManualAutomationStep.FlagForeignFees]: PENDING_STEP,
       [ManualAutomationStep.MergeChargesByReference]: PENDING_STEP,
       [ManualAutomationStep.MergeSwiftCharges]: PENDING_STEP,
+      [ManualAutomationStep.AssignTransferOrderCounterparties]: PENDING_STEP,
+      [ManualAutomationStep.FillBusinessDetailsFromTransferOrders]: PENDING_STEP,
       [ManualAutomationStep.FillCreditcardDebitDates]: PENDING_STEP,
       [ManualAutomationStep.FetchDeelDocuments]: PENDING_STEP,
       [ManualAutomationStep.MergeDeelPaymentCharges]: PENDING_STEP,
@@ -64,6 +74,8 @@ export function groupAutomationEvents(
     flaggedFees: [],
     mergedCharges: [],
     swiftMerges: [],
+    assignedCounterparties: [],
+    filledBusinessDetails: [],
     filledDebitDates: [],
     deelCharges: [],
     deelPaymentMerges: [],
@@ -92,6 +104,12 @@ export function groupAutomationEvents(
         } else {
           view.mergedCharges.push(event);
         }
+        break;
+      case 'TransferOrderCounterpartyAssigned':
+        view.assignedCounterparties.push(event);
+        break;
+      case 'BusinessDetailsFilledFromTransferOrder':
+        view.filledBusinessDetails.push(event);
         break;
       case 'CreditcardDebitDateFilled':
         view.filledDebitDates.push(event);
@@ -123,6 +141,8 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
     flaggedFees,
     mergedCharges,
     swiftMerges,
+    assignedCounterparties,
+    filledBusinessDetails,
     filledDebitDates,
     deelCharges,
     deelPaymentMerges,
@@ -140,6 +160,17 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
     description: [
       `${plural(mergedAwayCount, 'charge')} merged`,
       `${plural(flaggedFees.length, 'fee')} flagged`,
+      // only a business that sends foreign transfers has these: no zero counts for the others
+      ...(assignedCounterparties.length > 0
+        ? [
+            `${plural(assignedCounterparties.length, 'counterparty', 'counterparties')} set from transfer orders`,
+          ]
+        : []),
+      ...(filledBusinessDetails.length > 0
+        ? [
+            `${plural(filledBusinessDetails.length, 'business address', 'business addresses')} filled`,
+          ]
+        : []),
       `${plural(filledDebitDates.length, 'debit date')} filled`,
       // a business without Deel never ran the pull, so "0 pulled" would be misleading
       ...(steps[ManualAutomationStep.FetchDeelDocuments].state ===

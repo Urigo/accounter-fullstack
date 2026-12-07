@@ -35,6 +35,14 @@ import {
   type HapoalimForeignTransactionsPersonal,
 } from '../zod-schemas/hapoalim-foreign-transactions-personal-schema.js';
 import {
+  HapoalimForeignTransferOrderSchema,
+  type HapoalimForeignTransferOrder,
+} from '../zod-schemas/hapoalim-foreign-transfer-order-schema.js';
+import {
+  HapoalimForeignTransferOrdersSchema,
+  type HapoalimForeignTransferOrders,
+} from '../zod-schemas/hapoalim-foreign-transfer-orders-schema.js';
+import {
   HapoalimILSTransactionsSchema,
   type HapoalimILSTransactions,
 } from '../zod-schemas/hapoalim-ils-checking-transactions-schema.js';
@@ -56,6 +64,7 @@ import {
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
 import { fetchAllExecutions } from './hapoalim-securities-paging.js';
+import { fetchAllTransferOrders } from './hapoalim-transfer-orders-paging.js';
 
 type ForeignTransactionsSchema<T extends boolean> = T extends true
   ? HapoalimForeignTransactionsBusiness
@@ -504,6 +513,106 @@ export async function hapoalim(
       }
 
       return { data: await getForeignSwiftTransactionFunction, isValid: null };
+    },
+    /**
+     * Outgoing foreign-currency transfer orders sent from the account in the date window, with
+     * the beneficiary's name. The statement row of a transfer carries only the reference typed
+     * when it was sent; this list (and `getForeignTransferOrder` for one order in full) is where
+     * the bank says who was paid.
+     */
+    getForeignTransferOrders: async (
+      account: {
+        bankNumber: number;
+        branchNumber: number;
+        accountNumber: number;
+      },
+      range?: { fromDate: Date; toDate: Date },
+    ): Promise<{
+      data: HapoalimForeignTransferOrders | null;
+      isValid: boolean | null;
+      errors?: unknown;
+      truncated?: string;
+    }> => {
+      const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      const from = range ? toYyyymmdd(range.fromDate) : startDateString;
+      const to = range ? toYyyymmdd(range.toDate) : endDateString;
+      const firstPageUrl = `${apiSiteUrl}/foreign-trade/v3/transfersStatus?accountId=${fullAccountNumber}&offset=0&limit=50&startDate=${from}&endDate=${to}&lang=he`;
+
+      const { firstPage, orders, truncated } = await fetchAllTransferOrders(params => {
+        if (!params) {
+          return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, firstPageUrl);
+        }
+        const url = new URL(firstPageUrl);
+        url.searchParams.set('offset', params.offset);
+        if (params.limit) {
+          url.searchParams.set('limit', params.limit);
+        }
+        return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, url.toString());
+      });
+
+      // No content (204) means no orders in the window
+      const data = firstPage
+        ? ({
+            ...firstPage,
+            metadata: { ...firstPage.metadata, links: {} },
+            transfersStatus: orders,
+          } as HapoalimForeignTransferOrders)
+        : null;
+
+      if (options?.validateSchema) {
+        if (
+          data &&
+          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
+          (data as unknown as Record<string, unknown>)['severity'] === 'E'
+        ) {
+          return {
+            data,
+            errors: 'Data seems unreachable. Is the account active?',
+            isValid: false,
+          };
+        }
+        if (!data) {
+          return { data: null, isValid: true, ...(truncated ? { truncated } : {}) };
+        }
+        const validation = HapoalimForeignTransferOrdersSchema.safeParse(data);
+        return {
+          data: validation.data ?? null,
+          isValid: validation.success,
+          errors: validation.error,
+          ...(truncated ? { truncated } : {}),
+        };
+      }
+
+      return { data, isValid: null, ...(truncated ? { truncated } : {}) };
+    },
+    /**
+     * One outgoing foreign-currency transfer order in full: the beneficiary's address, bank, SWIFT
+     * and account (IBAN), the payment details sent with it, the debit account and the fee terms.
+     */
+    getForeignTransferOrder: async (
+      account: {
+        bankNumber: number;
+        branchNumber: number;
+        accountNumber: number;
+      },
+      orderNumber: number,
+    ): Promise<{
+      data: HapoalimForeignTransferOrder | null;
+      isValid: boolean | null;
+      errors?: unknown;
+    }> => {
+      const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      const orderUrl = `${apiSiteUrl}/foreign-trade/v3/orders/${orderNumber}?accountId=${fullAccountNumber}&lang=he`;
+      const data = await fetchGetWithinPage<HapoalimForeignTransferOrder>(page, orderUrl);
+      if (options?.validateSchema) {
+        const validation = HapoalimForeignTransferOrderSchema.safeParse(data);
+        return {
+          data: validation.data ?? null,
+          isValid: validation.success,
+          errors: validation.error,
+        };
+      }
+      return { data, isValid: null };
     },
     getDeposits: async (account: {
       bankNumber: number;

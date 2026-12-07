@@ -1,0 +1,207 @@
+import DataLoader from 'dataloader';
+import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
+import { sql } from '@pgtyped/runtime';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import type {
+  IFillBusinessDetailsFromTransferOrderParams,
+  IFillBusinessDetailsFromTransferOrderQuery,
+  IGetBeneficiaryHistoryQuery,
+  IGetBeneficiaryHistoryResult,
+  IGetBusinessEnrichmentCandidatesQuery,
+  IGetTransferOrdersByTransactionIdsQuery,
+  IGetTransferOrdersByTransactionIdsResult,
+  IGetUnassignedLinkedTransferOrdersQuery,
+  ILinkTransferOrdersToTransactionsQuery,
+} from '../types.js';
+
+const getTransferOrdersByTransactionIds = sql<IGetTransferOrdersByTransactionIdsQuery>`
+  SELECT *
+  FROM accounter_schema.poalim_foreign_transfer_orders
+  WHERE transaction_id IN $$transactionIds;`;
+
+/**
+ * Links each executed, still unlinked order to the transaction of its account statement row:
+ * same account, the row reference is the last 5 digits of the order serial, same amount and
+ * currency, and the row is dated from the order debit date to a week after it (weekends and
+ * holidays). An order with more than one such row is left unlinked rather than guessed.
+ */
+const linkTransferOrdersToTransactions = sql<ILinkTransferOrdersToTransactionsQuery>`
+  WITH candidates AS (
+    SELECT o.id AS order_id, t.id AS transaction_id
+    FROM accounter_schema.poalim_foreign_transfer_orders o
+    INNER JOIN accounter_schema.poalim_foreign_account_transactions f
+      ON f.bank_number = o.bank_number
+      AND f.branch_number = o.branch_number
+      AND f.account_number = o.account_number
+      AND f.reference_number = CASE
+        WHEN o.event_serial_id ~ '^[0-9]{5,}$' THEN RIGHT(o.event_serial_id, 5)::INTEGER
+      END
+      AND ABS(f.event_amount) = o.amount
+      AND f.currency::TEXT = o.currency
+      AND f.executing_date BETWEEN o.debit_date AND o.debit_date + 7
+    INNER JOIN accounter_schema.transactions_raw_list tr
+      ON tr.poalim_foreign_id = f.id
+    INNER JOIN accounter_schema.transactions t
+      ON t.source_id = tr.id
+      AND t.owner_id = o.owner_id
+      AND t.is_fee IS FALSE
+    WHERE o.owner_id = $ownerId
+      AND o.transaction_id IS NULL
+      AND o.status_code = '06'
+      AND o.debit_date IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM accounter_schema.poalim_foreign_transfer_orders linked
+        WHERE linked.transaction_id = t.id
+      )
+  ),
+  unique_candidates AS (
+    SELECT order_id, MIN(transaction_id::TEXT)::UUID AS transaction_id
+    FROM candidates
+    GROUP BY order_id
+    HAVING COUNT(DISTINCT transaction_id) = 1
+  )
+  UPDATE accounter_schema.poalim_foreign_transfer_orders o
+  SET transaction_id = u.transaction_id,
+    updated_at = NOW()
+  FROM unique_candidates u
+  WHERE o.id = u.order_id
+    AND NOT EXISTS (
+      SELECT 1
+      FROM unique_candidates other
+      WHERE other.transaction_id = u.transaction_id
+        AND other.order_id <> u.order_id
+    )
+  RETURNING o.id, o.transaction_id;`;
+
+/** Earlier orders whose transaction a person (or an automation) gave a counterparty. */
+const getBeneficiaryHistory = sql<IGetBeneficiaryHistoryQuery>`
+  SELECT o.beneficiary_name, o.beneficiary_account, o.beneficiary_id, t.business_id
+  FROM accounter_schema.poalim_foreign_transfer_orders o
+  INNER JOIN accounter_schema.transactions t
+    ON t.id = o.transaction_id
+  WHERE o.owner_id = $ownerId
+    AND t.business_id IS NOT NULL;`;
+
+const getUnassignedLinkedTransferOrders = sql<IGetUnassignedLinkedTransferOrdersQuery>`
+  SELECT o.*, t.charge_id
+  FROM accounter_schema.poalim_foreign_transfer_orders o
+  INNER JOIN accounter_schema.transactions t
+    ON t.id = o.transaction_id
+  WHERE o.owner_id = $ownerId
+    AND t.business_id IS NULL;`;
+
+/**
+ * The latest linked order of each counterparty business whose address is still empty, with the
+ * country code the order beneficiary country name resolves to.
+ */
+const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuery>`
+  SELECT DISTINCT ON (b.id)
+    b.id AS business_id,
+    o.id AS order_id,
+    o.beneficiary_name,
+    o.beneficiary_street,
+    o.beneficiary_building_number,
+    o.beneficiary_city,
+    o.beneficiary_zip_code,
+    o.beneficiary_country,
+    c.code AS beneficiary_country_code,
+    b.country AS business_country
+  FROM accounter_schema.poalim_foreign_transfer_orders o
+  INNER JOIN accounter_schema.transactions t
+    ON t.id = o.transaction_id
+  INNER JOIN accounter_schema.businesses b
+    ON b.id = t.business_id
+  LEFT JOIN accounter_schema.countries c
+    ON UPPER(c.name) = UPPER(TRIM(o.beneficiary_country))
+  WHERE o.owner_id = $ownerId
+    AND COALESCE(TRIM(b.address), '') = ''
+    AND COALESCE(TRIM(b.city), '') = ''
+    AND COALESCE(TRIM(b.zip_code), '') = ''
+    AND (COALESCE(TRIM(o.beneficiary_street), '') <> '' OR COALESCE(TRIM(o.beneficiary_city), '') <> '')
+  ORDER BY b.id, o.debit_date DESC NULLS LAST, o.order_number DESC;`;
+
+/**
+ * Fills a business address (and country, when it has none) from a transfer order, leaving any
+ * field the business already has untouched.
+ */
+const fillBusinessDetailsFromTransferOrder = sql<IFillBusinessDetailsFromTransferOrderQuery>`
+  UPDATE accounter_schema.businesses
+  SET address = COALESCE(NULLIF(TRIM(address), ''), $address),
+    city = COALESCE(NULLIF(TRIM(city), ''), $city),
+    zip_code = COALESCE(NULLIF(TRIM(zip_code), ''), $zipCode),
+    country = COALESCE(country, $country)
+  WHERE id = $businessId!
+    AND COALESCE(TRIM(address), '') = ''
+    AND COALESCE(TRIM(city), '') = ''
+    AND COALESCE(TRIM(zip_code), '') = ''
+  RETURNING id, address, city, zip_code, country;`;
+
+export type TransferOrder = IGetTransferOrdersByTransactionIdsResult;
+export type BeneficiaryHistoryRow = IGetBeneficiaryHistoryResult;
+
+/**
+ * Bank transfer orders (who an outgoing foreign transfer paid), and their link to the
+ * transactions of the account statement rows they describe.
+ */
+@Injectable({
+  scope: Scope.Operation,
+  global: true,
+})
+export class TransferOrdersProvider {
+  constructor(private db: TenantAwareDBClient) {}
+
+  private async batchTransferOrdersByTransactionIds(transactionIds: readonly string[]) {
+    const orders = await getTransferOrdersByTransactionIds.run({ transactionIds }, this.db);
+    return transactionIds.map(id => orders.find(order => order.transaction_id === id) ?? null);
+  }
+
+  /** The transfer order a transaction is the statement row of, or null. */
+  public getTransferOrderByTransactionIdLoader = new DataLoader(
+    (transactionIds: readonly string[]) => this.batchTransferOrdersByTransactionIds(transactionIds),
+    { cache: false },
+  );
+
+  private beneficiaryHistoryCache = new Map<string, Promise<IGetBeneficiaryHistoryResult[]>>();
+
+  /** Earlier orders of the owner whose transaction has a counterparty, cached per operation. */
+  public getBeneficiaryHistory(ownerId: string) {
+    let history = this.beneficiaryHistoryCache.get(ownerId);
+    if (!history) {
+      history = getBeneficiaryHistory.run({ ownerId }, this.db);
+      this.beneficiaryHistoryCache.set(ownerId, history);
+    }
+    return history;
+  }
+
+  /** Links the owner's unlinked executed orders to their statement transactions. */
+  public async linkTransferOrdersToTransactions(ownerId: string, client?: PoolClient) {
+    this.beneficiaryHistoryCache.delete(ownerId);
+    return linkTransferOrdersToTransactions.run({ ownerId }, client ?? this.db);
+  }
+
+  /** Linked orders whose transaction has no counterparty yet. */
+  public getUnassignedLinkedTransferOrders(ownerId: string) {
+    return getUnassignedLinkedTransferOrders.run({ ownerId }, this.db);
+  }
+
+  /** Counterparty businesses with no address, and the latest linked order to fill it from. */
+  public getBusinessEnrichmentCandidates(ownerId: string) {
+    return getBusinessEnrichmentCandidates.run({ ownerId }, this.db);
+  }
+
+  public async fillBusinessDetailsFromTransferOrder(
+    params: IFillBusinessDetailsFromTransferOrderParams,
+    client?: PoolClient,
+  ) {
+    const [updated] = await fillBusinessDetailsFromTransferOrder.run(params, client ?? this.db);
+    return updated ?? null;
+  }
+
+  /** Forgets the cached history, after counterparties were assigned. */
+  public clearBeneficiaryHistory(ownerId: string) {
+    this.beneficiaryHistoryCache.delete(ownerId);
+  }
+}

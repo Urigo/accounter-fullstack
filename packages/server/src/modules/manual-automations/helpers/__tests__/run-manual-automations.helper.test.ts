@@ -9,6 +9,7 @@ import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { syncDeelDocuments } from '../../../deel/helpers/sync-deel-documents.helper.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../../types.js';
 import { loadDeelPaymentMergeCandidates } from '../load-deel-payment-candidates.helper.js';
@@ -125,6 +126,15 @@ function buildInjector(
       },
     ],
     [TransactionsProvider, { transactionByIdLoader: { clear: vi.fn() } }],
+    // No transfer orders to work on: the two transfer order steps succeed without changes
+    [
+      TransferOrdersProvider,
+      {
+        linkTransferOrdersToTransactions: vi.fn().mockResolvedValue([]),
+        getUnassignedLinkedTransferOrders: vi.fn().mockResolvedValue([]),
+        getBusinessEnrichmentCandidates: vi.fn().mockResolvedValue([]),
+      },
+    ],
     [TenantAwareDBClient, { transaction }],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
@@ -226,6 +236,10 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
       'MERGE_SWIFT_CHARGES:RUNNING',
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
@@ -272,6 +286,8 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:FAILED',
       'MERGE_CHARGES_BY_REFERENCE:SKIPPED',
       'MERGE_SWIFT_CHARGES:SKIPPED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SKIPPED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SKIPPED',
       'FILL_CREDITCARD_DEBIT_DATES:SKIPPED',
       'FETCH_DEEL_DOCUMENTS:SKIPPED',
       'MERGE_DEEL_PAYMENT_CHARGES:SKIPPED',
@@ -366,6 +382,10 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
       'MERGE_SWIFT_CHARGES:RUNNING',
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
@@ -483,6 +503,10 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:COMPLETED_WITH_ERRORS',
       'MERGE_SWIFT_CHARGES:RUNNING',
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',

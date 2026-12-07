@@ -8,6 +8,7 @@ import {
   MaxTransactionInput,
   PoalimDepositTaxEventInput,
   PoalimForeignTransactionInput,
+  PoalimForeignTransferOrderInput,
   PoalimIlsTransactionInput,
   PoalimSecurityInput,
   PoalimSecurityTransactionInput,
@@ -28,6 +29,7 @@ import {
   IUploadPoalimSecuritiesParams,
   IUploadPoalimSecuritiesTransactionsParams,
   IUploadPoalimSwiftTransactionsParams,
+  IUpsertPoalimForeignTransferOrdersParams,
 } from '../types.js';
 import { toCalendarDate, toOptionalCalendarDate } from './utils.helper.js';
 
@@ -646,4 +648,103 @@ export function validateRates(
     aud: r.aud,
     sek: r.sek,
   }));
+}
+
+/** A JSON text from the scraper, checked to parse; null stays null. */
+function jsonText(value: string | null | undefined, field: string, optional: true): string | null;
+function jsonText(value: string, field: string, optional: false): string;
+function jsonText(value: string | null | undefined, field: string, optional: boolean) {
+  if (value == null || value === '') {
+    if (optional) {
+      return null;
+    }
+    throw new GraphQLError(`${field} is required`, { extensions: { code: 'BAD_USER_INPUT' } });
+  }
+  try {
+    JSON.parse(value);
+  } catch {
+    throw new GraphQLError(`${field} is not valid JSON`, {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+  return value;
+}
+
+/** Blank strings from the bank become null, so they never overwrite a stored value. */
+function optionalText(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed || null;
+}
+
+export function validatePoalimForeignTransferOrders(
+  orders: readonly PoalimForeignTransferOrderInput[],
+  ownerId: string,
+): IUpsertPoalimForeignTransferOrdersParams['orders'] {
+  return orders.map(o => {
+    const currency = o.currency.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      throw new GraphQLError(
+        `Invalid currency "${o.currency}" on transfer order ${o.orderNumber}`,
+        {
+          extensions: { code: 'BAD_USER_INPUT' },
+        },
+      );
+    }
+    const beneficiaryName = o.beneficiaryName.trim();
+    if (!beneficiaryName) {
+      throw new GraphQLError(`Transfer order ${o.orderNumber} has no beneficiary name`, {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+    const lastUpdatedAt = optionalText(o.lastUpdatedAt);
+    if (lastUpdatedAt && Number.isNaN(Date.parse(lastUpdatedAt))) {
+      throw new GraphQLError(
+        `Invalid last update time "${lastUpdatedAt}" on transfer order ${o.orderNumber}`,
+        { extensions: { code: 'BAD_USER_INPUT' } },
+      );
+    }
+    return {
+      ownerId,
+      bankNumber: o.bankNumber,
+      branchNumber: o.branchNumber,
+      accountNumber: o.accountNumber,
+      orderNumber: o.orderNumber,
+      statusCode: o.statusCode.trim(),
+      statusDescription: optionalText(o.statusDescription),
+      beneficiaryName,
+      reference: optionalText(o.reference),
+      amount: o.amount,
+      currency,
+      transferPurpose: optionalText(o.transferPurpose),
+      beneficiaryBankId: optionalText(o.beneficiaryBankId),
+      lastUpdatedAt,
+      eventSerialId: optionalText(o.eventSerialId),
+      eventId: optionalText(o.eventId),
+      debitDate: toOptionalCalendarDate(o.debitDate),
+      debitCurrency: optionalText(o.debitCurrency),
+      debitAccountType: optionalText(o.debitAccountType),
+      transferPurposeCode: optionalText(o.transferPurposeCode),
+      transferMethod: optionalText(o.transferMethod),
+      bankFeeTerms: optionalText(o.bankFeeTerms),
+      foreignFeeTerms: optionalText(o.foreignFeeTerms),
+      foreignFeeTermsCode: optionalText(o.foreignFeeTermsCode),
+      taxAmount: o.taxAmount ?? null,
+      paymentDetails: optionalText(o.paymentDetails),
+      beneficiaryId: optionalText(o.beneficiaryId),
+      beneficiaryType: optionalText(o.beneficiaryType),
+      beneficiaryStreet: optionalText(o.beneficiaryStreet),
+      beneficiaryBuildingNumber: optionalText(o.beneficiaryBuildingNumber),
+      beneficiaryCity: optionalText(o.beneficiaryCity),
+      beneficiaryZipCode: optionalText(o.beneficiaryZipCode),
+      beneficiaryCountry: optionalText(o.beneficiaryCountry),
+      beneficiaryAccount: optionalText(o.beneficiaryAccount),
+      beneficiaryBankName: optionalText(o.beneficiaryBankName),
+      beneficiaryBankSwift: optionalText(o.beneficiaryBankSwift),
+      beneficiaryBankAddress: optionalText(o.beneficiaryBankAddress),
+      beneficiaryBankCountry: optionalText(o.beneficiaryBankCountry),
+      beneficiaryBankClearingId: optionalText(o.beneficiaryBankClearingId),
+      rawSummary: jsonText(o.rawSummary, 'rawSummary', false),
+      rawDetails: jsonText(o.rawDetails, 'rawDetails', true),
+    };
+  });
 }
