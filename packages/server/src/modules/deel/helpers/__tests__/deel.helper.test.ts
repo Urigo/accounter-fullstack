@@ -1,18 +1,48 @@
 import type { Injector } from 'graphql-modules';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { DeelClientProvider } from '../../../app-providers/deel/deel-client.provider.js';
 import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import { uploadToCloudinary } from '../../../documents/helpers/upload.helper.js';
+import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
+import type { IGetDocumentsByChargeIdResult } from '../../../documents/types.js';
+import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
+import { DeelContractsProvider } from '../../providers/deel-contracts.provider.js';
 import { DeelInvoicesProvider } from '../../providers/deel-invoices.provider.js';
 import {
   convertMatchToDeelInvoiceRecord,
+  DEFAULT_DEEL_BUSINESS_ID,
   fetchReceipts,
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
-  getReceiptContractIds,
+  getDeelBusinessId,
+  getDeelChargeDescription,
+  insertDeelInvoiceRecord,
+  isDeelDocument,
   matchInvoicesWithPayments,
+  updateDeelInvoiceRecord,
+  validateContracts,
+  fetchAndFilterInvoices,
+  getDeelDocumentChanges,
+  getDeelDocumentType,
+  getDeelInvoiceRecordChanges,
+  getDeelInvoicesIssuedOn,
+  refreshDeelInvoiceRecord,
   type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
+import type { TimelessDateString } from '../../../../shared/types/index.js';
+import type { IGetInvoicesByIdsResult, IGetInvoicesByIssueDatesResult } from '../../types.js';
+import { DocumentType } from '../../../../shared/enums.js';
+
+vi.mock('../../../documents/helpers/upload.helper.js', () => ({
+  uploadToCloudinary: vi.fn(),
+}));
+
+/** The tenant's Deel business, as stored on its Deel integration */
+const DEEL_BUSINESS = 'business-deel';
 
 const invoice = { id: 'invoice-1', currency: 'GBP', amount: '120.00' } as Invoice;
 
@@ -173,19 +203,95 @@ describe('convertMatchToDeelInvoiceRecord', () => {
   });
 });
 
-describe('getReceiptContractIds', () => {
-  it("collects each worker contract a receipt paid, once, without Deel's fees", () => {
-    const matches = [
-      match({ id: 'a', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
-      match({ id: 'b', contract_id: 'contract-2', breakdown_receipt_id: 'r-1' }),
-      match({ id: 'c', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
-      match({ id: 'd', contract_id: null, breakdown_receipt_id: 'r-1' }),
-      match({ id: 'e', contract_id: 'contract-3', breakdown_receipt_id: 'r-2' }),
-      { ...feeRow, contract_id: 'contract-4', breakdown_receipt_id: 'r-1' },
+describe('getDeelChargeDescription', () => {
+  const paidReceipt = {
+    id: 'receipt-1',
+    status: 'paid',
+    label: 'REC-2025-0001',
+    payment_currency: 'USD',
+    paid_at: '2025-12-03T09:00:00.000Z',
+  } as PaymentReceipts;
+
+  /** A breakdown row of the receipt, dated in November 2025 */
+  function row(
+    invoiceId: string,
+    employeeName: string,
+    contractType = 'ongoing_time_based',
+  ): DecoratedPaymentBreakdown {
+    return {
+      receipt_id: 'receipt-1',
+      invoice_id: invoiceId,
+      contractor_employee_name: employeeName,
+      contract_type: contractType,
+      payment_currency: 'USD',
+      date: '2025-11-28T00:00:00.000Z',
+    } as DecoratedPaymentBreakdown;
+  }
+
+  function fetchedInvoice(id: string, issuedAt: string, billingType: Invoice['billing_type']) {
+    return { id, issued_at: issuedAt, billing_type: billingType } as Invoice;
+  }
+
+  it('names every worker once, contractors and EOR employees alike, without fee rows or "Deel"', () => {
+    const rows = [
+      row('invoice-1', 'Bob Fictional'),
+      row('invoice-2', 'Alice Example', 'eor'),
+      row('invoice-3', 'Bob Fictional'),
+      row('invoice-4', 'Deel Carol Sample', 'eor'),
+      row('invoice-5', 'Deel platform fee', 'unknown'),
+      row('invoice-6', 'IC contract fees - (contract-1)', 'ic_contract_fees'),
+      row('invoice-7', 'EOR management fee', 'eor_management_fee'),
+      row('invoice-8', 'Payment processing fee', 'payment_processing_fee'),
+      // another receipt's worker
+      { ...row('invoice-9', 'Zed Other'), receipt_id: 'receipt-2' },
     ];
 
-    expect(getReceiptContractIds(matches, 'r-1')).toEqual(['contract-1', 'contract-2']);
-    expect(getReceiptContractIds(matches, 'r-3')).toEqual([]);
+    expect(getDeelChargeDescription(paidReceipt, rows, [])).toBe(
+      'Deel Nov 2025 USD payroll — Alice, Bob, Carol · REC-2025-0001',
+    );
+  });
+
+  it("takes the month most of the receipt's invoices were issued in, on the tenant's calendar", () => {
+    const rows = [row('invoice-1', 'Alice'), row('invoice-2', 'Bob'), row('invoice-3', 'Carol')];
+    const invoices = [
+      // 23:30 UTC on 31 October is already 1 November in Asia/Jerusalem
+      fetchedInvoice('invoice-1', '2025-10-31T23:30:00.000Z', 'WORK'),
+      fetchedInvoice('invoice-2', '2025-11-14T10:00:00.000Z', 'WORK'),
+      fetchedInvoice('invoice-3', '2025-12-01T10:00:00.000Z', 'WORK'),
+    ];
+
+    expect(getDeelChargeDescription(paidReceipt, rows, invoices)).toBe(
+      'Deel Nov 2025 USD payroll — Alice, Bob, Carol · REC-2025-0001',
+    );
+  });
+
+  it("leaves out rows whose invoice is one of Deel's fees", () => {
+    const rows = [row('invoice-1', 'Alice'), row('invoice-2', 'Deel billing', '')];
+    const invoices = [
+      fetchedInvoice('invoice-1', '2025-11-14T10:00:00.000Z', 'WORK'),
+      fetchedInvoice('invoice-2', '2025-11-14T10:00:00.000Z', 'FEE'),
+    ];
+
+    expect(getDeelChargeDescription(paidReceipt, rows, invoices)).toBe(
+      'Deel Nov 2025 USD payroll — Alice · REC-2025-0001',
+    );
+  });
+
+  it('describes a receipt of fees only as fees', () => {
+    const rows = [
+      row('invoice-1', 'Deel platform fee', 'unknown'),
+      row('invoice-2', 'Payment processing fee', 'payment_processing_fee'),
+    ];
+
+    expect(getDeelChargeDescription(paidReceipt, rows, [])).toBe(
+      'Deel Nov 2025 USD fees · REC-2025-0001',
+    );
+  });
+
+  it('falls back to the payment date, and leaves out what Deel does not provide', () => {
+    expect(
+      getDeelChargeDescription({ ...paidReceipt, label: undefined, payment_currency: undefined }, [], []),
+    ).toBe('Deel Dec 2025 payroll');
   });
 });
 
@@ -235,5 +341,765 @@ describe('fetchReceipts', () => {
     const receipts = await fetchReceipts(injector);
 
     expect(receipts.map(r => r.id)).toEqual(['r-paid']);
+  });
+});
+
+describe('insertDeelInvoiceRecord', () => {
+  const invoiceMatch = match({
+    id: 'invoice-1',
+    label: 'INV-0001',
+    // 1 December in Jerusalem, still 30 November in UTC
+    issued_at: '2025-11-30T22:30:00.000Z',
+    status: 'paid',
+    vat_total: null,
+    breakdown_payment_currency: 'USD',
+    breakdown_total_payment_currency: '1000.00',
+  });
+
+  /** A fake transaction records each step and runs the scope on its own client */
+  function buildInjector({
+    existingDocuments = [],
+    insertRecordError,
+  }: {
+    existingDocuments?: Array<{ id: string; charge_id: string | null }>;
+    insertRecordError?: Error;
+  } = {}) {
+    const steps: string[] = [];
+    const client = { name: 'transaction-client' };
+    const transaction = vi.fn(async (scope: (scopeClient: typeof client) => Promise<unknown>) => {
+      steps.push('begin');
+      const result = await scope(client);
+      steps.push('commit');
+      return result;
+    });
+    const getSalaryInvoiceFile = vi.fn(async () => {
+      steps.push('download');
+      return new Blob(['fictional invoice file']);
+    });
+    vi.mocked(uploadToCloudinary).mockImplementation(async () => {
+      steps.push('upload');
+      return {
+        fileUrl: 'https://files.example.com/invoice.pdf',
+        imageUrl: 'https://files.example.com/invoice.png',
+        publicId: 'invoice',
+        resourceType: 'raw' as const,
+      };
+    });
+    const generateCharge = vi.fn(async () => {
+      steps.push('generate charge');
+      return { id: 'new-charge' };
+    });
+    const insertDocuments = vi.fn(async () => {
+      steps.push('insert document');
+      return [{ id: 'document-new' }];
+    });
+    const insertDeelInvoiceRecords = vi.fn(async () => {
+      steps.push('insert invoice record');
+      if (insertRecordError) {
+        throw insertRecordError;
+      }
+      return [];
+    });
+    const providers = new Map<unknown, unknown>([
+      [TenantAwareDBClient, { transaction }],
+      [DeelClientProvider, { getSalaryInvoiceFile }],
+      [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
+      [ChargesProvider, { generateCharge }],
+      [DocumentsProvider, { insertDocuments }],
+      [
+        DeelInvoicesProvider,
+        {
+          insertDeelInvoiceRecords,
+          getDocumentsByDeelInvoiceIdLoader: { load: async () => existingDocuments },
+        },
+      ],
+    ]);
+    const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+    return {
+      injector,
+      steps,
+      client,
+      transaction,
+      getSalaryInvoiceFile,
+      generateCharge,
+      insertDocuments,
+      insertDeelInvoiceRecords,
+    };
+  }
+
+  beforeEach(() => {
+    vi.mocked(uploadToCloudinary).mockReset();
+  });
+
+  it('uploads the file first, then writes the document and the invoice record in one transaction', async () => {
+    const { injector, steps, client, insertDocuments, insertDeelInvoiceRecords, generateCharge } =
+      buildInjector();
+
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { chargeId: 'charge-1' },
+      DEEL_BUSINESS,
+    );
+
+    expect(steps).toEqual([
+      'download',
+      'upload',
+      'begin',
+      'insert document',
+      'insert invoice record',
+      'commit',
+    ]);
+    expect(insertDocuments).toHaveBeenCalledWith(
+      {
+        documents: [
+          expect.objectContaining({
+            chargeId: 'charge-1',
+            remarks: 'invoice-1',
+            amount: 1000,
+            // issued by the tenant's Deel business to its owner
+            creditorId: DEEL_BUSINESS,
+            debtorId: 'owner-1',
+            // dated on the tenant's day of the issue instant
+            date: '2025-12-01',
+          }),
+        ],
+      },
+      client,
+    );
+    expect(insertDeelInvoiceRecords).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'invoice-1', documentId: 'document-new' }),
+      client,
+    );
+    expect(generateCharge).not.toHaveBeenCalled();
+    expect(inserted).toEqual({
+      documentId: 'document-new',
+      chargeId: 'charge-1',
+      isNewCharge: false,
+      linkedExistingDocument: false,
+    });
+  });
+
+  it('creates a requested new charge inside the same transaction', async () => {
+    const { injector, steps, client, generateCharge, insertDocuments } = buildInjector();
+
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { newCharge: { userDescription: 'Deel invoice INV-0001' } },
+      DEEL_BUSINESS,
+    );
+
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'generate charge',
+      'insert document',
+      'insert invoice record',
+      'commit',
+    ]);
+    expect(generateCharge).toHaveBeenCalledWith(
+      { ownerId: 'owner-1', userDescription: 'Deel invoice INV-0001' },
+      client,
+    );
+    expect(insertDocuments).toHaveBeenCalledWith(
+      { documents: [expect.objectContaining({ chargeId: 'new-charge' })] },
+      client,
+    );
+    expect(inserted).toMatchObject({ chargeId: 'new-charge', isNewCharge: true });
+  });
+
+  it('links an invoice that already has a document instead of creating a second one', async () => {
+    const {
+      injector,
+      transaction,
+      getSalaryInvoiceFile,
+      insertDocuments,
+      insertDeelInvoiceRecords,
+    } = buildInjector({
+      existingDocuments: [
+        { id: 'document-oldest', charge_id: 'charge-earlier' },
+        { id: 'document-duplicate', charge_id: 'charge-other' },
+      ],
+    });
+
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { newCharge: { userDescription: 'Deel invoice INV-0001' } },
+      DEEL_BUSINESS,
+    );
+
+    expect(getSalaryInvoiceFile).not.toHaveBeenCalled();
+    expect(uploadToCloudinary).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(insertDocuments).not.toHaveBeenCalled();
+    expect(insertDeelInvoiceRecords).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'invoice-1', documentId: 'document-oldest' }),
+    );
+    expect(inserted).toEqual({
+      documentId: 'document-oldest',
+      chargeId: 'charge-earlier',
+      isNewCharge: false,
+      linkedExistingDocument: true,
+    });
+  });
+
+  it('fails without committing when the invoice record cannot be written', async () => {
+    const { injector, steps } = buildInjector({
+      insertRecordError: new Error('duplicate key value violates unique constraint'),
+    });
+
+    await expect(
+      insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }, DEEL_BUSINESS),
+    ).rejects.toThrow('Error recording Deel invoice invoice-1');
+    // the document is rolled back with the transaction: no commit, and no compensating delete
+    expect(steps).not.toContain('commit');
+  });
+});
+
+describe('updateDeelInvoiceRecord', () => {
+  const paidMatch = match({ id: 'invoice-1', breakdown_receipt_id: 'receipt-1' });
+
+  function buildInjector({ documentChargeId = 'unmatched-charge' } = {}) {
+    const steps: string[] = [];
+    const client = { name: 'transaction-client' };
+    const transaction = vi.fn(async (scope: (scopeClient: typeof client) => Promise<unknown>) => {
+      steps.push('begin');
+      const result = await scope(client);
+      steps.push('commit');
+      return result;
+    });
+    const loadDocument = vi.fn(async () => {
+      steps.push('read document');
+      return { id: 'document-1', charge_id: documentChargeId };
+    });
+    const updateDocument = vi.fn(async () => {
+      steps.push('move document');
+      return [];
+    });
+    const updateDeelInvoiceRecords = vi.fn(async () => {
+      steps.push('update invoice record');
+      return [];
+    });
+    const generateCharge = vi.fn(async () => {
+      steps.push('generate charge');
+      return { id: 'new-charge' };
+    });
+    const providers = new Map<unknown, unknown>([
+      [TenantAwareDBClient, { transaction }],
+      [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
+      [ChargesProvider, { generateCharge }],
+      [DocumentsProvider, { updateDocument, getDocumentsByIdLoader: { load: loadDocument } }],
+      [
+        DeelInvoicesProvider,
+        {
+          updateDeelInvoiceRecords,
+          getInvoicesByIdLoader: {
+            load: async () => ({ id: 'invoice-1', document_id: 'document-1', payment_id: '' }),
+          },
+        },
+      ],
+    ]);
+    const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+    return { injector, steps, client, updateDocument, updateDeelInvoiceRecords, generateCharge };
+  }
+
+  it("moves the document and stores the payment in one transaction, reporting the charge it left", async () => {
+    const { injector, steps, client, updateDocument, updateDeelInvoiceRecords } = buildInjector();
+
+    const updated = await updateDeelInvoiceRecord(injector, paidMatch, {
+      chargeId: 'receipt-charge',
+    });
+
+    expect(steps).toEqual([
+      'read document',
+      'begin',
+      'move document',
+      'update invoice record',
+      'commit',
+    ]);
+    expect(updateDocument).toHaveBeenCalledWith(
+      { documentId: 'document-1', chargeId: 'receipt-charge' },
+      client,
+    );
+    expect(updateDeelInvoiceRecords).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'invoice-1', paymentId: 'receipt-1' }),
+      client,
+    );
+    expect(updated).toEqual({
+      chargeId: 'receipt-charge',
+      formerChargeId: 'unmatched-charge',
+      isNewCharge: false,
+    });
+  });
+
+  it('reports no former charge when the document is already on the target charge', async () => {
+    const { injector } = buildInjector({ documentChargeId: 'receipt-charge' });
+
+    const updated = await updateDeelInvoiceRecord(injector, paidMatch, {
+      chargeId: 'receipt-charge',
+    });
+
+    expect(updated.formerChargeId).toBeNull();
+  });
+
+  it('creates a requested new charge inside the same transaction', async () => {
+    const { injector, steps, client, generateCharge, updateDocument } = buildInjector();
+
+    const updated = await updateDeelInvoiceRecord(injector, paidMatch, {
+      newCharge: { userDescription: 'Deel payroll' },
+    });
+
+    expect(steps.slice(steps.indexOf('begin'))).toEqual([
+      'begin',
+      'generate charge',
+      'move document',
+      'update invoice record',
+      'commit',
+    ]);
+    expect(generateCharge).toHaveBeenCalledWith(
+      { ownerId: 'owner-1', userDescription: 'Deel payroll' },
+      client,
+    );
+    expect(updateDocument).toHaveBeenCalledWith(
+      { documentId: 'document-1', chargeId: 'new-charge' },
+      client,
+    );
+    expect(updated).toEqual({
+      chargeId: 'new-charge',
+      formerChargeId: 'unmatched-charge',
+      isNewCharge: true,
+    });
+  });
+});
+
+describe('getDeelBusinessId', () => {
+  function buildInjector(statuses: { provider: string; businessId: string | null }[]) {
+    const getProviderStatuses = vi.fn(async () =>
+      statuses.map(status => ({ ...status, configuredAt: '2025-01-01T00:00:00.000Z' })),
+    );
+    return {
+      get: (token: unknown) => {
+        if (token === ProviderCredentialsProvider) {
+          return { getProviderStatuses };
+        }
+        throw new Error(`Unexpected provider requested: ${String(token)}`);
+      },
+    } as unknown as Injector;
+  }
+
+  it('returns the business set on the tenant Deel integration', async () => {
+    const injector = buildInjector([
+      { provider: 'green_invoice', businessId: 'business-green-invoice' },
+      { provider: 'deel', businessId: DEEL_BUSINESS },
+    ]);
+
+    await expect(getDeelBusinessId(injector)).resolves.toBe(DEEL_BUSINESS);
+  });
+
+  it('falls back to the default Deel business when the integration has none set', async () => {
+    const injector = buildInjector([{ provider: 'deel', businessId: null }]);
+
+    await expect(getDeelBusinessId(injector)).resolves.toBe(DEFAULT_DEEL_BUSINESS_ID);
+  });
+
+  it('falls back to the default Deel business when the tenant has no Deel integration', async () => {
+    const injector = buildInjector([
+      { provider: 'green_invoice', businessId: 'business-green-invoice' },
+    ]);
+
+    await expect(getDeelBusinessId(injector)).resolves.toBe(DEFAULT_DEEL_BUSINESS_ID);
+  });
+});
+
+describe('isDeelDocument', () => {
+  function document(fields: Partial<IGetDocumentsByChargeIdResult>) {
+    return {
+      creditor_id: 'business-other',
+      debtor_id: 'owner-1',
+      type: 'INVOICE',
+      ...fields,
+    } as IGetDocumentsByChargeIdResult;
+  }
+
+  it('matches a financial document of the given Deel business on either side', () => {
+    expect(isDeelDocument(document({ creditor_id: DEEL_BUSINESS }), DEEL_BUSINESS)).toBe(true);
+    expect(
+      isDeelDocument(
+        document({ debtor_id: DEEL_BUSINESS, creditor_id: 'owner-1', type: 'CREDIT_INVOICE' }),
+        DEEL_BUSINESS,
+      ),
+    ).toBe(true);
+  });
+
+  it('does not match another business or a non-financial document', () => {
+    // a document of the default Deel business is not a Deel document of a tenant set to another
+    expect(
+      isDeelDocument(document({ creditor_id: DEFAULT_DEEL_BUSINESS_ID }), DEEL_BUSINESS),
+    ).toBe(false);
+    expect(
+      isDeelDocument(document({ creditor_id: DEEL_BUSINESS, type: 'OTHER' }), DEEL_BUSINESS),
+    ).toBe(false);
+  });
+});
+
+describe('validateContracts', () => {
+  it('links a contract missing from the DB to the given Deel business', async () => {
+    const insertDeelContract = vi.fn(async () => []);
+    const injector = {
+      get: (token: unknown) => {
+        if (token === DeelContractsProvider) {
+          return {
+            getEmployeeByContractIdLoader: {
+              load: vi.fn(async (contractId: string) =>
+                contractId === 'contract-known' ? { contract_id: contractId } : undefined,
+              ),
+            },
+            insertDeelContract,
+          };
+        }
+        throw new Error(`Unexpected provider requested: ${String(token)}`);
+      },
+    } as unknown as Injector;
+    const contractsInfo: Parameters<typeof validateContracts>[0] = new Map([
+      [
+        'contract-known',
+        {
+          contract_start_date: '2025-01-01',
+          contractor_employee_name: 'Alice Example',
+          contractor_unique_identifier: 'worker-1',
+        },
+      ],
+      [
+        'contract-new',
+        {
+          contract_start_date: '2025-02-01',
+          contractor_employee_name: 'Bob Example',
+          contractor_unique_identifier: 'worker-2',
+        },
+      ],
+    ]);
+
+    await validateContracts(contractsInfo, injector, DEEL_BUSINESS);
+
+    expect(insertDeelContract).toHaveBeenCalledTimes(1);
+    expect(insertDeelContract).toHaveBeenCalledWith({
+      contractId: 'contract-new',
+      contractorId: 'worker-2',
+      contractorName: 'Bob Example',
+      contractStartDate: '2025-02-01',
+      businessId: DEEL_BUSINESS,
+    });
+  });
+});
+
+/** A Deel invoice as the API returns it, and the record it was stored as, unchanged */
+function storedInvoice(
+  invoiceFields: Partial<Invoice> = {},
+  recordFields: Partial<IGetInvoicesByIdsResult> = {},
+) {
+  const invoice = {
+    id: 'invoice-1',
+    amount: '1000',
+    currency: 'USD',
+    deel_fee: null,
+    is_overdue: false,
+    issued_at: '2025-11-30T22:30:00.000Z',
+    label: 'INV-0001',
+    paid_at: '2025-12-02T10:00:00.000Z',
+    status: 'paid',
+    total: '1000',
+    vat_total: null,
+    ...invoiceFields,
+  } as Invoice;
+  const record = {
+    id: 'invoice-1',
+    amount: '1000.00',
+    contract_type: 'eor',
+    deel_fee: '0.00',
+    document_id: 'document-1',
+    is_overdue: false,
+    paid_at: new Date('2025-12-02T10:00:00.000Z'),
+    payment_id: 'receipt-1',
+    status: 'paid',
+    total: '1000.00',
+    total_payment_currency: '1000.00',
+    vat_total: null,
+    ...recordFields,
+  } as IGetInvoicesByIdsResult;
+  return { invoice, record };
+}
+
+describe('getDeelDocumentType', () => {
+  it('records a prepaid billing as other, a refunded invoice as a credit invoice', () => {
+    expect(getDeelDocumentType('prepaid_billing', 'refunded')).toBe(DocumentType.Other);
+    expect(getDeelDocumentType('eor', 'refunded')).toBe(DocumentType.CreditInvoice);
+    expect(getDeelDocumentType(null, 'refunded')).toBe(DocumentType.CreditInvoice);
+    expect(getDeelDocumentType('eor', 'paid')).toBe(DocumentType.Invoice);
+    expect(getDeelDocumentType(null, 'credited')).toBe(DocumentType.Invoice);
+  });
+});
+
+describe('getDeelInvoiceRecordChanges', () => {
+  it('finds no change when the amounts differ only in format', () => {
+    // a missing VAT total or fee is a zero one, and "1000" is "1000.00"
+    const { invoice, record } = storedInvoice({}, { vat_total: '0.00' });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toBeNull();
+  });
+
+  it('sets only the status and amounts that changed', () => {
+    const { invoice, record } = storedInvoice({
+      status: 'refunded',
+      total: '1100',
+      vat_total: '100',
+      deel_fee: '25',
+      is_overdue: true,
+    });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toEqual({
+      id: 'invoice-1',
+      status: 'refunded',
+      total: '1100',
+      vatTotal: '100',
+      deelFee: '25',
+      isOverdue: true,
+    });
+  });
+
+  it('carries a changed amount to the payment total of a record without a payment', () => {
+    const { invoice, record } = storedInvoice({ amount: '900' }, { payment_id: '' });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toEqual({
+      id: 'invoice-1',
+      amount: '900',
+      totalPaymentCurrency: '900',
+    });
+  });
+
+  it('sets a VAT total that is gone to 0, and keeps the payment date of an invoice Deel sends without one', () => {
+    const { invoice, record } = storedInvoice({ paid_at: '' }, { vat_total: '100.00' });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toEqual({
+      id: 'invoice-1',
+      vatTotal: '0.00',
+    });
+  });
+
+  it('sets a new payment date', () => {
+    const { invoice, record } = storedInvoice({ paid_at: '2025-12-03T08:00:00.000Z' });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toEqual({
+      id: 'invoice-1',
+      paidAt: '2025-12-03T08:00:00.000Z',
+    });
+  });
+});
+
+describe('getDeelDocumentChanges', () => {
+  it('turns the document of a refunded invoice into a credit invoice', () => {
+    const { invoice, record } = storedInvoice({ status: 'refunded' });
+
+    expect(getDeelDocumentChanges(record, invoice)).toEqual({ type: DocumentType.CreditInvoice });
+  });
+
+  it('leaves the document alone when the change does not reach it', () => {
+    // a paid invoice's document carries its payment breakdown's total, not the invoice amount
+    const { invoice, record } = storedInvoice({ amount: '900', status: 'credited' });
+
+    expect(getDeelDocumentChanges(record, invoice)).toBeNull();
+  });
+
+  it('does not change the type of a prepaid billing document', () => {
+    const { invoice, record } = storedInvoice(
+      { status: 'refunded' },
+      { contract_type: 'prepaid_billing' },
+    );
+
+    expect(getDeelDocumentChanges(record, invoice)).toBeNull();
+  });
+
+  it('updates the amount of a document without a payment, and the VAT of any document', () => {
+    const { invoice, record } = storedInvoice(
+      { amount: '900', vat_total: '90' },
+      { payment_id: '' },
+    );
+
+    expect(getDeelDocumentChanges(record, invoice)).toEqual({ totalAmount: 900, vatAmount: 90 });
+  });
+});
+
+describe('refreshDeelInvoiceRecord', () => {
+  function buildInjector({ document = { id: 'document-1', charge_id: 'charge-1' } } = {}) {
+    const steps: string[] = [];
+    const client = { name: 'transaction client' };
+    const updateDeelInvoiceRecords = vi.fn(async () => {
+      steps.push('update invoice record');
+      return [];
+    });
+    const updateDocument = vi.fn(async () => {
+      steps.push('update document');
+      return [];
+    });
+    const loadDocument = vi.fn(async () => {
+      steps.push('load document');
+      return document;
+    });
+    const injector = {
+      get: (token: unknown) => {
+        switch (token) {
+          case DeelInvoicesProvider:
+            return { updateDeelInvoiceRecords };
+          case DocumentsProvider:
+            return { getDocumentsByIdLoader: { load: loadDocument }, updateDocument };
+          case TenantAwareDBClient:
+            return {
+              transaction: async (callback: (client: unknown) => Promise<unknown>) => {
+                steps.push('begin');
+                try {
+                  const result = await callback(client);
+                  steps.push('commit');
+                  return result;
+                } catch (error) {
+                  steps.push('rollback');
+                  throw error;
+                }
+              },
+            };
+          default:
+            throw new Error(`Unexpected provider requested: ${String(token)}`);
+        }
+      },
+    } as unknown as Injector;
+    return { injector, steps, client, updateDeelInvoiceRecords, updateDocument };
+  }
+
+  it('updates the invoice record and its document in one transaction', async () => {
+    const { injector, steps, client, updateDeelInvoiceRecords, updateDocument } = buildInjector();
+
+    const refreshed = await refreshDeelInvoiceRecord(
+      injector,
+      storedInvoice({ status: 'refunded', vat_total: '50' }),
+    );
+
+    expect(steps).toEqual([
+      'load document',
+      'begin',
+      'update invoice record',
+      'update document',
+      'commit',
+    ]);
+    expect(updateDeelInvoiceRecords).toHaveBeenCalledWith(
+      { id: 'invoice-1', status: 'refunded', vatTotal: '50' },
+      client,
+    );
+    expect(updateDocument).toHaveBeenCalledWith(
+      { documentId: 'document-1', type: DocumentType.CreditInvoice, vatAmount: 50 },
+      client,
+    );
+    expect(refreshed).toEqual({ chargeId: 'charge-1', documentChanged: true });
+  });
+
+  it('updates only the invoice record when the document is not affected', async () => {
+    const { injector, steps, updateDocument } = buildInjector();
+
+    const refreshed = await refreshDeelInvoiceRecord(injector, storedInvoice({ is_overdue: true }));
+
+    expect(steps).toEqual(['begin', 'update invoice record', 'commit']);
+    expect(updateDocument).not.toHaveBeenCalled();
+    expect(refreshed).toEqual({ chargeId: null, documentChanged: false });
+  });
+
+  it('rolls the invoice record back when the document update fails', async () => {
+    const { injector, steps, updateDocument } = buildInjector();
+    updateDocument.mockRejectedValueOnce(new Error('update failed'));
+
+    await expect(
+      refreshDeelInvoiceRecord(injector, storedInvoice({ status: 'refunded' })),
+    ).rejects.toThrow('Error refreshing Deel invoice invoice-1');
+    expect(steps).toContain('rollback');
+    expect(steps).not.toContain('commit');
+  });
+});
+
+describe('fetchAndFilterInvoices', () => {
+  it('sorts the invoices into new, unpaid recorded and changed recorded ones', async () => {
+    const unchanged = storedInvoice({ id: 'invoice-paid' }, { id: 'invoice-paid' });
+    const refunded = storedInvoice(
+      { id: 'invoice-refunded', status: 'refunded' },
+      { id: 'invoice-refunded' },
+    );
+    const unpaid = storedInvoice(
+      { id: 'invoice-unpaid', paid_at: '', status: 'pending', is_overdue: true },
+      { id: 'invoice-unpaid', payment_id: '', status: 'pending' },
+    );
+    const fresh = { ...unchanged.invoice, id: 'invoice-new' };
+    const records = new Map(
+      [unchanged.record, refunded.record, unpaid.record].map(record => [record.id, record]),
+    );
+    const injector = {
+      get: (token: unknown) => {
+        switch (token) {
+          case DeelClientProvider:
+            return {
+              getSalaryInvoices: async () => [
+                unchanged.invoice,
+                refunded.invoice,
+                unpaid.invoice,
+                fresh,
+              ],
+            };
+          case DeelContractsProvider:
+            return { getEmployeeByContractIdLoader: { loadMany: async () => [] } };
+          case DeelInvoicesProvider:
+            return { getInvoicesByIdLoader: { load: async (id: string) => records.get(id) } };
+          default:
+            throw new Error(`Unexpected provider requested: ${String(token)}`);
+        }
+      },
+    } as unknown as Injector;
+
+    const { newInvoices, unmatchedExistingInvoices, changedInvoices } =
+      await fetchAndFilterInvoices(injector);
+
+    expect(newInvoices).toEqual([fresh]);
+    expect(unmatchedExistingInvoices).toEqual([unpaid.invoice]);
+    expect(changedInvoices).toEqual([
+      { invoice: refunded.invoice, record: refunded.record },
+      { invoice: unpaid.invoice, record: unpaid.record },
+    ]);
+  });
+});
+
+describe('getDeelInvoicesIssuedOn', () => {
+  it("finds the records issued on the tenant's day, and the older ones dated by their UTC day", async () => {
+    const record = (id: string, issuedAt: string) =>
+      ({ id, issued_at: new Date(issuedAt) }) as IGetInvoicesByIssueDatesResult;
+    const records = [
+      // 1 December in Jerusalem (UTC+2), 30 November in UTC: dated by the tenant's day
+      record('tenant-day', '2025-11-30T22:30:00.000Z'),
+      // 2 December in Jerusalem, 1 December in UTC: an older record, dated by its UTC day
+      record('utc-day', '2025-12-01T23:00:00.000Z'),
+      // 30 November on both
+      record('day-before', '2025-11-30T21:00:00.000Z'),
+    ];
+    const getInvoicesByIssueDates = vi.fn(async () => records);
+    const injector = {
+      get: (token: unknown) => {
+        if (token === DeelInvoicesProvider) {
+          return { getInvoicesByIssueDates };
+        }
+        throw new Error(`Unexpected provider requested: ${String(token)}`);
+      },
+    } as unknown as Injector;
+
+    const issued = await getDeelInvoicesIssuedOn(injector, '2025-12-01' as TimelessDateString);
+
+    // from the start of the tenant's day to the end of the UTC day
+    expect(getInvoicesByIssueDates).toHaveBeenCalledWith(
+      new Date('2025-11-30T22:00:00.000Z'),
+      new Date('2025-12-01T23:59:59.999Z'),
+    );
+    expect(issued.map(({ id }) => id)).toEqual(['tenant-day', 'utc-day']);
   });
 });

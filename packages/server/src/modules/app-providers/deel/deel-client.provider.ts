@@ -1,4 +1,3 @@
-import { addHours } from 'date-fns';
 import { GraphQLError } from 'graphql';
 import { Inject, Injectable, Scope } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
@@ -57,12 +56,6 @@ export class DeelClientProvider {
     @Inject(ENVIRONMENT) private env: Environment,
     private credentialsProvider: ProviderCredentialsProvider,
   ) {}
-
-  // This is a workaround for the Deel API returning PST dates as UTC dates.
-  private timeZoneFix(dateString: string) {
-    const date = new Date(dateString);
-    return addHours(date, 7).toUTCString();
-  }
 
   private getApiToken(): Promise<string> {
     this.tokenPromise ??= this._fetchToken();
@@ -234,10 +227,10 @@ export class DeelClientProvider {
           return invoices;
         }
         invoices.push(
+          // `issued_at` and `due_date` stay the ISO instants Deel sends: the day a document is
+          // dated on is taken from them in the tenant's timezone (see `prepareDeelInvoiceDocument`)
           ...rows.map(invoice => ({
             ...invoice,
-            issued_at: this.timeZoneFix(invoice.issued_at),
-            due_date: this.timeZoneFix(invoice.due_date),
             // NOTE: contract ID -261 refers to "independent contractor", so we normalize it to null
             contract_id: invoice.contract_id === '-261' ? null : invoice.contract_id,
           })),

@@ -305,6 +305,29 @@ describe('DeelClientProvider.getSalaryInvoices', () => {
     expect(invoice.contract_id).toBeNull();
   });
 
+  it('keeps the issue and due dates as the instants Deel sends', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          data: [
+            {
+              ...invoiceRow('i-0'),
+              issued_at: '2025-11-30T22:30:00.000Z',
+              due_date: '2025-12-10T22:30:00.000Z',
+            },
+          ],
+          page: { total_rows: 1, items_per_page: INVOICES_PAGE_SIZE, offset: 0 },
+        }),
+      ),
+    );
+
+    const [invoice] = await buildClient().getSalaryInvoices();
+
+    expect(invoice.issued_at).toBe('2025-11-30T22:30:00.000Z');
+    expect(invoice.due_date).toBe('2025-12-10T22:30:00.000Z');
+  });
+
   it('fails instead of truncating when paging does not end', async () => {
     const fetchMock = invoicesEndpoint(Number.MAX_SAFE_INTEGER, 1);
     vi.stubGlobal('fetch', fetchMock);

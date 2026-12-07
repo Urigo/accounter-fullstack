@@ -14,7 +14,11 @@ import {
   getChargeDocumentsMeta,
   getChargeTaxCategoryId,
 } from '../../../charges/helpers/common.helper.js';
-import { getDeelEmployeeId, isDeelDocument } from '../../../deel/helpers/deel.helper.js';
+import {
+  getDeelBusinessId,
+  getDeelEmployeeId,
+  isDeelDocument,
+} from '../../../deel/helpers/deel.helper.js';
 import { DepreciationDisposalsProvider } from '../../../depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
@@ -161,6 +165,13 @@ export const generateLedgerRecordsForCommonCharge: ResolverFn<
     // basis when activation is on another date, Urigo/accounter-fullstack#5196).
     // Assets recorded in the local currency keep their stored amount, and their charges keep
     // booking the difference to the documents' tax category.
+    // the business that represents Deel in the tenant's books, read only for charges with documents
+    let deelBusinessIdPromise: Promise<string> | undefined = undefined;
+    const deelBusinessId = () => {
+      deelBusinessIdPromise ??= getDeelBusinessId(injector);
+      return deelBusinessIdPromise;
+    };
+
     let foreignCurrencyAssetsPromise: Promise<boolean> | undefined = undefined;
     const chargeHasForeignCurrencyAssets = () => {
       foreignCurrencyAssetsPromise ??= injector
@@ -209,6 +220,7 @@ export const generateLedgerRecordsForCommonCharge: ResolverFn<
               ledgerEntry,
               miscLedgerEntries,
               updateLedgerBalance,
+              await deelBusinessId(),
             );
             accountingLedgerEntries.push(ledgerEntry);
             updateLedgerBalance(ledgerEntry);
@@ -532,7 +544,11 @@ export const generateLedgerRecordsForCommonCharge: ResolverFn<
         );
 
         let exchangeRateTaxCategory: string | undefined = undefined;
-        const deelCharge = documents.some(doc => isDeelDocument(doc));
+        let deelCharge = false;
+        if (documents.length > 0) {
+          const deelBusinessIdValue = await deelBusinessId();
+          deelCharge = documents.some(doc => isDeelDocument(doc, deelBusinessIdValue));
+        }
 
         if (deelCharge) {
           exchangeRateEntry ||= miscLedgerEntries.find(entry =>
