@@ -31,6 +31,11 @@ export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
         injector.get(PoalimScraperIngestionProvider).uploadPoalimSwiftTransactions(swifts),
       ),
 
+    uploadPoalimForeignTransferOrders: (_, { orders }, { injector }) =>
+      withScraperUploadErrors('uploadPoalimForeignTransferOrders', () =>
+        injector.get(PoalimScraperIngestionProvider).uploadPoalimForeignTransferOrders(orders),
+      ),
+
     uploadPoalimSecurities: (_, { securities }, { injector }) =>
       withScraperUploadErrors('uploadPoalimSecurities', () =>
         injector.get(PoalimScraperIngestionProvider).uploadPoalimSecurities(securities),

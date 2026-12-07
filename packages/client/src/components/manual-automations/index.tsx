@@ -29,8 +29,10 @@ import { canRunManualAutomations } from './manual-automations-access.js';
 import {
   groupAutomationEvents,
   summarizeAutomationEvents,
+  type AssignedCounterparty,
   type AutomationStepView,
   type DeelCharge,
+  type FilledBusinessDetails,
   type FilledDebitDate,
   type FlaggedFee,
   type ManualAutomationsRunEvent,
@@ -245,6 +247,74 @@ function DeelChargesTable({ charges }: { charges: DeelCharge[] }): ReactElement 
   );
 }
 
+const MATCH_REASON_LABELS: Record<AssignedCounterparty['reason'], string> = {
+  ACCOUNT_HISTORY: 'Same beneficiary account as an earlier transfer',
+  SAVED_BENEFICIARY_HISTORY: 'Same saved beneficiary as an earlier transfer',
+  NAME_HISTORY: 'Same beneficiary name as an earlier transfer',
+  NAME: 'Business name',
+  PHRASE: 'Business suggestion phrase',
+};
+
+function AssignedCounterpartiesTable({ rows }: { rows: AssignedCounterparty[] }): ReactElement {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Date</TableHead>
+          <TableHead>Amount</TableHead>
+          <TableHead>Beneficiary</TableHead>
+          <TableHead>Counterparty</TableHead>
+          <TableHead>Matched by</TableHead>
+          <TableHead>Charge</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => (
+          <TableRow key={row.transaction.id}>
+            <TableCell>{formatDate(row.transaction.eventDate)}</TableCell>
+            <TableCell>{row.transaction.amount.formatted}</TableCell>
+            <TableCell className="max-w-80 truncate" title={row.beneficiaryName}>
+              {row.beneficiaryName}
+            </TableCell>
+            <TableCell>{row.counterparty.name}</TableCell>
+            <TableCell>{MATCH_REASON_LABELS[row.reason]}</TableCell>
+            <TableCell>
+              <ChargeLink chargeId={row.transaction.chargeId}>Open</ChargeLink>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function FilledBusinessDetailsTable({ rows }: { rows: FilledBusinessDetails[] }): ReactElement {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Business</TableHead>
+          <TableHead>Address</TableHead>
+          <TableHead>Country</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => (
+          <TableRow key={row.business.id}>
+            <TableCell>{row.business.name}</TableCell>
+            <TableCell>
+              {[row.address, [row.zipCode, row.city].filter(Boolean).join(' ')]
+                .filter(Boolean)
+                .join(', ')}
+            </TableCell>
+            <TableCell>{row.country}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
 function TransactionsTable({
   rows,
   debitDateHeader,
@@ -289,7 +359,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, set counterparties and business addresses from bank transfer orders, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -316,6 +386,8 @@ export function ManualAutomationsView({
     flaggedFees,
     mergedCharges,
     swiftMerges,
+    assignedCounterparties,
+    filledBusinessDetails,
     filledDebitDates,
     deelCharges,
     deelPaymentMerges,
@@ -399,6 +471,20 @@ export function ManualAutomationsView({
             itemsCount={swiftMerges.length}
           >
             <MergedChargesTable merges={swiftMerges} referenceHeader="SWIFT reference" />
+          </StepCard>
+          <StepCard
+            title="Counterparties set from bank transfer orders"
+            step={steps[ManualAutomationStep.AssignTransferOrderCounterparties]}
+            itemsCount={assignedCounterparties.length}
+          >
+            <AssignedCounterpartiesTable rows={assignedCounterparties} />
+          </StepCard>
+          <StepCard
+            title="Business addresses filled from bank transfer orders"
+            step={steps[ManualAutomationStep.FillBusinessDetailsFromTransferOrders]}
+            itemsCount={filledBusinessDetails.length}
+          >
+            <FilledBusinessDetailsTable rows={filledBusinessDetails} />
           </StepCard>
           <StepCard
             title="Credit card debit dates filled"

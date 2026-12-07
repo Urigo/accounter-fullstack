@@ -83,6 +83,10 @@ const config: CodegenConfig = {
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
+          BankTransferOrder:
+            '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
+          BusinessDetailsFilledFromTransferOrder:
+            '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
           BankDepositCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           BankFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
@@ -201,6 +205,8 @@ const config: CodegenConfig = {
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
           TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          TransferOrderCounterpartyAssigned:
+            '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
           VatReportRecord: '../modules/reports/helpers/vat-report.helper.js#RawVatReportRecord',
           VatReportResult: '../modules/reports/types.js#VatReportResultProto',

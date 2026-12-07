@@ -59,6 +59,7 @@ export type AccountStep = {
   ils?: TxnTypeState;
   foreign?: TxnTypeState;
   swift?: TxnTypeState;
+  transferOrders?: TxnTypeState;
   securitiesInfo?: TxnTypeState;
   securitiesTransactions?: TxnTypeState;
   depositTaxEvents?: TxnTypeState;

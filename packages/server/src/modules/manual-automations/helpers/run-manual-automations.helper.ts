@@ -5,6 +5,7 @@ import type {
   ManualAutomationStepState,
   ManualAutomationStepStatus,
   MergedChargeSnapshot,
+  TransferOrderMatchReason,
 } from '../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
@@ -15,8 +16,11 @@ import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { syncDeelDocuments } from '../../deel/helpers/sync-deel-documents.helper.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
+import { matchBusinessByBeneficiary } from '../../transactions/helpers/beneficiary-matching.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
+import { TransferOrdersProvider } from '../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../types.js';
 import { loadDeelPaymentMergeCandidates } from './load-deel-payment-candidates.helper.js';
@@ -42,6 +46,21 @@ export type ManualAutomationEventProto =
       charge: IGetChargesByIdsResult;
       isNew: boolean;
       invoiceCount: number;
+    }
+  | {
+      __typename: 'TransferOrderCounterpartyAssigned';
+      transaction: string;
+      counterparty: string;
+      beneficiaryName: string;
+      reason: TransferOrderMatchReason;
+    }
+  | {
+      __typename: 'BusinessDetailsFilledFromTransferOrder';
+      business: string;
+      address: string | null;
+      city: string | null;
+      zipCode: string | null;
+      country: string | null;
     };
 
 /** The fields of a merged charge's transactions that its snapshot is built from. */
@@ -119,6 +138,9 @@ export async function* runManualAutomations(
     ['FLAG_FOREIGN_FEES', flagForeignFees],
     ['MERGE_CHARGES_BY_REFERENCE', mergeChargesByReference],
     ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
+    ['ASSIGN_TRANSFER_ORDER_COUNTERPARTIES', assignTransferOrderCounterparties],
+    // after the assignment, so the businesses it just matched get their details too
+    ['FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS', fillBusinessDetailsFromTransferOrders],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
     // the Deel steps come after the fix-ups, so a Deel failure (API, credentials, unknown
     // contract) never blocks them
@@ -281,6 +303,136 @@ async function* executeMergePlans(
   }
 
   return { affectedCount: mergedCount, errors: stepErrors };
+}
+
+/**
+ * Links the bank transfer orders to the transactions of their statement rows (for statement rows
+ * that arrived after their orders), then gives each linked transaction without a counterparty the
+ * business its beneficiary is, when exactly one fits (see `matchBusinessByBeneficiary`).
+ */
+async function* assignTransferOrderCounterparties(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const transferOrders = injector.get(TransferOrdersProvider);
+  await transferOrders.linkTransferOrdersToTransactions(ownerId);
+  const orders = await transferOrders.getUnassignedLinkedTransferOrders(ownerId);
+  if (orders.length === 0) {
+    return { affectedCount: 0, errors: [] };
+  }
+
+  const [history, businesses] = await Promise.all([
+    transferOrders.getBeneficiaryHistory(ownerId),
+    injector.get(BusinessesProvider).getAllBusinesses(),
+  ]);
+  const transactionsProvider = injector.get(TransactionsProvider);
+  const errors: string[] = [];
+  let assignedCount = 0;
+
+  for (const order of orders) {
+    const transactionId = order.transaction_id;
+    if (!transactionId) {
+      continue;
+    }
+    const match = matchBusinessByBeneficiary(
+      {
+        name: order.beneficiary_name,
+        account: order.beneficiary_account,
+        beneficiaryId: order.beneficiary_id,
+      },
+      history,
+      businesses,
+    );
+    if (!match) {
+      continue;
+    }
+
+    try {
+      await transactionsProvider.updateTransactions({
+        transactionIds: [transactionId],
+        businessId: match.businessId,
+        accountId: null,
+        chargeId: null,
+        debitDate: null,
+        isFee: null,
+      });
+    } catch (error) {
+      errors.push(
+        `Failed to set the counterparty of transaction ID=${transactionId} (transfer order ${order.order_number} to "${order.beneficiary_name}"): ${errorMessage(error)}`,
+      );
+      continue;
+    }
+    assignedCount++;
+    try {
+      await degradeChargesAccountantApproval(injector, [order.charge_id]);
+    } catch (error) {
+      errors.push(
+        `Set the counterparty of transaction ID=${transactionId}, but failed to flag its charge for accountant review: ${errorMessage(error)}`,
+      );
+    }
+    yield {
+      __typename: 'TransferOrderCounterpartyAssigned',
+      transaction: transactionId,
+      counterparty: match.businessId,
+      beneficiaryName: order.beneficiary_name,
+      reason: match.reason,
+    };
+  }
+
+  transferOrders.clearBeneficiaryHistory(ownerId);
+  return { affectedCount: assignedCount, errors };
+}
+
+/**
+ * Fills the address (and the country, when it has none) of each counterparty business that has no
+ * address yet, from the latest transfer order that paid it. A business with any address part
+ * already set is left as it is: the person who typed it knows better than the bank.
+ */
+async function* fillBusinessDetailsFromTransferOrders(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const transferOrders = injector.get(TransferOrdersProvider);
+  const candidates = await transferOrders.getBusinessEnrichmentCandidates(ownerId);
+  const businessesProvider = injector.get(BusinessesProvider);
+  const errors: string[] = [];
+  let filledCount = 0;
+
+  for (const candidate of candidates) {
+    const address =
+      [candidate.beneficiary_street, candidate.beneficiary_building_number]
+        .map(part => part?.trim())
+        .filter(Boolean)
+        .join(' ') || null;
+    try {
+      const updated = await transferOrders.fillBusinessDetailsFromTransferOrder({
+        businessId: candidate.business_id,
+        address,
+        city: candidate.beneficiary_city?.trim() || null,
+        zipCode: candidate.beneficiary_zip_code?.trim() || null,
+        country: candidate.business_country ? null : candidate.beneficiary_country_code,
+      });
+      if (!updated) {
+        continue;
+      }
+      await businessesProvider.invalidateBusinessById(candidate.business_id);
+      filledCount++;
+      yield {
+        __typename: 'BusinessDetailsFilledFromTransferOrder',
+        business: candidate.business_id,
+        address: updated.address,
+        city: updated.city,
+        zipCode: updated.zip_code,
+        country: updated.country,
+      };
+    } catch (error) {
+      errors.push(
+        `Failed to fill the details of business ID=${candidate.business_id} from transfer order ${candidate.order_id}: ${errorMessage(error)}`,
+      );
+    }
+  }
+
+  return { affectedCount: filledCount, errors };
 }
 
 async function* fillCreditcardDebitDates(

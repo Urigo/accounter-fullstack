@@ -21,6 +21,7 @@ import { FinancialEntitiesProvider } from '../../../financial-entities/providers
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SecurityExecutionChargesProvider } from '../../../foreign-securities/providers/security-execution-charges.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
+import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
 import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { PoalimScraperIngestionProvider } from '../poalim-scraper-ingestion.provider.js';
 import { removeAccountsOf, setUpAccount, unusedNumber } from './financial-accounts.fixtures.js';
@@ -98,6 +99,7 @@ beforeAll(async () => {
     // Charges for stock distributions are covered by security-execution-charges.integration.test.ts
     { ensureDistributionCharges: () => Promise.resolve([]) } as unknown as SecurityExecutionChargesProvider,
     new ScraperAccountSetupProvider(dbClient, authContextProvider),
+    new TransferOrdersProvider(dbClient),
   );
 
   // poalim_securities.owner_id is a real FK, so the acting tenant must exist.

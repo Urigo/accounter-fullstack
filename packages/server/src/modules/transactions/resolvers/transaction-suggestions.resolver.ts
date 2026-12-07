@@ -14,7 +14,9 @@ import { BusinessesProvider } from '../../financial-entities/providers/businesse
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { extractTransactionSecurityKeys } from '../../foreign-securities/helpers/security-key.helper.js';
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
+import { matchBusinessByBeneficiary } from '../helpers/beneficiary-matching.helper.js';
 import { TransactionsProvider } from '../providers/transactions.provider.js';
+import { TransferOrdersProvider } from '../providers/transfer-orders.provider.js';
 import type { TransactionsModule } from '../types.js';
 
 type Suggestion = Omit<Awaited<ResolversTypes['TransactionSuggestions']>, 'business'> & {
@@ -166,6 +168,34 @@ const missingInfoSuggestions = async (
     }
   }
 
+  // A foreign transfer whose bank order is known names its beneficiary: who it paid is a far
+  // stronger signal than the free-text reference the statement row carries. An order that fits
+  // no single business still rules out the description heuristics below that would take the
+  // transfer for a bank fee.
+  const transferOrder = await injector
+    .get(TransferOrdersProvider)
+    .getTransferOrderByTransactionIdLoader.load(transactionId);
+  if (transferOrder) {
+    const [history, businesses] = await Promise.all([
+      injector.get(TransferOrdersProvider).getBeneficiaryHistory(transaction.owner_id),
+      injector.get(BusinessesProvider).getAllBusinesses(),
+    ]);
+    const match = matchBusinessByBeneficiary(
+      {
+        name: transferOrder.beneficiary_name,
+        account: transferOrder.beneficiary_account,
+        beneficiaryId: transferOrder.beneficiary_id,
+      },
+      history,
+      businesses,
+    );
+    if (match) {
+      return {
+        business: match.businessId,
+      };
+    }
+  }
+
   const description = transaction.source_description?.trim() ?? '';
 
   const businesses = await injector.get(BusinessesProvider).getBusinessSuggestionData();
@@ -269,6 +299,7 @@ const missingInfoSuggestions = async (
 
   if (
     poalimBusinessId &&
+    !transferOrder &&
     (description.includes('ע\' העברת מט"ח') ||
       (description.includes('העברת מט"ח') && Math.abs(formatAmount(transaction.amount)) < 400) ||
       (description.includes('מטח') && Math.abs(formatAmount(transaction.amount)) < 400) ||
@@ -388,6 +419,7 @@ const missingInfoSuggestions = async (
   }
   if (
     poalimBusinessId &&
+    !transferOrder &&
     (description.includes('ע\' העברת מט"ח') ||
       (description.includes('העברת מט"ח') && Math.abs(formatAmount(transaction.amount)) < 400) ||
       (description.includes('מטח') && Math.abs(formatAmount(transaction.amount)) < 400) ||
