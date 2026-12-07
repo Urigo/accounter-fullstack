@@ -12,6 +12,12 @@ export default gql`
     id: ID!
     year: Int!
     countries: [AnnualRevenueReportCountry!]!
+    " revenue records with no customer attributed: not part of any country or client above "
+    unattributedRecords: [AnnualRevenueReportClientRecord!]!
+    " total of the unattributed records, in the local currency. The report total is the sum of the countries' revenueLocal plus this, and equals the Profit and Loss revenue "
+    unattributedRevenueLocal: FinancialAmount!
+    " total of the unattributed records, in the default foreign currency. The report total is the sum of the countries' revenueDefaultForeign plus this "
+    unattributedRevenueDefaultForeign: FinancialAmount!
   }
 
   " annual revenue report country "
