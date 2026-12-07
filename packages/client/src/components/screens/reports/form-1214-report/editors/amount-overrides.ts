@@ -22,6 +22,10 @@ export type AmountOverrideDraft = { code: string; amount: string };
 type ReportAmount = {
   code: string;
   label?: string | null;
+  /** The amount the report uses; for a `REGIME` code it is the regime's default. */
+  amount?: number;
+  /** Where the amount comes from; `REGIME` = filled in from the tax incentive regimes. */
+  source?: string;
   computedAmount?: number | null;
 };
 
@@ -30,6 +34,11 @@ export type AmountEditorRow = {
   code: string;
   label: string | null;
   computedAmount: number | null;
+  /**
+   * The amount the tax incentive regimes give the code, when nothing computed or overridden sets
+   * it (code 018 or 102); `null` otherwise.
+   */
+  regimeAmount: number | null;
   /** The override's amount text; `undefined` when the code has no override. */
   override: string | undefined;
   /** Code 165: computed from the R&D investments and not overridable here. */
@@ -59,6 +68,8 @@ export function amountEditorRows(
       code: amount.code,
       label: amount.label ?? null,
       computedAmount: amount.computedAmount ?? null,
+      regimeAmount:
+        amount.source === 'REGIME' && amount.amount !== undefined ? amount.amount : null,
       override: undefined,
       readOnly: amount.code === RD_TOTAL_CODE,
     });
@@ -69,6 +80,7 @@ export function amountEditorRows(
       code: draft.code,
       label: row?.label ?? null,
       computedAmount: row?.computedAmount ?? null,
+      regimeAmount: row?.regimeAmount ?? null,
       override: draft.amount,
       readOnly: draft.code === RD_TOTAL_CODE,
     });

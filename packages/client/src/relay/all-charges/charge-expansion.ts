@@ -683,6 +683,14 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           validate {
             errors
             missingSecuritiesTaxCategories
+            missingFinancialAccountTaxCategories {
+              currency
+              ownerId
+              account {
+                id
+                name
+              }
+            }
           }
         }
       }

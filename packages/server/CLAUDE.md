@@ -20,7 +20,7 @@ accountant-approval, admin-context, app-providers, auth, bank-deposits, business
 charges-matcher, charts, common, contracts, corporate-taxes, countries, deel, depreciation,
 dividends, documents, email-ingestion, exchange-rates, financial-accounts, financial-entities,
 green-invoice, ledger, manual-automations, misc-expenses, priority, reports, salaries, sort-codes,
-tags, transactions, vat, workspace-settings
+tags, tax-incentives, transactions, vat, workspace-settings
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
 > (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
