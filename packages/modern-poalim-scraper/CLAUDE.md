@@ -21,26 +21,26 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
   context, popups included, gets the user-agent override (`playwrightUserAgentOverride`, the
   Playwright version of `user-agent-override.ts`). Don't create the context or call the override by
   hand, with one exception: attaching to an existing browser's default context (Leumi's
-  `connectOverCDP` mode) has no new context to open, so call `playwrightUserAgentOverride` directly
-  on its page.
+  `connectOverCDP` mode in `src/test/scrape-leumi.ts`) has no new context to open, and applies no
+  user-agent override at all. That browser is a person's own Chrome, with a session already signed
+  in under its own fingerprint; rewriting its user agent or client hints mid-session would create a
+  mismatch that the bank's device check could flag. Release it with `browser.close()`, which for a
+  `connectOverCDP` browser only drops the connection (the person's browser and tabs stay open).
 - **Viewport parity.** Puppeteer's `newPage()` in `browser-util.ts` sets a 1024x768 viewport. A
   scraper that migrates passes `extraContextOptions: { viewport: { width: 1024, height: 768 } }` so
   its pages keep that size. It is not the helper's default: Otsar Hahayal keeps Playwright's.
-- **Migrated:** `isracard`, `amex`, `discount`, `cal`, `max` and `hapoalim` (shared browser),
-  `otsar-hahayal` (own browser, see above) and `payoneer` (own browser, not an `init()` scraper).
-  `isracard` and `amex` run on the same platform, so both are thin wrappers over
+- **Migrated:** `isracard`, `amex`, `discount`, `cal`, `max`, `hapoalim` and `leumi` (shared
+  browser), `otsar-hahayal` (own browser, see above) and `payoneer` (own browser, not an `init()`
+  scraper). `isracard` and `amex` run on the same platform, so both are thin wrappers over
   `src/scrapers/isracard-platform.ts` (login, endpoints, month getters), each adding its site, error
   label, options and credentials; a platform change goes there, and `isracard.test.ts` covers it
   once.
-- **Still on Puppeteer:** `leumi/` (added in Urigo/accounter-fullstack#5205), plus the helpers it
-  shares: the `puppeteer-extra` browser with the stealth plugin in `src/index.ts`, and
-  `src/utils/browser-util.ts`. `user-agent-override.ts` (the Puppeteer `userAgentOverride`) has no
-  callers left: Amex and Isracard were its only users, and the other Puppeteer scrapers rely on the
-  stealth plugin's own user-agent evasion. It stays until the cleanup PR removes it; its computation
-  lives in the library-free `user-agent-params.ts`, shared with the Playwright version. `fetch.ts`
-  is shared: its in-page `fetchGetWithinPage` / `fetchPostWithinPage` work with either library
-  (below); the rest of it (the Poalim XSRF and mytrade helpers, used only by `hapoalim`) takes a
-  Playwright `Page`.
+- **No scraper uses Puppeteer any more.** The `puppeteer`, `puppeteer-extra` and
+  `puppeteer-extra-plugin-stealth` dependencies, `src/utils/browser-util.ts` and
+  `user-agent-override.ts` (the Puppeteer `userAgentOverride`) have no callers left; they stay until
+  the cleanup PR removes them. The library-free `user-agent-params.ts` is shared with the Playwright
+  version. `fetch.ts` takes a Playwright `Page` (its in-page `fetchGetWithinPage` /
+  `fetchPostWithinPage` take an `EvaluablePage`, below).
 - Don't add Puppeteer code: no new Puppeteer scraper and no new Puppeteer-only helper in
   `src/utils/`. A helper a Playwright scraper needs works with both libraries if it can (as the
   fetch helpers do), otherwise gets a Playwright version.
@@ -54,16 +54,14 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
 
 ## Shared browsers in `init()`
 
-`init()` launches nothing up front. Each browser starts on the first scraper call that needs it
-(`lazyBrowser` in `src/index.ts`), so a run that only uses migrated scrapers never starts
-Puppeteer's Chrome.
+`init()` launches nothing up front. The one Playwright browser starts on the first scraper call that
+needs it (`lazyBrowser` in `src/index.ts`), and every `init()` scraper shares it.
 
 - **Launch bookkeeping.** The launch promise is memoised, so concurrent first calls share one
   launch; a failed launch is dropped, so the next call retries, and so is a launched browser that
-  disconnects (crashed or killed), so the next call relaunches. `close()` closes whichever browsers
-  were launched (waiting for one still launching), a failing close does not skip the other (one
-  error is rethrown as is, two as an `AggregateError`), and after `close()` a scraper call rejects
-  rather than launch a browser nobody would close.
+  disconnects (crashed or killed), so the next call relaunches. `close()` closes the browser if one
+  was launched (waiting for a launch still in flight), a failing close rejects with its error, and
+  after `close()` a scraper call rejects rather than launch a browser nobody would close.
 - **Migrating a scraper = wiring it in `init()`.** Port it to take a Playwright `Page`, then call it
   through `withPlaywrightPage(page => scraper(page, credentials, options))`, as `isracard` does.
   That opens the page with
@@ -90,7 +88,7 @@ Puppeteer's Chrome.
 - **Playwright's Chromium is required.** The shared browser is
   `chromium.launch({ channel: 'chromium', ... })`, Playwright's full Chromium build, not the
   headless shell. Install it with `playwright install chromium`; the package's own Puppeteer/Chrome
-  is not used for migrated scrapers.
+  is not used.
 
 ### Anti-bot set and measured gaps
 
