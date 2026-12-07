@@ -1,55 +1,44 @@
 import { GraphQLError } from 'graphql';
-import type { Injector } from 'graphql-modules';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { withActiveOwnerBooks } from '../active-owner-books.helper.js';
 
-const isActiveReportOwner = vi.hoisted(() => vi.fn());
-vi.mock('../../../auth/helpers/report-owner.helper.js', () => ({ isActiveReportOwner }));
-
-const OWNER_ID = '00000000-0000-0000-0000-0000000000AA';
-const injector = {} as Injector;
+const active = async () => true;
+const inactive = async () => false;
 const forbidden = () =>
   new GraphQLError('No active business for the authenticated user', {
     extensions: { code: 'FORBIDDEN' },
   });
 
-beforeEach(() => {
-  isActiveReportOwner.mockReset();
-});
-
 describe('withActiveOwnerBooks', () => {
-  describe('with an injector and an owner', () => {
-    it('asks the shared owner helper, with the owner as given', async () => {
-      isActiveReportOwner.mockResolvedValue(true);
-      const load = vi.fn(async () => 'books');
-      const outcome = await withActiveOwnerBooks({ injector, ownerId: OWNER_ID }, load, {
+  it('loads the books of the active owner', async () => {
+    const isActiveOwner = vi.fn(active);
+    const load = vi.fn(async () => 'books');
+    expect(
+      await withActiveOwnerBooks(isActiveOwner, load, {
         noActiveBusiness: 'THROW',
         loadFailure: 'THROW',
-      });
-      expect(outcome).toEqual({ status: 'LOADED', data: 'books' });
-      expect(isActiveReportOwner).toHaveBeenCalledWith(injector, OWNER_ID);
-      expect(load).toHaveBeenCalledOnce();
-    });
+      }),
+    ).toEqual({ status: 'LOADED', data: 'books' });
+    expect(isActiveOwner).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledOnce();
+  });
 
-    it('skips another owner without loading', async () => {
-      isActiveReportOwner.mockResolvedValue(false);
-      const load = vi.fn(async () => 'books');
-      expect(
-        await withActiveOwnerBooks({ injector, ownerId: OWNER_ID }, load, {
-          noActiveBusiness: 'THROW',
-          loadFailure: 'CAPTURE',
-        }),
-      ).toEqual({ status: 'SKIPPED', reason: 'NOT_ACTIVE_OWNER' });
-      expect(load).not.toHaveBeenCalled();
-    });
+  it('skips another owner without loading', async () => {
+    const load = vi.fn(async () => 'books');
+    expect(
+      await withActiveOwnerBooks(inactive, load, {
+        noActiveBusiness: 'THROW',
+        loadFailure: 'CAPTURE',
+      }),
+    ).toEqual({ status: 'SKIPPED', reason: 'NOT_ACTIVE_OWNER' });
+    expect(load).not.toHaveBeenCalled();
   });
 
   describe('when the request has no active business (FORBIDDEN)', () => {
     it('skips with NO_ACTIVE_BUSINESS when asked to', async () => {
-      isActiveReportOwner.mockRejectedValue(forbidden());
       const load = vi.fn(async () => 'books');
       expect(
-        await withActiveOwnerBooks({ injector, ownerId: OWNER_ID }, load, {
+        await withActiveOwnerBooks(() => Promise.reject(forbidden()), load, {
           noActiveBusiness: 'SKIP',
           loadFailure: 'THROW',
         }),
@@ -59,10 +48,9 @@ describe('withActiveOwnerBooks', () => {
 
     it('rethrows it otherwise', async () => {
       const error = forbidden();
-      isActiveReportOwner.mockRejectedValue(error);
       const load = vi.fn(async () => 'books');
       await expect(
-        withActiveOwnerBooks({ injector, ownerId: OWNER_ID }, load, {
+        withActiveOwnerBooks(() => Promise.reject(error), load, {
           noActiveBusiness: 'THROW',
           loadFailure: 'CAPTURE',
         }),
@@ -76,63 +64,29 @@ describe('withActiveOwnerBooks', () => {
     async noActiveBusiness => {
       const options = { noActiveBusiness, loadFailure: 'CAPTURE' } as const;
       const plain = new Error('auth context unavailable');
-      isActiveReportOwner.mockRejectedValue(plain);
       await expect(
-        withActiveOwnerBooks({ injector, ownerId: OWNER_ID }, async () => 1, options),
+        withActiveOwnerBooks(() => Promise.reject(plain), async () => 1, options),
       ).rejects.toBe(plain);
       // a GraphQLError with another code is no "no active business" either
       const unauthenticated = new GraphQLError('Authentication required', {
         extensions: { code: 'UNAUTHENTICATED' },
       });
-      isActiveReportOwner.mockRejectedValue(unauthenticated);
       await expect(
-        withActiveOwnerBooks({ injector, ownerId: OWNER_ID }, async () => 1, options),
+        withActiveOwnerBooks(() => Promise.reject(unauthenticated), async () => 1, options),
       ).rejects.toBe(unauthenticated);
     },
   );
 
-  describe('with an already-bound check', () => {
-    it('uses it instead of the owner helper', async () => {
-      const isActiveOwner = vi.fn(async () => true);
-      expect(
-        await withActiveOwnerBooks({ isActiveOwner }, async () => 42, {
-          noActiveBusiness: 'THROW',
-          loadFailure: 'THROW',
-        }),
-      ).toEqual({ status: 'LOADED', data: 42 });
-      expect(isActiveOwner).toHaveBeenCalledOnce();
-      expect(isActiveReportOwner).not.toHaveBeenCalled();
-    });
-  });
-
   describe('when the load fails', () => {
-    const active = { isActiveOwner: async () => true };
-
-    it('captures a GraphQLError with its message for users', async () => {
-      const error = new GraphQLError('No tax rate for year');
-      expect(
-        await withActiveOwnerBooks(active, () => Promise.reject(error), {
-          noActiveBusiness: 'THROW',
-          loadFailure: 'CAPTURE',
-        }),
-      ).toEqual({ status: 'FAILED', error, userMessage: 'No tax rate for year' });
-    });
-
-    it('captures any other error without a user message', async () => {
-      const error = new Error('connect ECONNREFUSED (secret detail)');
-      const outcome = await withActiveOwnerBooks(active, () => Promise.reject(error), {
-        noActiveBusiness: 'THROW',
-        loadFailure: 'CAPTURE',
-      });
-      expect(outcome).toEqual({ status: 'FAILED', error, userMessage: null });
-    });
-
-    it('captures a non-Error rejection', async () => {
-      const outcome = await withActiveOwnerBooks(active, () => Promise.reject('boom'), {
-        noActiveBusiness: 'THROW',
-        loadFailure: 'CAPTURE',
-      });
-      expect(outcome).toEqual({ status: 'FAILED', error: 'boom', userMessage: null });
+    it('captures the error as it is, whatever it is', async () => {
+      for (const error of [new GraphQLError('No tax rate for year'), new Error('boom'), 'text']) {
+        expect(
+          await withActiveOwnerBooks(active, () => Promise.reject(error), {
+            noActiveBusiness: 'THROW',
+            loadFailure: 'CAPTURE',
+          }),
+        ).toEqual({ status: 'FAILED', error });
+      }
     });
 
     it('lets it propagate unchanged when asked to', async () => {
@@ -145,14 +99,13 @@ describe('withActiveOwnerBooks', () => {
       ).rejects.toBe(error);
     });
 
-    it('does not catch a failure of the check as a load failure', async () => {
+    it('does not take a failure of the check for a load failure', async () => {
       const error = new Error('check failed');
       await expect(
-        withActiveOwnerBooks(
-          { isActiveOwner: () => Promise.reject(error) },
-          async () => 1,
-          { noActiveBusiness: 'SKIP', loadFailure: 'CAPTURE' },
-        ),
+        withActiveOwnerBooks(() => Promise.reject(error), async () => 1, {
+          noActiveBusiness: 'SKIP',
+          loadFailure: 'CAPTURE',
+        }),
       ).rejects.toBe(error);
     });
   });

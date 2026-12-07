@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import {
   supportedTaxYears,
@@ -585,7 +586,7 @@ export async function resolveReport1214TaxData({
   if (!codeSourcesNeedTaxData(year, codeSources)) {
     return { tax: null, issues: [] };
   }
-  const outcome = await withActiveOwnerBooks({ isActiveOwner }, load, {
+  const outcome = await withActiveOwnerBooks(isActiveOwner, load, {
     // the check's own failures (FORBIDDEN included) are not a reason to skip: they propagate
     noActiveBusiness: 'THROW',
     loadFailure: 'CAPTURE',
@@ -605,8 +606,13 @@ export async function resolveReport1214TaxData({
           ),
         ],
       };
-    case 'FAILED':
+    case 'FAILED': {
       console.error('Failed to compute 1214 amounts from the books:', outcome.error);
+      // only a GraphQLError (e.g. "No tax rate for year") carries a message meant for users
+      const reason =
+        outcome.error instanceof GraphQLError
+          ? outcome.error.message
+          : 'The tax computation from the books failed (see server log)';
       return {
         tax: null,
         issues: [
@@ -614,11 +620,11 @@ export async function resolveReport1214TaxData({
             REPORT_1214_MAPPING_RULES.computationFailed,
             'warning',
             'amounts',
-            // only a GraphQLError (e.g. "No tax rate for year") carries a message meant for users
-            `Amounts could not be computed from the books of ${year} (${outcome.userMessage ?? 'The tax computation from the books failed (see server log)'}): set them in the 1214 profile`,
+            `Amounts could not be computed from the books of ${year} (${reason}): set them in the 1214 profile`,
           ),
         ],
       };
+    }
   }
 }
 

@@ -111,6 +111,7 @@ describe('taxRateConsistencyIssues', () => {
       expect(issues.map(i => [i.severity, i.ruleId])).toEqual([
         ['INFO', TAX_RATE_CONSISTENCY_RULES.notChecked],
       ]);
+      expect(load).not.toHaveBeenCalled();
     });
   });
 

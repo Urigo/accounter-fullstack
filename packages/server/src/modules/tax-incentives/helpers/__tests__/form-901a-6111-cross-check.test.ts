@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { form6111DomesticRevenue } from '../form-901a.resolver.js';
+import { form6111DomesticRevenue } from '../form-901a-6111-cross-check.helper.js';
 
 const isActiveReportOwner = vi.hoisted(() => vi.fn());
 vi.mock('../../../auth/helpers/report-owner.helper.js', async importOriginal => ({
