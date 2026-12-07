@@ -13,9 +13,14 @@ import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
  * Form 973 end to end: `report973` through the real application with dev-bypass identities. The
- * suite brings its own businesses, users and a one-line book: a revenue of 100,000 shekels from an
- * Israeli customer in 2023, so the taxable income is 100,000 and a preferred enterprise in Area A
- * has it in row 36 at 7.5%.
+ * suite brings its own businesses, users and a small book in 2023: a revenue of 30,000 shekels from
+ * an Israeli customer and 70,000 from a US one, so the taxable income is 100,000 and a preferred
+ * enterprise in Area A has it in row 36 at 7.5%. The US customer holds 70% of the revenue: the 901א
+ * competitiveness test is met. One employee of the owner is paid 10,000 a month all year; another
+ * row, of an employee of the other business, must not count.
+ *
+ * Also checked: the salaries of Part E, field 5 against `report901a`, the allowed columns of Part F,
+ * and the grand total being absent when the books were not read.
  *
  * It covers the access rules (role, tenant, year), a year with no regime (`required: false`),
  * the profile's answers and overrides in the form, the Part F reconciliation, and the books being
@@ -60,7 +65,15 @@ const id = (name: string) => makeUUID('report-973-test', name);
 const REVENUE_ENTITY = id('revenue');
 const CUSTOMER_ENTITY = id('customer');
 const CHARGE = id('charge');
-const REVENUE = 100_000;
+const US_CUSTOMER_ENTITY = id('us-customer');
+const US_CHARGE = id('us-charge');
+const EMPLOYEE_ENTITY = id('employee');
+/** An employee of the other business, whose salary row is visible but must not count */
+const OTHER_EMPLOYEE_ENTITY = id('other-employee');
+const ISRAEL_REVENUE = 30_000;
+const US_REVENUE = 70_000;
+const REVENUE = ISRAEL_REVENUE + US_REVENUE;
+const MONTHLY_SALARY = 10_000;
 
 const CELL = /* GraphQL */ `
   id
@@ -95,6 +108,7 @@ const REPORT_QUERY = /* GraphQL */ `
       partFRows {
         row
         status
+        allowedColumns
       }
       header {
         companyName
@@ -118,12 +132,14 @@ const REPORT_QUERY = /* GraphQL */ `
           changeAmount
           changeRate
         }
+        effectiveBaselineSourceYear
       }
       partF {
         cells {
           ${CELL}
         }
         totals {
+          cellId
           column
           label
           amount
@@ -148,6 +164,16 @@ const REPORT_QUERY = /* GraphQL */ `
         message
         path
         part
+      }
+    }
+  }
+`;
+
+const REPORT_901A_QUERY = /* GraphQL */ `
+  query Report973IntegrationCompetitiveness($year: Int!) {
+    report901a(ownerId: null, year: $year) {
+      competitiveness {
+        met
       }
     }
   }
@@ -192,7 +218,7 @@ type Report973 = {
   regimeCodes: string[];
   version: string | null;
   applicableParts: { part: string; status: string }[];
-  partFRows: { row: number; status: string }[];
+  partFRows: { row: number; status: string; allowedColumns: string[] }[];
   header: Record<string, string | null>;
   partA: Cell[];
   partE: {
@@ -205,11 +231,12 @@ type Report973 = {
       changeAmount: number | null;
       changeRate: number | null;
     }[];
+    effectiveBaselineSourceYear: number | null;
   };
   partF: {
     cells: Cell[];
-    totals: { column: string; label: string; amount: number }[];
-    grandTotal: number;
+    totals: { cellId: string; column: string; label: string; amount: number }[];
+    grandTotal: number | null;
   };
   declaration: Cell[];
   booksStatus: 'LOADED' | 'SKIPPED' | 'FAILED';
@@ -327,14 +354,25 @@ async function removeProfileAndRegimes() {
 }
 
 async function removeBooks() {
+  const charges = [CHARGE, US_CHARGE];
+  const entities = [REVENUE_ENTITY, CUSTOMER_ENTITY, US_CUSTOMER_ENTITY];
+  const employees = [EMPLOYEE_ENTITY, OTHER_EMPLOYEE_ENTITY];
   await withOwnerClient(async client => {
-    await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1`, [
-      CHARGE,
+    await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE employee_id = ANY($1)`, [
+      employees,
     ]);
-    await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [CHARGE]);
-    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = $1`, [CUSTOMER_ENTITY]);
+    await client.query(`DELETE FROM ${qualifyTable('employees')} WHERE business_id = ANY($1)`, [
+      employees,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = ANY($1)`, [
+      charges,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = ANY($1)`, [charges]);
+    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = ANY($1)`, [
+      [CUSTOMER_ENTITY, US_CUSTOMER_ENTITY, ...employees],
+    ]);
     await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
-      [REVENUE_ENTITY, CUSTOMER_ENTITY],
+      [...entities, ...employees],
     ]);
   });
 }
@@ -412,7 +450,10 @@ async function createOwners() {
   });
 }
 
-/** One revenue record of 100,000 shekels from an Israeli customer, in `YEAR` */
+/**
+ * Two revenue records in `YEAR`, 30,000 shekels from an Israeli customer and 70,000 from a US one,
+ * and the salaries of the owner's one employee (and a row of the other business's employee).
+ */
 async function seedBooks() {
   await removeBooks();
   const client = await db.getPool().connect();
@@ -434,21 +475,67 @@ async function seedBooks() {
        VALUES ($1, 'Form 973 test customer', 'business', $2)`,
       [CUSTOMER_ENTITY, OWNER_ID],
     );
-    await client.query(
-      `INSERT INTO ${qualifyTable('businesses')} (id, owner_id, country) VALUES ($1, $2, 'ISR')`,
-      [CUSTOMER_ENTITY, OWNER_ID],
-    );
-    await client.query(
-      `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, 'form 973 test')`,
-      [CHARGE, OWNER_ID],
-    );
-    await client.query(
-      `INSERT INTO ${qualifyTable('ledger_records')}
-         (owner_id, charge_id, currency, invoice_date, value_date,
-          debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
-       VALUES ($1, $2, 'ILS', $3, $3, $4, $5, $6, $5)`,
-      [OWNER_ID, CHARGE, `${YEAR}-04-10`, CUSTOMER_ENTITY, REVENUE, REVENUE_ENTITY],
-    );
+    for (const [entity, name, country] of [
+      [CUSTOMER_ENTITY, 'Form 973 test customer', 'ISR'],
+      [US_CUSTOMER_ENTITY, 'Form 973 test US customer', 'USA'],
+    ] as const) {
+      if (entity === US_CUSTOMER_ENTITY) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
+           VALUES ($1, $2, 'business', $3)`,
+          [entity, name, OWNER_ID],
+        );
+      }
+      await client.query(
+        `INSERT INTO ${qualifyTable('businesses')} (id, owner_id, country) VALUES ($1, $2, $3)`,
+        [entity, OWNER_ID, country],
+      );
+    }
+    for (const [charge, customer, amount] of [
+      [CHARGE, CUSTOMER_ENTITY, ISRAEL_REVENUE],
+      [US_CHARGE, US_CUSTOMER_ENTITY, US_REVENUE],
+    ] as const) {
+      await client.query(
+        `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, 'form 973 test')`,
+        [charge, OWNER_ID],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('ledger_records')}
+           (owner_id, charge_id, currency, invoice_date, value_date,
+            debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
+         VALUES ($1, $2, 'ILS', $3, $3, $4, $5, $6, $5)`,
+        [OWNER_ID, charge, `${YEAR}-04-10`, customer, amount, REVENUE_ENTITY],
+      );
+    }
+    for (const [employee, employer] of [
+      [EMPLOYEE_ENTITY, OWNER_ID],
+      [OTHER_EMPLOYEE_ENTITY, OTHER_OWNER_ID],
+    ] as const) {
+      await client.query(
+        `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
+         VALUES ($1, $2, 'business', $3)`,
+        [employee, `Form 973 test employee ${employee}`, OWNER_ID],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('businesses')} (id, owner_id, country) VALUES ($1, $2, 'ISR')`,
+        [employee, OWNER_ID],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('employees')} (business_id, owner_id, employer, start_work_date)
+         VALUES ($1, $2, $3, '2020-01-01')`,
+        [employee, OWNER_ID, employer],
+      );
+      // the other business's employee is paid ten times more: counting that row would show
+      const monthly = employee === EMPLOYEE_ENTITY ? MONTHLY_SALARY : MONTHLY_SALARY * 10;
+      for (let month = 1; month <= 12; month++) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('salaries')}
+             (month, employee_id, owner_id, employer, direct_payment_amount, base_salary, job_percentage)
+           VALUES ($1, $2, $3, $4, $5, $5, 100)`,
+          [`${YEAR}-${String(month).padStart(2, '0')}`, employee, OWNER_ID, employer, monthly],
+        );
+      }
+    }
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -586,11 +673,27 @@ describe('report 973', () => {
       skipped: false,
     });
     expect(issue(result, '973.partF.defaultAssumesAllPreferred')?.severity).toBe('INFO');
+    // the columns a person may fill, for the client to cross out the rest
+    const allowed = (row: number) => result.partFRows.find(found => found.row === row)?.allowedColumns;
+    expect(allowed(36)).toContain('C7_5');
+    expect(allowed(36)).not.toContain('C16');
+    expect(result.partF.totals.find(found => found.column === 'C7_5')?.cellId).toBe('F.total.c7_5');
 
-    // Part E: the profile's baseline and group figures (there are no salaries)
+    // Part E: the Israel rows come from the owner's salaries (the other business's row is not
+    // counted), the baseline and the group figures from the profile
     expect(cell(result.partE.cells, 'E.r31.baseline')).toMatchObject({
       numberValue: 10,
       source: 'INPUT',
+    });
+    expect(result.partE.rows.find(found => found.row === 31)).toMatchObject({
+      baseline: 10,
+      year: 1,
+      changeAmount: -9,
+    });
+    expect(result.partE.rows.find(found => found.row === 33)).toMatchObject({
+      baseline: 1_000_000,
+      year: MONTHLY_SALARY * 12,
+      changeAmount: MONTHLY_SALARY * 12 - 1_000_000,
     });
     expect(result.partE.rows.find(found => found.row === 32)).toMatchObject({
       baseline: 20,
@@ -598,7 +701,7 @@ describe('report 973', () => {
       changeAmount: 10,
       changeRate: 50,
     });
-    expect(issue(result, '973.partE.valueMissing')).toBeDefined();
+    expect(result.partE.effectiveBaselineSourceYear).toBe(YEAR);
 
     // the declaration
     expect(cell(result.declaration, 'DECLARATION.name')).toMatchObject({
@@ -652,7 +755,24 @@ describe('report 973', () => {
     expect(result.booksStatus).toBe('SKIPPED');
     expect(result.reconciliation).toBeNull();
     expect(issue(result, '973.books.skipped')).toMatchObject({ severity: 'WARNING', part: 'F' });
-    expect(result.partF.grandTotal).toBe(0);
+    // nothing was read: no total, rather than a zero that looks like a real answer
+    expect(result.partF.grandTotal).toBeNull();
+    expect(result.partF.totals).toEqual([]);
+    expect(issue(result, '973.partF.totalMismatch')).toBeUndefined();
+    expect(issue(result, '973.partF.reconciliationSkipped')).toBeUndefined();
+  });
+
+  it('fills field 5 from the 901א competitiveness test, and says so when it is unavailable', async () => {
+    await insertRegime(preferredInArea('AREA_A'));
+    const { report901a } = await execute<{ report901a: { competitiveness: { met: boolean } } }>(
+      REPORT_901A_QUERY,
+      { year: YEAR },
+    );
+    // the US customer has 70% of the revenue: no market over 75%, and one of at least 25%
+    expect(report901a.competitiveness.met).toBe(true);
+    const result = await report();
+    expect(cell(result.partA, 'A.f5.direct')).toMatchObject({ textValue: '☑' });
+    expect(issue(result, '973.competitiveness.unavailable')).toBeUndefined();
   });
 
   it('answers the accountant of the business', async () => {

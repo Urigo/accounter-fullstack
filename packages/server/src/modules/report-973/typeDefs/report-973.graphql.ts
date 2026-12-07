@@ -83,7 +83,7 @@ export default gql`
     FAILED
   }
 
-  " The tax-rate columns of Part F, in the order the form prints them "
+  " The tax-rate columns of Part F, in the order the form prints them. In a cellId the column is the lowercase name: c5, c6, c7_5, c8, c12, c16, corp (so F.r36.c7_5 is row 36 at 7.5%, F.r38.corp is row 38 at מס חברות, and F.total.c7_5 is the 7.5% column total) "
   enum Report973PartFColumn {
     C5
     C6
@@ -133,7 +133,7 @@ export default gql`
     computedTextValue: String
   }
 
-  " The company details printed in the header of the form (Part A), after overrides "
+  " The company details printed in the header of the form. Derived from the Part A cells after overrides (A.companyName, A.fileNumber, A.address, A.assessingOffice, A.incorporationDate), so it always matches what Part A shows "
   type Report973Header {
     id: ID!
     companyName: String
@@ -152,11 +152,13 @@ export default gql`
     status: Report973PartStatus!
   }
 
-  " The same for a row of Part F (35 to 38) "
+  " A row of the Part F grid (35 to 38): whether it applies, and which rate columns this company may fill. Draw every cell of the row that is NOT in allowedColumns crossed out (the form does not allow it, or the company's regimes and place of activity cannot produce it). The key to override an allowed cell is F.r<row>.<column>, with the column in lowercase: c5, c6, c7_5, c8, c12, c16 or corp (e.g. F.r36.c7_5). An allowed cell with no value is missing from partF.cells but can still be overridden under that key "
   type Report973PartFRowApplicability {
     id: ID!
     row: Int!
     status: Report973PartStatus!
+    " The columns of this row the company may use, in the order the form prints them; empty for a row the company does not file "
+    allowedColumns: [Report973PartFColumn!]!
   }
 
   " One row of Part E, after overrides. A figure that is not known is null "
@@ -179,6 +181,8 @@ export default gql`
   " Part E, activity scope: the cells, and the same figures by row "
   type Report973PartE {
     id: ID!
+    " The year of the profile the Part E baseline in force came from: the requested year or an earlier one (the baseline is a fixed fact, inherited by later years); null when no profile up to the year has one "
+    effectiveBaselineSourceYear: Int
     cells: [Report973Cell!]!
     rows: [Report973PartERow!]!
   }
@@ -186,6 +190,8 @@ export default gql`
   " The total of one rate column of Part F, after overrides "
   type Report973PartFTotal {
     id: ID!
+    " The key to override this total: F.total.<column>, e.g. F.total.c7_5 "
+    cellId: String!
     column: Report973PartFColumn!
     " The column's heading, e.g. 7.5% or מס חברות "
     label: String!
@@ -197,8 +203,8 @@ export default gql`
     id: ID!
     cells: [Report973Cell!]!
     totals: [Report973PartFTotal!]!
-    " The sum of the column totals "
-    grandTotal: Float!
+    " The sum of the column totals. Null when the books were not read and nothing is placed or overridden in Part F "
+    grandTotal: Float
   }
 
   " Part F against the tax report: the form's total taxable income must equal the books' taxable income plus the sort code 991 income "

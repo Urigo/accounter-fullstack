@@ -478,6 +478,50 @@ describe('technological enterprises (stage 2 rows)', () => {
   });
 });
 
+describe('no books (a null taxable income)', () => {
+  const noBooks = (overrides: Partial<PartFInput> = {}) =>
+    build({ taxableIncomeAmount: null, specialTaxableIncomeAmount: null, ...overrides });
+
+  it('places nothing and raises no loss or default assumption issue', () => {
+    const result = noBooks();
+    expect(result.cells).toEqual([]);
+    expect(result.amounts).toEqual({});
+    expect(result.grandTotal).toBe(0);
+    expect(result.defaultPlaced).toBe(false);
+    expect(result.defaultWithheldReason).toBe('NO_BOOKS');
+    expect(result.ruleIds).toEqual([]);
+  });
+
+  it('places row 38 only when the 991 income is known', () => {
+    const known = build({ taxableIncomeAmount: null });
+    expect(known.amounts).toEqual({ 38: { corp: 100_000 } });
+    expect(known.defaultWithheldReason).toBe('NO_BOOKS');
+    expect(known.ruleIds).toEqual([]);
+    // the reverse: a known taxable income with an unknown 991 income places row 36 alone
+    const noSpecial = build({ specialTaxableIncomeAmount: null });
+    expect(noSpecial.amounts).toEqual({ 36: { c16: 1_000_000 } });
+    expect(noSpecial.defaultWithheldReason).toBeNull();
+  });
+
+  it('still validates and applies overrides', () => {
+    const result = noBooks({ overrides: { 'F.r36.c16': 70_000, 'F.r36.c5': 10 } });
+    expect(result.amounts[36]).toEqual({ c16: 70_000, c5: 10 });
+    expect(result.cells.find(cell => cell.id === 'F.r36.c16')).toMatchObject({
+      value: 70_000,
+      source: 'OVERRIDE',
+      computedValue: null,
+    });
+    // 5% is an Area A rate: the validation is unchanged
+    expect(result.ruleIds).toContain('973.partF.areaMismatch');
+  });
+
+  it('still raises technologyRowsPending for a technology regime', () => {
+    const result = noBooks({ regimes: [PTE] });
+    expect(result.ruleIds).toEqual(['973.partF.technologyRowsPending']);
+    expect(result.defaultWithheldReason).toBe('NO_BOOKS');
+  });
+});
+
 describe('defaultPlaced and row 38', () => {
   const state = (overrides: Partial<PartFInput> = {}) => {
     const { defaultPlaced, defaultWithheldReason, amounts } = build(overrides);

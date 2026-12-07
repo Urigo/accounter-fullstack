@@ -248,14 +248,18 @@ and below), and on `main` once the stack is merged.
      runs `buildForm973` and adds the loading issues. `report-973-gql.helper.ts` maps the result to
      GraphQL (labels, footnotes and kinds come from the layout, which the domain cells do not
      carry).
-   - Field 5 reuses the 901א tests through a new `loadForm901aCompetitiveness` in
-     `tax-incentives/helpers`. The `report901a` resolver was **not** changed: it interleaves the
-     same two loads with the customer and market names, so nothing was lifted out of it and no
-     characterisation test was needed. The 901א result is only loaded for a preferred enterprise.
+   - Field 5 reuses the 901א tests. The source loading (the annual revenue records and the owner's
+     local currency) moved into `loadForm901aSources` in
+     `tax-incentives/helpers/form-901a-sources.helper.ts`; `loadForm901aCompetitiveness` builds the
+     markets table from it. The `report901a` resolver uses the same `loadForm901aSources`, wrapped
+     so that its error order is unchanged (a missing admin context still wins over a missing
+     currency). The 901א result is only loaded for a preferred enterprise.
    - The books go through `withActiveOwnerBooks` (`noActiveBusiness: 'THROW'`,
      `loadFailure: 'CAPTURE'`). A skipped or failed read raises `973.books.skipped` /
-     `973.books.failed` (WARNING, Part F), gives Part F no default and drops the reconciliation.
-     These loading rules are not in the domain registry; they are listed in knowledge.md §5.
+     `973.books.failed` (WARNING, Part F), gives Part F no default (the domain's `NO_BOOKS` reason)
+     and no reconciliation: the report says nothing more about the total, and its grand total is
+     null unless a person placed something. These loading rules are not in the domain registry; they
+     are listed in knowledge.md §5.
    - Cells are returned per part with their stable `cellId` (the override key) and a report-unique
      `id`. Part E rows and Part F column totals are also returned as figures. Every type has an
      `id`, so the `strict-id-in-types` rule needs no exception.
@@ -340,6 +344,9 @@ from it in generic terms. Every fixture uses an invented company with round, mad
 - The statutory rate table, which the stack marks "to confirm".
 - Whether an undetermined 901א competitiveness result (`met = null`) should leave field 5 empty.
   That is the plan for now.
+- Whether the Part F total should reconcile with the taxable income before or after offsetting
+  carried-forward losses. It reconciles with the taxable income before the offset, as 1214 and 6111
+  read it.
 
 ## 12. Review log
 
