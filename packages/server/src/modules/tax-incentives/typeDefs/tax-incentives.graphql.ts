@@ -76,6 +76,30 @@ export default gql`
     AREA_A
     " Any other area "
     OTHER
+    " Distributed enterprise (מפעל מבוזר): sites in development area A and elsewhere. Its area A share is set in areaAShare "
+    DISTRIBUTED
+  }
+
+  " Form 973 Part A field 3: was an approval received for the enterprise "
+  enum TaxIncentiveApprovalStatus {
+    " An approval was received (כן) "
+    RECEIVED
+    " An approval was requested (הוגשה בקשה) "
+    REQUESTED
+    " No approval (לא) "
+    NONE
+  }
+
+  " Form 973 Part A field 3: who granted the approval "
+  enum TaxIncentiveApprovalAuthority {
+    " Tax Authority (רשות המסים) "
+    TAX_AUTHORITY
+    " Investment Authority (הרשות להשקעות) "
+    INVESTMENT_AUTHORITY
+    " Innovation Authority (הרשות לחדשנות) "
+    INNOVATION_AUTHORITY
+    " Managers' approval (אישור מנהלים) "
+    PRE_RULING
   }
 
   " A tax incentive regime a business holds over a range of tax years "
@@ -89,6 +113,8 @@ export default gql`
     isIndustrial: Boolean!
     " The development area the enterprise is located in, when recorded; it affects the statutory tax rate "
     developmentArea: DevelopmentArea
+    " Percent (0-100) of the income attributed to development area A; set exactly when developmentArea is DISTRIBUTED "
+    areaAShare: Float
     " First tax year the regime applies to, inclusive "
     fromYear: Int!
     " Last tax year the regime applies to, inclusive; null when still in force "
@@ -101,6 +127,12 @@ export default gql`
     noticeDate: TimelessDate
     " Reference of the tax ruling or approval certificate "
     taxRulingReference: String
+    " Form 973 field 3: whether an approval was received, requested or none; null when not recorded "
+    approvalStatus: TaxIncentiveApprovalStatus
+    " Who granted the received approval; only with approvalStatus RECEIVED "
+    approvalAuthority: TaxIncentiveApprovalAuthority
+    " Date of the received approval; only with approvalStatus RECEIVED "
+    approvalDate: TimelessDate
   }
 
   " The fields of a tax incentive regime a user edits "
@@ -111,6 +143,8 @@ export default gql`
     isIndustrial: Boolean!
     " The development area the enterprise is located in "
     developmentArea: DevelopmentArea
+    " Percent (0-100) of the income attributed to development area A. Required when developmentArea is DISTRIBUTED, and rejected otherwise "
+    areaAShare: Float
     " First tax year, inclusive; 1959 to 2100 "
     fromYear: Int!
     " Last tax year, inclusive; leave empty for a regime still in force. Not before fromYear "
@@ -123,6 +157,19 @@ export default gql`
     noticeDate: TimelessDate
     " Reference of the tax ruling or approval certificate, at most 500 characters; trimmed, empty means not set "
     taxRulingReference: String
+    " Whether an approval was received, requested or none; leave empty when not recorded "
+    approvalStatus: TaxIncentiveApprovalStatus
+    " Who granted the approval. Only accepted with approvalStatus RECEIVED "
+    approvalAuthority: TaxIncentiveApprovalAuthority
+    " Date of the approval. Only accepted with approvalStatus RECEIVED "
+    approvalDate: TimelessDate
+  }
+
+  " The approval of an enterprise as form 973 field 3 reports it "
+  type TaxIncentiveApproval {
+    status: TaxIncentiveApprovalStatus!
+    authority: TaxIncentiveApprovalAuthority
+    date: TimelessDate
   }
 
   " What an owner's regimes say about one tax year "
@@ -136,8 +183,18 @@ export default gql`
     activeRegimes: [TaxIncentiveRegime!]!
     " An industrial preferred or special preferred enterprise is active: annual form 901a is due "
     requiresForm901a: Boolean!
+    " Annual form 973 is due: a preferred, special preferred, preferred technology or special preferred technology enterprise is active "
+    requiresForm973: Boolean!
+    " A preferred technology or special preferred technology enterprise is active "
+    technologyEnterprise: Boolean!
+    " The earliest first year of the form 973 regimes that started on or before the year (the Part E baseline); null when there is none "
+    firstBenefitYear: Int
     " Development area of the active regimes: the first one recorded among them; null when none records one "
     developmentArea: DevelopmentArea
+    " Area A share (percent) of the active regime the development area is read from; set only for a DISTRIBUTED area "
+    areaAShare: Float
+    " The approval form 973 field 3 reports: RECEIVED wins over REQUESTED, which wins over NONE, among the active form 973 regimes that record one; null when none does "
+    approval: TaxIncentiveApproval
     " Default of form 1214 field 849: any regime is active "
     claimsCapitalInvestmentLawBenefits: Boolean!
     " Default of form 1214 field 850: a preferred or special preferred regime is active "
@@ -150,7 +207,7 @@ export default gql`
     benefitTypeCode102: Int
     " The lowest statutory corporate tax rate (percent) among the active regimes; null when none has one. To confirm with the accountant "
     statutoryTaxRate: Float
-    " The distinct statutory corporate tax rates (percent) of the active regimes, ascending "
+    " The distinct statutory corporate tax rates (percent) of the active regimes, ascending. A DISTRIBUTED regime contributes both its area A rate and its other-area rate "
     statutoryTaxRates: [Float!]!
   }
 `;

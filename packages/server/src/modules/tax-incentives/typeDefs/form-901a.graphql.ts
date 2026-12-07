@@ -91,7 +91,7 @@ export default gql`
     form908FiledOn: TimelessDate
     " Whether form 908 is expected and filed: FILED with a date, MISSING when an election year applies but no date is recorded (see the NO_FORM_908_DATE issue), NOT_REQUIRED otherwise "
     form908Status: Report901aForm908Status!
-    " Development area (אזור פיתוח): AREA_A is 'A', OTHER is 'other'. Read from the regimes that make form 901a required, then from the other regimes in force "
+    " Development area (אזור פיתוח): AREA_A is 'A', OTHER is 'other', DISTRIBUTED is both. Read from the regimes that make form 901a required, then from the other regimes in force "
     developmentArea: DevelopmentArea
   }
 
