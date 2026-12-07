@@ -141,6 +141,12 @@ describe('PrintableReportPage', () => {
     expect(printConfirmation(1, 'Note.')).toBe(`Note.\n\n${printWithErrorsMessage(1)}`);
   });
 
+  it('disables printing when told there is nothing to print', async () => {
+    const el = await render(page({ printDisabled: true }));
+    expect(printButton(el).disabled).toBe(true);
+    expect(byTestId(el, 'report')).not.toBeNull();
+  });
+
   it('hides the print button in print', async () => {
     const el = await render(page());
     expect(printButton(el).className).toContain('print:hidden');
