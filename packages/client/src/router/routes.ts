@@ -273,6 +273,13 @@ export const ROUTES = {
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    /**
+     * Form 901א. NOT REGISTERED in `router/config.tsx` yet: the screen
+     * (`components/screens/reports/form-901a-report/`) lands in a later PR, which registers the
+     * route and flips `FORM_901A` in `AVAILABLE_AUDIT_LINKS` (annual-audit/audit-links.ts).
+     * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
+     */
+    FORM_901A: (year?: number) => (year ? `/reports/901a?year=${year}` : '/reports/901a'),
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
