@@ -15,6 +15,7 @@ function leafData(b: BusinessSum): CustomData {
     value: b.total.raw * -1,
     isOpen: false,
     fingerprint: b.ledgerFingerprint,
+    entityTypename: b.business.__typename,
   };
 }
 
