@@ -88,6 +88,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
     fetching: fetchingRelevant,
     deposits: relevantDeposits,
     conflictError,
+    suggestedOpenDate,
   } = useRelevantDepositsForCharge(chargeId);
 
   const { creating: creatingDeposit, createDepositFromCharge } = useCreateDepositFromCharge();
@@ -103,8 +104,8 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
     variables: { chargeId },
   });
   const suggestedDepositName = useMemo(
-    () => suggestDepositName(nameSuggestionData?.charge?.transactions ?? []),
-    [nameSuggestionData],
+    () => suggestDepositName(nameSuggestionData?.charge?.transactions ?? [], suggestedOpenDate),
+    [nameSuggestionData, suggestedOpenDate],
   );
 
   const openCreateDialog = useCallback(() => {
