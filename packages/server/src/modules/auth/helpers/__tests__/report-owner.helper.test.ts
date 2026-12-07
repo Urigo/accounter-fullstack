@@ -5,6 +5,7 @@ import { AuthContextProvider } from '../../providers/auth-context.provider.js';
 import { ScopeProvider } from '../../providers/scope.provider.js';
 import {
   assertReportOwnerRole,
+  hasReportOwnerRole,
   isActiveReportOwner,
   resolveReportOwner,
   type ReportOwnerOptions,
@@ -88,6 +89,58 @@ describe('isActiveReportOwner', () => {
   it('requires an active business', async () => {
     const error = await graphQLError(isActiveReportOwner(injectorWith(authContext(null)), OWNER_ID));
     expect(error.extensions.code).toBe('FORBIDDEN');
+  });
+});
+
+describe('hasReportOwnerRole', () => {
+  const ownerMembership: Membership = { businessId: OWNER_ID, roleId: 'accountant' };
+
+  it('is true for an allowed role in the owner business', async () => {
+    const injector = injectorWith(authContext(OWNER_ID, { memberships: [ownerMembership] }));
+    expect(await hasReportOwnerRole(injector, OWNER_ID, OPTIONS)).toBe(true);
+  });
+
+  it('is false when the role is only held in another business', async () => {
+    const injector = injectorWith(
+      authContext(OWNER_ID, { memberships: [{ businessId: OTHER_ID, roleId: 'business_owner' }] }),
+    );
+    expect(await hasReportOwnerRole(injector, OWNER_ID, OPTIONS)).toBe(false);
+  });
+
+  it('is false for a role that is not allowed', async () => {
+    const injector = injectorWith(
+      authContext(OWNER_ID, { memberships: [{ businessId: OWNER_ID, roleId: 'employee' }] }),
+    );
+    expect(await hasReportOwnerRole(injector, OWNER_ID, OPTIONS)).toBe(false);
+  });
+
+  it('matches regardless of case on either side', async () => {
+    const upperMembership = injectorWith(
+      authContext(OWNER_ID, {
+        memberships: [{ businessId: OWNER_ID.toUpperCase(), roleId: 'accountant' }],
+      }),
+    );
+    expect(await hasReportOwnerRole(upperMembership, OWNER_ID, OPTIONS)).toBe(true);
+    const upperOwner = injectorWith(authContext(OWNER_ID, { memberships: [ownerMembership] }));
+    expect(await hasReportOwnerRole(upperOwner, OWNER_ID.toUpperCase(), OPTIONS)).toBe(true);
+  });
+
+  it('is false when memberships are undefined', async () => {
+    expect(await hasReportOwnerRole(injectorWith(authContext(OWNER_ID)), OWNER_ID, OPTIONS)).toBe(
+      false,
+    );
+  });
+
+  it('uses only the allowed roles it is given', async () => {
+    const injector = injectorWith(authContext(OWNER_ID, { memberships: [ownerMembership] }));
+    expect(
+      await hasReportOwnerRole(injector, OWNER_ID, { allowedRoles: ['business_owner'] }),
+    ).toBe(false);
+  });
+
+  it('throws UNAUTHENTICATED without an auth context', async () => {
+    const error = await graphQLError(hasReportOwnerRole(injectorWith(null), OWNER_ID, OPTIONS));
+    expect(error.extensions.code).toBe('UNAUTHENTICATED');
   });
 });
 

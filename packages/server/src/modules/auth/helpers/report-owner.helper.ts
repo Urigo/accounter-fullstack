@@ -62,25 +62,40 @@ export async function isActiveReportOwner(injector: Injector, ownerId: string): 
 }
 
 /**
+ * Whether the caller's membership in `ownerId` carries one of `options.allowedRoles`. The
+ * non-throwing form of {@link assertReportOwnerRole}, for fields that return an empty value to a
+ * caller without the role instead of failing. `ownerId` is compared case-insensitively. Still
+ * throws `UNAUTHENTICATED` when there is no auth context, rather than returning `false`.
+ */
+export async function hasReportOwnerRole(
+  injector: Injector,
+  ownerId: string,
+  options: Pick<ReportOwnerOptions, 'allowedRoles'>,
+): Promise<boolean> {
+  const authContext = await requireAuthContext(injector);
+  const normalizedOwnerId = ownerId.toLowerCase();
+  return (authContext.memberships ?? []).some(
+    member =>
+      member.businessId.toLowerCase() === normalizedOwnerId &&
+      options.allowedRoles.includes(member.roleId),
+  );
+}
+
+/**
  * Throws `FORBIDDEN` unless the caller's membership in `ownerId` carries one of
- * `options.allowedRoles`. The `@requiresAnyRole` directive only checks the role of the caller's
- * primary membership, while the business acted on may be another one: an explicit `ownerId`, or
- * the active business an `x-business-scope` header switched to. `ownerId` is compared
- * case-insensitively.
+ * `options.allowedRoles` (see {@link hasReportOwnerRole} for the non-throwing form). The
+ * `@requiresAnyRole` directive only checks the role of the caller's primary membership, while the
+ * business acted on may be another one: an explicit `ownerId`, or the active business an
+ * `x-business-scope` header switched to. `ownerId` is compared case-insensitively.
  */
 export async function assertReportOwnerRole(
   injector: Injector,
   ownerId: string,
   options: ReportOwnerOptions,
 ): Promise<void> {
-  const authContext = await requireAuthContext(injector);
-  const normalizedOwnerId = ownerId.toLowerCase();
-  const membership = (authContext.memberships ?? []).find(
-    member => member.businessId.toLowerCase() === normalizedOwnerId,
-  );
-  if (!membership || !options.allowedRoles.includes(membership.roleId)) {
+  if (!(await hasReportOwnerRole(injector, ownerId, options))) {
     throw new GraphQLError(
-      `Your role in business ${normalizedOwnerId} does not allow access to its ${options.subject}`,
+      `Your role in business ${ownerId.toLowerCase()} does not allow access to its ${options.subject}`,
       {
         extensions: { code: 'FORBIDDEN' },
       },
