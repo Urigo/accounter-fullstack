@@ -1,10 +1,10 @@
 import type { Injector } from 'graphql-modules';
 import {
+  hasReportOwnerRole,
   resolveReportOwner,
   type ReportOwnerAccess,
   type ReportOwnerOptions,
 } from '../../auth/helpers/report-owner.helper.js';
-import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 
 /**
  * The roles that may read or change a business's tax incentive regimes. The typeDefs'
@@ -30,14 +30,10 @@ export function resolveTaxIncentivesOwner(
 /**
  * Whether the caller's membership in `ownerId` carries one of {@link TAX_INCENTIVES_ROLES}. A
  * non-throwing check for fields that hang off another type (`AdminBusiness`), where a caller
- * without the role should see an empty list instead of failing the whole parent.
+ * without the role should see an empty list instead of failing the whole parent. Like
+ * `hasReportOwnerRole`, it throws `UNAUTHENTICATED` without an auth context (every query that
+ * returns an `AdminBusiness` is `@requiresAuth`, so the field is only reached authenticated).
  */
-export async function canReadTaxIncentives(injector: Injector, ownerId: string): Promise<boolean> {
-  const authContext = await injector.get(AuthContextProvider).getAuthContext();
-  const normalized = ownerId.toLowerCase();
-  return (authContext?.memberships ?? []).some(
-    member =>
-      member.businessId.toLowerCase() === normalized &&
-      (TAX_INCENTIVES_ROLES as readonly string[]).includes(member.roleId),
-  );
+export function canReadTaxIncentives(injector: Injector, ownerId: string): Promise<boolean> {
+  return hasReportOwnerRole(injector, ownerId, TAX_INCENTIVES_OPTIONS);
 }
