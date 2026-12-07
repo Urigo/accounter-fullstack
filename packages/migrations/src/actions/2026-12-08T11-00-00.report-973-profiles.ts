@@ -16,11 +16,16 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   and the group employees and employer-cost salaries of Part E, rows 32 and 34, for the tax
  *   year.
  * - `part_e_baseline`: `{ israelEmployees, groupEmployees, israelSalaries, groupSalaries }`. The
- *   two-year average baseline of Part E for the years before the books begin; a member overrides
- *   the average computed from the books.
+ *   two-year average baseline of Part E (the two years before the first benefit year), a fixed
+ *   fact that is stored per year like the rest of the profile. `israelEmployees` and
+ *   `israelSalaries` override the average computed from the books; `groupEmployees` and
+ *   `groupSalaries` are always inputs, since the books know nothing of the group. A year without
+ *   its own baseline inherits the latest earlier one (the server's `getLatestPartEBaseline`), and
+ *   saving a baseline on a later year supersedes it from then on.
  * - `competitive_enterprise`: `{ indirect, directOverride }`. Field 5: `indirect` marks an
  *   indirect competitive enterprise (section 18A(c)(2)), `directOverride` replaces the "direct"
- *   answer derived from the export-sales tests of form 901a.
+ *   answer derived from the export-sales tests of form 901a. The two are independent here; the
+ *   field is a choice, so the report raises an issue when both are ticked.
  * - `regulation_10`: `{ applied }`. Field 7, the transitional provision of regulation 10, which
  *   applied only to tax years up to 2021.
  * - `declaration`: `{ signerName, signerRole, signedOn }`. The signer of the declaration;
@@ -73,8 +78,11 @@ create table if not exists accounter_schema.report_973_profiles
         ),
     constraint report_973_profiles_arrays_check
         check (
-            jsonb_typeof(cell_overrides) = 'array'
-            and jsonb_array_length(cell_overrides) <= 200
+            case
+                when jsonb_typeof(cell_overrides) = 'array'
+                    then jsonb_array_length(cell_overrides) <= 200
+                else false
+            end
         )
 );
 
@@ -83,9 +91,9 @@ comment on table accounter_schema.report_973_profiles is
 comment on column accounter_schema.report_973_profiles.group_figures is
     '{ groupRevenueBillions, groupEmployees, groupSalaries }: group revenue in NIS billions (field 6) and the group employees and employer-cost salaries of Part E rows 32 and 34 for the tax year.';
 comment on column accounter_schema.report_973_profiles.part_e_baseline is
-    '{ israelEmployees, groupEmployees, israelSalaries, groupSalaries }: overrides of the Part E two-year-average baseline, for years before the books begin.';
+    '{ israelEmployees, groupEmployees, israelSalaries, groupSalaries }: the Part E two-year-average baseline. The Israel members override book-computed values; the group members are always inputs. A year without a baseline inherits the latest earlier one.';
 comment on column accounter_schema.report_973_profiles.competitive_enterprise is
-    '{ indirect, directOverride }: field 5. indirect marks an indirect competitive enterprise (s.18A(c)(2)); directOverride replaces the derived "direct" answer.';
+    '{ indirect, directOverride }: field 5. indirect marks an indirect competitive enterprise (s.18A(c)(2)); directOverride replaces the derived "direct" answer. Independent members; the report flags both ticked.';
 comment on column accounter_schema.report_973_profiles.regulation_10 is
     '{ applied }: field 7, the regulation 10 transitional provision (tax years up to 2021 only).';
 comment on column accounter_schema.report_973_profiles.declaration is

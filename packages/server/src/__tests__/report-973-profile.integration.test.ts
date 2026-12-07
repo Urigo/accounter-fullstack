@@ -71,6 +71,15 @@ const PROFILE_FIELDS = /* GraphQL */ `
     israelSalaries
     groupSalaries
   }
+  effectivePartEBaseline {
+    sourceYear
+    values {
+      israelEmployees
+      groupEmployees
+      israelSalaries
+      groupSalaries
+    }
+  }
   competitiveEnterprise {
     indirect
     directOverride
@@ -121,6 +130,10 @@ type Profile = {
   year: number;
   groupFigures: Record<string, number | null> | null;
   partEBaseline: Record<string, number | null> | null;
+  effectivePartEBaseline: {
+    sourceYear: number;
+    values: Record<string, number | null>;
+  } | null;
   competitiveEnterprise: Record<string, boolean | null> | null;
   regulation10: Record<string, boolean | null> | null;
   declaration: Record<string, string | null> | null;
@@ -286,7 +299,7 @@ beforeAll(async () => {
   await db.ensureLatestSchema();
   await ensureRlsRole(db.getPool(), {
     // the role is per worker and dropped with its grants in afterAll (dropRlsRole)
-    grants: [{ table: 'report_973_profiles', privileges: 'SELECT, INSERT, UPDATE' }],
+    grants: [{ table: 'report_973_profiles', privileges: 'SELECT, INSERT, UPDATE, DELETE' }],
   });
 
   await withSuperuserClient(async client => {
@@ -348,6 +361,7 @@ describe('report 973 profile', () => {
       year: YEAR,
       groupFigures: null,
       partEBaseline: null,
+      effectivePartEBaseline: null,
       competitiveEnterprise: null,
       regulation10: null,
       declaration: null,
@@ -474,6 +488,7 @@ describe('report 973 profile', () => {
     const cases: Array<Record<string, unknown>> = [
       { groupFigures: { groupEmployees: -1 } },
       { partFInputs: { productionAttribution: -0.01 } },
+      { cellOverrides: [{ cellId: 'a', numberValue: 1e16 }] },
       { cellOverrides: [{ cellId: 'a' }] },
       { cellOverrides: [{ cellId: 'a', numberValue: 1, textValue: 'x' }] },
       {
@@ -515,6 +530,67 @@ describe('report 973 profile', () => {
       input: { declaration: { signedOn: '2024-02-30' } },
     });
     expect(error.message).toMatch(/2024-02-30|date/i);
+  });
+
+  describe('Part E baseline carry-forward', () => {
+    const baseline2022 = { israelEmployees: 40, groupEmployees: 55, israelSalaries: 6_000_000 };
+
+    it('inherits the latest earlier baseline, and reports the year it came from', async () => {
+      await updateProfile({ partEBaseline: baseline2022 }, 2022);
+      // a profile without its own baseline, and a year with no row at all
+      await updateProfile({ regulation10: { applied: false } }, 2023);
+
+      for (const year of [2023, 2024]) {
+        const profile = await getProfile(year);
+        expect(profile.partEBaseline).toBeNull();
+        expect(profile.effectivePartEBaseline).toEqual({
+          sourceYear: 2022,
+          values: { ...baseline2022, groupSalaries: null },
+        });
+      }
+    });
+
+    it("lets the year's own baseline win, from then on", async () => {
+      await updateProfile({ partEBaseline: baseline2022 }, 2022);
+      await updateProfile({ partEBaseline: { israelEmployees: 45 } }, 2024);
+
+      expect((await getProfile(2023)).effectivePartEBaseline?.sourceYear).toBe(2022);
+      const own = await getProfile(2024);
+      // the later baseline replaces the earlier one whole, it is not merged with it
+      expect(own.effectivePartEBaseline).toEqual({
+        sourceYear: 2024,
+        values: {
+          israelEmployees: 45,
+          groupEmployees: null,
+          israelSalaries: null,
+          groupSalaries: null,
+        },
+      });
+      expect((await getProfile(2025)).effectivePartEBaseline?.sourceYear).toBe(2024);
+    });
+
+    it('skips an empty baseline and never looks at later years', async () => {
+      await updateProfile({ partEBaseline: baseline2022 }, 2022);
+      await updateProfile({ partEBaseline: {} }, 2023);
+      await updateProfile({ partEBaseline: { groupEmployees: 99 } }, 2025);
+
+      expect((await getProfile(2023)).effectivePartEBaseline?.sourceYear).toBe(2022);
+      expect((await getProfile(2024)).effectivePartEBaseline?.sourceYear).toBe(2022);
+      expect((await getProfile(2022)).effectivePartEBaseline?.sourceYear).toBe(2022);
+    });
+
+    it('is null when no profile up to the year has a baseline', async () => {
+      await updateProfile({ partEBaseline: baseline2022 }, 2025);
+      expect((await getProfile(2024)).effectivePartEBaseline).toBeNull();
+      await updateProfile({ partEBaseline: null }, 2025);
+      expect((await getProfile(2025)).effectivePartEBaseline).toBeNull();
+    });
+
+    it("does not inherit from another owner's profile", async () => {
+      await updateProfile({ partEBaseline: baseline2022 }, 2022);
+      const other = await getProfile(2024, null, otherYoga);
+      expect(other.effectivePartEBaseline).toBeNull();
+    });
   });
 
   it('accepts the 200 override limit', async () => {
@@ -674,6 +750,106 @@ describe('report 973 profile', () => {
           .then(result => result.rows),
       );
       expect(Number(count)).toBe(0);
+    });
+
+    describe('RLS write path', () => {
+      /** The provider's upsert, as plain SQL */
+      const UPSERT = `
+        INSERT INTO accounter_schema.report_973_profiles (owner_id, year, regulation_10)
+        VALUES ($1, $2, '{"applied": true}'::jsonb)
+        ON CONFLICT (owner_id, year) DO UPDATE SET
+          regulation_10 = COALESCE('{"applied": true}'::jsonb, report_973_profiles.regulation_10)
+        RETURNING owner_id`;
+
+      /**
+       * Runs `fn` with a scope that reads both owners and OTHER_OWNER_ID as the current (write)
+       * business: a multi-business user who switched away from the owner. The statements under
+       * test run as the non-superuser role through `runAsRlsRole`.
+       */
+      async function asOtherBusinessWithBothReadable<T>(fn: (client: PoolClient) => Promise<T>) {
+        const client = await db.getPool().connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `SELECT set_config('app.current_business_id', $1, true),
+                    set_config('app.current_business_scope', $2, true)`,
+            [OTHER_OWNER_ID, `{${OWNER_ID},${OTHER_OWNER_ID}}`],
+          );
+          return await fn(client);
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      }
+
+      it('refuses an INSERT for a business other than the current one', async () => {
+        await asOtherBusinessWithBothReadable(async client => {
+          const insert = await runAsRlsRole(client, () =>
+            client.query(
+              `INSERT INTO accounter_schema.report_973_profiles (owner_id, year) VALUES ($1, $2)`,
+              [OWNER_ID, YEAR],
+            ),
+          ).catch(error => error);
+          expect((insert as { code?: string }).code).toBe('42501');
+
+          // the current business itself can be written
+          const own = await runAsRlsRole(client, () =>
+            client.query(
+              `INSERT INTO accounter_schema.report_973_profiles (owner_id, year) VALUES ($1, $2)`,
+              [OTHER_OWNER_ID, YEAR],
+            ),
+          );
+          expect(own.rowCount).toBe(1);
+        });
+      });
+
+      it('lets the scope read but not update or delete the rows of another business', async () => {
+        await updateProfile({ regulation10: { applied: false } });
+        await asOtherBusinessWithBothReadable(async client => {
+          const visible = await runAsRlsRole(client, () =>
+            client.query(
+              `SELECT owner_id FROM accounter_schema.report_973_profiles WHERE year = $1`,
+              [YEAR],
+            ),
+          );
+          expect(visible.rows.map(row => row.owner_id)).toEqual([OWNER_ID]);
+
+          const updated = await runAsRlsRole(client, () =>
+            client.query(
+              `UPDATE accounter_schema.report_973_profiles SET regulation_10 = '{}'::jsonb WHERE owner_id = $1`,
+              [OWNER_ID],
+            ),
+          );
+          expect(updated.rowCount).toBe(0);
+
+          const deleted = await runAsRlsRole(client, () =>
+            client.query(`DELETE FROM accounter_schema.report_973_profiles WHERE owner_id = $1`, [
+              OWNER_ID,
+            ]),
+          );
+          expect(deleted.rowCount).toBe(0);
+        });
+        expect((await getProfile()).regulation10).toEqual({ applied: false });
+      });
+
+      it("refuses the provider's upsert onto another business's row, existing or not", async () => {
+        await updateProfile({ regulation10: { applied: false } });
+        await asOtherBusinessWithBothReadable(async client => {
+          // an existing row: ON CONFLICT DO UPDATE meets the restrictive update policy
+          const conflict = await runAsRlsRole(client, () =>
+            client.query(UPSERT, [OWNER_ID, YEAR]),
+          ).catch(error => error);
+          expect((conflict as { code?: string }).code).toBe('42501');
+        });
+        await asOtherBusinessWithBothReadable(async client => {
+          // a new row: the insert WITH CHECK refuses it
+          const fresh = await runAsRlsRole(client, () =>
+            client.query(UPSERT, [OWNER_ID, EMPTY_INPUT_YEAR]),
+          ).catch(error => error);
+          expect((fresh as { code?: string }).code).toBe('42501');
+        });
+        expect((await getProfile()).regulation10).toEqual({ applied: false });
+      });
     });
 
     it("hides the owner's row from another tenant's RLS scope", async () => {

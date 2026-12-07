@@ -202,10 +202,14 @@ export function normalizeCellOverrides(
       throw badUserInput(`${path}: set exactly one of numberValue and textValue for ${cellId}`);
     }
     if (hasNumber) {
-      if (!Number.isFinite(row.numberValue)) {
-        throw badUserInput(`${path}: the value of ${cellId} must be a finite number`);
+      const value = row.numberValue as number;
+      // negative values are fine (a change can be a decrease); only the magnitude is bounded
+      if (!Number.isFinite(value) || Math.abs(value) > MAX_PROFILE_AMOUNT) {
+        throw badUserInput(
+          `${path}: the value of ${cellId} must be a number between -${MAX_PROFILE_AMOUNT} and ${MAX_PROFILE_AMOUNT}`,
+        );
       }
-      return { cellId, value: row.numberValue as number };
+      return { cellId, value };
     }
     const text = normalizeText(row.textValue, `${path}: the value of ${cellId}`);
     if (text === undefined) {

@@ -282,6 +282,7 @@ export default [
               'Report973CellOverride',
               'Report973CompetitiveEnterprise',
               'Report973Declaration',
+              'Report973EffectivePartEBaseline',
               'Report973GroupFigures',
               'Report973PartEBaseline',
               'Report973PartFInputs',

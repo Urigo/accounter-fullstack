@@ -45,6 +45,8 @@ export const report973ProfileResolvers: Report_973Module.Resolvers = {
     id: profile => `${profile.ownerId}:${profile.year}`,
     groupFigures: profile => emptyToNull(profile.groupFigures),
     partEBaseline: profile => emptyToNull(profile.partEBaseline),
+    effectivePartEBaseline: (profile, _, { injector }) =>
+      injector.get(Report973ProfileProvider).getLatestPartEBaseline(profile.ownerId, profile.year),
     competitiveEnterprise: profile => emptyToNull(profile.competitiveEnterprise),
     regulation10: profile => emptyToNull(profile.regulation10),
     declaration: profile => emptyToNull(profile.declaration),
