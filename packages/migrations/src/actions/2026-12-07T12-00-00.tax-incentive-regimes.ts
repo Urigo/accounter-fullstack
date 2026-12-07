@@ -18,24 +18,35 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *
  * Rows of different regimes may overlap in time (a preferred and a technology enterprise can hold
  * at once, form 1214 code 102 = 6). Rows of the same regime for the same owner may not: this is
- * enforced here, in the database, by an exclusion constraint over `(owner_id, regime, years)`.
- * It needs `btree_gist` (equality on uuid and enum inside a GiST index), a contrib extension that
- * is trusted since PostgreSQL 13, enabled here the way `pg_trgm` is in
- * `2026-03-23T12-00-00.index-search-strings`. A database-level constraint, rather than a check in
- * the provider, also holds against concurrent inserts and against writes that bypass the server.
+ * enforced here, in the database, by the `tax_incentive_regimes_no_overlap` trigger. A database
+ * check, rather than one in the provider, also holds against writes that bypass the server.
+ *
+ * It is a trigger and not an exclusion constraint over `(owner_id, regime, years)` because that
+ * constraint needs the `btree_gist` extension (equality on uuid and enum inside a GiST index), and
+ * Azure Database for PostgreSQL, where staging and production run, refuses every extension that is
+ * not in its `azure.extensions` server parameter; `btree_gist` is not. The first version of this
+ * migration used the constraint and failed the staging deploy, so it was never applied there.
+ * Databases that did apply it are converged by
+ * `2026-12-07T18-00-00.tax-incentive-regimes-overlap-trigger`.
+ *
+ * The trigger takes a transaction-level advisory lock on `(owner_id, regime)` before it looks for
+ * an overlapping row, so two concurrent writes of the same regime and owner run the check one
+ * after the other: the second waits for the first to commit or roll back, and under READ
+ * COMMITTED its check then sees the first one's row. It raises SQLSTATE 23P01
+ * (exclusion_violation), the code the constraint would have raised, which the server translates
+ * into a user error.
  *
  * Tenant RLS follows `2026-11-25T12-00-00.report-1214-profile-and-shareholders`. `id` defaults to
  * `uuidv7()`, per `uuidv7-id-defaults.test.ts`.
  *
  * The migrator runs forward only. To roll back by hand:
  * `DROP TABLE IF EXISTS accounter_schema.tax_incentive_regimes;
+ * DROP FUNCTION IF EXISTS accounter_schema.tax_incentive_regimes_check_no_overlap();
  * DROP TYPE IF EXISTS accounter_schema.tax_incentive_regime, accounter_schema.development_area;`
  */
 export default {
   name: '2026-12-07T12-00-00.tax-incentive-regimes.sql',
   run: ({ sql }) => sql`
-CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
-
 DO $$
 BEGIN
     CREATE TYPE accounter_schema.tax_incentive_regime AS ENUM (
@@ -85,14 +96,7 @@ create table if not exists accounter_schema.tax_incentive_regimes
     constraint tax_incentive_regimes_year_order_check
         check (to_year is null or from_year <= to_year),
     constraint tax_incentive_regimes_election_year_check
-        check (election_year is null or election_year between 1959 and 2100),
-    -- same regime, same owner: the year ranges may not overlap (NULL to_year = unbounded)
-    constraint tax_incentive_regimes_no_overlap
-        exclude using gist (
-            owner_id with =,
-            regime with =,
-            int4range(from_year, to_year + 1) with &&
-        )
+        check (election_year is null or election_year between 1959 and 2100)
 );
 
 comment on table accounter_schema.tax_incentive_regimes is
@@ -127,6 +131,46 @@ create trigger update_tax_incentive_regimes_updated_at
     on accounter_schema.tax_incentive_regimes
     for each row
 execute procedure accounter_schema.update_general_updated_at();
+
+-- same regime, same owner: the year ranges may not overlap (NULL to_year = unbounded)
+create or replace function accounter_schema.tax_incentive_regimes_check_no_overlap()
+    returns trigger
+    language plpgsql
+as
+$$
+BEGIN
+    PERFORM pg_advisory_xact_lock(
+        hashtextextended('tax_incentive_regimes:' || NEW.owner_id::text || ':' || NEW.regime::text, 0)
+    );
+
+    IF EXISTS (
+        SELECT 1
+        FROM accounter_schema.tax_incentive_regimes r
+        WHERE r.owner_id = NEW.owner_id
+          AND r.regime = NEW.regime
+          AND r.id <> NEW.id
+          AND int4range(r.from_year, r.to_year + 1) && int4range(NEW.from_year, NEW.to_year + 1)
+    ) THEN
+        RAISE EXCEPTION 'tax incentive regime % of owner % overlaps another row of the same regime',
+            NEW.regime, NEW.owner_id
+            USING ERRCODE = 'exclusion_violation',
+                  CONSTRAINT = 'tax_incentive_regimes_no_overlap',
+                  TABLE = 'tax_incentive_regimes',
+                  SCHEMA = 'accounter_schema';
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+drop trigger if exists tax_incentive_regimes_no_overlap
+    on accounter_schema.tax_incentive_regimes;
+
+create trigger tax_incentive_regimes_no_overlap
+    before insert or update of owner_id, regime, from_year, to_year
+    on accounter_schema.tax_incentive_regimes
+    for each row
+execute procedure accounter_schema.tax_incentive_regimes_check_no_overlap();
 
 alter table accounter_schema.tax_incentive_regimes enable row level security;
 alter table accounter_schema.tax_incentive_regimes force row level security;
