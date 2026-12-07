@@ -7,16 +7,23 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { uploadToCloudinary } from '../../../documents/helpers/upload.helper.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
+import type { IGetDocumentsByChargeIdResult } from '../../../documents/types.js';
+import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
+import { DeelContractsProvider } from '../../providers/deel-contracts.provider.js';
 import { DeelInvoicesProvider } from '../../providers/deel-invoices.provider.js';
 import {
   convertMatchToDeelInvoiceRecord,
+  DEFAULT_DEEL_BUSINESS_ID,
   fetchReceipts,
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
+  getDeelBusinessId,
   getDeelChargeDescription,
   insertDeelInvoiceRecord,
+  isDeelDocument,
   matchInvoicesWithPayments,
   updateDeelInvoiceRecord,
+  validateContracts,
   type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
@@ -24,6 +31,9 @@ import {
 vi.mock('../../../documents/helpers/upload.helper.js', () => ({
   uploadToCloudinary: vi.fn(),
 }));
+
+/** The tenant's Deel business, as stored on its Deel integration */
+const DEEL_BUSINESS = 'business-deel';
 
 const invoice = { id: 'invoice-1', currency: 'GBP', amount: '120.00' } as Invoice;
 
@@ -415,9 +425,12 @@ describe('insertDeelInvoiceRecord', () => {
     const { injector, steps, client, insertDocuments, insertDeelInvoiceRecords, generateCharge } =
       buildInjector();
 
-    const inserted = await insertDeelInvoiceRecord(injector, invoiceMatch, {
-      chargeId: 'charge-1',
-    });
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { chargeId: 'charge-1' },
+      DEEL_BUSINESS,
+    );
 
     expect(steps).toEqual([
       'download',
@@ -430,7 +443,14 @@ describe('insertDeelInvoiceRecord', () => {
     expect(insertDocuments).toHaveBeenCalledWith(
       {
         documents: [
-          expect.objectContaining({ chargeId: 'charge-1', remarks: 'invoice-1', amount: 1000 }),
+          expect.objectContaining({
+            chargeId: 'charge-1',
+            remarks: 'invoice-1',
+            amount: 1000,
+            // issued by the tenant's Deel business to its owner
+            creditorId: DEEL_BUSINESS,
+            debtorId: 'owner-1',
+          }),
         ],
       },
       client,
@@ -451,9 +471,12 @@ describe('insertDeelInvoiceRecord', () => {
   it('creates a requested new charge inside the same transaction', async () => {
     const { injector, steps, client, generateCharge, insertDocuments } = buildInjector();
 
-    const inserted = await insertDeelInvoiceRecord(injector, invoiceMatch, {
-      newCharge: { userDescription: 'Deel invoice INV-0001' },
-    });
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { newCharge: { userDescription: 'Deel invoice INV-0001' } },
+      DEEL_BUSINESS,
+    );
 
     expect(steps.slice(steps.indexOf('begin'))).toEqual([
       'begin',
@@ -487,9 +510,12 @@ describe('insertDeelInvoiceRecord', () => {
       ],
     });
 
-    const inserted = await insertDeelInvoiceRecord(injector, invoiceMatch, {
-      newCharge: { userDescription: 'Deel invoice INV-0001' },
-    });
+    const inserted = await insertDeelInvoiceRecord(
+      injector,
+      invoiceMatch,
+      { newCharge: { userDescription: 'Deel invoice INV-0001' } },
+      DEEL_BUSINESS,
+    );
 
     expect(getSalaryInvoiceFile).not.toHaveBeenCalled();
     expect(uploadToCloudinary).not.toHaveBeenCalled();
@@ -512,7 +538,7 @@ describe('insertDeelInvoiceRecord', () => {
     });
 
     await expect(
-      insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }),
+      insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }, DEEL_BUSINESS),
     ).rejects.toThrow('Error recording Deel invoice invoice-1');
     // the document is rolled back with the transaction: no commit, and no compensating delete
     expect(steps).not.toContain('commit');
@@ -631,6 +657,126 @@ describe('updateDeelInvoiceRecord', () => {
       chargeId: 'new-charge',
       formerChargeId: 'unmatched-charge',
       isNewCharge: true,
+    });
+  });
+});
+
+describe('getDeelBusinessId', () => {
+  function buildInjector(statuses: { provider: string; businessId: string | null }[]) {
+    const getProviderStatuses = vi.fn(async () =>
+      statuses.map(status => ({ ...status, configuredAt: '2025-01-01T00:00:00.000Z' })),
+    );
+    return {
+      get: (token: unknown) => {
+        if (token === ProviderCredentialsProvider) {
+          return { getProviderStatuses };
+        }
+        throw new Error(`Unexpected provider requested: ${String(token)}`);
+      },
+    } as unknown as Injector;
+  }
+
+  it('returns the business set on the tenant Deel integration', async () => {
+    const injector = buildInjector([
+      { provider: 'green_invoice', businessId: 'business-green-invoice' },
+      { provider: 'deel', businessId: DEEL_BUSINESS },
+    ]);
+
+    await expect(getDeelBusinessId(injector)).resolves.toBe(DEEL_BUSINESS);
+  });
+
+  it('falls back to the default Deel business when the integration has none set', async () => {
+    const injector = buildInjector([{ provider: 'deel', businessId: null }]);
+
+    await expect(getDeelBusinessId(injector)).resolves.toBe(DEFAULT_DEEL_BUSINESS_ID);
+  });
+
+  it('falls back to the default Deel business when the tenant has no Deel integration', async () => {
+    const injector = buildInjector([
+      { provider: 'green_invoice', businessId: 'business-green-invoice' },
+    ]);
+
+    await expect(getDeelBusinessId(injector)).resolves.toBe(DEFAULT_DEEL_BUSINESS_ID);
+  });
+});
+
+describe('isDeelDocument', () => {
+  function document(fields: Partial<IGetDocumentsByChargeIdResult>) {
+    return {
+      creditor_id: 'business-other',
+      debtor_id: 'owner-1',
+      type: 'INVOICE',
+      ...fields,
+    } as IGetDocumentsByChargeIdResult;
+  }
+
+  it('matches a financial document of the given Deel business on either side', () => {
+    expect(isDeelDocument(document({ creditor_id: DEEL_BUSINESS }), DEEL_BUSINESS)).toBe(true);
+    expect(
+      isDeelDocument(
+        document({ debtor_id: DEEL_BUSINESS, creditor_id: 'owner-1', type: 'CREDIT_INVOICE' }),
+        DEEL_BUSINESS,
+      ),
+    ).toBe(true);
+  });
+
+  it('does not match another business or a non-financial document', () => {
+    // a document of the default Deel business is not a Deel document of a tenant set to another
+    expect(
+      isDeelDocument(document({ creditor_id: DEFAULT_DEEL_BUSINESS_ID }), DEEL_BUSINESS),
+    ).toBe(false);
+    expect(
+      isDeelDocument(document({ creditor_id: DEEL_BUSINESS, type: 'OTHER' }), DEEL_BUSINESS),
+    ).toBe(false);
+  });
+});
+
+describe('validateContracts', () => {
+  it('links a contract missing from the DB to the given Deel business', async () => {
+    const insertDeelContract = vi.fn(async () => []);
+    const injector = {
+      get: (token: unknown) => {
+        if (token === DeelContractsProvider) {
+          return {
+            getEmployeeByContractIdLoader: {
+              load: vi.fn(async (contractId: string) =>
+                contractId === 'contract-known' ? { contract_id: contractId } : undefined,
+              ),
+            },
+            insertDeelContract,
+          };
+        }
+        throw new Error(`Unexpected provider requested: ${String(token)}`);
+      },
+    } as unknown as Injector;
+    const contractsInfo: Parameters<typeof validateContracts>[0] = new Map([
+      [
+        'contract-known',
+        {
+          contract_start_date: '2025-01-01',
+          contractor_employee_name: 'Alice Example',
+          contractor_unique_identifier: 'worker-1',
+        },
+      ],
+      [
+        'contract-new',
+        {
+          contract_start_date: '2025-02-01',
+          contractor_employee_name: 'Bob Example',
+          contractor_unique_identifier: 'worker-2',
+        },
+      ],
+    ]);
+
+    await validateContracts(contractsInfo, injector, DEEL_BUSINESS);
+
+    expect(insertDeelContract).toHaveBeenCalledTimes(1);
+    expect(insertDeelContract).toHaveBeenCalledWith({
+      contractId: 'contract-new',
+      contractorId: 'worker-2',
+      contractorName: 'Bob Example',
+      contractStartDate: '2025-02-01',
+      businessId: DEEL_BUSINESS,
     });
   });
 });

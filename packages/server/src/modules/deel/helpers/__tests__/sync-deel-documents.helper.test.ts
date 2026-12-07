@@ -14,6 +14,7 @@ import {
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
   updateDeelInvoiceRecord,
+  validateContracts,
   type DeelInvoiceMatch,
 } from '../deel.helper.js';
 import { syncDeelDocuments } from '../sync-deel-documents.helper.js';
@@ -24,7 +25,8 @@ vi.mock('../deel.helper.js', () => ({
   fetchPaymentBreakdowns: vi.fn(),
   fetchReceipts: vi.fn(),
   getChargeMatchesForPayments: vi.fn(),
-  getContractsFromPaymentBreakdowns: vi.fn(() => []),
+  getContractsFromPaymentBreakdowns: vi.fn(() => new Map()),
+  getDeelBusinessId: vi.fn(async () => 'business-deel'),
   getDeelChargeDescription: vi.fn(() => 'Deel Nov 2025 USD payroll — Dana · REC-0001'),
   insertDeelInvoiceRecord: vi.fn(),
   matchInvoicesWithPayments: vi.fn(),
@@ -129,14 +131,22 @@ describe('syncDeelDocuments', () => {
       ['existing-charge', false, 3], // invoices a, b, e
       ['inserted-charge-2', true, 1], // invoice c
     ]);
-    // new charges are created with the invoice that needs them, in its transaction
+    // new charges are created with the invoice that needs them, in its transaction; documents
+    // and contracts go to the tenant's Deel business
     expect(generateCharge).not.toHaveBeenCalled();
-    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, invoice('d'), {
-      newCharge: { userDescription: 'Deel invoice INV-d' },
-    });
-    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('c', 'r-new'), {
-      newCharge: { userDescription: 'Deel Nov 2025 USD payroll — Dana · REC-0001' },
-    });
+    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+      injector,
+      invoice('d'),
+      { newCharge: { userDescription: 'Deel invoice INV-d' } },
+      'business-deel',
+    );
+    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+      injector,
+      match('c', 'r-new'),
+      { newCharge: { userDescription: 'Deel Nov 2025 USD payroll — Dana · REC-0001' } },
+      'business-deel',
+    );
+    expect(validateContracts).toHaveBeenCalledWith(expect.any(Map), injector, 'business-deel');
     // the new receipt's charge is described from its breakdown and the invoices of this run
     expect(getDeelChargeDescription).toHaveBeenCalledWith(receipt('r-new'), expect.any(Array), [
       invoice('a'),
@@ -216,9 +226,12 @@ describe('syncDeelDocuments', () => {
     expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('e', 'r-new'), {
       newCharge: { userDescription: 'Deel Nov 2025 USD payroll — Dana · REC-0001' },
     });
-    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('a', 'r-new'), {
-      chargeId: 'inserted-charge-1',
-    });
+    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+      injector,
+      match('a', 'r-new'),
+      { chargeId: 'inserted-charge-1' },
+      'business-deel',
+    );
     expect(
       charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
     ).toEqual([['inserted-charge-1', true, 2]]);
@@ -243,9 +256,13 @@ describe('syncDeelDocuments', () => {
 
     const { charges } = await syncDeelDocuments(injector);
 
-    expect(insertDeelInvoiceRecord).toHaveBeenNthCalledWith(2, injector, match('b', 'r-new'), {
-      chargeId: 'inserted-charge-1',
-    });
+    expect(insertDeelInvoiceRecord).toHaveBeenNthCalledWith(
+      2,
+      injector,
+      match('b', 'r-new'),
+      { chargeId: 'inserted-charge-1' },
+      'business-deel',
+    );
     expect(
       charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
     ).toEqual([['inserted-charge-1', true, 2]]);
@@ -277,9 +294,13 @@ describe('syncDeelDocuments', () => {
 
     const { charges } = await syncDeelDocuments(injector);
 
-    expect(insertDeelInvoiceRecord).toHaveBeenNthCalledWith(2, injector, match('b', 'r-new'), {
-      chargeId: 'earlier-charge',
-    });
+    expect(insertDeelInvoiceRecord).toHaveBeenNthCalledWith(
+      2,
+      injector,
+      match('b', 'r-new'),
+      { chargeId: 'earlier-charge' },
+      'business-deel',
+    );
     expect(
       charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
     ).toEqual([['earlier-charge', false, 2]]);
@@ -307,9 +328,12 @@ describe('syncDeelDocuments', () => {
       charges.map(({ charge, isNew, invoiceCount }) => [charge.id, isNew, invoiceCount]),
     ).toEqual([['mapped-charge', false, 1]]);
     expect(generateCharge).not.toHaveBeenCalled();
-    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(injector, invoice('f'), {
-      chargeId: 'mapped-charge',
-    });
+    expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+      injector,
+      invoice('f'),
+      { chargeId: 'mapped-charge' },
+      'business-deel',
+    );
   });
 
   it('leaves out charges deleted as empty', async () => {

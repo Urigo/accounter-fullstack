@@ -10,6 +10,7 @@ import {
   fetchReceipts,
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
+  getDeelBusinessId,
   getDeelChargeDescription,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
@@ -60,9 +61,12 @@ export async function syncDeelDocuments(
     return { charges: [] };
   }
 
+  // the business that issues the Deel documents, set on the tenant's Deel integration
+  const deelBusinessId = await getDeelBusinessId(injector);
+
   // fetch contacts and validate
   const contractsInfo = getContractsFromPaymentBreakdowns(matches);
-  await validateContracts(contractsInfo, injector);
+  await validateContracts(contractsInfo, injector, deelBusinessId);
 
   const { receiptChargeMap, invoiceChargeMap, newReceipts } = await getChargeMatchesForPayments(
     injector,
@@ -110,6 +114,7 @@ export async function syncDeelDocuments(
       injector,
       match,
       chargeId ? { chargeId } : { newCharge: { userDescription: `Deel invoice ${invoice.label}` } },
+      deelBusinessId,
     );
     countWrittenInvoice(inserted);
   }
@@ -148,7 +153,7 @@ export async function syncDeelDocuments(
       written = updated;
     } else {
       // insert new invoice record
-      written = await insertDeelInvoiceRecord(injector, match, target);
+      written = await insertDeelInvoiceRecord(injector, match, target, deelBusinessId);
     }
     if (written.chargeId && !receiptChargeMap.has(match.breakdown_receipt_id)) {
       // the receipt's other invoices join the charge this one went on

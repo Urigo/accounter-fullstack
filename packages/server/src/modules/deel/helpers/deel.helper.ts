@@ -25,6 +25,7 @@ import type {
   IInsertDocumentsParams,
 } from '../../documents/types.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
+import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 import { DeelContractsProvider } from '../providers/deel-contracts.provider.js';
 import { DeelInvoicesProvider } from '../providers/deel-invoices.provider.js';
 import type {
@@ -33,11 +34,30 @@ import type {
   IUpdateDeelInvoiceRecordsParams,
 } from '../types.js';
 
-const DEEL_BUSINESS_ID = '8d34f668-7233-4ce3-9c9c-82550b0839ff'; // TODO: replace with DB based business id
+/**
+ * The Deel business of a tenant whose Deel integration has none set: the one the Deel documents
+ * were recorded against before it could be set, kept so those tenants work unchanged.
+ */
+export const DEFAULT_DEEL_BUSINESS_ID = '8d34f668-7233-4ce3-9c9c-82550b0839ff';
 
-export function isDeelDocument(document: IGetDocumentsByChargeIdResult): boolean {
+/**
+ * The business that represents Deel in the tenant's books: the one set on the tenant's Deel
+ * integration (`provider_credentials.business_id`), or `DEFAULT_DEEL_BUSINESS_ID` while none is.
+ * The provider statuses are read once per operation.
+ */
+export async function getDeelBusinessId(injector: Injector): Promise<string> {
+  const statuses = await injector.get(ProviderCredentialsProvider).getProviderStatuses();
+  return (
+    statuses.find(status => status.provider === 'deel')?.businessId ?? DEFAULT_DEEL_BUSINESS_ID
+  );
+}
+
+export function isDeelDocument(
+  document: IGetDocumentsByChargeIdResult,
+  deelBusinessId: string,
+): boolean {
   const isDeelSide =
-    document.creditor_id === DEEL_BUSINESS_ID || document.debtor_id === DEEL_BUSINESS_ID;
+    document.creditor_id === deelBusinessId || document.debtor_id === deelBusinessId;
   const isFinancialDocument =
     document.type === 'INVOICE' ||
     document.type === 'INVOICE_RECEIPT' ||
@@ -52,12 +72,13 @@ export async function getDeelEmployeeId(
   ledgerEntry: StrictLedgerProto,
   ledgerEntries: LedgerProto[],
   updateLedgerBalance: (entry: LedgerProto) => void,
+  deelBusinessId: string,
 ): Promise<void> {
-  if (!isDeelDocument(document)) {
+  if (!isDeelDocument(document, deelBusinessId)) {
     return;
   }
 
-  const isDeelCreditor = ledgerEntry.creditAccountID1 === DEEL_BUSINESS_ID;
+  const isDeelCreditor = ledgerEntry.creditAccountID1 === deelBusinessId;
   // naive fetch employee id from deel
   let employeeId = await injector
     .get(DeelContractsProvider)
@@ -178,14 +199,14 @@ export const createDeelInvoiceMatchFromUnmatchedInvoice = (invoice: Invoice): De
 export type DeelInvoiceDocument = Omit<IInsertDocumentsParams['documents'][number], 'chargeId'>;
 
 /**
- * Downloads a Deel invoice's file, uploads it, and builds the document the invoice is recorded as.
- * Runs before the transaction that inserts the document, so that no download or upload holds its
- * connection open.
+ * Downloads a Deel invoice's file, uploads it, and builds the document the invoice is recorded as:
+ * issued by the tenant's Deel business to its owner. Runs before the transaction that inserts the
+ * document, so that no download or upload holds its connection open.
  */
 export async function prepareDeelInvoiceDocument(
   injector: Injector,
   match: DeelInvoiceMatch,
-  ownerId: string,
+  { ownerId, deelBusinessId }: { ownerId: string; deelBusinessId: string },
 ): Promise<DeelInvoiceDocument> {
   try {
     // fetch file from Deel
@@ -218,7 +239,7 @@ export async function prepareDeelInvoiceDocument(
       vatReportDateOverride: null,
       noVatAmount: null,
       debtorId: ownerId,
-      creditorId: DEEL_BUSINESS_ID,
+      creditorId: deelBusinessId,
       allocationNumber: null,
       exchangeRateOverride: null,
       fileHash,
@@ -650,9 +671,14 @@ export function getContractsFromPaymentBreakdowns(matches: DeelInvoiceMatch[]) {
   return contractsMap;
 }
 
+/**
+ * Records each contract missing from the DB. Its worker has no business of their own yet, so the
+ * contract is linked to the tenant's Deel business until one is set for it.
+ */
 export async function validateContracts(
   contractsInfo: Map<string, ContractInfo>,
   injector: Injector,
+  deelBusinessId: string,
 ) {
   await Promise.all(
     Array.from(contractsInfo.keys()).map(async contractId => {
@@ -671,7 +697,7 @@ export async function validateContracts(
             contractorId: contractInfo.contractor_unique_identifier,
             contractorName: contractInfo.contractor_employee_name,
             contractStartDate: contractInfo.contract_start_date,
-            businessId: DEEL_BUSINESS_ID, // TODO: replace with DB based business id
+            businessId: deelBusinessId,
           });
         } catch (error) {
           const message = `Error adding Deel contract [${contractId}] during validation`;
@@ -859,11 +885,15 @@ export type InsertedDeelInvoice = {
  * Safe to repeat: when the invoice already has a document (left by a sync that failed between the
  * two writes, before they shared a transaction), no second document is created. The invoice record
  * links the existing document (the oldest, when there are several), which stays on its charge.
+ *
+ * A new document is issued by `deelBusinessId`, the tenant's Deel business (see
+ * `getDeelBusinessId`).
  */
 export async function insertDeelInvoiceRecord(
   injector: Injector,
   match: DeelInvoiceMatch,
   target: DeelInvoiceChargeTarget,
+  deelBusinessId: string,
 ): Promise<InsertedDeelInvoice> {
   try {
     const invoicesProvider = injector.get(DeelInvoicesProvider);
@@ -889,7 +919,7 @@ export async function insertDeelInvoiceRecord(
     }
 
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-    const document = await prepareDeelInvoiceDocument(injector, match, ownerId);
+    const document = await prepareDeelInvoiceDocument(injector, match, { ownerId, deelBusinessId });
 
     return await injector.get(TenantAwareDBClient).transaction(async client => {
       let chargeId: string;
