@@ -193,6 +193,28 @@ const swiftMerges: ManualAutomationsRunEvent[] = [
   },
 ];
 
+const deelPaymentMerges: ManualAutomationsRunEvent[] = [
+  {
+    __typename: 'ChargesMergedByReference',
+    reference: 'pay_7Fq2kZ9wLm3xR8vB1n',
+    baseCharge: {
+      id: 'charge-deel-september',
+      userDescription: 'Deel payment for Dana',
+      minEventDate: '2026-10-02',
+      totalAmount: { formatted: '$ -4,920.00' },
+      counterparty: { id: 'business-deel', name: 'Deel' },
+    },
+    mergedCharges: [
+      {
+        id: 'charge-deel-transfer',
+        description: 'העברה לחו"ל DEEL INC',
+        date: '2026-10-02',
+        amount: { formatted: '$ -4,920.00' },
+      },
+    ],
+  },
+];
+
 /** A full successful run, in the order the server streams it. */
 const completedRun: ManualAutomationsRunEvent[] = [
   status(ManualAutomationStep.FlagForeignFees, ManualAutomationStepState.Running),
@@ -219,6 +241,11 @@ const completedRun: ManualAutomationsRunEvent[] = [
   ...deelCharges,
   status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Succeeded, {
     affectedCount: 2,
+  }),
+  status(ManualAutomationStep.MergeDeelPaymentCharges, ManualAutomationStepState.Running),
+  ...deelPaymentMerges,
+  status(ManualAutomationStep.MergeDeelPaymentCharges, ManualAutomationStepState.Succeeded, {
+    affectedCount: 1,
   }),
 ];
 
@@ -376,6 +403,7 @@ export const StepFailed: Story = {
       status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Skipped),
       status(ManualAutomationStep.FillCreditcardDebitDates, ManualAutomationStepState.Skipped),
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Skipped),
+      status(ManualAutomationStep.MergeDeelPaymentCharges, ManualAutomationStepState.Skipped),
     ],
   },
 };
@@ -389,6 +417,13 @@ export const DeelNotConfigured: Story = {
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.NotConfigured, {
         affectedCount: 0,
       }),
+      status(
+        ManualAutomationStep.MergeDeelPaymentCharges,
+        ManualAutomationStepState.NotConfigured,
+        {
+          affectedCount: 0,
+        },
+      ),
     ],
   },
 };
@@ -403,6 +438,7 @@ export const DeelFailed: Story = {
           'Error fetching Deel invoices: Deel contract ID [3xkq7m2] not found in DB. Match business to the following contract details: …',
         ],
       }),
+      status(ManualAutomationStep.MergeDeelPaymentCharges, ManualAutomationStepState.Skipped),
     ],
   },
 };

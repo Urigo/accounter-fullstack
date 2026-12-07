@@ -32,6 +32,8 @@ export type ManualAutomationsRunView = {
   swiftMerges: MergedCharges[];
   filledDebitDates: FilledDebitDate[];
   deelCharges: DeelCharge[];
+  /** Bank transfer charges merged into the charges of the Deel payments they paid */
+  deelPaymentMerges: MergedCharges[];
 };
 
 /** Steps in execution order, as the server runs them. */
@@ -41,6 +43,7 @@ export const AUTOMATION_STEPS = [
   ManualAutomationStep.MergeSwiftCharges,
   ManualAutomationStep.FillCreditcardDebitDates,
   ManualAutomationStep.FetchDeelDocuments,
+  ManualAutomationStep.MergeDeelPaymentCharges,
 ] as const;
 
 const PENDING_STEP: AutomationStepView = { state: 'PENDING', affectedCount: null, errors: [] };
@@ -56,15 +59,17 @@ export function groupAutomationEvents(
       [ManualAutomationStep.MergeSwiftCharges]: PENDING_STEP,
       [ManualAutomationStep.FillCreditcardDebitDates]: PENDING_STEP,
       [ManualAutomationStep.FetchDeelDocuments]: PENDING_STEP,
+      [ManualAutomationStep.MergeDeelPaymentCharges]: PENDING_STEP,
     },
     flaggedFees: [],
     mergedCharges: [],
     swiftMerges: [],
     filledDebitDates: [],
     deelCharges: [],
+    deelPaymentMerges: [],
   };
 
-  // Both merge steps report a merge with the same event; it belongs to the step running at the time
+  // The merge steps report a merge with the same event; it belongs to the step running at the time
   let runningStep: ManualAutomationStep | null = null;
   for (const event of events) {
     switch (event.__typename) {
@@ -82,6 +87,8 @@ export function groupAutomationEvents(
       case 'ChargesMergedByReference':
         if (runningStep === ManualAutomationStep.MergeSwiftCharges) {
           view.swiftMerges.push(event);
+        } else if (runningStep === ManualAutomationStep.MergeDeelPaymentCharges) {
+          view.deelPaymentMerges.push(event);
         } else {
           view.mergedCharges.push(event);
         }
@@ -111,11 +118,18 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
   withErrors: boolean;
   description: string;
 } {
-  const { steps, flaggedFees, mergedCharges, swiftMerges, filledDebitDates, deelCharges } =
-    groupAutomationEvents(events);
+  const {
+    steps,
+    flaggedFees,
+    mergedCharges,
+    swiftMerges,
+    filledDebitDates,
+    deelCharges,
+    deelPaymentMerges,
+  } = groupAutomationEvents(events);
   const states = AUTOMATION_STEPS.map(step => steps[step].state);
   // count the charges that were folded into others, not the merge groups
-  const mergedAwayCount = [...mergedCharges, ...swiftMerges].reduce(
+  const mergedAwayCount = [...mergedCharges, ...swiftMerges, ...deelPaymentMerges].reduce(
     (sum, merge) => sum + merge.mergedCharges.length,
     0,
   );
