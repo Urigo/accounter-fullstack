@@ -75,6 +75,7 @@ describe('public API', () => {
         'parse1214',
         'parse1214Batch',
         'parseResponseFile',
+        'earliestNoticeDate',
         'supportedTaxYears',
         'validate1214',
       ].sort(),
