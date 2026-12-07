@@ -28,7 +28,7 @@ export const bankDepositChargesResolvers: BankDepositsModule.Resolvers = {
           .transactionsByChargeIDLoader.load(chargeId);
 
         if (transactions.length === 0) {
-          return { id: chargeId, deposits: [], error: null };
+          return { id: chargeId, deposits: [], error: null, suggestedOpenDate: null };
         }
 
         const currencies = new Set(transactions.map(t => t.currency).filter(Boolean));
@@ -39,6 +39,7 @@ export const bankDepositChargesResolvers: BankDepositsModule.Resolvers = {
             id: chargeId,
             deposits: [],
             error: `Charge has transactions in multiple currencies (${[...currencies].join(', ')})`,
+            suggestedOpenDate: null,
           };
         }
         if (accountIds.size > 1) {
@@ -46,13 +47,31 @@ export const bankDepositChargesResolvers: BankDepositsModule.Resolvers = {
             id: chargeId,
             deposits: [],
             error: 'Charge has transactions from multiple accounts',
+            suggestedOpenDate: null,
           };
         }
 
         const chargeCurrency = currencies.size === 1 ? ([...currencies][0] as Currency) : null;
         const chargeAccountId = accountIds.size === 1 ? [...accountIds][0] : null;
 
-        const allOpen = await injector.get(BankDepositsProvider).getAllOpenBankDeposits();
+        const [allOpen, earliestUnassignedDate] = await Promise.all([
+          injector.get(BankDepositsProvider).getAllOpenBankDeposits(),
+          chargeAccountId && chargeCurrency
+            ? injector
+                .get(BankDepositChargesProvider)
+                .getEarliestUnassignedDepositDate(chargeAccountId, chargeCurrency)
+            : null,
+        ]);
+
+        // A deposit is often opened before this charge (e.g. this is a later top-up or the
+        // withdrawal), so take the earliest unassigned deposit money on the account if earlier
+        let suggestedOpenDate: TimelessDateString | null = earliestUnassignedDate;
+        for (const t of transactions) {
+          const transactionDate = t.debit_date ?? t.event_date;
+          if (transactionDate && (!suggestedOpenDate || transactionDate < suggestedOpenDate)) {
+            suggestedOpenDate = transactionDate;
+          }
+        }
 
         const relevant = allOpen.filter(deposit => {
           const currencyMatch =
@@ -66,7 +85,7 @@ export const bankDepositChargesResolvers: BankDepositsModule.Resolvers = {
           return currencyMatch && accountMatch;
         });
 
-        return { id: chargeId, deposits: relevant, error: null };
+        return { id: chargeId, deposits: relevant, error: null, suggestedOpenDate };
       } catch (e) {
         throw errorSimplifier('Error fetching relevant deposits for charge', e);
       }

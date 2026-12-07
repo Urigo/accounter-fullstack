@@ -30,6 +30,19 @@ describe('suggestDepositName', () => {
     ).toBe('USD-2026-02-10 (123456)');
   });
 
+  it('uses an earlier suggested open date (earlier unassigned deposit money)', () => {
+    expect(suggestDepositName([tx('ILS', '2026-06-01')], '2026-01-15')).toBe(
+      'ILS-2026-01-15 (123456)',
+    );
+  });
+
+  it('keeps the transactions date when the suggested open date is later or missing', () => {
+    expect(suggestDepositName([tx('ILS', '2026-06-01')], '2026-07-01')).toBe(
+      'ILS-2026-06-01 (123456)',
+    );
+    expect(suggestDepositName([tx('ILS', '2026-06-01')], null)).toBe('ILS-2026-06-01 (123456)');
+  });
+
   it('omits the account part when there is no single account number', () => {
     expect(suggestDepositName([tx('EUR', '2026-05-05', null, null)])).toBe('EUR-2026-05-05');
     expect(
