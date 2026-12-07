@@ -34,7 +34,7 @@ const getAllAdminBusinesses = sql<IGetAllAdminBusinessesQuery>`
     INNER JOIN accounter_schema.financial_entities fe
       USING (id);`;
 
-// For the tax_* text columns, a NULL parameter keeps the stored value and an empty string clears it.
+// For the free-text columns (tax_*, fax, occupation_description, mailing_address, books_address), a NULL parameter keeps the stored value and an empty string clears it.
 const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     UPDATE accounter_schema.businesses_admin
     SET
@@ -73,6 +73,22 @@ const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     tax_representative_license = CASE
       WHEN $taxRepresentativeLicense::TEXT IS NULL THEN tax_representative_license
       ELSE NULLIF($taxRepresentativeLicense, '')
+    END,
+    fax = CASE
+      WHEN $fax::TEXT IS NULL THEN fax
+      ELSE NULLIF($fax, '')
+    END,
+    occupation_description = CASE
+      WHEN $occupationDescription::TEXT IS NULL THEN occupation_description
+      ELSE NULLIF($occupationDescription, '')
+    END,
+    mailing_address = CASE
+      WHEN $mailingAddress::TEXT IS NULL THEN mailing_address
+      ELSE NULLIF($mailingAddress, '')
+    END,
+    books_address = CASE
+      WHEN $booksAddress::TEXT IS NULL THEN books_address
+      ELSE NULLIF($booksAddress, '')
     END
     WHERE
       id = $id

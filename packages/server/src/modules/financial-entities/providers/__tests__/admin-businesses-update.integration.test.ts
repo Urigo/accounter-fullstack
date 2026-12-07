@@ -161,3 +161,82 @@ describe('AdminBusinessesProvider.updateAdminBusiness: tax representation fields
     expect(await readRow()).toEqual(ALL_SET);
   });
 });
+
+type CompanyDetailsRow = {
+  fax: string | null;
+  occupation_description: string | null;
+  mailing_address: string | null;
+  books_address: string | null;
+};
+
+const COMPANY_DETAILS_SET: CompanyDetailsRow = {
+  fax: '03-7654321',
+  occupation_description: 'פיתוח תוכנה',
+  mailing_address: 'ת.ד. 1, חיפה',
+  books_address: 'משרד רואה החשבון',
+};
+
+async function readCompanyDetails(): Promise<CompanyDetailsRow> {
+  const { rows } = await pool.query<CompanyDetailsRow>(
+    `SELECT fax, occupation_description, mailing_address, books_address
+     FROM accounter_schema.businesses_admin WHERE id = $1`,
+    [OWNER_ID],
+  );
+  return rows[0];
+}
+
+describe('AdminBusinessesProvider.updateAdminBusiness: form 1214 company fields', () => {
+  beforeEach(async () => {
+    await pool.query(
+      `UPDATE accounter_schema.businesses_admin
+       SET fax = $2, occupation_description = $3, mailing_address = $4, books_address = $5
+       WHERE id = $1`,
+      [
+        OWNER_ID,
+        COMPANY_DETAILS_SET.fax,
+        COMPANY_DETAILS_SET.occupation_description,
+        COMPANY_DETAILS_SET.mailing_address,
+        COMPANY_DETAILS_SET.books_address,
+      ],
+    );
+  });
+
+  it('sets the fields, trimmed', async () => {
+    const result = await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      fax: ' 04-1111111 ',
+      occupationDescription: ' ייעוץ ',
+      mailingAddress: 'ת.ד. 2, ירושלים',
+      booksAddress: ' משרדי החברה ',
+    });
+
+    const expected = {
+      fax: '04-1111111',
+      occupation_description: 'ייעוץ',
+      mailing_address: 'ת.ד. 2, ירושלים',
+      books_address: 'משרדי החברה',
+    };
+    expect(result).toMatchObject(expected);
+    expect(await readCompanyDetails()).toEqual(expected);
+  });
+
+  it('keeps omitted fields and stores blank ones as NULL', async () => {
+    await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      fax: '',
+      booksAddress: '   ',
+    });
+
+    expect(await readCompanyDetails()).toEqual({
+      ...COMPANY_DETAILS_SET,
+      fax: null,
+      books_address: null,
+    });
+  });
+
+  it('keeps every field when none is given', async () => {
+    await createProvider().updateAdminBusiness({ id: OWNER_ID });
+
+    expect(await readCompanyDetails()).toEqual(COMPANY_DETAILS_SET);
+  });
+});

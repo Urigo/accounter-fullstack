@@ -10,6 +10,7 @@ import {
   type Shareholder,
   type SupportedTaxYear,
 } from '@accounter/opcn1214-generator';
+import { selectAnnualId } from '../../financial-entities/helpers/admin-businesses.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import type {
@@ -73,6 +74,10 @@ export const REPORT_1214_MAPPING_RULES = {
   phoneMissing: 'accounter.company.phone.missing',
   /** error: the business phone number is not an Israeli number form 1214 accepts. */
   phoneUnparsable: 'accounter.company.phone.unparsable',
+  /** warning: the admin business fax number is not an Israeli number form 1214 accepts. */
+  faxUnparsable: 'accounter.company.fax.unparsable',
+  /** warning: the year's withholding tax annual ID is not a withholding file number (1-9 digits). */
+  withholdingAnnualIdInvalid: 'accounter.company.withholdingFileNumber.annualIdInvalid',
   /** error: a required yes/no declaration is unanswered. */
   declarationMissing: 'accounter.declarations.missing',
   /** warning: a stored amount override of a code the report derives was left out. */
@@ -218,10 +223,100 @@ export type Report1214BusinessIdentity = Pick<
   | 'phone_number'
 >;
 
-/** The admin-business columns the report takes the withholding file from. */
+/** The admin-business columns the report takes the withholding file and other company details from. */
 export type Report1214AdminBusinessIdentity = Partial<
-  Pick<IGetAdminBusinessesByIdsResult, 'company_tax_id' | 'tax_nikuim_pinkas_number'>
+  Pick<
+    IGetAdminBusinessesByIdsResult,
+    | 'company_tax_id'
+    | 'tax_nikuim_pinkas_number'
+    | 'withholding_tax_annual_ids'
+    | 'fax'
+    | 'occupation_description'
+    | 'mailing_address'
+    | 'books_address'
+  >
 >;
+
+/**
+ * The company details the DB gives for a tax year: what form 1214 reports for each member when the
+ * year's profile saves no override. Unset members are absent.
+ */
+export type Report1214CompanyDbValues = Pick<
+  Partial<CompanyDetails>,
+  | 'registeredName'
+  | 'phone'
+  | 'fax'
+  | 'email'
+  | 'occupationDescription'
+  | 'mailingAddress'
+  | 'businessAddress'
+  | 'booksAddress'
+  | 'withholdingFileNumber'
+>;
+
+export interface Report1214CompanyDbResolution {
+  values: Report1214CompanyDbValues;
+  /** The stored phone and fax text, set even when it does not parse (for the issue messages). */
+  rawPhone?: string;
+  rawFax?: string;
+  /** The year's withholding tax annual ID when it is not 1-9 digits (and so was not used). */
+  invalidWithholdingAnnualId?: string;
+}
+
+/** A withholding file number as form 1214 takes it (the same rule as the profile override). */
+const WITHHOLDING_FILE_NUMBER_PATTERN = /^\d{1,9}$/;
+
+/**
+ * The company details the DB gives for `year`, before any profile override:
+ * - registered name, email, phone and business address from `businesses` (Hebrew name and
+ *   address first);
+ * - fax, line of business, mailing and books address from `businesses_admin`. The mailing address
+ *   falls back to the business address; the books address has no fallback, as the form leaves it
+ *   empty when the books are kept at the business address;
+ * - the withholding file number from the year's entry in `businesses_admin.withholding_tax_annual_ids`,
+ *   falling back to the number the 6111 report picks (`selectWithholdingTaxFileNumber`).
+ */
+export function resolveReport1214CompanyDbValues({
+  year,
+  business,
+  adminBusiness,
+}: {
+  year: number;
+  business: Report1214BusinessIdentity | null | undefined;
+  adminBusiness: Report1214AdminBusinessIdentity | null | undefined;
+}): Report1214CompanyDbResolution {
+  const businessAddress = business
+    ? composeAddress(
+        text(business.address_hebrew) ?? text(business.address),
+        business.city,
+        business.zip_code,
+      )
+    : undefined;
+  const rawPhone = text(business?.phone_number);
+  const rawFax = text(adminBusiness?.fax);
+
+  const annualId = selectAnnualId(adminBusiness?.withholding_tax_annual_ids, year);
+  const annualIdUsable = !!annualId && WITHHOLDING_FILE_NUMBER_PATTERN.test(annualId);
+
+  return compact({
+    values: compact({
+      registeredName: text(business?.hebrew_name) ?? text(business?.name),
+      phone: parseIsraeliPhone(rawPhone) ?? undefined,
+      fax: parseIsraeliPhone(rawFax) ?? undefined,
+      email: text(business?.email),
+      occupationDescription: text(adminBusiness?.occupation_description),
+      mailingAddress: text(adminBusiness?.mailing_address) ?? businessAddress,
+      businessAddress,
+      booksAddress: text(adminBusiness?.books_address),
+      withholdingFileNumber: annualIdUsable
+        ? annualId
+        : selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number),
+    }),
+    rawPhone,
+    rawFax,
+    invalidWithholdingAnnualId: annualId && !annualIdUsable ? annualId : undefined,
+  });
+}
 
 export interface AssembleReport1214InputParams {
   year: number;
@@ -245,10 +340,12 @@ export interface AssembleReport1214InputParams {
 }
 
 /**
- * Builds the company identity: the books first, profile overrides win. Missing required members
- * are reported as mapping issues and left out (the generator then reports `input.shape` as well).
+ * Builds the company identity: the DB values of the year (`resolveReport1214CompanyDbValues`)
+ * first, profile overrides win. Missing required members are reported as mapping issues and left
+ * out (the generator then reports `input.shape` as well).
  */
 function assembleCompany(
+  year: number,
   business: Report1214BusinessIdentity | null,
   adminBusiness: Report1214AdminBusinessIdentity | null,
   overrides: Report1214ProfileProto['company'],
@@ -266,15 +363,15 @@ function assembleCompany(
     );
   }
 
-  const booksAddress = business
-    ? composeAddress(
-        text(business.address_hebrew) ?? text(business.address),
-        business.city,
-        business.zip_code,
-      )
-    : undefined;
-  const mailingAddress = overrides.mailingAddress ?? booksAddress;
-  const businessAddress = overrides.businessAddress ?? booksAddress;
+  const {
+    values: db,
+    rawPhone,
+    rawFax,
+    invalidWithholdingAnnualId,
+  } = resolveReport1214CompanyDbValues({ year, business, adminBusiness });
+
+  const mailingAddress = overrides.mailingAddress ?? db.mailingAddress;
+  const businessAddress = overrides.businessAddress ?? db.businessAddress;
   for (const [member, value] of [
     ['mailingAddress', mailingAddress],
     ['businessAddress', businessAddress],
@@ -291,44 +388,60 @@ function assembleCompany(
     }
   }
 
-  let phone = overrides.phone;
+  const phone = overrides.phone ?? db.phone;
   if (!phone) {
-    const rawPhone = text(business?.phone_number);
-    phone = parseIsraeliPhone(rawPhone) ?? undefined;
-    if (!phone) {
-      issues.push(
-        rawPhone
-          ? mappingIssue(
-              REPORT_1214_MAPPING_RULES.phoneUnparsable,
-              'error',
-              'company.phone',
-              `The business phone number "${rawPhone}" is not an Israeli number form 1214 accepts: set the company phone in the 1214 profile`,
-            )
-          : mappingIssue(
-              REPORT_1214_MAPPING_RULES.phoneMissing,
-              'error',
-              'company.phone',
-              'The business has no phone number: set the company phone in the 1214 profile',
-            ),
-      );
-    }
+    issues.push(
+      rawPhone
+        ? mappingIssue(
+            REPORT_1214_MAPPING_RULES.phoneUnparsable,
+            'error',
+            'company.phone',
+            `The business phone number "${rawPhone}" is not an Israeli number form 1214 accepts: set the company phone in the 1214 profile`,
+          )
+        : mappingIssue(
+            REPORT_1214_MAPPING_RULES.phoneMissing,
+            'error',
+            'company.phone',
+            'The business has no phone number: set the company phone in the 1214 profile',
+          ),
+    );
+  }
+
+  const fax = overrides.fax ?? db.fax;
+  if (!fax && rawFax) {
+    issues.push(
+      mappingIssue(
+        REPORT_1214_MAPPING_RULES.faxUnparsable,
+        'warning',
+        'company.fax',
+        `The admin business fax number "${rawFax}" is not an Israeli number form 1214 accepts, so no fax is reported: fix it in the admin business settings, or set the company fax in the 1214 profile`,
+      ),
+    );
+  }
+
+  if (!overrides.withholdingFileNumber && invalidWithholdingAnnualId) {
+    issues.push(
+      mappingIssue(
+        REPORT_1214_MAPPING_RULES.withholdingAnnualIdInvalid,
+        'warning',
+        'company.withholdingFileNumber',
+        `The withholding tax annual ID for ${year} ("${invalidWithholdingAnnualId}") is not a withholding file number (up to 9 digits), so it was not used: fix it in the admin business settings, or set the withholding file number in the 1214 profile`,
+      ),
+    );
   }
 
   return compact({
     fileNumber: fileNumber!,
-    registeredName:
-      overrides.registeredName ?? text(business?.hebrew_name) ?? text(business?.name) ?? '',
-    withholdingFileNumber:
-      overrides.withholdingFileNumber ??
-      selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number),
+    registeredName: overrides.registeredName ?? db.registeredName ?? '',
+    withholdingFileNumber: overrides.withholdingFileNumber ?? db.withholdingFileNumber,
     vatFileNumber: text(business?.vat_number),
-    occupationDescription: overrides.occupationDescription,
+    occupationDescription: overrides.occupationDescription ?? db.occupationDescription,
     mailingAddress: mailingAddress!,
     businessAddress: businessAddress!,
-    booksAddress: overrides.booksAddress,
-    email: overrides.email ?? text(business?.email),
+    booksAddress: overrides.booksAddress ?? db.booksAddress,
+    email: overrides.email ?? db.email,
     phone: phone!,
-    fax: overrides.fax,
+    fax,
   });
 }
 
@@ -494,7 +607,7 @@ export function assembleReport1214Input({
   }
 
   const mappingIssues: Report1214IssueProto[] = [...(taxData?.issues ?? [])];
-  const company = assembleCompany(business, adminBusiness, profile.company, mappingIssues);
+  const company = assembleCompany(year, business, adminBusiness, profile.company, mappingIssues);
   const declarations = assembleDeclarations(
     profile.declarations,
     mappingIssues,

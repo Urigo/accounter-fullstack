@@ -752,6 +752,36 @@ describe('report901a', () => {
     expect(issue(result, 'NO_ACTIVITY_DOMAIN')).toBeUndefined();
   });
 
+  it('falls back to the line of business of the admin business', async () => {
+    // the owners are created once for the suite, so the admin row is restored afterwards
+    const setOccupation = (value: string | null) =>
+      withOwnerClient(client =>
+        client.query(
+          `UPDATE ${qualifyTable('businesses_admin')} SET occupation_description = $2 WHERE id = $1`,
+          [OWNER_ID, value],
+        ),
+      );
+    await setOccupation('ייצור רכיבים');
+    try {
+      let result = await report();
+      expect(result.header.activityDomain).toBe('ייצור רכיבים');
+      expect(issue(result, 'NO_ACTIVITY_DOMAIN')).toBeUndefined();
+
+      // the form 1214 profile of the year still wins
+      await withOwnerClient(client =>
+        client.query(
+          `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company)
+           VALUES ($1, $2, $3::jsonb)`,
+          [OWNER_ID, YEAR, JSON.stringify({ occupationDescription: 'פיתוח תוכנה' })],
+        ),
+      );
+      result = await report();
+      expect(result.header.activityDomain).toBe('פיתוח תוכנה');
+    } finally {
+      await setOccupation(null);
+    }
+  });
+
   it('compares the Israel row with all the domestic revenue of form 6111 for the active business', async () => {
     const active = await report();
     expect(issue(active, 'FORM_6111_CROSS_CHECK_SKIPPED')).toBeUndefined();

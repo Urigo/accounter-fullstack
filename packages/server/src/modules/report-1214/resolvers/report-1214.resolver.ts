@@ -6,9 +6,13 @@ import {
   type GenerateResult,
 } from '@accounter/opcn1214-generator';
 import { errorSimplifier } from '../../../shared/errors.js';
+import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { resolveReport1214Owner } from '../helpers/owner.helper.js';
-import { buildReport1214Input } from '../helpers/report-1214-input.helper.js';
+import {
+  buildReport1214Input,
+  resolveReport1214CompanyDbValues,
+} from '../helpers/report-1214-input.helper.js';
 import { collectReport1214Issues, issueToGql } from '../helpers/report-1214-issues.helper.js';
 import { mapReport1214ProfileRow } from '../helpers/report-1214-profile.helper.js';
 import { assertReport1214Year, mapShareholderRow } from '../helpers/shareholders.helper.js';
@@ -70,6 +74,21 @@ export const report1214Resolvers: Report_1214Module.Resolvers = {
         .get(Report1214ProfileProvider)
         .getProfileByOwnerAndYearLoader.load({ ownerId: report.ownerId, year: report.year });
       return mapReport1214ProfileRow(row, report.ownerId, report.year);
+    },
+    companyDbValues: async (report, _, { injector }) => {
+      try {
+        const [business, adminBusiness] = await Promise.all([
+          injector.get(BusinessesProvider).getBusinessByIdLoader.load(report.ownerId),
+          injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(report.ownerId),
+        ]);
+        return resolveReport1214CompanyDbValues({ year: report.year, business, adminBusiness })
+          .values;
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to load the form 1214 company details of ${report.year}`,
+          error,
+        );
+      }
     },
     shareholders: async (report, _, { injector }) => {
       const rows = await injector
