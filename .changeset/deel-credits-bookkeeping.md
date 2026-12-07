@@ -35,5 +35,6 @@ Deel sync: book prepaid credits and Deel-granted credits as misc expenses.
   automations run, which then completes with errors, for a person to book by hand.
 - Deposits and credit notes stay manual. Deel's payment breakdowns have no contract type for
   deposits, and the billing type on invoices is not in Deel's docs; only the line item types of a
-  single invoice (`GET /invoices/{id}`) name deposits, and the sync does not read them. Deel's API
-  does not say which invoice a credit note credits, nor whether its refund went to prepaid credits.
+  single invoice (`GET /invoices/{id}`) name deposits, and the sync does not read them. The sync
+  also does not read which invoice a credit note credits, nor where its refund went, although Deel's
+  credit documents name the invoice they credit and a refund statement names where the refund went.
