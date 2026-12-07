@@ -1,17 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import {
   BALANCE_SHEET_CODE_NAMES,
+  BALANCE_SHEET_SUMMARY_CODES,
   PROFIT_LOSS_CODE_NAMES,
+  PROFIT_LOSS_SUMMARY_CODES,
   TAX_ADJUSTMENT_CODE_NAMES,
+  TAX_ADJUSTMENT_SUMMARY_CODES,
 } from '@accounter/shaam6111-generator/code-names';
 import { rankOptions } from '../../lib/command-search.js';
-import { formatIrsCode, getIrsCodeName, getIrsCodeOptions } from '../irs-codes.js';
+import {
+  formatIrsCode,
+  getIrsCodeName,
+  getIrsCodeOptions,
+  isIrsSummaryCode,
+} from '../irs-codes.js';
 
 const ALL_CODES = [
   ...Object.keys(TAX_ADJUSTMENT_CODE_NAMES),
   ...Object.keys(PROFIT_LOSS_CODE_NAMES),
   ...Object.keys(BALANCE_SHEET_CODE_NAMES),
 ];
+
+const SUMMARY_CODES = [
+  ...TAX_ADJUSTMENT_SUMMARY_CODES,
+  ...PROFIT_LOSS_SUMMARY_CODES,
+  ...BALANCE_SHEET_SUMMARY_CODES,
+].map(String);
+
+const ASSIGNABLE_CODES = ALL_CODES.filter(code => !SUMMARY_CODES.includes(code));
 
 function search(query: string): string[] {
   return rankOptions(getIrsCodeOptions(), query, option => [option.label, option.description]).map(
@@ -20,12 +36,25 @@ function search(query: string): string[] {
 }
 
 describe('getIrsCodeOptions', () => {
-  it('includes every code from all three SHAAM 6111 lists, once', () => {
+  it('includes every assignable code from all three SHAAM 6111 lists, once', () => {
     const values = getIrsCodeOptions().map(option => option.value);
     // The lists must not collide, or merging them would silently drop a code.
     expect(new Set(ALL_CODES).size).toBe(ALL_CODES.length);
-    expect(values).toHaveLength(ALL_CODES.length);
-    expect(new Set(values)).toEqual(new Set(ALL_CODES));
+    expect(values).toHaveLength(ASSIGNABLE_CODES.length);
+    expect(new Set(values)).toEqual(new Set(ASSIGNABLE_CODES));
+  });
+
+  it('leaves out summary codes, which are computed from other codes', () => {
+    const values = new Set(getIrsCodeOptions().map(option => option.value));
+    // Every summary code is a real code in its list.
+    expect(SUMMARY_CODES.every(code => ALL_CODES.includes(code))).toBe(true);
+    for (const code of SUMMARY_CODES) {
+      expect(values.has(code)).toBe(false);
+    }
+    // e.g. total assets, total current assets, P&L bottom line, total taxable income
+    for (const code of ['8888', '7000', '7100', '6666', '1000', '500']) {
+      expect(values.has(code)).toBe(false);
+    }
   });
 
   it('is sorted by numeric code', () => {
@@ -42,8 +71,8 @@ describe('getIrsCodeOptions', () => {
     });
     expect(options.get('1010')?.label).toBe(`${PROFIT_LOSS_CODE_NAMES[1010]} (1010)`);
     expect(options.get('1010')?.description).toBe('Profit & loss');
-    expect(options.get('100')?.label).toBe(`${TAX_ADJUSTMENT_CODE_NAMES[100]} (100)`);
-    expect(options.get('100')?.description).toBe('Tax adjustment');
+    expect(options.get('110')?.label).toBe(`${TAX_ADJUSTMENT_CODE_NAMES[110]} (110)`);
+    expect(options.get('110')?.description).toBe('Tax adjustment');
   });
 });
 
@@ -73,7 +102,21 @@ describe('IRS code search', () => {
   });
 });
 
+describe('isIrsSummaryCode', () => {
+  it('tells summary codes from assignable ones', () => {
+    expect(isIrsSummaryCode(7100)).toBe(true);
+    expect(isIrsSummaryCode('6666')).toBe(true);
+    expect(isIrsSummaryCode(370)).toBe(true);
+    expect(isIrsSummaryCode(7110)).toBe(false);
+    expect(isIrsSummaryCode(123)).toBe(false);
+  });
+});
+
 describe('formatIrsCode', () => {
+  it('still names a summary code', () => {
+    expect(formatIrsCode(7100)).toBe(`${BALANCE_SHEET_CODE_NAMES[7100]} (7100)`);
+  });
+
   it('formats a known code as `name (code)`', () => {
     expect(formatIrsCode(7110)).toBe(`${BALANCE_SHEET_CODE_NAMES[7110]} (7110)`);
     expect(formatIrsCode('7110')).toBe(formatIrsCode(7110));

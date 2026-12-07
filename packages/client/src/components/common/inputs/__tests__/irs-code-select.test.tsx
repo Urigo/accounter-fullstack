@@ -62,6 +62,24 @@ describe('IrsCodeSelect', () => {
     expect(triggerText()).toBe('Unknown (123)');
   });
 
+  it('keeps a summary code already assigned visible under its name', () => {
+    act(() => {
+      root.render(<IrsCodeSelect value={7100} onChange={() => {}} />);
+    });
+    expect(triggerText()).toBe(`${BALANCE_SHEET_CODE_NAMES[7100]} (7100)`);
+  });
+
+  it('does not offer summary codes', () => {
+    act(() => {
+      root.render(<IrsCodeSelect value={null} onChange={() => {}} />);
+    });
+    act(() => trigger().click());
+    type('7100');
+    expect(items()).toHaveLength(0);
+    type('7110');
+    expect(items()).toHaveLength(1);
+  });
+
   it('shows the placeholder when empty', () => {
     act(() => {
       root.render(<IrsCodeSelect value={null} onChange={() => {}} />);
