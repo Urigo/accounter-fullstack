@@ -26,6 +26,7 @@ import type { TaxIncentiveRegimeProto } from '../../tax-incentives/types.js';
 import {
   buildForm973,
   hasPreferredRegime,
+  PART_A_CELLS,
   partEBaselineYears,
   regimeFamilies,
   type Form973,
@@ -208,6 +209,18 @@ export function report973Incentives(
 }
 
 /**
+ * Field 4 (venture capital). The profile has no block for it, so the year is taken from a cell
+ * override of `A.f4.year` when one is defined (then the "כן" box follows it), and is otherwise
+ * `null` ("לא"). Stage 2 adds a real source (`businesses_admin.vc_investment_year`).
+ */
+function vcInvestmentYearOf(profile: Report973ProfileProto): number | null {
+  const override = profile.cellOverrides.find(found => found.cellId === PART_A_CELLS.vcYear);
+  return typeof override?.value === 'number' && Number.isFinite(override.value)
+    ? override.value
+    : null;
+}
+
+/**
  * The statutory rates (percent) Part F places row 36 by, from the active preferred regime: one
  * `statutoryTaxRateOf` call per area. A special preferred regime wins over a plain one when both
  * are active (the lower rate is the special regime's). No active preferred regime: no rate.
@@ -282,9 +295,7 @@ function partERows(
  *
  * - **Regimes and area** (fields 2, 3, 6; Part E baseline years): from `taxIncentivesForYear`.
  * - **Part A identity**: `loadCompanyIdentity` (the same company details as 1214 and 901א).
- * - **Field 4** (venture capital): the profile has no block for it, so the domain is told "none";
- *   the cells `A.f4.status` and `A.f4.year` can still be set with overrides. Stage 2 adds the
- *   source.
+ * - **Field 4** (venture capital): see `vcInvestmentYearOf`.
  * - **Field 5**: the 901א result and the profile's answers are passed as they are; the domain
  *   applies the precedence and raises the issues. Field 6's group revenue and field 7 are the
  *   profile's.
@@ -317,7 +328,7 @@ export function buildReport973Input(data: Report973Data): Form973Input {
         status: incentives.approval?.status ?? null,
         authority: incentives.approval?.authority ?? null,
       },
-      vcInvestmentYear: null,
+      vcInvestmentYear: vcInvestmentYearOf(profile),
       competitive: {
         direct901a: data.competitiveness.status === 'LOADED' ? data.competitiveness.met : null,
         directOverride: profile.competitiveEnterprise.directOverride ?? null,
