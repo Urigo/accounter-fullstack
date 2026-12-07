@@ -58,8 +58,10 @@ export type AnnualTaxData = {
  * session's active owner: for any other `ownerId`, its ledger is combined with the active owner's
  * tax settings and the trips of every business in the session's scope.
  *
- * The 1214 report only calls this for the active owner. The 6111 report does not yet guard against
- * it: it accepts any business in the read scope, as it did before this function was extracted.
+ * The 1214 report only calls this for the active owner, through `withActiveOwnerBooks`
+ * (`active-owner-books.helper.ts`, which also explains why). The 6111 report does not yet guard
+ * against it: it accepts any business in the read scope, as it did before this function was
+ * extracted.
  * Making the result correct for any owner means passing `ownerId` on to `calculateTaxAmounts`
  * (`AdminContextProvider.adminContextByOwnerIdLoader`, business trips filtered by owner).
  *

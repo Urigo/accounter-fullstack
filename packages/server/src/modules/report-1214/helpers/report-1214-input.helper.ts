@@ -1,4 +1,3 @@
-import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import {
   supportedTaxYears,
@@ -16,6 +15,7 @@ import type {
   IGetAdminBusinessesByIdsResult,
   IGetBusinessesByIdsResult,
 } from '../../financial-entities/types.js';
+import { withActiveOwnerBooks } from '../../reports/helpers/active-owner-books.helper.js';
 import {
   loadAnnualTaxData,
   type AnnualTaxData,
@@ -585,39 +585,40 @@ export async function resolveReport1214TaxData({
   if (!codeSourcesNeedTaxData(year, codeSources)) {
     return { tax: null, issues: [] };
   }
-  if (!(await isActiveOwner())) {
-    return {
-      tax: null,
-      issues: [
-        mappingIssue(
-          REPORT_1214_MAPPING_RULES.computationSkipped,
-          'warning',
-          'amounts',
-          `Amounts were not computed from the books: business ${ownerId} is not the active business. Switch to it to compute them, or set them in the 1214 profile`,
-        ),
-      ],
-    };
-  }
-  try {
-    return { tax: await load(), issues: [] };
-  } catch (error) {
-    console.error('Failed to compute 1214 amounts from the books:', error);
-    // only a GraphQLError (e.g. "No tax rate for year") carries a message meant for users
-    const reason =
-      error instanceof GraphQLError
-        ? error.message
-        : 'The tax computation from the books failed (see server log)';
-    return {
-      tax: null,
-      issues: [
-        mappingIssue(
-          REPORT_1214_MAPPING_RULES.computationFailed,
-          'warning',
-          'amounts',
-          `Amounts could not be computed from the books of ${year} (${reason}): set them in the 1214 profile`,
-        ),
-      ],
-    };
+  const outcome = await withActiveOwnerBooks({ isActiveOwner }, load, {
+    // the check's own failures (FORBIDDEN included) are not a reason to skip: they propagate
+    noActiveBusiness: 'THROW',
+    loadFailure: 'CAPTURE',
+  });
+  switch (outcome.status) {
+    case 'LOADED':
+      return { tax: outcome.data, issues: [] };
+    case 'SKIPPED':
+      return {
+        tax: null,
+        issues: [
+          mappingIssue(
+            REPORT_1214_MAPPING_RULES.computationSkipped,
+            'warning',
+            'amounts',
+            `Amounts were not computed from the books: business ${ownerId} is not the active business. Switch to it to compute them, or set them in the 1214 profile`,
+          ),
+        ],
+      };
+    case 'FAILED':
+      console.error('Failed to compute 1214 amounts from the books:', outcome.error);
+      return {
+        tax: null,
+        issues: [
+          mappingIssue(
+            REPORT_1214_MAPPING_RULES.computationFailed,
+            'warning',
+            'amounts',
+            // only a GraphQLError (e.g. "No tax rate for year") carries a message meant for users
+            `Amounts could not be computed from the books of ${year} (${outcome.userMessage ?? 'The tax computation from the books failed (see server log)'}): set them in the 1214 profile`,
+          ),
+        ],
+      };
   }
 }
 
