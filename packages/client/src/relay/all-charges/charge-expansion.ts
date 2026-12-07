@@ -173,11 +173,23 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                 __typename
                 id
                 name
+                ... on LtdFinancialEntity {
+                  country {
+                    id
+                    code
+                  }
+                }
               }
               debtor {
                 __typename
                 id
                 name
+                ... on LtdFinancialEntity {
+                  country {
+                    id
+                    code
+                  }
+                }
               }
               issuedDocumentInfo {
                 id
@@ -671,6 +683,14 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           validate {
             errors
             missingSecuritiesTaxCategories
+            missingFinancialAccountTaxCategories {
+              currency
+              ownerId
+              account {
+                id
+                name
+              }
+            }
           }
         }
       }

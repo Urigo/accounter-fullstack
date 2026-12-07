@@ -648,6 +648,9 @@ export const routes: RouteObject[] = [
                       breadcrumb: 'Form 1214',
                     },
                   },
+                  // TODO(form 901א): register `path: '901a'` here (ROUTES.REPORTS.FORM_901A) when
+                  // `components/screens/reports/form-901a-report/` lands, then set `FORM_901A: true`
+                  // in `AVAILABLE_AUDIT_LINKS` (annual-audit/audit-links.ts).
                   {
                     path: 'irs-codes',
                     element: withSuspense(IrsCodesReport, <ReportSkeleton />),

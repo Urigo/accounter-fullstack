@@ -1,5 +1,4 @@
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import equal from 'deep-equal';
 import { useClient, useQuery, type CombinedError } from 'urql';
 import { useAuth0 } from '@auth0/auth0-react';
 import { AccounterLoader } from '../components/common/loaders/loader.js';
@@ -237,7 +236,9 @@ function Auth0UserProvider({ children }: { children?: ReactNode }): ReactNode {
           }
         : null;
 
-    if (!equal(currentUser, user)) {
+    // Compared by hand: `deep-equal` pulled about 50 kB of helper packages into the first bundle
+    // for this one check.
+    if ((currentUser?.username ?? null) !== (user?.username ?? null)) {
       setUser(currentUser);
       if (user && currentUser) {
         // Another identity, signed in without a reload (re-authentication in place). It is the

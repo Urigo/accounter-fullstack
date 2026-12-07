@@ -31,7 +31,7 @@ const BRANCH = 361;
 const TRIGGER_TABLES = [
   'otsar_hahayal_ils_account_transactions',
   'otsar_hahayal_foreign_account_transactions',
-];
+] as const;
 
 function createMockAuthContextProvider(): AuthContextProvider {
   return {
@@ -81,6 +81,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Each table is cleared before its tests, not after, so the last test's rows are still there.
+  for (const table of TRIGGER_TABLES) await removeRows(table);
   if (businessId) await removeAccountsOf(pool, businessId);
   for (const table of TRIGGER_TABLES) {
     await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
@@ -88,15 +90,33 @@ afterAll(async () => {
   // Do NOT close db here — the shared pool is managed by vitest-global-setup teardown.
 });
 
-async function truncate(table: string) {
-  // Use DELETE instead of TRUNCATE CASCADE to avoid ACCESS EXCLUSIVE locks on tables with FK
+/**
+ * The account column of each raw table this file writes to. Cleanup and counts are scoped to
+ * this file's own accounts: other suites run in parallel against the same tables and commit rows
+ * of their own (`rls-otsar-hahayal-scope.integration.test.ts` does), so emptying or counting the
+ * whole table makes both suites flaky.
+ */
+const ACCOUNT_COLUMN = {
+  otsar_hahayal_ils_account_transactions: 'account_number',
+  otsar_hahayal_foreign_account_transactions: 'account',
+} as const;
+
+type RawTable = keyof typeof ACCOUNT_COLUMN;
+
+async function removeRows(table: RawTable) {
+  // DELETE, not TRUNCATE ... CASCADE: a truncate takes an ACCESS EXCLUSIVE lock on tables with FK
   // references (e.g. transactions_raw_list), which can deadlock with concurrent integration tests.
-  await pool.query(`DELETE FROM accounter_schema.${table}`);
+  await pool.query(
+    `DELETE FROM accounter_schema.${table} WHERE ${ACCOUNT_COLUMN[table]} = $1`,
+    [ACCOUNT],
+  );
 }
 
-async function countRows(table: string): Promise<number> {
+/** Rows stored under any of `accounts`: this file's account and any other the test uploaded. */
+async function countRows(table: RawTable, accounts: number[]): Promise<number> {
   const { rows } = await pool.query<{ count: string }>(
-    `SELECT count(*) FROM accounter_schema.${table}`,
+    `SELECT count(*) FROM accounter_schema.${table} WHERE ${ACCOUNT_COLUMN[table]} = ANY($1)`,
+    [accounts],
   );
   return Number(rows[0].count);
 }
@@ -104,7 +124,7 @@ async function countRows(table: string): Promise<number> {
 // ── Otsar HaHayal ILS ─────────────────────────────────────────────────────────
 
 describe('uploadOtsarHahayalIlsTransactions', () => {
-  beforeEach(() => truncate('otsar_hahayal_ils_account_transactions'));
+  beforeEach(() => removeRows('otsar_hahayal_ils_account_transactions'));
 
   const baseTx: OtsarHahayalIlsTransactionInput = {
     accountNumber: ACCOUNT,
@@ -200,7 +220,7 @@ describe('uploadOtsarHahayalIlsTransactions', () => {
     await expect(upload).rejects.toMatchObject({
       extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [String(missing)] },
     });
-    expect(await countRows('otsar_hahayal_ils_account_transactions')).toBe(0);
+    expect(await countRows('otsar_hahayal_ils_account_transactions', [ACCOUNT, missing])).toBe(0);
   });
 
   it('refuses an account under another branch, naming the one set up', async () => {
@@ -252,7 +272,7 @@ describe('uploadOtsarHahayalIlsTransactions', () => {
 // ── Otsar HaHayal Foreign ─────────────────────────────────────────────────────
 
 describe('uploadOtsarHahayalForeignTransactions', () => {
-  beforeEach(() => truncate('otsar_hahayal_foreign_account_transactions'));
+  beforeEach(() => removeRows('otsar_hahayal_foreign_account_transactions'));
 
   const baseTx: OtsarHahayalForeignTransactionInput = {
     account: ACCOUNT,
@@ -338,7 +358,9 @@ describe('uploadOtsarHahayalForeignTransactions', () => {
         ],
       },
     });
-    expect(await countRows('otsar_hahayal_foreign_account_transactions')).toBe(0);
+    expect(await countRows('otsar_hahayal_foreign_account_transactions', [ACCOUNT, missing])).toBe(
+      0,
+    );
   });
 });
 
