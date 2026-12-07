@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { updateDocumentTool } from '../documents-edit-write.js';
 import { regenerateLedgerTool } from '../ledger-write.js';
-import { deleteMiscExpenseTool } from '../misc-expenses-write.js';
+import {
+  createMiscExpenseTool,
+  deleteMiscExpenseTool,
+  updateMiscExpenseTool,
+} from '../misc-expenses-write.js';
 import { getMiscExpensesTool } from '../misc-expenses.js';
 import { B1, B2, C1, C2, D1, operationClient, runTool } from './review-write-harness.js';
 
 /**
- * Closing a review: list a charge's misc expenses, delete one a real row has replaced, and
- * regenerate the ledger of the charges the edits touched.
+ * Closing a review: list a charge's misc expenses, add or correct one, delete one a real row has
+ * replaced, and regenerate the ledger of the charges the edits touched.
  */
 
 const M1 = 'ab000000-0000-4000-8000-000000000001';
@@ -65,6 +69,347 @@ describe('accounter_get_misc_expenses', () => {
     const result = await runTool(getMiscExpensesTool, { chargeIds: [C1] }, client);
 
     expect(result.structuredContent).toMatchObject({ miscExpenses: [], missingChargeIds: [C1] });
+  });
+});
+
+const PARTY_A = 'bb000000-0000-4000-8000-00000000000a';
+const PARTY_B = 'bb000000-0000-4000-8000-00000000000b';
+
+type Variables = Record<string, unknown>;
+
+describe('accounter_create_misc_expense', () => {
+  const args = {
+    chargeId: C1,
+    creditorId: PARTY_A,
+    debtorId: PARTY_B,
+    amount: 42.5,
+    currency: 'EUR',
+    invoiceDate: '2026-09-30',
+    valueDate: '2026-09-29',
+    description: 'Card processing fee',
+  };
+
+  function created(fields: Variables) {
+    return {
+      id: M1,
+      chargeId: C1,
+      amount: { raw: fields.amount, currency: fields.currency },
+      creditor: { id: PARTY_A, name: 'Payments Co' },
+      debtor: { id: PARTY_B, name: 'Fees' },
+      description: fields.description ?? null,
+      invoiceDate: fields.invoiceDate,
+      valueDate: fields.valueDate,
+    };
+  }
+
+  it('reads the charge, inserts the expense and echoes it as upstream returned it', async () => {
+    const { client, captured, mutations } = operationClient({
+      node: { __typename: 'CommonCharge', id: C1, miscExpenses: [] },
+      insertMiscExpense: (variables: Variables) => created(variables.fields as Variables),
+    });
+    const result = await runTool(createMiscExpenseTool, args, client);
+
+    expect(result.isError).toBeUndefined();
+    expect(captured[0]!.variables).toEqual({ chargeId: C1 });
+    expect(mutations()).toHaveLength(1);
+    expect(mutations()[0]!.variables).toEqual({
+      chargeId: C1,
+      fields: {
+        creditorId: PARTY_A,
+        debtorId: PARTY_B,
+        amount: 42.5,
+        currency: 'EUR',
+        description: 'Card processing fee',
+        invoiceDate: '2026-09-30',
+        valueDate: '2026-09-29T00:00:00.000Z',
+      },
+    });
+    expect(result.structuredContent).toMatchObject({
+      ok: true,
+      action: 'create_misc_expense',
+      miscExpenseId: M1,
+      chargeId: C1,
+      miscExpenses: [
+        {
+          id: M1,
+          chargeId: C1,
+          amount: { value: 42.5, currency: 'EUR' },
+          creditor: { id: PARTY_A, name: 'Payments Co' },
+          debtor: { id: PARTY_B, name: 'Fees' },
+          description: 'Card processing fee',
+          invoiceDate: '2026-09-30',
+          valueDate: '2026-09-29T00:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  it('leaves out an omitted description and sends a date-time with an offset as UTC', async () => {
+    const { client, mutations } = operationClient({
+      node: { __typename: 'CommonCharge', id: C1, miscExpenses: [] },
+      insertMiscExpense: (variables: Variables) => created(variables.fields as Variables),
+    });
+    const { description: _description, ...rest } = args;
+    await runTool(
+      createMiscExpenseTool,
+      { ...rest, valueDate: '2026-09-29T10:15:00+03:00' },
+      client,
+    );
+
+    const fields = mutations()[0]!.variables.fields as Variables;
+    expect(fields).not.toHaveProperty('description');
+    expect(fields.valueDate).toBe('2026-09-29T07:15:00.000Z');
+  });
+
+  it('refuses a charge that is not found, before writing', async () => {
+    const { client, mutations } = operationClient({ node: null, insertMiscExpense: null });
+    const result = await runTool(createMiscExpenseTool, args, client);
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).issues[0]!.path).toBe('chargeId');
+    expect(mutations()).toHaveLength(0);
+  });
+
+  it('refuses the same entity as creditor and debtor before any round trip', async () => {
+    const { client, captured } = operationClient({});
+    const result = await runTool(createMiscExpenseTool, { ...args, debtorId: PARTY_A }, client);
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).code).toBe('VALIDATION_ERROR');
+    expect(captured).toHaveLength(0);
+  });
+
+  it.each([
+    ['a zero amount', { amount: 0 }],
+    ['an impossible invoice date', { invoiceDate: '2026-02-30' }],
+    ['a value date that is not a date', { valueDate: 'yesterday' }],
+    ['a date-time without an offset', { valueDate: '2026-09-29T10:15:00' }],
+    ['an impossible value date', { valueDate: '2026-02-30' }],
+    ['an unknown currency', { currency: 'XYZ' }],
+  ])('refuses %s before any round trip', async (_label, override) => {
+    const { client, captured } = operationClient({});
+    const result = await runTool(createMiscExpenseTool, { ...args, ...override }, client);
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).code).toBe('VALIDATION_ERROR');
+    expect(captured).toHaveLength(0);
+  });
+});
+
+describe('accounter_update_misc_expense', () => {
+  function updatedFrom(base: ReturnType<typeof expense>, fields: Variables) {
+    return {
+      ...base,
+      chargeId: (fields.chargeId as string | undefined) ?? base.chargeId,
+      amount: {
+        raw: (fields.amount as number | undefined) ?? base.amount.raw,
+        currency: (fields.currency as string | undefined) ?? base.amount.currency,
+      },
+      description: (fields.description as string | undefined) ?? base.description,
+    };
+  }
+
+  it('sends only the fields passed and echoes the expense as it now stands and as it was', async () => {
+    const { client, mutations } = operationClient({
+      node: { __typename: 'CommonCharge', id: C1, miscExpenses: [expense(M1), expense(M2)] },
+      updateMiscExpense: (variables: Variables) =>
+        updatedFrom(expense(M1), variables.fields as Variables),
+    });
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, amount: 99.5, description: 'Corrected fee' },
+      client,
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(mutations()).toHaveLength(1);
+    expect(mutations()[0]!.variables).toEqual({
+      id: M1,
+      fields: { amount: 99.5, description: 'Corrected fee' },
+    });
+    expect(result.structuredContent).toMatchObject({
+      ok: true,
+      action: 'update_misc_expense',
+      miscExpenseId: M1,
+      chargeId: C1,
+      movedFromChargeId: null,
+      deletedChargeId: null,
+      updatedFields: ['amount', 'description'],
+      previous: {
+        id: M1,
+        amount: { value: 153.6, currency: 'USD' },
+        description: 'Platform fee',
+      },
+      miscExpenses: [
+        {
+          id: M1,
+          chargeId: C1,
+          amount: { value: 99.5, currency: 'USD' },
+          description: 'Corrected fee',
+        },
+      ],
+    });
+  });
+
+  it('sends a bare value date as midnight UTC', async () => {
+    const { client, mutations } = operationClient({
+      node: { __typename: 'CommonCharge', id: C1, miscExpenses: [expense(M1)] },
+      updateMiscExpense: expense(M1),
+    });
+    await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, valueDate: '2026-10-30' },
+      client,
+    );
+
+    expect(mutations()[0]!.variables).toEqual({
+      id: M1,
+      fields: { valueDate: '2026-10-30T00:00:00.000Z' },
+    });
+  });
+
+  it('refuses a call that changes nothing, before any round trip', async () => {
+    const { client, captured } = operationClient({});
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1 },
+      client,
+    );
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).code).toBe('VALIDATION_ERROR');
+    expect(captured).toHaveLength(0);
+  });
+
+  it('refuses an expense that is not on the charge, naming the ones that are', async () => {
+    const { client, mutations } = operationClient({
+      node: { __typename: 'CommonCharge', id: C1, miscExpenses: [expense(M2)] },
+      updateMiscExpense: expense(M1),
+    });
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, amount: 10 },
+      client,
+    );
+
+    expect(result.isError).toBe(true);
+    const structured = result.structuredContent as ErrorResult;
+    expect(structured.issues[0]!.path).toBe('miscExpenseId');
+    expect(structured.issues[0]!.message).toContain(M2);
+    expect(mutations()).toHaveLength(0);
+  });
+
+  it('refuses a creditor that is already the debtor', async () => {
+    const { client, mutations } = operationClient({
+      node: { __typename: 'CommonCharge', id: C1, miscExpenses: [expense(M1)] },
+      updateMiscExpense: expense(M1),
+    });
+    // The fixture's debtor is `fee`.
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, creditorId: 'fee' },
+      client,
+    );
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).issues[0]!.path).toBe('debtorId');
+    expect(mutations()).toHaveLength(0);
+  });
+
+  it('moves the expense, and reports the former charge upstream deleted as empty', async () => {
+    let moved = false;
+    const { client, captured, mutations } = operationClient({
+      node: (variables: Variables) => {
+        if (variables.chargeId === C2) {
+          return {
+            __typename: 'CommonCharge',
+            id: C2,
+            miscExpenses: moved ? [expense(M1, C2)] : [],
+          };
+        }
+        return moved ? null : { __typename: 'CommonCharge', id: C1, miscExpenses: [expense(M1)] };
+      },
+      updateMiscExpense: (variables: Variables) => {
+        moved = true;
+        return updatedFrom(expense(M1), variables.fields as Variables);
+      },
+    });
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, moveToChargeId: C2 },
+      client,
+    );
+
+    expect(result.isError).toBeUndefined();
+    // The expense's charge, the target, the mutation, then the former charge again.
+    expect(captured.map(call => call.variables)).toEqual([
+      { chargeId: C1 },
+      { chargeId: C2 },
+      { id: M1, fields: { chargeId: C2 } },
+      { chargeId: C1 },
+    ]);
+    expect(mutations()).toHaveLength(1);
+    expect(result.structuredContent).toMatchObject({
+      chargeId: C2,
+      movedFromChargeId: C1,
+      deletedChargeId: C1,
+      updatedFields: ['moveToChargeId'],
+      miscExpenses: [{ id: M1, chargeId: C2 }],
+    });
+  });
+
+  it('leaves deletedChargeId null when the former charge still has records', async () => {
+    const { client } = operationClient({
+      node: (variables: Variables) => ({
+        __typename: 'CommonCharge',
+        id: variables.chargeId,
+        miscExpenses: variables.chargeId === C1 ? [expense(M1), expense(M2)] : [],
+      }),
+      updateMiscExpense: (variables: Variables) =>
+        updatedFrom(expense(M1), variables.fields as Variables),
+    });
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, moveToChargeId: C2 },
+      client,
+    );
+
+    expect(result.structuredContent).toMatchObject({
+      movedFromChargeId: C1,
+      deletedChargeId: null,
+    });
+  });
+
+  it('refuses a move to a charge that is not in scope, before writing', async () => {
+    const { client, mutations } = operationClient({
+      node: (variables: Variables) =>
+        variables.chargeId === C1
+          ? { __typename: 'CommonCharge', id: C1, miscExpenses: [expense(M1)] }
+          : null,
+      updateMiscExpense: expense(M1),
+    });
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, moveToChargeId: C2 },
+      client,
+    );
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).issues[0]!.path).toBe('moveToChargeId');
+    expect(mutations()).toHaveLength(0);
+  });
+
+  it('refuses a move to the charge the expense is already on, before any round trip', async () => {
+    const { client, captured } = operationClient({});
+    const result = await runTool(
+      updateMiscExpenseTool,
+      { chargeId: C1, miscExpenseId: M1, moveToChargeId: C1 },
+      client,
+    );
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).issues[0]!.path).toBe('moveToChargeId');
+    expect(captured).toHaveLength(0);
   });
 });
 

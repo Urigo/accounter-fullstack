@@ -30,6 +30,11 @@ import {
   FINANCIAL_ACCOUNT_TYPES,
   PRIVATE_OR_BUSINESS_TYPES,
 } from '../financial-accounts-write.js';
+import {
+  createMiscExpenseTool,
+  UPDATE_MISC_EXPENSE_FIELD_ALIASES,
+  updateMiscExpenseTool,
+} from '../misc-expenses-write.js';
 import { createTaxCategoryTool } from '../tax-categories-write.js';
 import { transactionFiltersInput } from '../transaction-details.js';
 
@@ -372,5 +377,31 @@ describe('account-setup tools match their upstream inputs', () => {
         new RegExp(`^\\s+${outputField}\\b`, 'm'),
       );
     }
+  });
+});
+
+/**
+ * The misc expense writes mirror their upstream inputs field for field, so a field added upstream
+ * fails here rather than going silently unreachable through the tools. The ids the tools take
+ * besides the input (`chargeId`, and the update's `miscExpenseId`) are mutation arguments.
+ */
+describe('misc expense write tools match their upstream inputs', () => {
+  const inputKeys = (shape: Record<string, unknown>, nonInput: readonly string[]) =>
+    Object.keys(shape).filter(field => field !== 'memberBusinessId' && !nonInput.includes(field));
+
+  it('accounter_create_misc_expense exposes every InsertMiscExpenseInput field', () => {
+    expect(inputKeys(createMiscExpenseTool.inputSchema.shape, ['chargeId']).sort()).toEqual(
+      inputFields(loadSchema(), 'InsertMiscExpenseInput').sort(),
+    );
+  });
+
+  it('accounter_update_misc_expense exposes every UpdateMiscExpenseInput field', () => {
+    const aliases: Record<string, string> = { ...UPDATE_MISC_EXPENSE_FIELD_ALIASES };
+    const expected = inputFields(loadSchema(), 'UpdateMiscExpenseInput').map(
+      field => aliases[field] ?? field,
+    );
+    expect(
+      inputKeys(updateMiscExpenseTool.inputSchema.shape, ['chargeId', 'miscExpenseId']).sort(),
+    ).toEqual(expected.sort());
   });
 });
