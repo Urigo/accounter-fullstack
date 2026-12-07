@@ -1,6 +1,4 @@
 import { GraphQLError } from 'graphql';
-import type { Injector } from 'graphql-modules';
-import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 
 /**
  * Guarded reading of the active owner's books, for the annual reports (forms 1214, 901א and 6111).
@@ -40,19 +38,16 @@ export type NoActiveBusinessMode =
 export type LoadFailureMode =
   /** The error propagates unchanged. */
   | 'THROW'
-  /** The error is returned as a `FAILED` outcome (nothing is logged: that is the caller's job). */
+  /**
+   * The error is returned as a `FAILED` outcome. Nothing is logged and no message is chosen: both
+   * are the caller's job (what is safe to show differs per report).
+   */
   | 'CAPTURE';
 
 export interface ActiveOwnerBooksFailure {
   status: 'FAILED';
   /** What the load threw. */
   error: unknown;
-  /**
-   * The error's message when it is meant for users (a `GraphQLError`, e.g. "No tax rate for
-   * year"); `null` for anything else (a database error, say), whose text must stay out of
-   * responses.
-   */
-  userMessage: string | null;
 }
 
 /**
@@ -63,30 +58,20 @@ export type ActiveOwnerBooksOutcome<T, Failure extends LoadFailureMode = LoadFai
   | { status: 'SKIPPED'; reason: ActiveOwnerBooksSkipReason }
   | (Failure extends 'CAPTURE' ? ActiveOwnerBooksFailure : never);
 
-/**
- * Who the books are read for. Either the request (`injector`) and the requested owner, whose
- * check is then {@link isActiveReportOwner}, or an already-bound check, for callers that receive
- * it from outside (and for tests).
- */
-export type ActiveOwnerBooksOwner =
-  { injector: Injector; ownerId: string } | { isActiveOwner: () => Promise<boolean> };
-
-export interface WithActiveOwnerBooksOptions<
-  NoActive extends NoActiveBusinessMode,
-  Failure extends LoadFailureMode,
-> {
+export interface WithActiveOwnerBooksOptions<Failure extends LoadFailureMode> {
   /**
    * What a request without an active business does. Stated by every caller, so that none changes
    * its behaviour by default.
    */
-  noActiveBusiness: NoActive;
+  noActiveBusiness: NoActiveBusinessMode;
   /** What a failing `load` does. Stated by every caller, for the same reason. */
   loadFailure: Failure;
 }
 
 /**
  * Runs `load` only when the requested owner is the request's active business, and reports the
- * outcome without interpreting it (see the file comment for why the guard exists):
+ * outcome without interpreting it (see the file comment for why the guard exists). Callers pass
+ * `() => isActiveReportOwner(injector, ownerId)` (or a check they were given):
  *
  * - `LOADED` with the data of `load`.
  * - `SKIPPED` with `NOT_ACTIVE_OWNER` when the owner is another business, or with
@@ -97,20 +82,11 @@ export interface WithActiveOwnerBooksOptions<
  * Any other failure of the active-owner check (no auth context, say) always propagates: it is not
  * a reason to skip.
  */
-export async function withActiveOwnerBooks<
-  T,
-  NoActive extends NoActiveBusinessMode,
-  Failure extends LoadFailureMode,
->(
-  owner: ActiveOwnerBooksOwner,
+export async function withActiveOwnerBooks<T, Failure extends LoadFailureMode>(
+  isActiveOwner: () => Promise<boolean>,
   load: () => Promise<T>,
-  options: WithActiveOwnerBooksOptions<NoActive, Failure>,
+  options: WithActiveOwnerBooksOptions<Failure>,
 ): Promise<ActiveOwnerBooksOutcome<T, Failure>> {
-  const isActiveOwner =
-    'isActiveOwner' in owner
-      ? owner.isActiveOwner
-      : () => isActiveReportOwner(owner.injector, owner.ownerId);
-
   let active: boolean;
   try {
     active = await isActiveOwner();
@@ -134,10 +110,6 @@ export async function withActiveOwnerBooks<
   try {
     return { status: 'LOADED', data: await load() };
   } catch (error) {
-    return {
-      status: 'FAILED',
-      error,
-      userMessage: error instanceof GraphQLError ? error.message : null,
-    } as ActiveOwnerBooksOutcome<T, Failure>;
+    return { status: 'FAILED', error } as ActiveOwnerBooksOutcome<T, Failure>;
   }
 }

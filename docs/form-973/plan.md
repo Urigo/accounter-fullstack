@@ -100,11 +100,17 @@ These were proposed in plan v3 and were not part of the stack.
    `loadForm1342Business`, the 901א resolver header and the 6111 header. Extract
    `loadCompanyIdentity` following 901א's precedence rule (1214 profile overrides first). Move 1214,
    1342 and 901א to it; 6111 follows later.
-3. **Guarded books loading in one place.** There are now three guards on the active owner:
-   `resolveReport1214TaxData`, 901א `form6111DomesticRevenue`, and 6111 `taxRateConsistencyIssues`
-   (where `FORBIDDEN` means there is no active business). Extract `withActiveOwnerBooks` into
-   `reports/helpers`. It returns `{ data | null, issues }` with an INFO note when skipped and a
-   WARNING when it fails, and replaces all three.
+3. **Guarded books loading in one place (done: 973 PR 3).** There were three guards on the active
+   owner: `resolveReport1214TaxData`, 901א `form6111DomesticRevenue`, and 6111
+   `taxRateConsistencyIssues` (where `FORBIDDEN` means there is no active business). They now share
+   `withActiveOwnerBooks(isActiveOwner, load, { noActiveBusiness, loadFailure })` in
+   `reports/helpers/active-owner-books.helper.ts`. It returns a neutral outcome, `LOADED` (data),
+   `SKIPPED` (reason `NOT_ACTIVE_OWNER` or `NO_ACTIVE_BUSINESS`) or `FAILED` (error), and each
+   caller maps it to its own issues. It does not return issues, because the three reports have three
+   issue shapes and different severities: 1214 skips with a WARNING (its amounts then come from the
+   profile), 901א reports a skip and a failure as INFO (the cross-check is optional), and 6111 skips
+   with an INFO note and lets load failures propagate. `noActiveBusiness` (`'THROW' | 'SKIP'`) and
+   `loadFailure` (`'THROW' | 'CAPTURE'`) keep each caller's semantics.
 4. **Shared official-form print kit.** Extract it from `form-901a-report/form-sheet.tsx` when the
    973 print view is built: A4 RTL page, checkbox (☐/☑), right-aligned number cell, declaration and
    signature block. Do not extract it earlier.
@@ -117,7 +123,7 @@ These were proposed in plan v3 and were not part of the stack.
 | What                                 | Action                                                                                                                                                                                                                                                   |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owner and role check                 | Use the shared helper (§3).                                                                                                                                                                                                                              |
-| Guarded books loading                | Extract `withActiveOwnerBooks`; replace the three copies (§3 gap 3). No change in behaviour.                                                                                                                                                             |
+| Guarded books loading                | Done (973 PR 3): `withActiveOwnerBooks` replaced the three copies (§3 gap 3). No change in behaviour.                                                                                                                                                    |
 | Company identity                     | Extract `loadCompanyIdentity`; move 1214, 1342 and 901א to it (§3 gap 2). Snapshot their outputs first.                                                                                                                                                  |
 | Multi-year P&L                       | Extract a pure `profitLossByYears(ledgerByYear, entitiesById, years)` from `loadAnnualTaxData`, which already loads the ledger from 1990. Stage 2.                                                                                                       |
 | Per owner-year profile               | Copy the `report_1214_profiles` pattern into `report_973_profiles`.                                                                                                                                                                                      |
@@ -229,6 +235,7 @@ and below), and on `main` once the stack is merged.
    `taxIncentivesForYear` (`requiresForm973`, `firstBenefitYear`, family); rates by area; 901א
    handles `DISTRIBUTED`; admin section fields.
 3. `withActiveOwnerBooks`: replace the guards in 1214, 901א and 6111 (no change in behaviour).
+   _Done._
 4. `loadCompanyIdentity`: replace 1214, 1342 and the 901א header (snapshot first).
 5. `report-973/domain`, stage 1 part: types, Part A/E/F rules, allowed cells per regime, rule
    registry, lint guard, unit tests.

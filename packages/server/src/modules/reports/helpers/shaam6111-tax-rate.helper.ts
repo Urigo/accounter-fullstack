@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
 import {
@@ -27,7 +28,7 @@ export async function taxRateConsistencyIssues(
 ): Promise<Shaam6111Issue[]> {
   const { ownerId, year, taxRate, regularTaxRate } = params;
   const outcome = await withActiveOwnerBooks(
-    { injector, ownerId },
+    () => isActiveReportOwner(injector, ownerId),
     () => injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId.toLowerCase()),
     // no active business: skipped with the info note below; any other failure is a real one
     { noActiveBusiness: 'SKIP', loadFailure: 'THROW' },
