@@ -333,6 +333,7 @@ export const SECURITY_TRANSACTION_TYPES = [
   'SELL',
   'PAYMENTS_AND_CORPORATE_ACTIONS',
   'TRANSFERS',
+  'OTHER',
 ] as const;
 
 const securityIdList = (what: string) =>
