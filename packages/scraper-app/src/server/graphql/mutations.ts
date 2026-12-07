@@ -1,6 +1,7 @@
 import type {
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransferBeneficiaries,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
@@ -20,6 +21,7 @@ import {
   UploadPayoneerTransactionsMutationVariables,
   UploadPoalimDepositTaxEventsMutationVariables,
   UploadPoalimForeignTransactionsMutationVariables,
+  UploadPoalimForeignTransferBeneficiariesMutationVariables,
   UploadPoalimForeignTransferOrdersMutationVariables,
   UploadPoalimIlsTransactionsMutationVariables,
   UploadPoalimSecuritiesMutationVariables,
@@ -77,6 +79,33 @@ export const UPLOAD_POALIM_ILS = /* GraphQL */ `
 export const UPLOAD_POALIM_FOREIGN = /* GraphQL */ `
   mutation UploadPoalimForeignTransactions($transactions: [PoalimForeignTransactionInput!]!) {
     uploadPoalimForeignTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+export const UPLOAD_POALIM_TRANSFER_BENEFICIARIES = /* GraphQL */ `
+  mutation UploadPoalimForeignTransferBeneficiaries(
+    $beneficiaries: [PoalimForeignTransferBeneficiaryInput!]!
+  ) {
+    uploadPoalimForeignTransferBeneficiaries(beneficiaries: $beneficiaries) {
       inserted
       skipped
       insertedIds
@@ -1684,3 +1713,33 @@ export const SCRAPER_ACCOUNTS_SET_UP = /* GraphQL */ `
     }
   }
 `;
+
+export function poalimTransferBeneficiariesVars(
+  payload: HapoalimForeignTransferBeneficiaries,
+  bankAccount: {
+    bankNumber: number;
+    branchNumber: number;
+    accountNumber: number;
+  },
+): UploadPoalimForeignTransferBeneficiariesMutationVariables {
+  const beneficiaries = payload.beneficiariesData.map(beneficiary => ({
+    bankNumber: bankAccount.bankNumber,
+    branchNumber: bankAccount.branchNumber,
+    accountNumber: bankAccount.accountNumber,
+    beneficiaryId: beneficiary.foreignTradeBeneficiaryId,
+    beneficiaryExtensionId: joinText([beneficiary.foreignTradeBeneficiaryExtensionId], ''),
+    name: beneficiary.beneficiaryEnglishName,
+    typeCode: beneficiary.beneficiaryTypeCode,
+    typeDescription: joinText([beneficiary.beneficiaryTypeDescription], ''),
+    relationshipCode: beneficiary.beneficiaryCorporationRelationshipTypeCode,
+    relationshipDescription: joinText([beneficiary.beneficiaryCorporationRelationshipTypeDesc], ''),
+    country: joinText([beneficiary.beneficiaryEnglishCountryDescription], ''),
+    beneficiaryAccount: joinText([beneficiary.accountNumber], ''),
+    bankName: joinText([beneficiary.englishBankName], ''),
+    bankId: joinText([beneficiary.catenatedSwiftBankCode ?? beneficiary.foreignTradeBankId], ''),
+    bankCountry: joinText([beneficiary.bankEnglishCountryDescription], ''),
+    lastTransferDate: poalimDateToIso(beneficiary.lastTransferDate),
+    raw: JSON.stringify(beneficiary),
+  }));
+  return { beneficiaries };
+}

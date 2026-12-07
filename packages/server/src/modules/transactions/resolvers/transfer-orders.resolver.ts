@@ -1,4 +1,7 @@
+import { GraphQLError } from 'graphql';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TransferOrdersProvider } from '../providers/transfer-orders.provider.js';
 import type { TransactionsModule } from '../types.js';
 
@@ -23,6 +26,40 @@ const transferOrderField = (
 ) => injector.get(TransferOrdersProvider).getTransferOrderByTransactionIdLoader.load(transactionId);
 
 export const transferOrdersResolvers: TransactionsModule.Resolvers = {
+  Query: {
+    bankTransferBeneficiaries: async (_, __, { injector }) => {
+      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      return injector.get(TransferOrdersProvider).getSavedBeneficiaries(ownerId);
+    },
+  },
+  Mutation: {
+    setBankTransferBeneficiaryBusiness: async (_, { id, businessId }, { injector }) => {
+      const updated = await injector
+        .get(TransferOrdersProvider)
+        .setSavedBeneficiaryBusiness(id, businessId ?? null);
+      if (!updated) {
+        throw new GraphQLError(`Saved beneficiary ID="${id}" not found`, {
+          extensions: { code: 'NOT_FOUND' },
+        });
+      }
+      return updated;
+    },
+  },
+  BankTransferBeneficiary: {
+    id: beneficiary => beneficiary.id,
+    name: beneficiary => beneficiary.name,
+    account: beneficiary => beneficiary.beneficiary_account,
+    bankName: beneficiary => beneficiary.bank_name,
+    country: beneficiary => beneficiary.country,
+    lastTransferDate: beneficiary => beneficiary.last_transfer_date,
+    business: (beneficiary, _, { injector }) =>
+      beneficiary.business_id
+        ? injector
+            .get(FinancialEntitiesProvider)
+            .getFinancialEntityByIdLoader.load(beneficiary.business_id)
+            .then(entity => entity ?? null)
+        : null,
+  },
   CommonTransaction: {
     transferOrder: transferOrderField,
   },

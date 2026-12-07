@@ -77,6 +77,7 @@ function createContext(
             ),
         },
         getBeneficiaryHistory: () => Promise.resolve([]),
+        getSavedBeneficiaryBusinesses: () => Promise.resolve([]),
       },
     ],
     // No business carries suggestion phrases in these cases.

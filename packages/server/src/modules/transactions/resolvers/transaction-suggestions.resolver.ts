@@ -14,7 +14,7 @@ import { BusinessesProvider } from '../../financial-entities/providers/businesse
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { extractTransactionSecurityKeys } from '../../foreign-securities/helpers/security-key.helper.js';
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
-import { matchBusinessByBeneficiary } from '../helpers/beneficiary-matching.helper.js';
+import { matchBusinessByBeneficiary, withBusiness } from '../helpers/beneficiary-matching.helper.js';
 import { TransactionsProvider } from '../providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../providers/transfer-orders.provider.js';
 import type { TransactionsModule } from '../types.js';
@@ -176,9 +176,10 @@ const missingInfoSuggestions = async (
     .get(TransferOrdersProvider)
     .getTransferOrderByTransactionIdLoader.load(transactionId);
   if (transferOrder) {
-    const [history, businesses] = await Promise.all([
+    const [history, businesses, savedBeneficiaries] = await Promise.all([
       injector.get(TransferOrdersProvider).getBeneficiaryHistory(transaction.owner_id),
       injector.get(BusinessesProvider).getAllBusinesses(),
+      injector.get(TransferOrdersProvider).getSavedBeneficiaryBusinesses(transaction.owner_id),
     ]);
     const match = matchBusinessByBeneficiary(
       {
@@ -188,6 +189,7 @@ const missingInfoSuggestions = async (
       },
       history,
       businesses,
+      withBusiness(savedBeneficiaries),
     );
     if (match) {
       return {

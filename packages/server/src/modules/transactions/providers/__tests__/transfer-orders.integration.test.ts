@@ -2,6 +2,10 @@ import type { Pool, PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeTestDb, connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import {
+  ensureBusinessForEntity,
+  ensureFinancialEntity,
+} from '../../../../__tests__/helpers/seed-helpers.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
@@ -316,6 +320,84 @@ describe('TransferOrdersProvider.linkTransferOrdersToTransactions', () => {
         });
       }
       expect(await provider.linkTransferOrdersToTransactions(ownerId, client)).toEqual([]);
+    });
+  });
+});
+
+describe('TransferOrdersProvider.fillSavedBeneficiaryBusinessesFromHistory', () => {
+  async function insertBeneficiary(client: PoolClient, beneficiaryId: string): Promise<string> {
+    const {
+      rows: [inserted],
+    } = await client.query<{ id: string }>(
+      `INSERT INTO accounter_schema.poalim_foreign_transfer_beneficiaries (
+         owner_id, bank_number, branch_number, account_number, beneficiary_id, name, raw
+       ) VALUES ($1, 12, $2, $3, $4, 'EXAMPLE SUPPLIER GMBH', '{}')
+       RETURNING id`,
+      [ownerId, BRANCH, accountNumber, beneficiaryId],
+    );
+    return inserted.id;
+  }
+
+  /** A transfer to the saved beneficiary, already linked to a transaction of the given counterparty. */
+  async function insertAssignedTransfer(
+    client: PoolClient,
+    beneficiaryId: string,
+    businessId: string,
+    eventNumber: number,
+  ) {
+    const transactionId = await insertStatementRow(client, {
+      reference: 60_000 + eventNumber,
+      amount: 10,
+      currency: 'EUR',
+      date: '2026-07-01',
+      eventNumber,
+    });
+    await client.query(`UPDATE accounter_schema.transactions SET business_id = $2 WHERE id = $1`, [
+      transactionId,
+      businessId,
+    ]);
+    const orderId = await insertOrder(client, {
+      orderNumber: 100 + eventNumber,
+      serial: null,
+      amount: 10,
+      currency: 'EUR',
+      debitDate: '2026-07-01',
+    });
+    await client.query(
+      `UPDATE accounter_schema.poalim_foreign_transfer_orders
+       SET beneficiary_id = $2, transaction_id = $3 WHERE id = $1`,
+      [orderId, beneficiaryId, transactionId],
+    );
+  }
+
+  it('sets the business all assigned transfers to the beneficiary agree on', async () => {
+    await inRolledBackTransaction(async client => {
+      const beneficiaryRow = await insertBeneficiary(client, '123');
+      // the order pads the id with zeros, the saved beneficiaries list does not
+      await insertAssignedTransfer(client, '000123', ownerId, 11);
+      await insertAssignedTransfer(client, '000123', ownerId, 12);
+
+      const filled = await provider.fillSavedBeneficiaryBusinessesFromHistory(ownerId, client);
+      expect(filled).toEqual([
+        { id: beneficiaryRow, name: 'EXAMPLE SUPPLIER GMBH', business_id: ownerId },
+      ]);
+    });
+  });
+
+  it('leaves a beneficiary whose transfers went to different businesses', async () => {
+    await inRolledBackTransaction(async client => {
+      // created in the rolled-back transaction, so nothing is left behind
+      const { id: otherBusiness } = await ensureFinancialEntity(client, {
+        name: 'transfer-orders-test-other',
+        type: 'business',
+        ownerId,
+      });
+      await ensureBusinessForEntity(client, otherBusiness, { ownerId });
+      await insertBeneficiary(client, '456');
+      await insertAssignedTransfer(client, '456', ownerId, 21);
+      await insertAssignedTransfer(client, '456', otherBusiness, 22);
+
+      expect(await provider.fillSavedBeneficiaryBusinessesFromHistory(ownerId, client)).toEqual([]);
     });
   });
 });

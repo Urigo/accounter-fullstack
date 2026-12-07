@@ -695,6 +695,25 @@ function buildTask(
                 message: accountData.transferOrdersWarning,
               });
             }
+            // The saved beneficiaries go first and on their own: they change no transaction, and
+            // a failure to store them must not hold back the orders
+            const beneficiariesPayload = accountData.transferBeneficiaries;
+            if (beneficiariesPayload && beneficiariesPayload.beneficiariesData.length > 0) {
+              try {
+                await uploadClient.uploadPoalimTransferBeneficiaries(
+                  beneficiariesPayload,
+                  accountData.bankAccount,
+                );
+              } catch (error) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'transferOrders',
+                  message: `Saved beneficiaries could not be uploaded: ${error instanceof Error ? error.message : String(error)}`,
+                });
+              }
+            }
             const transferOrdersPayload = accountData.transferOrders;
             if (transferOrdersPayload && transferOrdersPayload.orders.length > 0) {
               emit({

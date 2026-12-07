@@ -7,6 +7,9 @@
  * beneficiary's name as the bank holds it, and their account (IBAN) and saved-beneficiary id. In
  * order of strength:
  *
+ * 0. Saved beneficiary — the business a person (or an earlier run of the automations) set on
+ *    the account's saved beneficiary the transfer was sent to. It is the one place that says it
+ *    outright, and it holds for the very first transfer to that beneficiary.
  * 1. History — an earlier transfer to the same account (IBAN), saved beneficiary, or beneficiary
  *    name whose transaction a person already assigned a counterparty to. That is what the user
  *    decided, and it survives a business renamed in the directory or a beneficiary name the bank
@@ -36,6 +39,24 @@ export type BeneficiaryHistoryEntry = {
   business_id: string | null;
 };
 
+/** A saved beneficiary of the sending account that has a business set. */
+export type SavedBeneficiaryBusiness = {
+  beneficiary_id: string;
+  beneficiary_account: string | null;
+  business_id: string;
+};
+
+/** The saved beneficiaries that have a business, typed as such. */
+export function withBusiness(
+  rows: readonly {
+    beneficiary_id: string;
+    beneficiary_account: string | null;
+    business_id: string | null;
+  }[],
+): SavedBeneficiaryBusiness[] {
+  return rows.flatMap(row => (row.business_id ? [{ ...row, business_id: row.business_id }] : []));
+}
+
 export type MatchableBusiness = {
   id: string;
   name: string | null;
@@ -44,7 +65,12 @@ export type MatchableBusiness = {
 };
 
 export type BeneficiaryMatchReason =
-  'ACCOUNT_HISTORY' | 'SAVED_BENEFICIARY_HISTORY' | 'NAME_HISTORY' | 'NAME' | 'PHRASE';
+  | 'SAVED_BENEFICIARY'
+  | 'ACCOUNT_HISTORY'
+  | 'SAVED_BENEFICIARY_HISTORY'
+  | 'NAME_HISTORY'
+  | 'NAME'
+  | 'PHRASE';
 
 export type BeneficiaryMatch = {
   businessId: string;
@@ -152,6 +178,12 @@ function phrasesOf(suggestionData: unknown): { phrases: string[]; priority: numb
   return { phrases, priority };
 }
 
+/** A bank id without the leading zeros some of its responses pad it with. */
+export function normalizeBeneficiaryId(value: string | null | undefined): string | null {
+  const trimmed = value?.trim().replace(/^0+(?=.)/, '');
+  return trimmed || null;
+}
+
 /** The single business id in the list, or null when there are none or several. */
 function single(ids: Iterable<string | null>): string | null {
   const unique = new Set([...ids].filter((id): id is string => !!id));
@@ -163,8 +195,26 @@ export function matchBusinessByBeneficiary(
   beneficiary: TransferBeneficiary,
   history: readonly BeneficiaryHistoryEntry[],
   businesses: readonly MatchableBusiness[],
+  savedBeneficiaries: readonly SavedBeneficiaryBusiness[] = [],
 ): BeneficiaryMatch | null {
   const account = normalizeBeneficiaryAccount(beneficiary.account);
+  const beneficiaryId = normalizeBeneficiaryId(beneficiary.beneficiaryId);
+
+  // The saved beneficiary the transfer names, else the one saved with the same account
+  const saved = beneficiaryId
+    ? savedBeneficiaries.filter(entry => normalizeBeneficiaryId(entry.beneficiary_id) === beneficiaryId)
+    : [];
+  const savedByAccount =
+    saved.length === 0 && account
+      ? savedBeneficiaries.filter(
+          entry => normalizeBeneficiaryAccount(entry.beneficiary_account) === account,
+        )
+      : [];
+  const bySavedBeneficiary = single([...saved, ...savedByAccount].map(entry => entry.business_id));
+  if (bySavedBeneficiary) {
+    return { businessId: bySavedBeneficiary, reason: 'SAVED_BENEFICIARY' };
+  }
+
   if (account) {
     const businessId = single(
       history
@@ -176,11 +226,10 @@ export function matchBusinessByBeneficiary(
     }
   }
 
-  const beneficiaryId = beneficiary.beneficiaryId?.trim();
   if (beneficiaryId) {
     const businessId = single(
       history
-        .filter(entry => entry.beneficiary_id?.trim() === beneficiaryId)
+        .filter(entry => normalizeBeneficiaryId(entry.beneficiary_id) === beneficiaryId)
         .map(entry => entry.business_id),
     );
     if (businessId) {

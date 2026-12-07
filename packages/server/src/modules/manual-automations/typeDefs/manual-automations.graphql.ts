@@ -102,6 +102,8 @@ export default gql`
 
   " why a transfer order beneficiary was matched to a business "
   enum TransferOrderMatchReason {
+    " the saved beneficiary the transfer was sent to is set to this business "
+    SAVED_BENEFICIARY
     " an earlier transfer to the same beneficiary account (IBAN) had this counterparty "
     ACCOUNT_HISTORY
     " an earlier transfer to the same saved beneficiary had this counterparty "

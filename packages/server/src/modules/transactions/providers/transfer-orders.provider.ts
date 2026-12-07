@@ -13,8 +13,58 @@ import type {
   IGetTransferOrdersByTransactionIdsQuery,
   IGetTransferOrdersByTransactionIdsResult,
   IGetUnassignedLinkedTransferOrdersQuery,
+  IFillSavedBeneficiaryBusinessesFromHistoryQuery,
+  IGetSavedBeneficiariesQuery,
+  IGetSavedBeneficiaryBusinessesQuery,
+  IGetSavedBeneficiaryBusinessesResult,
   ILinkTransferOrdersToTransactionsQuery,
+  ISetSavedBeneficiaryBusinessQuery,
 } from '../types.js';
+
+const getSavedBeneficiaries = sql<IGetSavedBeneficiariesQuery>`
+  SELECT *
+  FROM accounter_schema.poalim_foreign_transfer_beneficiaries
+  WHERE owner_id = $ownerId
+  ORDER BY last_transfer_date DESC NULLS LAST, name;`;
+
+const getSavedBeneficiaryBusinesses = sql<IGetSavedBeneficiaryBusinessesQuery>`
+  SELECT beneficiary_id, beneficiary_account, business_id
+  FROM accounter_schema.poalim_foreign_transfer_beneficiaries
+  WHERE owner_id = $ownerId
+    AND business_id IS NOT NULL;`;
+
+const setSavedBeneficiaryBusiness = sql<ISetSavedBeneficiaryBusinessQuery>`
+  UPDATE accounter_schema.poalim_foreign_transfer_beneficiaries
+  SET business_id = $businessId, updated_at = now()
+  WHERE id = $id!
+  RETURNING *;`;
+
+/**
+ * Sets the business of each saved beneficiary that has none, when every linked transfer to it
+ * that has a counterparty has the same one. Ids are compared without leading zeros, as the two
+ * endpoints may pad them differently.
+ */
+const fillSavedBeneficiaryBusinessesFromHistory = sql<IFillSavedBeneficiaryBusinessesFromHistoryQuery>`
+  WITH history AS (
+    SELECT
+      LTRIM(TRIM(o.beneficiary_id), '0') AS beneficiary_key,
+      (ARRAY_AGG(DISTINCT t.business_id))[1] AS business_id
+    FROM accounter_schema.poalim_foreign_transfer_orders o
+    INNER JOIN accounter_schema.transactions t
+      ON t.id = o.transaction_id
+    WHERE o.owner_id = $ownerId
+      AND o.beneficiary_id IS NOT NULL
+      AND t.business_id IS NOT NULL
+    GROUP BY LTRIM(TRIM(o.beneficiary_id), '0')
+    HAVING COUNT(DISTINCT t.business_id) = 1
+  )
+  UPDATE accounter_schema.poalim_foreign_transfer_beneficiaries b
+  SET business_id = h.business_id, updated_at = now()
+  FROM history h
+  WHERE b.owner_id = $ownerId
+    AND b.business_id IS NULL
+    AND LTRIM(TRIM(b.beneficiary_id), '0') = h.beneficiary_key
+  RETURNING b.id, b.name, b.business_id;`;
 
 const getTransferOrdersByTransactionIds = sql<IGetTransferOrdersByTransactionIdsQuery>`
   SELECT *
@@ -203,5 +253,39 @@ export class TransferOrdersProvider {
   /** Forgets the cached history, after counterparties were assigned. */
   public clearBeneficiaryHistory(ownerId: string) {
     this.beneficiaryHistoryCache.delete(ownerId);
+    this.savedBeneficiaryBusinessesCache.delete(ownerId);
+  }
+
+  /** The owner's saved transfer beneficiaries, the most recently paid first. */
+  public getSavedBeneficiaries(ownerId: string) {
+    return getSavedBeneficiaries.run({ ownerId }, this.db);
+  }
+
+  private savedBeneficiaryBusinessesCache = new Map<
+    string,
+    Promise<IGetSavedBeneficiaryBusinessesResult[]>
+  >();
+
+  /** The saved beneficiaries that have a business set, cached per operation. */
+  public getSavedBeneficiaryBusinesses(ownerId: string) {
+    let saved = this.savedBeneficiaryBusinessesCache.get(ownerId);
+    if (!saved) {
+      saved = getSavedBeneficiaryBusinesses.run({ ownerId }, this.db);
+      this.savedBeneficiaryBusinessesCache.set(ownerId, saved);
+    }
+    return saved;
+  }
+
+  /** Sets (or, with null, clears) the business a saved beneficiary is. */
+  public async setSavedBeneficiaryBusiness(id: string, businessId: string | null) {
+    this.savedBeneficiaryBusinessesCache.clear();
+    const [updated] = await setSavedBeneficiaryBusiness.run({ id, businessId }, this.db);
+    return updated ?? null;
+  }
+
+  /** Sets the business of saved beneficiaries that have none, from their transfers' counterparties. */
+  public async fillSavedBeneficiaryBusinessesFromHistory(ownerId: string, client?: PoolClient) {
+    this.savedBeneficiaryBusinessesCache.delete(ownerId);
+    return fillSavedBeneficiaryBusinessesFromHistory.run({ ownerId }, client ?? this.db);
   }
 }

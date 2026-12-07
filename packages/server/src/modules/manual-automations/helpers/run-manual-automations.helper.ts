@@ -18,7 +18,10 @@ import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { syncDeelDocuments } from '../../deel/helpers/sync-deel-documents.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
-import { matchBusinessByBeneficiary } from '../../transactions/helpers/beneficiary-matching.helper.js';
+import {
+  matchBusinessByBeneficiary,
+  withBusiness,
+} from '../../transactions/helpers/beneficiary-matching.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
@@ -316,14 +319,18 @@ async function* assignTransferOrderCounterparties(
 ): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
   const transferOrders = injector.get(TransferOrdersProvider);
   await transferOrders.linkTransferOrdersToTransactions(ownerId);
+  // Saved beneficiaries learn their business from the transfers already assigned, so that later
+  // transfers to them (even a first one under a new name) follow
+  await transferOrders.fillSavedBeneficiaryBusinessesFromHistory(ownerId);
   const orders = await transferOrders.getUnassignedLinkedTransferOrders(ownerId);
   if (orders.length === 0) {
     return { affectedCount: 0, errors: [] };
   }
 
-  const [history, businesses] = await Promise.all([
+  const [history, businesses, savedBeneficiaries] = await Promise.all([
     transferOrders.getBeneficiaryHistory(ownerId),
     injector.get(BusinessesProvider).getAllBusinesses(),
+    transferOrders.getSavedBeneficiaryBusinesses(ownerId),
   ]);
   const transactionsProvider = injector.get(TransactionsProvider);
   const errors: string[] = [];
@@ -342,6 +349,7 @@ async function* assignTransferOrderCounterparties(
       },
       history,
       businesses,
+      withBusiness(savedBeneficiaries),
     );
     if (!match) {
       continue;
@@ -380,6 +388,9 @@ async function* assignTransferOrderCounterparties(
   }
 
   transferOrders.clearBeneficiaryHistory(ownerId);
+  if (assignedCount > 0) {
+    await transferOrders.fillSavedBeneficiaryBusinessesFromHistory(ownerId);
+  }
   return { affectedCount: assignedCount, errors };
 }
 

@@ -249,6 +249,7 @@ function DeelChargesTable({ charges }: { charges: DeelCharge[] }): ReactElement 
 
 const MATCH_REASON_LABELS: Record<AssignedCounterparty['reason'], string> = {
   ACCOUNT_HISTORY: 'Same beneficiary account as an earlier transfer',
+  SAVED_BENEFICIARY: 'Saved beneficiary set to this business',
   SAVED_BENEFICIARY_HISTORY: 'Same saved beneficiary as an earlier transfer',
   NAME_HISTORY: 'Same beneficiary name as an earlier transfer',
   NAME: 'Business name',

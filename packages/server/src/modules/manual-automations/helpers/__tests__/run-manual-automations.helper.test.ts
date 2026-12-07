@@ -131,6 +131,7 @@ function buildInjector(
       TransferOrdersProvider,
       {
         linkTransferOrdersToTransactions: vi.fn().mockResolvedValue([]),
+        fillSavedBeneficiaryBusinessesFromHistory: vi.fn().mockResolvedValue([]),
         getUnassignedLinkedTransferOrders: vi.fn().mockResolvedValue([]),
         getBusinessEnrichmentCandidates: vi.fn().mockResolvedValue([]),
       },
