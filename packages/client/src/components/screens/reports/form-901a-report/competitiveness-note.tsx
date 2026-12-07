@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
 import { Form901aCompetitivenessFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
-import { formatFormPercent } from './helpers.js';
+import { formatFormPercent } from '../tax-form-print-kit/index.js';
 
 // The only place the screen reads `Report901a.competitiveness`: its shape follows the server, and
 // this fragment and component are all that change with it. It is not on the printed form.
