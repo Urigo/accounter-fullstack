@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import { DocumentType } from '../../../shared/enums.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import type { Invoice } from '../../app-providers/deel/schemas.js';
 import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
@@ -6,6 +7,7 @@ import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import {
   getCreditPurchaseBookings,
+  getCreditPurchaseDescription,
   getReceiptCreditBookings,
   type DeelBookings,
 } from './deel-bookkeeping.helper.js';
@@ -24,6 +26,7 @@ import {
   updateDeelInvoiceRecord,
   validateContracts,
   type DeelInvoiceChargeTarget,
+  type DeelInvoiceMatch,
 } from './deel.helper.js';
 
 /** A charge that got Deel invoice records in a sync run. */
@@ -69,6 +72,43 @@ function reportBookings(
   );
 }
 
+/**
+ * Adds to `tally` what needs a person's attention in a credits purchase an earlier sync recorded
+ * before it was paid (see `updateDeelInvoiceRecord`): what could not be booked with it, or, when
+ * its document was changed by hand since, its entries, which are left to that person.
+ */
+function reportRecordedCreditsPurchase(
+  tally: SyncTally,
+  match: DeelInvoiceMatch,
+  bookings: DeelBookings,
+  {
+    booked,
+    documentType,
+    prepaidCreditsTaxCategoryId,
+  }: { booked: boolean; documentType: string | null; prepaidCreditsTaxCategoryId: string | null },
+) {
+  if (booked) {
+    tally.bookingIssues.push(...bookings.issues);
+    return;
+  }
+  if (documentType !== DocumentType.Invoice) {
+    reportBookings(tally, bookings, {
+      booked: false,
+      notBookedReason: `its document is ${documentType ?? 'missing'}, no longer the invoice an earlier sync recorded`,
+    });
+    return;
+  }
+  // the document stays the invoice the earlier sync made until the purchase can be booked with it
+  const keptInvoice = 'its document stays an invoice';
+  if (bookings.issues.length > 0) {
+    tally.bookingIssues.push(...bookings.issues.map(issue => `${issue}; ${keptInvoice}`));
+  } else if (!prepaidCreditsTaxCategoryId) {
+    tally.bookingIssues.push(
+      `${getCreditPurchaseDescription(match)} not booked: no prepaid credits tax category is set; ${keptInvoice}`,
+    );
+  }
+}
+
 function countWrittenInvoice(
   tally: SyncTally,
   { chargeId, isNewCharge }: { chargeId: string | null; isNewCharge: boolean },
@@ -92,8 +132,10 @@ function countWrittenInvoice(
  * The credits of the invoices and receipts the run records for the first time are booked as misc
  * expenses, in the same transaction, to the tax categories set on the tenant's Deel integration
  * (see `getCreditPurchaseBookings` and `getReceiptCreditBookings`). Nothing is booked for what an
- * earlier run recorded. The entries the settings ask for that cannot be booked are returned as
- * `bookingIssues`, for a person to book by hand.
+ * earlier run recorded, except a credits purchase it recorded before it was paid, while its
+ * document is still the invoice that run made (see `updateDeelInvoiceRecord`). The entries the
+ * settings ask for that cannot be booked are returned as `bookingIssues`, for a person to book by
+ * hand.
  *
  * Runs for the admin context's owner: new charges take it from the same place as the invoice
  * records, documents and contracts the Deel helpers write.
@@ -164,9 +206,9 @@ export async function syncDeelDocuments(
  * Matches the new invoices and the recorded ones still without a payment to Deel's payments, and
  * records them on charges: the new ones are inserted, and a recorded one that is now paid moves to
  * its payment's charge. A new invoice's credits purchase is booked with it, and a receipt's credits
- * with the charge this run creates for it; a credits purchase recorded before it was paid is only
- * reported. Adds the charges it writes to, creates or moves documents off, and the entries it could
- * not book to `tally`.
+ * with the charge this run creates for it. A credits purchase recorded before it was paid is booked
+ * when its payment is, unless its document was changed by hand since. Adds the charges it writes
+ * to, creates or moves documents off, and the entries it could not book to `tally`.
  */
 async function recordInvoices(
   injector: Injector,
@@ -259,16 +301,25 @@ async function recordInvoices(
 
     let written: { chargeId: string | null; isNewCharge: boolean };
     if (unmatchedExistingInvoicesSet.has(match.id)) {
-      // update existing invoice record, moving its document to the payment's charge
-      const updated = await updateDeelInvoiceRecord(injector, match, target);
+      // update existing invoice record, moving its document to the payment's charge; a credits
+      // purchase recorded before it was paid is booked now, while its document is still the
+      // invoice the earlier sync made
+      const invoiceBookings = getCreditPurchaseBookings(match, bookkeepingSettings);
+      const updated = await updateDeelInvoiceRecord(
+        injector,
+        match,
+        target,
+        invoiceBookings.expenses,
+      );
       if (updated.formerChargeId) {
         tally.formerChargeIds.add(updated.formerChargeId);
       }
-      // a credits purchase recorded before it was paid is not booked now, but reported
-      reportBookings(tally, getCreditPurchaseBookings(match, bookkeepingSettings), {
-        booked: false,
-        notBookedReason: 'an earlier sync recorded its document before it was paid',
-      });
+      if (updated.creditsPurchase) {
+        reportRecordedCreditsPurchase(tally, match, invoiceBookings, {
+          ...updated.creditsPurchase,
+          prepaidCreditsTaxCategoryId: bookkeepingSettings.prepaidCreditsTaxCategoryId,
+        });
+      }
       written = updated;
     } else {
       // insert new invoice record, with its credits purchase if it is one

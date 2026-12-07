@@ -90,13 +90,18 @@ describe('syncDeelDocuments', () => {
         isNewCharge: !('chargeId' in target),
         linkedExistingDocument: false,
       }));
-    // a recorded unmatched invoice's document sits on its own "Deel invoice" charge
+    // a recorded unmatched invoice's document sits on its own "Deel invoice" charge, still the
+    // invoice document the earlier sync made
     vi.mocked(updateDeelInvoiceRecord)
       .mockReset()
-      .mockImplementation(async (_injector, invoiceMatch, target) => ({
+      .mockImplementation(async (_injector, invoiceMatch, target, creditsPurchaseEntries = []) => ({
         chargeId: 'chargeId' in target ? target.chargeId : `inserted-charge-${++createdCharges}`,
         formerChargeId: `unmatched-charge-${invoiceMatch.id}`,
         isNewCharge: !('chargeId' in target),
+        creditsPurchase:
+          invoiceMatch.breakdown_contract_type === 'prepaid_billing'
+            ? { booked: creditsPurchaseEntries.length > 0, documentType: 'INVOICE' }
+            : null,
       }));
     // a refreshed invoice's document sits on its own charge
     vi.mocked(refreshDeelInvoiceRecord)
@@ -186,9 +191,12 @@ describe('syncDeelDocuments', () => {
       invoice('d'),
       invoice('e'),
     ]);
-    expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('e', 'r-old'), {
-      chargeId: 'existing-charge',
-    });
+    expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(
+      injector,
+      match('e', 'r-old'),
+      { chargeId: 'existing-charge' },
+      [],
+    );
     expect(insertDeelInvoiceRecord).toHaveBeenCalledTimes(4);
     // invoice e's document left its own charge, which is checked for emptiness too
     expect(deleteChargesIfEmpty).toHaveBeenCalledWith(
@@ -256,9 +264,14 @@ describe('syncDeelDocuments', () => {
     const { charges } = await syncDeelDocuments(injector);
 
     expect(generateCharge).not.toHaveBeenCalled();
-    expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(injector, match('e', 'r-new'), {
-      newCharge: { userDescription: 'Deel Nov 2025 USD payroll — Dana · REC-0001', expenses: [] },
-    });
+    expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(
+      injector,
+      match('e', 'r-new'),
+      {
+        newCharge: { userDescription: 'Deel Nov 2025 USD payroll — Dana · REC-0001', expenses: [] },
+      },
+      [],
+    );
     expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
       injector,
       match('a', 'r-new'),
@@ -686,24 +699,20 @@ describe('syncDeelDocuments', () => {
       ]);
     });
 
-    it('does not back-fill the charge of a receipt or the document of an invoice an earlier sync recorded', async () => {
-      // a: new, paid from credits by a receipt an earlier sync gave a charge; p: a credits purchase
-      // an earlier sync recorded before it was paid
+    it("does not back-fill the charge of a receipt an earlier sync recorded", async () => {
+      // a: new, paid from credits by a receipt an earlier sync gave a charge
       vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
         newInvoices: [invoice('a')],
-        unmatchedExistingInvoices: [invoice('p')],
+        unmatchedExistingInvoices: [],
         changedInvoices: [],
       });
       vi.mocked(fetchReceipts).mockResolvedValue([receiptPaidFromCredits('r-credits')]);
       vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
-        matches: [creditsPurchase('p', 'r-old'), match('a', 'r-credits')],
+        matches: [match('a', 'r-credits')],
         unmatched: [],
       });
       vi.mocked(getChargeMatchesForPayments).mockResolvedValue({
-        receiptChargeMap: new Map([
-          ['r-old', 'existing-charge'],
-          ['r-credits', 'existing-credits-charge'],
-        ]),
+        receiptChargeMap: new Map([['r-credits', 'existing-credits-charge']]),
         invoiceChargeMap: new Map(),
         newReceipts: [],
       });
@@ -711,11 +720,6 @@ describe('syncDeelDocuments', () => {
 
       const { bookingIssues } = await syncDeelDocuments(injector);
 
-      expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(
-        injector,
-        creditsPurchase('p', 'r-old'),
-        { chargeId: 'existing-charge' },
-      );
       expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
         injector,
         match('a', 'r-credits'),
@@ -723,10 +727,106 @@ describe('syncDeelDocuments', () => {
         'business-deel',
         [],
       );
-      // the purchase is reported for a person to book; the receipt's credits were its charge's
-      expect(bookingIssues).toEqual([
-        'INV-p: prepaid Deel credits purchase not booked: an earlier sync recorded its document before it was paid',
-      ]);
+      // the receipt's credits were its charge's to book
+      expect(bookingIssues).toEqual([]);
+    });
+
+    describe('a credits purchase an earlier sync recorded before it was paid', () => {
+      /** p: recorded unmatched by an earlier sync, now paid by a receipt with a charge */
+      function mockPaidRecordedPurchase(purchase = creditsPurchase('p', 'r-old')) {
+        vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+          newInvoices: [],
+          unmatchedExistingInvoices: [invoice('p')],
+          changedInvoices: [],
+        });
+        vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
+          matches: [purchase],
+          unmatched: [],
+        });
+        vi.mocked(getChargeMatchesForPayments).mockResolvedValue({
+          receiptChargeMap: new Map([['r-old', 'existing-charge']]),
+          invoiceChargeMap: new Map(),
+          newReceipts: [],
+        });
+      }
+
+      it('is booked with its payment while its document is the invoice that sync made', async () => {
+        mockPaidRecordedPurchase();
+        const { injector } = buildInjector();
+
+        const { charges, bookingIssues } = await syncDeelDocuments(injector);
+
+        expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(
+          injector,
+          creditsPurchase('p', 'r-old'),
+          { chargeId: 'existing-charge' },
+          [PURCHASE_ENTRY],
+        );
+        expect(bookingIssues).toEqual([]);
+        // the charge it is booked on is re-flagged for review, once
+        expect(degradeChargesAccountantApproval).toHaveBeenCalledTimes(1);
+        expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [
+          'existing-charge',
+          'unmatched-charge-p',
+        ]);
+        expect(charges.map(({ charge }) => charge.id)).toEqual(['existing-charge']);
+      });
+
+      it.each(['OTHER', 'RECEIPT'])(
+        'is reported, not booked, when a person changed its document to %s',
+        async documentType => {
+          mockPaidRecordedPurchase();
+          vi.mocked(updateDeelInvoiceRecord).mockResolvedValue({
+            chargeId: 'existing-charge',
+            formerChargeId: 'unmatched-charge-p',
+            isNewCharge: false,
+            creditsPurchase: { booked: false, documentType },
+          });
+          const { injector } = buildInjector();
+
+          const { bookingIssues } = await syncDeelDocuments(injector);
+
+          expect(bookingIssues).toEqual([
+            `INV-p: prepaid Deel credits purchase not booked: its document is ${documentType}, no longer the invoice an earlier sync recorded`,
+          ]);
+        },
+      );
+
+      it('keeps its invoice document, and is reported, while the prepaid credits tax category is not set', async () => {
+        vi.mocked(getDeelBookkeepingSettings).mockResolvedValue({
+          ...SETTINGS,
+          prepaidCreditsTaxCategoryId: null,
+        });
+        mockPaidRecordedPurchase();
+        const { injector } = buildInjector();
+
+        const { bookingIssues } = await syncDeelDocuments(injector);
+
+        expect(updateDeelInvoiceRecord).toHaveBeenCalledWith(
+          injector,
+          creditsPurchase('p', 'r-old'),
+          { chargeId: 'existing-charge' },
+          [],
+        );
+        expect(bookingIssues).toEqual([
+          'INV-p: prepaid Deel credits purchase not booked: no prepaid credits tax category is set; its document stays an invoice',
+        ]);
+      });
+
+      it('keeps its invoice document, and is reported, when Deel reports what cannot be booked', async () => {
+        mockPaidRecordedPurchase({
+          ...creditsPurchase('p', 'r-old'),
+          breakdown_payment_currency: 'EUR',
+        });
+        const { injector } = buildInjector();
+
+        const { bookingIssues } = await syncDeelDocuments(injector);
+
+        expect(vi.mocked(updateDeelInvoiceRecord).mock.calls[0][3]).toEqual([]);
+        expect(bookingIssues).toEqual([
+          'INV-p: prepaid Deel credits purchase not booked: it is invoiced in USD but paid in EUR; its document stays an invoice',
+        ]);
+      });
     });
 
     it('reports the entries of an invoice and a receipt whose document an earlier sync left behind', async () => {

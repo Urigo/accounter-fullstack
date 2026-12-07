@@ -15,7 +15,9 @@ import type { DeelInvoiceMatch } from './deel.helper.js';
  * unless they are booked too:
  *
  * - A prepaid credits purchase is recorded as an `OTHER` document, which books nothing. Its entry
- *   moves the invoice total from the Deel business to the credits asset.
+ *   moves the invoice total from the Deel business to the credits asset. One recorded before it was
+ *   paid has an `INVOICE` document, made before Deel told it apart; it becomes an `OTHER` document
+ *   with its entry when the payment is recorded (see `updateDeelInvoiceRecord`).
  * - A receipt paid partly or wholly from prepaid credits is paid by the bank only for what is left
  *   (`total_due`). Its entry moves the credits used from the credits asset to the Deel business.
  * - Deel-granted credits used on a receipt are a discount on Deel's fees. Their entry credits the
@@ -75,6 +77,11 @@ function noBookings(): DeelBookings {
   return { expenses: [], issues: [] };
 }
 
+/** The description of a credits purchase entry, which also names it in the issues reported */
+export function getCreditPurchaseDescription(match: Pick<DeelInvoiceMatch, 'label'>): string {
+  return `${match.label}: prepaid Deel credits purchase`;
+}
+
 /**
  * The entry of a prepaid credits purchase: a Deel invoice whose breakdown row is a prepaid billing,
  * recorded as an `OTHER` document. The credits asset is debited and the Deel business credited for
@@ -95,7 +102,7 @@ export function getCreditPurchaseBookings(
     return noBookings();
   }
 
-  const description = `${match.label}: prepaid Deel credits purchase`;
+  const description = getCreditPurchaseDescription(match);
   const skip = (reason: string): DeelBookings => ({
     expenses: [],
     issues: [`${description} not booked: ${reason}`],
