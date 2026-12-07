@@ -1,7 +1,5 @@
-import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
-import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { loadCompanyIdentity } from './company-identity.helper.js';
 import {
   buildForm1342,
   type Form1342,
@@ -23,20 +21,15 @@ async function loadForm1342Business(
   injector: Injector,
   ownerId: string,
 ): Promise<Form1342BusinessInput> {
-  const [adminBusiness, business] = await Promise.all([
-    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-  ]);
-  if (!business) {
-    throw new GraphQLError(`Business ID="${ownerId}" not found`);
-  }
+  // the books alone: form 1342 does not apply the year's 1214 profile overrides
+  const identity = await loadCompanyIdentity(injector, ownerId, null, { requireBusiness: true });
   return {
-    name: adminBusiness?.name ?? business.name,
-    hebrewName: business.hebrew_name,
-    governmentId: adminBusiness?.vat_number ?? business.vat_number,
-    taxAssessingOffice: adminBusiness?.tax_assessing_office,
-    taxRepresentativeName: adminBusiness?.tax_representative_name,
-    taxRepresentativeLicense: adminBusiness?.tax_representative_license,
+    name: identity.adminName ?? identity.name ?? '',
+    hebrewName: identity.hebrewName,
+    governmentId: identity.adminFileNumber ?? identity.fileNumber,
+    taxAssessingOffice: identity.assessingOffice,
+    taxRepresentativeName: identity.taxRepresentativeName,
+    taxRepresentativeLicense: identity.taxRepresentativeLicense,
   };
 }
 
