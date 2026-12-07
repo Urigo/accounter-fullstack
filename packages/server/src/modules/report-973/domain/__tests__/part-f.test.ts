@@ -619,15 +619,25 @@ describe('Part F overrides and totals', () => {
     ]);
   });
 
-  it('lets a total be overridden, and counts it in the grand total', () => {
+  it('always computes a total: an override of it is not applied', () => {
     const { cells, totals, grandTotal } = build({ overrides: { 'F.total.corp': 150_000 } });
     expect(cells.find(cell => cell.id === 'F.total.corp')).toMatchObject({
+      value: 100_000,
+      source: 'COMPUTED',
+      computedValue: 100_000,
+    });
+    expect(totals.corp).toBe(100_000);
+    expect(grandTotal).toBe(1_100_000);
+  });
+
+  it('shows the effect of an overridden cell in its total, not as an override of the total', () => {
+    const { cells, totals } = build({ overrides: { 'F.r38.corp': 150_000 } });
+    expect(cells.find(cell => cell.id === 'F.total.corp')).toMatchObject({
       value: 150_000,
-      source: 'OVERRIDE',
+      source: 'COMPUTED',
       computedValue: 100_000,
     });
     expect(totals.corp).toBe(150_000);
-    expect(grandTotal).toBe(1_150_000);
   });
 
   it('ignores a text override of a numeric cell', () => {

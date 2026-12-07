@@ -314,8 +314,9 @@ export interface PartFInput {
    */
   statutoryRates: { areaA: number | null; other: number | null };
   /**
-   * Overrides by cell ID (`F.r36.c7_5`, `F.total.c7_5`); only numbers are used. Pass them through
-   * `checkOverrides` first to learn about the others.
+   * Overrides by cell ID (`F.r36.c7_5`); only numbers are used. The column totals are always
+   * computed, so an override of `F.total.<column>` is ignored here (`checkOverrides` reports it).
+   * Pass them through `checkOverrides` first to learn about the others.
    */
   overrides?: Form973CellOverrides;
 }
@@ -325,7 +326,7 @@ export interface PartFResult {
   issues: Form973Issue[];
   /** The whole-shekel amounts after overrides. */
   amounts: PartFAmounts;
-  /** Column totals, after overrides; columns with no cell are absent. */
+  /** Column totals, the sum of the cells after overrides; columns with no cell are absent. */
   totals: Partial<Record<PartFColumn, number>>;
   /** The sum of the totals: compare it with the books' taxable income. */
   grandTotal: number;
@@ -456,14 +457,9 @@ export function buildPartF(input: PartFInput): PartFResult {
       continue;
     }
     const id = partFTotalCellId(column);
-    const base = computedCell(id, computedTotals[column] ?? 0);
-    const override = numericOverride(overrides, id);
-    const cell =
-      override === undefined ? { ...base, value: total } : applyOverride(base, { [id]: override });
-    cells.push(cell);
-    const effective = override ?? total;
-    totals[column] = effective;
-    grandTotal += effective;
+    // a total is computed: it differs from `computedValue` when a cell above it is overridden
+    cells.push({ ...computedCell(id, computedTotals[column] ?? 0), value: total });
+    grandTotal += total;
   }
 
   issues.push(...validatePartF(amounts, { regimes, area }));

@@ -12,9 +12,11 @@ import {
   PART_A_CELLS,
   PART_E_ROW_LABELS,
   PART_E_ROWS,
+  PART_F_ALLOWED_COLUMNS,
   PART_F_COLUMN_LABELS,
   PART_F_COLUMNS,
   PART_F_ROWS,
+  partFCellId,
   partFTotalCellId,
   type CellDefinition,
   type Form973Cell,
@@ -67,6 +69,43 @@ export function mapCell(
     computedNumberValue: computed.number,
     computedTextValue: computed.text,
   };
+}
+
+/**
+ * The Part F cells with the blank ones of the form matrix filled in, in print order: each row by the
+ * columns the paper form has for it, then a total per column. The domain builds only the cells that
+ * hold something; a client draws the grid, so it gets every cell, with its layout label. A filled
+ * cell outside the matrix (a value in a crossed-out column) is kept. A year without a layout has
+ * no cells at all.
+ */
+function withBlankPartFCells(cells: readonly Form973Cell[], hasLayout: boolean): Form973Cell[] {
+  if (!hasLayout) {
+    return [...cells];
+  }
+  const byId = new Map(cells.map(cell => [cell.id, cell]));
+  const blank = (id: string): Form973Cell => ({
+    id,
+    value: null,
+    source: 'COMPUTED',
+    computedValue: null,
+  });
+  const result: Form973Cell[] = [];
+  for (const row of PART_F_ROWS) {
+    for (const column of PART_F_COLUMNS) {
+      const id = partFCellId(row, column);
+      const found = byId.get(id);
+      if (found) {
+        result.push(found);
+      } else if (PART_F_ALLOWED_COLUMNS[row].includes(column)) {
+        result.push(blank(id));
+      }
+    }
+  }
+  for (const column of PART_F_COLUMNS) {
+    const id = partFTotalCellId(column);
+    result.push(byId.get(id) ?? blank(id));
+  }
+  return result;
 }
 
 /** The GraphQL enum value of a Part F column: `c7_5` is `C7_5`. */
@@ -126,6 +165,7 @@ export function mapReport973Result(
       id: `${id}:part-f-row:${row}`,
       row,
       status: form.applicableParts.partFRows[row] as Report973PartStatus,
+      formColumns: PART_F_ALLOWED_COLUMNS[row].map(column => toGqlColumn(column)),
       allowedColumns: result.allowedColumns[row].map(column => toGqlColumn(column)),
     })),
     header: {
@@ -152,7 +192,7 @@ export function mapReport973Result(
     },
     partF: {
       id: `${id}:part-f`,
-      cells: cells(form.parts.F),
+      cells: cells(withBlankPartFCells(form.parts.F, form.version !== null)),
       totals: form.partF
         ? PART_F_COLUMNS.flatMap(column => {
             const amount = form.partF!.totals[column];

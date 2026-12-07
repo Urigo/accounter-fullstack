@@ -260,6 +260,10 @@ and below), and on `main` once the stack is merged.
      and no reconciliation: the report says nothing more about the total, and its grand total is
      null unless a person placed something. These loading rules are not in the domain registry; they
      are listed in knowledge.md §5.
+   - Part F is returned as the whole paper matrix: `partFRows[].formColumns` is the form's fixed
+     matrix and `partF.cells` holds every cell of it (and a total per column), blank cells built in
+     the gql helper from the layout. `allowedColumns` is the company's subset. Totals are computed
+     and cannot be overridden (`973.override.invalidValue`).
    - Cells are returned per part with their stable `cellId` (the override key) and a report-unique
      `id`. Part E rows and Part F column totals are also returned as figures. Every type has an
      `id`, so the `strict-id-in-types` rule needs no exception.
