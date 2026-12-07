@@ -74,7 +74,12 @@ const marketRow = (
 
 function sheetData(
   markets: Row[],
-  overrides: { form908Status?: Report901aForm908Status; total?: number; other?: Row } = {},
+  overrides: {
+    form908Status?: Report901aForm908Status;
+    developmentArea?: DevelopmentArea;
+    total?: number;
+    other?: Row;
+  } = {},
 ) {
   return {
     id: 'report',
@@ -88,7 +93,7 @@ function sheetData(
       assessingOffice: 'תל אביב 3',
       form908Status: overrides.form908Status ?? Report901aForm908Status.Filed,
       form908FiledOn: '2024-06-30',
-      developmentArea: DevelopmentArea.AreaA,
+      developmentArea: overrides.developmentArea ?? DevelopmentArea.AreaA,
     },
     rows: [fixedRows[0], ...markets, overrides.other ?? fixedRows[1]],
     total: { raw: overrides.total ?? 4_000_000 },
@@ -146,6 +151,18 @@ describe('Form901aSheet', () => {
     expect(text).toContain('30/6/2024');
     expect(text).toContain('☑ א');
     expect(text).toContain('☐ אחר');
+  });
+
+  it('ticks only the box of the development area, and both for a distributed enterprise', async () => {
+    let el = await render(sheetData([], { developmentArea: DevelopmentArea.Other }));
+    expect(el.textContent).toContain('☐ א');
+    expect(el.textContent).toContain('☑ אחר');
+    act(() => root!.unmount());
+    el.remove();
+
+    el = await render(sheetData([], { developmentArea: DevelopmentArea.Distributed }));
+    expect(el.textContent).toContain('☑ א');
+    expect(el.textContent).toContain('☑ אחר');
   });
 
   it('ticks "not obliged" for a form 908 that is not required, and neither box when missing', async () => {
