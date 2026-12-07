@@ -51,6 +51,8 @@ type Props = {
    * with the errors' question when there are errors too.
    */
   printNotice?: string;
+  /** The form cannot be printed (there is nothing to print for the year): the button is disabled */
+  printDisabled?: boolean;
   /** The report's controls (usually a `ReportControls`) */
   controls: ReactNode;
   /** The report itself; shown only when `ready` */
@@ -73,6 +75,7 @@ export function PrintableReportPage({
   error,
   errorCount = 0,
   printNotice,
+  printDisabled = false,
   controls,
   children,
 }: Props): ReactElement {
@@ -92,7 +95,11 @@ export function PrintableReportPage({
       description={description}
       hideHeaderInPrint
       headerActions={
-        <Button onClick={print} disabled={!ready || fetching} className="print:hidden">
+        <Button
+          onClick={print}
+          disabled={!ready || fetching || printDisabled}
+          className="print:hidden"
+        >
           <Printer className="size-4" />
           Print / Save PDF
         </Button>
