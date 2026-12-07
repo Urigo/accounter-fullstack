@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useMemo,
@@ -9,8 +11,6 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { useClient } from 'urql';
-import { SimilarChargesFollowUpDialog } from '../components/common/modals/similar-charges/similar-charges-follow-up-dialog.js';
-import { SimilarChargesDocument } from '../gql/graphql.js';
 import { useChargeRefreshScope, type ChargeRefreshContextValue } from './charge-refresh.js';
 
 // Follow-ups: things the app offers to do next that need not be decided on the spot.
@@ -66,6 +66,15 @@ type FollowUpsContextValue = {
   dismissAll: () => void;
 };
 
+// The provider sits at the root of the app, so whatever it imports statically is in the first
+// bundle every screen loads. The review dialog (and the similar-charges table and the query behind
+// it) is needed only after a suggestion is accepted, so it is loaded then.
+const loadFollowUpDialog = () =>
+  import('../components/common/modals/similar-charges/similar-charges-follow-up-dialog.js');
+const SimilarChargesFollowUpDialog = lazy(() =>
+  loadFollowUpDialog().then(module => ({ default: module.SimilarChargesFollowUpDialog })),
+);
+
 const FollowUpsContext = createContext<FollowUpsContextValue | null>(null);
 
 const MAX_FOLLOW_UPS = 50;
@@ -110,21 +119,13 @@ export function FollowUpsProvider({ children }: { children: ReactNode }): ReactE
         return;
       }
       const showExisting = input.showChargesWithExistingSuggestions ?? false;
-      const result = await client
-        .query(
-          SimilarChargesDocument,
-          {
-            chargeId: input.chargeId,
-            withMissingTags: !showExisting && !!input.tagIds,
-            withMissingDescription: !showExisting && !!input.description,
-            tagsDifferentThan: showExisting ? input.tagIds?.map(tag => tag.id) : undefined,
-            descriptionDifferentThan: showExisting ? input.description : undefined,
-          },
-          // The charge was mutated just now, so a cached answer is stale by definition.
-          { requestPolicy: 'network-only' },
-        )
-        .toPromise();
-      const count = result.data?.similarCharges.length ?? 0;
+      const { countSimilarCharges } = await loadFollowUpDialog();
+      const count = await countSimilarCharges(client, {
+        chargeId: input.chargeId,
+        tagIds: input.tagIds,
+        description: input.description,
+        showChargesWithExistingSuggestions: showExisting,
+      });
       if (count === 0) {
         return;
       }
@@ -176,12 +177,14 @@ export function FollowUpsProvider({ children }: { children: ReactNode }): ReactE
     <FollowUpsContext.Provider value={value}>
       {children}
       {reviewing && (
-        <SimilarChargesFollowUpDialog
-          key={reviewing.id}
-          followUp={reviewing}
-          onClose={() => setReviewingId(null)}
-          onResolved={() => dismiss(reviewing.id)}
-        />
+        <Suspense fallback={null}>
+          <SimilarChargesFollowUpDialog
+            key={reviewing.id}
+            followUp={reviewing}
+            onClose={() => setReviewingId(null)}
+            onResolved={() => dismiss(reviewing.id)}
+          />
+        </Suspense>
       )}
     </FollowUpsContext.Provider>
   );
