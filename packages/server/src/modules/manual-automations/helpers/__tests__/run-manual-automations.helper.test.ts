@@ -324,8 +324,21 @@ describe('runManualAutomations', () => {
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
 
-    expect(statuses(events).at(-1)).toBe('FETCH_DEEL_DOCUMENTS:COMPLETED_WITH_ERRORS');
-    expect(events.at(-1)).toMatchObject({ affectedCount: 1, errors: [issue] });
+    expect(statuses(events).slice(-4)).toEqual([
+      'FETCH_DEEL_DOCUMENTS:RUNNING',
+      'FETCH_DEEL_DOCUMENTS:COMPLETED_WITH_ERRORS',
+      // credits left to book by hand do not fail the pull, so its receipts are still matched
+      'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
+      'MERGE_DEEL_PAYMENT_CHARGES:SUCCEEDED',
+    ]);
+    expect(
+      events.find(
+        event =>
+          event.__typename === 'ManualAutomationStepStatus' &&
+          event.step === 'FETCH_DEEL_DOCUMENTS' &&
+          event.state === 'COMPLETED_WITH_ERRORS',
+      ),
+    ).toMatchObject({ affectedCount: 1, errors: [issue] });
   });
 
   it('reports the underlying cause when the Deel step fails', async () => {
