@@ -182,7 +182,7 @@ function bankProfitLossProblems(params: {
       case 'NOMINAL':
         return `a nominal profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪`;
       case 'RATE':
-        return `linkage of ${formatStringifyAmount(-bank)} ₪ (an exchange-rate profit/loss of ${formatStringifyAmount(bank)} ₪), where its FIFO lots come to ${formatStringifyAmount(ours)} ₪`;
+        return `linkage (an exchange-rate profit/loss) of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪`;
       case 'REAL':
         return `a real profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪ (the lower of the price and nominal profit/loss)`;
     }
