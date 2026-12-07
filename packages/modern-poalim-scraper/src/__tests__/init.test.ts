@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   puppeteerLaunch: vi.fn(),
   isracard: vi.fn(),
   amex: vi.fn(),
+  cal: vi.fn(),
 }));
 
 vi.mock('playwright', () => ({ chromium: { launch: mocks.playwrightLaunch } }));
@@ -21,7 +22,7 @@ vi.mock('../utils/browser-util.js', () => ({
 vi.mock('../scrapers/scrapers-index.js', () => ({
   isracard: mocks.isracard,
   amex: mocks.amex,
-  cal: vi.fn(),
+  cal: mocks.cal,
   discount: vi.fn(),
   hapoalim: vi.fn(),
 }));
@@ -29,6 +30,7 @@ vi.mock('../scrapers/scrapers-index.js', () => ({
 import { init } from '../index.js';
 
 const credentials = { ID: '1', password: 'p', card6Digits: '123456' };
+const calCredentials = { username: 'u', password: 'p', last4Digits: '1234' };
 
 /** A fake Playwright browser with one context and page, as far as `newScraperPage` needs. */
 function fakePlaywrightBrowser() {
@@ -80,6 +82,7 @@ beforeEach(() => {
   mocks.puppeteerLaunch.mockResolvedValue(puppeteer);
   mocks.isracard.mockResolvedValue({ scraper: 'isracard' });
   mocks.amex.mockResolvedValue({ scraper: 'amex' });
+  mocks.cal.mockResolvedValue({ scraper: 'cal' });
 });
 
 describe('init: lazy launches', () => {
@@ -101,22 +104,32 @@ describe('init: lazy launches', () => {
     expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
   });
 
-  it('launches only Puppeteer for a scraper still on it (Amex)', async () => {
-    const { amex } = await init();
+  it('launches only Playwright for Amex too, and shares the browser with Isracard', async () => {
+    const { isracard, amex } = await init();
 
+    await isracard(credentials);
     await amex(credentials);
+
+    expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
+    expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
+  });
+
+  it('launches only Puppeteer for a scraper still on it (CAL)', async () => {
+    const { cal } = await init();
+
+    await cal(calCredentials);
 
     expect(mocks.puppeteerLaunch).toHaveBeenCalledTimes(1);
     expect(mocks.playwrightLaunch).not.toHaveBeenCalled();
   });
 
   it('launches each browser once and reuses it across calls', async () => {
-    const { isracard, amex } = await init();
+    const { isracard, cal } = await init();
 
     await isracard(credentials);
     await isracard(credentials);
-    await amex(credentials);
-    await amex(credentials);
+    await cal(calCredentials);
+    await cal(calCredentials);
 
     expect(mocks.playwrightLaunch).toHaveBeenCalledTimes(1);
     expect(mocks.puppeteerLaunch).toHaveBeenCalledTimes(1);
@@ -147,10 +160,10 @@ describe('init: lazy launches', () => {
 
   it('retries a failed Puppeteer launch too', async () => {
     mocks.puppeteerLaunch.mockRejectedValueOnce(new Error('no chrome'));
-    const { amex } = await init();
+    const { cal } = await init();
 
-    await expect(amex(credentials)).rejects.toThrow('no chrome');
-    await expect(amex(credentials)).resolves.toEqual({ scraper: 'amex' });
+    await expect(cal(calCredentials)).rejects.toThrow('no chrome');
+    await expect(cal(calCredentials)).resolves.toEqual({ scraper: 'cal' });
   });
 
   it('shares one failed launch between concurrent callers, then retries on the next call', async () => {
@@ -192,11 +205,11 @@ describe('init: crashed browsers', () => {
   });
 
   it('relaunches Puppeteer on the next call after the browser disconnects', async () => {
-    const { amex } = await init();
+    const { cal } = await init();
 
-    await amex(credentials);
+    await cal(calCredentials);
     disconnect(puppeteer);
-    await amex(credentials);
+    await cal(calCredentials);
 
     expect(mocks.puppeteerLaunch).toHaveBeenCalledTimes(2);
   });
@@ -251,10 +264,10 @@ describe('init: launch settings', () => {
   });
 
   it('passes headless: false through to Playwright and Puppeteer', async () => {
-    const { isracard, amex } = await init({ headless: false });
+    const { isracard, cal } = await init({ headless: false });
 
     await isracard(credentials);
-    await amex(credentials);
+    await cal(calCredentials);
 
     expect(mocks.playwrightLaunch).toHaveBeenCalledWith(
       expect.objectContaining({ channel: 'chromium', headless: false }),
@@ -265,10 +278,10 @@ describe('init: launch settings', () => {
   it('keeps --user-agent off the Playwright launch and gives the user agent to the context', async () => {
     const userAgent =
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36';
-    const { isracard, amex } = await init({ userAgent });
+    const { isracard, cal } = await init({ userAgent });
 
     await isracard(credentials);
-    await amex(credentials);
+    await cal(calCredentials);
 
     const launchOptions = mocks.playwrightLaunch.mock.calls[0]?.[0] as { args: string[] };
     expect(launchOptions.args.some(arg => arg.includes('user-agent'))).toBe(false);
@@ -294,6 +307,31 @@ describe('init: launch settings', () => {
     expect(mocks.isracard).toHaveBeenCalledWith(playwright.page, credentials, {
       validateSchema: true,
     });
+  });
+});
+
+describe('init: Amex', () => {
+  it('opens its page like Isracard and hands it to the scraper with the options', async () => {
+    const { amex } = await init();
+
+    await amex(credentials, { validateSchema: true });
+
+    expect(playwright.browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ viewport: { width: 1024, height: 768 }, acceptDownloads: true }),
+    );
+    expect(mocks.amex).toHaveBeenCalledWith(playwright.page, credentials, {
+      validateSchema: true,
+    });
+  });
+
+  it('closes the context and rethrows when the scraper fails', async () => {
+    mocks.amex.mockRejectedValueOnce(new Error('Amex login failed: bad password'));
+    const { amex } = await init();
+
+    await expect(amex(credentials)).rejects.toThrow('Amex login failed: bad password');
+
+    expect(playwright.context.close).toHaveBeenCalledTimes(1);
+    expect(playwright.browser.close).not.toHaveBeenCalled();
   });
 });
 
@@ -329,9 +367,9 @@ describe('init: close', () => {
   });
 
   it('closes both when both were launched', async () => {
-    const { isracard, amex, close } = await init();
+    const { isracard, cal, close } = await init();
     await isracard(credentials);
-    await amex(credentials);
+    await cal(calCredentials);
 
     await close();
 
@@ -346,9 +384,9 @@ describe('init: close', () => {
   });
 
   it('still closes the other browser when one close fails, and reports the failure', async () => {
-    const { isracard, amex, close } = await init();
+    const { isracard, cal, close } = await init();
     await isracard(credentials);
-    await amex(credentials);
+    await cal(calCredentials);
     playwright.browser.close.mockRejectedValueOnce(new Error('playwright close failed'));
 
     await expect(close()).rejects.toThrow('playwright close failed');
@@ -356,9 +394,9 @@ describe('init: close', () => {
   });
 
   it('still closes Playwright when the Puppeteer close fails', async () => {
-    const { isracard, amex, close } = await init();
+    const { isracard, cal, close } = await init();
     await isracard(credentials);
-    await amex(credentials);
+    await cal(calCredentials);
     puppeteer.close.mockRejectedValueOnce(new Error('puppeteer close failed'));
 
     await expect(close()).rejects.toThrow('puppeteer close failed');
@@ -366,9 +404,9 @@ describe('init: close', () => {
   });
 
   it('reports both failures together when both closes fail', async () => {
-    const { isracard, amex, close } = await init();
+    const { isracard, cal, close } = await init();
     await isracard(credentials);
-    await amex(credentials);
+    await cal(calCredentials);
     playwright.browser.close.mockRejectedValueOnce(new Error('a'));
     puppeteer.close.mockRejectedValueOnce(new Error('b'));
 
@@ -405,11 +443,11 @@ describe('init: close', () => {
   });
 
   it('refuses to launch a browser after close(), so none is left unclosed', async () => {
-    const { isracard, amex, close } = await init();
+    const { isracard, cal, close } = await init();
     await close();
 
     await expect(isracard(credentials)).rejects.toThrow('closed');
-    await expect(amex(credentials)).rejects.toThrow('closed');
+    await expect(cal(calCredentials)).rejects.toThrow('closed');
     expect(mocks.playwrightLaunch).not.toHaveBeenCalled();
     expect(mocks.puppeteerLaunch).not.toHaveBeenCalled();
   });

@@ -26,14 +26,20 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
 - **Viewport parity.** Puppeteer's `newPage()` in `browser-util.ts` sets a 1024x768 viewport. A
   scraper that migrates passes `extraContextOptions: { viewport: { width: 1024, height: 768 } }` so
   its pages keep that size. It is not the helper's default: Otsar Hahayal keeps Playwright's.
-- **Migrated:** `isracard` (shared browser), `otsar-hahayal` (own browser, see above) and `payoneer`
-  (own browser, not an `init()` scraper).
-- **Still on Puppeteer:** `hapoalim`, `amex`, `cal`, `discount`, `max` and `leumi/` (added in
+- **Migrated:** `isracard` and `amex` (shared browser), `otsar-hahayal` (own browser, see above) and
+  `payoneer` (own browser, not an `init()` scraper). `isracard` and `amex` run on the same platform,
+  so both are thin wrappers over `src/scrapers/isracard-platform.ts` (login, endpoints, month
+  getters), each adding its site, error label, options and credentials; a platform change goes
+  there, and `isracard.test.ts` covers it once.
+- **Still on Puppeteer:** `hapoalim`, `cal`, `discount`, `max` and `leumi/` (added in
   Urigo/accounter-fullstack#5205), plus the helpers they share: the `puppeteer-extra` browser with
-  the stealth plugin in `src/index.ts`, and `src/utils/browser-util.ts` and `user-agent-override.ts`
-  (its computation lives in the library-free `user-agent-params.ts`, shared with the Playwright
-  version). `fetch.ts` is shared: its in-page `fetchGetWithinPage` / `fetchPostWithinPage` work with
-  either library (below); the rest of it (XSRF and mytrade helpers) is still Puppeteer-typed.
+  the stealth plugin in `src/index.ts`, and `src/utils/browser-util.ts`. `user-agent-override.ts`
+  (the Puppeteer `userAgentOverride`) has no callers left: Amex and Isracard were its only users,
+  and the other Puppeteer scrapers rely on the stealth plugin's own user-agent evasion. It stays
+  until the cleanup PR removes it; its computation lives in the library-free `user-agent-params.ts`,
+  shared with the Playwright version. `fetch.ts` is shared: its in-page `fetchGetWithinPage` /
+  `fetchPostWithinPage` work with either library (below); the rest of it (XSRF and mytrade helpers)
+  is still Puppeteer-typed.
 - Don't add Puppeteer code: no new Puppeteer scraper and no new Puppeteer-only helper in
   `src/utils/`. A helper a Playwright scraper needs works with both libraries if it can (as the
   fetch helpers do), otherwise gets a Playwright version.
@@ -80,8 +86,8 @@ Puppeteer's Chrome.
 
 ### Anti-bot set and measured gaps
 
-The Puppeteer scrapers rely on `puppeteer-extra-plugin-stealth` plus `userAgentOverride`. The shared
-Playwright browser deliberately uses a minimal set instead (`scraperLaunchOptions` in
+The Puppeteer scrapers rely on `puppeteer-extra-plugin-stealth` (its user-agent evasion included).
+The shared Playwright browser deliberately uses a minimal set instead (`scraperLaunchOptions` in
 `playwright-browser.ts`; don't port stealth evasions wholesale):
 
 1. `channel: 'chromium'`: real Chromium in Chrome's new headless mode (also what `headless: false`
@@ -92,14 +98,14 @@ Playwright browser deliberately uses a minimal set instead (`scraperLaunchOption
 3. `newScraperPage`'s user-agent override (`HeadlessChrome` to `Chrome`, Linux to Windows, matching
    `Sec-CH-UA*` and `userAgentData`), applied to every page, popups included.
 
-Measured against Puppeteer + stealth + `userAgentOverride` (Chrome 158, headless, default `init()`
-settings), the two matched on: `navigator.webdriver` (`false`), `plugins` (5) and `mimeTypes` (2),
-`languages` (`en-US,en`) and `Accept-Language` (`en-US,en;q=0.9`), the user agent and `platform`
-(`Win32`), `userAgentData` and all `Sec-CH-UA*` headers, `window.chrome` (`loadTimes`, `csi`, `app`;
-`runtime` is absent in both), `hardwareConcurrency`, `deviceMemory`, codec support and
-`pdfViewerEnabled`. Playwright is better on the notification check: it is consistent (`default` /
-`prompt`), whereas stealth makes `permissions.query` say `denied` while `Notification.permission`
-says `default`. Residual gaps, accepted:
+Measured against Puppeteer + stealth + `userAgentOverride` (when Isracard still used it; Chrome 158,
+headless, default `init()` settings), the two matched on: `navigator.webdriver` (`false`), `plugins`
+(5) and `mimeTypes` (2), `languages` (`en-US,en`) and `Accept-Language` (`en-US,en;q=0.9`), the user
+agent and `platform` (`Win32`), `userAgentData` and all `Sec-CH-UA*` headers, `window.chrome`
+(`loadTimes`, `csi`, `app`; `runtime` is absent in both), `hardwareConcurrency`, `deviceMemory`,
+codec support and `pdfViewerEnabled`. Playwright is better on the notification check: it is
+consistent (`default` / `prompt`), whereas stealth makes `permissions.query` say `denied` while
+`Notification.permission` says `default`. Residual gaps, accepted:
 
 - **WebGL.** Stealth reports `Intel Inc.` / `Intel Iris OpenGL Engine`; Playwright reports what the
   machine really has. On a host with a GPU that is a normal ANGLE string, on a GPU-less host

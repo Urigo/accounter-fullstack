@@ -126,9 +126,7 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
       return withPlaywrightPage(page => isracard(page, credentials, options));
     },
     amex: async (credentials: AmexCredentials, options?: AmexOptions) => {
-      //return amex.init
-      const page = await newPuppeteerPage();
-      return amex(page, credentials, options);
+      return withPlaywrightPage(page => amex(page, credentials, options));
     },
     cal: async (credentials: CalCredentials, options?: CalOptions) => {
       //return cal.init

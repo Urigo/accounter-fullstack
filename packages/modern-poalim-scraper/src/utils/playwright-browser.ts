@@ -90,7 +90,8 @@ export async function newScraperPage(
 
 /**
  * Makes a Playwright page look like a regular desktop Chrome (see `buildUserAgentOverride`); the
- * Playwright counterpart of `userAgentOverride` for Puppeteer. `newScraperPage` calls it for every
+ * Playwright counterpart of the Puppeteer `userAgentOverride` (no longer called, removed in the
+ * cleanup PR). `newScraperPage` calls it for every
  * page it opens; call it directly only for a page created outside that helper, such as the default
  * context of a browser attached to with `connectOverCDP`.
  *
