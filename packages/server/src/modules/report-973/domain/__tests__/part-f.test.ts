@@ -30,10 +30,10 @@ function validate(amounts: PartFAmounts, regimes: Form973RegimeFamily[], area: A
 }
 
 describe('the allowed-cells matrix (knowledge.md §3, Part F)', () => {
-  it('is exactly the form: 35 -> 6/7.5/12, 36 -> 5/7.5/8/12/16/corp, 37 and 38 -> corp', () => {
+  it('is exactly the form: 35 -> 6/7.5/12, 36 -> 5/7.5/8/16/corp (6% and 12% crossed out), 37 and 38 -> corp', () => {
     expect(PART_F_ALLOWED_COLUMNS).toEqual({
       35: ['c6', 'c7_5', 'c12'],
-      36: ['c5', 'c7_5', 'c8', 'c12', 'c16', 'corp'],
+      36: ['c5', 'c7_5', 'c8', 'c16', 'corp'],
       37: ['corp'],
       38: ['corp'],
     });
@@ -45,9 +45,10 @@ describe('the allowed-cells matrix (knowledge.md §3, Part F)', () => {
         column => `${row}.${column}`,
       ),
     );
-    expect(allowed).toHaveLength(3 + 6 + 1 + 1);
+    expect(allowed).toHaveLength(3 + 5 + 1 + 1);
     expect(isPartFCellAllowed(35, 'corp')).toBe(false);
     expect(isPartFCellAllowed(36, 'c6')).toBe(false);
+    expect(isPartFCellAllowed(36, 'c12')).toBe(false);
     expect(isPartFCellAllowed(37, 'c5')).toBe(false);
     expect(isPartFCellAllowed(38, 'corp')).toBe(true);
   });
@@ -64,12 +65,13 @@ describe('allowedPartFColumns per regime and area', () => {
   it.each([
     ['PFE outside Area A', [PFE], 'OTHER', 36, ['c16', 'corp']],
     ['PFE in Area A', [PFE], 'AREA_A', 36, ['c7_5', 'corp']],
-    ['PFE not stated', [PFE], null, 36, ['c16', 'corp']],
+    ['PFE, area not stated (nothing can be excluded)', [PFE], null, 36, ['c7_5', 'c16', 'corp']],
     ['distributed PFE', [PFE], 'DISTRIBUTED', 36, ['c7_5', 'c16', 'corp']],
     ['SPFE outside Area A', [SPFE], 'OTHER', 36, ['c8', 'corp']],
     ['SPFE in Area A', [SPFE], 'AREA_A', 36, ['c5', 'corp']],
     ['distributed SPFE', [SPFE], 'DISTRIBUTED', 36, ['c5', 'c8', 'corp']],
-    ['PTE outside Area A', [PTE], 'OTHER', 36, ['c12', 'corp']],
+    ['PTE alone has only מס חברות in row 36', [PTE], 'OTHER', 36, ['corp']],
+    ['SPTE alone has only מס חברות in row 36', [SPTE], 'OTHER', 36, ['corp']],
     ['PTE outside Area A, row 35', [PTE], 'OTHER', 35, ['c12']],
     ['PTE in Area A, row 35', [PTE], 'AREA_A', 35, ['c7_5']],
     ['distributed PTE, row 35', [PTE], 'DISTRIBUTED', 35, ['c7_5', 'c12']],
@@ -79,7 +81,8 @@ describe('allowedPartFColumns per regime and area', () => {
     ['any regime, row 38', [PFE], 'OTHER', 38, ['corp']],
     ['PFE has no row 35', [PFE], 'OTHER', 35, []],
     ['SPFE has no row 37', [SPFE], 'OTHER', 37, []],
-    ['PFE with PTE, row 36 outside Area A', [PFE, PTE], 'OTHER', 36, ['c12', 'c16', 'corp']],
+    ['PFE with PTE, row 36 outside Area A', [PFE, PTE], 'OTHER', 36, ['c16', 'corp']],
+    ['PFE with PTE, row 35 outside Area A', [PFE, PTE], 'OTHER', 35, ['c12']],
   ] as const)('%s', (_name, regimes, area, row, expected) => {
     expect(allowedPartFColumns(row, [...regimes], { area })).toEqual(expected);
   });
@@ -122,10 +125,34 @@ describe('validatePartF', () => {
   it('follows the place of activity for 7.5% against 12% (and 5% against 8%, 16%)', () => {
     expect(validate({ 35: { c7_5: 1 } }, [PTE], 'OTHER')).toEqual(['973.partF.areaMismatch']);
     expect(validate({ 35: { c12: 1 } }, [PTE], 'AREA_A')).toEqual(['973.partF.areaMismatch']);
-    expect(validate({ 35: { c7_5: 1 } }, [PTE], null)).toEqual(['973.partF.areaMismatch']);
     expect(validate({ 36: { c16: 1 } }, [PFE], 'AREA_A')).toEqual(['973.partF.areaMismatch']);
     expect(validate({ 36: { c5: 1 } }, [SPFE], 'OTHER')).toEqual(['973.partF.areaMismatch']);
     expect(validate({ 36: { c8: 1 } }, [SPFE], 'AREA_A')).toEqual(['973.partF.areaMismatch']);
+  });
+
+  it('has no 6% or 12% in row 36: the form crosses them out, even for a technological enterprise', () => {
+    expect(validate({ 36: { c12: 1 } }, [PTE], 'OTHER')).toEqual(['973.partF.disallowedCell']);
+    expect(validate({ 36: { c6: 1 } }, [SPTE], 'OTHER')).toEqual(['973.partF.disallowedCell']);
+    expect(validate({ 36: { corp: 1 } }, [PTE], 'OTHER')).toEqual([]);
+  });
+
+  it('warns, instead of failing, when the place of activity is not stated', () => {
+    const issues = validatePartF(
+      { 35: { c7_5: 1, c6: 1 }, 36: { c16: 1, corp: 1 } },
+      { regimes: [PTE, SPTE, PFE], area: { area: null } },
+    );
+    expect(issues.map(found => [found.ruleId, found.severity, found.path])).toEqual([
+      ['973.partF.areaUnknown', 'WARNING', 'F.r35.c7_5'],
+      ['973.partF.areaUnknown', 'WARNING', 'F.r36.c16'],
+    ]);
+  });
+
+  it('still checks the regime when the area is not stated', () => {
+    expect(
+      validatePartF({ 36: { c5: 1 } }, { regimes: [PFE], area: { area: null } }).map(
+        found => found.ruleId,
+      ),
+    ).toEqual(['973.partF.areaUnknown', '973.partF.rateRegimeMismatch']);
   });
 
   it('allows both sets of rates only for a distributed enterprise', () => {
@@ -139,8 +166,14 @@ describe('validatePartF', () => {
   it('warns when a rate belongs to none of the active regimes', () => {
     expect(validate({ 36: { c5: 1 } }, [PFE], 'AREA_A')).toEqual(['973.partF.rateRegimeMismatch']);
     expect(validate({ 36: { c16: 1 } }, [PTE], 'OTHER')).toEqual(['973.partF.rateRegimeMismatch']);
-    expect(validate({ 36: { c12: 1 } }, [PFE], 'OTHER')).toEqual(['973.partF.rateRegimeMismatch']);
-    expect(validate({ 36: { c12: 1 } }, [PTE], 'OTHER')).toEqual([]);
+    expect(validate({ 36: { c7_5: 1 } }, [PTE], 'AREA_A')).toEqual([
+      '973.partF.rateRegimeMismatch',
+    ]);
+    expect(validate({ 35: { c12: 1 } }, [SPTE], 'OTHER')).toEqual(['973.partF.rateRegimeMismatch']);
+    expect(validate({ 35: { c7_5: 1 } }, [SPTE], 'AREA_A')).toEqual([
+      '973.partF.rateRegimeMismatch',
+    ]);
+    expect(validate({ 35: { c12: 1 } }, [PTE], 'OTHER')).toEqual([]);
     expect(validate({ 36: { c7_5: 1 } }, [SPFE], 'AREA_A')).toEqual([
       '973.partF.rateRegimeMismatch',
     ]);
@@ -187,46 +220,57 @@ describe('partFColumnForRate', () => {
 
 describe('splitByAreaShare', () => {
   it.each([
-    // amount, Area A share, Area A part, other part
-    [1_000_000, 0.4, 400_000, 600_000],
-    [100, 0.25, 25, 75],
-    [101, 0.35, 35, 66], // other is the larger part and takes the remainder
-    [101, 0.65, 66, 35], // Area A is the larger part and takes the remainder
-    [10, 0.15, 2, 8], // 1.5 rounds up for the smaller part
-    [1, 0.3, 0, 1], // the larger part takes the whole shekel
-    [1, 0.7, 1, 0],
-    [1, 0.5, 1, 0], // equal shares: the extra shekel goes to Area A
-    [1_000_001, 0.5, 500_001, 500_000],
-    [100.4, 0.5, 50, 50], // rounded to whole shekels first
-    [100.5, 0.5, 51, 50],
-    [0, 0.4, 0, 0],
-    [-101, 0.35, -35, -66], // a loss keeps its sign
-    [-1, 0.5, -1, 0],
-  ])('splits %s at %s into %s and %s', (amount, share, areaA, other) => {
+    // amount, Area A share (percent), Area A part, other part
+    [1_000_000, 40, 400_000, 600_000],
+    [100, 25, 25, 75],
+    [101, 35, 35, 66], // other is the larger part and takes the remainder
+    [101, 65, 66, 35], // Area A is the larger part and takes the remainder
+    [10, 15, 2, 8], // 1.5 rounds up for the smaller part
+    [1, 30, 0, 1], // the larger part takes the whole shekel
+    [1, 70, 1, 0],
+    [1, 50, 1, 0], // equal shares: the extra shekel goes to Area A
+    [1_000_001, 50, 500_001, 500_000],
+    [100.4, 50, 50, 50], // rounded to whole shekels first
+    [100.5, 50, 51, 50],
+    [0, 40, 0, 0],
+    [-101, 35, -35, -66], // a loss keeps its sign
+    [-1, 50, -1, 0],
+    [1_000, 0, 0, 1_000], // a share of 0 puts everything in the other area
+    [1_000, 100, 1_000, 0], // and 100 everything in Area A
+    [1_000, 0.5, 5, 995], // the unit is percent: 0.5 is half a percent
+    [1_000, 12.5, 125, 875],
+  ])('splits %s at %s% into %s and %s', (amount, share, areaA, other) => {
     expect(splitByAreaShare(amount, share)).toEqual({ areaA, other });
   });
 
   it('always adds up to the rounded amount and gives the remainder to the larger part', () => {
     for (const amount of [0, 1, 2, 3, 7, 99, 100, 101, 12_345, 999_999]) {
-      for (let percent = 1; percent <= 99; percent++) {
-        const share = percent / 100;
-        const { areaA, other } = splitByAreaShare(amount, share);
+      for (let percent = 0; percent <= 100; percent++) {
+        const { areaA, other } = splitByAreaShare(amount, percent);
         expect(areaA + other).toBe(amount);
         expect(Number.isInteger(areaA) && Number.isInteger(other)).toBe(true);
         expect(areaA).toBeGreaterThanOrEqual(0);
         expect(other).toBeGreaterThanOrEqual(0);
-        if (share > 0.5) {
+        if (percent > 50) {
           expect(areaA).toBeGreaterThanOrEqual(other);
-        } else if (share < 0.5) {
+        } else if (percent < 50) {
           expect(other).toBeGreaterThanOrEqual(areaA);
         }
       }
     }
   });
 
+  it.each([-1, 100.01, 101, 1000, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'rejects the share %s, which is not a percent from 0 to 100',
+    share => {
+      expect(() => splitByAreaShare(100, share)).toThrow(RangeError);
+    },
+  );
+
   it('never yields negative zero', () => {
-    const split = splitByAreaShare(-1, 0.3);
-    expect(Object.is(split.areaA, 0)).toBe(true);
+    expect(Object.is(splitByAreaShare(-1, 30).areaA, 0)).toBe(true);
+    expect(Object.is(splitByAreaShare(-100, 0).areaA, 0)).toBe(true);
+    expect(Object.is(splitByAreaShare(-100, 100).other, 0)).toBe(true);
   });
 });
 
@@ -236,15 +280,27 @@ describe('the default split of a preferred enterprise', () => {
     expect(amounts).toEqual({ 36: { c16: 1_000_000 }, 38: { corp: 100_000 } });
     expect(totals).toEqual({ c16: 1_000_000, corp: 100_000 });
     expect(grandTotal).toBe(1_100_000);
-    expect(issues).toEqual([]);
+    expect(issues.map(found => [found.ruleId, found.severity])).toEqual([
+      ['973.partF.defaultAssumesAllPreferred', 'INFO'],
+    ]);
+  });
+
+  it('says it assumes all the income is preferred income, only when it places row 36', () => {
+    expect(build().ruleIds).toEqual(['973.partF.defaultAssumesAllPreferred']);
+    expect(build({ taxableIncomeAmount: 0 }).ruleIds).toEqual([]);
+    expect(build({ statutoryRates: { areaA: 7.5, other: null } }).ruleIds).not.toContain(
+      '973.partF.defaultAssumesAllPreferred',
+    );
   });
 
   it('uses the Area A rate column in Area A', () => {
     expect(build({ area: { area: 'AREA_A' } }).amounts[36]).toEqual({ c7_5: 1_000_000 });
   });
 
-  it('treats an unstated area as outside Area A', () => {
-    expect(build({ area: { area: null } }).amounts[36]).toEqual({ c16: 1_000_000 });
+  it('treats an unstated area as outside Area A for the default, and warns about the column', () => {
+    const { amounts, ruleIds } = build({ area: { area: null } });
+    expect(amounts[36]).toEqual({ c16: 1_000_000 });
+    expect(ruleIds).toEqual(['973.partF.defaultAssumesAllPreferred', '973.partF.areaUnknown']);
   });
 
   it('uses 8% and 5% for a special preferred enterprise', () => {
@@ -278,10 +334,33 @@ describe('the default split of a preferred enterprise', () => {
     expect(grandTotal).toBe(1_100_000);
   });
 
-  it('keeps a loss as a negative amount', () => {
-    expect(build({ taxableIncomeAmount: -50_000, specialTaxableIncomeAmount: 0 }).amounts).toEqual({
-      36: { c16: -50_000 },
+  it('places no default for a loss, and says it is carried forward', () => {
+    const { amounts, cells, issues } = build({
+      taxableIncomeAmount: -50_000,
+      specialTaxableIncomeAmount: 0,
     });
+    expect(amounts).toEqual({});
+    expect(cells).toEqual([]);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      ruleId: '973.partF.lossYear',
+      severity: 'WARNING',
+      path: 'F.r36.corp',
+    });
+    expect(issues[0]?.message).toContain('1214 code 164');
+  });
+
+  it('still places the 991 income in a loss year, and a loss that rounds to 0 is no loss', () => {
+    expect(build({ taxableIncomeAmount: -50_000 }).amounts).toEqual({ 38: { corp: 100_000 } });
+    expect(build({ taxableIncomeAmount: -0.4 }).ruleIds).not.toContain('973.partF.lossYear');
+  });
+
+  it('accepts a loss override in row 36', () => {
+    const { amounts } = build({
+      taxableIncomeAmount: -50_000,
+      overrides: { 'F.r36.c16': -50_000 },
+    });
+    expect(amounts[36]).toEqual({ c16: -50_000 });
   });
 
   it('warns and places nothing when the regime rate is unknown or has no column', () => {
@@ -305,47 +384,68 @@ describe('DISTRIBUTED', () => {
     build({ area: { area: 'DISTRIBUTED', areaAShare }, ...overrides });
 
   it('splits row 36 between the Area A and the other-area columns by the share', () => {
-    const { amounts, totals, grandTotal, issues } = distributed(0.4);
+    const { amounts, totals, grandTotal, ruleIds } = distributed(40);
     expect(amounts[36]).toEqual({ c7_5: 400_000, c16: 600_000 });
     expect(amounts[38]).toEqual({ corp: 100_000 });
     expect(totals).toEqual({ c7_5: 400_000, c16: 600_000, corp: 100_000 });
     expect(grandTotal).toBe(1_100_000);
-    expect(issues).toEqual([]);
+    expect(ruleIds).toEqual(['973.partF.defaultAssumesAllPreferred']);
   });
 
   it('gives the rounding remainder to the larger part', () => {
-    expect(distributed(0.35, { taxableIncomeAmount: 101 }).amounts[36]).toEqual({
+    expect(distributed(35, { taxableIncomeAmount: 101 }).amounts[36]).toEqual({
       c7_5: 35,
       c16: 66,
     });
-    expect(distributed(0.65, { taxableIncomeAmount: 101 }).amounts[36]).toEqual({
+    expect(distributed(65, { taxableIncomeAmount: 101 }).amounts[36]).toEqual({
       c7_5: 66,
       c16: 35,
     });
-    expect(distributed(0.5, { taxableIncomeAmount: 1_000_001 }).amounts[36]).toEqual({
+    expect(distributed(50, { taxableIncomeAmount: 1_000_001 }).amounts[36]).toEqual({
       c7_5: 500_001,
       c16: 500_000,
     });
   });
 
   it('splits a special preferred enterprise between 5% and 8%', () => {
-    const { amounts } = distributed(0.25, {
+    const { amounts } = distributed(25, {
       regimes: [SPFE],
       statutoryRates: { areaA: 5, other: 8 },
     });
     expect(amounts[36]).toEqual({ c5: 250_000, c8: 750_000 });
   });
 
-  it('warns and leaves row 36 empty without a usable share', () => {
-    for (const share of [null, 0, 1, 1.2, Number.NaN]) {
-      const { amounts, ruleIds } = distributed(share);
+  it('warns and leaves row 36 empty without a share', () => {
+    for (const share of [null, undefined]) {
+      const { amounts, ruleIds } = build({ area: { area: 'DISTRIBUTED', areaAShare: share } });
       expect(amounts[36]).toBeUndefined();
       expect(ruleIds).toEqual(['973.partF.distributedShareMissing']);
     }
   });
 
+  it('leaves row 36 empty for an invalid share, which Part A reports (not this rule)', () => {
+    for (const share of [-1, 101, 1000, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const { amounts, ruleIds } = distributed(share);
+      expect(amounts[36]).toBeUndefined();
+      expect(ruleIds).toEqual([]);
+    }
+  });
+
+  it('puts everything in one column for a share of 0 or 100', () => {
+    expect(distributed(100).amounts[36]).toEqual({ c7_5: 1_000_000 });
+    expect(distributed(0).amounts[36]).toEqual({ c16: 1_000_000 });
+    // No rate lookup, so no warning, for a column that gets nothing.
+    expect(
+      distributed(100, { statutoryRates: { areaA: 7.5, other: null } }).ruleIds,
+    ).not.toContain('973.partF.noRateColumn');
+  });
+
+  it('reads the share as a percent: 0.4 is not 40%', () => {
+    expect(distributed(0.4).amounts[36]).toEqual({ c7_5: 4_000, c16: 996_000 });
+  });
+
   it('omits a part that rounds to zero', () => {
-    expect(distributed(0.3, { taxableIncomeAmount: 1 }).amounts[36]).toEqual({ c16: 1 });
+    expect(distributed(30, { taxableIncomeAmount: 1 }).amounts[36]).toEqual({ c16: 1 });
   });
 });
 
@@ -363,17 +463,21 @@ describe('technological enterprises (stage 2 rows)', () => {
 
   it('still accepts overrides in rows 35 to 38, ready for stage 2', () => {
     const { amounts, totals, ruleIds } = technology({
-      overrides: { 'F.r35.c12': 700_000, 'F.r36.c12': 100_000, 'F.r37.corp': 50_000 },
+      overrides: { 'F.r35.c12': 700_000, 'F.r36.corp': 100_000, 'F.r37.corp': 50_000 },
     });
     expect(amounts).toEqual({
       35: { c12: 700_000 },
-      36: { c12: 100_000 },
+      36: { corp: 100_000 },
       37: { corp: 50_000 },
     });
-    expect(totals).toEqual({ c12: 800_000, corp: 50_000 });
+    expect(totals).toEqual({ c12: 700_000, corp: 150_000 });
     expect(ruleIds).toEqual(['973.partF.technologyRowsPending']);
   });
 });
+
+/** The issues above INFO. */
+const problems = <T extends { severity: string }>(issues: readonly T[]) =>
+  issues.filter(found => found.severity !== 'INFO');
 
 describe('Part F overrides and totals', () => {
   it('replaces a cell, keeps its computed value, and recomputes the totals', () => {
@@ -399,26 +503,36 @@ describe('Part F overrides and totals', () => {
 
   it('moves an amount to another allowed column by overriding both cells', () => {
     const { amounts, totals, ruleIds } = build({
-      overrides: { 'F.r36.c16': 0, 'F.r36.c12': 1_000_000 },
+      overrides: { 'F.r36.c16': 0, 'F.r36.corp': 1_000_000 },
     });
-    expect(amounts[36]).toEqual({ c16: 0, c12: 1_000_000 });
+    expect(amounts[36]).toEqual({ c16: 0, corp: 1_000_000 });
     expect(totals.c16).toBe(0);
-    expect(totals.c12).toBe(1_000_000);
-    // 12% is a technological rate: a preferred enterprise has no business there.
-    expect(ruleIds).toEqual(['973.partF.rateRegimeMismatch']);
+    expect(totals.corp).toBe(1_100_000);
+    expect(ruleIds).toEqual(['973.partF.defaultAssumesAllPreferred']);
+  });
+
+  it('flags 12% in row 36, which the form crosses out, and still counts it', () => {
+    const { totals, issues } = build({ overrides: { 'F.r36.c12': 10 } });
+    expect(totals.c12).toBe(10);
+    expect(problems(issues)).toEqual([
+      expect.objectContaining({ ruleId: '973.partF.disallowedCell', path: 'F.r36.c12' }),
+    ]);
   });
 
   it('flags an override in a cell the form does not allow, and still counts it', () => {
     const { totals, issues } = build({ overrides: { 'F.r37.c5': 10 } });
     expect(totals.c5).toBe(10);
-    expect(issues).toEqual([
+    expect(problems(issues)).toEqual([
       expect.objectContaining({ ruleId: '973.partF.disallowedCell', path: 'F.r37.c5' }),
     ]);
   });
 
   it('flags row 35 and 37 overrides for a preferred enterprise', () => {
-    const { ruleIds } = build({ overrides: { 'F.r35.c12': 10, 'F.r37.corp': 10 } });
-    expect(ruleIds).toEqual(['973.partF.rowNotApplicable', '973.partF.rowNotApplicable']);
+    const { issues } = build({ overrides: { 'F.r35.c12': 10, 'F.r37.corp': 10 } });
+    expect(problems(issues).map(found => found.ruleId)).toEqual([
+      '973.partF.rowNotApplicable',
+      '973.partF.rowNotApplicable',
+    ]);
   });
 
   it('lets a total be overridden, and counts it in the grand total', () => {

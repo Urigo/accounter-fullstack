@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 const DOMAIN_DIR = new URL('../', import.meta.url);
 
-/** The non-test sources of the domain folder. */
-const sources = readdirSync(DOMAIN_DIR)
-  .filter(name => name.endsWith('.ts'))
+/** The non-test sources of the domain folder, in every subfolder. */
+const sources = readdirSync(DOMAIN_DIR, { recursive: true, encoding: 'utf8' })
+  .map(name => name.replaceAll('\\', '/'))
+  .filter(name => name.endsWith('.ts') && !name.split('/').includes('__tests__'))
   .map(name => ({ name, text: readFileSync(new URL(name, DOMAIN_DIR), 'utf8') }));
 
 /** Every module specifier an `import` or `export … from` of the file names. */
@@ -23,7 +24,7 @@ describe('report-973/domain purity', () => {
   it('imports only sibling domain files, nothing from providers, DI, GraphQL or the database', () => {
     for (const { name, text } of sources) {
       for (const specifier of specifiersOf(text)) {
-        expect(specifier, `${name} imports ${specifier}`).toMatch(/^\.\/[a-z0-9-]+\.js$/);
+        expect(specifier, `${name} imports ${specifier}`).toMatch(/^\.\/([a-z0-9-]+\/)*[a-z0-9-]+\.js$/);
       }
     }
   });

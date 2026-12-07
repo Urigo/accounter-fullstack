@@ -26,7 +26,7 @@ import {
  * | Row | Allowed columns |
  * | --- | --------------- |
  * | 35  | 6%, 7.5%, 12%   |
- * | 36  | 5%, 7.5%, 8%, 12%, 16%, מס חברות |
+ * | 36  | 5%, 7.5%, 8%, 16%, מס חברות (6% and 12% are crossed out) |
  * | 37  | מס חברות        |
  * | 38  | מס חברות        |
  *
@@ -35,7 +35,7 @@ import {
  */
 export const PART_F_ALLOWED_COLUMNS: Readonly<Record<PartFRow, readonly PartFColumn[]>> = {
   35: ['c6', 'c7_5', 'c12'],
-  36: ['c5', 'c7_5', 'c8', 'c12', 'c16', 'corp'],
+  36: ['c5', 'c7_5', 'c8', 'c16', 'corp'],
   37: ['corp'],
   38: ['corp'],
 };
@@ -66,13 +66,25 @@ export function allowedPartFColumns(
   return PART_F_ALLOWED_COLUMNS[row].filter(
     column =>
       column === 'corp' ||
-      (columnFitsRegime(column, families) && columnFitsArea(column, area.area)),
+      (columnFitsRegime(row, column, families) && columnFitsArea(column, area.area)),
   );
 }
 
-/** 5% and 7.5% are Area A rates; 8%, 12% and 16% other-area rates; 6% and corporate are neutral. */
+/** The rate columns whose rate depends on the place of activity; 6% and corporate do not. */
+const AREA_DEPENDENT_COLUMNS: ReadonlySet<PartFColumn> = new Set([
+  'c5',
+  'c7_5',
+  'c8',
+  'c12',
+  'c16',
+]);
+
+/**
+ * 5% and 7.5% are Area A rates; 8%, 12% and 16% other-area rates; 6% and corporate are neutral. A
+ * distributed enterprise may use both sets. An unstated area cannot exclude anything.
+ */
 function columnFitsArea(column: PartFColumn, area: Form973AreaInput['area']): boolean {
-  if (area === 'DISTRIBUTED') {
+  if (area === 'DISTRIBUTED' || area === null) {
     return true;
   }
   const inAreaA = area === 'AREA_A';
@@ -93,36 +105,46 @@ function columnFitsArea(column: PartFColumn, area: Form973AreaInput['area']): bo
 }
 
 /**
- * Which regime produces a rate column: 5% and 8% the special preferred enterprise; 16% the
- * preferred enterprise; 7.5% a preferred or technological one; 12% the technological one; 6% the
- * special technological one. With no active regime nothing is excluded.
+ * Which regime produces a rate column, by row:
+ *
+ * - row 35 (technological income): 7.5% and 12% a preferred technological enterprise (PTE), 6% a
+ *   special one (SPTE);
+ * - row 36 (preferred income, including income attributed to production): 5% and 8% a special
+ *   preferred enterprise (SPFE), 7.5% and 16% a preferred one (PFE), or מס חברות;
+ * - rows 37 and 38 and the corporate column: always.
+ *
+ * TO CONFIRM WITH THE ACCOUNTANT: a technological enterprise with no preferred regime has no rate
+ * column in row 36 (6% and 12% are crossed out there), so its production-attributed income is
+ * taken to belong in מס חברות. With no active regime nothing is excluded.
  */
-function columnFitsRegime(column: PartFColumn, families: readonly Form973RegimeFamily[]): boolean {
-  if (families.length === 0) {
+function columnFitsRegime(
+  row: PartFRow,
+  column: PartFColumn,
+  families: readonly Form973RegimeFamily[],
+): boolean {
+  if (families.length === 0 || column === 'corp') {
     return true;
   }
   const has = (code: Form973RegimeFamily['code']) => families.some(family => family.code === code);
-  switch (column) {
-    case 'c5':
-    case 'c8': {
-      return has('SPFE');
-    }
-    case 'c16': {
-      return has('PFE');
-    }
-    case 'c7_5': {
-      return has('PFE') || has('PTE');
-    }
-    case 'c12': {
-      return has('PTE');
-    }
-    case 'c6': {
-      return has('SPTE');
-    }
-    default: {
-      return true;
+  if (row === 35) {
+    return column === 'c6' ? has('SPTE') : has('PTE');
+  }
+  if (row === 36) {
+    switch (column) {
+      case 'c5':
+      case 'c8': {
+        return has('SPFE');
+      }
+      case 'c7_5':
+      case 'c16': {
+        return has('PFE');
+      }
+      default: {
+        return true;
+      }
     }
   }
+  return true;
 }
 
 /** The column of a statutory rate (percent), or `null` when the form has no column for it. */
@@ -155,16 +177,18 @@ function entriesOf(amounts: PartFAmounts): { row: PartFRow; column: PartFColumn;
 /**
  * Validates the cells of Part F: only the allowed cells may hold a value (a 0 counts as empty).
  *
- * For each filled cell, the first rule that fails is reported:
+ * For each filled cell, the first of these that fails is reported and the rest are skipped:
  *
  * 1. `disallowedCell`: the form's matrix does not allow the row and column;
  * 2. `rowNotApplicable`: row 35 or 37 for a company with no technological regime;
  * 3. `specialRateWithoutSpte`: the 6% cell of row 35 without a special technological regime;
  * 4. `areaMismatch`: an Area A rate (5%, 7.5%) outside Area A, or an other-area rate (8%, 12%, 16%)
- *    in Area A. A distributed enterprise may use both, and an unstated area counts as "other";
- * 5. `rateRegimeMismatch` (warning): a rate that none of the active regimes produces.
+ *    in Area A. A distributed enterprise may use both;
+ * 5. `rateRegimeMismatch` (warning): a rate that no active regime produces in that row.
  *
- * With no active regime, rules 2 and 5 are skipped (nothing is known to contradict).
+ * With the area unstated (field 2 unanswered), an area-dependent column cannot be checked: it gets
+ * an `areaUnknown` warning, and the regime check still runs. With no active regime, rules 2 and 5
+ * are skipped (nothing is known to contradict).
  */
 export function validatePartF(amounts: PartFAmounts, context: PartFContext): Form973Issue[] {
   const issues: Form973Issue[] = [];
@@ -177,7 +201,9 @@ export function validatePartF(amounts: PartFAmounts, context: PartFContext): For
       issues.push(
         issue('973.partF.disallowedCell', `The form does not allow a value in ${where}.`, id),
       );
-    } else if ((row === 35 || row === 37) && known && !hasTechnologyRegime(regimes)) {
+      continue;
+    }
+    if ((row === 35 || row === 37) && known && !hasTechnologyRegime(regimes)) {
       issues.push(
         issue(
           '973.partF.rowNotApplicable',
@@ -185,7 +211,9 @@ export function validatePartF(amounts: PartFAmounts, context: PartFContext): For
           id,
         ),
       );
-    } else if (row === 35 && column === 'c6' && !hasSpteRegime(regimes)) {
+      continue;
+    }
+    if (row === 35 && column === 'c6' && !hasSpteRegime(regimes)) {
       issues.push(
         issue(
           '973.partF.specialRateWithoutSpte',
@@ -193,19 +221,32 @@ export function validatePartF(amounts: PartFAmounts, context: PartFContext): For
           id,
         ),
       );
-    } else if (!columnFitsArea(column, area.area)) {
+      continue;
+    }
+    if (!columnFitsArea(column, area.area)) {
       issues.push(
         issue(
           '973.partF.areaMismatch',
-          `${where} does not fit the place of activity (${area.area ?? 'not stated'}).`,
+          `${where} does not fit the place of activity (${area.area}).`,
           id,
         ),
       );
-    } else if (known && !columnFitsRegime(column, regimes)) {
+      continue;
+    }
+    if (area.area === null && AREA_DEPENDENT_COLUMNS.has(column)) {
+      issues.push(
+        issue(
+          '973.partF.areaUnknown',
+          `${where} depends on the place of activity, which field 2 does not state.`,
+          id,
+        ),
+      );
+    }
+    if (known && !columnFitsRegime(row, column, regimes)) {
       issues.push(
         issue(
           '973.partF.rateRegimeMismatch',
-          `${where}: none of the active regimes (${regimes.map(family => family.code).join(', ')}) is taxed at ${PART_F_COLUMN_LABELS[column]}.`,
+          `${where}: none of the active regimes (${regimes.map(family => family.code).join(', ')}) is taxed at ${PART_F_COLUMN_LABELS[column]} in that row.`,
           id,
         ),
       );
@@ -221,18 +262,23 @@ export function validatePartF(amounts: PartFAmounts, context: PartFContext): For
  * share is `round(amount × share)`, capped at half the amount, and the other part is the
  * remainder, so the two parts always add up to the rounded amount and the **remainder goes to the
  * larger part**. With equal shares the extra shekel goes to Area A. A negative amount (a loss) is
- * split on its absolute value and keeps its sign.
+ * split on its absolute value and keeps its sign. A share of 0 or 100 puts everything in one part.
  *
- * @param areaAShare the Area A share as a fraction, 0 to 1.
+ * @param areaAPercent the Area A share as a percent, 0 to 100.
+ * @throws RangeError when the share is not a finite number from 0 to 100.
  */
 export function splitByAreaShare(
   amount: number,
-  areaAShare: number,
+  areaAPercent: number,
 ): { areaA: number; other: number } {
+  if (!Number.isFinite(areaAPercent) || areaAPercent < 0 || areaAPercent > 100) {
+    throw new RangeError(`The Area A share must be a percent from 0 to 100, got ${areaAPercent}.`);
+  }
+  const areaAShare = areaAPercent / 100;
   const sign = Math.sign(amount);
   const whole = Math.round(Math.abs(amount));
   const smallerShare = Math.min(areaAShare, 1 - areaAShare);
-  // The epsilon keeps a share like 0.15 of 10 (1.4999999999999998 in floating point) at 1.5.
+  // The epsilon keeps a share like 15% of 10 (1.4999999999999998 in floating point) at 1.5.
   const smaller = Math.min(Math.round(whole * smallerShare + 1e-9), Math.floor(whole / 2));
   const larger = whole - smaller;
   const areaAIsLarger = areaAShare >= 0.5;
@@ -255,11 +301,15 @@ export interface PartFInput {
    */
   specialTaxableIncomeAmount: number;
   /**
-   * The statutory rates (percent) of the regime in each area, from `statutoryTaxRateOf`. A company
-   * in Area A uses `areaA`, outside it `other`, and a distributed one both.
+   * The statutory rates (percent) of the regime in each area, from `statutoryTaxRateOf` (called once
+   * per area). A company in Area A uses `areaA`, outside it (or with the area unstated) `other`,
+   * and a distributed one both.
    */
   statutoryRates: { areaA: number | null; other: number | null };
-  /** Overrides by cell ID (`F.r36.c7_5`, `F.total.c7_5`); only numbers are used. */
+  /**
+   * Overrides by cell ID (`F.r36.c7_5`, `F.total.c7_5`); only numbers are used. Pass them through
+   * `checkOverrides` first to learn about the others.
+   */
   overrides?: Form973CellOverrides;
 }
 
@@ -286,8 +336,15 @@ function setAmount(amounts: PartFAmounts, row: PartFRow, column: PartFColumn, va
  *
  * - **Row 36** = `taxableIncomeAmount`, in the column of the regime's statutory rate (Area A or
  *   other area, from `statutoryRates`). A distributed enterprise splits it between its Area A and
- *   other-area columns by the Area A share (`splitByAreaShare`).
+ *   other-area columns by the Area A share (`splitByAreaShare`; a 0 or 100 share puts it all in one
+ *   column, and Part A warns about it). This assumes all of it is preferred income, which an INFO
+ *   issue says (`defaultAssumesAllPreferred`): finance income, rent and capital gains belong in
+ *   row 38 and need an override.
  * - **Row 38** = the sort code 991 income, in מס חברות.
+ * - A **loss** (negative `taxableIncomeAmount`) gets no default in row 36, only a warning: the loss
+ *   is carried forward and the accountant decides the figures.
+ * - An invalid Area A share is reported by Part A (`distributedShareInvalid`); row 36 is then left
+ *   empty here. A missing share is reported here (`distributedShareMissing`).
  *
  * Amounts are whole shekels (half away from zero). A technological regime makes row 36 the
  * production-attributed income and adds rows 35 and 37, which stage 2 computes: no default is
@@ -378,8 +435,19 @@ function placePreferredIncome(
   input: PartFInput,
   issues: Form973Issue[],
 ): void {
-  const income = finiteOrNull(input.taxableIncomeAmount) ?? 0;
-  if (roundHalfAwayFromZero(income) === 0) {
+  const income = roundHalfAwayFromZero(finiteOrNull(input.taxableIncomeAmount) ?? 0);
+  if (income === 0) {
+    return;
+  }
+  const row36Path = partFCellId(36, 'corp');
+  if (income < 0) {
+    issues.push(
+      issue(
+        '973.partF.lossYear',
+        `The taxable income ${income} is a loss: no default was placed in row 36. The loss is carried forward (form 1214 code 164) and the accountant decides the Part F figures.`,
+        row36Path,
+      ),
+    );
     return;
   }
   const { area, statutoryRates } = input;
@@ -390,7 +458,7 @@ function placePreferredIncome(
         issue(
           '973.partF.noRateColumn',
           `The statutory rate ${rate === null ? '(unknown)' : `${rate}%`} for ${areaName} has no row 36 column, so the amount was not placed.`,
-          partFCellId(36, 'corp'),
+          row36Path,
         ),
       );
       return null;
@@ -398,37 +466,56 @@ function placePreferredIncome(
     return column;
   };
 
+  let placed = false;
   if (area.area === 'DISTRIBUTED') {
-    const share = finiteOrNull(area.areaAShare);
-    if (share === null || share <= 0 || share >= 1) {
+    const share = area.areaAShare;
+    if (share === null || share === undefined) {
       issues.push(
         issue(
           '973.partF.distributedShareMissing',
-          'The Area A share of the distributed enterprise is missing or invalid, so row 36 was not split.',
-          partFCellId(36, 'corp'),
+          'The distributed enterprise has no Area A share, so row 36 was not split.',
+          row36Path,
         ),
       );
       return;
     }
+    if (!Number.isFinite(share) || share < 0 || share > 100) {
+      return; // Part A reports the invalid share.
+    }
     const split = splitByAreaShare(income, share);
-    const areaAColumn = columnFor(statutoryRates.areaA, 'Area A');
-    const otherColumn = columnFor(statutoryRates.other, 'the other area');
-    if (areaAColumn !== null && split.areaA !== 0) {
-      setAmount(computed, 36, areaAColumn, split.areaA);
+    if (split.areaA !== 0) {
+      const column = columnFor(statutoryRates.areaA, 'Area A');
+      if (column !== null) {
+        setAmount(computed, 36, column, split.areaA);
+        placed = true;
+      }
     }
-    if (otherColumn !== null && split.other !== 0) {
-      setAmount(computed, 36, otherColumn, split.other);
+    if (split.other !== 0) {
+      const column = columnFor(statutoryRates.other, 'the other area');
+      if (column !== null) {
+        setAmount(computed, 36, column, split.other);
+        placed = true;
+      }
     }
-    return;
+  } else {
+    const inAreaA = area.area === 'AREA_A';
+    const column = columnFor(
+      inAreaA ? statutoryRates.areaA : statutoryRates.other,
+      inAreaA ? 'Area A' : 'the area outside Area A',
+    );
+    if (column !== null) {
+      setAmount(computed, 36, column, income);
+      placed = true;
+    }
   }
-
-  const inAreaA = area.area === 'AREA_A';
-  const column = columnFor(
-    inAreaA ? statutoryRates.areaA : statutoryRates.other,
-    inAreaA ? 'Area A' : 'the area outside Area A',
-  );
-  if (column !== null) {
-    setAmount(computed, 36, column, roundHalfAwayFromZero(income));
+  if (placed) {
+    issues.push(
+      issue(
+        '973.partF.defaultAssumesAllPreferred',
+        'The default places all taxable income outside sort code 991 in row 36 as preferred income. Finance income, rent and capital gains belong in row 38 (footnote 38): override them if they are in the books.',
+        row36Path,
+      ),
+    );
   }
 }
 
@@ -461,7 +548,8 @@ export const PART_F_RECONCILIATION_TOLERANCE = 1;
 /**
  * Part F total against the books: the form's total taxable income must equal
  * `taxableIncomeAmount + specialTaxableIncome.amount`. A difference above the tolerance is a
- * `973.partF.totalMismatch` warning.
+ * `973.partF.totalMismatch` warning. Its `path` is the pseudo-path `F.total` (all total cells
+ * together), not a layout cell ID.
  */
 export function reconcilePartFTotal(input: PartFReconciliationInput): PartFReconciliation {
   const tolerance = input.tolerance ?? PART_F_RECONCILIATION_TOLERANCE;

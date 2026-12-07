@@ -6,7 +6,7 @@ import {
   reconcilePartFTotal,
   regimeIssues,
   resolveFormLayout,
-  unknownOverrideIssues,
+  checkOverrides,
   validatePartF,
   type Form973DevelopmentArea,
   type Form973Issue,
@@ -34,7 +34,7 @@ const partF = (overrides: Partial<PartFInput>) => buildPartF(partFInput(override
 const validateF = (
   amounts: PartFAmounts,
   regimes: Form973RegimeFamily[] = [PFE],
-  area: Form973DevelopmentArea = 'OTHER',
+  area: Form973DevelopmentArea | null = 'OTHER',
 ) =>
   validatePartF(amounts, { regimes, area: { area } });
 
@@ -50,8 +50,12 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     fail: () => regimeIssues([]),
   },
   '973.override.unknownCell': {
-    pass: () => unknownOverrideIssues(FORM_LAYOUT_2021_10.cells, { 'A.companyName': 'שם אחר' }),
-    fail: () => unknownOverrideIssues(FORM_LAYOUT_2021_10.cells, { 'A.noSuchCell': 1 }),
+    pass: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'A.companyName': 'שם אחר' }).issues,
+    fail: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'A.noSuchCell': 1 }).issues,
+  },
+  '973.override.invalidValue': {
+    pass: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'E.r31.baseline': 5 }).issues,
+    fail: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'E.r31.baseline': 'מעל 75' }).issues,
   },
   '973.partA.identityMissing': {
     pass: () => partA({}),
@@ -66,8 +70,12 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     fail: () => partA({ area: { area: null } }),
   },
   '973.partA.distributedShareInvalid': {
-    pass: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 0.4 } }),
-    fail: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 1.5 } }),
+    pass: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }),
+    fail: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 150 } }),
+  },
+  '973.partA.distributedShareDegenerate': {
+    pass: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }),
+    fail: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 100 } }),
   },
   '973.partA.competitiveUnanswered': {
     pass: () => partA({ competitive: { direct: true, indirectOverride: null } }),
@@ -121,13 +129,25 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     pass: () => validateF({ 36: { c16: 100 } }, [PFE], 'OTHER'),
     fail: () => validateF({ 36: { c16: 100 } }, [PFE], 'AREA_A'),
   },
+  '973.partF.areaUnknown': {
+    pass: () => validateF({ 36: { c16: 100 } }, [PFE], 'OTHER'),
+    fail: () => validateF({ 36: { c16: 100 } }, [PFE], null),
+  },
   '973.partF.rateRegimeMismatch': {
     pass: () => validateF({ 36: { c5: 100 } }, [SPFE], 'AREA_A'),
     fail: () => validateF({ 36: { c5: 100 } }, [PFE], 'AREA_A'),
   },
   '973.partF.distributedShareMissing': {
-    pass: () => partF({ area: { area: 'DISTRIBUTED', areaAShare: 0.4 } }),
+    pass: () => partF({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }),
     fail: () => partF({ area: { area: 'DISTRIBUTED', areaAShare: null } }),
+  },
+  '973.partF.lossYear': {
+    pass: () => partF({}),
+    fail: () => partF({ taxableIncomeAmount: -5000 }),
+  },
+  '973.partF.defaultAssumesAllPreferred': {
+    pass: () => partF({ taxableIncomeAmount: 0 }),
+    fail: () => partF({}),
   },
   '973.partF.noRateColumn': {
     pass: () => partF({}),

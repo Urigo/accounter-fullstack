@@ -60,11 +60,15 @@ export interface Form973RegimeFamily {
 export type Form973DevelopmentArea = 'AREA_A' | 'OTHER' | 'DISTRIBUTED';
 
 /**
- * Development area with the share of the income earned in Area A. `areaAShare` is a **fraction**
- * (0.35 = 35%), strictly between 0 and 1, and only meaningful for `DISTRIBUTED`.
+ * Development area with the share of the income earned in Area A. `areaAShare` is a **percent**
+ * from 0 to 100 (35 = 35%), the unit of the database and GraphQL, and only meaningful for
+ * `DISTRIBUTED`. 0 and 100 are legal but degenerate (not really distributed).
  */
 export interface Form973AreaInput {
-  /** `null` = not stated; treated as outside Area A, like `statutoryTaxRateOf` does. */
+  /**
+   * `null` = not stated. The default Part F split then assumes outside Area A, like
+   * `statutoryTaxRateOf` does, while the area-dependent rate columns cannot be checked.
+   */
   area: Form973DevelopmentArea | null;
   areaAShare?: number | null;
 }

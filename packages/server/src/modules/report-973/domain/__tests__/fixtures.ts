@@ -33,7 +33,7 @@ export function partAInput(overrides: Partial<PartAInput> = {}): PartAInput {
       incorporationDate: '2015-03-01',
     },
     area: { area: 'OTHER' },
-    approval: { status: 'NONE', authority: null, date: null },
+    approval: { status: 'NONE', authority: null },
     vcInvestmentYear: null,
     competitive: { direct: false, indirectOverride: null },
     groupRevenueBillions: null,
