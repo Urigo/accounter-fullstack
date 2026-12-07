@@ -3,7 +3,9 @@
  * database, provider or GraphQL imports. See `docs/form-973/plan.md`.
  */
 export * from './cells.js';
+export * from './declaration.js';
 export * from './form-layout.js';
+export * from './form.js';
 export * from './part-a.js';
 export * from './part-e.js';
 export * from './part-f.js';

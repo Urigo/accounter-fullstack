@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildForm973,
+  CHECKBOX_CHECKED,
+  PART_A_CELLS,
+  type Form973Input,
+  type Form973RegimeFamily,
+} from '../index.js';
+import { partAInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
+
+/** A preferred enterprise outside Area A in 2024, built from the part fixtures. */
+function input(overrides: Partial<Form973Input> = {}): Form973Input {
+  const { taxYear, regimes, area, ...partA } = partAInput();
+  const { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates } = partFInput();
+  void regimes;
+  return {
+    taxYear,
+    regimes: [PFE],
+    area,
+    partA,
+    partE: partEInput().rows,
+    partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates },
+    declaration: { signerName: 'דנה דוגמה', signerRole: 'מנהלת כספים', signedOn: '2025-07-01' },
+    ...overrides,
+  };
+}
+
+const ids = (cells: readonly { id: string }[]) => cells.map(cell => cell.id);
+
+describe('buildForm973', () => {
+  it('builds the whole stage 1 form from one input', () => {
+    const form = buildForm973(input());
+    expect(form.taxYear).toBe(2024);
+    expect(form.version).toBe('2021-10');
+    expect(form.applicableParts.parts.A).toBe('AVAILABLE');
+    expect(form.applicableParts.parts.B).toBe('NOT_APPLICABLE');
+    expect(form.issues.map(found => found.ruleId)).toEqual([
+      '973.partF.defaultAssumesAllPreferred',
+    ]);
+    expect(form.cells).toEqual([
+      ...form.parts.A,
+      ...form.parts.E,
+      ...form.parts.F,
+      ...form.parts.DECLARATION,
+    ]);
+  });
+
+  it('has the title year, Part A, 16 Part E cells, Part F and the declaration', () => {
+    const form = buildForm973(input());
+    expect(form.parts.A[0]).toMatchObject({ id: 'A.taxYear', value: 2024 });
+    expect(form.parts.A).toHaveLength(1 + 5 + 2 + 2 + 2 + 2 + 2 + 1);
+    expect(form.parts.E).toHaveLength(16);
+    expect(ids(form.parts.F)).toEqual([
+      'F.r36.c16',
+      'F.r38.corp',
+      'F.total.c16',
+      'F.total.corp',
+    ]);
+    expect(ids(form.parts.DECLARATION)).toEqual([
+      'DECLARATION.date',
+      'DECLARATION.name',
+      'DECLARATION.role',
+    ]);
+    expect(form.parts.DECLARATION[0]?.value).toBe('01/07/2025');
+  });
+
+  it('exposes the derived figures and the reconciliation', () => {
+    const form = buildForm973(input());
+    expect(form.partE?.[31]).toMatchObject({ baseline: 11, year: 20 });
+    expect(form.partF).toEqual({
+      amounts: { 36: { c16: 1_000_000 }, 38: { corp: 100_000 } },
+      totals: { c16: 1_000_000, corp: 100_000 },
+      grandTotal: 1_100_000,
+    });
+    expect(form.reconciliation).toMatchObject({ expected: 1_100_000, withinTolerance: true });
+  });
+
+  it('shares the development area between Parts A and F', () => {
+    const form = buildForm973(input({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }));
+    expect(form.parts.A.find(cell => cell.id === PART_A_CELLS.areaA)?.value).toBe(CHECKBOX_CHECKED);
+    expect(form.partF?.amounts[36]).toEqual({ c7_5: 400_000, c16: 600_000 });
+  });
+
+  it('reports an unknown tax year and builds no cells', () => {
+    const form = buildForm973(input({ taxYear: 2010 }));
+    expect(form.version).toBeNull();
+    expect(form.cells).toEqual([]);
+    expect(form.partE).toBeNull();
+    expect(form.partF).toBeNull();
+    expect(form.reconciliation).toBeNull();
+    expect(form.issues.map(found => found.ruleId)).toEqual(['973.version.unknownYear']);
+    expect(form.applicableParts.parts.A).toBe('AVAILABLE');
+  });
+
+  it('adds the regime issue when no regime is active', () => {
+    const form = buildForm973(input({ regimes: [] }));
+    expect(form.issues.map(found => found.ruleId)).toContain('973.regime.noneActive');
+    expect(form.applicableParts.noRegime).toBe(true);
+  });
+
+  it('orders the issues: year, regime, overrides, A, E, F, reconciliation', () => {
+    const form = buildForm973(
+      input({
+        regimes: [],
+        overrides: { 'A.nope': 1 },
+        area: { area: null },
+        partE: partEInput({ 31: { baselineYear1: 0, baselineYear2: 0, taxYear: 5 } }).rows,
+        partF: { ...input().partF, taxableIncomeAmount: -5 },
+      }),
+    );
+    expect(form.issues.map(found => found.ruleId)).toEqual([
+      '973.regime.noneActive',
+      '973.override.unknownCell',
+      '973.partA.areaUnanswered',
+      '973.partE.zeroBaseline',
+      '973.partF.lossYear',
+      '973.partF.totalMismatch',
+    ]);
+  });
+
+  describe('overrides', () => {
+    it('apply across Parts A, E, F and the declaration', () => {
+      const form = buildForm973(
+        input({
+          overrides: {
+            'A.address': 'כתובת אחרת',
+            'E.r31.baseline': 10,
+            'F.r36.c16': 900_000,
+            'DECLARATION.name': 'שם אחר',
+          },
+        }),
+      );
+      const byId = new Map(form.cells.map(cell => [cell.id, cell]));
+      expect(byId.get('A.address')).toMatchObject({ value: 'כתובת אחרת', source: 'OVERRIDE' });
+      expect(byId.get('E.r31.baseline')).toMatchObject({ value: 10, source: 'OVERRIDE' });
+      expect(byId.get('E.r31.changeAmount')?.value).toBe(10);
+      expect(byId.get('F.r36.c16')).toMatchObject({ value: 900_000, source: 'OVERRIDE' });
+      expect(byId.get('DECLARATION.name')).toMatchObject({ value: 'שם אחר', source: 'OVERRIDE' });
+      expect(form.reconciliation?.difference).toBe(-100_000);
+      expect(form.issues.map(found => found.ruleId)).toContain('973.partF.totalMismatch');
+    });
+
+    it('report invalid ones and ignore them', () => {
+      const form = buildForm973(
+        input({ overrides: { 'E.r31.baseline': 'מעל 75', 'F.r36.c16': 'x', 'A.nope': 1 } }),
+      );
+      expect(form.cells.every(cell => cell.source !== 'OVERRIDE')).toBe(true);
+      expect(form.issues.map(found => found.ruleId)).toEqual([
+        '973.override.invalidValue',
+        '973.override.invalidValue',
+        '973.override.unknownCell',
+        '973.partF.defaultAssumesAllPreferred',
+      ]);
+    });
+
+    it('accept boolean-ish text on a checkbox', () => {
+      const form = buildForm973(input({ overrides: { [PART_A_CELLS.areaA]: 'true' } }));
+      expect(form.parts.A.find(cell => cell.id === PART_A_CELLS.areaA)).toMatchObject({
+        value: CHECKBOX_CHECKED,
+        source: 'OVERRIDE',
+      });
+      expect(form.issues.map(found => found.ruleId)).not.toContain('973.override.invalidValue');
+    });
+  });
+
+  describe('regime families', () => {
+    const families: [string, Form973RegimeFamily[]][] = [
+      ['PFE', [PFE]],
+      ['SPFE', [SPFE]],
+      ['PTE', [PTE]],
+      ['SPTE', [SPTE]],
+    ];
+
+    it.each(families)('%s builds a form with the matching applicability', (_name, regimes) => {
+      const form = buildForm973(
+        input({
+          regimes,
+          partA: { ...input().partA, groupRevenueBillions: 12 },
+          partF: { ...input().partF, statutoryRates: { areaA: 5, other: 8 } },
+        }),
+      );
+      const technology = regimes.some(family => family.technology);
+      expect(form.applicableParts.parts.B).toBe(technology ? 'NOT_YET_COMPUTED' : 'NOT_APPLICABLE');
+      expect(form.applicableParts.partFRows[35]).toBe(
+        technology ? 'NOT_YET_COMPUTED' : 'NOT_APPLICABLE',
+      );
+      expect(form.parts.E).toHaveLength(16);
+      expect(form.issues.map(found => found.ruleId).includes('973.partF.technologyRowsPending')).toBe(
+        technology,
+      );
+    });
+  });
+});
