@@ -126,7 +126,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   },
   {
     accessorKey: 'taxCategory.taxCategory.name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Tax Category / Trip" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Classification" />,
     // The business trip, when the charge belongs to one, is a line under the tax category; so is
     // a bank deposit charge's deposit, or a warning when it is not assigned to one yet.
     cell: ({ row }) =>

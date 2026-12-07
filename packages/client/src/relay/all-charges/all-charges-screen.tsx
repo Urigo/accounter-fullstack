@@ -23,6 +23,7 @@ import {
   ChargesFilters,
   useChargesFilter,
 } from '../../components/charges/charges-filters/index.js';
+import { Tooltip } from '../../components/common/tooltip.js';
 import { PageLayout } from '../../components/layout/page-layout.js';
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.js';
@@ -88,6 +89,8 @@ const AllChargesScreen = (): ReactElement => {
 
   const [attempt, setAttempt] = useState(0);
   const filtersHeight = useHeightVariable('--charges-filters-height');
+  const [listActions, setListActions] = useState<HTMLElement | null>(null);
+  const expandLabel = isAllOpened ? 'Collapse all charges' : 'Expand all charges';
 
   // The filters and the list's actions sit above the list, so the footer bar has nothing to show.
   useEffect(() => {
@@ -113,14 +116,26 @@ const AllChargesScreen = (): ReactElement => {
             initiallyOpened={!isFilterApplied}
             variant="bar"
           />
-          <Button variant="outline" size="sm" onClick={(): void => setIsAllOpened(i => !i)}>
-            {isAllOpened ? (
-              <PanelTopClose className="size-4" />
-            ) : (
-              <PanelTopOpen className="size-4" />
-            )}
-            {isAllOpened ? 'Collapse all' : 'Expand all'}
-          </Button>
+          <div className="flex items-center gap-2">
+            {/* The list puts its CSV download here: it knows which charges are loaded and
+                selected. */}
+            <div ref={setListActions} className="contents" />
+            <Tooltip content={expandLabel} asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={expandLabel}
+                aria-pressed={isAllOpened}
+                onClick={(): void => setIsAllOpened(i => !i)}
+              >
+                {isAllOpened ? (
+                  <PanelTopClose className="size-4" />
+                ) : (
+                  <PanelTopOpen className="size-4" />
+                )}
+              </Button>
+            </Tooltip>
+          </div>
         </div>
         {isFilterApplied ? (
           // A list that failed to load says so in place, with a way to try again. A new filter
@@ -137,6 +152,7 @@ const AllChargesScreen = (): ReactElement => {
                 rowSelection={rowSelection}
                 onRowSelectionChange={setRowSelection}
                 isAllOpened={isAllOpened}
+                actionsContainer={listActions}
               />
             </Suspense>
           </ErrorBoundary>
@@ -170,6 +186,8 @@ type FilteredChargesProps = {
   rowSelection: RowSelectionState;
   onRowSelectionChange: React.Dispatch<React.SetStateAction<RowSelectionState>>;
   isAllOpened: boolean;
+  /** Where the list puts its actions that sit in the screen's filters bar. */
+  actionsContainer: HTMLElement | null;
   /** Receives the list's handle while it is mounted. */
   onListHandle?: (handle: ChargesListHandle | null) => void;
 };
