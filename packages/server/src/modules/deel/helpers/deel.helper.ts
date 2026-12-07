@@ -31,7 +31,7 @@ import type {
   IUpdateDeelInvoiceRecordsParams,
 } from '../types.js';
 
-const DEEL_BUSINESS_ID = '8d34f668-7233-4ce3-9c9c-82550b0839ff'; // TODO: replace with DB based business id
+export const DEEL_BUSINESS_ID = '8d34f668-7233-4ce3-9c9c-82550b0839ff'; // TODO: replace with DB based business id
 
 export function isDeelDocument(document: IGetDocumentsByChargeIdResult): boolean {
   const isDeelSide =

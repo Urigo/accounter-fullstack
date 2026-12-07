@@ -10,6 +10,7 @@ import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
@@ -18,10 +19,12 @@ import { ProviderCredentialsProvider } from '../../provider-credentials/provider
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../types.js';
+import { loadDeelPaymentMergeCandidates } from './load-deel-payment-candidates.helper.js';
 import {
   buildMergeChargesByTransactionReferencePlan,
   type MergeChargePlan,
 } from './merge-charges-by-reference.helper.js';
+import { buildDeelPaymentMergePlans } from './merge-deel-payments.helper.js';
 import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
 
 export type ManualAutomationEventProto =
@@ -117,8 +120,11 @@ export async function* runManualAutomations(
     ['MERGE_CHARGES_BY_REFERENCE', mergeChargesByReference],
     ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
-    // last, so a Deel failure (API, credentials, unknown contract) never blocks the fix-ups
+    // the Deel steps come after the fix-ups, so a Deel failure (API, credentials, unknown
+    // contract) never blocks them
     ['FETCH_DEEL_DOCUMENTS', fetchDeelDocuments],
+    // after the pull, so the receipts it files are matched in the same run. A failed pull skips it
+    ['MERGE_DEEL_PAYMENT_CHARGES', mergeDeelPaymentCharges],
   ];
 
   let failed = false;
@@ -188,6 +194,45 @@ async function* mergeSwiftCharges(
   return yield* executeMergePlans(injector, plans, fees, chargeById, []);
 }
 
+/**
+ * Merges each charge that holds a Deel payment receipt with the charge of the bank transfer that
+ * paid it, keeping the receipt's charge. Only one-to-one matches are merged; the ambiguous ones are
+ * reported as errors (see `buildDeelPaymentMergePlans`).
+ */
+async function* mergeDeelPaymentCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const credentials = await injector.get(ProviderCredentialsProvider).getDeelCredentials();
+  if (!credentials?.apiToken) {
+    return { affectedCount: 0, errors: [], state: 'NOT_CONFIGURED' };
+  }
+
+  const { receipts, transfers, transferTransactions } = await loadDeelPaymentMergeCandidates(
+    injector,
+    ownerId,
+  );
+  const { plans, skipped } = buildDeelPaymentMergePlans(receipts, transfers);
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  return yield* executeMergePlans(
+    injector,
+    plans,
+    transferTransactions,
+    chargeById,
+    skipped,
+    executeMergePlanInTransaction,
+  );
+}
+
+type MergePlanExecutor = (
+  injector: Injector,
+  plan: MergeChargePlan,
+  chargeById: Map<string, IGetChargesByIdsResult>,
+) => Promise<{ baseCharge: IGetChargesByIdsResult | undefined; approvalError?: string }>;
+
 /** Runs merge plans one by one, yielding each merge; a failed plan is reported, not thrown. */
 async function* executeMergePlans(
   injector: Injector,
@@ -195,6 +240,7 @@ async function* executeMergePlans(
   transactions: readonly SnapshotTransaction[],
   chargeById: Map<string, IGetChargesByIdsResult>,
   errors: readonly string[],
+  executePlan: MergePlanExecutor = executeReferenceMergePlan,
 ): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
   const stepErrors = [...errors];
   let mergedCount = 0;
@@ -206,9 +252,9 @@ async function* executeMergePlans(
       transactions,
       chargeById,
     );
-    let merge: Awaited<ReturnType<typeof executeReferenceMergePlan>>;
+    let merge: Awaited<ReturnType<MergePlanExecutor>>;
     try {
-      merge = await executeReferenceMergePlan(injector, plan, chargeById);
+      merge = await executePlan(injector, plan, chargeById);
     } catch (error) {
       stepErrors.push(
         `Failed to merge reference "${plan.reference}" into charge ID=${plan.baseChargeId}: ${errorMessage(error)}`,
@@ -332,6 +378,29 @@ async function executeReferenceMergePlan(
       baseCharge: chargeById.get(baseChargeId),
       approvalError: `Merged reference "${reference}" into charge ID=${baseChargeId}, but failed to flag it for accountant review: ${errorMessage(error)}`,
     };
+  }
+  return { baseCharge: chargeById.get(baseChargeId) };
+}
+
+/**
+ * Merges the plan's charges into its base charge and re-flags the charges for accountant review in
+ * one transaction: if either fails, neither is kept, and the plan is reported as not merged.
+ */
+async function executeMergePlanInTransaction(
+  injector: Injector,
+  { baseChargeId, chargeIdsToMerge }: MergeChargePlan,
+  chargeById: Map<string, IGetChargesByIdsResult>,
+): Promise<{ baseCharge: IGetChargesByIdsResult | undefined }> {
+  const degradedCharges = await injector.get(TenantAwareDBClient).transaction(async () => {
+    await mergeChargesExecutor(chargeIdsToMerge, baseChargeId, injector);
+    // the merged charges are deleted by now, so only the base charge can be degraded; they are
+    // passed too, as records moved out of them
+    return degradeChargesAccountantApproval(injector, [baseChargeId, ...chargeIdsToMerge]);
+  });
+  const degradedBaseCharge = degradedCharges.get(baseChargeId);
+  if (degradedBaseCharge) {
+    // keep the cached charge in sync with its fresh (PENDING) state
+    chargeById.set(baseChargeId, degradedBaseCharge);
   }
   return { baseCharge: chargeById.get(baseChargeId) };
 }

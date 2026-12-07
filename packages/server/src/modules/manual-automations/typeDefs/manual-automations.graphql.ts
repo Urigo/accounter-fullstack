@@ -28,6 +28,8 @@ export default gql`
     MERGE_SWIFT_CHARGES
     FILL_CREDITCARD_DEBIT_DATES
     FETCH_DEEL_DOCUMENTS
+    " merge each charge that holds a Deel payment receipt with the charge of the bank transfer that paid it "
+    MERGE_DEEL_PAYMENT_CHARGES
   }
 
   " manual automation step state "
@@ -57,9 +59,9 @@ export default gql`
     transaction: Transaction!
   }
 
-  " charges merged by the manual automations: by shared transaction reference, or a SWIFT fee charge into its transfer charge "
+  " charges merged by the manual automations: by shared transaction reference, a SWIFT fee charge into its transfer charge, or a bank transfer charge into the Deel payment charge it paid "
   type ChargesMergedByReference {
-    " the shared transaction reference, or the SWIFT reference "
+    " the shared transaction reference, the SWIFT reference, or the Deel payment ID "
     reference: String!
     " the charge that was kept, and now holds the merged charges' data "
     baseCharge: Charge!

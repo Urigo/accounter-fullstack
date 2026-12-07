@@ -289,7 +289,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, fill missing credit card debit dates, and pull Deel documents';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -311,11 +311,35 @@ export function ManualAutomationsView({
   adminBusinessId,
   canRun = true,
 }: ManualAutomationsViewProps): ReactElement {
-  const { steps, flaggedFees, mergedCharges, swiftMerges, filledDebitDates, deelCharges } = useMemo(
-    () => groupAutomationEvents(events),
-    [events],
-  );
+  const {
+    steps,
+    flaggedFees,
+    mergedCharges,
+    swiftMerges,
+    filledDebitDates,
+    deelCharges,
+    deelPaymentMerges,
+  } = useMemo(() => groupAutomationEvents(events), [events]);
   const hasRun = running || events.length > 0;
+  const deelNotConfiguredHint = (
+    <>
+      Deel isn&apos;t connected for this business.
+      {adminBusinessId && (
+        <>
+          {' '}
+          <Link
+            to={{
+              pathname: ROUTES.BUSINESSES.DETAIL(adminBusinessId),
+              search: '?tab=admin-config',
+            }}
+            className="text-primary hover:underline"
+          >
+            Connect it in Admin Config
+          </Link>
+        </>
+      )}
+    </>
+  );
 
   if (!canRun) {
     return (
@@ -387,27 +411,17 @@ export function ManualAutomationsView({
             title="Deel documents pulled"
             step={steps[ManualAutomationStep.FetchDeelDocuments]}
             itemsCount={deelCharges.length}
-            notConfiguredHint={
-              <>
-                Deel isn&apos;t connected for this business.
-                {adminBusinessId && (
-                  <>
-                    {' '}
-                    <Link
-                      to={{
-                        pathname: ROUTES.BUSINESSES.DETAIL(adminBusinessId),
-                        search: '?tab=admin-config',
-                      }}
-                      className="text-primary hover:underline"
-                    >
-                      Connect it in Admin Config
-                    </Link>
-                  </>
-                )}
-              </>
-            }
+            notConfiguredHint={deelNotConfiguredHint}
           >
             <DeelChargesTable charges={deelCharges} />
+          </StepCard>
+          <StepCard
+            title="Bank transfers merged into their Deel payments"
+            step={steps[ManualAutomationStep.MergeDeelPaymentCharges]}
+            itemsCount={deelPaymentMerges.length}
+            notConfiguredHint={deelNotConfiguredHint}
+          >
+            <MergedChargesTable merges={deelPaymentMerges} referenceHeader="Deel payment" />
           </StepCard>
         </div>
       ) : (
