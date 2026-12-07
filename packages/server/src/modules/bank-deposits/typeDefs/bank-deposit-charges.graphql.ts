@@ -14,6 +14,11 @@ export default gql`
     error: String
   }
 
+  extend type BankDepositCharge {
+    " The bank deposit this charge is assigned to. Null until the charge is assigned to one "
+    deposit: BankDeposit
+  }
+
   extend type Mutation {
     assignChargeToDeposit(chargeId: UUID!, depositId: String!): BankDeposit!
       @requiresAuth

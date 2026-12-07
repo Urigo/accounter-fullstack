@@ -65,6 +65,12 @@ export const chargeRowsFragment = graphql`
         name
       }
     }
+    ... on BankDepositCharge {
+      deposit {
+        id
+        name
+      }
+    }
     metadata {
       transactionsCount
       documentsCount
@@ -276,6 +282,14 @@ export function toChargeRow(
     businessTrip:
       charge.__typename === 'BusinessTripCharge' && charge.businessTrip
         ? { id: charge.businessTrip.id, name: charge.businessTrip.name }
+        : undefined,
+    bankDeposit:
+      charge.__typename === 'BankDepositCharge'
+        ? {
+            deposit: charge.deposit
+              ? { id: charge.deposit.id, name: charge.deposit.name }
+              : undefined,
+          }
         : undefined,
     moreInfo: {
       chargeId: charge.id,

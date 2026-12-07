@@ -72,6 +72,17 @@ export const bankDepositChargesResolvers: BankDepositsModule.Resolvers = {
       }
     },
   },
+  BankDepositCharge: {
+    deposit: async (charge, _, { injector }) => {
+      try {
+        return await injector
+          .get(BankDepositChargesProvider)
+          .getBankDepositByChargeIdLoader.load(charge.id);
+      } catch (e) {
+        throw errorSimplifier('Error fetching deposit of charge', e);
+      }
+    },
+  },
   Mutation: {
     assignChargeToDeposit: async (_, { chargeId, depositId }, { injector }) => {
       try {
