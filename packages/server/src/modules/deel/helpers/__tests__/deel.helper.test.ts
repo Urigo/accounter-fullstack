@@ -1,8 +1,14 @@
+import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
-import type { Invoice } from '../../../app-providers/deel/schemas.js';
+import { DeelClientProvider } from '../../../app-providers/deel/deel-client.provider.js';
+import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
+import { DeelInvoicesProvider } from '../../providers/deel-invoices.provider.js';
 import {
   convertMatchToDeelInvoiceRecord,
+  fetchReceipts,
+  getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
+  getReceiptContractIds,
   matchInvoicesWithPayments,
   type DecoratedPaymentBreakdown,
   type DeelInvoiceMatch,
@@ -136,5 +142,98 @@ describe('convertMatchToDeelInvoiceRecord', () => {
 
   it("links a worker's invoice to their contract", () => {
     expect(convertMatchToDeelInvoiceRecord(match({}), 'document-1').contractId).toBe('contract-1');
+  });
+
+  it('keeps the Deel fee, VAT total and recipient legal entity Deel sends', () => {
+    const record = convertMatchToDeelInvoiceRecord(
+      match({
+        deel_fee: '12.50',
+        vat_total: '21.00',
+        recipient_legal_entity_id: '00000000-0000-4000-8000-000000000001',
+      }),
+      'document-1',
+    );
+    expect(record).toMatchObject({
+      deelFee: '12.50',
+      vatTotal: '21.00',
+      recipientLegalEntityId: '00000000-0000-4000-8000-000000000001',
+    });
+  });
+
+  it('stores a missing Deel fee as 0 and a missing recipient legal entity as null', () => {
+    const record = convertMatchToDeelInvoiceRecord(
+      match({ deel_fee: null, vat_total: null, recipient_legal_entity_id: undefined }),
+      'document-1',
+    );
+    expect(record).toMatchObject({
+      deelFee: '0.00',
+      vatTotal: null,
+      recipientLegalEntityId: null,
+    });
+  });
+});
+
+describe('getReceiptContractIds', () => {
+  it("collects each worker contract a receipt paid, once, without Deel's fees", () => {
+    const matches = [
+      match({ id: 'a', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
+      match({ id: 'b', contract_id: 'contract-2', breakdown_receipt_id: 'r-1' }),
+      match({ id: 'c', contract_id: 'contract-1', breakdown_receipt_id: 'r-1' }),
+      match({ id: 'd', contract_id: null, breakdown_receipt_id: 'r-1' }),
+      match({ id: 'e', contract_id: 'contract-3', breakdown_receipt_id: 'r-2' }),
+      { ...feeRow, contract_id: 'contract-4', breakdown_receipt_id: 'r-1' },
+    ];
+
+    expect(getReceiptContractIds(matches, 'r-1')).toEqual(['contract-1', 'contract-2']);
+    expect(getReceiptContractIds(matches, 'r-3')).toEqual([]);
+  });
+});
+
+describe('getChargeMatchesForPayments', () => {
+  it("maps a charged receipt's invoices through its breakdown and lists the receipts without a charge", async () => {
+    const receipts = [
+      { id: 'r-old', status: 'paid' },
+      { id: 'r-new', status: 'paid' },
+    ] as PaymentReceipts[];
+    const breakdowns = [
+      { invoice_id: 'invoice-a', receipt_id: 'r-old' },
+      { invoice_id: 'invoice-b', receipt_id: 'r-new' },
+    ] as DecoratedPaymentBreakdown[];
+    const invoicesProvider = {
+      getReceiptToCharge: async () => new Map([['r-old', 'charge-1']]),
+    };
+    const injector = {
+      get: (token: unknown) => (token === DeelInvoicesProvider ? invoicesProvider : undefined),
+    } as unknown as Injector;
+
+    const { invoiceChargeMap, newReceipts } = await getChargeMatchesForPayments(
+      injector,
+      receipts,
+      breakdowns,
+    );
+
+    expect([...invoiceChargeMap]).toEqual([['invoice-a', 'charge-1']]);
+    expect(newReceipts.map(r => r.id)).toEqual(['r-new']);
+  });
+});
+
+describe('fetchReceipts', () => {
+  const receipt = (id: string, status: string) => ({ id, status }) as PaymentReceipts;
+
+  it('skips receipts that are not paid yet', async () => {
+    const deelClient = {
+      getPaymentReceipts: async () => [
+        receipt('r-paid', 'paid'),
+        receipt('r-processing', 'processing'),
+        receipt('r-unknown', 'some_new_status'),
+      ],
+    };
+    const injector = {
+      get: (token: unknown) => (token === DeelClientProvider ? deelClient : undefined),
+    } as unknown as Injector;
+
+    const receipts = await fetchReceipts(injector);
+
+    expect(receipts.map(r => r.id)).toEqual(['r-paid']);
   });
 });

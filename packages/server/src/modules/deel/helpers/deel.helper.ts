@@ -11,7 +11,6 @@ import type { LedgerProto, StrictLedgerProto } from '../../../shared/types/index
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { DeelClientProvider } from '../../app-providers/deel/deel-client.provider.js';
 import type {
-  DeelWorker,
   Invoice,
   PaymentBreakdownRecord,
   PaymentReceipts,
@@ -205,7 +204,8 @@ export async function uploadDeelInvoice(
       date: utcDateToTimelessDate(new Date(match.issued_at)),
       amount: Number(match.breakdown_total_payment_currency),
       currencyCode: match.breakdown_payment_currency as Currency,
-      vat: Number(match.vat_total),
+      // Deel documents the VAT total as nullable; a missing total is recorded as no VAT
+      vat: Number(match.vat_total ?? 0),
       chargeId,
       vatReportDateOverride: null,
       noVatAmount: null,
@@ -235,7 +235,7 @@ export async function uploadDeelInvoice(
   }
 }
 
-function nullifyEmptyStrings(raw: string) {
+function nullifyEmptyStrings(raw: string | null) {
   return raw === '' ? null : raw;
 }
 
@@ -283,7 +283,8 @@ export function convertMatchToDeelInvoiceRecord(
     createdAt: match.created_at,
     currency: match.currency as Currency,
     deductions: match.breakdown_deductions,
-    deelFee: match.deel_fee,
+    // Deel documents the fee as optional and nullable, but the column is required: no fee is 0
+    deelFee: match.deel_fee ?? '0.00',
     documentId,
     documentType: match.document_type,
     dueDate: match.due_date,
@@ -309,7 +310,7 @@ export function convertMatchToDeelInvoiceRecord(
     vatPercentage: nullifyEmptyStrings(match.vat_percentage),
     vatTotal: match.vat_total,
     work: match.breakdown_work,
-    recipientLegalEntityId: match.recipient_legal_entity_id,
+    recipientLegalEntityId: match.recipient_legal_entity_id ?? null,
   };
 }
 
@@ -347,11 +348,29 @@ export function convertMatchToPartialDeelInvoiceRecord(
   return updateParams;
 }
 
+/**
+ * The worker contracts a payment receipt paid: the contracts of the invoices matched to it, without
+ * Deel's own fees. Deel's payment receipts used to list their workers; since API version 2026-07-06
+ * they come from the payment breakdown, which the matches are built from.
+ */
+export function getReceiptContractIds(matches: DeelInvoiceMatch[], receiptId: string): string[] {
+  const contractIds = new Set<string>();
+  for (const match of matches) {
+    if (match.breakdown_receipt_id !== receiptId) {
+      continue;
+    }
+    const contractId = nullifyFeeInvoices(match.breakdown_contract_type, match.contract_id);
+    if (contractId) {
+      contractIds.add(contractId);
+    }
+  }
+  return Array.from(contractIds);
+}
+
 export async function getDeelChargeDescription(
   injector: Injector,
-  workers?: DeelWorker[],
+  contractIds: string[],
 ): Promise<string> {
-  const contractIds = (workers?.map(w => w.contract_id).filter(id => !!id) as string[]) ?? [];
   const contracts = await injector
     .get(DeelContractsProvider)
     .getEmployeeByContractIdLoader.loadMany(contractIds)
@@ -431,10 +450,14 @@ export async function fetchAndFilterInvoices(injector: Injector) {
   }
 }
 
+/**
+ * The paid Deel payment receipts. A receipt that is still processing is not a completed payment:
+ * it is skipped, and its invoices stay unmatched until a later sync finds it paid.
+ */
 export async function fetchReceipts(injector: Injector) {
   try {
-    const res = await injector.get(DeelClientProvider).getPaymentReceipts(); // TODO: use PERIOD_IN_MONTHS
-    return res.data.rows;
+    const receipts = await injector.get(DeelClientProvider).getPaymentReceipts(); // TODO: use PERIOD_IN_MONTHS
+    return receipts.filter(receipt => receipt.status === 'paid');
   } catch (error) {
     const message = 'Error fetching Deel receipts';
     console.error(`${message}: ${error}`);
@@ -584,14 +607,13 @@ export async function getChargeMatchesForPayments(
   const newReceipts: PaymentReceipts[] = [];
 
   receipts.map(receipt => {
-    const chargeId = receiptChargeMap.get(receipt.id);
-    if (chargeId) {
-      receipt.invoices?.map(invoice => invoiceChargeMap.set(invoice.id, chargeId));
-    } else {
+    if (!receiptChargeMap.has(receipt.id)) {
       newReceipts.push(receipt);
     }
   });
 
+  // a receipt's invoices are the ones its breakdown lists (receipts stopped listing them in Deel
+  // API version 2026-07-06)
   paymentBreakdowns.map(breakdown => {
     const chargeId = receiptChargeMap.get(breakdown.receipt_id);
     if (chargeId) {

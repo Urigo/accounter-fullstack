@@ -11,6 +11,7 @@ import {
   getChargeMatchesForPayments,
   getContractsFromPaymentBreakdowns,
   getDeelChargeDescription,
+  getReceiptContractIds,
   insertDeelInvoiceRecord,
   matchInvoicesWithPayments,
   updateDeelInvoiceRecord,
@@ -111,7 +112,10 @@ export async function syncDeelDocuments(
     if (!chargeId) {
       const receipt = newReceipts.find(r => r.id === match.breakdown_receipt_id);
       if (receipt) {
-        const description = await getDeelChargeDescription(injector, receipt.workers);
+        const description = await getDeelChargeDescription(
+          injector,
+          getReceiptContractIds(matches, receipt.id),
+        );
         const charge = await injector.get(ChargesProvider).generateCharge({
           ownerId,
           userDescription: description,
