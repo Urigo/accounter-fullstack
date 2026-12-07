@@ -20,6 +20,12 @@ export type PartEMeasure =
 
 /** The three measurements a Part E row is built from. */
 export interface PartERowInput {
+  /**
+   * The two-year average as the profile stores it (one value per row). When given, it takes
+   * precedence over `baselineYear1` and `baselineYear2`: the baseline cell is an INPUT cell and no
+   * per-year "missing" issue is raised. A `null` measure (or an absent field) means "not given".
+   */
+  baseline?: PartEMeasure;
   /** The first of the two tax years before the first year with a technological/preferred enterprise. */
   baselineYear1: PartEMeasure;
   /** The second of those two years. */
@@ -92,7 +98,9 @@ function numericOverride(overrides: Form973CellOverrides, id: string): number | 
  *
  * - The baseline is the average of the two baseline years (an INPUT cell when both years are
  *   INPUT measures). A year that is not known leaves the
- *   baseline, and so the change cells, blank, with a warning.
+ *   baseline, and so the change cells, blank, with a warning. A given `baseline` (the profile's
+ *   stored two-year average) takes precedence over both years: an INPUT cell, and no per-year
+ *   "missing" issue.
  * - All figures are rounded as they print (headcounts to 2 decimals, salaries to whole shekels),
  *   and the change is computed from the printed figures, so the form adds up as printed.
  * - Change amount = tax year − baseline. Change rate = change / baseline, in percent with 2
@@ -119,12 +127,23 @@ export function buildPartE(input: PartEInput): PartEResult {
     const changeAmountId = partECellId(row, 'changeAmount');
     const changeRateId = partECellId(row, 'changeRate');
 
-    // Negative headcounts and salaries are data errors; the figures are still carried through.
-    for (const [name, measure, id] of [
-      ['first baseline year', year1, baselineId],
-      ['second baseline year', year2, baselineId],
+    // A baseline given as one figure (the profile's two-year average) wins over the two years.
+    const givenBaseline =
+      rowInput.baseline === undefined ? null : finiteOrNull(measureOf(rowInput.baseline).value);
+    const yearMeasures: (readonly [string, { value: number | null }, string])[] = [
       ['tax year', taxYear, yearId],
-    ] as const) {
+    ];
+    if (givenBaseline === null) {
+      yearMeasures.unshift(
+        ['first baseline year', year1, baselineId],
+        ['second baseline year', year2, baselineId],
+      );
+    }
+    if (givenBaseline !== null) {
+      yearMeasures.unshift(['baseline', { value: givenBaseline }, baselineId]);
+    }
+    // Negative headcounts and salaries are data errors; the figures are still carried through.
+    for (const [name, measure, id] of yearMeasures) {
       if (measure.value !== null && measure.value < 0) {
         issues.push(
           issue('973.partE.negativeValue', `${label}: the ${name} value is negative.`, id),
@@ -132,10 +151,14 @@ export function buildPartE(input: PartEInput): PartEResult {
       }
     }
 
-    const computedBaseline =
-      year1.value === null || year2.value === null
-        ? null
-        : roundTo((year1.value + year2.value) / 2, decimals);
+    let computedBaseline: number | null = null;
+    if (givenBaseline === null) {
+      if (year1.value !== null && year2.value !== null) {
+        computedBaseline = roundTo((year1.value + year2.value) / 2, decimals);
+      }
+    } else {
+      computedBaseline = roundTo(givenBaseline, decimals);
+    }
     const computedYear = taxYear.value === null ? null : roundTo(taxYear.value, decimals);
 
     const baselineOverride = numericOverride(overrides, baselineId);
@@ -191,8 +214,9 @@ export function buildPartE(input: PartEInput): PartEResult {
     // the baseline cell's is the average of the two years even when the baseline itself is overridden.
     cells.push(
       withOverride(
-        // An average of two figures a person typed is theirs: an INPUT cell, like the tax year.
-        year1.source === 'INPUT' && year2.source === 'INPUT'
+        // A given baseline, or an average of two figures a person typed, is theirs: an INPUT cell,
+        // like the tax year.
+        givenBaseline !== null || (year1.source === 'INPUT' && year2.source === 'INPUT')
           ? { id: baselineId, value: computedBaseline, source: 'INPUT', computedValue: null }
           : computedCell(baselineId, computedBaseline),
         baselineOverride,

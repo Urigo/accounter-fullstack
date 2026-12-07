@@ -55,12 +55,17 @@ export interface PartAApprovalInput {
   // not print it, so it is not an input here.
 }
 
-/** What field 5 is derived from. */
+/**
+ * What field 5 is derived from: the 901א result plus the profile's `competitive_enterprise
+ * { indirect, directOverride }` answers.
+ */
 export interface PartACompetitiveInput {
   /** The 901א competitiveness result for direct exporters; `null` = undetermined. */
-  direct: boolean | null;
-  /** The per-year profile answer "indirect exporter, s.18A(c)(2)". */
-  indirectOverride: boolean | null;
+  direct901a: boolean | null;
+  /** The profile's override of the 901א result ("ישיר"); `null` = none. It wins when set. */
+  directOverride: boolean | null;
+  /** The profile's answer "indirect exporter, s.18A(c)(2)" ("עקיף"); `null` = unanswered. */
+  indirect: boolean | null;
 }
 
 export interface PartAInput {
@@ -105,8 +110,13 @@ const checkbox = (checked: boolean): string => (checked ? CHECKBOX_CHECKED : CHE
  * - Fields 3 (approval), 4 (venture capital) and 6 (SPTE) are derived from the regime data. Field 6
  *   shows "כן" when a special technological regime is active, and carries the group revenue.
  * - Field 2 ticks both boxes for a distributed enterprise.
- * - Field 5: "ישיר" comes from the 901א competitiveness result, "עקיף" from the profile. An
- *   undetermined result leaves the box empty and raises a warning for a preferred enterprise.
+ * - Field 5: "ישיר" is `directOverride ?? direct901a`: a COMPUTED cell, or an INPUT cell when the
+ *   profile overrides the 901א result. "עקיף" is the profile's answer (an INPUT cell, unticked when
+ *   unanswered). Warnings: both ticked (field 5 is a choice), a preferred enterprise that is
+ *   neither direct nor indirect (it must be competitive), and an undetermined direct result with
+ *   no indirect answer.
+ * - Identity and approval checks (`identityMissing`, `fileNumberFormat`,
+ *   `approvalAuthorityMissing`) judge the final cell values, after overrides.
  * - Field 7 is "לא" for tax years after 2021, whatever the input says (regulation 10 ended with
  *   2021); up to 2021 it is the profile answer.
  *
@@ -132,21 +142,8 @@ export function buildPartA(input: PartAInput): PartAResult {
       'incorporation date',
     ],
   ];
-  for (const [id, value, name] of identityCells) {
+  for (const [id, value] of identityCells) {
     cells.push(computedCell(id, value));
-    if (value === null) {
-      issues.push(issue('973.partA.identityMissing', `The ${name} is blank.`, id));
-    }
-  }
-  const fileNumber = textOrNull(identity.fileNumber);
-  if (fileNumber !== null && !FILE_NUMBER_PATTERN.test(fileNumber)) {
-    issues.push(
-      issue(
-        '973.partA.fileNumberFormat',
-        `The tax file number "${fileNumber}" is not 9 digits.`,
-        PART_A_CELLS.fileNumber,
-      ),
-    );
   }
 
   // Field 2: place of activity.
@@ -190,15 +187,17 @@ export function buildPartA(input: PartAInput): PartAResult {
 
   // Field 3: approval.
   const received = approval.status === 'RECEIVED';
+  // An authority outside the enum is no authority: the cell is blank, never "undefined".
+  const authorityLabel =
+    received && approval.authority && Object.hasOwn(APPROVAL_AUTHORITY_LABELS, approval.authority)
+      ? APPROVAL_AUTHORITY_LABELS[approval.authority]
+      : null;
   cells.push(
     computedCell(
       PART_A_CELLS.approvalStatus,
       received ? CHOICE_YES : approval.status === 'REQUESTED' ? CHOICE_REQUESTED : CHOICE_NO,
     ),
-    computedCell(
-      PART_A_CELLS.approvalAuthority,
-      received && approval.authority ? APPROVAL_AUTHORITY_LABELS[approval.authority] : null,
-    ),
+    computedCell(PART_A_CELLS.approvalAuthority, authorityLabel ?? null),
   );
 
   // Field 4: venture capital.
@@ -208,25 +207,44 @@ export function buildPartA(input: PartAInput): PartAResult {
     computedCell(PART_A_CELLS.vcYear, vcYear),
   );
 
-  // Field 5: competitive enterprise.
+  // Field 5: competitive enterprise. "ישיר" is the profile's override when there is one, else the
+  // 901א result; "עקיף" is always the profile's answer.
+  const directOverridden = competitive.directOverride !== null;
+  const direct = competitive.directOverride ?? competitive.direct901a;
+  const indirect = competitive.indirect;
   cells.push(
-    computedCell(PART_A_CELLS.competitiveDirect, checkbox(competitive.direct === true)),
-    competitive.indirectOverride === null
-      ? computedCell(PART_A_CELLS.competitiveIndirect, checkbox(false))
-      : inputCell(PART_A_CELLS.competitiveIndirect, checkbox(competitive.indirectOverride)),
+    directOverridden
+      ? inputCell(PART_A_CELLS.competitiveDirect, checkbox(direct === true))
+      : computedCell(PART_A_CELLS.competitiveDirect, checkbox(direct === true)),
+    inputCell(PART_A_CELLS.competitiveIndirect, checkbox(indirect === true)),
   );
-  if (
-    competitive.direct === null &&
-    competitive.indirectOverride !== true &&
-    hasPreferredRegime(regimes)
-  ) {
+  if (direct === true && indirect === true) {
     issues.push(
       issue(
-        '973.partA.competitiveUnanswered',
-        'The 901א competitiveness test is undetermined and no indirect-exporter answer was given, so field 5 is left empty.',
+        '973.partA.competitiveBothTicked',
+        'Both "ישיר" and "עקיף" of field 5 are true; the field is a choice of one.',
         PART_A_CELLS.competitiveDirect,
       ),
     );
+  }
+  if (hasPreferredRegime(regimes)) {
+    if (direct === null && indirect !== true) {
+      issues.push(
+        issue(
+          '973.partA.competitiveUnanswered',
+          'The 901א competitiveness test is undetermined and no indirect-exporter answer was given, so field 5 is left empty.',
+          PART_A_CELLS.competitiveDirect,
+        ),
+      );
+    } else if (direct === false && indirect !== true) {
+      issues.push(
+        issue(
+          '973.partA.competitiveNotMet',
+          'A preferred enterprise must be a competitive enterprise, but the direct answer is "no" and the enterprise is not indirect.',
+          PART_A_CELLS.competitiveDirect,
+        ),
+      );
+    }
   }
 
   // Field 6: special technological enterprise and the group revenue.
@@ -305,6 +323,38 @@ export function buildPartA(input: PartAInput): PartAResult {
   }
 
   const finalCells = applyOverrides(cells, input.overrides ?? {});
+  const finalValue = (id: string) => finalCells.find(cell => cell.id === id)?.value ?? null;
+  const isBlank = (value: unknown) => value === null || String(value).trim() === '';
+
+  // Identity and approval checks judge the final values: an override that fills a blank cell (or
+  // empties a filled one) is what counts.
+  for (const [id, , name] of identityCells) {
+    if (isBlank(finalValue(id))) {
+      issues.push(issue('973.partA.identityMissing', `The ${name} is blank.`, id));
+    }
+  }
+  const finalFileNumber = finalValue(PART_A_CELLS.fileNumber);
+  if (!isBlank(finalFileNumber) && !FILE_NUMBER_PATTERN.test(String(finalFileNumber).trim())) {
+    issues.push(
+      issue(
+        '973.partA.fileNumberFormat',
+        `The tax file number "${finalFileNumber}" is not 9 digits.`,
+        PART_A_CELLS.fileNumber,
+      ),
+    );
+  }
+  if (
+    finalValue(PART_A_CELLS.approvalStatus) === CHOICE_YES &&
+    isBlank(finalValue(PART_A_CELLS.approvalAuthority))
+  ) {
+    issues.push(
+      issue(
+        '973.partA.approvalAuthorityMissing',
+        'The approval was received, but no known approving authority is stated for field 3.',
+        PART_A_CELLS.approvalAuthority,
+      ),
+    );
+  }
 
   // An override can still put "כן" in field 7 after the transition years.
   const field7 = finalCells.find(cell => cell.id === PART_A_CELLS.regulation10);

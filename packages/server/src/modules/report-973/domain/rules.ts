@@ -49,7 +49,7 @@ export const RULES = [
     severity: 'WARNING',
     part: null,
     description:
-      'An override value does not fit its cell: text on a numeric cell, a choice that is not one of the cell options, or a checkbox that is not ☑, ☐, true or false. It was ignored.',
+      'An override value does not fit its cell: text on a numeric cell, a choice that is not one of the cell options, a checkbox that is not ☑, ☐, true or false, a date that is not ISO yyyy-mm-dd text, or any override of the A.taxYear title cell. It was ignored.',
   },
   {
     id: '973.partA.identityMissing',
@@ -91,6 +91,27 @@ export const RULES = [
     part: 'A',
     description:
       'Field 5 (competitive enterprise) is unanswered for a preferred enterprise: the 901א competitiveness test is undetermined and no indirect-exporter answer was given.',
+  },
+  {
+    id: '973.partA.competitiveBothTicked',
+    severity: 'WARNING',
+    part: 'A',
+    description:
+      'Field 5 has both "ישיר" and "עקיף" true: the field is a choice of one (a direct exporter and an indirect exporter are different enterprises).',
+  },
+  {
+    id: '973.partA.competitiveNotMet',
+    severity: 'WARNING',
+    part: 'A',
+    description:
+      'A preferred enterprise (PFE or SPFE) whose direct answer for field 5 is "no" and that is not an indirect exporter: a preferred enterprise must be a competitive enterprise.',
+  },
+  {
+    id: '973.partA.approvalAuthorityMissing',
+    severity: 'WARNING',
+    part: 'A',
+    description:
+      'Field 3 shows an approval received, but the approving authority is missing or is not one the form lists.',
   },
   {
     id: '973.partA.spteGroupRevenueMissing',
@@ -223,6 +244,13 @@ export const RULES = [
     part: 'F',
     description:
       'The default split puts all taxable income outside sort code 991 in row 36 as preferred income; finance income, rent and capital gains belong in row 38 (footnote 38) and need an override.',
+  },
+  {
+    id: '973.partF.reconciliationSkipped',
+    severity: 'INFO',
+    part: 'F',
+    description:
+      'The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.',
   },
   {
     id: '973.partF.totalMismatch',

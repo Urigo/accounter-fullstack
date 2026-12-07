@@ -56,6 +56,7 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
   '973.override.invalidValue': {
     pass: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'E.r31.baseline': 5 }).issues,
     fail: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'E.r31.baseline': 'מעל 75' }).issues,
+    // Also: A.taxYear overrides and non-ISO dates (see overrides-and-declaration.test.ts).
   },
   '973.partA.identityMissing': {
     pass: () => partA({}),
@@ -78,8 +79,22 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     fail: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 100 } }),
   },
   '973.partA.competitiveUnanswered': {
-    pass: () => partA({ competitive: { direct: true, indirectOverride: null } }),
-    fail: () => partA({ competitive: { direct: null, indirectOverride: null } }),
+    pass: () => partA({ competitive: { direct901a: true, directOverride: null, indirect: null } }),
+    fail: () =>
+      partA({ competitive: { direct901a: null, directOverride: null, indirect: null } }),
+  },
+  '973.partA.competitiveBothTicked': {
+    pass: () => partA({ competitive: { direct901a: true, directOverride: null, indirect: false } }),
+    fail: () => partA({ competitive: { direct901a: true, directOverride: null, indirect: true } }),
+  },
+  '973.partA.competitiveNotMet': {
+    pass: () => partA({ competitive: { direct901a: false, directOverride: null, indirect: true } }),
+    fail: () =>
+      partA({ competitive: { direct901a: false, directOverride: null, indirect: null } }),
+  },
+  '973.partA.approvalAuthorityMissing': {
+    pass: () => partA({ approval: { status: 'RECEIVED', authority: 'TAX_AUTHORITY' } }),
+    fail: () => partA({ approval: { status: 'RECEIVED', authority: null } }),
   },
   '973.partA.spteGroupRevenueMissing': {
     pass: () => partA({ regimes: [SPTE], groupRevenueBillions: 12 }),
@@ -156,6 +171,21 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
   '973.partF.technologyRowsPending': {
     pass: () => partF({}),
     fail: () => partF({ regimes: [PTE] }),
+  },
+  '973.partF.reconciliationSkipped': {
+    pass: () =>
+      reconcilePartFTotal({
+        partFTotal: 1_100_000,
+        taxableIncomeAmount: 1_000_000,
+        specialTaxableIncomeAmount: 100_000,
+      }).issues,
+    fail: () =>
+      reconcilePartFTotal({
+        partFTotal: 100_000,
+        taxableIncomeAmount: -5000,
+        specialTaxableIncomeAmount: 100_000,
+        skipReason: 'LOSS_YEAR',
+      }).issues,
   },
   '973.partF.totalMismatch': {
     pass: () =>

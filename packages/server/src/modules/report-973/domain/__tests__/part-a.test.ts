@@ -50,6 +50,21 @@ describe('Part A identity', () => {
     expect(issues.map(found => found.path)).toContain(PART_A_CELLS.incorporationDate);
   });
 
+  it('judges the final identity values: an override fills a blank or empties a filled cell', () => {
+    const blank = { ...partAInput().identity, companyName: null };
+    const filled = build({
+      identity: blank,
+      overrides: { [PART_A_CELLS.companyName]: 'חברה אחרת' },
+    });
+    expect(filled.ruleIds).toEqual([]);
+    const emptied = build({ overrides: { [PART_A_CELLS.address]: '' } });
+    expect(emptied.issues).toMatchObject([
+      { ruleId: '973.partA.identityMissing', path: PART_A_CELLS.address },
+    ]);
+    const badFile = build({ overrides: { [PART_A_CELLS.fileNumber]: '12' } });
+    expect(badFile.ruleIds).toEqual(['973.partA.fileNumberFormat']);
+  });
+
   it.each([
     ['12345678', true],
     ['1234567890', true],
@@ -146,6 +161,35 @@ describe('Part A field 3 (approval)', () => {
     expect(received.cells.map(found => found.id)).not.toContain('A.f3.date');
   });
 
+  it('leaves the authority blank, not undefined, for a value outside the enum', () => {
+    const { cell, ruleIds } = build({
+      approval: { status: 'RECEIVED', authority: 'SOMETHING_ELSE' as never },
+    });
+    expect(cell(PART_A_CELLS.approvalAuthority).value).toBeNull();
+    expect(ruleIds).toEqual(['973.partA.approvalAuthorityMissing']);
+  });
+
+  it('warns on a received approval with no authority only', () => {
+    expect(build({ approval: { status: 'RECEIVED', authority: null } }).ruleIds).toEqual([
+      '973.partA.approvalAuthorityMissing',
+    ]);
+    for (const status of ['REQUESTED', 'NONE', null] as const) {
+      expect(build({ approval: { status, authority: null } }).ruleIds).toEqual([]);
+    }
+  });
+
+  it('judges the final authority: an override that names one settles the warning', () => {
+    const { ruleIds, cell } = build({
+      approval: { status: 'RECEIVED', authority: null },
+      overrides: { [PART_A_CELLS.approvalAuthority]: 'רשות המסים' },
+    });
+    expect(cell(PART_A_CELLS.approvalAuthority)).toMatchObject({
+      value: 'רשות המסים',
+      source: 'OVERRIDE',
+    });
+    expect(ruleIds).toEqual([]);
+  });
+
   it.each([
     ['TAX_AUTHORITY', 'רשות המסים'],
     ['INVESTMENT_AUTHORITY', 'הרשות להשקעות'],
@@ -180,43 +224,88 @@ describe('Part A field 4 (venture capital)', () => {
 });
 
 describe('Part A field 5 (competitive enterprise)', () => {
+  const competitive = (
+    direct901a: boolean | null,
+    directOverride: boolean | null,
+    indirect: boolean | null,
+  ) => ({ direct901a, directOverride, indirect });
+
   it('takes "ישיר" from the 901א result (computed) and "עקיף" from the profile (input)', () => {
-    const { cell, ruleIds } = build({ competitive: { direct: true, indirectOverride: true } });
+    const { cell, ruleIds } = build({ competitive: competitive(true, null, false) });
     expect(cell(PART_A_CELLS.competitiveDirect)).toMatchObject({
       value: CHECKBOX_CHECKED,
       source: 'COMPUTED',
     });
     expect(cell(PART_A_CELLS.competitiveIndirect)).toMatchObject({
+      value: CHECKBOX_UNCHECKED,
+      source: 'INPUT',
+      computedValue: null,
+    });
+    expect(ruleIds).toEqual([]);
+  });
+
+  it('lets directOverride win over the 901א result, as an INPUT cell', () => {
+    const forced = build({ competitive: competitive(false, true, null) });
+    expect(forced.cell(PART_A_CELLS.competitiveDirect)).toMatchObject({
       value: CHECKBOX_CHECKED,
       source: 'INPUT',
     });
-    expect(ruleIds).not.toContain('973.partA.competitiveUnanswered');
+    expect(forced.ruleIds).toEqual([]);
+    const denied = build({ competitive: competitive(true, false, true) });
+    expect(denied.cell(PART_A_CELLS.competitiveDirect)).toMatchObject({
+      value: CHECKBOX_UNCHECKED,
+      source: 'INPUT',
+    });
+    expect(denied.cell(PART_A_CELLS.competitiveIndirect).value).toBe(CHECKBOX_CHECKED);
+    expect(denied.ruleIds).toEqual([]);
   });
 
-  it('leaves both boxes empty for a failed test, without a warning', () => {
-    const { cell, ruleIds } = build({ competitive: { direct: false, indirectOverride: false } });
-    expect(cell(PART_A_CELLS.competitiveDirect).value).toBe(CHECKBOX_UNCHECKED);
-    expect(cell(PART_A_CELLS.competitiveIndirect).value).toBe(CHECKBOX_UNCHECKED);
-    expect(ruleIds).not.toContain('973.partA.competitiveUnanswered');
+  it('warns when both "ישיר" and "עקיף" are true', () => {
+    expect(build({ competitive: competitive(true, null, true) }).ruleIds).toEqual([
+      '973.partA.competitiveBothTicked',
+    ]);
+    expect(build({ competitive: competitive(false, true, true) }).ruleIds).toContain(
+      '973.partA.competitiveBothTicked',
+    );
+    expect(build({ regimes: [PTE], competitive: competitive(true, null, true) }).ruleIds).toContain(
+      '973.partA.competitiveBothTicked',
+    );
+  });
+
+  it('warns on a preferred enterprise that is neither direct nor indirect', () => {
+    for (const regimes of [[PFE], [SPFE]]) {
+      for (const indirect of [false, null]) {
+        expect(build({ regimes, competitive: competitive(false, null, indirect) }).ruleIds).toEqual(
+          ['973.partA.competitiveNotMet'],
+        );
+        // The override of a passing 901א result counts as the direct answer.
+        expect(build({ regimes, competitive: competitive(true, false, indirect) }).ruleIds).toEqual(
+          ['973.partA.competitiveNotMet'],
+        );
+      }
+      expect(build({ regimes, competitive: competitive(false, null, true) }).ruleIds).toEqual([]);
+    }
+  });
+
+  it('does not judge competitiveness of a technological enterprise', () => {
+    const ruleIds = build({ regimes: [PTE], competitive: competitive(false, null, null) }).ruleIds;
+    expect(ruleIds).not.toContain('973.partA.competitiveNotMet');
+    expect(
+      build({ regimes: [SPTE], competitive: competitive(null, null, null) }).ruleIds,
+    ).not.toContain('973.partA.competitiveUnanswered');
   });
 
   it('warns on an undetermined result of a preferred enterprise unless "עקיף" answers it', () => {
-    const undetermined = { direct: null, indirectOverride: null };
-    expect(build({ competitive: undetermined }).ruleIds).toContain(
+    const undetermined = competitive(null, null, null);
+    expect(build({ competitive: undetermined }).ruleIds).toEqual([
       '973.partA.competitiveUnanswered',
-    );
-    expect(
-      build({ competitive: { direct: null, indirectOverride: true } }).ruleIds,
-    ).not.toContain('973.partA.competitiveUnanswered');
+    ]);
+    expect(build({ competitive: competitive(null, null, true) }).ruleIds).toEqual([]);
     expect(build({ regimes: [SPFE], competitive: undetermined }).ruleIds).toContain(
       '973.partA.competitiveUnanswered',
     );
-  });
-
-  it('does not warn for a technological enterprise', () => {
-    expect(
-      build({ regimes: [PTE], competitive: { direct: null, indirectOverride: null } }).ruleIds,
-    ).not.toContain('973.partA.competitiveUnanswered');
+    // The profile's override settles an undetermined result.
+    expect(build({ competitive: competitive(null, true, null) }).ruleIds).toEqual([]);
   });
 });
 

@@ -114,8 +114,74 @@ describe('buildForm973', () => {
       '973.partA.areaUnanswered',
       '973.partE.zeroBaseline',
       '973.partF.lossYear',
-      '973.partF.totalMismatch',
+      '973.partF.reconciliationSkipped',
     ]);
+  });
+
+  describe('reconciliation of a withheld row 36 default', () => {
+    const loss = () => input({ partF: { ...input().partF, taxableIncomeAmount: -50_000 } });
+
+    it('is skipped with one INFO issue, never a mismatch', () => {
+      const form = buildForm973(loss());
+      expect(form.reconciliation?.skipped).toBe(true);
+      const ruleIds = form.issues.map(found => found.ruleId);
+      expect(ruleIds).toEqual(['973.partF.lossYear', '973.partF.reconciliationSkipped']);
+      // Row 38 is placed all the same.
+      expect(form.partF?.amounts).toEqual({ 38: { corp: 100_000 } });
+    });
+
+    it('is skipped for a technology regime and for a missing share', () => {
+      const technology = buildForm973(input({ regimes: [PTE] }));
+      expect(technology.issues.map(found => found.ruleId)).toEqual([
+        '973.partF.technologyRowsPending',
+        '973.partF.reconciliationSkipped',
+      ]);
+      const noShare = buildForm973(input({ area: { area: 'DISTRIBUTED', areaAShare: null } }));
+      expect(noShare.issues.map(found => found.ruleId)).toContain(
+        '973.partF.reconciliationSkipped',
+      );
+      expect(noShare.issues.map(found => found.ruleId)).not.toContain('973.partF.totalMismatch');
+    });
+
+    it('is enforced again when an override fills row 36', () => {
+      const exact = buildForm973({ ...loss(), overrides: { 'F.r36.c16': -50_000 } });
+      expect(exact.reconciliation).toMatchObject({ skipped: false });
+      expect(exact.issues.map(found => found.ruleId)).not.toContain(
+        '973.partF.reconciliationSkipped',
+      );
+      const off = buildForm973({ ...loss(), overrides: { 'F.r36.c16': 5_000 } });
+      expect(off.issues.map(found => found.ruleId)).toContain('973.partF.totalMismatch');
+    });
+
+    it('is not skipped when the default was placed', () => {
+      expect(buildForm973(input()).reconciliation?.skipped).toBe(false);
+    });
+  });
+
+  describe('field 2 overrides', () => {
+    it('reach the Part F area checks and the default split', () => {
+      // The profile says outside Area A; the override ticks Area A only.
+      const form = buildForm973(
+        input({ overrides: { [PART_A_CELLS.areaA]: CHECKBOX_CHECKED, [PART_A_CELLS.otherArea]: '☐' } }),
+      );
+      expect(form.partF?.amounts[36]).toEqual({ c7_5: 1_000_000 });
+      expect(form.issues.map(found => found.ruleId)).not.toContain('973.partF.areaMismatch');
+    });
+
+    it('make a distributed enterprise of an override of both boxes', () => {
+      const form = buildForm973(
+        input({
+          area: { area: 'AREA_A', areaAShare: 25 },
+          overrides: { [PART_A_CELLS.otherArea]: CHECKBOX_CHECKED },
+        }),
+      );
+      expect(form.partF?.amounts[36]).toEqual({ c7_5: 250_000, c16: 750_000 });
+    });
+
+    it('leave the input area alone when no box is overridden', () => {
+      const form = buildForm973(input({ overrides: { 'A.address': 'כתובת' } }));
+      expect(form.partF?.amounts[36]).toEqual({ c16: 1_000_000 });
+    });
   });
 
   describe('overrides', () => {

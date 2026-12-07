@@ -17,7 +17,7 @@ describe('checkOverrides', () => {
   it('accepts a fitting override of every kind', () => {
     const result = check({
       'A.companyName': 'שם אחר', // text
-      'A.incorporationDate': '01/01/2020', // date
+      'A.incorporationDate': '2020-01-31', // date
       'A.f4.year': 2019, // number
       'E.r31.changeRate': 12.5, // percent
       'F.r36.c16': -5, // number, negative
@@ -79,6 +79,37 @@ describe('checkOverrides', () => {
     const result = check({ [PART_A_CELLS.areaA]: value });
     expect(result.issues.map(found => found.ruleId)).toEqual(['973.override.invalidValue']);
     expect(result.valid).toEqual({});
+  });
+
+  it('takes a date as ISO text only, and returns it as the form prints it', () => {
+    const result = check({
+      [PART_A_CELLS.incorporationDate]: '2020-01-31',
+      [DECLARATION_CELLS.date]: '2025-12-01',
+    });
+    expect(result.issues).toEqual([]);
+    expect(result.valid).toEqual({
+      [PART_A_CELLS.incorporationDate]: '31/01/2020',
+      [DECLARATION_CELLS.date]: '01/12/2025',
+    });
+  });
+
+  it.each(['31/01/2020', '2020-1-31', '2020-02-30', '2020-13-01', 'היום', '', 20_200_131])(
+    'rejects %j on a date cell',
+    value => {
+      const result = check({ [DECLARATION_CELLS.date]: value });
+      expect(result.issues.map(found => found.ruleId)).toEqual(['973.override.invalidValue']);
+      expect(result.valid).toEqual({});
+    },
+  );
+
+  it('does not let the title year be overridden', () => {
+    for (const value of [2023, '2023', 'x']) {
+      const result = check({ [PART_A_CELLS.taxYear]: value });
+      expect(result.issues.map(found => [found.ruleId, found.path])).toEqual([
+        ['973.override.invalidValue', PART_A_CELLS.taxYear],
+      ]);
+      expect(result.valid).toEqual({});
+    }
   });
 
   it('keeps the good overrides next to the bad ones', () => {

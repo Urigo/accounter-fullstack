@@ -35,7 +35,7 @@ export function partAInput(overrides: Partial<PartAInput> = {}): PartAInput {
     area: { area: 'OTHER' },
     approval: { status: 'NONE', authority: null },
     vcInvestmentYear: null,
-    competitive: { direct: false, indirectOverride: null },
+    competitive: { direct901a: true, directOverride: null, indirect: null },
     groupRevenueBillions: null,
     regulation10Applied: false,
     ...overrides,

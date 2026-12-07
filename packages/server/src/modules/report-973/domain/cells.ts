@@ -1,4 +1,9 @@
-import { CHECKBOX_CHECKED, CHECKBOX_UNCHECKED, type CellDefinition } from './form-layout.js';
+import {
+  CHECKBOX_CHECKED,
+  CHECKBOX_UNCHECKED,
+  PART_A_CELLS,
+  type CellDefinition,
+} from './form-layout.js';
 import { issue, type Form973Issue } from './rules.js';
 import type {
   Form973Cell,
@@ -57,16 +62,37 @@ function checkboxOverride(value: Form973CellValue): string | null {
   return null;
 }
 
+/** Cells whose value is not a decision of the profile: the title follows the tax year. */
+const NON_OVERRIDABLE_CELLS: ReadonlySet<string> = new Set([PART_A_CELLS.taxYear]);
+
+/** A date override is ISO text `yyyy-mm-dd` naming a real day; it is returned as the form prints it. */
+function isoDateOverride(value: Form973CellValue): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) {
+    return null;
+  }
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const real =
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return real ? formatFormDate(value) : null;
+}
+
 /**
  * Checks overrides against the layout and returns the usable ones.
  *
  * - `973.override.unknownCell`: the cell ID is not in the layout (the part builders ignore
  *   overrides that are not theirs, so a typo would vanish without this check);
  * - `973.override.invalidValue`: text on a number or percent cell, a choice that is not one of the
- *   cell's options, or a checkbox that is not ☑, ☐, `true` or `false`.
+ *   cell's options, a checkbox that is not ☑, ☐, `true` or `false`, a date that is not ISO
+ *   `yyyy-mm-dd` text, or any override of `A.taxYear` (the title follows the tax year).
  *
  * `valid` holds only the overrides that passed, with a boolean-ish checkbox value normalised to
- * ☑ / ☐. Callers pass `valid` to the part builders, so a bad override is ignored, as the rule says.
+ * ☑ / ☐ and a date formatted as `dd/mm/yyyy` (`formatFormDate`). Callers pass `valid` to the part
+ * builders, so a bad override is ignored, as the rule says.
  */
 export function checkOverrides(
   cells: readonly CellDefinition[],
@@ -85,7 +111,25 @@ export function checkOverrides(
     }
     let accepted: Form973CellValue | null = value;
     let problem: string | null = null;
+    if (NON_OVERRIDABLE_CELLS.has(id)) {
+      problem = 'this cell is the form title and follows the tax year';
+      issues.push(
+        issue(
+          '973.override.invalidValue',
+          `The override ${JSON.stringify(value)} of "${id}" was ignored: ${problem}.`,
+          id,
+        ),
+      );
+      continue;
+    }
     switch (definition.kind) {
+      case 'date': {
+        accepted = isoDateOverride(value);
+        if (accepted === null) {
+          problem = 'a date must be ISO text, yyyy-mm-dd';
+        }
+        break;
+      }
       case 'number':
       case 'percent': {
         if (typeof value !== 'number' || !Number.isFinite(value)) {

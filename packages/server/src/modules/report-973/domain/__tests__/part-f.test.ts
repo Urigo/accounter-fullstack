@@ -453,12 +453,14 @@ describe('technological enterprises (stage 2 rows)', () => {
   const technology = (overrides: Partial<PartFInput> = {}) =>
     build({ regimes: [PTE], statutoryRates: { areaA: 7.5, other: 12 }, ...overrides });
 
-  it('places no default and says so', () => {
-    const { amounts, cells, issues } = technology();
-    expect(amounts).toEqual({});
-    expect(cells).toEqual([]);
+  it('places no row 36 default and says so, but still places row 38', () => {
+    const { amounts, cells, issues, defaultPlaced, defaultWithheldReason } = technology();
+    expect(amounts).toEqual({ 38: { corp: 100_000 } });
+    expect(cells.map(cell => cell.id)).toEqual(['F.r38.corp', 'F.total.corp']);
     expect(issues).toHaveLength(1);
     expect(issues[0]).toMatchObject({ ruleId: '973.partF.technologyRowsPending', severity: 'INFO' });
+    expect(defaultPlaced).toBe(false);
+    expect(defaultWithheldReason).toBe('TECHNOLOGY_REGIME');
   });
 
   it('still accepts overrides in rows 35 to 38, ready for stage 2', () => {
@@ -469,9 +471,47 @@ describe('technological enterprises (stage 2 rows)', () => {
       35: { c12: 700_000 },
       36: { corp: 100_000 },
       37: { corp: 50_000 },
+      38: { corp: 100_000 },
     });
-    expect(totals).toEqual({ c12: 700_000, corp: 150_000 });
+    expect(totals).toEqual({ c12: 700_000, corp: 250_000 });
     expect(ruleIds).toEqual(['973.partF.technologyRowsPending']);
+  });
+});
+
+describe('defaultPlaced and row 38', () => {
+  const state = (overrides: Partial<PartFInput> = {}) => {
+    const { defaultPlaced, defaultWithheldReason, amounts } = build(overrides);
+    return { defaultPlaced, defaultWithheldReason, row38: amounts[38] };
+  };
+  const row38 = { corp: 100_000 };
+
+  it('is true when the default was placed, or there was nothing to place', () => {
+    expect(state()).toEqual({ defaultPlaced: true, defaultWithheldReason: null, row38 });
+    expect(state({ taxableIncomeAmount: 0 }).defaultPlaced).toBe(true);
+    expect(state({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }).defaultPlaced).toBe(true);
+  });
+
+  it.each([
+    ['a loss year', { taxableIncomeAmount: -50_000 }, 'LOSS_YEAR'],
+    ['a technology regime', { regimes: [PTE] }, 'TECHNOLOGY_REGIME'],
+    ['a missing share', { area: { area: 'DISTRIBUTED' as const, areaAShare: null } }, 'SHARE_MISSING'],
+    ['an invalid share', { area: { area: 'DISTRIBUTED' as const, areaAShare: 150 } }, 'SHARE_INVALID'],
+    ['a rate with no column', { statutoryRates: { areaA: 7.5, other: null } }, 'NO_RATE_COLUMN'],
+  ] as const)('is false for %s, and row 38 is still placed', (_name, overrides, reason) => {
+    expect(state(overrides)).toEqual({
+      defaultPlaced: false,
+      defaultWithheldReason: reason,
+      row38,
+    });
+  });
+
+  it('reports a half-placed distributed default as withheld', () => {
+    expect(
+      state({
+        area: { area: 'DISTRIBUTED', areaAShare: 40 },
+        statutoryRates: { areaA: 7.5, other: null },
+      }).defaultWithheldReason,
+    ).toBe('NO_RATE_COLUMN');
   });
 });
 
@@ -565,8 +605,26 @@ describe('reconcilePartFTotal', () => {
       expected: 1_100_000,
       difference: 0,
       withinTolerance: true,
+      skipped: false,
       issues: [],
     });
+  });
+
+  it('skips the comparison with one INFO issue naming the reason, never a mismatch', () => {
+    const result = reconcilePartFTotal({
+      partFTotal: 100_000,
+      taxableIncomeAmount: -5000,
+      specialTaxableIncomeAmount: 100_000,
+      skipReason: 'LOSS_YEAR',
+    });
+    expect(result.skipped).toBe(true);
+    expect(result.issues).toHaveLength(1);
+    expect(result.issues[0]).toMatchObject({
+      ruleId: '973.partF.reconciliationSkipped',
+      severity: 'INFO',
+      path: 'F.total',
+    });
+    expect(result.issues[0]!.message).toContain('loss');
   });
 
   it('accepts a difference up to and including the tolerance, in both directions', () => {
