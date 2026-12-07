@@ -262,7 +262,10 @@ describe('assembleReport973', () => {
 
   it('computes a technological enterprise as far as stage 1 goes', () => {
     const result = assembleReport973(
-      data({ regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })] }),
+      data({
+        regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
+        competitiveness: { status: 'NOT_NEEDED' },
+      }),
     );
     expect(result.required).toBe(true);
     expect(result.regimeCodes).toEqual(['PTE']);
@@ -281,6 +284,28 @@ describe('assembleReport973', () => {
     expect(result.regimeCodes).toEqual([]);
     expect(ruleIds(result)).toContain('973.regime.noneActive');
     expect(result.form.cells.length).toBeGreaterThan(0);
+  });
+
+  it('takes the venture capital year from a cell override of field 4 only', () => {
+    expect(buildReport973Input(data()).partA.vcInvestmentYear).toBeNull();
+    const withOverride = data({
+      profile: profile({ cellOverrides: [{ cellId: 'A.f4.year', value: 2019 }] }),
+    });
+    expect(buildReport973Input(withOverride).partA.vcInvestmentYear).toBe(2019);
+    const result = assembleReport973(withOverride);
+    expect(cell(result, 'A.f4.status')?.value).toBe('כן');
+    expect(cell(result, 'A.f4.year')).toMatchObject({ value: 2019, source: 'OVERRIDE' });
+  });
+
+  it('skips the reconciliation, with an INFO issue, when the row 36 default is withheld', () => {
+    const result = assembleReport973(
+      data({
+        books: { status: 'LOADED', taxableIncomeAmount: -200_000, specialTaxableIncomeAmount: 0 },
+      }),
+    );
+    expect(result.reconciliation?.skipped).toBe(true);
+    expect(ruleIds(result)).toContain('973.partF.reconciliationSkipped');
+    expect(ruleIds(result)).not.toContain('973.partF.totalMismatch');
   });
 
   it('places no row 36 default in a loss year', () => {
@@ -470,6 +495,7 @@ describe('mapReport973Result', () => {
       formTotal: 1_050_000,
       difference: 0,
       withinTolerance: true,
+      skipped: false,
     });
     expect(report.booksStatus).toBe('LOADED');
     expect(report.applicableParts.find(found => found.part === 'B')?.status).toBe('NOT_APPLICABLE');

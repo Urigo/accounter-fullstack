@@ -212,6 +212,8 @@ export default gql`
     difference: Float!
     " Whether the difference is within the tolerance (1 shekel, for the whole-shekel rounding of the rows) "
     withinTolerance: Boolean!
+    " True when the comparison is not enforced because the row 36 default was withheld on purpose (a loss year, a technological enterprise, an unsplit distributed enterprise) and no override fills it: no mismatch issue is raised, an INFO issue names the reason. The figures are still reported "
+    skipped: Boolean!
   }
 
   " Annual notice of a technological / preferred enterprise (form 973) for one tax year. Amounts are in whole shekels "

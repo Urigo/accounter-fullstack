@@ -139,6 +139,7 @@ const REPORT_QUERY = /* GraphQL */ `
         formTotal
         difference
         withinTolerance
+        skipped
       }
       issues {
         id
@@ -217,6 +218,7 @@ type Report973 = {
     formTotal: number;
     difference: number;
     withinTolerance: boolean;
+    skipped: boolean;
   } | null;
   issues: {
     id: string;
@@ -581,6 +583,7 @@ describe('report 973', () => {
       formTotal: REVENUE,
       difference: 0,
       withinTolerance: true,
+      skipped: false,
     });
     expect(issue(result, '973.partF.defaultAssumesAllPreferred')?.severity).toBe('INFO');
 
@@ -661,7 +664,7 @@ describe('report 973', () => {
   it("forbids a business outside the caller's read scope", async () => {
     const json = await executeRaw(REPORT_QUERY, { ownerId: OWNER_ID, year: YEAR }, otherYoga);
     expect(json.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
-    expect(json.data?.report973 ?? null).toBeNull();
+    expect(json.data ?? null).toBeNull();
   });
 
   it('forbids a role that is not allowed in the requested business', async () => {

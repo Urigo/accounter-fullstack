@@ -150,6 +150,7 @@ export function mapReport973Result(
           formTotal: result.reconciliation.expected + result.reconciliation.difference,
           difference: result.reconciliation.difference,
           withinTolerance: result.reconciliation.withinTolerance,
+          skipped: result.reconciliation.skipped,
         }
       : null,
     issues: result.issues.map((issue, index) => ({
