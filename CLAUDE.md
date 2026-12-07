@@ -104,6 +104,10 @@ yarn seed:admin-context # Seed admin context for server
 - **Client**: React + urql for GraphQL queries/mutations, shadcn/ui component library, Tailwind CSS.
 - **Type safety**: end-to-end via graphql-codegen — schema changes propagate automatically to server
   resolver types and client operation types.
+- **Agents**: AI agents use the same GraphQL API, through `packages/mcp-server` (four tools: search,
+  query, mutate, feedback). What an agent may do is enforced by the server, not the adapter: a
+  mutation is closed to agents until its schema field is marked `@agent`. See
+  `docs/agent-api/README.md` and "Agent surface" in `packages/server/CLAUDE.md`.
 
 # Coding Conventions
 

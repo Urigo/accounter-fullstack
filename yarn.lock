@@ -265,6 +265,7 @@ __metadata:
     "@opentelemetry/semantic-conventions": "npm:1.45.0"
     "@types/node": "npm:26.6.6"
     dotenv: "npm:18.0.10"
+    graphql: "npm:16.15.0"
     jose: "npm:6.3.0"
     tsx: "npm:4.23.15"
     typescript: "npm:6.0.3"

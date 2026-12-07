@@ -118,19 +118,24 @@ export async function fetchChargesConnection(
   injector: Injector,
   { filters, first, after, restrictToIds }: FetchChargesConnectionParams,
 ): Promise<ChargesConnectionResult> {
-  if (!Number.isInteger(first) || first < 1 || first > MAX_CHARGES_CONNECTION_SIZE) {
-    throw new GraphQLError(`\`first\` must be between 1 and ${MAX_CHARGES_CONNECTION_SIZE}`, {
+  if (!Number.isInteger(first) || first < 0 || first > MAX_CHARGES_CONNECTION_SIZE) {
+    throw new GraphQLError(`\`first\` must be between 0 and ${MAX_CHARGES_CONNECTION_SIZE}`, {
       extensions: { code: 'BAD_USER_INPUT' },
     });
   }
   const offset = after == null ? 0 : decodeChargeCursor(after) + 1;
 
-  const { charges, totalRecords } = await fetchChargesWindow(injector, {
+  // `first: 0` asks how many charges match and for none of them. The total rides on the rows,
+  // so one row is still read, and dropped. It asks for no window, so there is no next page of
+  // it either: a count that came back with `hasNextPage: true` read as a count that was cut.
+  const window = await fetchChargesWindow(injector, {
     filters,
     restrictToIds,
     offset,
-    limit: first,
+    limit: Math.max(first, 1),
   });
+  const totalRecords = window.totalRecords;
+  const charges = first === 0 ? [] : window.charges;
   const edges = charges.map((node, index) => ({
     cursor: encodeChargeCursor(offset + index),
     node,
@@ -138,7 +143,7 @@ export async function fetchChargesConnection(
   return {
     edges,
     pageInfo: {
-      hasNextPage: offset + charges.length < totalRecords,
+      hasNextPage: first > 0 && offset + charges.length < totalRecords,
       // A window past the end of the list still has charges before it.
       hasPreviousPage: offset > 0 && totalRecords > 0,
       startCursor: edges[0]?.cursor ?? null,

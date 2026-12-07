@@ -17,6 +17,8 @@ import { verifyAccessToken } from '../auth/verifier.js';
 import { env } from '../config/env.js';
 import { generateId, getRequestContext } from '../context.js';
 import { createRequestLogger, log } from '../logger.js';
+import { buildInstructions } from '../native/instructions.js';
+import { nativeToolRegistry } from '../native/tools.js';
 import { sendUnauthorized } from '../oauth/challenge.js';
 import { protectedResourceMetadataUrl } from '../oauth/metadata.js';
 import { getMetrics } from '../observability/metrics.js';
@@ -25,6 +27,7 @@ import { getRateLimiter } from '../rate-limit/default-limiter.js';
 import { isToolExposed } from '../tools/allowlist.js';
 import { executeRegisteredTool } from '../tools/execute.js';
 import { toolRegistry } from '../tools/registry-instance.js';
+import { annotationsOf, type ToolDefinition, type ToolDescriptor } from '../tools/registry.js';
 import { getUpstreamClient } from '../upstream/default-client.js';
 import { createUpstreamMembershipSource } from '../upstream/memberships.js';
 import { getServiceVersion, SERVICE_NAME } from '../version.js';
@@ -50,8 +53,28 @@ import { listedTools, runSmokeTool, SMOKE_TOOL_NAME } from './tools.js';
  * server. Unknown methods get a deterministic JSON-RPC "method not found" error.
  */
 
-/** MCP protocol revision this server implements. */
-export const MCP_PROTOCOL_VERSION = '2025-06-18';
+/**
+ * The handshake-based revisions this server speaks, newest first.
+ *
+ * For a server that offers only tools and keeps no session, the three differ in what a result
+ * may carry, not in what a request needs, so one implementation serves all of them. A client is
+ * answered in the revision it asked for when it is one of these.
+ */
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'] as const;
+
+/** The newest handshake revision: what a client that asks for none, or for another, is answered with. */
+export const MCP_PROTOCOL_VERSION: string = SUPPORTED_PROTOCOL_VERSIONS[0];
+
+/** The revision a handshake is answered in, per the protocol's version negotiation. */
+export function negotiateProtocolVersion(requested: unknown): string {
+  return typeof requested === 'string' &&
+    (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+    ? requested
+    : MCP_PROTOCOL_VERSION;
+}
+
+/** What becomes of the per-capability tools: see `MCP_LEGACY_TOOLS` in `config/env.ts`. */
+export type LegacyToolsMode = 'listed' | 'callable' | 'off';
 
 /**
  * `event` discriminator on the handshake log line, so `initialize` can be
@@ -199,15 +222,16 @@ export interface InitializeHandshake {
 export function describeInitializeParams(params: unknown): InitializeHandshake {
   const record = asRecord(params);
   const requestedProtocolVersion = clipClientLabel(record.protocolVersion);
+  const servedProtocolVersion = negotiateProtocolVersion(record.protocolVersion);
   const clientInfo = asRecord(record.clientInfo);
 
   return {
     clientName: clipClientLabel(clientInfo.name),
     clientVersion: clipClientLabel(clientInfo.version),
     requestedProtocolVersion,
-    servedProtocolVersion: MCP_PROTOCOL_VERSION,
+    servedProtocolVersion,
     protocolVersionMismatch:
-      requestedProtocolVersion !== null && requestedProtocolVersion !== MCP_PROTOCOL_VERSION,
+      requestedProtocolVersion !== null && requestedProtocolVersion !== servedProtocolVersion,
     clientCapabilities: capabilityNames(record.capabilities),
   };
 }
@@ -248,7 +272,7 @@ export function describeModernEraProbe(
   const headerDisagrees =
     typeof protocolVersionHeader === 'string' &&
     protocolVersionHeader.length > 0 &&
-    protocolVersionHeader !== MCP_PROTOCOL_VERSION;
+    !(SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(protocolVersionHeader);
 
   const probe: ModernEraProbe = {
     method,
@@ -275,7 +299,10 @@ export function describeModernEraProbe(
  * Dispatch a single JSON-RPC request to its MCP method handler. Returns the
  * response, or `null` for notifications (which must not be answered).
  */
-export function handleRpcRequest(request: JsonRpcRequest): JsonRpcResponse | null {
+export function handleRpcRequest(
+  request: JsonRpcRequest,
+  options: { instructions?: string } = {},
+): JsonRpcResponse | null {
   const { method } = request;
 
   // Notifications carry no id and expect no reply (e.g. notifications/initialized).
@@ -288,9 +315,10 @@ export function handleRpcRequest(request: JsonRpcRequest): JsonRpcResponse | nul
   switch (method) {
     case 'initialize':
       return success(id, {
-        protocolVersion: MCP_PROTOCOL_VERSION,
+        protocolVersion: negotiateProtocolVersion(asRecord(request.params).protocolVersion),
         capabilities: { tools: { listChanged: false } },
         serverInfo: MCP_SERVER_INFO,
+        ...(options.instructions ? { instructions: options.instructions } : {}),
       });
 
     case 'ping':
@@ -406,6 +434,41 @@ export interface McpDispatchContext {
    * did. Making it explicit means the question is answered at every call site.
    */
   writeToolsEnabled: boolean;
+  /**
+   * `MCP_LEGACY_TOOLS`: what becomes of the per-capability tools. Omitted means `listed`.
+   * Unlike the two controls above it grants nothing: a tool it lists or leaves callable still
+   * has to pass the allowlist and the write switch.
+   */
+  legacyTools?: LegacyToolsMode;
+}
+
+/** The session-opening guidance for this caller: see `native/instructions.ts`. */
+function instructionsFor(context: McpDispatchContext): string {
+  return buildInstructions(context.auth, {
+    writeToolsEnabled:
+      context.writeToolsEnabled &&
+      isToolExposed(nativeToolRegistry.get('accounter_mutate')!, {
+        allowlist: context.allowlist,
+        writeToolsEnabled: context.writeToolsEnabled,
+      }),
+    legacyToolsListed: (context.legacyTools ?? 'listed') === 'listed',
+  });
+}
+
+/**
+ * What `tools/list` says of a per-capability tool while it is kept for the pages built on it:
+ * its name, that it is deprecated, and a schema that takes any object. Its full description and
+ * input schema are what made the tool list the largest thing in a session's context; a caller
+ * that already knows the tool does not need them, and a model should not pick it. The real
+ * schema still validates every call.
+ */
+function legacyStub(tool: ToolDefinition): ToolDescriptor {
+  return {
+    name: tool.name,
+    description: `Deprecated: use ${tool.policy.mutating ? 'accounter_mutate' : 'accounter_query'} (find the operation with accounter_search). Kept for existing pages that call it by name.`,
+    inputSchema: { type: 'object' },
+    annotations: annotationsOf(tool),
+  };
 }
 
 /**
@@ -465,7 +528,7 @@ export async function dispatchMcpRequest(
       userId: context.auth.userId,
       correlationId: context.correlationId,
     });
-    return handleRpcRequest(request);
+    return handleRpcRequest(request, { instructions: instructionsFor(context) });
   }
 
   return dispatchToolMethods(request, context);
@@ -494,15 +557,27 @@ async function dispatchToolMethods(
   const { allowlist, writeToolsEnabled } = context;
   const exposure = { allowlist, writeToolsEnabled };
 
+  const legacyMode = context.legacyTools ?? 'listed';
+
   if (request.method === 'tools/list') {
     // `describe()` yields descriptors, which carry no policy — look the tool
     // back up so the write switch is evaluated against the real policy rather
     // than inferred from the name.
-    const registered = toolRegistry.describe().filter(descriptor => {
-      const tool = toolRegistry.get(descriptor.name);
+    //
+    // The schema-native tools lead: order is the order a model reads, and these four are the
+    // interface. The per-capability tools follow as stubs, and only while pages depend on them.
+    const native = nativeToolRegistry.describe().filter(descriptor => {
+      const tool = nativeToolRegistry.get(descriptor.name);
       return tool !== undefined && isToolExposed(tool, exposure);
     });
-    return success(id, { tools: [...listedTools, ...registered] });
+    const legacy =
+      legacyMode === 'listed'
+        ? toolRegistry
+            .list()
+            .filter(tool => isToolExposed(tool, exposure))
+            .map(legacyStub)
+        : [];
+    return success(id, { tools: [...listedTools, ...native, ...legacy] });
   }
 
   if (request.method === 'tools/call') {
@@ -514,7 +589,8 @@ async function dispatchToolMethods(
     // A tool that exists but is excluded by the allowlist or by the write switch
     // is reported as unknown — indistinguishable from a nonexistent one, so
     // neither control leaks which capabilities the server could otherwise offer.
-    const registered = toolRegistry.get(name);
+    const registered =
+      nativeToolRegistry.get(name) ?? (legacyMode === 'off' ? undefined : toolRegistry.get(name));
     const tool = registered && isToolExposed(registered, exposure) ? registered : undefined;
     if (!tool) {
       return failure(id, JsonRpcErrorCode.InvalidParams, `Unknown tool: ${name}`);
@@ -559,7 +635,7 @@ export async function dispatchMcpBodyDualEra(
     return dispatchModernRequest(parsed.request, {
       headers: context.headers ?? {},
       serverInfo: MCP_SERVER_INFO,
-      instructions: MODERN_INSTRUCTIONS,
+      instructions: instructionsFor(context),
       correlationId: context.correlationId,
       userId: context.auth.userId,
       dispatch: request => dispatchToolMethods(request, context),
@@ -568,18 +644,6 @@ export async function dispatchMcpBodyDualEra(
 
   return { response: await dispatchMcpRequest(parsed.request, context), status: 200 };
 }
-
-/**
- * Guidance the modern `server/discover` result carries for the model.
- *
- * Same reasoning as the tool descriptions: prose is the channel that reaches a
- * model, so the one place a server gets to speak for itself is worth using.
- */
-const MODERN_INSTRUCTIONS =
-  'Read-only accounting data for the businesses you are a member of, plus twenty opt-in write tools. ' +
-  'Call `accounter_list_business_memberships` first to discover the `memberBusinessId` values every ' +
-  'other tool takes as scope, and `accounter_explain_terminology` for what a charge, transaction, ' +
-  'document or ledger record means here — the distinctions are not inferable from the schema.';
 
 /** Parse + async-dispatch a raw body. Returns `null` for notifications. */
 export async function dispatchMcpBody(
@@ -827,6 +891,7 @@ export async function mcpHttpHandler(req: IncomingMessage, res: ServerResponse):
     headers: normalizeHeaders(req.headers),
     allowlist: env.server.toolAllowlist,
     writeToolsEnabled: env.server.writeToolsEnabled,
+    legacyTools: env.server.legacyTools,
   });
 
   if (response === null) {

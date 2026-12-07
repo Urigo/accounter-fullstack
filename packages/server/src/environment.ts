@@ -1,5 +1,6 @@
 import { config as dotenv } from 'dotenv';
 import zod from 'zod';
+import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limits-plugin.js';
 
 // Prefer isolated test env file when provided, otherwise fall back to repo-level .env
 dotenv({
@@ -286,6 +287,24 @@ const PriceIndexSyncModel = zod.object({
   ),
 });
 
+// Structural limits on one GraphQL operation, enforced during validation for every caller (see
+// `plugins/operation-limits-plugin.ts`). `0` disables a limit; unset or empty takes the default.
+// The defaults are calibrated on the operations this repo sends, and a test keeps those well under
+// them: see `DEFAULT_OPERATION_LIMITS`.
+const operationLimit = (fallback: number) =>
+  emptyString(NonNegativeNumberFromString.optional().default(fallback));
+
+const GraphQLLimitsModel = zod.object({
+  /** The deepest field nesting an operation may have. */
+  GRAPHQL_MAX_DEPTH: operationLimit(DEFAULT_OPERATION_LIMITS.depth),
+  /** The most aliased fields. Aliases are how one operation asks for the same field many times. */
+  GRAPHQL_MAX_ALIASES: operationLimit(DEFAULT_OPERATION_LIMITS.aliases),
+  /** The most top-level fields: each is a query or mutation of its own. */
+  GRAPHQL_MAX_ROOT_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.rootFields),
+  /** The most field selections in all, with every fragment expanded where it is spread. */
+  GRAPHQL_MAX_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.fields),
+});
+
 // The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
 // `ManagementClient` constructor when it carries a scheme, path, query string or
 // fragment. The rest of the codebase already assumes a bare hostname too (it builds
@@ -337,6 +356,7 @@ const models = {
   gatewayControlPlane: GatewayControlPlaneModel,
   priceIndexSync: PriceIndexSyncModel,
   logging: LoggingModel,
+  graphqlLimits: GraphQLLimitsModel,
 };
 
 /** The variable names a model declares; a union contributes the keys of each object option. */
@@ -371,6 +391,7 @@ const configs = {
   gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
   priceIndexSync: models.priceIndexSync.safeParse(process.env),
   logging: models.logging.safeParse(process.env),
+  graphqlLimits: models.graphqlLimits.safeParse(process.env),
 };
 
 const environmentErrors: Array<string> = [];
@@ -415,6 +436,7 @@ const otel = extractConfig(configs.otel);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
 const priceIndexSync = extractConfig(configs.priceIndexSync);
 const logging = extractConfig(configs.logging);
+const graphqlLimits = extractConfig(configs.graphqlLimits);
 
 export const env = {
   postgres: {
@@ -504,6 +526,12 @@ export const env = {
   },
   logging: {
     level: logging.SERVER_LOG_LEVEL,
+  },
+  graphqlLimits: {
+    depth: graphqlLimits.GRAPHQL_MAX_DEPTH,
+    aliases: graphqlLimits.GRAPHQL_MAX_ALIASES,
+    rootFields: graphqlLimits.GRAPHQL_MAX_ROOT_FIELDS,
+    fields: graphqlLimits.GRAPHQL_MAX_FIELDS,
   },
 } as const;
 

@@ -18,10 +18,12 @@ import { Auth0ManagementProvider } from './modules/auth/providers/auth0-manageme
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
 import { createYogaLogger, log, serializeError, setLogLevel } from './observability/log.js';
 import { startPoolMonitor } from './observability/pool-monitor.js';
+import { agentPlugins } from './plugins/agent-plugins.js';
 import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
+import { operationLimitsPlugin } from './plugins/operation-limits-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
 import { AccounterContext } from './shared/types/index.js';
@@ -198,6 +200,10 @@ async function main() {
       requestLogPlugin(),
       dbCleanupPlugin(),
       authPlugin({ allowDevAuth: env.devAuth.enabled }),
+      // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
+      operationLimitsPlugin(env.graphqlLimits),
+      // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.
+      ...agentPlugins(transformedSchema, { confirmationSecret: env.credentialsEncryptionKey }),
       useGraphQLModules(application),
       useSchema(transformedSchema),
       useDeferStream(),

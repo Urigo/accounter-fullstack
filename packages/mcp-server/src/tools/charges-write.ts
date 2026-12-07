@@ -18,7 +18,12 @@ import type {
   ToolObservation,
   ToolResult,
 } from './registry.js';
-import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './scope-input.js';
+import {
+  CONFIRM_DESCRIPTION_SUFFIX,
+  confirmInput,
+  WRITE_SCOPE_DESCRIPTION_SUFFIX,
+  writeTargetBusinessIdInput,
+} from './scope-input.js';
 
 /**
  * Write tools on the charge itself: edit its own fields, or merge several
@@ -160,6 +165,7 @@ const mergeChargesInput = z.object({
         'once their transactions and documents have moved.',
     ),
   ...chargeFieldsInput,
+  confirm: confirmInput,
 });
 type MergeChargesInput = z.infer<typeof mergeChargesInput>;
 
@@ -464,7 +470,7 @@ async function mergeChargesHandler(
         fields: Object.keys(fields).length > 0 ? fields : null,
       },
     },
-    context.upstream,
+    { ...context.upstream, confirm: input.confirm },
   );
 
   const result = data.mergeCharges;
@@ -557,6 +563,8 @@ export const mergeChargesTool: ToolDefinition<typeof mergeChargesInput> = {
     '(`userDescription`, `type`, …) can be set on the base charge in the same call. The echo ' +
     'under `charges` is the merged charge re-read after the merge, with its new transaction and ' +
     'document counts, alongside `baseChargeId`, `mergedChargeIds`, `mergedCount` and `updatedFields`. ' +
+    CONFIRM_DESCRIPTION_SUFFIX +
+    ' ' +
     writeResultDescription('charges') +
     ' ' +
     WRITE_SCOPE_DESCRIPTION_SUFFIX,

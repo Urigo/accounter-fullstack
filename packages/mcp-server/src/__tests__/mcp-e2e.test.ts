@@ -363,6 +363,7 @@ async function callTool(name: string, args: JsonRecord, token: string) {
 
 /** Every mutating tool: all hidden unless `MCP_ENABLE_WRITE_TOOLS=1`. */
 const WRITE_TOOLS = [
+  'accounter_mutate',
   'accounter_update_charges_tags',
   'accounter_create_tag',
   'accounter_upload_documents',
@@ -443,8 +444,14 @@ describe('authenticated tool invocation', () => {
         'accounter_list_clients',
       ]),
     );
-    // Discovery leads the list, and the internal smoke tool is not advertised.
-    expect(tools[0]).toBe('accounter_list_business_memberships');
+    // The schema-native tools lead the list, the per-capability tools follow in their own
+    // order, and the internal smoke tool is not advertised.
+    expect(tools.slice(0, 4)).toEqual([
+      'accounter_search',
+      'accounter_query',
+      'accounter_feedback',
+      'accounter_list_business_memberships',
+    ]);
     expect(tools).not.toContain('accounter_smoke_ping');
     // MCP_ENABLE_WRITE_TOOLS is unset here, which is the default a deployment
     // upgrades into: the write tools must not appear.

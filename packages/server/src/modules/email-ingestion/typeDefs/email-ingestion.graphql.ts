@@ -2,17 +2,22 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    businessEmailConfig(email: String!): BusinessEmailConfig
+    " The business one of whose recognition emails matches the given sender address (case-insensitive; a stored entry may be a wildcard pattern), with its email-processing settings. Null when no business matches "
+    businessEmailConfig(
+      " sender email address to recognize the business by "
+      email: String!
+    ): BusinessEmailConfig
       @deprecated(
         reason: "Legacy gmail-listener path, superseded by the v2 email-ingestion flow where requestIngestControl recognizes the business and returns businessEmailConfig. Scheduled for removal after the gmail-listener cutover."
       )
       @requiresAuth
       @requiresRole(role: "gmail_listener")
 
-    " List the email aliases routing incoming mail to a business (defaults to all businesses in scope) "
-    emailIngestionAliases(businessId: UUID): [EmailIngestionAlias!]!
-      @requiresAuth
-      @requiresRole(role: "business_owner")
+    " List the email aliases routing incoming mail to a business (defaults to all businesses in scope), active and inactive, sorted by alias "
+    emailIngestionAliases(
+      " Limit the list to one business. It must be inside the caller's authorized business scope, otherwise the request is refused "
+      businessId: UUID
+    ): [EmailIngestionAlias!]! @requiresAuth @requiresRole(role: "business_owner")
   }
 
   extend type Mutation {
@@ -200,9 +205,13 @@ export default gql`
 
   " configuration for business email processing "
   type BusinessEmailConfig {
+    " id of the recognized business "
     businessId: UUID!
+    " link patterns to look for in the email body; the documents behind matching links are fetched "
     internalEmailLinks: [String!]
+    " true: the email body itself is rendered to a PDF document "
     emailBody: Boolean
+    " attachment types to keep as documents; every type is kept when unset "
     attachments: [EmailAttachmentType!]
   }
 
@@ -215,7 +224,9 @@ export default gql`
     ownerId: UUID!
     " Whether this alias currently routes mail; only one active alias may exist per address "
     isActive: Boolean!
+    " When the alias was created, as an ISO-8601 UTC timestamp "
     createdAt: String!
+    " When the alias was last changed, as an ISO-8601 UTC timestamp "
     updatedAt: String!
   }
 

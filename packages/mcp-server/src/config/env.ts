@@ -60,6 +60,17 @@ export const envSchema = zod
     // MCP_TOOL_ALLOWLIST — turning writes on still respects a narrowed allowlist,
     // and a write tool named in the allowlist stays hidden while this is off.
     MCP_ENABLE_WRITE_TOOLS: booleanFlag('0'),
+    // What becomes of the per-capability tools now that the schema-native ones lead
+    // (`accounter_search`, `accounter_query`, `accounter_mutate`, `accounter_feedback`):
+    //   listed   - still in `tools/list`, each as a one-line deprecation stub, and callable. The
+    //              default, because published pages call them by name and a client may refuse a
+    //              call to a tool it was not shown.
+    //   callable - out of `tools/list`, still callable by name.
+    //   off      - gone.
+    // The write switch and the allowlist apply to them as before.
+    MCP_LEGACY_TOOLS: emptyStringAsUndefined(
+      zod.enum(['listed', 'callable', 'off']).optional().default('listed'),
+    ),
     AUTH0_JWKS_URL: emptyStringAsUndefined(
       zod.url({ message: 'AUTH0_JWKS_URL must be a valid URL' }).optional(),
     ),
@@ -164,6 +175,8 @@ export interface AppConfig {
     toolAllowlist: readonly string[];
     /** Whether mutating (write) tools are exposed at all. Off by default. */
     writeToolsEnabled: boolean;
+    /** What becomes of the per-capability tools: see `MCP_LEGACY_TOOLS`. */
+    legacyTools: 'listed' | 'callable' | 'off';
   };
   /**
    * Local dev-auth mode (`MCP_LOCAL_DEV_AUTH_USER_ID`), or `null` when off (the default). When
@@ -261,6 +274,7 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppConfig {
         .map(name => name.trim())
         .filter(Boolean),
       writeToolsEnabled: raw.MCP_ENABLE_WRITE_TOOLS === '1',
+      legacyTools: raw.MCP_LEGACY_TOOLS,
     },
     localDevAuth:
       raw.MCP_LOCAL_DEV_AUTH_USER_ID === undefined
