@@ -1,4 +1,4 @@
-import React, { act } from 'react';
+import React, { act, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import {
   Form973ProfileDocument,
@@ -261,7 +261,7 @@ describe('Form973Report', () => {
     expect(byTestId(el, 'manual-part-B')).not.toBeNull();
     await click(printButton(el));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(confirmSpy.mock.calls[0][0]).toContain('Parts B, C and D');
+    expect(confirmSpy.mock.calls[0][0]).toContain('Parts B, C, D of the form are not computed');
     expect(printSpy).not.toHaveBeenCalled();
     await click(printButton(el));
     expect(printSpy).toHaveBeenCalledTimes(1);
@@ -362,6 +362,93 @@ describe('Form973Report', () => {
       { cellId: 'F.r36.c7_5', numberValue: 1_900_000 },
       { cellId: 'F.r38.corp', numberValue: 400_000 },
     ]);
+  });
+
+  describe('after a save, until the profile is read again', () => {
+    let bump: () => void = () => undefined;
+    function Host() {
+      const [, set] = useState(0);
+      bump = () => set(n => n + 1);
+      return <Form973Report />;
+    }
+    const overrideCell = async (el: HTMLElement, cellId: string, value: string) => {
+      await click(byTestId(el, `cell-${cellId}`).querySelector('[data-testid="cell-edit"]'));
+      const form = document.body.querySelector('[data-testid="override-form"]') as HTMLElement;
+      await typeInto(form.querySelector('input') as HTMLInputElement, value);
+      await click(buttonByText(form, 'Save override'));
+      await act(async () => new Promise(resolve => setTimeout(resolve, 50)));
+    };
+    const profileResult = (over: Result = {}): Result => ({
+      data: { report973Profile: PROFILE },
+      fetching: false,
+      ...over,
+    });
+    const FIRST = { cellId: 'F.r36.c7_5', numberValue: 1_900_000 };
+    const SECOND = { cellId: 'F.r38.corp', numberValue: 400_000 };
+
+    /** Saves one override, lets the profile refetch run, ends it as `ended`, saves another */
+    async function saveTwice(ended: Result) {
+      answer(reportResult());
+      const el = await render(<Host />);
+      await overrideCell(el, 'F.r36.c7_5', '1900000');
+      answer(reportResult(), profileResult({ fetching: true }));
+      await act(async () => bump());
+      answer(reportResult(), ended);
+      await act(async () => bump());
+      await overrideCell(el, 'F.r38.corp', '400000');
+      return updateMock.mock.calls[1][0].input.cellOverrides;
+    }
+
+    it('starts the next save from the fresh profile once the refetch succeeded', async () => {
+      const sent = await saveTwice(
+        profileResult({
+          data: {
+            report973Profile: {
+              ...PROFILE,
+              cellOverrides: [{ cellId: 'A.address', numberValue: null, textValue: 'כתובת אחרת' }, { ...FIRST, textValue: null }],
+            },
+          },
+        }),
+      );
+      expect(sent).toEqual([
+        { cellId: 'A.address', textValue: 'כתובת אחרת' },
+        FIRST,
+        SECOND,
+      ]);
+    });
+
+    it('keeps what the save stored when the refetch failed', async () => {
+      // the stale profile still lists only the first override
+      const sent = await saveTwice(
+        profileResult({
+          error: { message: 'down', graphQLErrors: [{ message: 'down' }], networkError: null },
+        }),
+      );
+      expect(sent).toEqual([{ cellId: 'A.address', textValue: 'כתובת אחרת' }, FIRST, SECOND]);
+    });
+
+    it('drops what the save stored once a refetch succeeded, whatever the profile says', async () => {
+      // a refetch that succeeded is the truth, even when it no longer lists the first override
+      const sent = await saveTwice(profileResult());
+      expect(sent).toEqual([{ cellId: 'A.address', textValue: 'כתובת אחרת' }, SECOND]);
+    });
+  });
+
+  it('shows a notice, the issues and no sheet for a year with no layout, and cannot print', async () => {
+    answer(
+      reportResult({
+        ...(sheetData({ version: null }) as unknown as Record<string, unknown>),
+        issues: [issue('e', 'ERROR', 'No layout for 2017')],
+      }),
+    );
+    const el = await render(<Form973Report />);
+    expect(byTestId(el, 'no-layout-notice').textContent).toContain(
+      'No form 973 layout for this tax year yet',
+    );
+    expect(byTestId(el, 'no-layout-notice').className).toContain('print:hidden');
+    expect(byTestId(el, 'issues-error').textContent).toContain('No layout for 2017');
+    expect(el.querySelector('[data-testid="form-973-sheet-1"]')).toBeNull();
+    expect(printButton(el).disabled).toBe(true);
   });
 
   it('counts the profile being read again as saving: nothing can be saved meanwhile', async () => {

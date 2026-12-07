@@ -22,7 +22,8 @@ import { Form973Sheet } from './form-sheet.js';
 import {
   buildForm973View,
   form973FileName,
-  MANUAL_PARTS_PRINT_NOTICE,
+  manualPartsOf,
+  manualPartsPrintNotice,
   resolveForm973Year,
   selectableForm973Years,
   toOverrideInput,
@@ -145,9 +146,12 @@ export function Form973Report(): ReactElement {
       refetch.current = 'running';
     } else if (refetch.current === 'running' && !profileFetching) {
       refetch.current = 'idle';
-      setSaved(null);
+      // a refetch that failed read nothing new: what the save stored stays the base
+      if (!profileError) {
+        setSaved(null);
+      }
     }
-  }, [profileFetching]);
+  }, [profileFetching, profileError]);
   const overrides = useMemo<readonly CellOverrideValue[]>(
     () => (saved?.year === year ? saved.overrides : (profile?.cellOverrides ?? [])),
     [saved, year, profile],
@@ -194,9 +198,9 @@ export function Form973Report(): ReactElement {
     () => (view ? overrides.filter(override => !view.cellIds.has(override.cellId)) : []),
     [view, overrides],
   );
-  const manualParts =
-    view !== null &&
-    (['B', 'C', 'D'] as const).some(part => view.partStatus(part) === 'NOT_YET_COMPUTED');
+  const manualParts = view ? manualPartsOf(view) : [];
+  // a year without a layout has no form to show or print
+  const noLayout = view !== null && view.version === null;
 
   const selectYear = useCallback(
     (next: number) => navigate({ search: `?year=${next}` }, { replace: true }),
@@ -212,7 +216,8 @@ export function Form973Report(): ReactElement {
       fetching={fetching}
       error={error}
       errorCount={report ? countErrors(report.issues) : 0}
-      printNotice={manualParts ? MANUAL_PARTS_PRINT_NOTICE : undefined}
+      printNotice={manualParts.length > 0 ? manualPartsPrintNotice(manualParts) : undefined}
+      printDisabled={noLayout}
       controls={
         <ReportControls year={year} onYearChange={selectYear} years={selectableForm973Years()}>
           <ProfileEditorDialog
@@ -243,16 +248,25 @@ export function Form973Report(): ReactElement {
           {!report.required && (
             <NotRequiredBanner title={`Form 973 is not required for ${report.year}`}>
               Per the recorded tax-incentive regimes, this company is not a preferred or
-              technological enterprise in {report.year}. The form is still shown below, filled in
-              from the books.
+              technological enterprise in {report.year}.
+              {noLayout ? '' : ' The form is still shown below, filled in from the books.'}
             </NotRequiredBanner>
           )}
           <FormIssues issues={report.issues} testId="form-973-issues" />
-          <Form973EditingContext.Provider value={editing}>
-            <ReloadingFade fetching={fetching}>
-              <Form973Sheet data={report} issues={report.issues} />
-            </ReloadingFade>
-          </Form973EditingContext.Provider>
+          {noLayout ? (
+            <Alert className="print:hidden" data-testid="no-layout-notice">
+              <AlertTitle>No form 973 layout for this tax year yet</AlertTitle>
+              <AlertDescription>
+                The form for {report.year} is not supported, so there is nothing to show or print.
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <Form973EditingContext.Provider value={editing}>
+              <ReloadingFade fetching={fetching}>
+                <Form973Sheet data={report} issues={report.issues} />
+              </ReloadingFade>
+            </Form973EditingContext.Provider>
+          )}
         </>
       )}
     </PrintableReportPage>

@@ -41,6 +41,7 @@ import {
   isPartFCellCrossed,
   isPartFCellRegimeExcluded,
   MANUAL_BOX_LABEL,
+  manualPartsOf,
   PART_A_CELLS,
   PART_E_COLUMNS,
   PART_E_ROWS,
@@ -494,9 +495,7 @@ type Props = {
  */
 export function Form973Sheet({ data, issues }: Props): ReactElement {
   const view = useMemo(() => buildForm973View(data, issues), [data, issues]);
-  const manualParts = (['B', 'C', 'D'] as const).filter(
-    part => view.partStatus(part) === 'NOT_YET_COMPUTED',
-  );
+  const manualParts = manualPartsOf(view);
 
   return (
     <div data-testid="form-973-sheets" className="flex flex-col">

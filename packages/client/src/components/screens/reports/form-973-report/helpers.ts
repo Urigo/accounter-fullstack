@@ -65,9 +65,15 @@ export const MANUAL_BOX_LABEL = 'ימולא ידנית';
 export const DECLARATION_TITLE = 'הצהרה';
 export const DECLARATION_TEXT =
   'אני הח״מ, מצהיר/ה בזה כי כל הנתונים בדוח זה על נספחיו, הם נכונים ומלאים וכי החברה עומדת בהגדרת ״חברה מועדפת״ שבסעיף 51 לחוק ובכל התנאים הקבועים בו ובדרישות התיעוד והמעקב הקבועות בתקנה 8 ו/או 5 לתקנות. ידוע לי כי מסירת נתונים שאינם נכונים מהווה עבירה על פי חוק.';
-/** What the page asks before printing while Parts B to D are left to fill in by hand */
-export const MANUAL_PARTS_PRINT_NOTICE =
-  'Parts B, C and D of the form are not computed: they print as empty boxes to fill in by hand.';
+/** The parts among B, C and D the report does not compute, in order: they print as empty boxes */
+export function manualPartsOf(view: Pick<Form973View, 'partStatus'>): ('B' | 'C' | 'D')[] {
+  return (['B', 'C', 'D'] as const).filter(part => view.partStatus(part) === 'NOT_YET_COMPUTED');
+}
+
+/** What the page asks before printing while these parts are left to fill in by hand */
+export function manualPartsPrintNotice(parts: readonly string[]): string {
+  return `Parts ${parts.join(', ')} of the form are not computed: they print as empty boxes to fill in by hand.`;
+}
 
 export const PART_A_CELLS = {
   companyName: 'A.companyName',
