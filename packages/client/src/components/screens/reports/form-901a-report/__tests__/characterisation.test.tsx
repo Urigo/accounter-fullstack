@@ -197,6 +197,31 @@ describe('Form901aReport markup', () => {
     expect(markup(el)).toMatchSnapshot();
   });
 
+  it('an undecided market box and form 908 filed without a date', async () => {
+    const base = report([market('USA', 'ארצות הברית', 2_000_000, 50, true)]);
+    const el = await renderPage({
+      data: {
+        report901a: {
+          ...base,
+          // the server could not tell whether the market is ticked: the box shows its "?" marker
+          rows: base.rows.map(row => (row.id === 'USA' ? { ...row, markOnForm: null } : row)),
+          header: { ...base.header, form908FiledOn: null },
+        },
+      },
+      fetching: false,
+    });
+    expect(markup(el)).toMatchSnapshot();
+  });
+
+  it('a load error while the previous report is still shown', async () => {
+    const el = await renderPage({
+      data: { report901a: report(TWO_MARKETS) },
+      fetching: false,
+      error: { message: 'boom', graphQLErrors: [], networkError: { message: 'offline' } },
+    });
+    expect(markup(el)).toMatchSnapshot();
+  });
+
   it('loading the first time', async () => {
     const el = await renderPage({ data: undefined, fetching: true });
     expect(markup(el)).toMatchSnapshot();
