@@ -20,6 +20,19 @@ export function printWithErrorsMessage(errors: number): string {
   }: the form is not ready to file. Print it anyway?`;
 }
 
+/**
+ * What the print button asks before printing: the errors' question, led by the notice when there
+ * is one, or the notice with the same question; null when there is nothing to ask
+ */
+export function printConfirmation(errorCount: number, notice?: string): string | null {
+  if (errorCount > 0) {
+    return notice
+      ? `${notice}\n\n${printWithErrorsMessage(errorCount)}`
+      : printWithErrorsMessage(errorCount);
+  }
+  return notice ? `${notice}\n\nPrint it anyway?` : null;
+}
+
 type Props = {
   title: string;
   description: string;
@@ -32,6 +45,12 @@ type Props = {
   error?: ReportLoadError;
   /** How many errors the report has. The page asks before printing when it is more than zero */
   errorCount?: number;
+  /**
+   * Something the person should know before printing that is not an error (a part of the form
+   * left to fill in by hand), worded as a statement. The page asks before printing when it is set,
+   * with the errors' question when there are errors too.
+   */
+  printNotice?: string;
   /** The report's controls (usually a `ReportControls`) */
   controls: ReactNode;
   /** The report itself; shown only when `ready` */
@@ -53,13 +72,15 @@ export function PrintableReportPage({
   fetching,
   error,
   errorCount = 0,
+  printNotice,
   controls,
   children,
 }: Props): ReactElement {
   usePrintDocumentTitle(printFileName);
 
   const print = () => {
-    if (errorCount > 0 && !window.confirm(printWithErrorsMessage(errorCount))) {
+    const message = printConfirmation(errorCount, printNotice);
+    if (message !== null && !window.confirm(message)) {
       return;
     }
     window.print();

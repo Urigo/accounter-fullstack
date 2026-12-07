@@ -9,6 +9,7 @@ vi.mock('react-router-dom', () => ({
 import {
   NotRequiredBanner,
   PrintableReportPage,
+  printConfirmation,
   printWithErrorsMessage,
   ReloadingFade,
 } from '../printable-report-page.js';
@@ -120,6 +121,24 @@ describe('PrintableReportPage', () => {
 
     await act(async () => printButton(el).click());
     expect(printSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before printing when there is a notice, even without errors', async () => {
+    confirmSpy.mockReturnValueOnce(false);
+    const el = await render(page({ printNotice: 'Parts B to D are left to fill in by hand.' }));
+
+    await act(async () => printButton(el).click());
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(confirmSpy.mock.calls[0][0]).toContain('Parts B to D are left to fill in by hand.');
+    expect(confirmSpy.mock.calls[0][0]).toContain('Print it anyway?');
+    expect(printSpy).not.toHaveBeenCalled();
+  });
+
+  it('puts the notice and the errors in one question', () => {
+    expect(printConfirmation(0)).toBeNull();
+    expect(printConfirmation(2)).toBe(printWithErrorsMessage(2));
+    expect(printConfirmation(0, 'Note.')).toBe('Note.\n\nPrint it anyway?');
+    expect(printConfirmation(1, 'Note.')).toBe(`Note.\n\n${printWithErrorsMessage(1)}`);
   });
 
   it('hides the print button in print', async () => {
