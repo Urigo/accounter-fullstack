@@ -81,6 +81,20 @@ describe('buildForm973View', () => {
     expect(view.cell('A.f6.groupRevenue').unit).toBe('NIS_BILLIONS');
   });
 
+  it('gives a Part F or Part E cell the report leaves out its kind and label, so it can be overridden', () => {
+    const view = buildForm973View(sheetData());
+    expect(view.cell('F.r36.corp')).toMatchObject({
+      kind: 'NUMBER',
+      label: 'הכנסה חייבת מועדפת לרבות המיוחסת לייצור: מס חברות',
+      numberValue: null,
+    });
+    expect(view.cell('E.r31.changeRate').kind).toBe('PERCENT');
+    expect(view.cell('E.r32.baseline')).toMatchObject({
+      kind: 'NUMBER',
+      label: 'row 32 baseline',
+    });
+  });
+
   it('gives a blank computed cell for an ID the report does not have', () => {
     const view = buildForm973View(sheetData({ version: null }));
     expect(view.cell('X.unknown')).toMatchObject({
@@ -127,19 +141,19 @@ describe('crossed-out Part F cells', () => {
 
   it('crosses out what the server does not allow in a row it computes', () => {
     expect(crossed(PFE_AREA_A_ROWS)).toEqual({
-      // rows the form does not compute are printed blank, not crossed
-      35: [],
+      // a row the company does not file is crossed out whole
+      35: ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16', 'corp'],
       36: ['c5', 'c6', 'c8', 'c12', 'c16'],
-      37: [],
+      37: ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16', 'corp'],
       38: ['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16'],
     });
     expect(crossed(DISTRIBUTED_ROWS)[36]).toEqual(['c5', 'c6', 'c8', 'c12']);
   });
 
-  it('keeps the rows that are not computed yet blank, not crossed', () => {
+  it('crosses out only what is not allowed in a row that is not computed yet', () => {
     const result = crossed(PTE_ROWS);
-    expect(result[35]).toEqual([]);
-    expect(result[37]).toEqual([]);
+    expect(result[35]).toEqual(['c5', 'c8', 'c16', 'corp']);
+    expect(result[37]).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
     expect(result[36]).toEqual(['c5', 'c6', 'c8', 'c12']);
   });
 
@@ -215,6 +229,8 @@ describe('values', () => {
   it('lets a person override every cell but the title’s year and the hand-signed ones', () => {
     expect(isCellEditable(cell({ cellId: 'F.r36.c7_5', kind: 'NUMBER' }))).toBe(true);
     expect(isCellEditable(cell({ cellId: 'A.taxYear', kind: 'NUMBER' }))).toBe(false);
+    // a total is the sum of its column: always computed
+    expect(isCellEditable(cell({ cellId: 'F.total.c7_5', kind: 'NUMBER' }))).toBe(false);
     expect(isCellEditable(cell({ cellId: 'DECLARATION.signature', kind: 'MANUAL' }))).toBe(false);
   });
 });
