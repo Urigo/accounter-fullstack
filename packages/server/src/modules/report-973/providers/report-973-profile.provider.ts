@@ -1,0 +1,130 @@
+import DataLoader from 'dataloader';
+import { Injectable, Scope } from 'graphql-modules';
+import { sql } from '@pgtyped/runtime';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import {
+  translateReport973ProfileWriteError,
+  type Report973ProfilePatch,
+} from '../helpers/report-973-profile.helper.js';
+import type {
+  IGetReport973ProfilesByOwnerAndYearsQuery,
+  IGetReport973ProfilesByOwnerAndYearsResult,
+  IUpsertReport973ProfileQuery,
+} from '../types.js';
+
+const getReport973ProfilesByOwnerAndYears = sql<IGetReport973ProfilesByOwnerAndYearsQuery>`
+  SELECT p.*
+  FROM accounter_schema.report_973_profiles p
+  WHERE (p.owner_id, p.year) IN (
+    SELECT k.owner_id, k.year
+    FROM unnest($ownerIds::uuid[], $years::smallint[]) AS k(owner_id, year)
+  );`;
+
+/**
+ * Creates or updates one profile row. A NULL parameter keeps the stored block (or the column
+ * default `{}` / `[]` on insert); the caller passes `'{}'` / `'[]'` to clear a block.
+ */
+const upsertReport973Profile = sql<IUpsertReport973ProfileQuery>`
+  INSERT INTO accounter_schema.report_973_profiles (
+    owner_id,
+    year,
+    group_figures,
+    part_e_baseline,
+    competitive_enterprise,
+    regulation_10,
+    declaration,
+    part_f_inputs,
+    cell_overrides
+  )
+  VALUES (
+    $ownerId,
+    $year,
+    COALESCE($groupFigures::jsonb, '{}'::jsonb),
+    COALESCE($partEBaseline::jsonb, '{}'::jsonb),
+    COALESCE($competitiveEnterprise::jsonb, '{}'::jsonb),
+    COALESCE($regulation10::jsonb, '{}'::jsonb),
+    COALESCE($declaration::jsonb, '{}'::jsonb),
+    COALESCE($partFInputs::jsonb, '{}'::jsonb),
+    COALESCE($cellOverrides::jsonb, '[]'::jsonb)
+  )
+  ON CONFLICT (owner_id, year) DO UPDATE SET
+    group_figures = COALESCE($groupFigures::jsonb, report_973_profiles.group_figures),
+    part_e_baseline = COALESCE($partEBaseline::jsonb, report_973_profiles.part_e_baseline),
+    competitive_enterprise = COALESCE($competitiveEnterprise::jsonb, report_973_profiles.competitive_enterprise),
+    regulation_10 = COALESCE($regulation10::jsonb, report_973_profiles.regulation_10),
+    declaration = COALESCE($declaration::jsonb, report_973_profiles.declaration),
+    part_f_inputs = COALESCE($partFInputs::jsonb, report_973_profiles.part_f_inputs),
+    cell_overrides = COALESCE($cellOverrides::jsonb, report_973_profiles.cell_overrides)
+  RETURNING *;`;
+
+type OwnerYearKey = { ownerId: string; year: number };
+
+/** Serializes a block for its JSONB parameter; `undefined` (keep the stored block) is NULL. */
+function toJsonParam(value: unknown): string | null {
+  return value === undefined ? null : JSON.stringify(value);
+}
+
+@Injectable({
+  scope: Scope.Operation,
+  global: true,
+})
+export class Report973ProfileProvider {
+  constructor(private db: TenantAwareDBClient) {}
+
+  private async batchProfilesByOwnerAndYears(keys: readonly OwnerYearKey[]) {
+    const rows = await getReport973ProfilesByOwnerAndYears.run(
+      {
+        ownerIds: keys.map(key => key.ownerId),
+        years: keys.map(key => key.year),
+      },
+      this.db,
+    );
+    return keys.map(
+      ({ ownerId, year }) =>
+        rows.find(row => row.owner_id === ownerId && row.year === year) ?? null,
+    );
+  }
+
+  /** The owner's profile row of a tax year, or `null` when none is stored. */
+  public getProfileByOwnerAndYearLoader = new DataLoader(
+    (keys: readonly OwnerYearKey[]) => this.batchProfilesByOwnerAndYears(keys),
+    { cacheKeyFn: ({ ownerId, year }) => `${ownerId}:${year}` },
+  );
+
+  /**
+   * Creates or updates the owner's profile of a tax year. Each block of `patch` that is
+   * `undefined` is kept as stored; any other value replaces the stored block (`{}` / `[]` clear
+   * it). The patch must already be validated and normalized (`normalizeReport973ProfileInput`).
+   */
+  public async upsertProfile(
+    ownerId: string,
+    year: number,
+    patch: Report973ProfilePatch,
+  ): Promise<IGetReport973ProfilesByOwnerAndYearsResult> {
+    try {
+      const [row] = await upsertReport973Profile.run(
+        {
+          ownerId,
+          year,
+          groupFigures: toJsonParam(patch.groupFigures),
+          partEBaseline: toJsonParam(patch.partEBaseline),
+          competitiveEnterprise: toJsonParam(patch.competitiveEnterprise),
+          regulation10: toJsonParam(patch.regulation10),
+          declaration: toJsonParam(patch.declaration),
+          partFInputs: toJsonParam(patch.partFInputs),
+          cellOverrides: toJsonParam(patch.cellOverrides),
+        },
+        this.db,
+      );
+      return row;
+    } catch (error) {
+      throw translateReport973ProfileWriteError(error, ownerId, year);
+    } finally {
+      this.clearCache();
+    }
+  }
+
+  public clearCache() {
+    this.getProfileByOwnerAndYearLoader.clearAll();
+  }
+}
