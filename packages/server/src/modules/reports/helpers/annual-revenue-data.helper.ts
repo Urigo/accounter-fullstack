@@ -1,7 +1,10 @@
 import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { endOfTimelessYear, startOfTimelessYear } from '../../../shared/helpers/index.js';
-import { isCryptoCurrency } from '../../exchange-rates/helpers/exchange.helper.js';
+import {
+  ExchangeRateNotAvailableError,
+  isCryptoCurrency,
+} from '../../exchange-rates/helpers/exchange.helper.js';
 import { CryptoExchangeProvider } from '../../exchange-rates/providers/crypto-exchange.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { AnnualRevenueReportProvider } from '../providers/annual-revenue-report.provider.js';
@@ -51,7 +54,8 @@ export async function getAnnualRevenueRecords(
  * date), whose internal pivot currency is still read from the session's admin context. Crypto
  * (USDC, GRT, ETH) only reads the latest stored rate against USD on or before the date, and never
  * fetches or stores a rate, since a report must not write. A record with no rate counts as 0 in
- * the foreign currency, never affects the local amounts, and is reported in one warning per call.
+ * the foreign currency (`ExchangeRateNotAvailableError`), never affects the local amounts, and is
+ * reported in one warning per call. Any other error propagates.
  */
 export async function withDefaultForeignAmounts<T extends AnnualRevenueRecord>(
   injector: Injector,
@@ -80,7 +84,9 @@ export async function withDefaultForeignAmounts<T extends AnnualRevenueRecord>(
               date: record.date,
             });
             if (usdRate == null) {
-              throw new Error('no stored rate');
+              throw new ExchangeRateNotAvailableError(
+                `No stored ${fromCurrency} rate on or before ${record.date}`,
+              );
             }
             const toForeign =
               foreignCurrency === Currency.Usd
@@ -99,7 +105,12 @@ export async function withDefaultForeignAmounts<T extends AnnualRevenueRecord>(
             );
             amountDefaultForeign = amount * rate;
           }
-        } catch {
+        } catch (error) {
+          // only a missing rate counts as 0, anything else (a failed query, a forbidden tenant, a
+          // bug) must fail the report rather than show plausible but wrong totals
+          if (!(error instanceof ExchangeRateNotAvailableError)) {
+            throw error;
+          }
           const key = `${fromCurrency} on ${record.date}`;
           missingRates.set(key, (missingRates.get(key) ?? 0) + 1);
         }

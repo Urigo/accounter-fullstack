@@ -1,6 +1,8 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../shared/enums.js';
+import { GraphQLError } from 'graphql';
+import { ExchangeRateNotAvailableError } from '../../../exchange-rates/helpers/exchange.helper.js';
 import { CryptoExchangeProvider } from '../../../exchange-rates/providers/crypto-exchange.provider.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { AnnualRevenueReportProvider } from '../../providers/annual-revenue-report.provider.js';
@@ -127,7 +129,7 @@ describe('withDefaultForeignAmounts', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { injector } = conversionInjector({
       getExchangeRates: async () => {
-        throw new Error('no rate');
+        throw new ExchangeRateNotAvailableError('no rate');
       },
     });
 
@@ -145,6 +147,52 @@ describe('withDefaultForeignAmounts', () => {
     expect(converted.map(record => record.amountLocal)).toEqual([4000, 400, 100]);
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0][0]).toContain('3 record(s)');
+    warn.mockRestore();
+  });
+
+  it('counts a coin with no stored rate as 0 too', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { injector } = conversionInjector({ getStoredUsdRate: async () => null });
+
+    const [eth] = await withDefaultForeignAmounts(
+      injector,
+      [revenue({ currency: Currency.Eth, amountLocal: 100, amountOriginal: 1 })],
+      options,
+    );
+
+    expect(eth.amountDefaultForeign).toBe(0);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('propagates any error that is not a missing rate', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const forbidden = conversionInjector({
+      getExchangeRates: async () => {
+        throw new GraphQLError('Forbidden', { extensions: { code: 'FORBIDDEN' } });
+      },
+    });
+    const queryFailed = conversionInjector({
+      getStoredUsdRate: async () => {
+        throw new Error('connection terminated');
+      },
+    });
+
+    await expect(
+      withDefaultForeignAmounts(
+        forbidden.injector,
+        [revenue({ currency: Currency.Eur, amountOriginal: 10 })],
+        options,
+      ),
+    ).rejects.toThrow('Forbidden');
+    await expect(
+      withDefaultForeignAmounts(
+        queryFailed.injector,
+        [revenue({ currency: Currency.Eth, amountOriginal: 1 })],
+        options,
+      ),
+    ).rejects.toThrow('connection terminated');
+    expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
