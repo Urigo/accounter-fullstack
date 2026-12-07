@@ -229,7 +229,7 @@ describe('table labels', () => {
     expect(
       approvalLabel({
         approvalStatus: 'RECEIVED',
-        approvalAuthority: 'PRE_RULING',
+        approvalAuthority: 'MANAGERS_APPROVAL',
         approvalDate: '2022-02-02',
       }),
     ).toBe("Received (כן), Managers' approval (אישור מנהלים), 2022-02-02");

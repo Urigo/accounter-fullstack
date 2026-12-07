@@ -187,7 +187,7 @@ describe('normalizeTaxIncentiveRegimeInput, form 973 fields', () => {
       });
     });
 
-    it.each(['TAX_AUTHORITY', 'INVESTMENT_AUTHORITY', 'INNOVATION_AUTHORITY', 'PRE_RULING'] as const)(
+    it.each(['TAX_AUTHORITY', 'INVESTMENT_AUTHORITY', 'INNOVATION_AUTHORITY', 'MANAGERS_APPROVAL'] as const)(
       'accepts the authority %s',
       authority => {
         expect(
@@ -200,8 +200,8 @@ describe('normalizeTaxIncentiveRegimeInput, form 973 fields', () => {
     it.each([
       [{ approvalStatus: 'REQUESTED', approvalAuthority: 'TAX_AUTHORITY' }],
       [{ approvalStatus: 'NONE', approvalDate: '2021-06-30' }],
-      [{ approvalStatus: null, approvalAuthority: 'PRE_RULING' }],
-      [{ approvalAuthority: 'PRE_RULING' }],
+      [{ approvalStatus: null, approvalAuthority: 'MANAGERS_APPROVAL' }],
+      [{ approvalAuthority: 'MANAGERS_APPROVAL' }],
       [{ approvalDate: '2021-06-30' }],
     ] as Array<[Partial<RawTaxIncentiveRegimeInput>]>)(
       'rejects authority or date without a received approval: %j',

@@ -99,7 +99,7 @@ export default gql`
     " Innovation Authority (הרשות לחדשנות) "
     INNOVATION_AUTHORITY
     " Managers' approval (אישור מנהלים) "
-    PRE_RULING
+    MANAGERS_APPROVAL
   }
 
   " A tax incentive regime a business holds over a range of tax years "

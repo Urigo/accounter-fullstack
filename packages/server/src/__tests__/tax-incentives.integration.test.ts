@@ -570,7 +570,7 @@ describe('tax incentive regimes', () => {
           await insertRaw({
             regime: 'PREFERRED_ENTERPRISE',
             approval_status: 'RECEIVED',
-            approval_authority: 'PRE_RULING',
+            approval_authority: 'MANAGERS_APPROVAL',
             approval_date: '2022-01-01',
           }),
         ).toBeNull();
