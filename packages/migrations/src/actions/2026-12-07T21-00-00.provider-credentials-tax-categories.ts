@@ -14,7 +14,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * declared inline on the new columns, which hold no values yet, so no rows are validated or updated.
  */
 export default {
-  name: '2026-12-07T12-00-00.provider-credentials-tax-categories.sql',
+  name: '2026-12-07T21-00-00.provider-credentials-tax-categories.sql',
   run: ({ sql }) => sql`
     ALTER TABLE accounter_schema.provider_credentials
       ADD COLUMN IF NOT EXISTS prepaid_credits_tax_category_id UUID NULL
