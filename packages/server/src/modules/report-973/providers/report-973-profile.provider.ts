@@ -7,9 +7,12 @@ import {
   type Report973ProfilePatch,
 } from '../helpers/report-973-profile.helper.js';
 import type {
+  IGetLatestReport973PartEBaselineQuery,
   IGetReport973ProfilesByOwnerAndYearsQuery,
   IGetReport973ProfilesByOwnerAndYearsResult,
   IUpsertReport973ProfileQuery,
+  Report973EffectivePartEBaseline,
+  Report973PartEBaselineData,
 } from '../types.js';
 
 const getReport973ProfilesByOwnerAndYears = sql<IGetReport973ProfilesByOwnerAndYearsQuery>`
@@ -19,6 +22,15 @@ const getReport973ProfilesByOwnerAndYears = sql<IGetReport973ProfilesByOwnerAndY
     SELECT k.owner_id, k.year
     FROM unnest($ownerIds::uuid[], $years::smallint[]) AS k(owner_id, year)
   );`;
+
+const getLatestReport973PartEBaseline = sql<IGetLatestReport973PartEBaselineQuery>`
+  SELECT p.year, p.part_e_baseline
+  FROM accounter_schema.report_973_profiles p
+  WHERE p.owner_id = $ownerId
+    AND p.year <= $year
+    AND p.part_e_baseline <> '{}'::jsonb
+  ORDER BY p.year DESC
+  LIMIT 1;`;
 
 /**
  * Creates or updates one profile row. A NULL parameter keeps the stored block (or the column
@@ -90,6 +102,25 @@ export class Report973ProfileProvider {
     (keys: readonly OwnerYearKey[]) => this.batchProfilesByOwnerAndYears(keys),
     { cacheKeyFn: ({ ownerId, year }) => `${ownerId}:${year}` },
   );
+
+  /**
+   * The Part E baseline in force for a tax year: the non-empty `part_e_baseline` of the latest
+   * profile with `year <= year`, with the year it came from; `null` when no profile up to the year
+   * has one. The baseline is a fixed fact (the two-year average before the first benefit year)
+   * that is stored per year, so a year without its own baseline inherits the latest earlier one,
+   * and saving a baseline on a later year supersedes it from then on. Not cached: it reads
+   * across years, and a write to any year can change the answer.
+   */
+  public async getLatestPartEBaseline(
+    ownerId: string,
+    year: number,
+  ): Promise<Report973EffectivePartEBaseline | null> {
+    const [row] = await getLatestReport973PartEBaseline.run({ ownerId, year }, this.db);
+    if (!row) {
+      return null;
+    }
+    return { sourceYear: row.year, values: row.part_e_baseline as Report973PartEBaselineData };
+  }
 
   /**
    * Creates or updates the owner's profile of a tax year. Each block of `patch` that is

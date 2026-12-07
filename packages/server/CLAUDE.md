@@ -14,7 +14,7 @@ Each module in `src/modules/<name>/` contains:
   wrappers)
 - `index.ts` — module registration via `createModule()`
 
-## Existing Modules (41)
+## Existing Modules
 
 accountant-approval, admin-context, agent, annual-audit, app-providers, auth, bank-deposits,
 business-trips, charges, charges-matcher, charts, common, contracts, corporate-taxes, countries,

@@ -24,8 +24,10 @@ export default gql`
     year: Int!
     " Group revenue (field 6) and the group employees and salaries of Part E; null when none is stored "
     groupFigures: Report973GroupFigures
-    " Part E baseline figures for the years before the books begin; null when none is stored "
+    " This year's own Part E baseline figures; null when none is stored for this year. See effectivePartEBaseline for the figures in force "
     partEBaseline: Report973PartEBaseline
+    " The Part E baseline in force for this year: the baseline of the latest profile up to this year that has one. A year without its own baseline inherits the latest earlier one, and saving a baseline on a later year supersedes it from then on. Null when no profile up to this year has one "
+    effectivePartEBaseline: Report973EffectivePartEBaseline
     " Field 5: the competitive-enterprise answers; null when none is stored "
     competitiveEnterprise: Report973CompetitiveEnterprise
     " Field 7: regulation 10 (the transitional provision of tax years up to 2021); null when none is stored "
@@ -50,7 +52,7 @@ export default gql`
     groupSalaries: Float
   }
 
-  " Part E baseline overrides: the two-year average before the first benefit year, for years the books do not cover "
+  " The Part E baseline: the two-year average before the first benefit year, a fixed fact stored per year. The Israel members override a value computed from the books; the group members are always inputs "
   type Report973PartEBaseline {
     israelEmployees: Float
     groupEmployees: Float
@@ -58,7 +60,14 @@ export default gql`
     groupSalaries: Float
   }
 
-  " Field 5, competitive enterprise "
+  " The Part E baseline in force for a year, with the year of the profile that supplied it "
+  type Report973EffectivePartEBaseline {
+    values: Report973PartEBaseline!
+    " The year of the profile the values come from: the requested year or an earlier one "
+    sourceYear: Int!
+  }
+
+  " Field 5, competitive enterprise. The two answers are independent here; the field is a choice, so the report raises an issue when both are ticked "
   type Report973CompetitiveEnterprise {
     " An indirect competitive enterprise (section 18A(c)(2)) "
     indirect: Boolean
@@ -111,7 +120,7 @@ export default gql`
     groupSalaries: Float
   }
 
-  " Part E baseline overrides; all non-negative "
+  " The Part E baseline of this year; all non-negative. A year without one inherits the latest earlier baseline "
   input Report973PartEBaselineInput {
     israelEmployees: Float
     groupEmployees: Float
@@ -119,7 +128,7 @@ export default gql`
     groupSalaries: Float
   }
 
-  " Field 5, competitive enterprise "
+  " Field 5, competitive enterprise. Independent answers; the report raises an issue when both are ticked "
   input Report973CompetitiveEnterpriseInput {
     indirect: Boolean
     directOverride: Boolean
@@ -143,7 +152,7 @@ export default gql`
     marketingAttribution: Float
   }
 
-  " A value typed over a computed cell: set exactly one of numberValue and textValue "
+  " A value typed over a computed cell: set exactly one of numberValue and textValue. A number is at most 1e15 in magnitude "
   input Report973CellOverrideInput {
     cellId: String!
     numberValue: Float

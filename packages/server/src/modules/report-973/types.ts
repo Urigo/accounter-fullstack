@@ -2,6 +2,7 @@ import type { TimelessDateString } from '../../shared/types/index.js';
 
 export type * from './__generated__/types.js';
 export type {
+  IGetLatestReport973PartEBaselineQuery,
   IGetReport973ProfilesByOwnerAndYearsQuery,
   IGetReport973ProfilesByOwnerAndYearsResult,
   IUpsertReport973ProfileQuery,
@@ -18,8 +19,10 @@ export interface Report973GroupFiguresData {
 }
 
 /**
- * `part_e_baseline`: overrides of the Part E two-year-average baseline, for the years before the
- * books begin. A member that is set replaces the average computed from the books.
+ * `part_e_baseline`: the Part E two-year-average baseline (the two years before the first benefit
+ * year). `israelEmployees` and `israelSalaries` override a value computed from the books; the
+ * group members are always inputs. A year without its own baseline inherits the latest earlier
+ * one (`Report973ProfileProvider.getLatestPartEBaseline`).
  */
 export interface Report973PartEBaselineData {
   israelEmployees?: number;
@@ -28,7 +31,10 @@ export interface Report973PartEBaselineData {
   groupSalaries?: number;
 }
 
-/** `competitive_enterprise` (field 5). */
+/**
+ * `competitive_enterprise` (field 5). The two members are independent: the field is a choice, so
+ * the report raises an issue when both are ticked.
+ */
 export interface Report973CompetitiveEnterpriseData {
   /** An indirect competitive enterprise, section 18A(c)(2). */
   indirect?: boolean;
@@ -47,6 +53,12 @@ export interface Report973DeclarationData {
   signerRole?: string;
   /** ISO date, YYYY-MM-DD. */
   signedOn?: TimelessDateString;
+}
+
+/** The Part E baseline in force for a year, and the year whose profile supplied it. */
+export interface Report973EffectivePartEBaseline {
+  values: Report973PartEBaselineData;
+  sourceYear: number;
 }
 
 /** `part_f_inputs`: income attributed to production and marketing intangibles (Part F). */

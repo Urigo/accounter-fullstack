@@ -144,11 +144,28 @@ describe('normalizeCellOverrides', () => {
     ).toMatch(/cannot be empty/);
     expect(
       badUserInput(() => normalizeCellOverrides([{ cellId: 'a', numberValue: Infinity }])).message,
-    ).toMatch(/finite number/);
+    ).toMatch(/number between -1000000000000000 and 1000000000000000/);
     expect(
       badUserInput(() => normalizeCellOverrides([{ cellId: 'x'.repeat(101), numberValue: 1 }]))
         .message,
     ).toMatch(/at most 100 characters/);
+  });
+
+  it('bounds a number override by magnitude and allows negatives', () => {
+    expect(
+      normalizeCellOverrides([
+        { cellId: 'a', numberValue: -1e15 },
+        { cellId: 'b', numberValue: 1e15 },
+      ]),
+    ).toEqual([
+      { cellId: 'a', value: -1e15 },
+      { cellId: 'b', value: 1e15 },
+    ]);
+    for (const numberValue of [1e15 + 1e9, -1e16, Number.NaN]) {
+      expect(
+        badUserInput(() => normalizeCellOverrides([{ cellId: 'a', numberValue }])).message,
+      ).toMatch(/Cell override 1: the value of a must be a number between/);
+    }
   });
 
   it('accepts up to the limit and rejects more', () => {
