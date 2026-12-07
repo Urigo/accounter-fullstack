@@ -102,6 +102,9 @@ type ManualAutomationsProviderMock = {
   getReferenceMergeCandidates: ReturnType<typeof vi.fn>;
   /** No SWIFT charges to merge when left out */
   getSwiftMergeCandidates?: ReturnType<typeof vi.fn>;
+  /** No transfers naming invoices when left out */
+  getTransferOrdersForDocumentMatch?: ReturnType<typeof vi.fn>;
+  getUnpaidDocumentsForTransferMatch?: ReturnType<typeof vi.fn>;
   calculateCreditcardDebitDate: ReturnType<typeof vi.fn>;
 };
 
@@ -114,7 +117,12 @@ function buildInjector(
     [ProviderCredentialsProvider, { getDeelCredentials: async () => deelCredentials }],
     [
       ManualAutomationsProvider,
-      { getSwiftMergeCandidates: vi.fn().mockResolvedValue([]), ...manualAutomationsProvider },
+      {
+        getSwiftMergeCandidates: vi.fn().mockResolvedValue([]),
+        getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([]),
+        getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([]),
+        ...manualAutomationsProvider,
+      },
     ],
     [
       ChargesProvider,
@@ -239,6 +247,8 @@ describe('runManualAutomations', () => {
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SUCCEEDED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
@@ -288,6 +298,7 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:SKIPPED',
       'MERGE_SWIFT_CHARGES:SKIPPED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SKIPPED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SKIPPED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SKIPPED',
       'FILL_CREDITCARD_DEBIT_DATES:SKIPPED',
       'FETCH_DEEL_DOCUMENTS:SKIPPED',
@@ -385,6 +396,8 @@ describe('runManualAutomations', () => {
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SUCCEEDED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
@@ -506,6 +519,8 @@ describe('runManualAutomations', () => {
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SUCCEEDED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
@@ -563,6 +578,64 @@ describe('runManualAutomations', () => {
     });
     expect(events).toContainEqual(
       expect.objectContaining({ step: 'MERGE_SWIFT_CHARGES', state: 'SUCCEEDED', affectedCount: 1 }),
+    );
+  });
+
+  it('merges the invoice a bank transfer names into the transfer charge', async () => {
+    const charges = [buildCharge('transfer'), buildCharge('invoice')];
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+        getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([
+          {
+            order_id: 'order',
+            charge_id: 'transfer',
+            business_id: 'supplier',
+            amount: '1500.00',
+            currency: 'EUR',
+            reference: 'Invoice EX-100',
+            payment_details: null,
+          },
+        ]),
+        getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([
+          {
+            id: 'document',
+            charge_id: 'invoice',
+            serial_number: 'EX-100',
+            creditor_id: 'supplier',
+            total_amount: 1500,
+            currency_code: 'EUR',
+            document_date: '2026-11-01',
+          },
+        ]),
+      },
+      charges,
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(mergeChargesExecutor).toHaveBeenCalledWith(['invoice'], 'transfer', injector);
+    expect(events).toContainEqual({
+      __typename: 'ChargesMergedByReference',
+      reference: 'EX-100',
+      baseCharge: charges[0],
+      mergedCharges: [
+        {
+          id: 'invoice',
+          description: 'Document EX-100',
+          date: '2026-11-01',
+          amount: expect.objectContaining({ raw: -1500, currency: 'EUR' }),
+        },
+      ],
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        step: 'MERGE_TRANSFER_ORDER_DOCUMENTS',
+        state: 'SUCCEEDED',
+        affectedCount: 1,
+      }),
     );
   });
 

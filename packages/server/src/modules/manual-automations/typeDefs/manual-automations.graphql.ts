@@ -30,6 +30,8 @@ export default gql`
     MERGE_SWIFT_CHARGES
     " link bank transfer orders to their transactions, and give each transaction without a counterparty the business its beneficiary is "
     ASSIGN_TRANSFER_ORDER_COUNTERPARTIES
+    " merge the charges of the invoices a bank transfer names in its reference or payment details into the charge of the transfer, when they add up to the amount sent "
+    MERGE_TRANSFER_ORDER_DOCUMENTS
     " fill the empty address and country of counterparty businesses from the transfer orders that paid them "
     FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
     FILL_CREDITCARD_DEBIT_DATES

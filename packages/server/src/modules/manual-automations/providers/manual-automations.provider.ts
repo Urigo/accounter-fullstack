@@ -10,6 +10,10 @@ import type {
   IGetReferenceMergeCandidatesQuery,
   IGetSwiftMergeCandidatesParams,
   IGetSwiftMergeCandidatesQuery,
+  IGetTransferOrdersForDocumentMatchParams,
+  IGetTransferOrdersForDocumentMatchQuery,
+  IGetUnpaidDocumentsForTransferMatchParams,
+  IGetUnpaidDocumentsForTransferMatchQuery,
 } from '../types.js';
 
 const getReferenceMergeCandidates = sql<IGetReferenceMergeCandidatesQuery>`
@@ -228,6 +232,49 @@ where at.id = t.id
   AND at.owner_id = $ownerId
 RETURNING t.id, t.debit_date_override;`;
 
+// Transfers linked to a transaction whose charge has no documents, that name a number when sent.
+const getTransferOrdersForDocumentMatch = sql<IGetTransferOrdersForDocumentMatchQuery>`
+  SELECT
+    o.id AS order_id,
+    t.charge_id,
+    t.business_id,
+    o.amount,
+    o.currency,
+    o.reference,
+    o.payment_details
+  FROM accounter_schema.poalim_foreign_transfer_orders o
+  INNER JOIN accounter_schema.transactions t
+    ON t.id = o.transaction_id
+  WHERE o.owner_id = $ownerId
+    AND CONCAT(o.reference, ' ', o.payment_details) ~ '[0-9]'
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.documents d
+      WHERE d.charge_id = t.charge_id
+    );`;
+
+// Documents the business received, numbered, in charges that have no transactions yet.
+const getUnpaidDocumentsForTransferMatch = sql<IGetUnpaidDocumentsForTransferMatchQuery>`
+  SELECT
+    d.id,
+    d.charge_id,
+    d.serial_number,
+    d.creditor_id,
+    d.total_amount,
+    d.currency_code,
+    d.date::TEXT AS document_date
+  FROM accounter_schema.documents d
+  WHERE d.owner_id = $ownerId
+    AND d.debtor_id = $ownerId
+    AND d.charge_id IS NOT NULL
+    AND d.serial_number ~ '[0-9]'
+    AND d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'PROFORMA', 'RECEIPT')
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.transactions t
+      WHERE t.charge_id = d.charge_id
+    );`;
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -245,6 +292,16 @@ export class ManualAutomationsProvider {
 
   public async flagForeignFeeTransactions(params: IFlagForeignFeeTransactionsParams) {
     return flagForeignFeeTransactions.run(params, this.db);
+  }
+
+  public async getTransferOrdersForDocumentMatch(params: IGetTransferOrdersForDocumentMatchParams) {
+    return getTransferOrdersForDocumentMatch.run(params, this.db);
+  }
+
+  public async getUnpaidDocumentsForTransferMatch(
+    params: IGetUnpaidDocumentsForTransferMatchParams,
+  ) {
+    return getUnpaidDocumentsForTransferMatch.run(params, this.db);
   }
 
   public async calculateCreditcardDebitDate(params: ICalculateCreditcardDebitDateParams) {
