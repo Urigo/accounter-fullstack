@@ -1,0 +1,507 @@
+import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import {
+  withActiveOwnerBooks,
+  type ActiveOwnerBooksSkipReason,
+} from '../../reports/helpers/active-owner-books.helper.js';
+import { loadAnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
+import {
+  loadCompanyIdentity,
+  type CompanyIdentity,
+} from '../../reports/helpers/company-identity.helper.js';
+import {
+  employerCostTotal,
+  weightedHeadcount,
+  type EmployerCostRecord,
+  type HeadcountRecord,
+} from '../../salaries/helpers/employer-cost.helper.js';
+import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import { loadForm901aCompetitiveness } from '../../tax-incentives/helpers/form-901a-competitiveness.helper.js';
+import { statutoryTaxRateOf } from '../../tax-incentives/helpers/tax-incentive-rates.js';
+import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
+import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
+import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
+import type { TaxIncentiveRegimeProto } from '../../tax-incentives/types.js';
+import {
+  buildForm973,
+  hasPreferredRegime,
+  partEBaselineYears,
+  regimeFamilies,
+  type Form973,
+  type Form973Input,
+  type Form973Issue,
+  type Form973Part,
+  type Form973Severity,
+  type PartEMeasure,
+  type PartERow,
+  type PartERowInput,
+} from '../domain/index.js';
+import { Report973ProfileProvider } from '../providers/report-973-profile.provider.js';
+import type {
+  Report973EffectivePartEBaseline,
+  Report973PartEBaselineData,
+  Report973ProfileProto,
+} from '../types.js';
+import { mapReport973ProfileRow } from './report-973-profile.helper.js';
+
+/**
+ * The form 973 report of an owner and tax year, in two steps that keep the database out of the
+ * logic:
+ *
+ * 1. `loadReport973Data` reads every source (regimes, company identity, profile, salaries, the
+ *    books, the 901א competitiveness) into one plain {@link Report973Data};
+ * 2. `buildReport973Input` maps that onto the domain's `Form973Input`, and `assembleReport973`
+ *    runs `buildForm973` and adds the issues of the loading step.
+ *
+ * The two pure functions are unit-tested with synthetic data.
+ */
+
+/** A salary record, with the columns headcount and employer cost read. */
+export type Report973SalaryRow = HeadcountRecord & EmployerCostRecord;
+
+/** What the books gave: the taxable income of the tax report (workflow step 13), or why not. */
+export type Report973BooksOutcome =
+  | {
+      status: 'LOADED';
+      /** `taxAmounts.taxableIncomeAmount`: the taxable income outside sort code 991. */
+      taxableIncomeAmount: number;
+      /** `taxAmounts.specialTaxableIncome.amount`: the sort code 991 income. */
+      specialTaxableIncomeAmount: number;
+    }
+  | { status: 'SKIPPED'; reason: ActiveOwnerBooksSkipReason }
+  | { status: 'FAILED'; reason: string };
+
+/** The 901א competitiveness result field 5 takes ("ישיר"). */
+export type Report973CompetitivenessOutcome =
+  /** No preferred regime is active: field 5 is not asked, so nothing was loaded. */
+  | { status: 'NOT_NEEDED' }
+  /** `met` is the 901א answer: `null` when it cannot be determined. */
+  | { status: 'LOADED'; met: boolean | null }
+  | { status: 'FAILED'; reason: string };
+
+/** Everything the report reads, before any mapping. */
+export interface Report973Data {
+  year: number;
+  /** All the owner's regimes (the derivation picks the ones active in `year`). */
+  regimes: readonly TaxIncentiveRegimeProto[];
+  identity: CompanyIdentity;
+  profile: Report973ProfileProto;
+  /** The Part E baseline in force: the latest profile baseline up to `year`. */
+  effectivePartEBaseline: Report973EffectivePartEBaseline | null;
+  /** The owner's salary records of the two baseline years and the tax year. */
+  salaryRows: readonly Report973SalaryRow[];
+  books: Report973BooksOutcome;
+  competitiveness: Report973CompetitivenessOutcome;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Issues of the loading step
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The rules the loading step raises, next to the domain's `RULES` (which are about the form's
+ * contents). They describe a source that could not be read, so they are not part of the domain
+ * registry; they are listed in docs/form-973/knowledge.md under the rule table.
+ */
+export const REPORT_973_LOAD_RULES = {
+  '973.books.skipped': {
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'The books were not read because the owner is not the active business: the tax computation reads session settings, so Part F has no default and the reconciliation is skipped.',
+  },
+  '973.books.failed': {
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'The tax computation of the year failed: Part F has no default and the reconciliation is skipped.',
+  },
+  '973.competitiveness.unavailable': {
+    severity: 'INFO',
+    part: 'A',
+    description:
+      'The form 901א competitiveness test could not be computed: field 5 ("ישיר") is left to the profile.',
+  },
+} as const satisfies Record<
+  string,
+  { severity: Form973Severity; part: Form973Part; description: string }
+>;
+
+export type Report973LoadRuleId = keyof typeof REPORT_973_LOAD_RULES;
+
+/** A finding of the report: a domain issue, or one of {@link REPORT_973_LOAD_RULES}. */
+export interface Report973Issue {
+  ruleId: string;
+  severity: Form973Severity;
+  message: string;
+  path?: string;
+  part?: Form973Part;
+}
+
+function loadIssue(ruleId: Report973LoadRuleId, message: string): Report973Issue {
+  const { severity, part } = REPORT_973_LOAD_RULES[ruleId];
+  return { ruleId, severity, message, part };
+}
+
+const SEVERITY_ORDER: Record<Form973Severity, number> = { ERROR: 0, WARNING: 1, INFO: 2 };
+
+/** Errors first, then warnings, then information; each group keeps its order. */
+export function sortReport973Issues<T extends { severity: Form973Severity }>(
+  issues: readonly T[],
+): T[] {
+  return issues
+    .map((found, index) => ({ found, index }))
+    .toSorted(
+      (a, b) =>
+        SEVERITY_ORDER[a.found.severity] - SEVERITY_ORDER[b.found.severity] || a.index - b.index,
+    )
+    .map(({ found }) => found);
+}
+
+function booksIssues(books: Report973BooksOutcome): Report973Issue[] {
+  switch (books.status) {
+    case 'LOADED':
+      return [];
+    case 'SKIPPED':
+      return [
+        loadIssue(
+          '973.books.skipped',
+          books.reason === 'NOT_ACTIVE_OWNER'
+            ? 'Part F was not computed from the books: the company is not the active business. Switch to it to compute them, or fill Part F with overrides.'
+            : 'Part F was not computed from the books: the request has no active business.',
+        ),
+      ];
+    case 'FAILED':
+      return [
+        loadIssue(
+          '973.books.failed',
+          `Part F could not be computed from the books (${books.reason}): fill it with overrides.`,
+        ),
+      ];
+  }
+}
+
+function competitivenessIssues(outcome: Report973CompetitivenessOutcome): Report973Issue[] {
+  return outcome.status === 'FAILED'
+    ? [
+        loadIssue(
+          '973.competitiveness.unavailable',
+          `The form 901א competitiveness test could not be computed (${outcome.reason}).`,
+        ),
+      ]
+    : [];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mapping
+// ---------------------------------------------------------------------------------------------
+
+type IncentivesDerivation = ReturnType<typeof taxIncentivesForYear>;
+
+/** The regime derivation of the year: the one place the loader and the mapping agree on. */
+export function report973Incentives(
+  regimes: readonly TaxIncentiveRegimeProto[],
+  year: number,
+): IncentivesDerivation {
+  return taxIncentivesForYear(regimes, year);
+}
+
+/**
+ * The statutory rates (percent) Part F places row 36 by, from the active preferred regime: one
+ * `statutoryTaxRateOf` call per area. A special preferred regime wins over a plain one when both
+ * are active (the lower rate is the special regime's). No active preferred regime: no rate.
+ */
+function statutoryRatesOf(
+  incentives: IncentivesDerivation,
+  year: number,
+): { areaA: number | null; other: number | null } {
+  const active = incentives.activeRegimes.map(regime => regime.regime);
+  const regime = active.includes('SPECIAL_PREFERRED_ENTERPRISE')
+    ? 'SPECIAL_PREFERRED_ENTERPRISE'
+    : active.includes('PREFERRED_ENTERPRISE')
+      ? 'PREFERRED_ENTERPRISE'
+      : null;
+  if (regime === null) {
+    return { areaA: null, other: null };
+  }
+  return {
+    areaA: statutoryTaxRateOf(regime, 'AREA_A', year),
+    other: statutoryTaxRateOf(regime, 'OTHER', year),
+  };
+}
+
+type PartEMeasures = Record<PartERow, PartERowInput>;
+
+/** A value a person typed into the profile (INPUT), or nothing when it is not set. */
+function typed(value: number | undefined): PartEMeasure {
+  return value === undefined ? null : { value, source: 'INPUT' };
+}
+
+/**
+ * The four Part E rows:
+ *
+ * - Israel rows (31, 33) come from the salaries: the weighted headcount and the employer cost of
+ *   the two baseline years and of the tax year. A year with no salary records is `null` (the books
+ *   do not cover it). The profile's baseline (INPUT) takes precedence over the two book years when
+ *   it has a value for the row.
+ * - Group rows (32, 34) have no books: the baseline is the profile's, the tax year is the profile's
+ *   `group_figures`.
+ */
+function partERows(
+  year: number,
+  firstBenefitYear: number | null,
+  rows: readonly Report973SalaryRow[],
+  baseline: Report973PartEBaselineData,
+  groupFigures: Report973ProfileProto['groupFigures'],
+): PartEMeasures {
+  const [year1, year2] =
+    firstBenefitYear === null ? [null, null] : partEBaselineYears(firstBenefitYear);
+  const books = (measure: typeof weightedHeadcount | typeof employerCostTotal) => ({
+    baselineYear1: year1 === null ? null : measure(rows, year1),
+    baselineYear2: year2 === null ? null : measure(rows, year2),
+    taxYear: measure(rows, year),
+  });
+  const withBaseline = (input: PartERowInput, value: number | undefined): PartERowInput =>
+    value === undefined ? input : { ...input, baseline: typed(value) };
+  const group = (baselineValue: number | undefined, yearValue: number | undefined) =>
+    withBaseline(
+      { baselineYear1: null, baselineYear2: null, taxYear: typed(yearValue) },
+      baselineValue,
+    );
+  return {
+    31: withBaseline(books(weightedHeadcount), baseline.israelEmployees),
+    32: group(baseline.groupEmployees, groupFigures.groupEmployees),
+    33: withBaseline(books(employerCostTotal), baseline.israelSalaries),
+    34: group(baseline.groupSalaries, groupFigures.groupSalaries),
+  };
+}
+
+/**
+ * Maps the loaded data onto the domain input of `buildForm973`.
+ *
+ * - **Regimes and area** (fields 2, 3, 6; Part E baseline years): from `taxIncentivesForYear`.
+ * - **Part A identity**: `loadCompanyIdentity` (the same company details as 1214 and 901א).
+ * - **Field 4** (venture capital): the profile has no block for it, so the domain is told "none";
+ *   the cells `A.f4.status` and `A.f4.year` can still be set with overrides. Stage 2 adds the
+ *   source.
+ * - **Field 5**: the 901א result and the profile's answers are passed as they are; the domain
+ *   applies the precedence and raises the issues. Field 6's group revenue and field 7 are the
+ *   profile's.
+ * - **Part E**: see `partERows`.
+ * - **Part F**: the books' `taxableIncomeAmount` and the sort code 991 income. Without the books
+ *   (skipped or failed) both are 0: the loading issue says why, and the reconciliation is
+ *   dropped by `assembleReport973`.
+ * - **Declaration and overrides**: the profile's.
+ */
+export function buildReport973Input(data: Report973Data): Form973Input {
+  const { year, identity, profile } = data;
+  const incentives = report973Incentives(data.regimes, year);
+  const regimes = regimeFamilies(incentives.activeRegimes.map(regime => regime.regime));
+  const baseline = data.effectivePartEBaseline?.values ?? {};
+  const books = data.books.status === 'LOADED' ? data.books : null;
+
+  return {
+    taxYear: year,
+    regimes,
+    area: { area: incentives.developmentArea, areaAShare: incentives.areaAShare },
+    partA: {
+      identity: {
+        companyName: identity.companyName ?? null,
+        fileNumber: identity.fileNumber ?? null,
+        address: identity.address ?? null,
+        assessingOffice: identity.assessingOffice ?? null,
+        incorporationDate: identity.incorporationDate ?? null,
+      },
+      approval: {
+        status: incentives.approval?.status ?? null,
+        authority: incentives.approval?.authority ?? null,
+      },
+      vcInvestmentYear: null,
+      competitive: {
+        direct901a: data.competitiveness.status === 'LOADED' ? data.competitiveness.met : null,
+        directOverride: profile.competitiveEnterprise.directOverride ?? null,
+        indirect: profile.competitiveEnterprise.indirect ?? null,
+      },
+      groupRevenueBillions: profile.groupFigures.groupRevenueBillions ?? null,
+      regulation10Applied: profile.regulation10.applied ?? null,
+    },
+    partE: partERows(
+      year,
+      incentives.firstBenefitYear,
+      data.salaryRows,
+      baseline,
+      profile.groupFigures,
+    ),
+    partF: {
+      taxableIncomeAmount: books?.taxableIncomeAmount ?? 0,
+      specialTaxableIncomeAmount: books?.specialTaxableIncomeAmount ?? 0,
+      statutoryRates: statutoryRatesOf(incentives, year),
+    },
+    declaration: {
+      signerName: profile.declaration.signerName ?? null,
+      signerRole: profile.declaration.signerRole ?? null,
+      signedOn: profile.declaration.signedOn ?? null,
+    },
+    overrides: Object.fromEntries(
+      profile.cellOverrides.map(override => [override.cellId, override.value]),
+    ),
+  };
+}
+
+/** The built form, with the facts the GraphQL layer needs next to it. */
+export interface Report973Result {
+  /** Whether the regimes of the year require form 973. The form is built either way. */
+  required: boolean;
+  /** The codes of the active form 973 regimes (PFE, SPFE, PTE, SPTE). */
+  regimeCodes: string[];
+  form: Form973;
+  books: Report973BooksOutcome['status'];
+  /**
+   * The Part F reconciliation, or `null` when there is nothing to compare: no layout for the year,
+   * or the books were not read.
+   */
+  reconciliation: Form973['reconciliation'];
+  /** Every issue, errors first: the loading step's, then the form's. */
+  issues: Report973Issue[];
+}
+
+/** Builds the form from loaded data and adds the issues of the loading step. */
+export function assembleReport973(data: Report973Data): Report973Result {
+  const incentives = report973Incentives(data.regimes, data.year);
+  const form = buildForm973(buildReport973Input(data));
+  const formIssues: Form973Issue[] = form.issues;
+  return {
+    required: incentives.requiresForm973,
+    regimeCodes: regimeFamilies(incentives.activeRegimes.map(regime => regime.regime)).map(
+      family => family.code,
+    ),
+    form,
+    books: data.books.status,
+    reconciliation: data.books.status === 'LOADED' ? form.reconciliation : null,
+    issues: sortReport973Issues([
+      ...booksIssues(data.books),
+      ...competitivenessIssues(data.competitiveness),
+      ...formIssues,
+    ]),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------------------------
+
+/** Text for an issue: only a `GraphQLError`-like message is meant for users. */
+function failureReason(error: unknown, fallback: string): string {
+  return error instanceof GraphQLError ? error.message : fallback;
+}
+
+/**
+ * Loads everything the report reads for an owner and tax year. The caller has authorised the
+ * owner (`resolveReport973Owner`) and checked the year.
+ *
+ * The sources are independent and load in parallel; only the salaries wait for the regimes, which
+ * say which two years make the baseline.
+ *
+ * - The books (the taxable income of the tax report) go through `withActiveOwnerBooks`: the tax
+ *   computation reads session settings, so it only runs for the active business. A skipped or
+ *   failed load is reported, never thrown.
+ * - Field 5 is only asked of a preferred enterprise. The 901א competitiveness comes from the same
+ *   loader's records and builder as `report901a`; a failure is reported, and the field is left to
+ *   the profile.
+ */
+export async function loadReport973Data(
+  injector: Injector,
+  ownerId: string,
+  year: number,
+): Promise<Report973Data> {
+  const regimesPromise = injector
+    .get(TaxIncentivesProvider)
+    .getRegimesByOwnerIdLoader.load(ownerId)
+    .then(rows => rows.map(mapTaxIncentiveRegimeRow));
+
+  const salariesPromise = regimesPromise.then(async regimes => {
+    const { firstBenefitYear } = report973Incentives(regimes, year);
+    const years =
+      firstBenefitYear === null ? [year] : [...partEBaselineYears(firstBenefitYear), year];
+    const rows = await injector
+      .get(SalariesProvider)
+      .getSalaryRecordsByEmployerAndYears(ownerId, years);
+    return rows as Report973SalaryRow[];
+  });
+
+  const competitivenessPromise = regimesPromise.then(
+    async (regimes): Promise<Report973CompetitivenessOutcome> => {
+      const incentives = report973Incentives(regimes, year);
+      const families = regimeFamilies(incentives.activeRegimes.map(regime => regime.regime));
+      if (!hasPreferredRegime(families)) {
+        return { status: 'NOT_NEEDED' };
+      }
+      try {
+        const { met } = await loadForm901aCompetitiveness(injector, ownerId, year);
+        return { status: 'LOADED', met };
+      } catch (error) {
+        console.error(`The 901א competitiveness for the form 973 of ${year} failed:`, error);
+        return {
+          status: 'FAILED',
+          reason: failureReason(error, 'see the server log'),
+        };
+      }
+    },
+  );
+
+  const booksPromise = withActiveOwnerBooks(
+    () => isActiveReportOwner(injector, ownerId),
+    () => loadAnnualTaxData(injector, ownerId, year),
+    // the owner check already ran: its own failures (FORBIDDEN included) propagate
+    { noActiveBusiness: 'THROW', loadFailure: 'CAPTURE' },
+  ).then((outcome): Report973BooksOutcome => {
+    switch (outcome.status) {
+      case 'LOADED': {
+        const { taxableIncomeAmount, specialTaxableIncome } = outcome.data.taxAmounts;
+        return {
+          status: 'LOADED',
+          taxableIncomeAmount,
+          specialTaxableIncomeAmount: specialTaxableIncome.amount,
+        };
+      }
+      case 'SKIPPED':
+        return { status: 'SKIPPED', reason: outcome.reason };
+      case 'FAILED':
+        console.error(`The books for the form 973 of ${year} failed:`, outcome.error);
+        return {
+          status: 'FAILED',
+          reason: failureReason(outcome.error, 'see the server log'),
+        };
+    }
+  });
+
+  const [
+    regimes,
+    identity,
+    profileRow,
+    effectivePartEBaseline,
+    salaryRows,
+    books,
+    competitiveness,
+  ] = await Promise.all([
+    regimesPromise,
+    loadCompanyIdentity(injector, ownerId, year),
+    injector.get(Report973ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+    injector.get(Report973ProfileProvider).getLatestPartEBaseline(ownerId, year),
+    salariesPromise,
+    booksPromise,
+    competitivenessPromise,
+  ]);
+
+  return {
+    year,
+    regimes,
+    identity,
+    profile: mapReport973ProfileRow(profileRow, ownerId, year),
+    effectivePartEBaseline,
+    salaryRows,
+    books,
+    competitiveness,
+  };
+}

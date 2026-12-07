@@ -265,6 +265,16 @@ calculators.
 | `973.partF.reconciliationSkipped`       | INFO     | F    | The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.                                    |
 | `973.partF.totalMismatch`               | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                                                                                          |
 
+The report builder (`report-973/helpers/report-973-input.helper.ts`) adds three rules about a source
+it could not read. They are not in `RULES`, because they say nothing about the form's contents:
+
+- `973.books.skipped` (WARNING, F): the books were not read because the owner is not the active
+  business. Part F has no default and the reconciliation is skipped.
+- `973.books.failed` (WARNING, F): the tax computation of the year failed. Part F has no default and
+  the reconciliation is skipped.
+- `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
+  so field 5 ("ישיר") is left to the profile.
+
 ## 6. Context: 2026 developments
 
 - From 1.1.2026, Israel applies a QDMTT (Pillar Two domestic top-up tax). It affects groups with
