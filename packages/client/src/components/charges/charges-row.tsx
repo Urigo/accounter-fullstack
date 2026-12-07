@@ -18,6 +18,7 @@ import {
   convertChargeFragmentToTableRow,
   type ChargeRow as ChargeRowType,
 } from './charges-table.js';
+import { isRowToggleClick } from './row-toggle-click.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -122,8 +123,16 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
     <>
       <TableRow
         key={row.id}
-        className={cn('w-fit max-w-full', dropClassName)}
+        className={cn('w-fit max-w-full cursor-pointer', dropClassName)}
         data-charge-id={row.original.id}
+        aria-expanded={row.getIsExpanded()}
+        // Anywhere on the row that is not a control opens or closes it; the expand button stays
+        // the keyboard's way in.
+        onClick={event => {
+          if (isRowToggleClick(event)) {
+            row.toggleExpanded();
+          }
+        }}
         {...drop.dropProps}
       >
         {fetching && !row.original ? (

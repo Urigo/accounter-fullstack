@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useTransition,
+  type MouseEvent,
   type ReactElement,
 } from 'react';
 import {
@@ -36,6 +37,7 @@ import type { ChargesListPaginationQuery } from '../__generated__/ChargesListPag
 import type { ChargeRow } from '../../components/charges/charges-table.js';
 import { columns } from '../../components/charges/columns.js';
 import { DownloadChargesCsv } from '../../components/charges/download-charges-csv.js';
+import { isRowToggleClick } from '../../components/charges/row-toggle-click.js';
 import { dropRowClassName, useChargeFileDrop } from '../../components/common/index.js';
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Button } from '../../components/ui/button.js';
@@ -441,16 +443,28 @@ const ChargesListRow = memo(function ChargesListRow({
   );
   const drop = useChargeFileDrop<HTMLTableRowElement>(chargeId, onDropped);
   const dropClassName = dropRowClassName(drop);
+  const onRowClick = useCallback(
+    (event: MouseEvent<HTMLTableRowElement>) => {
+      if (isRowToggleClick(event)) {
+        row.toggleExpanded();
+      }
+    },
+    [row],
+  );
 
   return (
     <>
       <TableRow
         className={cn(
-          'w-fit max-w-full data-[state=selected]:bg-blue-50 dark:data-[state=selected]:bg-blue-950/40',
+          'w-fit max-w-full cursor-pointer data-[state=selected]:bg-blue-50 dark:data-[state=selected]:bg-blue-950/40',
           dropClassName,
         )}
         data-state={selected ? 'selected' : undefined}
         data-charge-id={row.original.id}
+        aria-expanded={expanded}
+        // Anywhere on the row that is not a control opens or closes it; the expand button stays
+        // the keyboard's way in.
+        onClick={onRowClick}
         {...drop.dropProps}
       >
         {row.getVisibleCells().map(cell => (
