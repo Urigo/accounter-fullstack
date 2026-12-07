@@ -51,12 +51,14 @@ export type Shaam6111Entry = {
   label: string;
 };
 
-export type Shaam6111IssueSeverity = 'ERROR' | 'WARNING';
+export type Shaam6111IssueSeverity = 'ERROR' | 'WARNING' | 'INFO';
 
 export type Shaam6111Issue = {
   severity: Shaam6111IssueSeverity;
   message: string;
   path?: string | null;
+  /** Stable rule ID, for the issues that have one (`accounter.*`). */
+  ruleId?: string | null;
 };
 
 type LedgerRecordAmounts = {
@@ -315,6 +317,9 @@ function leafAmounts(
   }
   return rounded;
 }
+
+/** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
+export const SHAAM6111_MISSING_VAT_NUMBER_MESSAGE = 'Business does not have a VAT number';
 
 /**
  * The most a total can differ from the rounded total of its unrounded parts when it is summed from

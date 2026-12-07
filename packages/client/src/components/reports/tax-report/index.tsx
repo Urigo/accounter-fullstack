@@ -206,9 +206,10 @@ export const TaxReport = (): ReactElement => {
                   key={yearReport.year}
                   className="rounded-md border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-900"
                 >
-                  {yearReport.year}: regular-rate and preferred-rate (sort code 991) taxable incomes
-                  have opposite signs, so the tax nets a loss against a profit at different rates.
-                  Confirm the loss-offset order with the accountant.
+                  {yearReport.year}: the taxable income outside sort code 991 (taxed at the tax
+                  rate) and the sort code 991 income (taxed at the regular rate) have opposite
+                  signs, so the tax nets a loss against a profit at different rates. Confirm the
+                  loss-offset order with the accountant.
                 </div>
               ))}
           {report && (

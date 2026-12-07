@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Currency, FinancialAccountType } from '@/gql/graphql.js';
-import { parseAccountPrefill, withoutAccountPrefill } from '../account-prefill-params.js';
+import { editAccountSearch } from '../account-link-params.js';
+import {
+  parseAccountPrefill,
+  parseEditAccountLink,
+  withoutAccountPrefill,
+} from '../account-prefill-params.js';
 
 const params = (query: string) => new URLSearchParams(query);
 
@@ -49,6 +54,31 @@ describe('parseAccountPrefill', () => {
   });
 });
 
+describe('parseEditAccountLink', () => {
+  it('is null unless the link names an account', () => {
+    expect(parseEditAccountLink(params('tab=accounts&currencies=USD'))).toBeNull();
+    expect(parseEditAccountLink(params('editAccount=&currencies=USD'))).toBeNull();
+  });
+
+  it('reads the account and its known currencies', () => {
+    expect(parseEditAccountLink(params('editAccount=account-1&currencies=usd,XXX,USD'))).toEqual({
+      accountId: 'account-1',
+      prefill: { currencies: [Currency.Usd] },
+    });
+    expect(parseEditAccountLink(params('editAccount=account-1'))).toEqual({
+      accountId: 'account-1',
+      prefill: {},
+    });
+  });
+
+  it('reads back the link editAccountSearch builds', () => {
+    expect(parseEditAccountLink(params(editAccountSearch('account-1', ['GBP'])))).toEqual({
+      accountId: 'account-1',
+      prefill: { currencies: [Currency.Gbp] },
+    });
+  });
+});
+
 describe('withoutAccountPrefill', () => {
   it('drops the prefill params and keeps the others', () => {
     expect(
@@ -56,5 +86,8 @@ describe('withoutAccountPrefill', () => {
         params('tab=accounts&newAccount=1&type=CREDIT_CARD&number=1234&currencies=ILS&year=2026'),
       ).toString(),
     ).toBe('tab=accounts&year=2026');
+    expect(
+      withoutAccountPrefill(params('tab=accounts&editAccount=account-1&currencies=USD')).toString(),
+    ).toBe('tab=accounts');
   });
 });

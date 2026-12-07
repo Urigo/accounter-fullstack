@@ -6,7 +6,10 @@ import {
   validate1214,
 } from '@accounter/opcn1214-generator';
 import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
+import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
+import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import type { Report1214ProfileProto, ShareholderProto } from '../../types.js';
+import { REPORT_1214_REGIME_RULES } from '../report-1214-regime-defaults.helper.js';
 import { CODE_SOURCES, type Report1214CodeSources } from '../report-1214-amounts.helper.js';
 import { collectReport1214Issues, issueToGql } from '../report-1214-issues.helper.js';
 import { REPORT_1214_PHONE_PREFIXES } from '../report-1214-profile.helper.js';
@@ -603,6 +606,171 @@ describe('assembleReport1214Input', () => {
     expect(report.declarations).toEqual(input!.declarations);
     expect(report.amounts).toEqual(expectedAmounts);
     expect(report.shareholders).toEqual(input!.shareholders);
+  });
+});
+
+describe('assembleReport1214Input with tax incentive regimes', () => {
+  const regimes = (...rows: Array<Partial<TaxIncentiveRegimeProto>>) =>
+    taxIncentivesForYear(
+      rows.map(row => ({
+        id: 'r',
+        ownerId: OWNER_ID,
+        regime: 'PREFERRED_ENTERPRISE',
+        isIndustrial: false,
+        developmentArea: null,
+        fromYear: 2020,
+        toYear: null,
+        electionYear: null,
+        form908FiledOn: null,
+        noticeDate: null,
+        taxRulingReference: null,
+        ...row,
+      })),
+      YEAR,
+    );
+  const amountRow = (result: ReturnType<typeof assemble>, code: string) =>
+    result.amounts.find(row => row.code === code);
+
+  it('takes codes 018 and 102 and declarations 849 / 850 from the regime when the profile has none', () => {
+    const result = assemble({
+      taxIncentives: regimes({}),
+      profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
+    });
+    expect(result.mappingIssues.filter(issue => issue.severity !== 'info')).toEqual([]);
+    // each declaration filled from the regime is announced as an INFO issue
+    expect(
+      result.mappingIssues.map(issue => [issue.ruleId, issue.severity, issue.path]),
+    ).toEqual([
+      [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.claimsCapitalInvestmentLawBenefits'],
+      [REPORT_1214_REGIME_RULES.declarationFromRegime, 'info', 'declarations.preferredEnterprise'],
+    ]);
+    expect(result.input!.amounts).toMatchObject({ '018': 2, '102': 4 });
+    expect(amountRow(result, '018')).toMatchObject({ amount: 2, source: 'REGIME', computedAmount: null });
+    expect(amountRow(result, '102')).toMatchObject({ amount: 4, source: 'REGIME', computedAmount: null });
+    expect(result.input!.declarations).toMatchObject({
+      claimsCapitalInvestmentLawBenefits: true,
+      preferredEnterprise: true,
+    });
+  });
+
+  it('keeps a stored override that differs from the regime and raises an issue', () => {
+    const result = assemble({ taxIncentives: regimes({}) });
+    // the default profile overrides 018 with 4
+    expect(result.input!.amounts).toMatchObject({ '018': 4, '102': 4 });
+    expect(amountRow(result, '018')).toMatchObject({
+      amount: 4,
+      source: 'OVERRIDE',
+      computedAmount: null,
+    });
+    const conflicts = result.mappingIssues.filter(
+      issue => issue.ruleId === REPORT_1214_REGIME_RULES.codeConflict,
+    );
+    expect(conflicts.map(issue => issue.code)).toEqual(['018']);
+  });
+
+  it('keeps a stored declaration that differs from the regime and raises an issue', () => {
+    const result = assemble({
+      taxIncentives: regimes({}),
+      profile: profile({
+        declarations: { ...completeDeclarations, preferredEnterprise: false },
+        amountOverrides: { '018': 2, '072': 0, '081': 1000, '094': 0, '263': 1 },
+      }),
+    });
+    expect(result.input!.declarations.preferredEnterprise).toBe(false);
+    expect(result.input!.declarations.claimsCapitalInvestmentLawBenefits).toBe(true);
+    expect(
+      result.mappingIssues
+        .filter(issue => issue.ruleId === REPORT_1214_REGIME_RULES.declarationConflict)
+        .map(issue => issue.path),
+    ).toEqual(['declarations.preferredEnterprise']);
+  });
+
+  it('does not rewrite the stored profile', () => {
+    const stored = profile();
+    const snapshot = structuredClone(stored);
+    assemble({ taxIncentives: regimes({}), profile: stored });
+    expect(stored).toEqual(snapshot);
+  });
+
+  it('behaves as before when no regime information is given', () => {
+    const withRegimes = assemble({ taxIncentives: null });
+    const without = assemble();
+    expect(withRegimes).toEqual(without);
+    expect(without.input!.declarations.preferredEnterprise).toBeUndefined();
+  });
+
+  it('produces a valid report with the regime defaults', () => {
+    const { input } = assemble({
+      taxIncentives: regimes({
+        regime: 'BENEFITED_ENTERPRISE',
+        electionYear: 2024,
+        noticeDate: '2024-02-01',
+      }),
+      profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
+    });
+    expect(input!.amounts).toMatchObject({ '018': 2, '102': 2 });
+    expect(input!.declarations.beneficiaryEnterprise).toEqual({ noticeDate: '2024-02-01' });
+    expect(validate1214(input).errors).toEqual([]);
+  });
+
+  it('derives no notice date from a regime notice before the tax year, and validates', () => {
+    // 851-852: the generator rejects a notice date before the start of the tax year
+    const { input, mappingIssues } = assemble({
+      taxIncentives: regimes({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2023-05-01' }),
+      profile: profile({ amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 } }),
+    });
+    expect(input!.declarations.beneficiaryEnterprise).toBeUndefined();
+    expect(
+      mappingIssues.filter(issue => issue.path === 'declarations.beneficiaryEnterprise'),
+    ).toEqual([]);
+    expect(validate1214(input).errors).toEqual([]);
+  });
+
+  it('skips 102, 850 and 851-852 but keeps 018 while 849 is stored as "no"', () => {
+    const { input, amounts, mappingIssues } = assemble({
+      taxIncentives: regimes({ regime: 'BENEFITED_ENTERPRISE', noticeDate: '2024-02-01' }),
+      profile: profile({
+        declarations: { ...completeDeclarations, claimsCapitalInvestmentLawBenefits: false },
+        amountOverrides: { '072': 0, '081': 1000, '094': 0, '263': 1 },
+      }),
+    });
+    // 018 is required by the layout, and the company type is a fact about the enterprise
+    expect(input!.amounts).toMatchObject({ '018': 2 });
+    expect(amountRow({ amounts } as ReturnType<typeof assemble>, '018')).toMatchObject({
+      source: 'REGIME',
+    });
+    expect(input!.amounts).not.toHaveProperty('102');
+    expect(input!.declarations.preferredEnterprise).toBeUndefined();
+    expect(input!.declarations.beneficiaryEnterprise).toBeUndefined();
+    // the stored "no" is still reported as a conflict
+    expect(
+      mappingIssues
+        .filter(issue => issue.ruleId === REPORT_1214_REGIME_RULES.declarationConflict)
+        .map(issue => issue.path),
+    ).toEqual(['declarations.claimsCapitalInvestmentLawBenefits']);
+    expect(mappingIssues.filter(issue => issue.severity === 'error')).toEqual([]);
+    // and the whole report validates
+    expect(validate1214(input).errors).toEqual([]);
+  });
+});
+
+describe('INFO issues', () => {
+  const info = {
+    ruleId: REPORT_1214_REGIME_RULES.declarationFromRegime,
+    severity: 'info' as const,
+    path: 'declarations.preferredEnterprise',
+    message: '850 set to yes',
+  };
+
+  it('maps to the INFO severity', () => {
+    expect(issueToGql(info)).toMatchObject({ severity: 'INFO', path: info.path });
+  });
+
+  it('are listed with the warnings and never block', () => {
+    const { input } = assemble();
+    const { errors, warnings } = collectReport1214Issues({ input, mappingIssues: [info] });
+    expect(errors).toEqual([]);
+    expect(warnings).toContainEqual(info);
   });
 });
 

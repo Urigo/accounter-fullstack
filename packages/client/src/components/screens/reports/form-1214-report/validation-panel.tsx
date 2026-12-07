@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
 import {
   Form1214ValidationPanelFragmentDoc,
   Report1214IssueSeverity,
@@ -33,6 +33,12 @@ import { groupForm1214IssuesByPath } from './issues.js';
 
 type Issue = Form1214ValidationPanelFragment['errors'][number];
 
+const SEVERITY_LABELS: Record<Report1214IssueSeverity, string> = {
+  [Report1214IssueSeverity.Error]: 'Error',
+  [Report1214IssueSeverity.Warning]: 'Warning',
+  [Report1214IssueSeverity.Info]: 'Info',
+};
+
 type Props = {
   validation: FragmentType<typeof Form1214ValidationPanelFragmentDoc>;
 };
@@ -46,6 +52,10 @@ export function Form1214ValidationPanel({ validation }: Props): ReactElement {
     Form1214ValidationPanelFragmentDoc,
     validation,
   );
+
+  // Info notes ride with the warnings but need no review: they get a list of their own
+  const notes = warnings.filter(issue => issue.severity === Report1214IssueSeverity.Info);
+  const toReview = warnings.filter(issue => issue.severity !== Report1214IssueSeverity.Info);
 
   if (errors.length === 0 && warnings.length === 0) {
     return (
@@ -71,14 +81,25 @@ export function Form1214ValidationPanel({ validation }: Props): ReactElement {
           </AlertDescription>
         </Alert>
       )}
-      {warnings.length > 0 && (
+      {toReview.length > 0 && (
         <Alert className="border-amber-300 bg-amber-50 text-amber-900">
           <AlertTriangle className="h-4 w-4 text-amber-700!" />
           <AlertTitle>
-            {warnings.length} {warnings.length === 1 ? 'item' : 'items'} to review before filing
+            {toReview.length} {toReview.length === 1 ? 'item' : 'items'} to review before filing
           </AlertTitle>
           <AlertDescription>
-            <IssueGroups issues={warnings} />
+            <IssueGroups issues={toReview} />
+          </AlertDescription>
+        </Alert>
+      )}
+      {notes.length > 0 && (
+        <Alert className="border-sky-300 bg-sky-50 text-sky-900">
+          <Info className="h-4 w-4 text-sky-700!" />
+          <AlertTitle>
+            {notes.length} {notes.length === 1 ? 'note' : 'notes'} about values filled in for you
+          </AlertTitle>
+          <AlertDescription>
+            <IssueGroups issues={notes} />
           </AlertDescription>
         </Alert>
       )}
@@ -110,10 +131,14 @@ function IssueGroups({ issues }: { issues: Issue[] }): ReactElement {
               <li key={`${issue.ruleId}-${index}`} className="flex flex-wrap items-baseline gap-2">
                 <Badge
                   variant={
-                    issue.severity === Report1214IssueSeverity.Error ? 'destructive' : 'outline'
+                    issue.severity === Report1214IssueSeverity.Error
+                      ? 'destructive'
+                      : issue.severity === Report1214IssueSeverity.Info
+                        ? 'secondary'
+                        : 'outline'
                   }
                 >
-                  {issue.severity === Report1214IssueSeverity.Error ? 'Error' : 'Warning'}
+                  {SEVERITY_LABELS[issue.severity]}
                 </Badge>
                 <code className="text-xs opacity-80">{issue.ruleId}</code>
                 <span dir="auto">{issue.message}</span>

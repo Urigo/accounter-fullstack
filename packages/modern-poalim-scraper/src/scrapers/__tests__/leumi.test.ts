@@ -5,7 +5,11 @@ import {
   mapLeumiCurrencyLabel,
   parseLeumiAmount,
 } from '../leumi/foreign-transactions.js';
-import { ilsTransactionSchema, soStatusSchema } from '../leumi/schemas.js';
+import {
+  ilsTransactionSchema,
+  ilsTransactionsResponseSchema,
+  soStatusSchema,
+} from '../leumi/schemas.js';
 
 // Made-up values in the shape the bank sends. No real account data.
 const ilsTransaction = {
@@ -75,6 +79,24 @@ describe('leumi schemas', () => {
   it('rejects a date that is not in the bank format', () => {
     const result = ilsTransactionSchema.safeParse({ ...ilsTransaction, DateSO: '2026-01-15' });
     expect(result.success).toBe(false);
+  });
+
+  it('accepts a shekel transactions response for a range with no booked transactions', () => {
+    const emptyRange = {
+      UserPreferenceItems: [],
+      HistoryTransactionsItems: null,
+      TodayTransactionsItems: null,
+      SOStatus: { Status: true, SOStatusItem: null },
+      TodayFlag: false,
+      BalanceDisplay: 1000,
+      BalanceIncludingToday: 1000,
+      BalanceDelays: 0,
+      BalanceIncludingDelays: 1000,
+      TotalCredit: 0,
+      AsOfDateUTC: '2026-01-14T22:00:00.002Z',
+      RequestType: '',
+    };
+    expect(ilsTransactionsResponseSchema.safeParse(emptyRange).success).toBe(true);
   });
 
   it('accepts both an empty and a "no data" status', () => {

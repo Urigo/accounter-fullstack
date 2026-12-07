@@ -182,7 +182,8 @@ export const ilsTransactionsResponseSchema = z
         })
         .strict(),
     ),
-    HistoryTransactionsItems: z.array(ilsTransactionSchema),
+    /** `null`, not an empty list, when the range has no booked transactions. */
+    HistoryTransactionsItems: z.array(ilsTransactionSchema).nullable(),
     TodayTransactionsItems: z.array(ilsTransactionSchema).nullable(),
     SOStatus: soStatusSchema,
     TodayFlag: z.boolean(),

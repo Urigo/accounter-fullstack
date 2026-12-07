@@ -105,7 +105,7 @@ export const report1214Resolvers: Report_1214Module.Resolvers = {
         fileName: generated.fileName,
         encodedContent: Buffer.from(generated.bytes).toString('base64'),
         warnings: [
-          ...mappingIssues.filter(issue => issue.severity === 'warning'),
+          ...mappingIssues.filter(issue => issue.severity !== 'error'),
           ...generated.warnings,
         ].map(issueToGql),
         omittedZeroCodes: generated.summary.omittedZeroCodes.map(
