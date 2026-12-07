@@ -36,12 +36,20 @@ vi.mock('../../../../ui/select.js', () => ({
 
 import { Form901aReport } from '../index.js';
 
-const issue = (id: string, severity: Report901aIssueSeverity, message: string) => ({
+const issue = (id: string, severity: Report901aIssueSeverity, message: string, code = id) => ({
   id,
-  code: id,
+  code,
   severity,
   message,
 });
+
+/** The error the server emits along with revenue that has no customer or country */
+const unattributedIssue = issue(
+  'unattributed',
+  Report901aIssueSeverity.Error,
+  'UNATTRIBUTED-ISSUE-MESSAGE',
+  'UNATTRIBUTED_REVENUE',
+);
 
 function report(overrides: Record<string, unknown> = {}) {
   return {
@@ -80,7 +88,7 @@ function report(overrides: Record<string, unknown> = {}) {
         marketName: null,
         revenue: { raw: 0 },
         sharePercent: 0,
-        markOnForm: null,
+        markOnForm: false,
       },
     ],
     total: { raw: 100 },
@@ -166,7 +174,7 @@ describe('Form901aReport', () => {
         required: false,
         unattributedRevenue: { raw: 5000 },
         unattributedSharePercent: 4.5,
-        issues: [issue('w', Report901aIssueSeverity.Warning, 'Check this')],
+        issues: [unattributedIssue, issue('w', Report901aIssueSeverity.Warning, 'Check this')],
       }),
     );
     const screenOnly = [
@@ -226,6 +234,7 @@ describe('Form901aReport', () => {
         unattributedRevenue: { raw: 5000 },
         unattributedSharePercent: 4.5,
         issues: [
+          unattributedIssue,
           issue('w', Report901aIssueSeverity.Warning, 'A warning'),
           issue('e', Report901aIssueSeverity.Error, 'An error'),
         ],
@@ -234,9 +243,33 @@ describe('Form901aReport', () => {
     expect(el.querySelector('[data-testid="issues-error"]')?.textContent).toContain('An error');
     expect(el.querySelector('[data-testid="issues-warning"]')?.textContent).toContain('A warning');
     expect(el.querySelector('[data-testid="issues-info"]')).toBeNull();
+    expect(el.querySelector('[data-testid="issues-error"]')?.textContent).not.toContain(
+      'UNATTRIBUTED-ISSUE-MESSAGE',
+    );
     expect(el.querySelector('[data-testid="unattributed-revenue"]')?.textContent).toContain(
       '5,000',
     );
+  });
+
+  it('shows the unattributed revenue once: the callout, not also as an error in the list', async () => {
+    const el = await render(
+      report({ unattributedRevenue: { raw: 5000 }, unattributedSharePercent: 4.5, issues: [unattributedIssue] }),
+    );
+    expect(el.querySelector('[data-testid="unattributed-revenue"]')).not.toBeNull();
+    // it was the only issue, so there is no error group left
+    expect(el.querySelector('[data-testid="issues-error"]')).toBeNull();
+    expect(el.textContent).not.toContain('UNATTRIBUTED-ISSUE-MESSAGE');
+  });
+
+  it('still asks before printing when the unattributed revenue is the only error', async () => {
+    confirmSpy.mockReturnValueOnce(false);
+    const el = await render(
+      report({ unattributedRevenue: { raw: 5000 }, unattributedSharePercent: 4.5, issues: [unattributedIssue] }),
+    );
+    await act(async () => printButton(el).click());
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(confirmSpy.mock.calls[0][0]).toContain('1 unresolved error');
+    expect(printSpy).not.toHaveBeenCalled();
   });
 
   it('prints straight away when there are no errors', async () => {

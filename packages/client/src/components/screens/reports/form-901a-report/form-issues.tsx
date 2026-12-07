@@ -22,6 +22,9 @@ import { formatFormAmount, formatFormPercent, groupIssues, SEVERITY_LABELS } fro
   }
 `;
 
+/** The server's issue code for revenue with no customer or country */
+export const UNATTRIBUTED_REVENUE_CODE = 'UNATTRIBUTED_REVENUE';
+
 const GROUP_STYLES: Record<
   Report901aIssueSeverity,
   { className: string; icon: ReactElement; title: (count: number) => string }
@@ -61,7 +64,10 @@ export function Form901aIssues({ data }: Props): ReactElement | null {
     Form901aIssuesFragmentDoc,
     data,
   );
-  const groups = groupIssues(issues);
+  // The unattributed revenue has its own callout above, with the amount and share: the server's
+  // UNATTRIBUTED_REVENUE issue would show it twice. (`countErrors` still counts it for the print
+  // confirm.)
+  const groups = groupIssues(issues.filter(issue => issue.code !== UNATTRIBUTED_REVENUE_CODE));
   if (groups.length === 0 && unattributedRevenue.raw === 0) {
     return null;
   }

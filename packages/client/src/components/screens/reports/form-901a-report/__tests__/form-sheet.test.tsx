@@ -52,7 +52,7 @@ const fixedRows: Row[] = [
     marketName: null,
     revenue: { raw: 200_000 },
     sharePercent: 5,
-    markOnForm: null,
+    markOnForm: false,
   },
 ];
 
@@ -254,6 +254,13 @@ describe('Form901aSheet', () => {
     }
     expect(rowCells(el, 'XXX')).toContain('☐');
     expect(rowCells(el, 'USA')).not.toContain('?');
+  });
+
+  it('shows a plain empty box on row 6 when the server says false, with no undecided marker', async () => {
+    const el = await render(sheetData([marketRow('USA', 'ארצות הברית', 1, 10, false)]));
+    expect(rowCells(el, 'other')).toContain('☐');
+    expect(rowCells(el, 'other')).not.toContain('?');
+    expect(el.querySelector('[data-testid="undecided-mark"]')).toBeNull();
   });
 
   it('leaves the total share blank when there is no revenue', async () => {
