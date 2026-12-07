@@ -1,0 +1,241 @@
+import { useState, type ReactElement } from 'react';
+import { cn } from '../../../../lib/utils.js';
+import { Button } from '../../../ui/button.js';
+import { Checkbox } from '../../../ui/checkbox.js';
+import { Input } from '../../../ui/input.js';
+import { Label } from '../../../ui/label.js';
+import { Popover, PopoverContent, PopoverTrigger } from '../../../ui/popover.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../../ui/select.js';
+import { useForm973Editing, type Form973Editing } from './editing-context.js';
+import {
+  displayValue,
+  isCellEditable,
+  overrideDraftFor,
+  parseOverrideDraft,
+  sourceNote,
+  withoutOverride,
+  withOverride,
+  type CellOverrideValue,
+  type CellView,
+} from './helpers.js';
+
+type OverrideFormProps = {
+  cell: CellView;
+  /** The override saved for the cell, if any */
+  saved?: CellOverrideValue;
+  saving: boolean;
+  onSave: (value: { numberValue: number } | { textValue: string }) => void;
+  onClear: () => void;
+  onCancel: () => void;
+};
+
+/**
+ * The small form to set, change or clear the override of one cell: an input suited to the cell's
+ * kind, started from the saved override or from what the form shows now. Validation messages come
+ * from `parseOverrideDraft`.
+ */
+export function OverrideForm({
+  cell,
+  saved,
+  saving,
+  onSave,
+  onClear,
+  onCancel,
+}: OverrideFormProps): ReactElement {
+  const [draft, setDraft] = useState(() => overrideDraftFor(cell, saved));
+  const [error, setError] = useState<string | null>(null);
+  const hasComputed = cell.computedNumberValue !== null || cell.computedTextValue !== null;
+
+  const submit = () => {
+    const result = parseOverrideDraft(cell.kind, draft);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    onSave(result.value);
+  };
+
+  const inputId = `override-${cell.cellId}`;
+  let input: ReactElement;
+  switch (cell.kind) {
+    case 'CHECKBOX': {
+      input = (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={inputId}
+            checked={draft === 'true'}
+            onCheckedChange={checked => setDraft(checked === true ? 'true' : 'false')}
+          />
+          <Label htmlFor={inputId}>Ticked</Label>
+        </div>
+      );
+      break;
+    }
+    case 'CHOICE': {
+      input = (
+        <Select value={draft} onValueChange={setDraft}>
+          <SelectTrigger id={inputId}>
+            <SelectValue placeholder="Choose" />
+          </SelectTrigger>
+          <SelectContent>
+            {cell.options.map(option => (
+              <SelectItem key={option} value={option}>
+                {option}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      );
+      break;
+    }
+    default: {
+      input = (
+        <Input
+          id={inputId}
+          type={cell.kind === 'DATE' ? 'date' : 'text'}
+          inputMode={cell.kind === 'NUMBER' || cell.kind === 'PERCENT' ? 'decimal' : undefined}
+          dir={cell.kind === 'TEXT' ? 'auto' : 'ltr'}
+          value={draft}
+          onChange={event => setDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              submit();
+            }
+          }}
+        />
+      );
+    }
+  }
+
+  return (
+    <div className="space-y-3" data-testid="override-form">
+      <div>
+        <Label htmlFor={inputId} dir="auto" className="font-semibold">
+          {cell.label}
+        </Label>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {hasComputed
+            ? `Computed: ${displayValue({
+                ...cell,
+                numberValue: cell.computedNumberValue,
+                textValue: cell.computedTextValue,
+              })}`
+            : 'Nothing is computed for this cell.'}
+        </p>
+      </div>
+      {input}
+      {error && (
+        <p role="alert" className="text-xs text-red-600" data-testid="override-error">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        {saved && (
+          <Button type="button" variant="outline" size="sm" disabled={saving} onClick={onClear}>
+            Clear override
+          </Button>
+        )}
+        <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" size="sm" disabled={saving} onClick={submit}>
+          Save override
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function OverridePopover({
+  cell,
+  editing,
+  note,
+}: {
+  cell: CellView;
+  editing: Form973Editing;
+  note: string | null;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const saved = editing.overrides.find(override => override.cellId === cell.cellId);
+
+  const save = async (next: CellOverrideValue[], what: string) => {
+    if (await editing.saveOverrides(next, what)) {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Edit ${cell.label}`}
+          title={note ?? 'Click to override the value'}
+          data-testid="cell-edit"
+          className="absolute inset-0 cursor-pointer rounded-sm hover:bg-blue-500/10 focus-visible:outline-2 focus-visible:outline-blue-500"
+        />
+      </PopoverTrigger>
+      <PopoverContent align="center" className="w-80">
+        {open && (
+          <OverrideForm
+            cell={cell}
+            saved={saved}
+            saving={editing.saving}
+            onSave={value =>
+              save(
+                withOverride(editing.overrides, { cellId: cell.cellId, ...value }),
+                `override of ${cell.label}`,
+              )
+            }
+            onClear={() =>
+              save(
+                withoutOverride(editing.overrides, cell.cellId),
+                `cleared override of ${cell.label}`,
+              )
+            }
+            onCancel={() => setOpen(false)}
+          />
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The on-screen marking of a cell: a dot when its value is not computed (an override or a profile
+ * answer, with a tooltip saying which), and, when the page offers editing, a click target over the
+ * whole cell that opens the override form. The cell around it must be a positioning context
+ * (`relative`). Never printed: pass it as the `marker` of a kit cell, or inside a `print:hidden`
+ * wrapper.
+ */
+export function CellMarker({ cell }: { cell: CellView }): ReactElement | null {
+  const editing = useForm973Editing();
+  const note = sourceNote(cell);
+  const editable = editing !== null && isCellEditable(cell);
+  if (note === null && !editable) {
+    return null;
+  }
+  return (
+    <>
+      {note !== null && (
+        <span
+          data-testid="cell-source-mark"
+          data-source={cell.source}
+          title={note}
+          className={cn(
+            'pointer-events-none absolute end-0.5 top-0.5 size-1.5 rounded-full',
+            cell.source === 'OVERRIDE' ? 'bg-amber-500' : 'bg-blue-500',
+          )}
+        />
+      )}
+      {editable && <OverridePopover cell={cell} editing={editing} note={note} />}
+    </>
+  );
+}

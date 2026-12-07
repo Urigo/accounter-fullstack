@@ -1,0 +1,424 @@
+import {
+  Form973CellFragmentDoc,
+  Form973SheetFragmentDoc,
+  type Report973CellOverrideInput,
+} from '../../../../gql/graphql.js';
+import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
+import { formatFormAmount, formatFormPercent } from '../tax-form-print-kit/index.js';
+
+/**
+ * Everything the form 973 screen knows about the server's report lives here: the form's layout
+ * (cell IDs, Hebrew labels, which Part F cells the form crosses out) and the mapping of the
+ * GraphQL report onto a view the sheet reads by cell ID. The components never touch the generated
+ * types, so a change of the server's schema stays local to this file and its fragments.
+ */
+
+/** The first tax year form 973 (and the server's report) covers */
+export const MIN_FORM_973_YEAR = 2017;
+
+/** Latest first, from the current year back to the first year of the form */
+export function selectableForm973Years(today: Date = new Date()): number[] {
+  const current = today.getFullYear();
+  return Array.from({ length: current - MIN_FORM_973_YEAR + 1 }, (_, index) => current - index);
+}
+
+/**
+ * The tax year the page shows: the URL's `?year=` when it is a year the form covers, otherwise the
+ * year the annual audit is closing, the previous one.
+ */
+export function resolveForm973Year(yearParam: string | null, today: Date = new Date()): number {
+  const current = today.getFullYear();
+  if (yearParam && /^\d{4}$/.test(yearParam)) {
+    const year = Number.parseInt(yearParam, 10);
+    if (year >= MIN_FORM_973_YEAR && year <= current) {
+      return year;
+    }
+  }
+  return Math.max(MIN_FORM_973_YEAR, current - 1);
+}
+
+/** The PDF's default name: the browser names a printed page after its title */
+export function form973FileName(year: number): string {
+  return `form-973-${year}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The layout: IDs and labels, as the server's layout (form 973 updated to 10.2021) defines them
+// ---------------------------------------------------------------------------------------------
+
+export const FORM_973_TITLE = 'הודעה שנתית למפעל טכנולוגי / מועדף';
+export const FORM_973_PART_TITLES = { A: 'חלק א', E: 'חלק ה', F: 'חלק ו' } as const;
+export const PART_E_HEADING = 'היקף פעילות';
+export const PART_F_HEADING = 'שיעור מס החל על הכנסות החברה המועדפת';
+export const DECLARATION_TITLE = 'הצהרה';
+
+export const PART_A_CELLS = {
+  companyName: 'A.companyName',
+  fileNumber: 'A.fileNumber',
+  address: 'A.address',
+  assessingOffice: 'A.assessingOffice',
+  incorporationDate: 'A.incorporationDate',
+  areaA: 'A.f2.areaA',
+  otherArea: 'A.f2.other',
+  approvalStatus: 'A.f3.status',
+  approvalAuthority: 'A.f3.authority',
+  vcStatus: 'A.f4.status',
+  vcYear: 'A.f4.year',
+  competitiveDirect: 'A.f5.direct',
+  competitiveIndirect: 'A.f5.indirect',
+  spteStatus: 'A.f6.status',
+  groupRevenue: 'A.f6.groupRevenue',
+  regulation10: 'A.f7.status',
+} as const;
+
+export const DECLARATION_CELLS = {
+  date: 'DECLARATION.date',
+  name: 'DECLARATION.name',
+  role: 'DECLARATION.role',
+  signature: 'DECLARATION.signature',
+  stamp: 'DECLARATION.stamp',
+} as const;
+
+export type PartERow = 31 | 32 | 33 | 34;
+export const PART_E_ROWS: readonly PartERow[] = [31, 32, 33, 34];
+export const PART_E_ROW_LABELS: Readonly<Record<PartERow, string>> = {
+  31: 'מספר עובדים בישראל',
+  32: 'מספר עובדים בקבוצה',
+  33: 'שכר עובדים בישראל',
+  34: 'שכר עובדים בקבוצה',
+};
+
+export type PartEColumn = 'baseline' | 'year' | 'changeAmount' | 'changeRate';
+export const PART_E_COLUMNS: readonly { column: PartEColumn; label: string }[] = [
+  { column: 'baseline', label: 'ממוצע שנתיים' },
+  { column: 'year', label: 'שנת המס' },
+  { column: 'changeAmount', label: 'סכום השינוי' },
+  { column: 'changeRate', label: 'שיעור השינוי' },
+];
+
+export function partECellId(row: PartERow, column: PartEColumn): string {
+  return `E.r${row}.${column}`;
+}
+
+export type PartFRow = 35 | 36 | 37 | 38;
+export const PART_F_ROWS: readonly PartFRow[] = [35, 36, 37, 38];
+export const PART_F_ROW_LABELS: Readonly<Record<PartFRow, string>> = {
+  35: 'הכנסה טכנולוגית מועדפת חייבת',
+  36: 'הכנסה חייבת מועדפת לרבות המיוחסת לייצור',
+  37: 'הכנסה חייבת מנכס שיווקי',
+  38: 'הכנסה חייבת אחרת',
+};
+export const PART_F_TOTAL_LABEL = 'סה״כ';
+
+export type PartFColumn = 'c5' | 'c6' | 'c7_5' | 'c8' | 'c12' | 'c16' | 'corp';
+/** The rate columns in the order the form prints them */
+export const PART_F_COLUMNS: readonly { column: PartFColumn; label: string }[] = [
+  { column: 'c5', label: '5%' },
+  { column: 'c6', label: '6%' },
+  { column: 'c7_5', label: '7.5%' },
+  { column: 'c8', label: '8%' },
+  { column: 'c12', label: '12%' },
+  { column: 'c16', label: '16%' },
+  { column: 'corp', label: 'מס חברות' },
+];
+
+export function partFCellId(row: PartFRow, column: PartFColumn): string {
+  return `F.r${row}.${column}`;
+}
+
+export function partFTotalCellId(column: PartFColumn): string {
+  return `F.total.${column}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The view of a report
+// ---------------------------------------------------------------------------------------------
+
+export type CellKind = 'TEXT' | 'DATE' | 'NUMBER' | 'PERCENT' | 'CHOICE' | 'CHECKBOX' | 'MANUAL';
+export type CellSource = 'COMPUTED' | 'OVERRIDE' | 'INPUT';
+export type PartStatus = 'AVAILABLE' | 'NOT_YET_COMPUTED' | 'NOT_APPLICABLE';
+
+/** One cell of the form, as the sheet reads it */
+export type CellView = {
+  cellId: string;
+  label: string;
+  kind: CellKind;
+  options: readonly string[];
+  unit: string | null;
+  numberValue: number | null;
+  /** The text of a text cell, a date as dd/mm/yyyy, a choice by its label, a box as ☑ or ☐ */
+  textValue: string | null;
+  source: CellSource;
+  computedNumberValue: number | null;
+  computedTextValue: string | null;
+};
+
+export type Form973View = {
+  year: number;
+  /** The layout version; null when the year has none (the form is then blank) */
+  version: string | null;
+  /** The cell with this layout ID; a blank computed cell for an ID the report does not have */
+  cell: (cellId: string) => CellView;
+  /** Whether the form computes the part for the company's regimes */
+  partStatus: (part: string) => PartStatus;
+  /** The same for a row of Part F */
+  partFRowStatus: (row: PartFRow) => PartStatus;
+  /**
+   * The columns of a Part F row the company may use, given its regimes and place of activity;
+   * null when the report does not say
+   */
+  partFAllowedColumns: (row: PartFRow) => readonly PartFColumn[] | null;
+  /** The year of the profile Part E's baseline comes from; null when there is none */
+  partEBaselineSourceYear: number | null;
+};
+
+/**
+ * Whether the sheet crosses this Part F cell out, as the official form does for a cell that may
+ * not hold a value. The server decides (its list is narrowed by the company's regimes and place of
+ * activity), so nothing is crossed for a row the form does not compute, or when the report does
+ * not list the row's columns.
+ */
+export function isPartFCellCrossed(view: Form973View, row: PartFRow, column: PartFColumn): boolean {
+  const allowed = view.partFAllowedColumns(row);
+  return view.partFRowStatus(row) === 'AVAILABLE' && allowed !== null && !allowed.includes(column);
+}
+
+function blankCell(cellId: string): CellView {
+  return {
+    cellId,
+    label: cellId,
+    kind: 'TEXT',
+    options: [],
+    unit: null,
+    numberValue: null,
+    textValue: null,
+    source: 'COMPUTED',
+    computedNumberValue: null,
+    computedTextValue: null,
+  };
+}
+
+/**
+ * The report as the sheet reads it: every cell by its layout ID, and which parts and Part F rows
+ * the form computes. Parts and rows the server does not list count as available.
+ */
+export function buildForm973View(data: FragmentType<typeof Form973SheetFragmentDoc>): Form973View {
+  const report = getFragmentData(Form973SheetFragmentDoc, data);
+  const cells = new Map<string, CellView>();
+  for (const list of [report.partA, report.partE.cells, report.partF.cells, report.declaration]) {
+    for (const item of list) {
+      const cell = getFragmentData(Form973CellFragmentDoc, item);
+      cells.set(cell.cellId, {
+        cellId: cell.cellId,
+        label: cell.label,
+        kind: cell.kind as CellKind,
+        options: cell.options ?? [],
+        unit: cell.unit ?? null,
+        numberValue: cell.numberValue ?? null,
+        textValue: cell.textValue ?? null,
+        source: cell.source as CellSource,
+        computedNumberValue: cell.computedNumberValue ?? null,
+        computedTextValue: cell.computedTextValue ?? null,
+      });
+    }
+  }
+  const parts = new Map(report.applicableParts.map(item => [item.part as string, item.status]));
+  const rows = new Map(report.partFRows.map(item => [item.row, item]));
+  return {
+    year: report.year,
+    version: report.version ?? null,
+    cell: cellId => cells.get(cellId) ?? blankCell(cellId),
+    partStatus: part => (parts.get(part) ?? 'AVAILABLE') as PartStatus,
+    partFRowStatus: row => (rows.get(row)?.status ?? 'AVAILABLE') as PartStatus,
+    // the server's column enum (C7_5) is the cell ID's token (c7_5) in capitals
+    partFAllowedColumns: row =>
+      rows.get(row)?.allowedColumns.map(column => column.toLowerCase() as PartFColumn) ?? null,
+    partEBaselineSourceYear: report.partE.effectiveBaselineSourceYear ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Values
+// ---------------------------------------------------------------------------------------------
+
+const countFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
+/** A count or a number of billions: thousands separators, up to two decimals */
+export function formatCount(value: number): string {
+  return countFormat.format(value);
+}
+
+/**
+ * A Part E figure as the form prints it: employees with up to two decimals (a weighted headcount),
+ * salaries in whole shekels, the rate of change as a percent.
+ */
+export function formatPartEValue(row: PartERow, column: PartEColumn, value: number): string {
+  if (column === 'changeRate') {
+    return formatFormPercent(value);
+  }
+  return row === 31 || row === 32 ? formatCount(value) : formatFormAmount(value);
+}
+
+/** The ☑ / ☐ of a checkbox cell as a tick: null when the cell has no value (tick it by hand) */
+export function isChecked(cell: CellView): boolean | null {
+  if (cell.textValue === '☑') {
+    return true;
+  }
+  return cell.textValue === '☐' ? false : null;
+}
+
+/** Whether a choice cell has this option selected; null when it has no value (tick it by hand) */
+export function isChosen(cell: CellView, option: string): boolean | null {
+  return cell.textValue === null ? null : cell.textValue === option;
+}
+
+/** A cell's value as text, for messages: what the form would print, or `none` */
+export function displayValue(cell: {
+  kind: CellKind;
+  unit: string | null;
+  numberValue: number | null;
+  textValue: string | null;
+}): string {
+  if (cell.numberValue !== null) {
+    if (cell.kind === 'PERCENT') {
+      return formatFormPercent(cell.numberValue);
+    }
+    return cell.unit === 'NIS_BILLIONS'
+      ? formatCount(cell.numberValue)
+      : formatFormAmount(cell.numberValue);
+  }
+  return cell.textValue ?? 'none';
+}
+
+/** What the on-screen marker of a cell says: where the value came from. Null for a computed one */
+export function sourceNote(cell: CellView): string | null {
+  if (cell.source === 'OVERRIDE') {
+    return `Overridden; computed value ${displayValue({
+      ...cell,
+      numberValue: cell.computedNumberValue,
+      textValue: cell.computedTextValue,
+    })}`;
+  }
+  return cell.source === 'INPUT' ? 'From the form 973 profile' : null;
+}
+
+/** A cell the page lets a person override: the title's year and the hand-signed cells are not */
+export function isCellEditable(cell: CellView): boolean {
+  return cell.kind !== 'MANUAL' && cell.cellId !== 'A.taxYear';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cell overrides
+// ---------------------------------------------------------------------------------------------
+
+/** An override as the profile query returns it: the member that is not used is null */
+export type CellOverrideValue = {
+  cellId: string;
+  numberValue?: number | null;
+  textValue?: string | null;
+};
+
+/** The overrides as the mutation takes them: only the member that is set */
+export function toOverrideInput(
+  overrides: readonly CellOverrideValue[],
+): Report973CellOverrideInput[] {
+  return overrides.map(override =>
+    override.numberValue == null
+      ? { cellId: override.cellId, textValue: override.textValue ?? '' }
+      : { cellId: override.cellId, numberValue: override.numberValue },
+  );
+}
+
+/** The list with this cell's override set (replacing its earlier one, or added at the end) */
+export function withOverride(
+  overrides: readonly CellOverrideValue[],
+  next: CellOverrideValue,
+): CellOverrideValue[] {
+  const exists = overrides.some(override => override.cellId === next.cellId);
+  return exists
+    ? overrides.map(override => (override.cellId === next.cellId ? next : override))
+    : [...overrides, next];
+}
+
+/** The list without this cell's override */
+export function withoutOverride(
+  overrides: readonly CellOverrideValue[],
+  cellId: string,
+): CellOverrideValue[] {
+  return overrides.filter(override => override.cellId !== cellId);
+}
+
+/** `dd/mm/yyyy` as the ISO `yyyy-mm-dd` an override and a date input use; anything else is kept */
+export function displayDateToIso(date: string): string {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date.trim());
+  if (!match) {
+    return date;
+  }
+  return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+}
+
+/**
+ * The text the override editor starts with: the saved override if the cell has one, otherwise the
+ * value the form shows now. Dates are ISO and boxes `true` / `false`, as the server takes them.
+ */
+export function overrideDraftFor(cell: CellView, saved?: CellOverrideValue): string {
+  if (saved) {
+    return saved.numberValue == null ? (saved.textValue ?? '') : String(saved.numberValue);
+  }
+  switch (cell.kind) {
+    case 'NUMBER':
+    case 'PERCENT': {
+      return cell.numberValue === null ? '' : String(cell.numberValue);
+    }
+    case 'DATE': {
+      return cell.textValue === null ? '' : displayDateToIso(cell.textValue);
+    }
+    case 'CHECKBOX': {
+      return cell.textValue === '☑' ? 'true' : 'false';
+    }
+    default: {
+      return cell.textValue ?? '';
+    }
+  }
+}
+
+export type OverrideParse =
+  | { ok: true; value: { numberValue: number } | { textValue: string } }
+  | { ok: false; error: string };
+
+/** What a person typed into the override editor, as the override to save, or why it cannot be */
+export function parseOverrideDraft(kind: CellKind, text: string): OverrideParse {
+  const trimmed = text.trim();
+  switch (kind) {
+    case 'NUMBER':
+    case 'PERCENT': {
+      const parsedNumber = parseOptionalNumber(trimmed);
+      if (parsedNumber === null) {
+        return { ok: false, error: 'Enter a number, or clear the override' };
+      }
+      if (parsedNumber === undefined) {
+        return { ok: false, error: 'Enter a plain number, like 1234.5' };
+      }
+      return { ok: true, value: { numberValue: parsedNumber } };
+    }
+    case 'DATE': {
+      return /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+        ? { ok: true, value: { textValue: trimmed } }
+        : { ok: false, error: 'Pick a date' };
+    }
+    case 'CHECKBOX': {
+      return trimmed === 'true' || trimmed === 'false'
+        ? { ok: true, value: { textValue: trimmed } }
+        : { ok: false, error: 'Tick or untick the box' };
+    }
+    case 'MANUAL': {
+      return { ok: false, error: 'This cell is filled by hand on the printed form' };
+    }
+    default: {
+      return trimmed === ''
+        ? { ok: false, error: 'Enter a value, or clear the override' }
+        : { ok: true, value: { textValue: trimmed } };
+    }
+  }
+}

@@ -1,0 +1,263 @@
+import { useMemo, useState, type ReactElement } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
+import type { Report973ProfileInput } from '../../../../gql/graphql.js';
+import { cn } from '../../../../lib/utils.js';
+import { Button } from '../../../ui/button.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '../../../ui/dialog.js';
+import { Input } from '../../../ui/input.js';
+import { Label } from '../../../ui/label.js';
+import {
+  draftToInput,
+  hasChanges,
+  PROFILE_BLOCKS,
+  profileToDraft,
+  type ProfileBlockKey,
+  type ProfileData,
+  type ProfileField,
+  type Tri,
+} from './profile-forms.js';
+
+const TRI_OPTIONS: readonly { value: Tri; label: string }[] = [
+  { value: '', label: 'Not set' },
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+];
+
+function TriControl({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: Tri) => void;
+}): ReactElement {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
+    >
+      {TRI_OPTIONS.map(option => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
+            value === option.value
+              ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-950 dark:text-gray-50'
+              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FieldControl({
+  id,
+  field,
+  value,
+  error,
+  onChange,
+}: {
+  id: string;
+  field: ProfileField;
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+}): ReactElement {
+  return (
+    <div className="space-y-1.5" data-testid={`field-${id}`}>
+      <Label htmlFor={id}>{field.label}</Label>
+      {field.kind === 'tri' ? (
+        <div>
+          <TriControl label={field.label} value={value} onChange={onChange} />
+        </div>
+      ) : (
+        <Input
+          id={id}
+          type={field.kind === 'date' ? 'date' : 'text'}
+          inputMode={field.kind === 'number' ? 'decimal' : undefined}
+          dir={field.kind === 'text' ? 'auto' : 'ltr'}
+          aria-invalid={error ? true : undefined}
+          value={value}
+          onChange={event => onChange(event.target.value)}
+        />
+      )}
+      {field.hint && !error && <p className="text-xs text-muted-foreground">{field.hint}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-red-600">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+type FormProps = {
+  /** The stored profile of the year */
+  profile: ProfileData;
+  /** The Part E baseline in force, when it comes from an earlier year's profile */
+  effectiveBaseline?: { sourceYear: number } | null;
+  year: number;
+  saving: boolean;
+  /** Called with the blocks that changed; the editor stays open until the caller closes it */
+  onSave: (input: Report973ProfileInput) => void;
+  onCancel: () => void;
+};
+
+/**
+ * The profile blocks of a tax year as one form: group figures, the Part E baseline, field 5 and
+ * field 7, the declaration and the Part F attribution. Save sends only the blocks that changed:
+ * an unchanged block is omitted (the server keeps it), a changed block is sent whole, and a block
+ * with every field emptied is sent as `null` (the server clears it). The per-cell overrides are
+ * edited on the sheet itself and are not touched here.
+ */
+export function ProfileEditorForm({
+  profile,
+  effectiveBaseline,
+  year,
+  saving,
+  onSave,
+  onCancel,
+}: FormProps): ReactElement {
+  const initial = useMemo(() => profileToDraft(profile), [profile]);
+  const [draft, setDraft] = useState(initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const setField = (block: ProfileBlockKey, field: string, value: string) => {
+    setDraft(current => ({ ...current, [block]: { ...current[block], [field]: value } }));
+    setErrors(({ [`${block}.${field}`]: _cleared, ...rest }) => rest);
+  };
+
+  // an invalid entry is a change too: Save then reports what is wrong
+  const parsed = draftToInput(draft, initial);
+  const dirty = !parsed.ok || hasChanges(parsed.input);
+
+  const submit = () => {
+    if (!parsed.ok) {
+      setErrors(parsed.errors);
+      return;
+    }
+    setErrors({});
+    if (hasChanges(parsed.input)) {
+      onSave(parsed.input);
+    }
+  };
+
+  return (
+    <form
+      aria-label={`Form 973 profile ${year}`}
+      data-testid="profile-editor-form"
+      onSubmit={event => {
+        event.preventDefault();
+        submit();
+      }}
+      className="space-y-5"
+    >
+      {PROFILE_BLOCKS.map(block => (
+        <fieldset
+          key={block.key}
+          disabled={saving}
+          className="space-y-3 border-t pt-4 first:border-t-0 first:pt-0"
+          data-testid={`block-${block.key}`}
+        >
+          <legend className="font-semibold">{block.title}</legend>
+          <p className="text-sm text-muted-foreground">{block.description}</p>
+          {block.key === 'partEBaseline' && effectiveBaseline && (
+            <p className="text-sm text-amber-700" data-testid="effective-baseline">
+              This year has no baseline of its own: the one in force comes from the{' '}
+              {effectiveBaseline.sourceYear} profile. Saving figures here replaces it from {year}{' '}
+              on.
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {block.fields.map(field => (
+              <FieldControl
+                key={field.name}
+                id={`${block.key}.${field.name}`}
+                field={field}
+                value={draft[block.key][field.name] ?? ''}
+                error={errors[`${block.key}.${field.name}`]}
+                onChange={value => setField(block.key, field.name, value)}
+              />
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={saving || !dirty}>
+          Save profile
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+type DialogProps = {
+  year: number;
+  /** Null while the profile loads */
+  profile: (ProfileData & { effectivePartEBaseline?: { sourceYear: number } | null }) | null;
+  saving: boolean;
+  /** Saves the blocks, resolving to whether it saved (the dialog closes then) */
+  onSave: (input: Report973ProfileInput) => Promise<boolean>;
+};
+
+/** The button on the page that opens the profile editor. On screen only */
+export function ProfileEditorDialog({ year, profile, saving, onSave }: DialogProps): ReactElement {
+  const [open, setOpen] = useState(false);
+  const effective = profile?.effectivePartEBaseline;
+  // only worth a note when this year inherits the baseline of an earlier one
+  const inherited =
+    effective && !profile?.partEBaseline && effective.sourceYear !== year ? effective : null;
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" disabled={!profile}>
+          <SlidersHorizontal className="size-4" />
+          Form 973 profile
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Form 973 profile, {year}</DialogTitle>
+          <DialogDescription>
+            What the books cannot supply. Each block you change is saved whole; blocks you leave
+            alone are kept.
+          </DialogDescription>
+        </DialogHeader>
+        {profile && (
+          <ProfileEditorForm
+            profile={profile}
+            effectiveBaseline={inherited}
+            year={year}
+            saving={saving}
+            onCancel={() => setOpen(false)}
+            onSave={async input => {
+              if (await onSave(input)) {
+                setOpen(false);
+              }
+            }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
