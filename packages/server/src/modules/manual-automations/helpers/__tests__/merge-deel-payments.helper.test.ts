@@ -50,36 +50,53 @@ describe('isDeelPaymentMatch', () => {
     expect(isDeelPaymentMatch(receipt(), transfer({ amountCents: -123_457 }))).toBe(false);
   });
 
-  it('includes both ends of the window', () => {
+  it('matches a transfer sent a few days before the receipt was marked paid', () => {
+    // the receipt was paid on 2026-03-10
+    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-07' }))).toBe(true);
     expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-10' }))).toBe(true);
+  });
+
+  it('includes both ends of the window, a week either side of the paid date', () => {
+    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-03' }))).toBe(true);
     expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-17' }))).toBe(true);
   });
 
-  it('does not match a transfer dated outside the window', () => {
-    // a day before the receipt was paid, and a day after the window ends
-    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-09' }))).toBe(false);
+  it('does not match a transfer dated 8 days before or after the paid date', () => {
+    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-02' }))).toBe(false);
     expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-18' }))).toBe(false);
   });
 
   it('takes the window as a parameter', () => {
-    const window = { minDaysAfter: -3, maxDaysAfter: 1 };
-    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-07' }), window)).toBe(true);
-    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-12' }), window)).toBe(false);
-    expect(DEEL_PAYMENT_MATCH_WINDOW).toEqual({ minDaysAfter: 0, maxDaysAfter: 7 });
+    const window = { minDaysAfter: 0, maxDaysAfter: 2 };
+    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-09' }), window)).toBe(false);
+    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-12' }), window)).toBe(true);
+    expect(isDeelPaymentMatch(receipt(), transfer({ date: '2026-03-13' }), window)).toBe(false);
+    expect(DEEL_PAYMENT_MATCH_WINDOW).toEqual({ minDaysAfter: -7, maxDaysAfter: 7 });
   });
 });
 
 describe('getDeelPaymentMatchRanges', () => {
+  it('loads transfers from a week before the earliest paid date to a week after the latest', () => {
+    expect(
+      getDeelPaymentMatchRanges([receipt({ date: '2026-03-10' }), receipt({ date: '2026-03-12' })]),
+    ).toEqual([{ from: '2026-03-03', to: '2026-03-19' }]);
+  });
+
   it('joins overlapping and adjacent windows, and keeps distant ones apart', () => {
-    const ranges = getDeelPaymentMatchRanges([
-      receipt({ date: '2026-03-10' }),
-      receipt({ date: '2025-01-05' }),
-      // overlaps the window of 2026-03-10, which ends on 2026-03-17
-      receipt({ date: '2026-03-14' }),
-      // starts the day after the joined window ends (2026-03-21)
-      receipt({ date: '2026-03-22' }),
-      receipt({ date: '2026-04-10' }),
-    ]);
+    // a window of its own, so the cases below do not depend on the default
+    const window = { minDaysAfter: 0, maxDaysAfter: 7 };
+    const ranges = getDeelPaymentMatchRanges(
+      [
+        receipt({ date: '2026-03-10' }),
+        receipt({ date: '2025-01-05' }),
+        // overlaps the window of 2026-03-10, which ends on 2026-03-17
+        receipt({ date: '2026-03-14' }),
+        // starts the day after the joined window ends (2026-03-21)
+        receipt({ date: '2026-03-22' }),
+        receipt({ date: '2026-04-10' }),
+      ],
+      window,
+    );
 
     expect(ranges).toEqual([
       { from: '2025-01-05', to: '2025-01-12' },
@@ -153,6 +170,7 @@ describe('buildDeelPaymentMergePlans', () => {
         transfer({ currency: 'EUR' }),
         transfer({ chargeId: 'transfer-charge-2', amountCents: -123_455 }),
         transfer({ chargeId: 'transfer-charge-3', date: '2026-03-18' }),
+        transfer({ chargeId: 'transfer-charge-4', date: '2026-03-02' }),
       ],
     );
 

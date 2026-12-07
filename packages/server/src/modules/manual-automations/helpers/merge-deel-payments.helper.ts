@@ -13,15 +13,20 @@ import type { MergeChargePlan } from './merge-charges-by-reference.helper.js';
 
 /**
  * When the bank transfer that paid a Deel receipt may be dated, in days after the receipt's paid
- * date (both ends included). A negative `minDaysAfter` also accepts transfers dated before it.
+ * date (both ends included). A negative `minDaysAfter` accepts transfers dated before it.
  */
 export type DeelPaymentMatchWindow = {
   minDaysAfter: number;
   maxDaysAfter: number;
 };
 
+/**
+ * A week either side of the day the receipt was paid. A wire leaves the bank before Deel marks the
+ * receipt paid, so most transfers are dated before it. The same-currency, exact-amount and
+ * one-to-one rules keep a window this wide from pairing the wrong transfer.
+ */
 export const DEEL_PAYMENT_MATCH_WINDOW: DeelPaymentMatchWindow = {
-  minDaysAfter: 0,
+  minDaysAfter: -7,
   maxDaysAfter: 7,
 };
 
@@ -159,7 +164,7 @@ export function toDeelTransferCandidate(
 
 /**
  * Whether the transfer could have paid the receipt: the same currency, the same amount to the cent
- * (as absolute values), and dated within the window after the receipt was paid.
+ * (as absolute values), and dated within the window around the day the receipt was paid.
  */
 export function isDeelPaymentMatch(
   receipt: DeelReceiptCandidate,
