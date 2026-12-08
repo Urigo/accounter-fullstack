@@ -18,6 +18,7 @@ export type FilledDebitDate = EventOf<'CreditcardDebitDateFilled'>;
 export type DeelCharge = EventOf<'DeelChargeSynced'>;
 export type AssignedCounterparty = EventOf<'TransferOrderCounterpartyAssigned'>;
 export type FilledBusinessDetails = EventOf<'BusinessDetailsFilledFromTransferOrder'>;
+export type BusinessDetailsOverride = EventOf<'BusinessDetailsOverrideProposed'>;
 
 /** A step that has not reported any status yet is `PENDING`. */
 export type AutomationStepView = {
@@ -36,8 +37,10 @@ export type ManualAutomationsRunView = {
   transferDocumentMerges: MergedCharges[];
   /** Transactions that got their counterparty from the beneficiary of their bank transfer order */
   assignedCounterparties: AssignedCounterparty[];
-  /** Businesses whose empty address was filled from a bank transfer order */
+  /** Businesses whose empty address, or placeholder country, was filled from a bank transfer order */
   filledBusinessDetails: FilledBusinessDetails[];
+  /** Businesses whose own details differ from their bank transfer order's, waiting for a person */
+  businessDetailsOverrides: BusinessDetailsOverride[];
   filledDebitDates: FilledDebitDate[];
   deelCharges: DeelCharge[];
   /** Bank transfer charges merged into the charges of the Deel payments they paid */
@@ -81,6 +84,7 @@ export function groupAutomationEvents(
     transferDocumentMerges: [],
     assignedCounterparties: [],
     filledBusinessDetails: [],
+    businessDetailsOverrides: [],
     filledDebitDates: [],
     deelCharges: [],
     deelPaymentMerges: [],
@@ -118,6 +122,9 @@ export function groupAutomationEvents(
       case 'BusinessDetailsFilledFromTransferOrder':
         view.filledBusinessDetails.push(event);
         break;
+      case 'BusinessDetailsOverrideProposed':
+        view.businessDetailsOverrides.push(event);
+        break;
       case 'CreditcardDebitDateFilled':
         view.filledDebitDates.push(event);
         break;
@@ -151,6 +158,7 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
     transferDocumentMerges,
     assignedCounterparties,
     filledBusinessDetails,
+    businessDetailsOverrides,
     filledDebitDates,
     deelCharges,
     deelPaymentMerges,
@@ -179,6 +187,11 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
       ...(filledBusinessDetails.length > 0
         ? [
             `${plural(filledBusinessDetails.length, 'business address', 'business addresses')} filled`,
+          ]
+        : []),
+      ...(businessDetailsOverrides.length > 0
+        ? [
+            `${plural(businessDetailsOverrides.length, 'business address', 'business addresses')} to review`,
           ]
         : []),
       `${plural(filledDebitDates.length, 'debit date')} filled`,

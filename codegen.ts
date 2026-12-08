@@ -88,6 +88,8 @@ const config: CodegenConfig = {
             '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
           BusinessDetailsFilledFromTransferOrder:
             '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
+          BusinessDetailsOverrideProposed:
+            '../modules/manual-automations/types.js#BusinessDetailsOverrideProposedProto',
           BankDepositCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           BankFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',

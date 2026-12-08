@@ -51,4 +51,18 @@ export const manualAutomationsResolvers: ManualAutomationsModule.Resolvers &
     zipCode: parent => parent.zipCode,
     country: parent => parent.country,
   },
+  BusinessDetailsOverrideProposed: {
+    business: async (parent, _, { injector }) => {
+      const entity = await injector
+        .get(FinancialEntitiesProvider)
+        .getFinancialEntityByIdLoader.load(parent.business);
+      if (!entity) {
+        throw new GraphQLError(`Business ID=${parent.business} not found`);
+      }
+      return entity;
+    },
+    ownerId: parent => parent.ownerId,
+    current: parent => parent.current,
+    proposed: parent => parent.proposed,
+  },
 };
