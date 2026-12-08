@@ -122,8 +122,9 @@ type Props = {
   /** Receives the list's handle while it is mounted, and null when it goes. */
   onHandle: (handle: ChargesListHandle | null) => void;
   /**
-   * Where the CSV download goes: the screen's filters bar, outside the list. Without one the list
-   * offers no download.
+   * Where the charges count and the CSV download go: the screen's filters bar, outside the list,
+   * which stays on screen as the list scrolls. Without one the list shows its count above the rows
+   * and offers no download.
    */
   actionsContainer?: HTMLElement | null;
 };
@@ -320,6 +321,11 @@ export function ChargesList({
   const tableHeader = useRef<HTMLTableSectionElement | null>(null);
   const toolbarHeight = useHeightVariable('--charges-toolbar-height', tableHeader);
   const { rows } = table.getRowModel();
+  const chargesCount = (
+    <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
+      Showing {loaded} of {connection.totalCount} charges
+    </span>
+  );
 
   return (
     <ChargeRefreshProvider>
@@ -332,7 +338,13 @@ export function ChargesList({
         />
         <div className="flex flex-col w-full">
           {actionsContainer &&
-            createPortal(<DownloadChargesCsv chargeIds={exportIds} />, actionsContainer)}
+            createPortal(
+              <>
+                {chargesCount}
+                <DownloadChargesCsv chargeIds={exportIds} />
+              </>,
+              actionsContainer,
+            )}
           {/* One row whatever is selected: the bar shows up in it, so the rows below never move. */}
           {/* With charges selected it sticks below the screen's filters while the list scrolls, so
               their actions stay in reach, and the column header sticks below it. */}
@@ -343,9 +355,7 @@ export function ChargesList({
               hasSelection && 'sticky top-[var(--charges-filters-height,0px)] z-20 bg-gray-100',
             )}
           >
-            <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
-              Showing {loaded} of {connection.totalCount} charges
-            </span>
+            {!actionsContainer && chargesCount}
             <div className="min-w-0 grow">
               <SelectionBar
                 table={table}

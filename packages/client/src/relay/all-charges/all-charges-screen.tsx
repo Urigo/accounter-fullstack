@@ -120,8 +120,8 @@ const AllChargesScreen = (): ReactElement => {
             variant="bar"
           />
           <div className="flex items-center gap-2">
-            {/* The list puts its CSV download here: it knows which charges are loaded and
-                selected. */}
+            {/* The list puts its charges count and CSV download here: it knows which charges are
+                loaded and selected. */}
             <div ref={setListActions} className="contents" />
             <Tooltip content={expandLabel} asChild>
               <Button
