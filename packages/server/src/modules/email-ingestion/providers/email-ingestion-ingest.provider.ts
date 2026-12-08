@@ -31,6 +31,7 @@ import type {
   IInsertDedupFingerprintForIngestQuery,
   IInsertIdempotencyKeyForIngestQuery,
   IInsertIngestChargeQuery,
+  IInsertIngestChargeTagsQuery,
   IInsertIngestDocumentFullQuery,
   IInsertQuarantineForIngestQuery,
 } from '../types.js';
@@ -133,6 +134,18 @@ const insertIngestCharge = sql<IInsertIngestChargeQuery>`
     (owner_id, type, accountant_status, user_description, tax_category_id, optional_vat, documents_optional_flag, is_property)
   VALUES ($ownerId, NULL, $accountantStatus, $userDescription, NULL, FALSE, FALSE, FALSE)
   RETURNING id
+`;
+
+// Tags bound to the grant by the sender tag rules. The owner filter on tags repeats
+// the check the control step made when it resolved them, because charge_tags.tag_id
+// is a bare foreign key and must never point at another tenant's tag.
+const insertIngestChargeTags = sql<IInsertIngestChargeTagsQuery>`
+  INSERT INTO accounter_schema.charge_tags (charge_id, tag_id, owner_id)
+  SELECT $chargeId, t.id, $ownerId
+    FROM accounter_schema.tags t
+   WHERE t.id = ANY($tagIds::uuid[])
+     AND t.owner_id = $ownerId
+  ON CONFLICT DO NOTHING
 `;
 
 const insertIngestDocumentFull = sql<IInsertIngestDocumentFullQuery>`
@@ -469,6 +482,8 @@ export class EmailIngestionIngestProvider {
       // bytes were already uploaded outside this transaction — then record the
       // ingest. The created charge id doubles as the ingest id; with nothing new
       // to persist (metadata-only, or all duplicates) a synthetic id is used.
+      // The charge also gets the tags the sender tag rules bound to the grant,
+      // read from the grant just consumed in this transaction.
       const chargeId =
         preparedDocuments.length > 0
           ? await this.insertPreparedDocuments(client, {
@@ -478,6 +493,7 @@ export class EmailIngestionIngestProvider {
               sender,
               receivedAt,
               preparedDocuments,
+              tagIds: consumed.grant.tagIds,
             })
           : null;
 
@@ -745,9 +761,11 @@ export class EmailIngestionIngestProvider {
       sender?: string;
       receivedAt?: string;
       preparedDocuments: PreparedDocument[];
+      /** Tags from the sender tag rules, bound to the grant at control time. */
+      tagIds: readonly string[];
     },
   ): Promise<string> {
-    const { tenantId, messageId, subject, sender, receivedAt, preparedDocuments } = args;
+    const { tenantId, messageId, subject, sender, receivedAt, preparedDocuments, tagIds } = args;
 
     const [charge] = await insertIngestCharge.run(
       {
@@ -758,6 +776,13 @@ export class EmailIngestionIngestProvider {
       client,
     );
     const chargeId = charge.id;
+
+    if (tagIds.length > 0) {
+      await insertIngestChargeTags.run(
+        { chargeId, ownerId: tenantId, tagIds: [...tagIds] },
+        client,
+      );
+    }
 
     for (const doc of preparedDocuments) {
       await insertIngestDocumentFull.run(

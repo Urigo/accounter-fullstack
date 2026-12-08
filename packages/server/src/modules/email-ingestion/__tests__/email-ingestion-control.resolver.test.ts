@@ -46,6 +46,7 @@ function makeInjector(overrides: Partial<EmailIngestionControlProvider> = {}): I
     recognizeBusinessFromClassification: vi
       .fn()
       .mockResolvedValue({ businessId: null, config: {} }),
+    getSenderTagIds: vi.fn().mockResolvedValue([]),
     issueGrant: vi.fn().mockResolvedValue(mockGrant),
     ...overrides,
   };
@@ -339,6 +340,69 @@ describe('Mutation.requestIngestControl', () => {
     // and its treatment config is returned so the gateway does the document work.
     expect(result).toMatchObject({
       businessEmailConfig: { businessId: 'biz-vendor', attachments: ['PDF'] },
+    });
+  });
+  it('binds the tags of the sender tag rules matching the live From into the grant', async () => {
+    const issueGrant = vi.fn().mockResolvedValue(mockGrant);
+    const getSenderTagIds = vi.fn().mockResolvedValue(['tag-person-a']);
+    const injector = makeInjector({ issueGrant, getSenderTagIds });
+
+    await resolver(
+      {} as never,
+      {
+        input: {
+          ...baseInput,
+          senderEvidence: { from: 'Person A <person_a@gmail.com>' },
+        },
+      },
+      { injector } as never,
+      {} as never,
+    );
+
+    expect(getSenderTagIds).toHaveBeenCalledWith('tenant-uuid-1', 'Person A <person_a@gmail.com>');
+    expect(issueGrant.mock.calls[0][0].tagIds).toEqual(['tag-person-a']);
+  });
+
+  it('binds no tags when no sender tag rule matches', async () => {
+    const issueGrant = vi.fn().mockResolvedValue(mockGrant);
+    const injector = makeInjector({ issueGrant });
+
+    await resolver(
+      {} as never,
+      { input: { ...baseInput, senderEvidence: { from: 'vendor@acme.com' } } },
+      { injector } as never,
+      {} as never,
+    );
+
+    expect(issueGrant.mock.calls[0][0].tagIds).toEqual([]);
+  });
+
+  it('does not look up sender tags for a self-issued email', async () => {
+    const issueGrant = vi.fn().mockResolvedValue(mockGrant);
+    const getSenderTagIds = vi.fn().mockResolvedValue(['tag-x']);
+    const injector = makeInjector({ issueGrant, getSenderTagIds });
+
+    await resolver(
+      {} as never,
+      {
+        input: {
+          ...baseInput,
+          senderEvidence: {
+            from: 'group@tenant.example',
+            replyTo: 'notify@morning.co',
+            originalSender: 'notify@morning.co',
+            listAddresses: ['group@tenant.example'],
+          },
+        },
+      },
+      { injector } as never,
+      {} as never,
+    );
+
+    expect(getSenderTagIds).not.toHaveBeenCalled();
+    expect(issueGrant.mock.calls[0][0]).toMatchObject({
+      classification: EmailKind.SELF_ISSUED,
+      tagIds: [],
     });
   });
 });
