@@ -26,6 +26,9 @@ import { getVault } from '../vault-store.js';
 import type { PoalimAccountSchema } from '../vault.js';
 import { summarizeForeignStatement } from './poalim-foreign-summary.js';
 
+/** The months a "last 12 months" run asks for: the bank's whole foreign statement history */
+const FOREIGN_STATEMENT_ROUTINE_MONTHS = 13;
+
 export type PoalimCreds = z.infer<typeof PoalimAccountSchema>;
 
 export type DecoratedSwiftTransactions = Omit<SwiftTransactions, 'swiftsList'> & {
@@ -276,6 +279,7 @@ export async function scrapePoalim(
         data: foreignData,
         isValid: foreignValid,
         errors: foreignErrors,
+        historyNote: foreignHistoryNote,
       } = await scraper.getForeignTransactions(accountRef, isBusiness);
       if (foreignValid === false) {
         throw new Error(
@@ -290,9 +294,17 @@ export async function scrapePoalim(
         range: `last ${months} months`,
       });
       console.info(
-        `[poalim] foreign statement for account ${accountId} (${isBusiness ? 'business' : 'personal'}, last ${months} months): ${foreignSummary.description}`,
+        `[poalim] foreign statement for account ${accountId} (${isBusiness ? 'business' : 'personal'}, last ${months} months): ${foreignSummary.description}${foreignHistoryNote ? ` (${foreignHistoryNote})` : ''}`,
       );
-      const foreignWarning = foreignSummary.warning;
+      // A "last 12 months" run asks for 13 calendar months, so the bank's limit cuts a few weeks
+      // off every routine run: only a longer run is told what it missed
+      const foreignWarning =
+        [
+          foreignSummary.warning,
+          months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
+        ]
+          .filter(Boolean)
+          .join('; ') || undefined;
 
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'swift' });
       const {
