@@ -73,10 +73,10 @@ end (`offset` when the text was cut, the cursor when the server has more).
 | `status-counts`        | One query, one alias per status                         |
 | `bulk-documents`       | One `accounter_mutate` with `each`, applied all or none |
 
-## Results: the four tools against the 42 they replaced
+## Results: the four tools against the per-capability tools they replaced
 
 This server used to have one tool per capability (`accounter_get_charges`,
-`accounter_search_charges` and 40 more). Before they were removed, this benchmark did every task
+`accounter_search_charges` and 42 more). Before they were removed, this benchmark did every task
 twice: once with those tools as a careful agent would use them (the detail it did not need turned
 off, the largest page, the tools' own advice followed when a page came back cut, a date range halved
 when a tool without paging hit its cap), once with the four. A scenario whose two answers differed

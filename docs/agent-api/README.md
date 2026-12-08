@@ -253,9 +253,10 @@ What we believe is new here:
 ## What it costs: the benchmark
 
 [`packages/mcp-server/bench/agent`](../../packages/mcp-server/bench/agent/README.md) runs ten tasks
-taken from real sessions against one server and one database. Before the 42 per-capability tools
-were removed, it ran each task twice: with those tools used as carefully as they can be, and with
-the four schema-native tools. The answers had to match, and did. This is that comparison:
+taken from real sessions against one server and one database. Before the per-capability tools were
+removed, it ran each task twice: with those tools (42 of them then) used as carefully as they can
+be, and with the four schema-native tools. The answers had to match, and did. This is that
+comparison:
 
 | Task                                           | Calls before | Calls after | Fewer characters read |
 | ---------------------------------------------- | -----------: | ----------: | --------------------: |

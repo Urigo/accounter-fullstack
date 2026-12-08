@@ -7,7 +7,7 @@ Remote MCP server that gives AI assistants Accounter's GraphQL API through four 
 **There is no tool per capability, and there must not be one again.** A new capability is added to
 the GraphQL schema (and, if it is a common task, to the server's operation catalog in
 `packages/server/src/agent/catalog/`), and the four tools reach it without a change here. This
-server had 42 per-capability tools until they were removed; `docs/spec.md`, `docs/todo.md` and the
+server had 44 per-capability tools until they were removed; `docs/spec.md`, `docs/todo.md` and the
 other design docs that describe them are kept as history and say so at their top.
 
 ## Layout

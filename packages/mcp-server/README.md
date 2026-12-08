@@ -16,7 +16,7 @@ the server itself.
 - [`docs/local-development.md`](./docs/local-development.md) — a local server behind a tunnel, as a
   custom connector
 
-This server started with one tool per capability (`accounter_search_charges` and 41 more). Those
+This server started with one tool per capability (`accounter_search_charges` and 43 more). Those
 tools are gone: the four above reach everything they did, and what the GraphQL schema gains later,
 without a change here. [`docs/spec.md`](./docs/spec.md),
 [`docs/implementation-blueprint.md`](./docs/implementation-blueprint.md),
