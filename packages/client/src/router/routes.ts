@@ -106,6 +106,26 @@ function getDepreciationReportParams(filter?: DepreciationReportFilter | null): 
   return params.size > 0 ? `?${params}` : '';
 }
 
+/** The tax report's search params: `?year=2024&referenceYear=2022&referenceYear=2023` */
+export const TAX_REPORT_YEAR_PARAM = 'year';
+export const TAX_REPORT_REFERENCE_YEAR_PARAM = 'referenceYear';
+
+export function getTaxReportSearchParams(
+  year?: number,
+  referenceYears: readonly number[] = [],
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (year) {
+    params.set(TAX_REPORT_YEAR_PARAM, String(year));
+  }
+  for (const referenceYear of referenceYears) {
+    if (referenceYear !== year) {
+      params.append(TAX_REPORT_REFERENCE_YEAR_PARAM, String(referenceYear));
+    }
+  }
+  return params;
+}
+
 function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): string {
   const params = new URLSearchParams();
 
@@ -276,7 +296,10 @@ export const ROUTES = {
     VAT_MONTHLY: '/reports/vat-monthly',
     PROFIT_AND_LOSS: (year?: number) =>
       year ? `/reports/profit-and-loss/${year}` : '/reports/profit-and-loss',
-    TAX: (year?: number) => (year ? `/reports/tax/${year}` : '/reports/tax'),
+    TAX: (year?: number, referenceYears?: readonly number[]) => {
+      const params = getTaxReportSearchParams(year, referenceYears);
+      return params.size > 0 ? `/reports/tax?${params}` : '/reports/tax';
+    },
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
