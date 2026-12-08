@@ -302,6 +302,9 @@ function dataFor(query: string): unknown {
   if (query.includes('financialAccountBalances')) return { financialAccountBalances: [] };
   if (query.includes('financialAccountsByOwner')) return { financialAccountsByOwner: [] };
   if (query.includes('McpGetBusinessDetails')) return { businesses: [] };
+  if (query.includes('McpListTransferBeneficiaries')) return { bankTransferBeneficiaries: [] };
+  if (query.includes('mutation McpSetTransferBeneficiaryBusiness'))
+    return { setBankTransferBeneficiaryBusiness: { id: 'tb1', ownerId: 'b1', name: 'EXAMPLE SUPPLIER GMBH', account: null, business: null } };
   if (query.includes('securityExecutions')) {
     return { securityExecutions: { nodes: [], pageInfo: { totalPages: 0, totalRecords: 0 } } };
   }
@@ -354,6 +357,12 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
   accounter_get_transactions: { transactionIds: ['t1'] },
   accounter_get_documents: { documentIds: ['d1'] },
   accounter_get_business_details: { businessIds: ['b1'] },
+  accounter_list_transfer_beneficiaries: {},
+  accounter_set_transfer_beneficiary_business: {
+    memberBusinessId: B1,
+    beneficiaryId: 'tb1',
+    businessId: 'biz-1',
+  },
   // The write tools need a resolved single write target and real arguments; `{}`
   // would only ever exercise the validation-rejection path.
   accounter_update_charges_tags: { memberBusinessId: B1, chargeIds: ['c1'], addTagIds: ['t1'] },

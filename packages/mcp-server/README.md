@@ -20,7 +20,7 @@ Phase 1 (read-only) is feature-complete. The server provides: strict startup env
 transport with `/health`, `/metrics`, the OAuth protected-resource metadata endpoint, and the MCP
 route (`POST /mcp`, JSON-RPC 2.0) with graceful shutdown; Auth0 bearer-token verification; identity
 mapping to an internal user + business-membership context with memberships resolved from the
-Accounter GraphQL server; a curated registry of twenty-two read-only tools
+Accounter GraphQL server; a curated registry of twenty-three read-only tools
 (`accounter_list_business_memberships`, `accounter_explain_terminology`, `accounter_search_charges`,
 `accounter_get_charges`, `accounter_get_transactions`, `accounter_list_financial_accounts`,
 `accounter_get_account_balances`, `accounter_list_uncategorized_transaction_groups`,
@@ -28,13 +28,13 @@ Accounter GraphQL server; a curated registry of twenty-two read-only tools
 `accounter_list_clients`, `accounter_get_contracts`, `accounter_list_security_holdings`,
 `accounter_get_security_executions`, `accounter_list_tags`, `accounter_list_tax_categories`,
 `accounter_list_sort_codes`, `accounter_list_businesses`, `accounter_get_business_details`,
-`accounter_balance_report`, `accounter_vat_report`) each gated by strict input validation, a
-per-tool authorization policy, and business-scope narrowing forwarded upstream as
-`x-business-scope`; a hardened upstream GraphQL client (timeout, bounded retries, header
-propagation, sanitized errors); a unified error taxonomy; per-`tools/call` rate limiting; in-process
-operational metrics (request/outcome counters, a latency histogram, auth-failure counters) exposed
-at `GET /metrics`; and OpenTelemetry tracing exported to Grafana Tempo (opt-in), correlated with the
-backend via `traceparent` and `X-Correlation-Id`.
+`accounter_list_transfer_beneficiaries`, `accounter_balance_report`, `accounter_vat_report`) each
+gated by strict input validation, a per-tool authorization policy, and business-scope narrowing
+forwarded upstream as `x-business-scope`; a hardened upstream GraphQL client (timeout, bounded
+retries, header propagation, sanitized errors); a unified error taxonomy; per-`tools/call` rate
+limiting; in-process operational metrics (request/outcome counters, a latency histogram,
+auth-failure counters) exposed at `GET /metrics`; and OpenTelemetry tracing exported to Grafana
+Tempo (opt-in), correlated with the backend via `traceparent` and `X-Correlation-Id`.
 
 Phase 2 (write scope) has landed behind the `MCP_ENABLE_WRITE_TOOLS` flag, which is **off by
 default**: `accounter_update_charges_tags` and `accounter_upload_documents` first (and
@@ -43,7 +43,8 @@ default**: `accounter_update_charges_tags` and `accounter_upload_documents` firs
 `accounter_update_document`, `accounter_delete_document`, `accounter_create_business`) that let a
 model act on what it finds in the missing-information views, `accounter_update_charges` for a
 categorisation pass over many charges, `accounter_update_business` to fill in a business's details
-after it exists, the two onboarding tools: `accounter_create_client`, which makes a directory
+after it exists, `accounter_set_transfer_beneficiary_business` to point a saved transfer beneficiary
+at its business, the two onboarding tools: `accounter_create_client`, which makes a directory
 business a client, and `accounter_create_contract`, which records a client's billing agreement, and
 the three account-setup tools (`accounter_create_tax_category`,
 `accounter_create_financial_account`, `accounter_update_admin_context`) that ready a new bank or
@@ -322,6 +323,11 @@ scope, because it _is_ the scope.
   `businesses(ids)` returns the English address, falling back to the Hebrew one, and the app stores
   contact emails as one comma-separated field, which the tool splits. An id that does not resolve
   fails the whole call, naming it.
+- **`accounter_list_transfer_beneficiaries`** — the **saved beneficiaries of foreign bank
+  transfers** in scope (the payees a Bank Hapoalim account keeps on file), most recently paid first:
+  name, account (IBAN), bank, country, last transfer date, and the `business` each one is set to, or
+  null. Upstream `bankTransferBeneficiaries` returns every row the request's business scope allows
+  (row-level security, no owner filter); `nameContains` and `withoutBusiness` filter that list here.
 - **`accounter_balance_report`** — read-only balance report (transactions) for **exactly one** of
   your businesses over a bounded date range (≤ 1096 days), selected by the required singular
   `memberBusinessId`. Requires `business_owner`/`accountant` role; rows are capped at 1000 with a
@@ -528,6 +534,12 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   `suggestions` list given replaces the stored list; a new `sortCode` does not refill `irsCode` (it
   does on insert); and for a client linked to Green Invoice the helper pushes address, city, zip,
   country and phone there too. A call that changes nothing is refused before any round trip.
+
+- **`accounter_set_transfer_beneficiary_business`** — set (or, with `businessId: null`, clear) the
+  business a saved transfer beneficiary is, through `setBankTransferBeneficiaryBusiness`. Later
+  transfers to the beneficiary get that business as their counterparty first (match reason
+  `SAVED_BENEFICIARY`); transfers already made are not changed, as the manual automations assign the
+  ones still without a counterparty on their next run.
 
 All of them require `business_owner`/`accountant`, target exactly one business, are audit-logged,
 and are never retried.
@@ -978,28 +990,29 @@ The automated equivalent of steps 1–12 (with the Auth0 verifier and upstream m
 
 Twenty mutating tools are available, and all are **hidden unless `MCP_ENABLE_WRITE_TOOLS=1`**:
 
-| Tool                                 | What it does                                                                               |
-| ------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `accounter_update_charges_tags`      | Adds and/or removes tags across one or more charges (tag **ids**, not names)               |
-| `accounter_create_tag`               | Creates a tag, optionally nested under another; refuses a name that already exists         |
-| `accounter_upload_documents`         | Uploads documents — by URL or inline base64 — to an existing charge or a new one           |
-| `accounter_update_charge`            | Edits a charge's description, type, optional-documents/VAT flags and business trip         |
-| `accounter_update_charges`           | Sets description and/or type on up to 50 charges, each with its own values                 |
-| `accounter_merge_charges`            | Folds charges into a base charge (transactions, documents and ledger move; rest deleted)   |
-| `accounter_update_transactions`      | Sets counterparty, charge and/or fee flag on a batch of bank/card rows                     |
-| `accounter_update_document`          | Moves a document to another charge and/or fixes its extracted fields and parties           |
-| `accounter_delete_document`          | Deletes a document (and its charge, when the document was all it held)                     |
-| `accounter_create_business`          | Adds a business to the directory for use as a counterparty                                 |
-| `accounter_update_business`          | Edits an existing business's contact details, identifiers and bookkeeping attributes       |
-| `accounter_create_client`            | Makes a directory business a client (and creates its Green Invoice customer)               |
-| `accounter_create_contract`          | Records a client billing contract (optionally retiring the previous term)                  |
-| `accounter_create_tax_category`      | Creates a tax category; refuses a name that already exists                                 |
-| `accounter_create_financial_account` | Creates a bank account, card or wallet with its bank details and tax categories            |
-| `accounter_update_admin_context`     | Sets which businesses and tax categories the ledger uses for each role (owner only)        |
-| `accounter_create_misc_expense`      | Adds a hand-entered ledger movement (creditor to debtor) to a charge                       |
-| `accounter_update_misc_expense`      | Edits a misc expense's parties, amount, dates or description, or moves it elsewhere        |
-| `accounter_delete_misc_expense`      | Deletes a misc expense from a charge (and the charge, if that leaves it empty)             |
-| `accounter_regenerate_ledger`        | Regenerates the ledger of up to 20 charges and reports whether each validates and balances |
+| Tool                                          | What it does                                                                               |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `accounter_update_charges_tags`               | Adds and/or removes tags across one or more charges (tag **ids**, not names)               |
+| `accounter_create_tag`                        | Creates a tag, optionally nested under another; refuses a name that already exists         |
+| `accounter_upload_documents`                  | Uploads documents — by URL or inline base64 — to an existing charge or a new one           |
+| `accounter_update_charge`                     | Edits a charge's description, type, optional-documents/VAT flags and business trip         |
+| `accounter_update_charges`                    | Sets description and/or type on up to 50 charges, each with its own values                 |
+| `accounter_merge_charges`                     | Folds charges into a base charge (transactions, documents and ledger move; rest deleted)   |
+| `accounter_update_transactions`               | Sets counterparty, charge and/or fee flag on a batch of bank/card rows                     |
+| `accounter_update_document`                   | Moves a document to another charge and/or fixes its extracted fields and parties           |
+| `accounter_delete_document`                   | Deletes a document (and its charge, when the document was all it held)                     |
+| `accounter_create_business`                   | Adds a business to the directory for use as a counterparty                                 |
+| `accounter_update_business`                   | Edits an existing business's contact details, identifiers and bookkeeping attributes       |
+| `accounter_set_transfer_beneficiary_business` | Sets (or clears) the business a saved foreign-transfer beneficiary is                      |
+| `accounter_create_client`                     | Makes a directory business a client (and creates its Green Invoice customer)               |
+| `accounter_create_contract`                   | Records a client billing contract (optionally retiring the previous term)                  |
+| `accounter_create_tax_category`               | Creates a tax category; refuses a name that already exists                                 |
+| `accounter_create_financial_account`          | Creates a bank account, card or wallet with its bank details and tax categories            |
+| `accounter_update_admin_context`              | Sets which businesses and tax categories the ledger uses for each role (owner only)        |
+| `accounter_create_misc_expense`               | Adds a hand-entered ledger movement (creditor to debtor) to a charge                       |
+| `accounter_update_misc_expense`               | Edits a misc expense's parties, amount, dates or description, or moves it elsewhere        |
+| `accounter_delete_misc_expense`               | Deletes a misc expense from a charge (and the charge, if that leaves it empty)             |
+| `accounter_regenerate_ledger`                 | Regenerates the ledger of up to 20 charges and reports whether each validates and balances |
 
 Seven of them exist for one workflow: a model reviews the missing-information charges (no
 counterparty, no document, no tag, no transaction) with the read tools, proposes a fix per charge,

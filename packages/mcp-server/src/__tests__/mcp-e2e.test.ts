@@ -374,6 +374,7 @@ const WRITE_TOOLS = [
   'accounter_delete_document',
   'accounter_create_business',
   'accounter_update_business',
+  'accounter_set_transfer_beneficiary_business',
   'accounter_create_contract',
   'accounter_create_client',
   'accounter_create_tax_category',
