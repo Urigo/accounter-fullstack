@@ -1,14 +1,7 @@
 import type { GraphQLResponse, RequestParameters } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  fetchGraphQL,
-  forgetSent,
-  lastSentAt,
-  noteFetched,
-  wasSentRecently,
-  toRelayResponses,
-  type ResponsePart,
-} from '../network.js';
+import { INCREMENTAL_ACCEPT, type ResponsePart } from '../incremental-delivery.js';
+import { fetchGraphQL, forgetSent, lastSentAt, noteFetched, wasSentRecently } from '../network.js';
 
 const { getAuthHeaders, refreshAuth, toastError } = vi.hoisted(() => ({
   getAuthHeaders: vi.fn<() => Promise<Record<string, string>>>(),
@@ -82,48 +75,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('toRelayResponses', () => {
-  it('passes a response that arrives whole through as it is', () => {
-    expect(toRelayResponses({ data: { charges: { totalCount: 3 } } })).toEqual([
-      { data: { charges: { totalCount: 3 } }, errors: undefined, extensions: undefined },
-    ]);
-  });
-
-  it('does not call the first part of a deferred response final', () => {
-    const [first] = toRelayResponses({ data: { charges: {} }, hasNext: true });
-    expect(first?.extensions).toBeUndefined();
-  });
-
-  it('hands over each deferred fragment with its path and label, the last one as final', () => {
-    const responses = toRelayResponses({
-      hasNext: false,
-      incremental: [
-        { data: { a: 1 }, path: ['charges', 'edges', 0, 'node'], label: 'Q$defer$F' },
-        { data: { a: 2 }, path: ['charges', 'edges', 1, 'node'], label: 'Q$defer$F' },
-      ],
-    });
-    expect(responses).toEqual([
-      { data: { a: 1 }, path: ['charges', 'edges', 0, 'node'], label: 'Q$defer$F' },
-      {
-        data: { a: 2 },
-        path: ['charges', 'edges', 1, 'node'],
-        label: 'Q$defer$F',
-        extensions: { is_final: true },
-      },
-    ]);
-  });
-
-  it('leaves out a deferred fragment that failed, and an empty closing part', () => {
-    expect(
-      toRelayResponses({
-        hasNext: true,
-        incremental: [{ data: null, path: ['a'], errors: [{ message: 'boom' }] }],
-      }),
-    ).toEqual([]);
-    expect(toRelayResponses({ hasNext: false })).toEqual([]);
-  });
-});
-
 describe('fetchGraphQL', () => {
   it('posts the operation with the session headers', async () => {
     fetchMock.mockResolvedValue(json({ data: { charges: { totalCount: 3 } } }));
@@ -138,6 +89,7 @@ describe('fetchGraphQL', () => {
     expect(init.headers).toMatchObject({
       Authorization: 'Bearer token-1',
       'content-type': 'application/json',
+      accept: INCREMENTAL_ACCEPT,
     });
     expect(JSON.parse(init.body as string)).toEqual({
       operationName: 'ListQuery',
@@ -159,8 +111,62 @@ describe('fetchGraphQL', () => {
     expect(outcome.completed).toBe(true);
     expect(outcome.responses).toEqual([
       { data: { charges: { totalCount: 3 } }, errors: undefined, extensions: undefined },
-      { data: { a: 1 }, path: ['charges'], label: 'L', extensions: { is_final: true } },
+      {
+        data: { a: 1 },
+        path: ['charges'],
+        label: 'L',
+        errors: undefined,
+        extensions: { is_final: true },
+      },
     ]);
+  });
+
+  it('hands over a fragment of a response in the newer format once it is complete', async () => {
+    fetchMock.mockResolvedValue(
+      multipart([
+        {
+          data: { charge: { id: '1', metadata: { a: 1 } } },
+          hasNext: true,
+          pending: [
+            { id: '0', path: ['charge'], label: 'L' },
+            { id: '1', path: ['charge', 'metadata'], label: 'L' },
+          ],
+        },
+        { hasNext: true, incremental: [{ id: '1', data: { b: 2 } }], completed: [{ id: '1' }] },
+        { hasNext: false, incremental: [{ id: '0', data: { c: 3 } }], completed: [{ id: '0' }] },
+      ]),
+    );
+
+    const outcome = await run();
+
+    expect(outcome.completed).toBe(true);
+    expect(outcome.responses).toEqual([
+      { data: { charge: { id: '1', metadata: { a: 1 } } }, errors: undefined, extensions: undefined },
+      {
+        data: { id: '1', metadata: { a: 1, b: 2 }, c: 3 },
+        path: ['charge'],
+        label: 'L',
+        extensions: { is_final: true },
+      },
+    ]);
+  });
+
+  it('raises the error toast for a deferred fragment that failed', async () => {
+    fetchMock.mockResolvedValue(
+      multipart([
+        { data: { charge: { id: '1' } }, hasNext: true, pending: [{ id: '0', path: ['charge'] }] },
+        { hasNext: false, completed: [{ id: '0', errors: [{ message: 'slow field failed' }] }] },
+      ]),
+    );
+
+    const outcome = await run();
+
+    expect(outcome.completed).toBe(true);
+    expect(outcome.responses).toHaveLength(1);
+    expect(toastError).toHaveBeenCalledWith(
+      'Operation Error',
+      expect.objectContaining({ description: 'slow field failed' }),
+    );
   });
 
   it('refreshes the session and sends the operation again when the token was refused', async () => {

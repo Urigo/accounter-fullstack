@@ -2,8 +2,9 @@ import { getOperationAST, GraphQLError, parse } from 'graphql';
 import { createSchema, createYoga, useExtendContext } from 'graphql-yoga';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
-import { createYogaLogger, markLogged } from '../../observability/log.js';
+import { createYogaLogger, markLogged, setLogLevel } from '../../observability/log.js';
 import type { AccounterContext } from '../../shared/types/index.js';
+import { yogaRequestIdOptions } from '../correlation-id-plugin.js';
 import {
   ERROR_LOG_MSG,
   mutationFieldsOf,
@@ -79,6 +80,7 @@ function yoga(extraPlugins: Parameters<typeof createYoga>[0]['plugins'] = []) {
   return createYoga({
     schema,
     logging: createYogaLogger(),
+    requestId: yogaRequestIdOptions,
     plugins: [requestLogPlugin(), useDeferStream(), ...(extraPlugins ?? [])],
   });
 }
@@ -106,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setLogLevel('info');
 });
 
 /** Every line written to stdout and stderr; asserts each one is a single JSON record. */
@@ -157,6 +160,27 @@ describe('requestLogPlugin', () => {
     ]);
     expect(lines[0]['requestId']).not.toBe('corr-0001');
     expect(lines[0]['requestId']).not.toBe(lines[1]['requestId']);
+  });
+
+  it("tags Yoga's own lines and the response with the request id the operation line carries", async () => {
+    // Yoga's per-request summary is written at debug (see `createYogaLogger`).
+    setLogLevel('debug');
+    const response = await yoga().fetch('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'req-abc-001' },
+      body: JSON.stringify({ query: 'query Report { boom }' }),
+    });
+    await response.text();
+
+    const [operation] = byMsg(OPERATION_LOG_MSG);
+    expect(operation?.['requestId']).toBe('req-abc-001');
+    expect(response.headers.get('x-request-id')).toBe('req-abc-001');
+    // Yoga's own lines (its `Request processed` summary) carry the same id, not another one.
+    const yogaRecords = records().filter(r => r['source'] === 'yoga');
+    expect(yogaRecords.length).toBeGreaterThan(0);
+    for (const record of yogaRecords) {
+      expect(record['requestId']).toBe('req-abc-001');
+    }
   });
 
   it('records the user and business set once auth resolved', async () => {

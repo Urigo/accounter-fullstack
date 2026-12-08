@@ -144,6 +144,12 @@ or none.
 same `x-business-scope`. A refused token is refreshed once through the same code path as urql's
 (`refreshAuth`), and a query that got no answer is sent again twice; a mutation never is.
 
-The server answers an operation with deferred parts as `multipart/mixed`. Each part is passed to
-Relay with the `path` and `label` the server gave it, which is how Relay knows which fragment of
-which object it fills.
+The server answers an operation with deferred parts as `multipart/mixed`. Relay takes each deferred
+fragment as a response of its own, with a `path` and a `label`, which is how it knows which fragment
+of which object it fills. GraphQL Yoga 6 does not send a fragment that way: it leaves out the fields
+the response already has, and sends the fragment's fields inside an object already sent as separate
+entries at the deeper path, which Relay would drop. So `network.ts` asks for the newer incremental
+format (`incrementalSpec=v0.2`), in which every fragment and every piece of one is announced with an
+id and closed when it is complete, and `incremental-delivery.ts` keeps the response as merged so far
+and hands Relay each fragment, whole, once all its pieces are complete. A server on GraphQL Yoga 5
+answers in the older format, which is passed through as it is.

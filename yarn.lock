@@ -360,11 +360,12 @@ __metadata:
     "@accounter/shaam6111-generator": "workspace:^"
     "@accounter/yoga-plugin-agent-api": "workspace:^"
     "@ai-sdk/anthropic": "npm:4.0.107"
-    "@envelop/core": "npm:5.6.1"
-    "@envelop/graphql-modules": "npm:9.2.1"
+    "@envelop/core": "npm:6.0.1"
+    "@envelop/graphql-modules": "npm:10.0.1"
+    "@graphql-hive/logger": "npm:1.2.0"
     "@graphql-hive/yoga": "npm:0.51.0"
     "@graphql-tools/utils": "npm:13.2.2"
-    "@graphql-yoga/plugin-defer-stream": "npm:3.24.6"
+    "@graphql-yoga/plugin-defer-stream": "npm:4.1.1"
     "@opentelemetry/api": "npm:1.10.0"
     "@opentelemetry/auto-instrumentations-node": "npm:0.83.1"
     "@opentelemetry/exporter-trace-otlp-http": "npm:0.302.0"
@@ -381,6 +382,7 @@ __metadata:
     "@types/node": "npm:26.6.6"
     "@types/pg": "npm:8.23.1"
     "@whatwg-node/fetch": "npm:0.12.1"
+    "@whatwg-node/promise-helpers": "npm:2.0.2"
     ai: "npm:7.1.0"
     auth0: "npm:7.9.0"
     basic-auth: "npm:3.1.0"
@@ -393,7 +395,7 @@ __metadata:
     graphql: "npm:16.15.0"
     graphql-modules: "npm:4.0.0"
     graphql-scalars: "npm:2.0.1"
-    graphql-yoga: "npm:5.24.6"
+    graphql-yoga: "npm:6.1.1"
     iconv-lite: "npm:0.7.3"
     inline-css: "npm:4.0.3"
     jose: "npm:6.3.0"
@@ -450,7 +452,7 @@ __metadata:
     bob-the-bundler: "npm:7.0.1"
     eslint: "npm:10.16.0"
     graphql: "npm:16.15.0"
-    graphql-yoga: "npm:5.24.6"
+    graphql-yoga: "npm:6.1.1"
     typescript: "npm:6.0.3"
     vitest: "npm:5.1.1"
   peerDependencies:
@@ -1559,19 +1561,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@envelop/core@npm:5.6.1, @envelop/core@npm:^5.4.0, @envelop/core@npm:^5.6.1":
-  version: 5.6.1
-  resolution: "@envelop/core@npm:5.6.1"
-  dependencies:
-    "@envelop/instrumentation": "npm:^1.0.1"
-    "@envelop/types": "npm:^5.2.2"
-    "@whatwg-node/promise-helpers": "npm:^1.2.4"
-    tslib: "npm:^2.5.0"
-  checksum: 10c0/f7fa0980933979861af53c774eb82d6fece4cb3844ac9363723b245f77eaa34ce04b64d8dfd8f97c7bfcabeeb73ca0d43c273f62a9a5eccd071bbb4d2fc1def6
-  languageName: node
-  linkType: hard
-
-"@envelop/core@npm:^6.0.1":
+"@envelop/core@npm:6.0.1, @envelop/core@npm:^6.0.1":
   version: 6.0.1
   resolution: "@envelop/core@npm:6.0.1"
   dependencies:
@@ -1583,16 +1573,28 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@envelop/graphql-modules@npm:9.2.1":
-  version: 9.2.1
-  resolution: "@envelop/graphql-modules@npm:9.2.1"
+"@envelop/core@npm:^5.4.0, @envelop/core@npm:^5.6.1":
+  version: 5.6.1
+  resolution: "@envelop/core@npm:5.6.1"
+  dependencies:
+    "@envelop/instrumentation": "npm:^1.0.1"
+    "@envelop/types": "npm:^5.2.2"
+    "@whatwg-node/promise-helpers": "npm:^1.2.4"
+    tslib: "npm:^2.5.0"
+  checksum: 10c0/f7fa0980933979861af53c774eb82d6fece4cb3844ac9363723b245f77eaa34ce04b64d8dfd8f97c7bfcabeeb73ca0d43c273f62a9a5eccd071bbb4d2fc1def6
+  languageName: node
+  linkType: hard
+
+"@envelop/graphql-modules@npm:10.0.1":
+  version: 10.0.1
+  resolution: "@envelop/graphql-modules@npm:10.0.1"
   dependencies:
     tslib: "npm:^2.5.0"
   peerDependencies:
-    "@envelop/core": ^5.6.1
-    graphql: ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
+    "@envelop/core": ^6.0.1
+    graphql: ^16.0.0 || ^17.0.0
     graphql-modules: ^1 || ^2.0.0 || ^3.0.0
-  checksum: 10c0/54a3d3a24e2a4b3dbbd1ea911cce927c774eb22649f452369144df95e1b82304975b1b0c1c190bce95cd8bdbb442ef7fe66adb648fc6a0e2fc8b407272627452
+  checksum: 10c0/1f20f28c8b0351cf7c4678f1c5eaeefeed234c6e7e90f5c62758d9791dddea14b44ff6f293963bfc2cd9bbd589492a26e023b0903eeeccaac43f8a1e16149367
   languageName: node
   linkType: hard
 
@@ -2720,6 +2722,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@graphql-hive/logger@npm:1.2.0, @graphql-hive/logger@npm:^1.1.1, @graphql-hive/logger@npm:^1.2.0":
+  version: 1.2.0
+  resolution: "@graphql-hive/logger@npm:1.2.0"
+  peerDependencies:
+    "@logtape/logtape": ^1.2.0 || ^2.0.0
+    pino: ^9.13.0 || ^10.0.0
+  peerDependenciesMeta:
+    "@logtape/logtape":
+      optional: true
+    pino:
+      optional: true
+    winston:
+      optional: true
+  checksum: 10c0/87a62ab21cdb5c8b12f9262265e4f7267eaab095b9a9332a3c546bde6737c78fb5992cb6f463b5a00ba768e49b39044dc2de43418f111bc29fb60b2c4ea57db3
+  languageName: node
+  linkType: hard
+
 "@graphql-hive/logger@npm:2.0.0, @graphql-hive/logger@npm:^2.0.0":
   version: 2.0.0
   resolution: "@graphql-hive/logger@npm:2.0.0"
@@ -2734,23 +2753,6 @@ __metadata:
     winston:
       optional: true
   checksum: 10c0/888223f967a3e1db9d08a937f1e570309e096da973727b2cdeb219e5479607eb632d20177aec965544b338db7ce0a83aab4b67fe481b670a8ab0f079c05dbdde
-  languageName: node
-  linkType: hard
-
-"@graphql-hive/logger@npm:^1.1.1, @graphql-hive/logger@npm:^1.2.0":
-  version: 1.2.0
-  resolution: "@graphql-hive/logger@npm:1.2.0"
-  peerDependencies:
-    "@logtape/logtape": ^1.2.0 || ^2.0.0
-    pino: ^9.13.0 || ^10.0.0
-  peerDependenciesMeta:
-    "@logtape/logtape":
-      optional: true
-    pino:
-      optional: true
-    winston:
-      optional: true
-  checksum: 10c0/87a62ab21cdb5c8b12f9262265e4f7267eaab095b9a9332a3c546bde6737c78fb5992cb6f463b5a00ba768e49b39044dc2de43418f111bc29fb60b2c4ea57db3
   languageName: node
   linkType: hard
 
@@ -4153,18 +4155,6 @@ __metadata:
   dependencies:
     tslib: "npm:^2.8.1"
   checksum: 10c0/1fb1f9abd409d9284e8d9624df9f4e02be5e59198c0e3998caa2a05b5548b727ca5a30c1310500c6fc5e241b7f1e00969b528e72f871f348fee21746c1de8f62
-  languageName: node
-  linkType: hard
-
-"@graphql-yoga/plugin-defer-stream@npm:3.24.6":
-  version: 3.24.6
-  resolution: "@graphql-yoga/plugin-defer-stream@npm:3.24.6"
-  dependencies:
-    "@graphql-tools/utils": "npm:^12.0.3"
-  peerDependencies:
-    graphql: ^15.2.0 || ^16.0.0 || ^17.0.0
-    graphql-yoga: ^5.24.6
-  checksum: 10c0/b6c979b3539e175ee1502fa63730abaad344971f8b7e694e65d20c79b85d37ba58ab9ae6eb7970163989ee7c2cc858c876d19761cf07fca5f3b977077df154bf
   languageName: node
   linkType: hard
 
@@ -11852,7 +11842,7 @@ __metadata:
     "@graphql-hive/cli": "npm:0.69.0"
     "@graphql-inspector/cli": "npm:7.0.8"
     "@graphql-tools/mock": "npm:10.1.4"
-    "@graphql-yoga/plugin-defer-stream": "npm:3.24.6"
+    "@graphql-yoga/plugin-defer-stream": "npm:4.1.1"
     "@parcel/watcher": "npm:2.6.0"
     "@pgtyped/cli": "npm:2.4.3"
     "@pgtyped/runtime": "npm:2.4.2"
@@ -11879,7 +11869,7 @@ __metadata:
     eslint-plugin-unicorn: "npm:80.0.0"
     globals: "npm:17.15.0"
     graphql: "npm:16.15.0"
-    graphql-yoga: "npm:5.24.6"
+    graphql-yoga: "npm:6.1.1"
     husky: "npm:9.1.7"
     lint-staged: "npm:17.6.2"
     pg: "npm:8.23.1"
@@ -17452,29 +17442,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"graphql-yoga@npm:5.24.6, graphql-yoga@npm:^5.22.0":
-  version: 5.24.6
-  resolution: "graphql-yoga@npm:5.24.6"
-  dependencies:
-    "@envelop/core": "npm:^5.6.1"
-    "@envelop/instrumentation": "npm:^1.0.1"
-    "@graphql-tools/executor": "npm:^2.0.3"
-    "@graphql-tools/schema": "npm:^10.1.3"
-    "@graphql-tools/utils": "npm:^12.0.3"
-    "@graphql-yoga/logger": "npm:^2.0.2"
-    "@graphql-yoga/subscription": "npm:^5.1.1"
-    "@whatwg-node/fetch": "npm:^0.10.6"
-    "@whatwg-node/promise-helpers": "npm:^1.3.2"
-    "@whatwg-node/server": "npm:^0.11.0"
-    lru-cache: "npm:^10.0.0"
-    tslib: "npm:^2.8.1"
-  peerDependencies:
-    graphql: ^15.2.0 || ^16.0.0 || ^17.0.0
-  checksum: 10c0/74af49fd7c54d71b9a82d7f822b11550396035f10e2c1ae45aee9a155848ebfccaa2bc2caabe54fe6a3a4c6506a9af0df56c4da0c66eab00c2fc607720b233f9
-  languageName: node
-  linkType: hard
-
-"graphql-yoga@npm:^6.1.1":
+"graphql-yoga@npm:6.1.1, graphql-yoga@npm:^6.1.1":
   version: 6.1.1
   resolution: "graphql-yoga@npm:6.1.1"
   dependencies:
@@ -17493,6 +17461,28 @@ __metadata:
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
   checksum: 10c0/65f7915db637d62dab421035a257449b92d2d21cd6a267311b571ec69b4fd8d51788460d5606c2bbddd210b73accc1631097914230bd9e931c0dc73cd449e2b2
+  languageName: node
+  linkType: hard
+
+"graphql-yoga@npm:^5.22.0":
+  version: 5.24.6
+  resolution: "graphql-yoga@npm:5.24.6"
+  dependencies:
+    "@envelop/core": "npm:^5.6.1"
+    "@envelop/instrumentation": "npm:^1.0.1"
+    "@graphql-tools/executor": "npm:^2.0.3"
+    "@graphql-tools/schema": "npm:^10.1.3"
+    "@graphql-tools/utils": "npm:^12.0.3"
+    "@graphql-yoga/logger": "npm:^2.0.2"
+    "@graphql-yoga/subscription": "npm:^5.1.1"
+    "@whatwg-node/fetch": "npm:^0.10.6"
+    "@whatwg-node/promise-helpers": "npm:^1.3.2"
+    "@whatwg-node/server": "npm:^0.11.0"
+    lru-cache: "npm:^10.0.0"
+    tslib: "npm:^2.8.1"
+  peerDependencies:
+    graphql: ^15.2.0 || ^16.0.0 || ^17.0.0
+  checksum: 10c0/74af49fd7c54d71b9a82d7f822b11550396035f10e2c1ae45aee9a155848ebfccaa2bc2caabe54fe6a3a4c6506a9af0df56c4da0c66eab00c2fc607720b233f9
   languageName: node
   linkType: hard
 

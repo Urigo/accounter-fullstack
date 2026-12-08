@@ -263,8 +263,11 @@ describe('serializeError', () => {
 });
 
 describe('createYogaLogger', () => {
+  const masked = (message: string, path: string[] = ['boom']) =>
+    new GraphQLError(message, { path, originalError: new Error(message) });
+
   it('writes Yoga and Hive messages as JSON records', () => {
-    createYogaLogger().warn('[hive] usage report failed', { status: 500 });
+    createYogaLogger().warn({ status: 500 }, '[hive] usage report failed');
 
     expect(records()[0]).toEqual({
       msg: '[hive] usage report failed',
@@ -275,34 +278,90 @@ describe('createYogaLogger', () => {
     });
   });
 
-  it('leaves out an undefined attributes argument, as Hive passes one', () => {
-    createYogaLogger().info('[hive] usage report sent', undefined);
+  it('leaves out details when there are none', () => {
+    createYogaLogger().info('[hive] usage report sent');
 
     expect(records()[0]).not.toHaveProperty('details');
   });
 
-  it('redacts credentials in the extra arguments it passes through', () => {
-    createYogaLogger().info('[hive] request', { headers: { authorization: 'Bearer abcdefgh' } });
+  it('can be derived per request, as Yoga does, keeping the request id as a field', () => {
+    // Yoga's `useRequestId` calls `.child({ requestId })` on the logger for every request.
+    createYogaLogger().child({ requestId: 'req-12345678' }).info('Schema reloaded');
+
+    expect(records()[0]).toEqual({
+      msg: 'Schema reloaded',
+      level: 'info',
+      time: expect.any(String),
+      source: 'yoga',
+      requestId: 'req-12345678',
+    });
+  });
+
+  it("keeps Yoga's per-request summary out at info, where it repeats the operation line", () => {
+    const yogaLogger = createYogaLogger().child({ requestId: 'req-12345678' });
+    yogaLogger.info({ operationName: 'Report', status: 200 }, 'Request processed');
+    expect(lines(stdout)).toEqual([]);
+
+    setLogLevel('debug');
+    yogaLogger.info({ operationName: 'Report', status: 200 }, 'Request processed');
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: 'Request processed', level: 'debug', requestId: 'req-12345678' }),
+    ]);
+  });
+
+  it('redacts credentials in the extra attributes it passes through', () => {
+    createYogaLogger().info({ headers: { authorization: 'Bearer abcdefgh' } }, '[hive] request');
 
     expect(lines(stdout)[0]).not.toContain('abcdefgh');
   });
 
-  it('honours the level, so debug noise stays out at info', () => {
-    createYogaLogger().debug('Parsing request to extract GraphQL parameters');
-
+  it('honours the level, which can change after it was created', () => {
+    const yogaLogger = createYogaLogger();
+    yogaLogger.debug('Parsing request to extract GraphQL parameters');
     expect(lines(stdout)).toEqual([]);
+
+    setLogLevel('debug');
+    yogaLogger.debug('Parsing request to extract GraphQL parameters');
+    expect(records()).toEqual([
+      expect.objectContaining({ msg: 'Parsing request to extract GraphQL parameters', level: 'debug' }),
+    ]);
   });
 
-  it('skips an error that a boundary already logged', () => {
-    const logged = new Error('already logged');
-    markLogged(logged);
-    const fresh = new Error('not yet logged');
-
-    createYogaLogger().error(logged);
-    createYogaLogger().error(fresh);
+  it('writes a masked error under a fixed msg, with the error serialized', () => {
+    createYogaLogger().error({ err: new Error('not yet logged') });
 
     expect(records()).toEqual([
-      expect.objectContaining({ msg: 'yoga-error', error: expect.objectContaining({ message: 'not yet logged' }) }),
+      expect.objectContaining({
+        msg: 'yoga-error',
+        level: 'error',
+        error: expect.objectContaining({ message: 'not yet logged' }),
+      }),
     ]);
+  });
+
+  it('skips the serialized copy of a logged GraphQL error, once per mark', () => {
+    // Yoga's logger gets a masked GraphQLError serialized (message, locations, path), not the
+    // instance `requestLogPlugin` marked.
+    const first = masked('database exploded');
+    const second = masked('database exploded');
+    markLogged(first);
+    markLogged(second);
+
+    const yogaLogger = createYogaLogger();
+    yogaLogger.error({ err: first });
+    yogaLogger.error({ err: second });
+    expect(lines(stdout)).toEqual([]);
+
+    // Both marks are used up: the same error showing up again is a new one.
+    yogaLogger.error({ err: masked('database exploded') });
+    expect(records()).toHaveLength(1);
+  });
+
+  it('does not skip an error with the same message at another path', () => {
+    markLogged(masked('database exploded', ['boom']));
+
+    createYogaLogger().error({ err: masked('database exploded', ['other']) });
+
+    expect(records()).toEqual([expect.objectContaining({ msg: 'yoga-error' })]);
   });
 });
