@@ -8,12 +8,14 @@ import { ChargesProvider } from '../../../charges/providers/charges.provider.js'
 import { uploadToCloudinary } from '../../../documents/helpers/upload.helper.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import type { IGetDocumentsByChargeIdResult } from '../../../documents/types.js';
+import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import { DeelContractsProvider } from '../../providers/deel-contracts.provider.js';
 import { DeelInvoicesProvider } from '../../providers/deel-invoices.provider.js';
 import {
   convertMatchToDeelInvoiceRecord,
+  createDeelInvoiceMatchFromUnmatchedInvoice,
   DEFAULT_DEEL_BUSINESS_ID,
   fetchReceipts,
   getChargeMatchesForPayments,
@@ -21,6 +23,8 @@ import {
   getDeelBookkeepingSettings,
   getDeelBusinessId,
   getDeelChargeDescription,
+  getDeelContractWorkerName,
+  getDeelDocumentDescription,
   insertDeelInvoiceRecord,
   isDeelDocument,
   matchInvoicesWithPayments,
@@ -298,6 +302,181 @@ describe('getDeelChargeDescription', () => {
   });
 });
 
+describe('getDeelDocumentDescription', () => {
+  /** A paid invoice issued on 15 October 2025, with its payment row */
+  function paidMatch(fields: Partial<DeelInvoiceMatch>) {
+    return match({
+      billing_type: 'WORK',
+      issued_at: '2025-10-15T10:00:00.000Z',
+      breakdown_contractor_employee_name: 'Alice Example',
+      ...fields,
+    });
+  }
+
+  it("names a contractor's work by the worker its payment row names", () => {
+    expect(getDeelDocumentDescription(paidMatch({}), 'Someone Else')).toBe(
+      'Alice Example - Work for October 2025',
+    );
+  });
+
+  it('names an EOR employee without the word "Deel" their row carries', () => {
+    expect(
+      getDeelDocumentDescription(
+        paidMatch({
+          breakdown_contract_type: 'eor',
+          breakdown_contractor_employee_name: 'Deel Bob Sample',
+        }),
+      ),
+    ).toBe('Bob Sample - Payroll for October 2025');
+  });
+
+  it("names a fee by its payment row, and its worker by the invoice's contract", () => {
+    expect(
+      getDeelDocumentDescription(
+        paidMatch({
+          billing_type: 'FEE',
+          breakdown_contract_type: 'unknown',
+          breakdown_contractor_employee_name: 'Deel platform fee',
+        }),
+        'Alice Example',
+      ),
+    ).toBe('Alice Example - Deel platform fee for October 2025');
+    expect(
+      getDeelDocumentDescription(
+        paidMatch({
+          breakdown_contract_type: 'ic_contract_fees',
+          breakdown_contractor_employee_name: 'IC contract fees - (contract-1)',
+        }),
+        'Alice Example',
+      ),
+    ).toBe('Alice Example - IC contract fees for October 2025');
+  });
+
+  it('names a fee whose row has no fee name by its contract type', () => {
+    expect(
+      getDeelDocumentDescription(
+        paidMatch({
+          billing_type: 'FEE',
+          breakdown_contract_type: 'eor_management_fee',
+          breakdown_contractor_employee_name: '',
+        }),
+        'Alice Example',
+      ),
+    ).toBe('Alice Example - EOR management fee for October 2025');
+  });
+
+  it('describes an invoice without a payment by its billing type and contract worker', () => {
+    const unmatched = (billingType: Invoice['billing_type']) =>
+      createDeelInvoiceMatchFromUnmatchedInvoice({
+        id: 'invoice-1',
+        contract_id: 'contract-1',
+        billing_type: billingType,
+        currency: 'USD',
+        amount: '0.00',
+        issued_at: '2025-10-15T10:00:00.000Z',
+      } as Invoice);
+
+    expect(getDeelDocumentDescription(unmatched('FEE'), 'Alice Example')).toBe(
+      'Alice Example - Deel fees for October 2025',
+    );
+    expect(getDeelDocumentDescription(unmatched('WORK'), 'Alice Example')).toBe(
+      'Alice Example - Work for October 2025',
+    );
+    expect(getDeelDocumentDescription(unmatched('RESERVE'), 'Alice Example')).toBe(
+      'Alice Example - Deposit for October 2025',
+    );
+  });
+
+  it('leaves out the worker when there is none', () => {
+    expect(
+      getDeelDocumentDescription(
+        paidMatch({
+          billing_type: 'PREPAID_BILLING',
+          contract_id: null,
+          breakdown_contract_type: 'prepaid_billing',
+          breakdown_contractor_employee_name: 'Prepaid billing',
+        }),
+        'Alice Example',
+      ),
+    ).toBe('Prepaid credits for October 2025');
+    expect(
+      getDeelDocumentDescription(
+        paidMatch({ billing_type: 'FEE', contract_id: null, breakdown_contractor_employee_name: '' }),
+        null,
+      ),
+    ).toBe('Deel fees for October 2025');
+  });
+
+  it("takes the month on the tenant's calendar", () => {
+    // 22:30 UTC on 31 October is already 1 November in Asia/Jerusalem
+    expect(getDeelDocumentDescription(paidMatch({ issued_at: '2025-10-31T22:30:00.000Z' }))).toBe(
+      'Alice Example - Work for November 2025',
+    );
+  });
+});
+
+describe('getDeelContractWorkerName', () => {
+  function buildInjector(
+    worker: { business_id: string | null; contractor_name: string | null } | undefined,
+    business?: { name: string },
+  ) {
+    const providers = new Map<unknown, unknown>([
+      [DeelContractsProvider, { getEmployeeByContractIdLoader: { load: vi.fn(async () => worker) } }],
+      [
+        FinancialEntitiesProvider,
+        { getFinancialEntityByIdLoader: { load: vi.fn(async () => business) } },
+      ],
+    ]);
+    return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+  }
+
+  it("takes the name of the worker's business", async () => {
+    const injector = buildInjector(
+      { business_id: 'business-worker', contractor_name: 'A. Example' },
+      { name: 'Alice Example' },
+    );
+
+    await expect(getDeelContractWorkerName(injector, 'contract-1', DEEL_BUSINESS)).resolves.toBe(
+      'Alice Example',
+    );
+  });
+
+  it("takes Deel's contractor name for a contract still linked to the Deel business", async () => {
+    const injector = buildInjector(
+      { business_id: DEEL_BUSINESS, contractor_name: 'Alice Example' },
+      { name: 'Deel' },
+    );
+
+    await expect(getDeelContractWorkerName(injector, 'contract-1', DEEL_BUSINESS)).resolves.toBe(
+      'Alice Example',
+    );
+  });
+
+  it('is null without a contract, or for a contract not recorded', async () => {
+    const injector = buildInjector(undefined);
+
+    await expect(getDeelContractWorkerName(injector, null, DEEL_BUSINESS)).resolves.toBeNull();
+    await expect(
+      getDeelContractWorkerName(injector, 'contract-1', DEEL_BUSINESS),
+    ).resolves.toBeNull();
+  });
+
+  it('is null when the lookup fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const injector = {
+      get: () => ({
+        getEmployeeByContractIdLoader: { load: vi.fn(async () => Promise.reject(new Error('down'))) },
+      }),
+    } as unknown as Injector;
+
+    await expect(
+      getDeelContractWorkerName(injector, 'contract-1', DEEL_BUSINESS),
+    ).resolves.toBeNull();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
 describe('getChargeMatchesForPayments', () => {
   it("maps a charged receipt's invoices through its breakdown and lists the receipts without a charge", async () => {
     const receipts = [
@@ -367,6 +546,14 @@ describe('insertDeelInvoiceRecord', () => {
     existingDocuments?: Array<{ id: string; charge_id: string | null }>;
     insertRecordError?: Error;
   } = {}) {
+    const loadWorker = vi.fn(async (contractId: string) =>
+      contractId === 'contract-1'
+        ? { contract_id: contractId, business_id: 'business-worker', contractor_name: 'Worker' }
+        : undefined,
+    );
+    const loadFinancialEntity = vi.fn(async (id: string) =>
+      id === 'business-worker' ? { id, name: 'Alice Example' } : undefined,
+    );
     const steps: string[] = [];
     const client = { name: 'transaction-client' };
     const transaction = vi.fn(async (scope: (scopeClient: typeof client) => Promise<unknown>) => {
@@ -425,10 +612,13 @@ describe('insertDeelInvoiceRecord', () => {
         },
       ],
       [MiscExpensesProvider, { getExpensesByChargeIdWithChargeLock, insertExpenses }],
+      [DeelContractsProvider, { getEmployeeByContractIdLoader: { load: loadWorker } }],
+      [FinancialEntitiesProvider, { getFinancialEntityByIdLoader: { load: loadFinancialEntity } }],
     ]);
     const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
     return {
       injector,
+      loadWorker,
       steps,
       client,
       transaction,
@@ -625,6 +815,7 @@ describe('insertDeelInvoiceRecord', () => {
             debtorId: 'owner-1',
             // dated on the tenant's day of the issue instant
             date: '2025-12-01',
+            description: 'Worker - Work for December 2025',
           }),
         ],
       },
@@ -641,6 +832,33 @@ describe('insertDeelInvoiceRecord', () => {
       isNewCharge: false,
       linkedExistingDocument: false,
     });
+  });
+
+  it("describes an invoice without a payment by its contract's worker", async () => {
+    const { injector, insertDocuments, loadWorker } = buildInjector();
+    const feeInvoice = createDeelInvoiceMatchFromUnmatchedInvoice({
+      id: 'invoice-1',
+      label: 'INV-0001',
+      contract_id: 'contract-1',
+      billing_type: 'FEE',
+      currency: 'USD',
+      amount: '0.00',
+      status: 'paid',
+      issued_at: '2025-10-15T10:00:00.000Z',
+      vat_total: null,
+    } as Invoice);
+
+    await insertDeelInvoiceRecord(injector, feeInvoice, { chargeId: 'charge-1' }, DEEL_BUSINESS);
+
+    expect(loadWorker).toHaveBeenCalledWith('contract-1');
+    expect(insertDocuments).toHaveBeenCalledWith(
+      {
+        documents: [
+          expect.objectContaining({ description: 'Alice Example - Deel fees for October 2025' }),
+        ],
+      },
+      expect.anything(),
+    );
   });
 
   it('creates a requested new charge inside the same transaction', async () => {
