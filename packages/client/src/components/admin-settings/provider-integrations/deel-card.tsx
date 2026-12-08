@@ -277,14 +277,14 @@ function DeelBookkeepingForm({
           control={form.control}
           name="prepaidCreditsTaxCategoryId"
           label="Prepaid credits"
-          description="The asset account prepaid Deel credits are held in. A credits purchase is booked to it, and the credits a payment used are booked from it."
+          description="The asset account prepaid and Deel-granted credits are held in. A paid credits purchase is moved to it from the fees, and the credits a payment used are booked from it."
           currentTaxCategory={status.prepaidCreditsTaxCategory}
         />
         <TaxCategoryField
           control={form.control}
           name="feesTaxCategoryId"
           label="Deel fees"
-          description="The account of Deel's fees. The Deel-granted credits a payment used are booked to it, as a discount on the fees."
+          description="The account of Deel's fees. A credits purchase is booked to it as a fee paid in advance, and the credits used on invoices net of them are booked back to it."
           currentTaxCategory={status.feesTaxCategory}
         />
         <DialogFooter>

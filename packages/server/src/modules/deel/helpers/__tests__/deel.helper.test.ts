@@ -444,7 +444,7 @@ describe('insertDeelInvoiceRecord', () => {
   /** A credits purchase entry, as `getCreditPurchaseBookings` makes them */
   const PURCHASE_ENTRY: DeelMiscExpense = {
     debtorId: 'category-credits',
-    creditorId: DEEL_BUSINESS,
+    creditorId: 'category-fees',
     amount: 1000,
     currency: Currency.Usd,
     description: 'INV-0001: prepaid Deel credits purchase',
@@ -454,7 +454,7 @@ describe('insertDeelInvoiceRecord', () => {
   /** A receipt credits entry, as `getReceiptCreditBookings` makes them */
   const RECEIPT_ENTRY: DeelMiscExpense = {
     debtorId: DEEL_BUSINESS,
-    creditorId: 'category-fees',
+    creditorId: 'category-credits',
     amount: 50,
     currency: Currency.Usd,
     description: 'REC-0001: 50.00 USD paid from Deel granted credits',
@@ -488,7 +488,7 @@ describe('insertDeelInvoiceRecord', () => {
             chargeId: 'charge-1',
             ownerId: 'owner-1',
             debtorId: 'category-credits',
-            creditorId: DEEL_BUSINESS,
+            creditorId: 'category-fees',
             amount: 1000,
             currency: Currency.Usd,
             description: 'INV-0001: prepaid Deel credits purchase',
@@ -938,7 +938,7 @@ describe('updateDeelInvoiceRecord', () => {
     /** Its entry, as `getCreditPurchaseBookings` makes it */
     const PURCHASE_ENTRY: DeelMiscExpense = {
       debtorId: 'category-credits',
-      creditorId: DEEL_BUSINESS,
+      creditorId: 'category-fees',
       amount: 3000,
       currency: Currency.Usd,
       description: 'INV-0001: prepaid Deel credits purchase',
@@ -946,7 +946,7 @@ describe('updateDeelInvoiceRecord', () => {
       valueDate: new Date('2025-11-30T22:30:00.000Z'),
     };
 
-    it('makes its invoice document an OTHER document and books it, in the same transaction', async () => {
+    it('keeps its invoice document and books it, in the same transaction', async () => {
       const { injector, steps, client, updateDocument, insertExpenses } = buildInjector();
 
       const updated = await updateDeelInvoiceRecord(
@@ -959,14 +959,14 @@ describe('updateDeelInvoiceRecord', () => {
       expect(steps).toEqual([
         'read document',
         'begin',
-        'move document, as OTHER',
+        'move document',
         'update invoice record',
         'lock receipt-charge',
         'book 1 entries',
         'commit',
       ]);
       expect(updateDocument).toHaveBeenCalledWith(
-        { documentId: 'document-1', chargeId: 'receipt-charge', type: 'OTHER' },
+        { documentId: 'document-1', chargeId: 'receipt-charge' },
         client,
       );
       expect(insertExpenses).toHaveBeenCalledWith(
@@ -976,7 +976,7 @@ describe('updateDeelInvoiceRecord', () => {
               chargeId: 'receipt-charge',
               ownerId: 'owner-1',
               debtorId: 'category-credits',
-              creditorId: DEEL_BUSINESS,
+              creditorId: 'category-fees',
               amount: 3000,
               currency: Currency.Usd,
               description: 'INV-0001: prepaid Deel credits purchase',
@@ -1003,7 +1003,7 @@ describe('updateDeelInvoiceRecord', () => {
       expect(steps.slice(steps.indexOf('begin'))).toEqual([
         'begin',
         'generate charge',
-        'move document, as OTHER',
+        'move document',
         'update invoice record',
         'lock new-charge',
         'book 1 entries',
@@ -1024,23 +1024,23 @@ describe('updateDeelInvoiceRecord', () => {
         [PURCHASE_ENTRY],
       );
 
-      // the document is an OTHER document now, as the first run left it
+      // the second run finds the entry the first booked on the charge
       expect(updateDocument).toHaveBeenLastCalledWith(
         { documentId: 'document-1', chargeId: 'receipt-charge' },
         expect.anything(),
       );
       expect(insertExpenses).toHaveBeenCalledTimes(1);
-      expect(again.creditsPurchase).toEqual({ booked: false, documentType: 'OTHER' });
+      expect(again.creditsPurchase).toEqual({ booked: true, documentType: 'INVOICE' });
     });
 
-    it('makes the document an OTHER document without booking again an entry the charge holds', async () => {
-      // the entry was booked by hand on the payment's charge, and the document left an invoice
+    it('does not book again an entry the charge holds', async () => {
+      // the entry was booked by hand on the payment's charge
       const { injector, insertExpenses, updateDocument } = buildInjector({
         existingExpenses: [
           {
             charge_id: 'receipt-charge',
             debtor_id: 'category-credits',
-            creditor_id: DEEL_BUSINESS,
+            creditor_id: 'category-fees',
             amount: '3000.00',
             description: 'INV-0001: prepaid Deel credits purchase',
           },
@@ -1055,7 +1055,7 @@ describe('updateDeelInvoiceRecord', () => {
       );
 
       expect(updateDocument).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'OTHER' }),
+        { documentId: 'document-1', chargeId: 'receipt-charge' },
         expect.anything(),
       );
       expect(insertExpenses).not.toHaveBeenCalled();
@@ -1333,12 +1333,10 @@ function storedInvoice(
 }
 
 describe('getDeelDocumentType', () => {
-  it('records a prepaid billing as other, a refunded invoice as a credit invoice', () => {
-    expect(getDeelDocumentType('prepaid_billing', 'refunded')).toBe(DocumentType.Other);
-    expect(getDeelDocumentType('eor', 'refunded')).toBe(DocumentType.CreditInvoice);
-    expect(getDeelDocumentType(null, 'refunded')).toBe(DocumentType.CreditInvoice);
-    expect(getDeelDocumentType('eor', 'paid')).toBe(DocumentType.Invoice);
-    expect(getDeelDocumentType(null, 'credited')).toBe(DocumentType.Invoice);
+  it('records a refunded invoice as a credit invoice, and any other as an invoice', () => {
+    expect(getDeelDocumentType('refunded')).toBe(DocumentType.CreditInvoice);
+    expect(getDeelDocumentType('paid')).toBe(DocumentType.Invoice);
+    expect(getDeelDocumentType('credited')).toBe(DocumentType.Invoice);
   });
 });
 
@@ -1388,6 +1386,21 @@ describe('getDeelInvoiceRecordChanges', () => {
     });
   });
 
+  it('stores the billing type of a record stored without one', () => {
+    const { invoice, record } = storedInvoice({ billing_type: 'FEE' }, { billing_type: null });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toEqual({
+      id: 'invoice-1',
+      billingType: 'FEE',
+    });
+  });
+
+  it('finds no change when the billing type is the stored one', () => {
+    const { invoice, record } = storedInvoice({ billing_type: 'FEE' }, { billing_type: 'FEE' });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toBeNull();
+  });
+
   it('sets a new payment date', () => {
     const { invoice, record } = storedInvoice({ paid_at: '2025-12-03T08:00:00.000Z' });
 
@@ -1412,13 +1425,13 @@ describe('getDeelDocumentChanges', () => {
     expect(getDeelDocumentChanges(record, invoice)).toBeNull();
   });
 
-  it('does not change the type of a prepaid billing document', () => {
+  it('credits back a refunded credits purchase too, as the invoice it is', () => {
     const { invoice, record } = storedInvoice(
       { status: 'refunded' },
       { contract_type: 'prepaid_billing' },
     );
 
-    expect(getDeelDocumentChanges(record, invoice)).toBeNull();
+    expect(getDeelDocumentChanges(record, invoice)).toEqual({ type: DocumentType.CreditInvoice });
   });
 
   it('updates the amount of a document without a payment, and the VAT of any document', () => {
