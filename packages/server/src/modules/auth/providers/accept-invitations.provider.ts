@@ -18,11 +18,16 @@ import type {
   IGetUserIdByAuth0UserIdQuery,
   IHasPendingInvitationForEmailQuery,
   IInsertAcceptedBusinessUserQuery,
+  ILinkAccountAuth0IdQuery,
+  ILockAuth0SubjectQuery,
   IUpdateBusinessUserAuth0IdQuery,
   IUpdateInvitationAcceptanceQuery,
 } from '../types.js';
 import { Auth0ManagementProvider } from './auth0-management.provider.js';
-import { isAuth0UserReferenced } from './auth0-user-references.provider.js';
+import {
+  deletePlaceholderAccountIfUnused,
+  isAuth0UserReferenced,
+} from './auth0-user-references.provider.js';
 
 const updateInvitationAcceptance = sql<IUpdateInvitationAcceptanceQuery>`
   UPDATE accounter_schema.invitations
@@ -45,11 +50,17 @@ const getInvitationByToken = sql<IGetInvitationByTokenQuery>`
   WHERE token_hash = $tokenHash;
 `;
 
+// Serializes acceptances by one Auth0 subject, so two invitations accepted at once by a new user
+// end with one account: the second waits, then finds the account the first linked.
+const lockAuth0Subject = sql<ILockAuth0SubjectQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended('accept-invitation:' || $auth0UserId!, 0));
+`;
+
+// An Auth0 subject has at most one account (unique). It may have no membership left.
 const getUserIdByAuth0UserId = sql<IGetUserIdByAuth0UserIdQuery>`
-  SELECT user_id
-  FROM accounter_schema.business_users
-  WHERE auth0_user_id = $auth0UserId
-  LIMIT 1;
+  SELECT id AS user_id
+  FROM accounter_schema.user_accounts
+  WHERE auth0_user_id = $auth0UserId;
 `;
 
 const insertAcceptedBusinessUser = sql<IInsertAcceptedBusinessUserQuery>`
@@ -57,6 +68,13 @@ const insertAcceptedBusinessUser = sql<IInsertAcceptedBusinessUserQuery>`
   VALUES ($userId, $auth0UserId, $ownerId, $roleId);
 `;
 
+const linkAccountAuth0Id = sql<ILinkAccountAuth0IdQuery>`
+  UPDATE accounter_schema.user_accounts
+  SET auth0_user_id = $auth0UserId
+  WHERE id = $userId;
+`;
+
+// Kept in sync with the account until business_users.auth0_user_id is dropped.
 const updateBusinessUserAuth0Id = sql<IUpdateBusinessUserAuth0IdQuery>`
   UPDATE accounter_schema.business_users
   SET auth0_user_id = $auth0UserId, updated_at = NOW()
@@ -189,6 +207,7 @@ export class AcceptInvitationsProvider {
       }
 
       const assignAuth0UserToInvitedUser = async () => {
+        await linkAccountAuth0Id.run({ auth0UserId, userId: invitation.user_id }, client);
         await updateBusinessUserAuth0Id.run(
           {
             auth0UserId,
@@ -201,6 +220,7 @@ export class AcceptInvitationsProvider {
 
       let userId: string;
 
+      await lockAuth0Subject.run({ auth0UserId }, client);
       const existingUserResult = await getUserIdByAuth0UserId.run({ auth0UserId }, client);
 
       if (existingUserResult.length > 0) {
@@ -255,6 +275,7 @@ export class AcceptInvitationsProvider {
           { userId: invitation.user_id, ownerId: invitation.business_id },
           client,
         );
+        await deletePlaceholderAccountIfUnused(client, invitation.user_id);
       }
 
       await this.auditLogsProvider.log(

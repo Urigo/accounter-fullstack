@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import * as jose from 'jose';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 import type { Environment } from '../../../../shared/types/index.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
@@ -23,11 +24,7 @@ let pool: Pool;
 const BUSINESS_A = '00000000-0000-0000-0000-0000000a9c10';
 const BUSINESS_B = '00000000-0000-0000-0000-0000000a9c11';
 const OWNER_USER_ID = '00000000-0000-4000-8000-0000000a9c20';
-// One person, linked to the same Auth0 subject, with a different local user id per business.
-const SPLIT_USER_ID_IN_A = '00000000-0000-4000-8000-0000000a9c21';
-const SPLIT_USER_ID_IN_B = '00000000-0000-4000-8000-0000000a9c22';
 const OWNER_AUTH0_ID = 'auth0|api-keys-integration-owner';
-const SPLIT_AUTH0_ID = 'auth0|api-keys-integration-split';
 
 const env = { auth0: { domain: 'test.auth0.com', audience: 'aud' } } as unknown as Environment;
 
@@ -80,6 +77,7 @@ async function seedMembership(
   businessId: string,
   updatedAt: string,
 ) {
+  await ensureUserAccount(pool, userId, auth0UserId);
   await pool.query(
     `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id, updated_at)
      VALUES ($1, $2, $3, 'business_owner', $4)
@@ -102,11 +100,9 @@ beforeAll(async () => {
   await runMigrationsIfNeeded(pool);
   await seedBusiness(BUSINESS_A, 'api-keys-integration-a');
   await seedBusiness(BUSINESS_B, 'api-keys-integration-b');
+  // Business A is the most recently updated row, so it is the owner's primary membership.
   await seedMembership(OWNER_USER_ID, OWNER_AUTH0_ID, BUSINESS_A, '2030-01-01T00:00:00Z');
   await seedMembership(OWNER_USER_ID, OWNER_AUTH0_ID, BUSINESS_B, '2029-01-01T00:00:00Z');
-  // Business A is the most recently updated row, so it is the split user's primary membership.
-  await seedMembership(SPLIT_USER_ID_IN_A, SPLIT_AUTH0_ID, BUSINESS_A, '2030-01-01T00:00:00Z');
-  await seedMembership(SPLIT_USER_ID_IN_B, SPLIT_AUTH0_ID, BUSINESS_B, '2029-01-01T00:00:00Z');
 });
 
 beforeEach(cleanup);
@@ -170,8 +166,8 @@ describe('ApiKeysProvider (real database)', () => {
     ]);
   });
 
-  it('generates a key for a scoped business when the user has a different local id there', async () => {
-    const { record } = await createProvider(SPLIT_AUTH0_ID, [BUSINESS_B]).generateApiKey(
+  it('generates a key for a scoped business other than the primary one', async () => {
+    const { record } = await createProvider(OWNER_AUTH0_ID, [BUSINESS_B]).generateApiKey(
       'scoped key',
       'scraper',
     );
@@ -183,7 +179,7 @@ describe('ApiKeysProvider (real database)', () => {
     expect(rows).toEqual([{ business_id: BUSINESS_B }]);
     // Audited as the user's membership in the business the key was created for.
     await expect(auditActions(BUSINESS_B)).resolves.toEqual([
-      { action: 'API_KEY_CREATED', user_id: SPLIT_USER_ID_IN_B },
+      { action: 'API_KEY_CREATED', user_id: OWNER_USER_ID },
     ]);
   });
 });

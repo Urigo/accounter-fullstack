@@ -30,6 +30,7 @@ import {
   type AddCommentParams,
 } from '../dynamic-report-comments.provider.js';
 import { DynamicReportProvider } from '../dynamic-report.provider.js';
+import { ensureUserAccount } from '../../../../__tests__/helpers/seed-helpers.js';
 
 let pool: Pool;
 /** Connections that run as a non-superuser role, so the tables' RLS policies actually apply. */
@@ -424,6 +425,8 @@ beforeAll(async () => {
      ON CONFLICT (id) DO NOTHING`,
     [TEST_OWNER_ID],
   );
+  await ensureUserAccount(pool, USER_1, USER_1_AUTH0_ID);
+  await ensureUserAccount(pool, USER_2);
   await pool.query(
     `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
      VALUES ($1, $2, $4, 'accountant'), ($3, NULL, $4, 'accountant')

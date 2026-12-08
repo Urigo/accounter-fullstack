@@ -232,6 +232,7 @@ import migration_2026_11_24T12_00_00_depreciation_asset_tax_category from './act
 import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from './actions/2026-11-25T12-00-00.report-1214-profile-and-shareholders.js';
 import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26T12-00-00.add-leumi-tables.js';
 import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
+import migration_2026_12_01T12_00_00_user_accounts_merge_split_identities from './actions/2026-12-01T12-00-00.user-accounts-merge-split-identities.js';
 import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
 import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026-12-02T14-00-00.rls-scope-leumi-tables.js';
 import migration_2026_12_03T12_00_00_add_payoneer_transactions from './actions/2026-12-03T12-00-00.add-payoneer-transactions.js';
@@ -490,6 +491,7 @@ export const MIGRATIONS = [
   migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders,
   migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries,
   migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address,
+  migration_2026_12_01T12_00_00_user_accounts_merge_split_identities,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

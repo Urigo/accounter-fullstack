@@ -1,6 +1,9 @@
 import { DBProvider } from '../modules/app-providers/db.provider.js';
 import { Auth0ManagementProvider } from '../modules/auth/providers/auth0-management.provider.js';
-import { isAuth0UserReferenced } from '../modules/auth/providers/auth0-user-references.provider.js';
+import {
+  deletePlaceholderAccountIfUnused,
+  isAuth0UserReferenced,
+} from '../modules/auth/providers/auth0-user-references.provider.js';
 import { insertAuditLog } from '../modules/common/providers/audit-logs.provider.js';
 
 export interface Logger {
@@ -55,6 +58,9 @@ export async function cleanupExpiredInvitations(
           await client.query('DELETE FROM accounter_schema.invitations WHERE id = $1', [
             invitation.id,
           ]);
+
+          // The placeholder's account goes with its last membership.
+          await deletePlaceholderAccountIfUnused(client, invitation.user_id);
 
           await insertAuditLog.run(
             {

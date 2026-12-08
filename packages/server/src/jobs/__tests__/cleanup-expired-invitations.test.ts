@@ -92,6 +92,10 @@ describe('cleanupExpiredInvitations', () => {
       expect.stringContaining('DELETE FROM accounter_schema.business_users'),
       ['user-1'],
     );
+    expect(mockQuery).toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM accounter_schema.user_accounts'),
+      ['user-1'],
+    );
 
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });

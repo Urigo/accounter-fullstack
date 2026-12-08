@@ -116,7 +116,13 @@ async function createTenant(
       [businessId, registrationDate],
     );
 
-    // The owner. No Auth0 user: dev auth resolves the membership by user_id alone.
+    // The owner. No Auth0 user: dev auth resolves the membership by user_id alone. The account
+    // comes first: every membership references one.
+    await client.query(
+      `INSERT INTO accounter_schema.user_accounts (id, auth0_user_id) VALUES ($1, NULL)
+       ON CONFLICT (id) DO NOTHING`,
+      [ownerUserId],
+    );
     await client.query(
       `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
        VALUES ($1, NULL, $2, 'business_owner')

@@ -11,6 +11,7 @@ import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
 import { qualifyTable } from './helpers/test-db-config.js';
+import { ensureUserAccount } from './helpers/seed-helpers.js';
 
 /**
  * Form 1214 shareholders API end to end: `setShareholders`, `shareholders` and
@@ -301,6 +302,7 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,
       [OWNER_ID],
     );
+    await ensureUserAccount(client, USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -313,6 +315,7 @@ beforeAll(async () => {
        ON CONFLICT DO NOTHING`,
       [OTHER_OWNER_ID],
     );
+    await ensureUserAccount(client, OTHER_USER_ID);
     await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
@@ -650,6 +653,7 @@ describe('report 1214 shareholders', () => {
       // business_owner of the suite's owner (the active business, most recent) and only an
       // employee of the other owner: the directive passes on the active business's role
       await withSuperuserClient(async client => {
+        await ensureUserAccount(client, WEAK_MEMBER_USER_ID);
         await client.query(
           `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
            VALUES ($1, $2, 'employee', now() - interval '1 day'),
@@ -695,6 +699,7 @@ describe('report 1214 shareholders', () => {
       // other owner, which the header selects. The switch carries the user's role in the selected
       // business, so the role directive itself refuses before any 1214 check runs.
       await withSuperuserClient(async client => {
+        await ensureUserAccount(client, WEAK_MEMBER_USER_ID);
         await client.query(
           `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
            VALUES ($1, $2, 'employee', now() - interval '1 day'),

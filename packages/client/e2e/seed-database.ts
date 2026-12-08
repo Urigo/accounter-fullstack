@@ -159,6 +159,9 @@ async function seed(): Promise<void> {
       [ownerId],
     );
 
+    await client.query(`INSERT INTO accounter_schema.user_accounts (id) VALUES ($1)`, [
+      E2E_USER_ID,
+    ]);
     await client.query(
       `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
        VALUES ($1, $2, 'business_owner')`,
