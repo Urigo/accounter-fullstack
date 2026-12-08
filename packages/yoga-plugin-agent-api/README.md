@@ -132,6 +132,8 @@ request hooks.
 
 ## Limits
 
+- **GraphQL Yoga 5.24 or 6.** The tests run on 5, which Accounter's server uses (see
+  `packages/server/CLAUDE.md`, "GraphQL Yoga version").
 - **Node only.** Confirmation tokens and the SDL's `ETag` use `node:crypto`. Running on a runtime
   without it needs a port to Web Crypto, which makes token checks asynchronous.
 - **`@atomic` sees errors, not `false`.** A mutation that reports failure by returning `false` looks

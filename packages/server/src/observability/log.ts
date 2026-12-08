@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql';
-import { Logger, type LogWriter as HiveLogWriter } from '@graphql-hive/logger';
+import type { YogaLogger } from 'graphql-yoga';
 
 /**
  * Single-line JSON logging.
@@ -184,49 +184,13 @@ export function isGraphQLError(value: unknown): value is GraphQLError {
 // Errors already written by a boundary log (see `markLogged`). Weak, so it holds nothing alive.
 const loggedErrors = new WeakSet<object>();
 
-// Yoga's logger (`createYogaLogger`) receives a masked error as a serialized copy, not the instance
-// `markLogged` saw. Such an error is matched by what survives serialization, its message and path,
-// and each marked error is matched once. Bounded: an error Yoga doesn't mask is never matched.
-const loggedFingerprints = new Map<string, number>();
-const MAX_LOGGED_FINGERPRINTS = 500;
-
-function fingerprintOf(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null) {
-    return undefined;
-  }
-  const { message, path } = error as { message?: unknown; path?: unknown };
-  if (typeof message !== 'string') {
-    return undefined;
-  }
-  return `${message}\u0000${Array.isArray(path) ? path.join('.') : ''}`;
-}
-
 /**
- * Records that `error` has been logged in full, so another boundary that sees the same object can
- * skip it. Yoga logs every error it masks, but through a logger that only sees a serialized copy,
- * which is matched by `consumeLoggedCopy`.
+ * Records that `error` has been logged in full, so another boundary that sees the same object (Yoga
+ * logs every error it masks) can skip it.
  */
 export function markLogged(error: unknown): void {
   if (typeof error === 'object' && error !== null) {
     loggedErrors.add(error);
-  }
-  // Only what Yoga masks (a GraphQLError whose `originalError` chain ends in a non-GraphQL error)
-  // is logged by Yoga again. A resolver's own GraphQLError is wrapped by graphql-js, not masked.
-  let root: unknown = error;
-  while (isGraphQLError(root) && root.originalError) {
-    root = root.originalError;
-  }
-  if (isGraphQLError(error) && !isGraphQLError(root)) {
-    const key = fingerprintOf(error);
-    if (key) {
-      if (loggedFingerprints.size >= MAX_LOGGED_FINGERPRINTS && !loggedFingerprints.has(key)) {
-        const oldest = loggedFingerprints.keys().next().value;
-        if (oldest !== undefined) {
-          loggedFingerprints.delete(oldest);
-        }
-      }
-      loggedFingerprints.set(key, (loggedFingerprints.get(key) ?? 0) + 1);
-    }
   }
 }
 
@@ -234,67 +198,50 @@ export function wasLogged(error: unknown): boolean {
   return typeof error === 'object' && error !== null && loggedErrors.has(error);
 }
 
-/** Whether `error`, as the serialized copy Yoga's logger gets, was marked; uses up the mark. */
-function consumeLoggedCopy(error: unknown): boolean {
-  const key = fingerprintOf(error);
-  const count = key === undefined ? undefined : loggedFingerprints.get(key);
-  if (key === undefined || count === undefined) {
-    return false;
-  }
-  if (count > 1) {
-    loggedFingerprints.set(key, count - 1);
-  } else {
-    loggedFingerprints.delete(key);
-  }
-  return true;
-}
-
-/** The message of the per-request summary Yoga 6 logs at `info` (`YogaServer.handle`). */
-const YOGA_REQUEST_SUMMARY = 'Request processed';
-
 /**
  * Yoga's logger, writing single-line JSON records at the process-wide level. Hive forwards its own
  * logs to this logger too.
- *
- * Yoga (v6) takes a `@graphql-hive/logger` `Logger`, and derives a child of it per request
- * (`requestId`), so this is a real `Logger` whose only writer renders the same records as `log()`.
- * Yoga logs a masked error as `{ err }`.
  *
  * Yoga logs every error it masks. An execution error has already been logged by `requestLogPlugin`
  * together with its operation, so it is skipped here; anything else (an error outside execution,
  * e.g. while building the context) is still logged.
  */
-export function createYogaLogger(): Logger {
-  const writer: HiveLogWriter = {
-    write(hiveLevel, attrs, text) {
-      // Yoga 6 writes a `Request processed` summary for every request, repeating the
-      // `graphql-operation` line, so it is kept out at the default level.
-      const level: LogLevel =
-        hiveLevel === 'trace' || text === YOGA_REQUEST_SUMMARY ? 'debug' : hiveLevel;
-      const { err, ...details } = (attrs ?? {}) as Record<string, unknown>;
-      if (err !== undefined && consumeLoggedCopy(err)) {
+export function createYogaLogger(): YogaLogger {
+  const at =
+    (level: LogLevel) =>
+    (...args: unknown[]): void => {
+      if (!isLogLevelEnabled(level)) {
         return;
       }
+      if (args.length === 1 && wasLogged(args[0])) {
+        return;
+      }
+      const text: string[] = [];
+      const details: unknown[] = [];
+      let error: unknown;
+      for (const arg of args) {
+        if (typeof arg === 'string') {
+          text.push(arg);
+        } else if (arg instanceof Error && error === undefined) {
+          error = arg;
+        } else if (arg !== undefined && arg !== null) {
+          // Hive forwards `logger[level](msg, attrs)` with `attrs` undefined when it has none.
+          details.push(arg);
+        }
+      }
       const fields: LogFields = { source: 'yoga' };
-      if (err !== undefined) {
-        fields['error'] = serializeError(err);
+      if (error !== undefined) {
+        fields['error'] = serializeError(error);
       }
-      // `requestId` is set by Yoga's `useRequestId`, which `createYoga` is told to fill from
-      // `requestIdOf`, so it is the id `requestLogPlugin` logs.
-      const { requestId, ...rest } = details;
-      if (typeof requestId === 'string') {
-        fields['requestId'] = requestId;
-      }
-      if (Object.keys(rest).length) {
-        fields['details'] = [rest];
+      if (details.length) {
+        fields['details'] = details;
       }
       // A fixed `msg` when Yoga logs a bare error (it does for every error it masks): `msg` stays a
       // stable identifier, and the text is in `error.message`, capped like any error message.
-      log(level, text || (err === undefined ? 'yoga' : 'yoga-error'), fields);
-    },
-  };
-  // The threshold is process-wide and can change after startup, so it is read per call.
-  return new Logger({ level: () => threshold, writers: [writer] });
+      const msg = text.join(' ') || (error === undefined ? 'yoga' : 'yoga-error');
+      log(level, msg, fields);
+    };
+  return { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };
 }
 
 function trimStack(stack: string | undefined): string | undefined {

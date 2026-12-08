@@ -124,6 +124,16 @@ the `X-Agent-Client` header. What that means for server code:
 Charge-mutating ops (documents, transactions, misc-expenses, ledger, charge update/merge) must call
 `degradeChargesAccountantApproval` after success — see `.claude/rules/graphql-server.md`.
 
+## GraphQL Yoga version
+
+The server stays on `graphql-yoga` 5 for now. Yoga 6 executes with `@graphql-tools/executor` 4,
+which delivers a deferred fragment that reaches into an object the response already sent as several
+incremental entries, at the deeper paths, under one label. Relay 21 places an incremental entry by
+its label and path, so it drops those entries and the deferred fields of All Charges never arrive:
+11 of the client e2e tests fail. Upgrading needs the Relay network layer
+(`packages/client/src/relay/network.ts`) to merge those entries back into one per fragment, or a
+Relay that reads the newer incremental format. The client e2e suite catches a regression.
+
 ## Testing
 
 - Unit tests: `yarn test`
