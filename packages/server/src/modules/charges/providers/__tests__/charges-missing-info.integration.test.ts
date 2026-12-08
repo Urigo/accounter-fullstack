@@ -181,6 +181,20 @@ const CHARGES = {
     transactions: [],
     documents: [],
   }),
+  // documents that all total zero, say fees paid in full from prepaid credits: nothing to pay
+  zeroAmountDocumentsOnly: complete({
+    transactions: [],
+    documents: [invoice({ total: 0, vat: 0, creditorId: FOREIGN })],
+  }),
+  // one document with an amount is enough to expect a payment
+  zeroAndPayableDocuments: complete({
+    expected: [Transactions],
+    transactions: [],
+    documents: [
+      invoice({ total: 0, vat: 0, creditorId: FOREIGN }),
+      invoice({ vat: 0, creditorId: FOREIGN }),
+    ],
+  }),
   // a stock distribution: an execution and nothing else
   bookedExecution: complete({
     type: 'FOREIGN_SECURITIES',

@@ -53,6 +53,14 @@ export const validateCharge = (
   return result;
 };
 
+/** Whether the charge has documents and every one of them totals exactly zero */
+async function hasOnlyZeroAmountDocuments(chargeId: string, injector: Injector): Promise<boolean> {
+  const documents = await injector
+    .get(DocumentsProvider)
+    .getDocumentsByChargeIdLoader.load(chargeId);
+  return documents.length > 0 && documents.every(document => document.total_amount === 0);
+}
+
 const computeChargeValidation = async (
   charge: IGetChargesByIdsResult,
   injector: Injector,
@@ -170,7 +178,11 @@ const computeChargeValidation = async (
 
   // validate transactions
   const hasTransaction = transactionsCount >= 1;
-  const transactionsNotRequired = [ChargeTypeEnum.Financial].includes(chargeType);
+  // A charge whose documents all total zero has nothing to pay, so no transaction is expected: Deel,
+  // for example, issues $0 invoices for fees it paid in full from prepaid credits. The ledger skips
+  // such documents too (`isZeroAmountDocument`). A transaction the charge does hold is still checked.
+  const paysNothing = !hasTransaction && (await hasOnlyZeroAmountDocuments(charge.id, injector));
+  const transactionsNotRequired = [ChargeTypeEnum.Financial].includes(chargeType) || paysNothing;
   const transactionsAreFine =
     transactionsNotRequired ||
     ((hasTransaction || booksSecurityExecutions) && !invalidTransactions);

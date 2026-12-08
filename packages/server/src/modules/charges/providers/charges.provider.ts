@@ -880,7 +880,9 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
             ), FALSE)
           )
         )
-      ) AS missing_allocation_number
+      ) AS missing_allocation_number,
+      -- isZeroAmountDocument: a document totalling exactly zero
+      bool_and(COALESCE(d.total_amount = 0, FALSE)) AS all_zero_amount
     FROM accounter_schema.documents d
     JOIN listed_charges lc ON lc.id = d.charge_id
     JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
@@ -906,7 +908,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       COALESCE(mx.linked_business_ids, '{}'::UUID[]) AS linked_business_ids,
       COALESCE(mo.business_ids, '{}'::UUID[]) AS offsetting_business_ids,
       md.has_invalid AS has_invalid_documents,
-      md.missing_allocation_number
+      md.missing_allocation_number,
+      md.all_zero_amount AS has_only_zero_amount_documents
     FROM listed_charges lc
     JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
     LEFT JOIN mi_executions mx ON mx.charge_id = lc.id
@@ -1040,6 +1043,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
             AND f.missing_allocation_number IS NOT TRUE
           ) AS documents_are_fine,
         ct.charge_type = 'FINANCIAL'
+          -- documents that all total zero leave nothing to pay
+          OR (COALESCE(lc.transactions_count, 0) = 0 AND f.has_only_zero_amount_documents IS TRUE)
           OR (
             (COALESCE(lc.transactions_count, 0) >= 1 OR req.books_security_executions)
             AND lc.invalid_transactions IS NOT TRUE
