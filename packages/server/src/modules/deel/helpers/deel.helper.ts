@@ -48,6 +48,7 @@ import {
   type DeelBookkeepingSettings,
   type DeelMiscExpense,
 } from './deel-bookkeeping.helper.js';
+import { isFeeContractType } from './fee-contract-types.js';
 
 /**
  * The Deel business of a tenant whose Deel integration has none set: the one the Deel documents
@@ -165,7 +166,8 @@ export async function getDeelEmployeeId(
       }
       return true;
     });
-    if (matchingRecord?.contract_id) {
+    // a Deel fee billed on a worker's contract is not that worker's cost
+    if (matchingRecord?.contract_id && !isFeeContractType(matchingRecord.contract_type)) {
       employeeId = await injector
         .get(DeelContractsProvider)
         .getEmployeeIDByContractIdLoader.load(matchingRecord.contract_id);
@@ -315,21 +317,6 @@ export async function prepareDeelInvoiceDocument(
 
 function nullifyEmptyStrings(raw: string | null) {
   return raw === '' ? null : raw;
-}
-
-/**
- * Breakdown contract types of Deel's own fees. Their rows may carry a worker's `contract_id`, but
- * they are not that worker's cost and their contractor fields are blank or placeholders.
- */
-const FEE_CONTRACT_TYPES: readonly string[] = [
-  'payment_processing_fee',
-  'eor_management_fee',
-  'ic_contract_fees',
-  'unknown',
-];
-
-function isFeeContractType(contractType: string): boolean {
-  return FEE_CONTRACT_TYPES.includes(contractType);
 }
 
 function nullifyFeeInvoices(contractType: string, contractId: string | null): string | null {

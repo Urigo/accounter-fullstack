@@ -4,6 +4,7 @@ import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { isFeeContractType } from '../helpers/fee-contract-types.js';
 import type {
   IGetEmployeeIDsByContractIdsQuery,
   IGetEmployeeIdsByDocumentIdsQuery,
@@ -17,7 +18,7 @@ const getEmployeeIDsByContractIds = sql<IGetEmployeeIDsByContractIdsQuery>`
   WHERE contract_id in $$contractIds;`;
 
 const getEmployeeIdsByDocumentIds = sql<IGetEmployeeIdsByDocumentIdsQuery>`
-  SELECT di.document_id, dw.business_id
+  SELECT di.document_id, di.contract_type, dw.business_id
   FROM accounter_schema.deel_invoices di
   LEFT JOIN accounter_schema.deel_workers dw
     ON di.contract_id = dw.contract_id
@@ -77,10 +78,14 @@ export class DeelContractsProvider {
 
   private async batchEmployeeIdsByDocumentIds(documentIds: readonly string[]) {
     const employeeMatches = await getEmployeeIdsByDocumentIds.run({ documentIds }, this.db);
-    return documentIds.map(
-      documentId =>
-        employeeMatches.find(match => match.document_id === documentId)?.business_id ?? null,
-    );
+    return documentIds.map(documentId => {
+      const match = employeeMatches.find(match => match.document_id === documentId);
+      // a Deel fee billed on a worker's contract is not that worker's cost
+      if (!match || isFeeContractType(match.contract_type)) {
+        return null;
+      }
+      return match.business_id ?? null;
+    });
   }
 
   public getEmployeeIdByDocumentIdLoader = new DataLoader((documentIds: readonly string[]) =>
