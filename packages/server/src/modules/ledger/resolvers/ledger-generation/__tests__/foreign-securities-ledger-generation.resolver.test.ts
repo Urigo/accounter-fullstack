@@ -366,6 +366,13 @@ function makeInjector(scenario: Scenario) {
               { id: SECURITIES_ACCOUNT_ID, type: 'FOREIGN_SECURITIES' },
             ],
           },
+          getFinancialAccountByAccountIDLoader: {
+            load: async (id: string) => ({
+              id,
+              account_name: 'Securities',
+              account_number: 'foreign_securities',
+            }),
+          },
           getFinancialAccountByAccountNumberLoader: {
             load: async (accountNumber: string) =>
               accountNumber === 'foreign_securities'
@@ -1200,7 +1207,9 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       });
 
       expect(records).toEqual([]);
-      expect(errors).toEqual([expect.stringContaining('is missing a non-tradable tax category')]);
+      expect(errors).toEqual([
+        'Financial account "Securities" (foreign_securities) is missing a non-tradable tax category for USD',
+      ]);
     });
   });
 

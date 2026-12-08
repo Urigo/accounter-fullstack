@@ -9,6 +9,7 @@ import { ChargeErrors } from '../charge-errors.js';
 type MissingAccountTaxCategory = {
   currency: string;
   ownerId: string;
+  nonTradable: boolean;
   account: { id: string; name: string };
 };
 
@@ -83,12 +84,44 @@ describe('ChargeErrors', () => {
       chargeData(
         ['Financial account "Broker" (U1234567) is missing a tax category for USD'],
         [],
-        [{ currency: 'USD', ownerId: 'owner-1', account: { id: 'account-1', name: 'Broker' } }],
+        [
+          {
+            currency: 'USD',
+            ownerId: 'owner-1',
+            nonTradable: false,
+            account: { id: 'account-1', name: 'Broker' },
+          },
+        ],
       ),
     );
 
     const links = Array.from(container.querySelectorAll('a'));
     expect(links.map(link => link.textContent)).toEqual(['Set USD tax category for Broker']);
+    expect(links[0].getAttribute('href')).toBe(
+      '/businesses/owner-1?tab=accounts&editAccount=account-1&currencies=USD',
+    );
+  });
+
+  it("links to the account's settings to set a missing non-tradable tax category", () => {
+    render(
+      chargeData(
+        ['Financial account "Broker" (U1234567) is missing a non-tradable tax category for USD'],
+        [],
+        [
+          {
+            currency: 'USD',
+            ownerId: 'owner-1',
+            nonTradable: true,
+            account: { id: 'account-1', name: 'Broker' },
+          },
+        ],
+      ),
+    );
+
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links.map(link => link.textContent)).toEqual([
+      'Set USD non-tradable tax category for Broker',
+    ]);
     expect(links[0].getAttribute('href')).toBe(
       '/businesses/owner-1?tab=accounts&editAccount=account-1&currencies=USD',
     );

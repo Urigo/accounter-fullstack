@@ -405,6 +405,17 @@ export function missingFinancialAccountTaxCategoryMessage(
   return `Financial account ${name} is missing a tax category for ${currency}`;
 }
 
+/** The same for the tax category a securities account keeps non-tradable (לא סחיר) holdings under */
+export function missingFinancialAccountNonTradableTaxCategoryMessage(
+  account: Pick<IGetFinancialAccountsByOwnerIdsResult, 'account_name' | 'account_number'>,
+  currency: string,
+): string {
+  const name = account.account_name
+    ? `"${account.account_name}" (${account.account_number})`
+    : `"${account.account_number}"`;
+  return `Financial account ${name} is missing a non-tradable tax category for ${currency}`;
+}
+
 export async function getFinancialAccountTaxCategoryId(
   injector: Injector,
   transaction: Pick<IGetTransactionsByChargeIdsResult, 'account_id' | 'currency'>,
@@ -446,8 +457,13 @@ export async function getFinancialAccountNonTradableTaxCategoryId(
     });
 
   if (!taxCategory?.non_tradable_tax_category_id) {
+    const account = await injector
+      .get(FinancialAccountsProvider)
+      .getFinancialAccountByAccountIDLoader.load(transaction.account_id);
     throw new LedgerError(
-      `Account id "${transaction.account_id}", with currency ${transaction.currency} is missing a non-tradable tax category`,
+      account
+        ? missingFinancialAccountNonTradableTaxCategoryMessage(account, transaction.currency)
+        : `Financial account ID="${transaction.account_id}" is missing a non-tradable tax category for ${transaction.currency}`,
     );
   }
 
