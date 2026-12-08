@@ -177,11 +177,15 @@ const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuer
 
 /**
  * Fills the empty address fields of a business from a transfer order, and replaces the placeholder
- * country (GAB, what a business gets when nobody chose one). Any other value is left untouched.
+ * country (GAB, what a business gets when nobody chose one). An address line that is exactly the
+ * zero-padded one an earlier run wrote is replaced by the clean one. Any other value is left as is.
  */
 const fillBusinessDetailsFromTransferOrder = sql<IFillBusinessDetailsFromTransferOrderQuery>`
   UPDATE accounter_schema.businesses
-  SET address = COALESCE(NULLIF(TRIM(address), ''), $address),
+  SET address = CASE
+      WHEN $paddedAddress::text IS NOT NULL AND TRIM(address) = $paddedAddress THEN $address
+      ELSE COALESCE(NULLIF(TRIM(address), ''), $address)
+    END,
     city = COALESCE(NULLIF(TRIM(city), ''), $city),
     zip_code = COALESCE(NULLIF(TRIM(zip_code), ''), $zipCode),
     country = CASE WHEN country = 'GAB' THEN COALESCE($country, country) ELSE country END

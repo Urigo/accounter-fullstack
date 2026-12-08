@@ -8,6 +8,7 @@ import type {
   TransferOrderMatchReason,
 } from '../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
+import { countryCodeFromName } from '../../../shared/helpers/country-codes.js';
 import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
@@ -476,7 +477,7 @@ async function* fillBusinessDetailsFromTransferOrders(
   let filledCount = 0;
 
   for (const candidate of candidates) {
-    const { fill, override } = planBusinessDetailsFromTransferOrder(
+    const { fill, override, paddedAddress } = planBusinessDetailsFromTransferOrder(
       {
         address: candidate.business_address,
         city: candidate.business_city,
@@ -488,13 +489,16 @@ async function* fillBusinessDetailsFromTransferOrders(
         buildingNumber: candidate.beneficiary_building_number,
         city: candidate.beneficiary_city,
         zipCode: candidate.beneficiary_zip_code,
-        countryCode: candidate.beneficiary_country_code,
+        // the countries table holds ISO names; banks write "UNITED STATES" or "U.S.A."
+        countryCode:
+          candidate.beneficiary_country_code ?? countryCodeFromName(candidate.beneficiary_country),
       },
     );
     try {
       if (fill) {
         const updated = await transferOrders.fillBusinessDetailsFromTransferOrder({
           businessId: candidate.business_id,
+          paddedAddress,
           address: fill.address ?? null,
           city: fill.city ?? null,
           zipCode: fill.zipCode ?? null,
