@@ -49,7 +49,7 @@ appears on a command line or in a container's environment (`docker inspect`).
 | ----------------------- | -------- | ----------------------------------------------------------------------------------------- |
 | `PROD_DUMP_HOST`        | yes      | Production server host (`<server>.postgres.database.azure.com`)                           |
 | `PROD_DUMP_DB`          | yes      | Production database name                                                                  |
-| `PROD_DUMP_USER`        | yes      | The server **admin** role, or another role with `BYPASSRLS`; see below                    |
+| `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below                                            |
 | `PROD_DUMP_PORT`        | no       | Default `5432`                                                                            |
 | `PROD_DUMP_SSLMODE`     | no       | Default `verify-full`. Anything weaker is refused for a remote host; see below            |
 | `PROD_DUMP_PG_IMAGE`    | no       | Default `postgres:18-alpine`. Its major version must be at least the server's             |
@@ -77,17 +77,62 @@ that owns them. A tenant-scoped role (such as the one the app connects with) see
 ERROR:  query would be affected by row-level security policy for table "documents"
 ```
 
-Use the server admin role, which bypasses RLS. The script checks this before dumping and stops with
-a clear message if the role cannot read every tenant's rows. Do **not** work around it on production
-with `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` or by granting `BYPASSRLS` to the app's role: both
-switch off tenant isolation for the running app.
+So the dump needs a role with `BYPASSRLS`. Use a dedicated one that can only read, not the server
+admin role. The dump never writes, and a login typed on developer laptops should be worth as little
+as possible if it leaks: the admin role can also change data and schema, and create roles. The
+script checks the role before dumping. It stops if the role cannot read every tenant's rows, and
+warns if it can do more than read (superuser, Azure admin, `CREATEROLE` or `CREATEDB`).
+
+Do **not** work around this on production with `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` or by
+granting `BYPASSRLS` to the app's role: both switch off tenant isolation for the running app.
+
+#### One-time setup: the `accounter_dump` role
+
+The server admin creates it once. Connect as the admin, with the certificate checked:
+
+```sh
+docker run --rm -it postgres:18-alpine psql \
+  "host=<server>.postgres.database.azure.com dbname=<database> user=<admin-user> sslmode=verify-full sslrootcert=system"
+```
+
+Then:
+
+```sql
+CREATE ROLE accounter_dump LOGIN BYPASSRLS;
+\password accounter_dump
+GRANT pg_read_all_data TO accounter_dump;
+ALTER ROLE accounter_dump SET default_transaction_read_only = on;
+```
+
+- `\password` prompts for the new password and sends only its hash, so the password does not land in
+  the server's logs or your shell history, as it would with `CREATE ROLE … PASSWORD '…'`.
+- `pg_read_all_data` lets it read every table, including ones that later migrations add. It cannot
+  write, and `default_transaction_read_only` makes every session read-only as a second guard.
+- If `GRANT pg_read_all_data` is refused
+  (`Only roles with the ADMIN option on role "pg_read_all_data" may grant this role`), grant read
+  access to the schema instead. Run this as the role that runs the migrations, so the default
+  privileges cover the tables they add later:
+
+  ```sql
+  GRANT USAGE ON SCHEMA accounter_schema TO accounter_dump;
+  GRANT SELECT ON ALL TABLES IN SCHEMA accounter_schema TO accounter_dump;
+  GRANT SELECT ON ALL SEQUENCES IN SCHEMA accounter_schema TO accounter_dump;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA accounter_schema GRANT SELECT ON TABLES TO accounter_dump;
+  ALTER DEFAULT PRIVILEGES IN SCHEMA accounter_schema GRANT SELECT ON SEQUENCES TO accounter_dump;
+  ```
+
+- Keep its password in the team's password manager, shared only with whoever fetches copies, and
+  change it (`\password accounter_dump` as the admin) when one of them leaves.
+- Granting `BYPASSRLS` needs Postgres 16 or later when the admin is not a superuser, which on Azure
+  it is not. If the server refuses a statement, use the admin role until it can be set up; the
+  script works with it and warns.
 
 ## Fetch a new copy
 
 ```sh
 PROD_DUMP_HOST="<server>.postgres.database.azure.com" \
   PROD_DUMP_DB="<database>" \
-  PROD_DUMP_USER="<admin-user>" \
+  PROD_DUMP_USER="accounter_dump" \
   yarn db:fetch-prod
 ```
 
@@ -95,7 +140,7 @@ It asks for the password, then:
 
 1. starts the local dev database, waits until it accepts connections, and refuses to go on if its
    port is reachable from other machines (see [Handling the data](#handling-the-data));
-2. checks that the role can read every tenant's rows;
+2. checks that the role can read every tenant's rows, and warns if it can do more than read;
 3. dumps production into `~/accounter-backups/prod-dump-<timestamp>/` (`pg_dump -Fd -j 4`);
 4. creates `accounter_prod_<timestamp>` locally and restores into it;
 5. prints the table count, the number of tables with forced RLS, and the latest applied migration
@@ -163,15 +208,16 @@ database or anything else.
 
 ## Troubleshooting
 
-| Symptom                                                                              | Cause and fix                                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `could not connect to … (is your IP allowed in the server's firewall?)`              | Your IP is not in the server's firewall rules, or the host or credentials are wrong.                                                                                                                       |
-| `… is subject to row-level security`                                                 | The role is tenant-scoped. Use the admin role (see [Which role](#which-role)).                                                                                                                             |
-| `certificate verify failed` or `server certificate for "…" does not match host name` | `PROD_DUMP_HOST` must be the server's own name (`<server>.postgres.database.azure.com`), not an IP or an alias. If it is, the certificate is not what Azure serves: stop and find out why before going on. |
-| `pg_dump: error: server version mismatch`                                            | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine`.                                                                                                     |
-| `pg_restore` warns about extensions or roles                                         | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                                                    |
-| `the local db port is published on a non-loopback address`                           | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                                           |
-| `run this from an interactive terminal`                                              | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                                               |
-| `… already exists (a fetch in the same minute?)`                                     | Names have minute resolution. Wait a minute and run again.                                                                                                                                                 |
-| Running the steps by hand: `createdb: … socket … failed`                             | The container had just started and Postgres was not ready yet. Start it with `docker compose -f docker/docker-compose.dev.yml up -d --wait db`, which waits for the healthcheck.                           |
-| Running the steps by hand: `directory "…" is not empty`                              | A failed `pg_dump -Fd` left a partial directory behind. Delete it before running again. The script always writes to a new timestamped directory.                                                           |
+| Symptom                                                                              | Cause and fix                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `could not connect to … (is your IP allowed in the server's firewall?)`              | Your IP is not in the server's firewall rules, or the host or credentials are wrong.                                                                                                                                 |
+| `… is subject to row-level security`                                                 | The role is tenant-scoped. Use the `accounter_dump` role (see [Which role](#which-role)).                                                                                                                            |
+| `certificate verify failed` or `server certificate for "…" does not match host name` | `PROD_DUMP_HOST` must be the server's own name (`<server>.postgres.database.azure.com`), not an IP or an alias. If it is, the certificate is not what Azure serves: stop and find out why before going on.           |
+| `permission denied for table …` (or schema, or sequence)                             | `accounter_dump` was set up with the per-schema grants and cannot read that object, for example a table created by a role other than the one that ran `ALTER DEFAULT PRIVILEGES`. Grant `SELECT` on it as its owner. |
+| `pg_dump: error: server version mismatch`                                            | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine`.                                                                                                               |
+| `pg_restore` warns about extensions or roles                                         | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                                                              |
+| `the local db port is published on a non-loopback address`                           | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                                                     |
+| `run this from an interactive terminal`                                              | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                                                         |
+| `… already exists (a fetch in the same minute?)`                                     | Names have minute resolution. Wait a minute and run again.                                                                                                                                                           |
+| Running the steps by hand: `createdb: … socket … failed`                             | The container had just started and Postgres was not ready yet. Start it with `docker compose -f docker/docker-compose.dev.yml up -d --wait db`, which waits for the healthcheck.                                     |
+| Running the steps by hand: `directory "…" is not empty`                              | A failed `pg_dump -Fd` left a partial directory behind. Delete it before running again. The script always writes to a new timestamped directory.                                                                     |

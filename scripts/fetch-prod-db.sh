@@ -14,7 +14,8 @@
 # Required environment (never put these in a file inside the repo):
 #   PROD_DUMP_HOST   production server host
 #   PROD_DUMP_DB     production database name
-#   PROD_DUMP_USER   a role that bypasses RLS (superuser or BYPASSRLS) -- a tenant role fails
+#   PROD_DUMP_USER   a read-only role that bypasses RLS (the guide's accounter_dump role) -- a
+#                    tenant role fails, and an admin role works but gets a warning
 # The password is always prompted for. It reaches the Postgres client containers only through a
 # private, temporary pgpass file -- never a command line, a container's environment or a file
 # that outlives the run.
@@ -183,12 +184,23 @@ cmd_fetch() {
   -v "$backups_dir":/out "$image")
 
   info "Checking that $PROD_DUMP_USER can read every tenant's rows"
-  local can_bypass
-  can_bypass="$("${remote[@]}" psql "$conninfo" -Atc \
-    "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")" \
+  # can_bypass: the role reads every tenant's rows. more_than_read: it can also create roles or
+  # databases or is a superuser or Azure admin -- more than a dump needs, so it gets a warning.
+  local role_info can_bypass more_than_read
+  role_info="$("${remote[@]}" psql "$conninfo" -AtF '|' -c "
+    SELECT rolsuper OR rolbypassrls,
+           rolsuper OR rolcreaterole OR rolcreatedb
+             OR coalesce(pg_has_role(current_user, to_regrole('azure_pg_admin'), 'MEMBER'), false)
+    FROM pg_roles WHERE rolname = current_user")" \
     || die "could not connect to $PROD_DUMP_HOST (is your IP allowed in the server's firewall? For a certificate error, see the guide's Troubleshooting)"
+  IFS='|' read -r can_bypass more_than_read <<< "$role_info"
   [[ "$can_bypass" == "t" ]] \
-    || die "$PROD_DUMP_USER is subject to row-level security; tables use FORCE RLS, so the dump would fail. Use an admin role with BYPASSRLS"
+    || die "$PROD_DUMP_USER is subject to row-level security; tables use FORCE RLS, so the dump would fail. Use the accounter_dump role from the guide"
+  if [[ "$more_than_read" == "t" ]]; then
+    echo "warning: $PROD_DUMP_USER can do more than read production (superuser, Azure admin, CREATEROLE or" >&2
+    echo "         CREATEDB). The dump only reads, but this login is worth far more if it leaks." >&2
+    echo "         Set up the read-only accounter_dump role instead (guide: \"Which role\")." >&2
+  fi
 
   info "Dumping production to $dump_dir"
   DUMP_DIR="$dump_dir"
