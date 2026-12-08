@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { formatCurrency } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
@@ -13,6 +14,23 @@ import { defineConversionBaseAndQuote, getFiatExchangeRate } from '../helpers/ex
 import { ExchangeProvider } from '../providers/exchange.provider.js';
 import type { ExchangeRatesModule } from '../types.js';
 import { commonTransactionFields } from './common.js';
+
+/**
+ * The base and quote transactions of a conversion charge, or null when its transactions don't
+ * make a valid conversion (too few, several on one side, mismatched dates...). The rate fields
+ * are nullable and only shown as extra info, so a malformed charge must not fail the query: the
+ * charge's ledger validation already reports the problem among the charge's errors.
+ */
+async function getConversionBaseAndQuote(chargeId: string, injector: Injector) {
+  const transactions = await injector
+    .get(TransactionsProvider)
+    .transactionsByChargeIDLoader.load(chargeId);
+  try {
+    return defineConversionBaseAndQuote(transactions ?? []);
+  } catch {
+    return null;
+  }
+}
 
 export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
   Query: {
@@ -99,13 +117,11 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
   },
   ConversionCharge: {
     officialRate: async (dbCharge, _, { injector }) => {
-      const transactions = await injector
-        .get(TransactionsProvider)
-        .transactionsByChargeIDLoader.load(dbCharge.id);
-      if (!transactions) {
-        throw new GraphQLError(`Couldn't find any transactions for charge ID="${dbCharge.id}"`);
+      const conversion = await getConversionBaseAndQuote(dbCharge.id, injector);
+      if (!conversion) {
+        return null;
       }
-      const { baseTransaction, quoteTransaction } = defineConversionBaseAndQuote(transactions);
+      const { baseTransaction, quoteTransaction } = conversion;
 
       const baseCurrency = formatCurrency(baseTransaction.currency);
       const quoteCurrency = formatCurrency(quoteTransaction.currency);
@@ -126,10 +142,11 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
       };
     },
     eventRate: async (dbCharge, _, { injector }) => {
-      const transactions = await injector
-        .get(TransactionsProvider)
-        .transactionsByChargeIDLoader.load(dbCharge.id);
-      const { baseTransaction, quoteTransaction } = defineConversionBaseAndQuote(transactions);
+      const conversion = await getConversionBaseAndQuote(dbCharge.id, injector);
+      if (!conversion) {
+        return null;
+      }
+      const { baseTransaction, quoteTransaction } = conversion;
 
       const baseCurrency = formatCurrency(baseTransaction.currency);
       const quoteCurrency = formatCurrency(quoteTransaction.currency);
