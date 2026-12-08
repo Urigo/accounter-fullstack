@@ -5,7 +5,6 @@ import { CONTEXT, createApplication, createModule, gql, Scope } from 'graphql-mo
 import { createYogaLogger } from '../../../../observability/log.js';
 import { authPlugin } from '../../../../plugins/auth-plugin.js';
 import { BUSINESS_SCOPE_HEADER } from '../../../../plugins/business-scope-header.js';
-import { yogaRequestIdOptions } from '../../../../plugins/correlation-id-plugin.js';
 import { OPERATION_LOG_MSG, requestLogPlugin } from '../../../../plugins/request-log-plugin.js';
 import { ENVIRONMENT, RAW_AUTH } from '../../../../shared/tokens.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
@@ -63,7 +62,6 @@ function buildYoga() {
   });
   return createYoga({
     logging: createYogaLogger(),
-    requestId: yogaRequestIdOptions,
     plugins: [requestLogPlugin(), authPlugin({ allowDevAuth: true }), useGraphQLModules(application)],
     // authPlugin checks a dev-bypass user against the pool before trusting it.
     context: () => ({ pool: db }),
