@@ -315,7 +315,10 @@ export function ChargesList({
   const hasSelection = selectedIds.length > 0;
   const exportIds = hasSelection ? selectedIds : chargeIds;
   const clearSelection = useCallback(() => onRowSelectionChange({}), [onRowSelectionChange]);
-  const toolbarHeight = useHeightVariable('--charges-toolbar-height');
+  // Only the column header reads the toolbar's height, so the variable is set on it alone: set on
+  // the list, a change would restyle every row.
+  const tableHeader = useRef<HTMLTableSectionElement | null>(null);
+  const toolbarHeight = useHeightVariable('--charges-toolbar-height', tableHeader);
   const { rows } = table.getRowModel();
 
   return (
@@ -364,6 +367,7 @@ export function ChargesList({
           >
             <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
               <TableHeader
+                ref={tableHeader}
                 className={cn(
                   'sticky z-10 bg-white shadow-[0_1px_0_var(--color-border)] dark:bg-gray-950',
                   hasSelection

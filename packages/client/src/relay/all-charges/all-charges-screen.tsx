@@ -88,7 +88,10 @@ const AllChargesScreen = (): ReactElement => {
   const isFilterApplied = !isObjectEmpty(filter);
 
   const [attempt, setAttempt] = useState(0);
-  const filtersHeight = useHeightVariable('--charges-filters-height');
+  // The list's toolbar and column header read the filters' height, so it is set on the element
+  // holding both the filters and the list.
+  const stickyStack = useRef<HTMLDivElement | null>(null);
+  const filtersHeight = useHeightVariable('--charges-filters-height', stickyStack);
   const [listActions, setListActions] = useState<HTMLElement | null>(null);
   const expandLabel = isAllOpened ? 'Collapse all charges' : 'Expand all charges';
 
@@ -102,7 +105,7 @@ const AllChargesScreen = (): ReactElement => {
       {/* The filters, the list's toolbar and its column header all stick to the top as the list
           scrolls, one below the other. Each passes its height down, as a CSS variable, to the
           next one's offset. */}
-      <div className="flex flex-col">
+      <div ref={stickyStack} className="flex flex-col">
         <div
           ref={filtersHeight}
           className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 bg-gray-100 py-2"
