@@ -11,6 +11,7 @@ import {
   parseLocalTenantArgs,
   resolveLocalConnection,
   rotateApiKeyCommand,
+  rotateOwnerCommand,
   shellQuote,
   startCommands,
 } from '../local-tenant-options.js';
@@ -27,13 +28,14 @@ import {
 const REMOTE = 'prod.invalid';
 
 describe('parseLocalTenantArgs', () => {
-  it('defaults the business name and leaves the key alone', () => {
+  it('defaults the business name and leaves the key and the owner alone', () => {
     expect(parseLocalTenantArgs([])).toEqual({
       help: false,
       name: DEFAULT_BUSINESS_NAME,
       governmentId: DEFAULT_GOVERNMENT_ID,
       registrationDate: `${new Date().getFullYear()}-01-01`,
       rotateApiKey: false,
+      rotateOwner: false,
     });
   });
 
@@ -47,6 +49,7 @@ describe('parseLocalTenantArgs', () => {
         '--registration-date',
         '2024-03-01',
         '--rotate-api-key',
+        '--rotate-owner',
       ]),
     ).toEqual({
       help: false,
@@ -54,6 +57,7 @@ describe('parseLocalTenantArgs', () => {
       governmentId: '515555555',
       registrationDate: '2024-03-01',
       rotateApiKey: true,
+      rotateOwner: true,
     });
     expect(parseLocalTenantArgs(['--name=Acme']).name).toBe('Acme');
     expect(parseLocalTenantArgs(['-h']).help).toBe(true);
@@ -196,6 +200,14 @@ describe('shellQuote', () => {
     expect(shellQuote('localhost')).toBe('localhost');
     expect(shellQuote('127.0.0.1')).toBe('127.0.0.1');
     expect(shellQuote('accounter_test')).toBe('accounter_test');
+  });
+});
+
+describe('rotateOwnerCommand', () => {
+  it('quotes the name the same way', () => {
+    expect(rotateOwnerCommand("O'Brien $Co")).toBe(
+      `yarn local:tenant --name 'O'\\''Brien $Co' --rotate-owner`,
+    );
   });
 });
 
