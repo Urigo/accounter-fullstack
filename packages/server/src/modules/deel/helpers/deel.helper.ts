@@ -45,6 +45,7 @@ import type {
 import { billsWorker, NON_WORKER_BILLING_TYPES } from './billing-types.js';
 import {
   insertDeelMiscExpenses,
+  isCreditsPurchase,
   PREPAID_BILLING_CONTRACT_TYPE,
   type DeelBookkeepingSettings,
   type DeelMiscExpense,
@@ -245,16 +246,10 @@ export const createDeelInvoiceMatchFromUnmatchedInvoice = (invoice: Invoice): De
 });
 
 /**
- * The type of a Deel invoice's document: a prepaid billing is not an invoice, and a refunded
- * invoice is credited back. `contractType` is the payment breakdown's contract type.
+ * The type of a Deel invoice's document: a refunded invoice is credited back. A prepaid credits
+ * purchase is a tax invoice too, booked as a fee paid in advance (see `getCreditPurchaseBookings`).
  */
-export function getDeelDocumentType(
-  contractType: string | null | undefined,
-  status: string,
-): DocumentType {
-  if (contractType === PREPAID_BILLING_CONTRACT_TYPE) {
-    return DocumentType.Other;
-  }
+export function getDeelDocumentType(status: string): DocumentType {
   if (status === 'refunded') {
     return DocumentType.CreditInvoice;
   }
@@ -289,7 +284,7 @@ export async function prepareDeelInvoiceDocument(
       ownerId,
       image: imageUrl ?? null,
       file: fileUrl ?? null,
-      documentType: getDeelDocumentType(match.breakdown_contract_type, match.status),
+      documentType: getDeelDocumentType(match.status),
       serialNumber: match.label,
       // the tenant's calendar day of the `issued_at` instant
       date: instantToTimelessDate(new Date(match.issued_at)),
@@ -625,8 +620,8 @@ export function getDeelDocumentChanges(
   invoice: Invoice,
 ): Omit<IUpdateDocumentParams, 'documentId'> | null {
   const changes: Omit<IUpdateDocumentParams, 'documentId'> = {};
-  const recordedType = getDeelDocumentType(record.contract_type, record.status);
-  const type = getDeelDocumentType(record.contract_type, invoice.status);
+  const recordedType = getDeelDocumentType(record.status);
+  const type = getDeelDocumentType(invoice.status);
   if (type !== recordedType) {
     changes.type = type;
   }
@@ -999,8 +994,8 @@ export type UpdatedDeelInvoice = {
   /** True when this call created the charge */
   isNewCharge: boolean;
   /**
-   * For a credits purchase, whether its document was made an `OTHER` document with its entries
-   * (`booked`), and the type the document had before; null for any other invoice
+   * For a credits purchase, whether its entries were booked (`booked`), and the type of its
+   * document; null for any other invoice
    */
   creditsPurchase: { booked: boolean; documentType: string | null } | null;
 };
@@ -1010,12 +1005,10 @@ export type UpdatedDeelInvoice = {
  * payment's charge (created in the same transaction when `target` asks for a new one, with the
  * entries it asks for) and stores the payment breakdown on its invoice record, in one transaction.
  *
- * The payment breakdown is what tells a prepaid credits purchase apart, so an earlier sync recorded
- * one as an `INVOICE` document. While its document is still that invoice, it becomes an `OTHER`
- * document, as a new purchase is recorded, and `creditsPurchase` (its entries, see
- * `getCreditPurchaseBookings`) is booked on the charge, in the same transaction; with no entries
- * to book, the document stays an invoice, so that the purchase does not leave the books. A
- * document of any other type was changed by hand and is left as it is, with nothing booked.
+ * A prepaid credits purchase is booked when it is paid: while its document is still the `INVOICE`
+ * document an earlier sync recorded, `creditsPurchase` (its entries, see
+ * `getCreditPurchaseBookings`) is booked on the charge, in the same transaction. A document of any
+ * other type was changed by hand and is left as it is, with nothing booked.
  */
 export async function updateDeelInvoiceRecord(
   injector: Injector,
@@ -1039,9 +1032,9 @@ export async function updateDeelInvoiceRecord(
     const document = await documentsProvider.getDocumentsByIdLoader.load(documentId);
     const currentChargeId = document?.charge_id ?? null;
     const documentType = document?.type ?? null;
-    const isCreditsPurchase = match.breakdown_contract_type === PREPAID_BILLING_CONTRACT_TYPE;
+    const creditsPurchaseMatch = isCreditsPurchase(match);
     const bookCreditsPurchase =
-      isCreditsPurchase && documentType === DocumentType.Invoice && creditsPurchase.length > 0;
+      creditsPurchaseMatch && documentType === DocumentType.Invoice && creditsPurchase.length > 0;
     const ownerId =
       'newCharge' in target || bookCreditsPurchase
         ? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId
@@ -1053,10 +1046,7 @@ export async function updateDeelInvoiceRecord(
         invoiceId: match.id,
       });
 
-      await documentsProvider.updateDocument(
-        { documentId, chargeId, ...(bookCreditsPurchase ? { type: DocumentType.Other } : {}) },
-        client,
-      );
+      await documentsProvider.updateDocument({ documentId, chargeId }, client);
       await invoicesProvider.updateDeelInvoiceRecords(
         convertMatchToPartialDeelInvoiceRecord(match),
         client,
@@ -1073,7 +1063,9 @@ export async function updateDeelInvoiceRecord(
         chargeId,
         formerChargeId: currentChargeId && currentChargeId !== chargeId ? currentChargeId : null,
         isNewCharge: !('chargeId' in target),
-        creditsPurchase: isCreditsPurchase ? { booked: bookCreditsPurchase, documentType } : null,
+        creditsPurchase: creditsPurchaseMatch
+          ? { booked: bookCreditsPurchase, documentType }
+          : null,
       };
     });
   } catch (error) {
