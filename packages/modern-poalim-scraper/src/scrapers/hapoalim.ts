@@ -35,6 +35,10 @@ import {
   type HapoalimForeignTransactionsPersonal,
 } from '../zod-schemas/hapoalim-foreign-transactions-personal-schema.js';
 import {
+  HapoalimForeignTransferBeneficiariesSchema,
+  type HapoalimForeignTransferBeneficiaries,
+} from '../zod-schemas/hapoalim-foreign-transfer-beneficiaries-schema.js';
+import {
   HapoalimForeignTransferOrderSchema,
   type HapoalimForeignTransferOrder,
 } from '../zod-schemas/hapoalim-foreign-transfer-order-schema.js';
@@ -621,6 +625,35 @@ export async function hapoalim(
       const data = await fetchGetWithinPage<HapoalimForeignTransferOrder>(page, orderUrl);
       if (options?.validateSchema) {
         const validation = HapoalimForeignTransferOrderSchema.safeParse(data);
+        return {
+          data: validation.data ?? null,
+          isValid: validation.success,
+          errors: validation.error,
+        };
+      }
+      return { data, isValid: null };
+    },
+    /**
+     * The account's saved foreign-transfer beneficiaries (`foreign-trade/beneficiaries`). The list
+     * is not paged and has no date window. No content means no beneficiaries are saved.
+     */
+    getForeignTransferBeneficiaries: async (account: {
+      bankNumber: number;
+      branchNumber: number;
+      accountNumber: number;
+    }): Promise<{
+      data: HapoalimForeignTransferBeneficiaries | null;
+      isValid: boolean | null;
+      errors?: unknown;
+    }> => {
+      const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      const url = `${apiSiteUrl}/foreign-trade/beneficiaries?accountId=${fullAccountNumber}&lang=he`;
+      const data = await fetchGetWithinPage<HapoalimForeignTransferBeneficiaries>(page, url);
+      if (options?.validateSchema) {
+        if (!data) {
+          return { data: null, isValid: true };
+        }
+        const validation = HapoalimForeignTransferBeneficiariesSchema.safeParse(data);
         return {
           data: validation.data ?? null,
           isValid: validation.success,

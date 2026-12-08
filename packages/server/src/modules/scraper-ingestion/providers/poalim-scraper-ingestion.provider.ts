@@ -7,6 +7,7 @@ import type {
   InsertedTransactionSummary,
   PoalimDepositTaxEventInput,
   PoalimForeignTransactionInput,
+  PoalimForeignTransferBeneficiaryInput,
   PoalimForeignTransferOrderInput,
   PoalimIlsTransactionInput,
   PoalimSecurityInput,
@@ -34,6 +35,7 @@ import { formatValue } from '../helpers/utils.helper.js';
 import {
   validatePoalimDepositTaxEvents,
   validatePoalimForeignTransactions,
+  validatePoalimForeignTransferBeneficiaries,
   validatePoalimForeignTransferOrders,
   validatePoalimIlsTransactions,
   validatePoalimSecurities,
@@ -71,6 +73,7 @@ import type {
   IUploadPoalimSwiftTransactionsParams,
   IUploadPoalimSwiftTransactionsQuery,
   IUploadPoalimSwiftTransactionsResult,
+  IUpsertPoalimForeignTransferBeneficiariesQuery,
   IUpsertPoalimForeignTransferOrdersQuery,
 } from '../types.js';
 import { ScraperAccountSetupProvider } from './account-setup.provider.js';
@@ -1157,6 +1160,64 @@ const uploadPoalimSwiftTransactions = sql<IUploadPoalimSwiftTransactionsQuery>`
  * Detail columns keep their stored value when an upload has none: a re-scrape that could not fetch
  * an order details must not erase the ones fetched before.
  */
+// The scraper never sets which business a beneficiary is: business_id is left alone.
+const upsertPoalimForeignTransferBeneficiaries = sql<IUpsertPoalimForeignTransferBeneficiariesQuery>`
+  INSERT INTO accounter_schema.poalim_foreign_transfer_beneficiaries (
+    owner_id,
+    bank_number,
+    branch_number,
+    account_number,
+    beneficiary_id,
+    beneficiary_extension_id,
+    name,
+    type_code,
+    type_description,
+    relationship_code,
+    relationship_description,
+    country,
+    beneficiary_account,
+    bank_name,
+    bank_id,
+    bank_country,
+    last_transfer_date,
+    raw
+  )
+  VALUES $$beneficiaries(
+    ownerId,
+    bankNumber,
+    branchNumber,
+    accountNumber,
+    beneficiaryId,
+    beneficiaryExtensionId,
+    name,
+    typeCode,
+    typeDescription,
+    relationshipCode,
+    relationshipDescription,
+    country,
+    beneficiaryAccount,
+    bankName,
+    bankId,
+    bankCountry,
+    lastTransferDate,
+    raw
+  )
+  ON CONFLICT (owner_id, bank_number, branch_number, account_number, beneficiary_id, beneficiary_extension_id) DO UPDATE SET
+    name = EXCLUDED.name,
+    type_code = EXCLUDED.type_code,
+    type_description = EXCLUDED.type_description,
+    relationship_code = EXCLUDED.relationship_code,
+    relationship_description = EXCLUDED.relationship_description,
+    country = EXCLUDED.country,
+    beneficiary_account = EXCLUDED.beneficiary_account,
+    bank_name = EXCLUDED.bank_name,
+    bank_id = EXCLUDED.bank_id,
+    bank_country = EXCLUDED.bank_country,
+    last_transfer_date = EXCLUDED.last_transfer_date,
+    raw = EXCLUDED.raw,
+    updated_at = now()
+  RETURNING id, name, account_number, last_transfer_date::TEXT AS last_transfer_date, (xmax = 0) AS inserted;`;
+
 const upsertPoalimForeignTransferOrders = sql<IUpsertPoalimForeignTransferOrdersQuery>`
   INSERT INTO accounter_schema.poalim_foreign_transfer_orders (
     owner_id,
@@ -2127,6 +2188,46 @@ export class PoalimScraperIngestionProvider {
           id: r.transaction_id,
           changedFields: [{ field: 'transfer_order_id', oldValue: null, newValue: r.id }],
         })),
+    };
+  }
+
+  async uploadPoalimForeignTransferBeneficiaries(
+    beneficiaries: readonly PoalimForeignTransferBeneficiaryInput[],
+  ): Promise<ScraperUploadResult> {
+    if (beneficiaries.length === 0)
+      return {
+        inserted: 0,
+        skipped: 0,
+        insertedIds: [],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+
+    const ownerId = await this.getBusinessId();
+    if (!ownerId) {
+      throw new GraphQLError('No business is set for the uploading scraper', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    await this.assertAccountsSetUp(beneficiaries);
+
+    const rows = await upsertPoalimForeignTransferBeneficiaries.run(
+      { beneficiaries: validatePoalimForeignTransferBeneficiaries(beneficiaries, ownerId) },
+      this.db,
+    );
+    const inserted = rows.filter(r => r.inserted);
+    return {
+      inserted: inserted.length,
+      skipped: beneficiaries.length - inserted.length,
+      insertedIds: inserted.map(r => r.id),
+      insertedTransactions: inserted.map(r => ({
+        id: r.id,
+        date: r.last_transfer_date ?? null,
+        description: r.name,
+        amount: null,
+        account: String(r.account_number),
+      })),
+      changedTransactions: [],
     };
   }
 

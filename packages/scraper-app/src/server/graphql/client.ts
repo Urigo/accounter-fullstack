@@ -2,6 +2,7 @@ import { GraphQLClient } from 'graphql-request';
 import type {
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransferBeneficiaries,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
@@ -50,6 +51,7 @@ import {
   poalimSecuritiesInfoVars,
   poalimSecuritiesTransactionsVars,
   poalimSwiftVars,
+  poalimTransferBeneficiariesVars,
   poalimTransferOrdersVars,
   SCRAPER_ACCOUNTS_SET_UP,
   UPLOAD_AMEX,
@@ -71,6 +73,7 @@ import {
   UPLOAD_POALIM_SECURITIES,
   UPLOAD_POALIM_SECURITIES_TRANSACTIONS,
   UPLOAD_POALIM_SWIFT,
+  UPLOAD_POALIM_TRANSFER_BENEFICIARIES,
   UPLOAD_POALIM_TRANSFER_ORDERS,
 } from './mutations.js';
 import { toUploadError } from './upload-error.js';
@@ -175,6 +178,17 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
         UPLOAD_POALIM_TRANSFER_ORDERS,
         poalimTransferOrdersVars(payload, bankAccount),
         'uploadPoalimForeignTransferOrders',
+      );
+    },
+
+    async uploadPoalimTransferBeneficiaries(
+      payload: HapoalimForeignTransferBeneficiaries,
+      bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number },
+    ): Promise<ScraperUploadResult> {
+      return request(
+        UPLOAD_POALIM_TRANSFER_BENEFICIARIES,
+        poalimTransferBeneficiariesVars(payload, bankAccount),
+        'uploadPoalimForeignTransferBeneficiaries',
       );
     },
 

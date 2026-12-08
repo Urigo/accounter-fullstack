@@ -7,7 +7,13 @@ export type TransferOrderCounterpartyAssignedProto = {
   transaction: string;
   counterparty: string;
   beneficiaryName: string;
-  reason: 'ACCOUNT_HISTORY' | 'SAVED_BENEFICIARY_HISTORY' | 'NAME_HISTORY' | 'NAME' | 'PHRASE';
+  reason:
+    | 'SAVED_BENEFICIARY'
+    | 'ACCOUNT_HISTORY'
+    | 'SAVED_BENEFICIARY_HISTORY'
+    | 'NAME_HISTORY'
+    | 'NAME'
+    | 'PHRASE';
 };
 
 /** A business whose address was filled from a bank transfer order, by id. */
