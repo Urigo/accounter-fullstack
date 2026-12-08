@@ -1,6 +1,5 @@
 import { GraphQLError } from 'graphql';
 import { formatFinancialAmount } from '../../../shared/helpers/index.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TransferOrdersProvider } from '../providers/transfer-orders.provider.js';
 import type { TransactionsModule } from '../types.js';
@@ -27,10 +26,8 @@ const transferOrderField = (
 
 export const transferOrdersResolvers: TransactionsModule.Resolvers = {
   Query: {
-    bankTransferBeneficiaries: async (_, __, { injector }) => {
-      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      return injector.get(TransferOrdersProvider).getSavedBeneficiaries(ownerId);
-    },
+    bankTransferBeneficiaries: (_, __, { injector }) =>
+      injector.get(TransferOrdersProvider).getSavedBeneficiaries(),
   },
   Mutation: {
     setBankTransferBeneficiaryBusiness: async (_, { id, businessId }, { injector }) => {
@@ -47,6 +44,7 @@ export const transferOrdersResolvers: TransactionsModule.Resolvers = {
   },
   BankTransferBeneficiary: {
     id: beneficiary => beneficiary.id,
+    ownerId: beneficiary => beneficiary.owner_id,
     name: beneficiary => beneficiary.name,
     account: beneficiary => beneficiary.beneficiary_account,
     bankName: beneficiary => beneficiary.bank_name,
