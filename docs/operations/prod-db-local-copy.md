@@ -177,14 +177,22 @@ az postgres flexible-server firewall-rule list -g "<resource-group>" -n "<server
 
 ## Use a copy
 
-Point the server at the copy for that command, with the local settings inline:
+Point the server at the copy for that command, with the local settings inline. Values set on the
+command line win over your `.env` files:
 
 ```sh
 POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \
   POSTGRES_PASSWORD=postgres POSTGRES_DB=accounter_prod_20261202_1309 POSTGRES_SSL=0 \
+  ALLOW_DEV_AUTH=0 OTEL_ENABLED=0 \
   yarn server:dev
 ```
 
+- **`ALLOW_DEV_AUTH=0`.** Your `.env` may turn on the `X-Dev-Auth` bypass for local work, which lets
+  a request act as any user by naming their ID. Against a copy that means production's users and
+  data. The server listens on every network interface, not only `localhost`, so anyone on the same
+  network can send it requests: keep the bypass off, and run a copy only on a network you trust.
+- **`OTEL_ENABLED=0`.** With tracing on, the server sends traces of the copy's requests to whatever
+  collector your `.env` names, which may be a shared one.
 - **Migrations.** If the script shows that your branch has newer migrations than the copy, run
   `migration:run` with the same inline settings. With `ENFORCE_LOCAL_DB=1` set (see the root
   `README.md`) it refuses anything but a local host.

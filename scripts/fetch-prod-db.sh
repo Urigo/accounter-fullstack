@@ -251,10 +251,12 @@ cmd_fetch() {
   cat << EOF
 
 Done: production copy restored as local database '$copy_name'.
-Run the server against it (pass these inline; do not rely on .env):
+Run the server against it (pass these inline; they win over .env, which may turn on the dev-auth
+bypass or tracing -- see the guide's "Use a copy"):
 
   POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \\
   POSTGRES_PASSWORD=postgres POSTGRES_DB=$copy_name POSTGRES_SSL=0 \\
+  ALLOW_DEV_AUTH=0 OTEL_ENABLED=0 \\
   yarn server:dev
 EOF
 }
