@@ -277,6 +277,7 @@ const CHARGES_QUERY_DOCUMENT = /* GraphQL */ `
       id
       name
     }
+    isInvoicePaymentDifferentCurrency
     metadata {
       createdAt
       updatedAt
@@ -466,6 +467,12 @@ interface NormalizedCharge {
     maxDocumentsDate: string | null;
   };
   tags: Array<{ id: string; name: string }>;
+  /**
+   * The charge's "Invoice-Payment currency difference" switch: its main documents are in one
+   * currency and its main transactions paid them in another. Unset reads as false, as the ledger
+   * reads it.
+   */
+  isInvoicePaymentDifferentCurrency: boolean;
   metadata: Record<string, unknown> | null;
   transactions: NormalizedTransaction[];
   documents: NormalizedDocument[];
@@ -537,6 +544,7 @@ function normalizeCharge(charge: RawCharge): NormalizedCharge {
       maxDocumentsDate: charge.maxDocumentsDate ?? null,
     },
     tags: (charge.tags ?? []).map(tag => ({ id: tag.id, name: tag.name })),
+    isInvoicePaymentDifferentCurrency: charge.isInvoicePaymentDifferentCurrency === true,
     metadata: charge.metadata ? { ...charge.metadata } : null,
     transactions: (charge.transactions ?? []).map(raw =>
       normalizeTransaction(raw as RawTransaction),
@@ -747,7 +755,7 @@ async function handler(input: GetChargesInput, context: ToolExecutionContext): P
 export const getChargesTool: ToolDefinition<typeof getChargesInput> = {
   name: GET_CHARGES_TOOL_NAME,
   description:
-    'Fetch charges by id and/or by filters (all ChargeFilter fields), with full detail: owner, counterparty, amounts (`totalAmount`, `vat`, `withholdingTax`), a nested `dates` object, `tags`, `metadata` counts and `chargeType`. Linked transactions and documents are opt-in via `includeTransactions` / `includeDocuments`, and for a foreign-securities charge the security traded and the portfolio executions behind it are opt-in via `includeSecurities` (each reporting a `securityBusinessId` that accounter_list_security_holdings and accounter_get_security_executions accept). Read-only. With more than one business in scope, each charge is read in its own owner’s context — its `metadata.ledgerCount` and `metadata.invalidLedger`, `chargeType` and amounts depend on it — at the cost of an extra round trip; `metadata.invalidLedger` (VALID, DIFF or INVALID) is the ledger status the Accounter UI shows. ' +
+    'Fetch charges by id and/or by filters (all ChargeFilter fields), with full detail: owner, counterparty, amounts (`totalAmount`, `vat`, `withholdingTax`), a nested `dates` object, `tags`, `metadata` counts, `chargeType` and `isInvoicePaymentDifferentCurrency` (the "Invoice-Payment currency difference" switch; filter on it with `withInvoicePaymentCurrencyDiff`). Linked transactions and documents are opt-in via `includeTransactions` / `includeDocuments`, and for a foreign-securities charge the security traded and the portfolio executions behind it are opt-in via `includeSecurities` (each reporting a `securityBusinessId` that accounter_list_security_holdings and accounter_get_security_executions accept). Read-only. With more than one business in scope, each charge is read in its own owner’s context — its `metadata.ledgerCount` and `metadata.invalidLedger`, `chargeType` and amounts depend on it — at the cost of an extra round trip; `metadata.invalidLedger` (VALID, DIFF or INVALID) is the ledger status the Accounter UI shows. ' +
     resultEnvelopeDescription('charges') +
     ' ' +
     SCOPE_DESCRIPTION_SUFFIX,
