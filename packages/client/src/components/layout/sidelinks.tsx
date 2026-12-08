@@ -36,6 +36,7 @@ import {
   RectangleEllipsis,
   Rows4,
   Scale,
+  Send,
   Signature,
   SlidersHorizontal,
   Tags,
@@ -341,6 +342,12 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.BUSINESSES.CONTRACTS,
         icon: <Signature size={18} />,
+      },
+      {
+        title: 'Transfer Beneficiaries',
+        label: '',
+        href: ROUTES.BUSINESSES.TRANSFER_BENEFICIARIES,
+        icon: <Send size={18} />,
       },
       {
         title: 'Tax Categories',
