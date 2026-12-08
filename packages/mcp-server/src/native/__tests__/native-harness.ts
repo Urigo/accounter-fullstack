@@ -2,7 +2,6 @@ import { buildAuthContext, type McpAuthContext } from '../../auth/identity.js';
 import type { AuthPrincipal } from '../../auth/token.js';
 import { executeRegisteredTool } from '../../tools/execute.js';
 import type { ToolDefinition, ToolResult } from '../../tools/registry.js';
-import { UpstreamGraphQLClient } from '../../upstream/graphql-client.js';
 import {
   NativeUpstream,
   type CatalogOperation,
@@ -11,8 +10,8 @@ import {
 } from '../upstream.js';
 
 /**
- * A GraphQL server made of functions, for the schema-native tools' tests: it records every
- * request the tools send and answers from what the test hands it.
+ * A GraphQL server made of functions, for the tools' tests: it records every request the tools
+ * send and answers from what the test hands it.
  */
 
 export const GUILD = 'aa000000-0000-4000-8000-000000000001';
@@ -156,15 +155,6 @@ export function fakeServer(options: FakeServerOptions = {}) {
   };
 }
 
-/** The curated tools' client: the schema-native tools must never reach for it. */
-const unusedClient = new UpstreamGraphQLClient({
-  endpoint: 'http://unused.test/graphql',
-  timeoutMs: 1000,
-  fetchImpl: (async () => {
-    throw new Error('the schema-native tools do not use the curated client');
-  }) as unknown as typeof fetch,
-});
-
 export interface Called {
   result: ToolResult;
   text: string;
@@ -181,7 +171,6 @@ export async function call(
     rawArgs: args,
     auth,
     correlationId: 'corr-1',
-    client: unusedClient,
     graphql: server.graphql,
     authorization: 'Bearer token-1',
   });

@@ -16,13 +16,9 @@ const config: CodegenConfig = {
     './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',
-    './packages/mcp-server/src/tools/*.ts',
-    // Report tools live one level down (`tools/reports/`); `*.ts` above does not
-    // descend, and `**` would also sweep in the `__tests__` fixtures.
-    './packages/mcp-server/src/tools/reports/*.ts',
-    // The membership bootstrap issues its own query outside src/tools, so it
-    // needs listing explicitly — otherwise it is the one MCP document nothing
-    // validates against the schema.
+    // The MCP server's own query: the membership lookup every request starts with. Listed so
+    // it is validated against the schema. The operations its tools run are written by the
+    // agent, or are the server's catalog (validated by the server's own tests).
     './packages/mcp-server/src/upstream/*.ts',
   ],
   emitLegacyCommonJSImports: false,
@@ -301,12 +297,8 @@ const config: CodegenConfig = {
         },
       },
     },
-    // The MCP server calls the GraphQL API through its own read-only upstream
-    // client (not graphql-request), so it only needs the operation result and
-    // variables types — no SDK. `typescript-operations` is self-contained here:
-    // it emits the referenced input/enum types alongside inline operation types,
-    // giving tool handlers end-to-end inferred types in place of hand-written
-    // interfaces.
+    // The MCP server's one document (the membership lookup). Generating its types is what
+    // validates it against the schema; `typescript-operations` is self-contained, so no SDK.
     'packages/mcp-server/src/gql/index.ts': {
       plugins: ['typescript-operations'],
       config: {

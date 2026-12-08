@@ -12,16 +12,16 @@ The steps are the same; only who performs them and where the database is differ.
 
 ## The path
 
-| #   | Step                               | Who             | Where it lives                                                                     |
-| --- | ---------------------------------- | --------------- | ---------------------------------------------------------------------------------- |
-| 1   | Create the tenant                  | Super-admin     | `bootstrapNewClient` — [super-admin runbook](../super-user/super-admin-runbook.md) |
-| 2   | Invite the owner and sign in       | Operator, owner | Invitation link, Auth0 Universal Login                                             |
-| 3   | Fill in the business details       | Owner           | Client: business settings                                                          |
-| 4   | Create the financial accounts      | Owner           | Client: financial accounts                                                         |
-| 5   | Create a scraper API key           | Owner           | `generateApiKey(name, roleId: "scraper")`                                          |
-| 6   | Connect banks and cards            | Owner           | [`@accounter/scraper-app`](../../packages/scraper-app/README.md)                   |
-| 7   | Run the scrape                     | Owner           | Scraper app, **Run** tab                                                           |
-| 8   | Set businesses, descriptions, tags | Owner or agent  | Client, or the [MCP server](../../packages/mcp-server/README.md) write tools       |
+| #   | Step                               | Who             | Where it lives                                                                        |
+| --- | ---------------------------------- | --------------- | ------------------------------------------------------------------------------------- |
+| 1   | Create the tenant                  | Super-admin     | `bootstrapNewClient` — [super-admin runbook](../super-user/super-admin-runbook.md)    |
+| 2   | Invite the owner and sign in       | Operator, owner | Invitation link, Auth0 Universal Login                                                |
+| 3   | Fill in the business details       | Owner           | Client: business settings                                                             |
+| 4   | Create the financial accounts      | Owner           | Client: financial accounts                                                            |
+| 5   | Create a scraper API key           | Owner           | `generateApiKey(name, roleId: "scraper")`                                             |
+| 6   | Connect banks and cards            | Owner           | [`@accounter/scraper-app`](../../packages/scraper-app/README.md)                      |
+| 7   | Run the scrape                     | Owner           | Scraper app, **Run** tab                                                              |
+| 8   | Set businesses, descriptions, tags | Owner or agent  | Client, or the [MCP server](../../packages/mcp-server/README.md)'s `accounter_mutate` |
 
 ### 1. Create the tenant
 
@@ -90,16 +90,18 @@ links need the Accounter web app address in the scraper's Settings.
 
 After ingestion every transaction has a charge, and none has a business, a description or a tag.
 This is the largest part of the work. It can be done in the client, or by an agent through the MCP
-server's write tools (`MCP_ENABLE_WRITE_TOOLS=1`):
+server, which offers `accounter_mutate` when it runs with `MCP_ENABLE_WRITE_TOOLS=1`. Each step
+below is a ready-made operation of the server's catalog, which `accounter_query` and
+`accounter_mutate` run by name:
 
-1. `accounter_get_charges` with `includeTransactions`, page by page. Keep the page small (40 works
-   with transactions included): a page that does not fit the response is cut, and the rows cut are
-   not on the next page.
-2. Group transactions by merchant text and decide a business, a tag and a description per group.
-3. `accounter_create_tag` for the tags, `accounter_create_business` for each business.
-4. `accounter_update_transactions` (up to 50 ids per call) to set the counterparty and `isFee`.
-5. `accounter_update_charge` for each charge's description and type, and
-   `accounter_update_charges_tags` (up to 50 charges per call) for tags.
+1. `uncategorizedTransactionGroups`: the transactions that have no business yet, grouped by bank
+   description, largest group first, with their ids.
+2. Decide a business, a tag and a description per group.
+3. `createTag` for the tags (it returns only `true`: read `listTags` for the ids), and
+   `createBusiness` for each business, after `searchBusinesses` finds no match.
+4. `updateTransactions` on a group's transaction ids to set the counterparty and `isFee`.
+5. `updateChargeDescriptions` for the descriptions and types (up to 500 charges per call), and
+   `updateChargeTags` to add the tags.
 
 Card bills on the bank account are `CREDITCARD_BANK` charges; the purchases behind them arrive from
 the card itself. Count one or the other when totalling spending, not both.

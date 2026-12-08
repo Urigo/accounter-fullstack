@@ -32,8 +32,9 @@ describe('createUpstreamMembershipSource', () => {
 
     const memberships = await source(PRINCIPAL);
 
-    // businessName is carried through for `accounter_list_business_memberships`. A null
-    // name maps to `undefined` (i.e. "no name"), never dropping the membership.
+    // businessName is carried through: the instructions and the tools name the caller's
+    // businesses by it. A null name maps to `undefined` (i.e. "no name"), never dropping the
+    // membership.
     expect(memberships).toEqual([
       { memberBusinessId: 'b1', roleId: 'business_owner', businessName: 'Acme' },
       { memberBusinessId: 'b2', roleId: 'accountant', businessName: undefined },

@@ -161,8 +161,6 @@ The MCP server holds no rule that matters. It forwards the user's token and adds
   app sends, with a test that fails when one comes close. Introspection fields count.
 - **Audit.** The request log records the agent client, the mutation fields (through fragments too),
   whether the transaction was saved and whether a destructive change was confirmed.
-- **The per-capability tools are held to the same rules.** They send the header like the four native
-  tools, so the three of them that delete or merge take a `confirm` token as well.
 
 Why here and not in the MCP server:
 
@@ -249,14 +247,15 @@ What we believe is new here:
 - **Exposure and risk as schema directives** (`@agent(destructive, external)`) that execution
   enforces for every agent client, with `@dryRun` and `@atomic` as operation directives backed by
   the request's own database transaction.
-- **A benchmark that checks the answers before the costs**: both designs do the same task on the
-  same data, must return the same result, and only then are compared.
+- **A benchmark that checked the answers before the costs**: both designs did the same task on the
+  same data, had to return the same result, and only then were compared.
 
 ## What it costs: the benchmark
 
 [`packages/mcp-server/bench/agent`](../../packages/mcp-server/bench/agent/README.md) runs ten tasks
-taken from real sessions twice against one server and one database: with the 42 per-capability tools
-used as carefully as they can be, and with the four schema-native tools. The answers must match.
+taken from real sessions against one server and one database. Before the 42 per-capability tools
+were removed, it ran each task twice: with those tools used as carefully as they can be, and with
+the four schema-native tools. The answers had to match, and did. This is that comparison:
 
 | Task                                           | Calls before | Calls after | Fewer characters read |
 | ---------------------------------------------- | -----------: | ----------: | --------------------: |
@@ -360,7 +359,8 @@ const yoga = createYoga({
 4. Write the catalog: the ten operations your users ask for most, and the five things about your
    domain that a newcomer gets wrong.
 5. Put the four tools in front of it.
-6. Run the benchmark against your own tool-per-capability server, if you have one.
+6. Measure what your users' tasks cost an agent before and after, on the same data, and check that
+   both ways give the same answers before you compare the costs.
 
 The package's [README](../../packages/yoga-plugin-agent-api/README.md) has the options and what a
 client has to do. Steps 5 and 6 are not packaged: the MCP adapter in

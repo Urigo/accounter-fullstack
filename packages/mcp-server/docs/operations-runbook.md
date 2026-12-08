@@ -1,7 +1,10 @@
 # MCP Server — Operations Runbook
 
-Operational reference for the `@accounter/mcp-server` remote connector (phase 1, read-only). Scope
-is limited to behavior actually implemented in `packages/mcp-server`.
+Operational reference for the `@accounter/mcp-server` remote connector. Scope is limited to behavior
+actually implemented in `packages/mcp-server`. The tools are `accounter_search`, `accounter_query`,
+`accounter_mutate` (only with `MCP_ENABLE_WRITE_TOOLS=1`) and `accounter_feedback`; what a query or
+mutation may do is decided by the GraphQL server, whose own request log records the agent client and
+the mutation fields of every operation.
 
 ## 1. Service overview
 
@@ -38,34 +41,26 @@ Baseline latency targets and the load profile are captured by
 Tools contribute low-cardinality label counters through their `observe` hook. These answer product
 questions about how the connector is actually being used, not operational ones:
 
-| Counter                  | Label                           | Answers                                                          |
-| ------------------------ | ------------------------------- | ---------------------------------------------------------------- |
-| `glossary_term_requests` | canonical glossary term         | Which terminology callers look up most (≤62 labels).             |
-| `glossary_term_misses`   | folded, 40-char-clipped request | Terms callers asked for that the glossary does not define yet.   |
-| `glossary_mode`          | `index` \| `full`               | Browse-the-index-first vs. direct lookup.                        |
-| `document_upload_source` | `urls` \| `inline`              | Whether uploads arrive as links or as base64 through the model.  |
-| `document_upload_target` | `existing` \| `new`             | Whether uploads attach to a charge or create one for themselves. |
+| Counter          | Label                                                                     | Answers                            |
+| ---------------- | ------------------------------------------------------------------------- | ---------------------------------- |
+| `agent_feedback` | `BUG`, `MISSING_CAPABILITY`, `CONFUSING`, `INEFFICIENT`, `IDEA`, `PRAISE` | What agents report, and how often. |
 
 ```bash
 curl -s "$MCP_BASE_URL/metrics" | jq '.labeledTotals'
 ```
 
-`document_upload_source` is the one to watch after a change to the upload tool's description:
-`inline` is capped at 256KB per file because that content rides in the model's own output, so a
-rising `inline` share means callers are still hitting a ceiling that `documentUrls` removes
-entirely.
+The feedback itself is stored by the GraphQL server (`submitAgentFeedback`), per business; this
+counter only says how much of each kind arrived through this process.
 
 Two caveats before you read anything into these numbers:
 
 - **Per process, and reset on restart.** These are in-memory counters, so a redeploy or a spin-down
   zeroes them and a multi-instance deployment splits them. Treat them as a live sample; the log
   stream is the durable record.
-- **`/metrics` is unauthenticated, while calling a tool requires a valid token.**
-  `glossary_term_misses` labels are therefore caller-supplied text that is publicly readable. They
-  are folded, clipped to 40 characters, and capped at `MAX_COUNTER_LABELS` distinct labels per
-  counter (further new labels land in `__other__`), which bounds this to junk vocabulary rather than
-  data — the glossary tool is classified `public` and touches no customer data. Worth closing when
-  `/metrics` gets gated.
+- **`/metrics` is unauthenticated, while calling a tool requires a valid token.** The labels above
+  are a fixed set, so nothing a caller wrote is readable there. Keep it that way: a counter whose
+  label derives from caller input publishes that input. Distinct labels per counter are capped at
+  `MAX_COUNTER_LABELS` (further new labels land in `__other__`).
 
 ## 3. Logs
 
@@ -207,73 +202,62 @@ per-tool record: every MCP call is the same `POST /mcp`, so the
 
 Common fields:
 
-| Field                                        | Meaning                                                                                                                                                                                                                  |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tool`                                       | Registered tool name.                                                                                                                                                                                                    |
-| `outcome`                                    | Same label set as the `requestsTotal` metric (`success`, `validation_error`, …).                                                                                                                                         |
-| `latencyMs`                                  | End-to-end time inside the executor.                                                                                                                                                                                     |
-| `userId`                                     | Auth0 subject of the caller.                                                                                                                                                                                             |
-| `correlationId`                              | Ties the call to its request and to the upstream GraphQL hop.                                                                                                                                                            |
-| `businessScopeSize`                          | Businesses in the resolved read scope. Present once the policy resolved a scope, **including a rate-limited call** (scope is resolved before the limiter runs); absent only for a validation or authorization rejection. |
-| `returnedCount` / `totalCount` / `truncated` | Result size, for any tool using the shared list shaping.                                                                                                                                                                 |
+| Field               | Meaning                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tool`              | Registered tool name.                                                                                                                                                                                                    |
+| `outcome`           | Same label set as the `requestsTotal` metric (`success`, `validation_error`, …).                                                                                                                                         |
+| `latencyMs`         | End-to-end time inside the executor.                                                                                                                                                                                     |
+| `userId`            | Auth0 subject of the caller.                                                                                                                                                                                             |
+| `correlationId`     | Ties the call to its request and to the upstream GraphQL hop.                                                                                                                                                            |
+| `businessScopeSize` | Businesses in the resolved read scope. Present once the policy resolved a scope, **including a rate-limited call** (scope is resolved before the limiter runs); absent only for a validation or authorization rejection. |
 
-Glossary-specific fields (`accounter_explain_terminology`), which are the readable signal of what a
-caller was trying to do before they knew how to ask for data:
+What a call was, without its content. Variables, selection sets and results are never logged:
 
-| Field                | Meaning                                                                         |
-| -------------------- | ------------------------------------------------------------------------------- |
-| `glossaryMode`       | `index` (asked what exists) or `full` (asked what something means).             |
-| `requestedTerms`     | Verbatim spellings the caller used, e.g. `valueDate`.                           |
-| `matchedTerms`       | Canonical terms those resolved to, e.g. `value-date`.                           |
-| `missedTerms`        | Requested terms the glossary does not define — the backlog of entries to write. |
-| `requestedTopics`    | Topics asked for in full.                                                       |
-| `requestedTermCount` | Number of terms explicitly named (`0` in index mode and for topic-only calls).  |
+| Field                   | Tool                    | Meaning                                                                                          |
+| ----------------------- | ----------------------- | ------------------------------------------------------------------------------------------------ |
+| `operation`             | query, mutate           | The name of the ready-made operation that was run, or `null` for one the agent wrote.            |
+| `rootFields`            | query, mutate           | The root fields of the operation, e.g. `["allCharges"]`.                                         |
+| `requests`              | search, query, mutate   | Requests the call became upstream. More than one: an `each` call that did not fit one operation. |
+| `eachCount`             | query, mutate           | Entries in `each`.                                                                               |
+| `reduced` / `windowed`  | query, mutate           | `reduce` was applied; the result did not fit and a window of rows was returned.                  |
+| `resultChars`           | all                     | Size of the text returned: what the call cost the model's context.                               |
+| `graphqlErrorCodes`     | query, mutate, feedback | `extensions.code` of the GraphQL errors, e.g. `AGENT_FORBIDDEN`, `GRAPHQL_VALIDATION_FAILED`.    |
+| `dryRun` / `atomic`     | mutate                  | The mutation ran as a dry run; it ran all or nothing.                                            |
+| `confirmationRequested` | mutate                  | The server held a destructive mutation back and answered with a preview and a token.             |
+| `confirmed`             | mutate                  | The call carried a `confirm` token.                                                              |
+| `feedbackKind`          | feedback                | The kind of note that was sent.                                                                  |
 
-Note that terms pulled in by `topics` are deliberately **not** counted as requested — a
-`topics: ["charge"]` call returns every charge entry, and crediting each one would turn
-"most-requested term" into a measure of topic breadth.
-
-Write-tool fields. Every write also emits a **separate** `mutating tool invoked` audit line
-(`audit: true`) _before_ its handler runs, carrying the affected record ids; the fields below are
-the complement to it, recorded _after_ the call and saying what actually applied. Neither line ever
-carries document content, filenames, or URLs — a signed download link carries an access token:
-
-| Field                                         | Tool                            | Meaning                                                                                  |
-| --------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `documentSource`                              | `accounter_upload_documents`    | `urls` (server fetched them) or `inline` (base64 through the model).                     |
-| `requestedDocumentCount`                      | `accounter_upload_documents`    | Documents named in the call.                                                             |
-| `uploadedCount` / `failedCount`               | `accounter_upload_documents`    | Per-file outcome — upstream reports success per document, so a batch can partially fail. |
-| `requestedChargeCount` / `updatedChargeCount` | `accounter_update_charges_tags` | Charges asked for vs. actually updated. A gap means ids that upstream could not resolve. |
-| `addedTagCount` / `removedTagCount`           | `accounter_update_charges_tags` | Size of each direction of the edit.                                                      |
-| `nested` / `resolvedTagId`                    | `accounter_create_tag`          | Whether a parent was given; whether the new tag's id could be read back after creation.  |
+`accounter_mutate` also emits a **separate** `mutating tool invoked` audit line (`audit: true`)
+_before_ anything is sent, carrying `userId`, `correlationId`, `writeTargetBusinessId` and
+`eachCount`. The fields above are the complement to it, recorded _after_ the call. What the mutation
+changed is in the GraphQL server's request log: join on `correlationId`.
 
 Extraction recipes (pipe your platform's log stream in; `jq -c` on a file works the same):
 
 ```bash
-# Most-requested glossary terms
-jq -r 'select(.event=="tool_call") | .matchedTerms // [] | .[]' logs.jsonl \
-  | sort | uniq -c | sort -rn
-
-# Terms callers asked for that the glossary is missing — the content backlog
-jq -r 'select(.event=="tool_call") | .missedTerms // [] | .[]' logs.jsonl \
-  | sort | uniq -c | sort -rn
-
-# Which tool a caller reached for after a glossary lookup, in order
-jq -r 'select(.event=="tool_call") | [.userId, .tool, (.matchedTerms // [] | join(","))] | @tsv' \
-  logs.jsonl
-
-# Uploads still taking the size-capped base64 path, by caller
-jq -r 'select(.event=="tool_call" and .documentSource=="inline") | .userId' logs.jsonl \
-  | sort | uniq -c | sort -rn
-
-# Tag updates that silently skipped charges (asked > updated)
-jq -r 'select(.event=="tool_call" and .updatedChargeCount != null
-  and .updatedChargeCount < .requestedChargeCount)
-  | [.correlationId, .requestedChargeCount, .updatedChargeCount] | @tsv' logs.jsonl
-
 # Tool popularity and error rate
 jq -r 'select(.event=="tool_call") | "\(.tool)\t\(.outcome)"' logs.jsonl \
   | sort | uniq -c | sort -rn
+
+# What agents read and change most, by root field
+jq -r 'select(.event=="tool_call") | .rootFields // [] | .[]' logs.jsonl \
+  | sort | uniq -c | sort -rn
+
+# Ready-made operations in use (and the share of calls an agent wrote itself: "null")
+jq -r 'select(.event=="tool_call" and (.tool=="accounter_query" or .tool=="accounter_mutate"))
+  | .operation // "null"' logs.jsonl | sort | uniq -c | sort -rn
+
+# The largest answers: where a model's context goes
+jq -r 'select(.event=="tool_call") | [.resultChars, .tool, (.rootFields // [] | join(","))] | @tsv' \
+  logs.jsonl | sort -rn | head -20
+
+# What the GraphQL server refused, by code
+jq -r 'select(.event=="tool_call") | .graphqlErrorCodes // [] | .[]' logs.jsonl \
+  | sort | uniq -c | sort -rn
+
+# Destructive changes: previews asked for, and how many were then confirmed
+jq -r 'select(.event=="tool_call" and .tool=="accounter_mutate")
+  | [(.confirmationRequested // false), (.confirmed // false)] | @tsv' logs.jsonl | sort | uniq -c
 
 # Client versions seen, in order — the query that dates a client-side change
 jq -r 'select(.event=="mcp_initialize")
@@ -305,28 +289,27 @@ jq -r 'select(.event=="mcp_initialize" and .protocolVersionMismatch)
 ### B. Elevated `UPSTREAM_ERROR` / `TIMEOUT_ERROR`
 
 1. Check the Accounter GraphQL server health and network path (`GRAPHQL_UPSTREAM_URL`).
-2. Timeouts on reads are bounded-retried; persistent 5xx exhaust retries then surface as errors.
-   Consider raising `GRAPHQL_UPSTREAM_TIMEOUT_MS` only if the upstream is legitimately slow. Two
-   calls are exempt from that budget and run on `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS` (default 5 min):
-   document ingestion, which downloads the file, uploads it to Cloudinary and OCRs it before
-   writing, and the VAT report (`accounter_vat_report`), which validates every charge in the month
-   before it answers. That long-running read is not retried on a timeout, since a retry would
-   multiply the wait; slow VAT reports point at the upstream month, not the connector. A timed-out
-   **write** is reported as non-retryable on purpose: giving up says nothing about what upstream did
-   with it, so it must be verified before being sent again rather than duplicated.
+2. An operation a model runs (a query or a mutation) gets `GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS`
+   (default 5 min): an operation an agent composed can be as heavy as a report. A query is retried
+   on a network failure or a 5xx, but not when it used up that budget, since a retry would multiply
+   the wait; a slow query points at the upstream, not the connector. The membership lookup, schema
+   search and the operations catalog get `GRAPHQL_UPSTREAM_TIMEOUT_MS`; raise it only if the
+   upstream is legitimately slow. A timed-out **mutation** is reported as non-retryable on purpose:
+   giving up says nothing about what upstream did with it, so it must be verified before being sent
+   again rather than duplicated.
 3. 4xx/GraphQL-level errors are **not** retried — investigate the upstream, not the connector.
 
 ### C. Elevated `RATE_LIMIT_ERROR`
 
-1. Inspect `rateLimitedTotal` and the offending `{user, scope, tool}` pattern in logs.
+1. Inspect `rateLimitedTotal` and the offending `{user, tool}` pattern in logs.
 2. Adjust `MCP_RATE_LIMIT_CONFIG` (`{"windowMs":60000,"max":60}` default) if limits are too tight.
 
 ### D. Suspected data-exposure / tenant-isolation concern
 
 1. Treat as high severity. **Flip the kill-switch**: set `MCP_ENABLED=0` and restart — `/mcp` and
    its metadata route return `404` (`/health` and `/metrics` stay up).
-2. Memberships are resolved server-side from `business_users` via `myMemberships`; scope narrowing
-   outside memberships is denied (`AUTHORIZATION_ERROR`). Verify the server-side rows and the
+2. Memberships are resolved server-side from `business_users` via `myMemberships`; a call that names
+   a business outside them is refused before anything is sent. Verify the server-side rows and the
    caller's token.
 
 ### E. Client connection "dies" / requires manual re-auth after idle
@@ -376,8 +359,8 @@ functioning; the hosting tier is the lever.
 > **Note:** `MCP_TOOL_ALLOWLIST` is enforced (#4104) and can be used to disable a single misbehaving
 > tool without taking the connector down: set it to the tools you want to keep. **An empty value
 > means no restriction**, not "no tools" — to disable everything, use the kill-switch. Changing it
-> requires a process restart, and any allowlist you set should include
-> `accounter_list_business_memberships` or business discovery is lost.
+> requires a process restart. To stop changes only, set `MCP_ENABLE_WRITE_TOOLS=0`:
+> `accounter_mutate` is then neither listed nor callable, and the tools that read keep working.
 
 ## 6. Configuration reference
 

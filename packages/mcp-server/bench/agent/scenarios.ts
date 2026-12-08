@@ -1,11 +1,13 @@
-import { mirroredJson, type McpSession } from './session.js';
+import type { McpSession } from './session.js';
 import { listCell, readResult, type Row } from './table.js';
 
 /**
- * The tasks agents were actually given, each done twice against the same server and the same
- * data: once with the per-capability tools as a careful agent would use them, once with the
- * schema-native tools. Both sides return the answer to the task, and the runner checks that the
- * two answers are the same before it compares what they cost.
+ * The tasks agents were actually given, each done the way an agent does it with the four tools.
+ * Every scenario returns the answer to its task, read back out of the tools' compact text
+ * (`table.ts`), so a format change that loses a value fails the run.
+ *
+ * Until the per-capability tools were removed, each task was also done with them and the two
+ * answers compared before the costs were; that comparison is recorded in `README.md`.
  *
  * Nothing here names a business, a person or an amount: every id, date and name a scenario needs
  * is found in the data at run time (see `discover`).
@@ -37,8 +39,7 @@ export interface Scenario {
   intent: string | null;
   /** Changes data. Run last, and only when writes are allowed. */
   writes?: boolean;
-  legacy(session: McpSession, params: Params): Promise<unknown>;
-  native(session: McpSession, params: Params): Promise<unknown>;
+  run(session: McpSession, params: Params): Promise<unknown>;
 }
 
 const REASONS = [
@@ -54,114 +55,6 @@ const STATUSES = ['APPROVED', 'PENDING', 'UNAPPROVED'] as const;
 
 const QUERY = 'accounter_query';
 const MUTATE = 'accounter_mutate';
-
-// ---------------------------------------------------------------------------
-// The per-capability tools, used as well as they can be
-// ---------------------------------------------------------------------------
-
-interface LegacyPage<Item> {
-  rows: Item[];
-  totalCount: number;
-  /** Rows are missing from this answer, for either reason. */
-  truncated: boolean;
-  /** The end of the page asked for was dropped to fit the answer ("payload_size"). */
-  cut: boolean;
-  hasNextPage: boolean;
-}
-
-/**
- * Every row of a numbered-page tool, following the tool's own advice: a page that comes back cut
- * ("payload_size") names the page size that fits, and since page numbers shift when the size
- * changes, the walk starts over with it. Only a cut first page is kept: its rows are the first
- * page at the smaller size too.
- */
-async function legacyPaged<Item>(
-  session: McpSession,
-  tool: string,
-  args: Record<string, unknown>,
-  listKey: string,
-  pageSize: number,
-  sizeKey = 'pageSize',
-): Promise<Item[]> {
-  let size = pageSize;
-  for (;;) {
-    const rows: Item[] = [];
-    let fits = true;
-    for (let page = 1; fits; page += 1) {
-      const answer = await session.call(tool, { ...args, page, [sizeKey]: size });
-      const read = readLegacyPage<Item>(answer.text, listKey);
-      if (!read.cut) {
-        rows.push(...read.rows);
-        if (!read.hasNextPage) {
-          return rows;
-        }
-      } else if (page === 1) {
-        rows.push(...read.rows);
-        size = Math.max(1, read.rows.length);
-        if (rows.length >= read.totalCount) {
-          return rows;
-        }
-      } else {
-        size = Math.max(1, Math.floor(Math.min(read.rows.length, size) * 0.85));
-        fits = false;
-      }
-    }
-  }
-}
-
-function readLegacyPage<Item>(text: string, listKey: string): LegacyPage<Item> {
-  const body = mirroredJson<Record<string, unknown>>(text);
-  const pagination = body['pagination'] as { hasNextPage?: boolean } | undefined;
-  const continuation = body['continuation'] as { reason?: string } | undefined;
-  return {
-    rows: (body[listKey] as Item[] | undefined) ?? [],
-    totalCount: Number(body['totalCount'] ?? 0),
-    truncated: body['truncated'] === true,
-    cut: continuation?.reason === 'payload_size',
-    hasNextPage: pagination?.hasNextPage === true,
-  };
-}
-
-/**
- * Every row of a tool that has no paging, only filters: when the answer is cut, the date range is
- * halved and each half asked for again.
- */
-async function legacyWindowed<Item>(
-  session: McpSession,
-  tool: string,
-  argsFor: (from: string, to: string) => Record<string, unknown>,
-  listKey: string,
-  from: string,
-  to: string,
-): Promise<Item[]> {
-  const answer = await session.call(tool, argsFor(from, to));
-  const read = readLegacyPage<Item>(answer.text, listKey);
-  if (!read.truncated || from === to) {
-    return read.rows;
-  }
-  const middle = midpoint(from, to);
-  const first = await legacyWindowed<Item>(session, tool, argsFor, listKey, from, middle);
-  const second = await legacyWindowed<Item>(session, tool, argsFor, listKey, nextDay(middle), to);
-  return [...first, ...second];
-}
-
-const DAY = 86_400_000;
-const midpoint = (from: string, to: string): string =>
-  new Date(Math.floor((Date.parse(from) + Date.parse(to)) / 2 / DAY) * DAY)
-    .toISOString()
-    .slice(0, 10);
-const nextDay = (date: string): string =>
-  new Date(Date.parse(date) + DAY).toISOString().slice(0, 10);
-
-async function legacyCount(session: McpSession, args: Record<string, unknown>): Promise<number> {
-  const answer = await session.call('accounter_search_charges', {
-    flow: 'ALL',
-    ...args,
-    page: 1,
-    pageSize: 1,
-  });
-  return readLegacyPage(answer.text, 'charges').totalCount;
-}
 
 // ---------------------------------------------------------------------------
 // The schema-native tools
@@ -220,14 +113,9 @@ export const scenarios: Scenario[] = [
     title: 'Find out which business to work in',
     task: 'Which businesses can I act for?',
     intent: null,
-    async legacy(session) {
-      const answer = await session.call('accounter_list_business_memberships', {});
-      const body = mirroredJson<{ businesses: Array<{ name: string }> }>(answer.text);
-      return body.businesses.length;
-    },
     // No call: the handshake's instructions name the caller's businesses, and every call takes
     // a business by name.
-    async native(session) {
+    async run(session) {
       const { instructions } = await session.initialize();
       return Number(/works in (\d+) businesses/.exec(instructions)?.[1] ?? 1);
     },
@@ -238,48 +126,7 @@ export const scenarios: Scenario[] = [
     title: "A month's incomplete charges, with what each one is missing",
     task: 'Before closing the month: every charge that still misses something, and what.',
     intent: 'charges of one month that are missing information, with what each one is missing',
-    async legacy(session, { businessId, month }) {
-      const scope = { memberBusinessIds: [businessId] };
-      // The rows: description, dates, amount, counterparty, tags.
-      const charges = await legacyPaged<{ id: string }>(
-        session,
-        'accounter_get_charges',
-        {
-          ...scope,
-          // The charges of the month: the ones whose main date is in it. (`fromAnyDate` would
-          // add every charge whose dates merely span the month.)
-          filters: { fromDate: month.from, toDate: month.to, missingInfo: [...REASONS] },
-          includeTransactions: false,
-          includeDocuments: false,
-          includeSecurities: false,
-        },
-        'charges',
-        300,
-      );
-      // A row does not say what it is missing, so each reason is searched for on its own.
-      const reasons = new Map<string, string[]>(charges.map(charge => [charge.id, []]));
-      for (const reason of REASONS) {
-        const matching = await legacyPaged<{ id: string }>(
-          session,
-          'accounter_search_charges',
-          // The same test, under this tool's name for it.
-          {
-            ...scope,
-            fromMainDate: month.from,
-            toMainDate: month.to,
-            missingInfo: [reason],
-            flow: 'ALL',
-          },
-          'charges',
-          500,
-        );
-        for (const { id } of matching) {
-          reasons.get(id)?.push(reason);
-        }
-      }
-      return sorted([...reasons].map(([id, list]) => `${id}:${sorted(list).join('+')}`));
-    },
-    async native(session, { businessId, month }) {
+    async run(session, { businessId, month }) {
       const rows = await nativeRows(
         session,
         {
@@ -304,16 +151,7 @@ export const scenarios: Scenario[] = [
     title: 'All incomplete charges, counted by reason',
     task: 'How many charges are incomplete, and how many for each reason?',
     intent: 'count the charges with missing info, per reason',
-    async legacy(session, { businessId }) {
-      const scope = { memberBusinessIds: [businessId] };
-      const counts: Record<string, number> = {};
-      for (const reason of REASONS) {
-        counts[reason] = await legacyCount(session, { ...scope, missingInfo: [reason] });
-      }
-      counts['ANY'] = await legacyCount(session, { ...scope, missingInfo: [...REASONS] });
-      return counts;
-    },
-    async native(session, { businessId }) {
+    async run(session, { businessId }) {
       const count = (alias: string, reasons: readonly string[]) =>
         `${alias}: charges(filters: { missingInfo: [${reasons.join(', ')}] }, first: 0) { totalCount }`;
       const answer = await session.call(QUERY, {
@@ -335,44 +173,7 @@ export const scenarios: Scenario[] = [
     title: 'One charge with everything attached to it',
     task: 'Show me this charge: its transactions, documents, ledger records and misc expenses.',
     intent: 'one charge with its transactions, documents and ledger records',
-    async legacy(session, { businessId, chargeId }) {
-      const scope = { memberBusinessIds: [businessId] };
-      const charges = mirroredJson<{
-        charges: Array<{ transactions: unknown[]; documents: unknown[] }>;
-      }>(
-        (
-          await session.call('accounter_get_charges', {
-            ...scope,
-            chargeIds: [chargeId],
-            includeTransactions: true,
-            includeDocuments: true,
-            includeSecurities: false,
-            page: 1,
-            pageSize: 1,
-          })
-        ).text,
-      );
-      const ledger = mirroredJson<{ ledgerRecords: unknown[] }>(
-        (
-          await session.call('accounter_get_ledger_records', {
-            ...scope,
-            chargeIds: [chargeId],
-            limit: 100,
-          })
-        ).text,
-      );
-      const misc = mirroredJson<{ miscExpenses: unknown[] }>(
-        (await session.call('accounter_get_misc_expenses', { ...scope, chargeIds: [chargeId] }))
-          .text,
-      );
-      return {
-        transactions: charges.charges[0]?.transactions.length ?? 0,
-        documents: charges.charges[0]?.documents.length ?? 0,
-        ledgerRecords: ledger.ledgerRecords.length,
-        miscExpenses: misc.miscExpenses.length,
-      };
-    },
-    async native(session, { businessId, chargeId }) {
+    async run(session, { businessId, chargeId }) {
       const answer = await session.call(QUERY, {
         business: businessId,
         operation: 'chargeDetails',
@@ -393,18 +194,7 @@ export const scenarios: Scenario[] = [
     title: 'Resolve a counterparty by name',
     task: 'Find the business the user named, to get the id that filters and writes need.',
     intent: 'find a business by its name',
-    async legacy(session, { businessId, supplierWord }) {
-      const rows = await legacyPaged<{ id: string }>(
-        session,
-        'accounter_list_businesses',
-        { memberBusinessIds: [businessId], nameContains: supplierWord, activeOnly: false },
-        'businesses',
-        50,
-        'limit',
-      );
-      return sorted(rows.map(row => row.id));
-    },
-    async native(session, { businessId, supplierWord }) {
+    async run(session, { businessId, supplierWord }) {
       const answer = await session.call(QUERY, {
         business: businessId,
         operation: 'searchBusinesses',
@@ -427,21 +217,7 @@ export const scenarios: Scenario[] = [
     title: 'VAT report of a month',
     task: 'What is the VAT of the month, and which charges still block the report?',
     intent: 'VAT report for a month',
-    async legacy(session, { businessId, month }) {
-      const answer = await session.call('accounter_vat_report', {
-        memberBusinessId: businessId,
-        month: month.label,
-        section: 'missingInfo',
-        offset: 0,
-        limit: 500,
-      });
-      const body = mirroredJson<{
-        summary: { totalVat: { value: number } };
-        counts: { missingInfo: number };
-      }>(answer.text);
-      return { totalVat: money(body.summary.totalVat.value), blocking: body.counts.missingInfo };
-    },
-    async native(session, { businessId, month }) {
+    async run(session, { businessId, month }) {
       const answer = await session.call(QUERY, {
         business: businessId,
         operation: 'vatReportSummary',
@@ -460,40 +236,7 @@ export const scenarios: Scenario[] = [
     title: 'Ledger balance of a counterparty',
     task: 'What does the ledger say we owe this supplier for the year: credit, debit, balance?',
     intent: 'ledger balance of a supplier',
-    async legacy(session, { businessId, supplierId, year }) {
-      interface Side {
-        account: { id: string } | null;
-        localCurrencyAmount: { value: number } | null;
-      }
-      type LedgerRecord = Record<'debit1' | 'debit2' | 'credit1' | 'credit2', Side>;
-      const records = await legacyWindowed<LedgerRecord>(
-        session,
-        'accounter_get_ledger_records',
-        (from, to) => ({
-          memberBusinessIds: [businessId],
-          financialEntityIds: [supplierId],
-          fromInvoiceDate: from,
-          toInvoiceDate: to,
-          limit: 500,
-        }),
-        'ledgerRecords',
-        year.from,
-        year.to,
-      );
-      // No tool totals: the rows are added up by whoever read them.
-      let credit = 0;
-      let debit = 0;
-      for (const record of records) {
-        for (const side of [record.credit1, record.credit2]) {
-          credit += side.account?.id === supplierId ? (side.localCurrencyAmount?.value ?? 0) : 0;
-        }
-        for (const side of [record.debit1, record.debit2]) {
-          debit += side.account?.id === supplierId ? (side.localCurrencyAmount?.value ?? 0) : 0;
-        }
-      }
-      return { credit: money(credit), debit: money(debit), total: money(credit - debit) };
-    },
-    async native(session, { businessId, supplierId, year }) {
+    async run(session, { businessId, supplierId, year }) {
       const answer = await session.call(QUERY, {
         business: businessId,
         operation: 'ledgerBalances',
@@ -518,38 +261,7 @@ export const scenarios: Scenario[] = [
     title: 'Everything booked for one counterparty',
     task: 'Review a supplier: every charge and every document of the year.',
     intent: 'all charges and all documents of one counterparty',
-    async legacy(session, { businessId, supplierId, year }) {
-      const scope = { memberBusinessIds: [businessId] };
-      const charges = await legacyPaged<{ id: string }>(
-        session,
-        'accounter_get_charges',
-        {
-          ...scope,
-          filters: { byBusinesses: [supplierId], fromAnyDate: year.from, toAnyDate: year.to },
-          includeTransactions: false,
-          includeDocuments: false,
-          includeSecurities: false,
-        },
-        'charges',
-        300,
-      );
-      const documents = await legacyWindowed<{ id: string }>(
-        session,
-        'accounter_get_documents',
-        (from, to) => ({
-          ...scope,
-          filters: { businessIds: [supplierId], fromDate: from, toDate: to },
-        }),
-        'documents',
-        year.from,
-        year.to,
-      );
-      return {
-        charges: sorted(charges.map(row => row.id)),
-        documents: sorted(new Set(documents.map(row => row.id))),
-      };
-    },
-    async native(session, { businessId, supplierId, year }) {
+    async run(session, { businessId, supplierId, year }) {
       const charges = await nativeRows(
         session,
         {
@@ -586,18 +298,7 @@ export const scenarios: Scenario[] = [
     title: 'Charges of a counterparty by accountant status',
     task: 'For this supplier: how many charges are approved, pending and unapproved?',
     intent: 'how many charges of a supplier are approved, pending or unapproved by the accountant',
-    async legacy(session, { businessId, supplierId }) {
-      const counts: Record<string, number> = {};
-      for (const status of STATUSES) {
-        counts[status] = await legacyCount(session, {
-          memberBusinessIds: [businessId],
-          byBusinesses: [supplierId],
-          accountantStatus: [status],
-        });
-      }
-      return counts;
-    },
-    async native(session, { businessId, supplierId }) {
+    async run(session, { businessId, supplierId }) {
       const answer = await session.call(QUERY, {
         business: businessId,
         query: `query StatusCounts($supplier: UUID!) {\n${STATUSES.map(
@@ -619,19 +320,7 @@ export const scenarios: Scenario[] = [
     task: 'Set the type of these documents (here: to the type each already has).',
     intent: 'change the type of many documents',
     writes: true,
-    async legacy(session, { businessId, documents }) {
-      let updated = 0;
-      for (const document of documents) {
-        await session.call('accounter_update_document', {
-          memberBusinessId: businessId,
-          documentId: document.id,
-          documentType: document.type,
-        });
-        updated += 1;
-      }
-      return updated;
-    },
-    async native(session, { businessId, documents }) {
+    async run(session, { businessId, documents }) {
       const answer = await session.call(MUTATE, {
         business: businessId,
         operation: 'updateDocument',

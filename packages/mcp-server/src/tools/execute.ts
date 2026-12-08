@@ -12,8 +12,6 @@ import type { NativeUpstream } from '../native/upstream.js';
 import { outcomeForCode, type Metrics, type RequestOutcome } from '../observability/metrics.js';
 import { withSpan } from '../observability/tracing.js';
 import { rateLimitKey, type RateLimiterLike } from '../rate-limit/limiter.js';
-import type { UpstreamGraphQLClient } from '../upstream/graphql-client.js';
-import { listShapeFields } from './output.js';
 import { evaluateToolPolicy } from './policy.js';
 import {
   validateToolInput,
@@ -24,7 +22,7 @@ import {
 } from './registry.js';
 
 /**
- * Curated tool execution: input validation → authorization policy → handler.
+ * Tool execution: input validation → authorization policy → handler.
  *
  * Every failure is normalized through the unified error taxonomy
  * ({@link toErrorPayload}) and returned as an MCP tool result with `isError`
@@ -72,27 +70,6 @@ function safeObserve(
     });
     return undefined;
   }
-}
-
-/**
- * Optional per-tool convention: input fields carrying scope narrowing. Either a
- * `memberBusinessIds` array or a singular `memberBusinessId` string is honored.
- */
-function requestedMemberBusinessIds(input: unknown): string[] | undefined {
-  if (!input || typeof input !== 'object') {
-    return undefined;
-  }
-  const record = input as { memberBusinessIds?: unknown; memberBusinessId?: unknown };
-  if (
-    Array.isArray(record.memberBusinessIds) &&
-    record.memberBusinessIds.every(id => typeof id === 'string')
-  ) {
-    return record.memberBusinessIds as string[];
-  }
-  if (typeof record.memberBusinessId === 'string') {
-    return [record.memberBusinessId];
-  }
-  return undefined;
 }
 
 /**
@@ -150,8 +127,7 @@ export interface ExecuteToolParams {
   rawArgs: unknown;
   auth: McpAuthContext;
   correlationId: string;
-  client: UpstreamGraphQLClient;
-  /** The upstream the schema-native tools use. Omitted: the process-wide one. */
+  /** The GraphQL server the tools send to. Omitted: the process-wide one. */
   graphql?: NativeUpstream;
   authorization?: string;
   /** Optional rate limiter; when provided, enforced before the handler runs. */
@@ -212,11 +188,10 @@ export async function executeRegisteredTool(params: ExecuteToolParams): Promise<
   const observation = input === undefined ? undefined : safeObserve(tool, input, result);
 
   // Tool-contributed fields are spread first so the canonical fields below
-  // always win a name collision — cf. `completionFields` and `shapeListResult`.
+  // always win a name collision — cf. `completionFields`.
   // A tool cannot misreport its own name, outcome, or caller.
   log('info', 'tool call', {
     ...observation?.fields,
-    ...listShapeFields(result),
     event: TOOL_CALL_EVENT,
     tool: tool.name,
     outcome,
@@ -244,8 +219,8 @@ export async function executeRegisteredTool(params: ExecuteToolParams): Promise<
 
 /**
  * The text of a text-only tool's error. A taxonomy error (a refused input, a policy refusal, a
- * failed upstream) is mirrored as a line plus its JSON for the curated tools; here it is said
- * once, in lines: what went wrong, each field that was refused, and the reference to quote.
+ * failed upstream) is built as a line plus its JSON; here it is said once, in lines: what went
+ * wrong, each field that was refused, and the reference to quote.
  */
 function textOnlyError(result: ToolResult): ToolResult['content'] {
   const payload = result.structuredContent as Partial<McpErrorPayload> | undefined;
@@ -290,7 +265,7 @@ interface ToolRun {
 }
 
 async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
-  const { tool, rawArgs, auth, correlationId, client, graphql, authorization, limiter } = params;
+  const { tool, rawArgs, auth, correlationId, graphql, authorization, limiter } = params;
 
   // 1. Strict input validation (unknown fields rejected).
   const validation = validateToolInput(tool, rawArgs);
@@ -305,12 +280,11 @@ async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
   }
   const input = validation.data;
 
-  // 2. Authorization policy (roles + business scope narrowing). A tool that names its businesses
-  // some other way than `memberBusinessId(s)` says which it means; the policy still holds the
-  // answer to the caller's memberships.
+  // 2. Authorization policy (roles + business scope narrowing). A tool whose input names a
+  // business says which it means; the policy still holds the answer to the caller's memberships.
   let requested: readonly string[] | undefined;
   try {
-    requested = tool.scopeOf ? tool.scopeOf(input, auth) : requestedMemberBusinessIds(input);
+    requested = tool.scopeOf?.(input, auth);
   } catch (error) {
     return { result: toToolErrorResult(toErrorPayload(error, correlationId)) };
   }
@@ -375,12 +349,11 @@ async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
   //
   // `upstream` is built here, where the resolved read scope is known, so a
   // handler cannot forget to forward `x-business-scope` — it only has to pass
-  // `context.upstream` through to `client.query`/`client.mutate`.
+  // `context.upstream` along with each request it sends.
   const context: ToolExecutionContext = {
     auth,
     readScope: decision.readScope,
     correlationId,
-    client,
     graphql,
     authorization,
     upstream: {

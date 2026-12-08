@@ -57,7 +57,7 @@ describe('buildInstructions', () => {
       'fourteen businesses': authFor(...numbered(14)),
     };
     const VARIANTS: Array<[string, InstructionsOptions]> = Object.keys(CALLERS).flatMap(caller =>
-      [WRITE, READ_ONLY, { writeToolsEnabled: true, legacyToolsListed: true }].map(
+      [WRITE, READ_ONLY].map(
         (options): [string, InstructionsOptions] => [caller, options],
       ),
     );
@@ -189,32 +189,13 @@ describe('buildInstructions', () => {
     });
   });
 
-  describe('legacyToolsListed', () => {
-    const DEPRECATED = /^- Every other accounter_\* tool is deprecated\b/;
-
-    it('adds one line that sends the model away from the other accounter_* tools', () => {
-      const auth = authFor('The Guild');
-      const withLegacy = buildInstructions(auth, { ...WRITE, legacyToolsListed: true }).split('\n');
-      const without = buildInstructions(auth, WRITE).split('\n');
-
-      expect(withLegacy.filter(line => DEPRECATED.test(line))).toHaveLength(1);
-      expect(withLegacy.filter(line => !DEPRECATED.test(line))).toEqual(without);
-    });
-
-    it.each([undefined, false])('leaves it out when the option is %j', legacyToolsListed => {
-      const text = buildInstructions(authFor('The Guild'), { ...READ_ONLY, legacyToolsListed });
-
-      expect(text).not.toMatch(/deprecated/i);
-    });
-  });
-
   describe('length', () => {
     it('is four paragraphs, whole, for a caller with ordinary business names', () => {
       const names = Array.from(
         { length: 14 },
         (_, index) => `Long Named Holdings and Partners International (${index + 1}) Ltd`,
       );
-      const text = buildInstructions(authFor(...names), { ...WRITE, legacyToolsListed: true });
+      const text = buildInstructions(authFor(...names), WRITE);
 
       expect(text.length).toBeLessThan(MAX_INSTRUCTIONS_LENGTH);
       expect(paragraphsOf(text)).toHaveLength(4);
@@ -230,7 +211,7 @@ describe('buildInstructions', () => {
       ],
       ['one name of 10,000 characters', ['y'.repeat(10_000)]],
     ])('never exceeds what a client keeps whole: %s', (_name, names) => {
-      for (const options of [WRITE, READ_ONLY, { ...WRITE, legacyToolsListed: true }]) {
+      for (const options of [WRITE, READ_ONLY]) {
         const text = buildInstructions(authFor(...names), options);
 
         expect(text.length).toBeLessThanOrEqual(MAX_INSTRUCTIONS_LENGTH);

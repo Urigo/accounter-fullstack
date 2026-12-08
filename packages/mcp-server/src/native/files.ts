@@ -1,5 +1,5 @@
 import { ToolInputError } from '../errors/taxonomy.js';
-import type { UploadFile } from '../upstream/graphql-client.js';
+import type { UploadFile } from './upstream.js';
 
 /**
  * Files inside GraphQL variables.

@@ -1,5 +1,12 @@
 # Coherent owner/business scoping for `packages/mcp-server`
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 41 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in
+> [`packages/mcp-server/README.md`](../../packages/mcp-server/README.md) and
+> [`docs/agent-api`](../agent-api/README.md). This document is kept as the record of how the
+> transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 ## Context
 
 `packages/mcp-server` handles multi-business ownership three different, mutually inconsistent ways:

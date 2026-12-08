@@ -6,18 +6,17 @@ import {
   AGENT_CONFIRM_HEADER,
   BUSINESS_SCOPE_HEADER,
   UpstreamError,
-  type UploadFile,
   type UpstreamRequestContext,
 } from '../upstream/graphql-client.js';
 import { getServiceVersion } from '../version.js';
 
 /**
- * The GraphQL server as the schema-native tools use it.
+ * The GraphQL server as the tools use it.
  *
- * Unlike the client the curated tools use, this one hands back the GraphQL response as it is:
- * data, errors and extensions together. An agent that wrote the operation itself needs the
- * server's own words to fix it (a validation error with the definition it is about, a partial
- * result with the path that failed), so nothing here summarises or hides them.
+ * It hands back the GraphQL response as it is: data, errors and extensions together. An agent
+ * that wrote the operation itself needs the server's own words to fix it (a validation error
+ * with the definition it is about, a partial result with the path that failed), so nothing here
+ * summarises or hides them.
  *
  * Every request names the adapter in `X-Agent-Client`. The server narrows what such a request may
  * do (only mutations marked `@agent`, a preview before a destructive one), which is why none of
@@ -45,6 +44,18 @@ export interface GraphQLResponse {
     confirmation?: { token: string; expiresAt: string; fields?: string[] };
     [key: string]: unknown;
   };
+}
+
+/**
+ * A binary file sent alongside a mutation via the GraphQL multipart request
+ * spec. `variablePath` is the dot path of the `null` placeholder it replaces in
+ * the operation variables, e.g. `variables.documents.0`.
+ */
+export interface UploadFile {
+  variablePath: string;
+  filename: string;
+  contentType: string;
+  content: Uint8Array;
 }
 
 export interface ExecuteRequest {
