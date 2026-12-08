@@ -228,7 +228,9 @@ describe('extractFiles', () => {
       expect(error.message).toBe(
         'variables.file: "big.pdf" is 257KB, over the 256KB a file sent through a tool call may be. ' +
           'Do not shrink or re-encode it: a stored document must keep its original quality. ' +
-          'Use a mutation that takes a URL, so the server fetches the file itself.',
+          'With a shell, upload a file from disk instead: createDocumentUploadTarget returns a curl command, ' +
+          'and its fileUrl then attaches the file through batchUploadDocumentsFromUrls. ' +
+          'Otherwise use a mutation that takes a URL, so the server fetches the file itself.',
       );
     });
 
@@ -251,7 +253,10 @@ describe('extractFiles', () => {
 
       expect(error).toBeInstanceOf(ToolInputError);
       expect(error.message).toBe(
-        'The files of this call add up to more than 512KB. Send fewer per call, or use a mutation that takes a URL so the server fetches the file itself.',
+        'The files of this call add up to more than 512KB. Send fewer per call. ' +
+          'With a shell, upload a file from disk instead: createDocumentUploadTarget returns a curl command, ' +
+          'and its fileUrl then attaches the file through batchUploadDocumentsFromUrls. ' +
+          'Otherwise use a mutation that takes a URL, so the server fetches the file itself.',
       );
     });
 

@@ -164,8 +164,8 @@ export const notes: readonly Note[] = [
       'in the type, date, amounts and parties. Pass isSensitive false to get OCR: true or ' +
       'omitted stores the file UNPROCESSED with no data. With a chargeId the documents join that ' +
       'charge; without one a single new charge is created for the batch. Results come one per ' +
-      'URL, in order. Sending the file bytes needs a multipart request ' +
-      '(Mutation.batchUploadDocuments), which a plain JSON GraphQL call cannot carry. ' +
+      'URL, in order. A file on your own disk: upload it with the curlCommand of ' +
+      'createDocumentUploadTarget, then pass its fileUrl as a URL (stored once, not twice). ' +
       'Afterwards check what OCR read, fix it with updateDocument and run regenerateLedger.',
   },
   {

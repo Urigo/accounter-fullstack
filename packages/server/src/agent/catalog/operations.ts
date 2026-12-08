@@ -518,6 +518,26 @@ mutation uploadDocumentsFromUrls(
 }`,
   },
 
+  {
+    document: `
+"""
+Upload a file from your own disk (a local PDF or image of an invoice or receipt) without sending
+its bytes through a tool call: returns a signed upload target. Run curlCommand within the hour,
+then pass fileUrl in $urls of uploadDocumentsFromUrls. One target per file. Saves nothing itself.
+"""
+mutation createDocumentUploadTarget($contentType: String!, $filePath: String) {
+  createDocumentUploadTarget(contentType: $contentType, filePath: $filePath) {
+    __typename
+    ... on DocumentUploadTarget {
+      fileUrl
+      expiresAt
+      curlCommand
+    }
+    ... on CommonError { message }
+  }
+}`,
+  },
+
   // ---------------------------------------------------------------------------------------------
   // Ledger
   // ---------------------------------------------------------------------------------------------
