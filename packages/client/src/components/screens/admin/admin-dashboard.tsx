@@ -235,7 +235,12 @@ export function AdminDashboardScreen(): ReactElement {
       </div>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-screen overflow-y-auto sm:max-w-xl">
+        <DialogContent
+          className="max-h-screen overflow-y-auto sm:max-w-xl"
+          // A stray click outside must not close the dialog: that unmounts the form, losing a
+          // half-filled form or the invitation link, which is shown only once.
+          onInteractOutside={event => event.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="size-5" />
