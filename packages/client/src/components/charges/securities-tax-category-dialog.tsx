@@ -61,6 +61,9 @@ export const SECURITIES_TAX_CATEGORY_LABELS: Record<SecuritiesTaxCategoryKey, st
   FOREIGN_SECURITIES_SALE_LOSS: 'Loss from sale of foreign securities',
   FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN: 'Exchange rate gain on sale of foreign securities',
   FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS: 'Exchange rate loss on sale of foreign securities',
+  FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: 'Fair value adjustment of marketable securities',
+  FOREIGN_SECURITIES_FAIR_VALUE_GAIN: 'Unrealized gain from fair value of marketable securities',
+  FOREIGN_SECURITIES_FAIR_VALUE_LOSS: 'Unrealized loss from fair value of marketable securities',
   FINANCIAL_CONSULTANCY: 'Financial consultancy',
 };
 

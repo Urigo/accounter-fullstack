@@ -72,6 +72,9 @@ const TAX_CATEGORIES: Record<SecuritiesTaxCategoryKey, string> = {
   FOREIGN_SECURITIES_SALE_LOSS: 'tax-category-foreign-securities-loss',
   FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN: 'tax-category-foreign-securities-exchange-gain',
   FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS: 'tax-category-foreign-securities-exchange-loss',
+  FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: 'tax-category-securities-fair-value-adjustment',
+  FOREIGN_SECURITIES_FAIR_VALUE_GAIN: 'tax-category-securities-fair-value-gain',
+  FOREIGN_SECURITIES_FAIR_VALUE_LOSS: 'tax-category-securities-fair-value-loss',
   FINANCIAL_CONSULTANCY: 'tax-category-financial-consultancy',
 };
 

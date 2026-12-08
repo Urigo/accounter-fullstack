@@ -93,6 +93,8 @@ export type TaxReportYearProto = {
   salaryExcessExpensesAmount: number;
   reserves: CommentaryProto;
   nontaxableLinkage: CommentaryProto;
+  /** The unrealized securities fair value gain or loss, taken out of taxable income */
+  securitiesFairValue: CommentaryProto;
 
   taxableIncome: number;
   taxRate: number;

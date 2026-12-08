@@ -79,6 +79,12 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           }
           ...ReportCommentaryTableFields
         }
+        securitiesFairValue {
+          amount {
+            formatted
+          }
+          ...ReportCommentaryTableFields
+        }
         taxableIncome {
           formatted
         }
@@ -137,6 +143,11 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           }
         }
         nontaxableLinkage {
+          amount {
+            formatted
+          }
+        }
+        securitiesFairValue {
           amount {
             formatted
           }
@@ -406,6 +417,21 @@ export const TaxReport = (): ReactElement => {
                     </TableRow>
                   )}
                   commentaryData={report.nontaxableLinkage}
+                />
+                <ReportCommentaryRow
+                  dataRow={button => (
+                    <TableRow>
+                      <TableCell>Securities Fair Value (unrealized)</TableCell>
+                      <TableCell>{report.securitiesFairValue.amount.formatted}</TableCell>
+                      <TableHead>{button}</TableHead>
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.securitiesFairValue.amount.formatted}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  )}
+                  commentaryData={report.securitiesFairValue}
                 />
                 <TableRow>
                   <TableHead>Taxable Income</TableHead>

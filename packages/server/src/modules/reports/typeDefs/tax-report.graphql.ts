@@ -44,6 +44,8 @@ export default gql`
     reserves: ReportCommentary!
     " non-taxable linkage differences: sort code 990 accounts that are tax-excluded, with the sign reversed "
     nontaxableLinkage: ReportCommentary!
+    " the unrealized gain or loss of the year-end securities fair value charge and its reversal, taken out of taxable income: a gain as a negative amount, a loss as a positive one "
+    securitiesFairValue: ReportCommentary!
 
     " taxable income outside sort code 991, taxed at taxRate; negative in a loss "
     taxableIncome: FinancialAmount!

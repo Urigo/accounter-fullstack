@@ -3,6 +3,7 @@ import { Currency } from '../../../../shared/enums.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
   calculateFifoCostBasis,
+  calculateFifoHolding,
   type CostBasisExecution,
 } from '../security-cost-basis.helper.js';
 
@@ -757,5 +758,145 @@ describe('calculateFifoCostBasis', () => {
 
       expect(result.historyStartDate).toBe('2024-03-01');
     });
+  });
+});
+
+describe('calculateFifoHolding', () => {
+  const YEAR_END = '2024-12-31' as TimelessDateString;
+
+  const transfer = (
+    id: string,
+    tradeDate: TimelessDateString,
+    units: number,
+    direction: 'in' | 'out',
+    accountNumber: number,
+  ) =>
+    execution({
+      id,
+      trade_date: tradeDate,
+      trade_type: direction === 'in' ? 'העברה לזכות הפקדון' : 'העברה לחובת הפקדון',
+      nv: String(units),
+      net_value_trade_currency: '0',
+      net_value_settlement_currency: '0',
+      account_number: accountNumber,
+    });
+
+  it('keeps the newest lots after FIFO sales, at their cost', () => {
+    const result = calculateFifoHolding(
+      [
+        buy('b1', '2024-01-10', 10, 1000),
+        buy('b2', '2024-02-10', 10, 1200),
+        sell('s1', '2024-06-01', 15, 1800),
+      ],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.units).toBeCloseTo(5, 6);
+    expect(result.coveredUnits).toBeCloseTo(5, 6);
+    expect(result.costForeign).toBeCloseTo(600, 6);
+    expect(result.unknownCostUnits).toBe(0);
+    expect(result.openingPositionUnknown).toBe(false);
+    expect(result.lots).toEqual([
+      { executionId: 'b2', tradeDate: '2024-02-10', units: 5, costForeign: 600 },
+    ]);
+  });
+
+  it('counts executions of the date itself and nothing after it', () => {
+    const result = calculateFifoHolding(
+      [
+        buy('b1', '2024-01-10', 10, 1000),
+        buy('b2', '2024-12-31', 5, 550),
+        sell('s1', '2025-01-02', 15, 1700),
+      ],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.units).toBeCloseTo(15, 6);
+    expect(result.costForeign).toBeCloseTo(1550, 6);
+  });
+
+  it('holds nothing once everything is sold', () => {
+    const result = calculateFifoHolding(
+      [buy('b1', '2024-01-10', 10, 1000), sell('s1', '2024-06-01', 10, 1100)],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.units).toBeCloseTo(0, 6);
+    expect(result.lots).toEqual([]);
+  });
+
+  it('adds up the holdings of every account, keeping moved lots at their cost', () => {
+    const result = calculateFifoHolding(
+      [
+        buy('b1', '2024-01-10', 10, 1000),
+        transfer('t-out', '2024-03-01', 10, 'out', OLD_ACCOUNT),
+        transfer('t-in', '2024-03-02', 10, 'in', NEW_ACCOUNT),
+        execution({
+          id: 'b2',
+          trade_date: '2024-04-01',
+          nv: '4',
+          net_value_trade_currency: '-480',
+          net_value_settlement_currency: '-480',
+          account_number: OLD_ACCOUNT,
+        }),
+      ],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.units).toBeCloseTo(14, 6);
+    expect(result.costForeign).toBeCloseTo(1480, 6);
+    expect(result.unknownCostUnits).toBe(0);
+  });
+
+  it('reports units held with no known cost', () => {
+    const result = calculateFifoHolding(
+      [transfer('t1', '2024-01-05', 4, 'in', OLD_ACCOUNT), buy('b1', '2024-02-10', 6, 600)],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.units).toBeCloseTo(10, 6);
+    expect(result.unknownCostUnits).toBeCloseTo(4, 6);
+    expect(result.coveredUnits).toBeCloseTo(6, 6);
+  });
+
+  it('flags a holding whose account history starts mid-position', () => {
+    const result = calculateFifoHolding(
+      [sell('s1', '2024-01-05', 5, 500), buy('b1', '2024-02-10', 6, 600)],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.openingPositionUnknown).toBe(true);
+  });
+
+  it('does not flag an account that started mid-position but holds nothing', () => {
+    const result = calculateFifoHolding(
+      [sell('s1', '2024-01-05', 5, 500)],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.units).toBe(0);
+    expect(result.openingPositionUnknown).toBe(false);
+  });
+
+  it('skips a cancelled buy together with its cancellation', () => {
+    const result = calculateFifoHolding(
+      [
+        buy('b1', '2024-01-10', 10, 1000),
+        buy('b2', '2024-02-10', 5, 600),
+        { ...buy('b2-cancel', '2024-02-11', 5, -600), is_cancel_transaction: 'כן' },
+      ],
+      YEAR_END,
+      Currency.Usd,
+    );
+
+    expect(result.units).toBeCloseTo(10, 6);
+    expect(result.costForeign).toBeCloseTo(1000, 6);
   });
 });

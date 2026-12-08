@@ -30,6 +30,7 @@ export async function calculateTaxAmounts(
         salaryExcessExpensesTaxCategoryId,
       },
     },
+    foreignSecurities: { taxCategories: securitiesTaxCategories },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
   const taxRateVariablesPromise = injector
@@ -85,14 +86,34 @@ export async function calculateTaxAmounts(
     rule: (_, sortCode) => sortCode === 991,
     negate: false,
   };
-  const [untaxableGifts, fines, reserves, nontaxableLinkage, specialTaxableIncome] =
-    recordsByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
-      untaxableGiftsFilter,
-      finesFilter,
-      reservesFilter,
-      nontaxableLinkageFilter,
-      specialTaxableIncomeFilter,
-    ]);
+  // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
+  // the start of the next year) is in the books but not in taxable income: securities are taxed
+  // when sold, on their cost
+  const securitiesFairValueTaxCategoryIds = new Set(
+    [
+      securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_GAIN,
+      securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_LOSS,
+    ].filter(Boolean),
+  );
+  const securitiesFairValueFilter: FilteringOptions = {
+    rule: taxCategoryId => securitiesFairValueTaxCategoryIds.has(taxCategoryId),
+    negate: true,
+  };
+  const [
+    untaxableGifts,
+    fines,
+    reserves,
+    nontaxableLinkage,
+    specialTaxableIncome,
+    securitiesFairValue,
+  ] = recordsByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
+    untaxableGiftsFilter,
+    finesFilter,
+    reservesFilter,
+    nontaxableLinkageFilter,
+    specialTaxableIncomeFilter,
+    securitiesFairValueFilter,
+  ]);
 
   let businessTripsExcessExpensesAmount = 0;
   businessTrips.map(summary => {
@@ -137,6 +158,7 @@ export async function calculateTaxAmounts(
     salaryExcessExpensesAmount +
     reserves.amount +
     nontaxableLinkage.amount +
+    securitiesFairValue.amount +
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;
 
@@ -165,6 +187,7 @@ export async function calculateTaxAmounts(
     salaryExcessExpensesAmount,
     reserves,
     nontaxableLinkage,
+    securitiesFairValue,
     taxableIncomeAmount,
     taxRate,
     specialTaxableIncome,

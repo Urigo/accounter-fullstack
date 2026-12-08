@@ -19,6 +19,7 @@ import { calculateSecurityPosition, isOpenPosition } from '../helpers/security-p
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../providers/security-execution-charges.provider.js';
+import { SecurityPricesProvider } from '../providers/security-prices.provider.js';
 import type { ForeignSecuritiesModule, SecurityHoldingProto } from '../types.js';
 
 /**
@@ -197,6 +198,31 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
       }
       return updated;
     },
+    upsertSecurityPrice: async (_, { businessId, date, price, currency }, { injector }) => {
+      if (!Number.isFinite(price) || price < 0) {
+        throw new GraphQLError('A security price must be a non-negative number');
+      }
+      const securityBusiness = await injector
+        .get(SecurityBusinessesProvider)
+        .getSecurityBusinessByIdLoader.load(businessId);
+      if (!securityBusiness) {
+        throw new GraphQLError(`Business ID="${businessId}" is not a security`);
+      }
+      await injector
+        .get(SecurityPricesProvider)
+        .upsertPrice({ securityBusinessId: businessId, date, price, currency });
+      return securityBusiness;
+    },
+    deleteSecurityPrice: async (_, { businessId, date }, { injector }) => {
+      const securityBusiness = await injector
+        .get(SecurityBusinessesProvider)
+        .getSecurityBusinessByIdLoader.load(businessId);
+      if (!securityBusiness) {
+        throw new GraphQLError(`Business ID="${businessId}" is not a security`);
+      }
+      await injector.get(SecurityPricesProvider).deletePrice(businessId, date);
+      return securityBusiness;
+    },
   },
   PaginatedSecurityExecutions: {
     nodes: executionsPage => executionsPage.nodes,
@@ -288,6 +314,13 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     isForeign: securityBusiness => securityBusiness.is_foreign,
     issuerCountryCode: securityBusiness => securityBusiness.issuer_country_code,
     isTradable: securityBusiness => securityBusiness.is_tradable,
+    prices: async (securityBusiness, _, { injector }) =>
+      injector.get(SecurityPricesProvider).getPricesByBusinessIdLoader.load(securityBusiness.id),
+  },
+  SecurityPrice: {
+    id: price => price.id,
+    date: price => price.date,
+    price: price => formatFinancialAmount(Number(price.price), price.currency),
   },
   SecurityIdentifier: {
     id: identifier => identifier.id,

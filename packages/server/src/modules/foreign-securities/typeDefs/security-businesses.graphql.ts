@@ -38,6 +38,24 @@ export default gql`
     updateSecurityBusinessTradability(businessId: UUID!, isTradable: Boolean!): SecurityBusiness!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Set a security's market price per unit on a date (usually 31/12, from the bank's year-end statement), replacing any price already set for that date. The year-end securities fair value charge measures Marketable holdings at it; regenerate that charge to apply the change "
+    upsertSecurityPrice(
+      businessId: UUID!
+      date: TimelessDate!
+      price: Float!
+      currency: Currency!
+    ): SecurityBusiness! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Remove a security's price on a date "
+    deleteSecurityPrice(businessId: UUID!, date: TimelessDate!): SecurityBusiness!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  " A security's market price per unit on a date, entered by hand "
+  type SecurityPrice {
+    id: UUID!
+    date: TimelessDate!
+    price: FinancialAmount!
   }
 
   " Which securities, over what period, of what kind. The three identity filters (securityBusinessIds, isins, symbols) union with each other — they are three ways of naming the same axis — while dates and types narrow on top. Naming none of them means every security the tenant has "
@@ -158,6 +176,8 @@ export default gql`
     issuerCountryCode: String
     " Marketable (true) or Long-Term Investments (false): picks which of its securities account's tax categories its holding is booked to "
     isTradable: Boolean!
+    " Market prices entered for the security, newest first "
+    prices: [SecurityPrice!]!
   }
 
   " One source's name for a security "
