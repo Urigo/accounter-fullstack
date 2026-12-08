@@ -22,6 +22,11 @@ export type TransferOrderAddress = {
 
 export type BusinessDetailsPlan = {
   /**
+   * The address line as an earlier run of this step wrote it, with the bank's zero padding, when the
+   * business still has exactly that: it is replaced by the clean line without asking.
+   */
+  paddedAddress: string | null;
+  /**
    * The fields to write without asking: the bank's address, when the business has none, and the
    * bank's country, when the business has the placeholder. Null when there is nothing to write.
    */
@@ -55,12 +60,16 @@ export function transferOrderAddressLine(order: TransferOrderAddress): string | 
  * numbers with make no difference.
  */
 export function normalizeAddressPart(value: string | null | undefined): string {
-  return (value ?? '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .replace(/\b0+(\d)/g, '$1')
-    .trim()
-    .replace(/\s+/g, ' ');
+  return (
+    (value ?? '')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .replace(/\b0+(\d)/g, '$1')
+      .split(/\s+/)
+      // a building number of only zeros is the bank saying there is none
+      .filter(word => word !== '' && word !== '0')
+      .join(' ')
+  );
 }
 
 /** Words in any order: "Bryant St 355" is the same line as "355 Bryant St". */
@@ -91,6 +100,16 @@ export function planBusinessDetailsFromTransferOrder(
   };
 
   const fill: Partial<BusinessAddressDetails> = {};
+  // Earlier runs wrote the line with the bank's padding ("MAIN ST 00042"): that is ours to clean
+  const paddedLine =
+    [clean(order.street), clean(order.buildingNumber)].filter(Boolean).join(' ') || null;
+  const paddedAddress =
+    paddedLine && bank.address && current.address === paddedLine && paddedLine !== bank.address
+      ? paddedLine
+      : null;
+  if (paddedAddress) {
+    fill.address = bank.address;
+  }
   if (!current.address && !current.city && !current.zipCode) {
     if (bank.address) fill.address = bank.address;
     if (bank.city) fill.city = bank.city;
@@ -108,6 +127,7 @@ export function planBusinessDetailsFromTransferOrder(
   const countryDiffers = bank.country !== null && after.country !== bank.country;
 
   return {
+    paddedAddress,
     fill: Object.keys(fill).length > 0 ? fill : null,
     override:
       addressDiffers || countryDiffers

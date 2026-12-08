@@ -798,15 +798,17 @@ describe('runManualAutomations', () => {
       beneficiary_building_number: '00575',
       beneficiary_city: 'SAN FRANCISCO',
       beneficiary_zip_code: '94105',
+      beneficiary_country: 'UNITED STATES',
       beneficiary_country_code: 'USA',
     };
     const candidates = [
-      // nothing typed yet: filled, country included
+      // nothing typed yet: filled, country included, read from the bank's name for it
       {
         business_id: 'empty',
         order_id: 'order-1',
         owner_id: 'owner-1',
         ...order,
+        beneficiary_country_code: null,
         business_address: null,
         business_city: null,
         business_zip_code: null,
@@ -878,12 +880,20 @@ describe('runManualAutomations', () => {
     expect(fillBusinessDetailsFromTransferOrder.mock.calls.map(([params]) => params)).toEqual([
       {
         businessId: 'empty',
+        paddedAddress: null,
         address: 'MARKET ST 575',
         city: 'SAN FRANCISCO',
         zipCode: '94105',
         country: 'USA',
       },
-      { businessId: 'typed', address: null, city: null, zipCode: null, country: 'USA' },
+      {
+        businessId: 'typed',
+        paddedAddress: null,
+        address: null,
+        city: null,
+        zipCode: null,
+        country: 'USA',
+      },
     ]);
     expect(events.filter(event => event.__typename === 'BusinessDetailsOverrideProposed')).toEqual([
       {

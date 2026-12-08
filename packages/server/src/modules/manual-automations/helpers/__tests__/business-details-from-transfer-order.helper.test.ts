@@ -36,6 +36,10 @@ describe('normalizeAddressPart', () => {
     expect(normalizeAddressPart('  Example   Ave., 0042 ')).toBe('example ave 42');
   });
 
+  it('drops a building number of only zeros', () => {
+    expect(normalizeAddressPart('EXAMPLE BANK 00000')).toBe(normalizeAddressPart('Example Bank'));
+  });
+
   it('keeps letters of any script', () => {
     expect(normalizeAddressPart('הרקמים 26')).toBe('הרקמים 26');
   });
@@ -44,6 +48,7 @@ describe('normalizeAddressPart', () => {
 describe('planBusinessDetailsFromTransferOrder', () => {
   it('fills an empty address and the placeholder country, with nothing left to ask', () => {
     expect(planBusinessDetailsFromTransferOrder(EMPTY, ORDER)).toEqual({
+      paddedAddress: null,
       fill: { address: 'EXAMPLE AVE 42', city: 'SPRINGFIELD', zipCode: '12345', country: 'USA' },
       override: null,
     });
@@ -71,7 +76,7 @@ describe('planBusinessDetailsFromTransferOrder', () => {
       { address: '42 Example Ave', city: 'Springfield', zipCode: '12345', country: 'GAB' },
       ORDER,
     );
-    expect(plan).toEqual({ fill: { country: 'USA' }, override: null });
+    expect(plan).toEqual({ paddedAddress: null, fill: { country: 'USA' }, override: null });
   });
 
   it('proposes, rather than replaces, a real country that differs', () => {
@@ -89,7 +94,7 @@ describe('planBusinessDetailsFromTransferOrder', () => {
       { address: 'Example Ave 42', city: 'Springfield', zipCode: '99999', country: 'USA' },
       { ...ORDER, zipCode: null },
     );
-    expect(plan).toEqual({ fill: null, override: null });
+    expect(plan).toEqual({ paddedAddress: null, fill: null, override: null });
   });
 
   it('leaves the country alone when the bank country did not resolve', () => {
@@ -99,6 +104,26 @@ describe('planBusinessDetailsFromTransferOrder', () => {
       city: 'SPRINGFIELD',
       zipCode: '12345',
     });
+    expect(plan.override).toBeNull();
+  });
+
+  it('cleans the zero-padded line an earlier run wrote, without asking', () => {
+    const plan = planBusinessDetailsFromTransferOrder(
+      { address: 'EXAMPLE AVE 00042', city: 'SPRINGFIELD', zipCode: '12345', country: 'USA' },
+      ORDER,
+    );
+    expect(plan).toEqual({
+      paddedAddress: 'EXAMPLE AVE 00042',
+      fill: { address: 'EXAMPLE AVE 42' },
+      override: null,
+    });
+  });
+
+  it('does not ask about the zero padding alone', () => {
+    const plan = planBusinessDetailsFromTransferOrder(
+      { address: 'Example Bank 0', city: 'SPRINGFIELD', zipCode: '12345', country: 'USA' },
+      { ...ORDER, street: 'EXAMPLE BANK', buildingNumber: '00000' },
+    );
     expect(plan.override).toBeNull();
   });
 });
