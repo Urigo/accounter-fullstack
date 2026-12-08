@@ -97,7 +97,7 @@ granting `BYPASSRLS` to the app's role: both switch off tenant isolation for the
 The server admin creates it once. Connect as the admin, with the certificate checked:
 
 ```sh
-docker run --rm -it postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411 psql \
+docker run --rm -it postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa psql \
   "host=<server>.postgres.database.azure.com dbname=<database> user=<admin-user> sslmode=verify-full sslrootcert=system"
 ```
 

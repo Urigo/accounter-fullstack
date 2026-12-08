@@ -40,7 +40,7 @@ COMPOSE_FILE="$REPO_ROOT/docker/docker-compose.dev.yml"
 COPY_NAME_PATTERN='^accounter_prod_[0-9]{8}_[0-9]{4}$'
 # Pinned by digest, not a tag: this image receives the production password and every row, and a
 # tag can be moved to other code. Renovate updates the digest (renovate.json, customManagers).
-PG_CLIENT_IMAGE="postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
+PG_CLIENT_IMAGE="postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa"
 
 die() {
   echo "error: $*" >&2
