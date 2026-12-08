@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unused-expressions -- used by codegen */
-import { createElement, useCallback } from 'react';
+import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMutation, type OperationResult } from 'urql';
-import { SecuritiesSettingsMissingNotice } from '@/components/charges/securities-settings-missing-notice.js';
 import { ChargeLink } from '@/components/common/buttons/charge-link.js';
+import { ROUTES } from '@/router/routes.js';
 import {
   GenerateBankDepositsRevaluationChargeDocument,
   GenerateDepreciationChargeDocument,
@@ -253,7 +253,18 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
             if (settingsMissing) {
               toast.error('Securities settings needed', {
                 id: notificationId,
-                description: createElement(SecuritiesSettingsMissingNotice, settingsMissing),
+                description: settingsMissing.message,
+                // a new tab, so the screen that asked stays as it was and the charge can be
+                // generated again from it once the settings are saved
+                action: {
+                  label: 'Open settings',
+                  onClick: () =>
+                    window.open(
+                      ROUTES.BUSINESSES.DETAIL_TAB(settingsMissing.ownerId, 'admin'),
+                      '_blank',
+                      'noopener',
+                    ),
+                },
                 duration: 100_000,
                 closeButton: true,
               });

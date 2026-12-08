@@ -153,13 +153,16 @@ describe('useGenerateFinancialCharge missing securities settings', () => {
     expect(toastMock.error).toHaveBeenCalledTimes(1);
     const [title, options] = toastMock.error.mock.calls[0] as [
       string,
-      { description: React.ReactElement<{ message: string; ownerId: string }> },
+      { description: string; action: { label: string; onClick: () => void } },
     ];
     expect(title).toBe('Securities settings needed');
-    expect(options.description.props).toEqual({
-      message: 'Choose the fair value tax categories in the Securities settings.',
-      ownerId,
-    });
+    expect(options.description).toBe(
+      'Choose the fair value tax categories in the Securities settings.',
+    );
+    expect(options.action.label).toBe('Open settings');
+    const openMock = vi.spyOn(window, 'open').mockImplementation(() => null);
+    options.action.onClick();
+    expect(openMock).toHaveBeenCalledWith(`/businesses/${ownerId}?tab=admin`, '_blank', 'noopener');
     expect(mutate).toHaveBeenCalledTimes(2);
     expect(second).toBe(true);
   });
