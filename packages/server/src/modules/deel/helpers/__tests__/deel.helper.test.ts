@@ -1388,6 +1388,21 @@ describe('getDeelInvoiceRecordChanges', () => {
     });
   });
 
+  it('stores the billing type of a record stored without one', () => {
+    const { invoice, record } = storedInvoice({ billing_type: 'FEE' }, { billing_type: null });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toEqual({
+      id: 'invoice-1',
+      billingType: 'FEE',
+    });
+  });
+
+  it('finds no change when the billing type is the stored one', () => {
+    const { invoice, record } = storedInvoice({ billing_type: 'FEE' }, { billing_type: 'FEE' });
+
+    expect(getDeelInvoiceRecordChanges(record, invoice)).toBeNull();
+  });
+
   it('sets a new payment date', () => {
     const { invoice, record } = storedInvoice({ paid_at: '2025-12-03T08:00:00.000Z' });
 

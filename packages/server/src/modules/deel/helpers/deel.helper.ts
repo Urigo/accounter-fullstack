@@ -42,13 +42,13 @@ import type {
   IInsertDeelInvoiceRecordsParams,
   IUpdateDeelInvoiceRecordsParams,
 } from '../types.js';
+import { billsWorker, NON_WORKER_BILLING_TYPES } from './billing-types.js';
 import {
   insertDeelMiscExpenses,
   PREPAID_BILLING_CONTRACT_TYPE,
   type DeelBookkeepingSettings,
   type DeelMiscExpense,
 } from './deel-bookkeeping.helper.js';
-import { isFeeContractType } from './fee-contract-types.js';
 
 /**
  * The Deel business of a tenant whose Deel integration has none set: the one the Deel documents
@@ -167,7 +167,7 @@ export async function getDeelEmployeeId(
       return true;
     });
     // a Deel fee billed on a worker's contract is not that worker's cost
-    if (matchingRecord?.contract_id && !isFeeContractType(matchingRecord.contract_type)) {
+    if (matchingRecord?.contract_id && billsWorker(matchingRecord.billing_type)) {
       employeeId = await injector
         .get(DeelContractsProvider)
         .getEmployeeIDByContractIdLoader.load(matchingRecord.contract_id);
@@ -319,6 +319,21 @@ function nullifyEmptyStrings(raw: string | null) {
   return raw === '' ? null : raw;
 }
 
+/**
+ * Breakdown contract types of Deel's own fees. Their rows may carry a worker's `contract_id`, but
+ * they are not that worker's cost and their contractor fields are blank or placeholders.
+ */
+const FEE_CONTRACT_TYPES: readonly string[] = [
+  'payment_processing_fee',
+  'eor_management_fee',
+  'ic_contract_fees',
+  'unknown',
+];
+
+function isFeeContractType(contractType: string): boolean {
+  return FEE_CONTRACT_TYPES.includes(contractType);
+}
+
 function nullifyFeeInvoices(contractType: string, contractId: string | null): string | null {
   if (isFeeContractType(contractType)) {
     return null;
@@ -427,9 +442,6 @@ const MONTH_ABBREVIATIONS = [
   'Nov',
   'Dec',
 ] as const;
-
-/** Invoice billing types that bill no worker */
-const NON_WORKER_BILLING_TYPES: readonly string[] = ['FEE', 'RESERVE', 'PREPAID_BILLING'];
 
 /**
  * Whether a breakdown row is one of Deel's own fees (a platform, processing, management or
@@ -553,7 +565,7 @@ function isSameAmount(stored: string | null, received: string | null | undefined
 }
 
 /**
- * The update that brings a stored Deel invoice record's status and amounts in line with the
+ * The update that brings a stored Deel invoice record's status, amounts and billing type in line with the
  * invoice Deel returns now, or null when they already are. Only the fields that changed are set.
  */
 export function getDeelInvoiceRecordChanges(
@@ -589,6 +601,10 @@ export function getDeelInvoiceRecordChanges(
   }
   if (record.is_overdue !== invoice.is_overdue) {
     changes.isOverdue = invoice.is_overdue;
+  }
+  // a record stored before the billing type was, or one Deel has reclassified since
+  if (invoice.billing_type && record.billing_type !== invoice.billing_type) {
+    changes.billingType = invoice.billing_type;
   }
 
   return Object.keys(changes).length > 0 ? { id: record.id, ...changes } : null;

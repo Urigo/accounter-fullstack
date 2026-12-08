@@ -13,5 +13,9 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @deprecated(reason: "Use runManualAutomations")
+    "Stores the billing type Deel gives each recorded Deel invoice issued since issuedFrom, recording no new invoice. Returns the charges whose Deel bookings change, to regenerate"
+    backfillDeelBillingTypes(issuedFrom: TimelessDate!): [Charge!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 `;
