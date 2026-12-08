@@ -360,7 +360,7 @@ __metadata:
     "@ai-sdk/anthropic": "npm:4.0.107"
     "@envelop/core": "npm:5.6.1"
     "@envelop/graphql-modules": "npm:9.2.1"
-    "@graphql-hive/yoga": "npm:0.51.0"
+    "@graphql-hive/yoga": "npm:0.52.0"
     "@graphql-tools/utils": "npm:13.2.2"
     "@graphql-yoga/plugin-defer-stream": "npm:3.24.6"
     "@opentelemetry/api": "npm:1.10.0"
@@ -2691,6 +2691,26 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@graphql-hive/core@npm:0.25.1":
+  version: 0.25.1
+  resolution: "@graphql-hive/core@npm:0.25.1"
+  dependencies:
+    "@graphql-hive/logger": "npm:^1.1.1"
+    "@graphql-hive/signal": "npm:^3.0.0"
+    "@graphql-tools/utils": "npm:^13.2.3"
+    "@whatwg-node/fetch": "npm:^0.12.1"
+    async-retry: "npm:^1.3.3"
+    events: "npm:^3.3.0"
+    js-md5: "npm:0.8.3"
+    lodash.sortby: "npm:^4.7.0"
+    tiny-lru: "npm:^11.4.7"
+    tslib: "npm:^2.8.1"
+  peerDependencies:
+    graphql: ^16.0.0 || ^17.0.0
+  checksum: 10c0/9c4a1e2cb128d48a54bdf58b885c15721e68fd6e0a223caaa53454fcc69cfcadd5a5aeef40dced276b13a1a8c06e8b1fb22eba30ac8d9c9ba95eb292ec1e9583
+  languageName: node
+  linkType: hard
+
 "@graphql-hive/importer@npm:^2.0.0":
   version: 2.0.0
   resolution: "@graphql-hive/importer@npm:2.0.0"
@@ -2790,16 +2810,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-hive/yoga@npm:0.51.0":
-  version: 0.51.0
-  resolution: "@graphql-hive/yoga@npm:0.51.0"
+"@graphql-hive/yoga@npm:0.52.0":
+  version: 0.52.0
+  resolution: "@graphql-hive/yoga@npm:0.52.0"
   dependencies:
-    "@graphql-hive/core": "npm:0.25.0"
+    "@graphql-hive/core": "npm:0.25.1"
     "@graphql-hive/logger": "npm:^1.1.1"
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
-    graphql-yoga: ^5.24.4 || ^6.0.1
-  checksum: 10c0/a8c4cc00ece9955823a7cc0f1323f37fac9d5d12a0ec1d584002b68e058619b7da074ac346aa95faf6fb7ab121e9aa6392b3f1711ddf40abd7510d799e04f2d0
+    graphql-yoga: ^6.0.1
+  checksum: 10c0/9a2c60d308f108c9bdf7fd98a7f3692362e7619ec74e3f5f19c0fbc2b58f4c91a3522e24e2bae8b9d95fede22c4fa8634c988ea4182744e5f019f9dcc6a43f3c
   languageName: node
   linkType: hard
 
