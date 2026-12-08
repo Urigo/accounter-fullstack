@@ -9,21 +9,24 @@ import { foreignSecuritiesResolvers } from './resolvers/foreign-securities.resol
 import { securityBankBalancesResolvers } from './resolvers/security-bank-balances.resolver.js';
 import { securityBusinessesResolvers } from './resolvers/security-businesses.resolver.js';
 import { securityMarketPricesResolvers } from './resolvers/security-market-prices.resolver.js';
+import { securityYearEndPricesResolvers } from './resolvers/security-year-end-prices.resolver.js';
 import foreignSecurities from './typeDefs/foreign-securities.graphql.js';
 import securityBankBalances from './typeDefs/security-bank-balances.graphql.js';
 import securityBusinesses from './typeDefs/security-businesses.graphql.js';
+import securityYearEndPrices from './typeDefs/security-year-end-prices.graphql.js';
 
 const __dirname = import.meta.dirname;
 
 export const foreignSecuritiesModule = createModule({
   id: 'foreignSecurities',
   dirname: __dirname,
-  typeDefs: [foreignSecurities, securityBusinesses, securityBankBalances],
+  typeDefs: [foreignSecurities, securityBusinesses, securityBankBalances, securityYearEndPrices],
   resolvers: [
     foreignSecuritiesResolvers,
     securityBusinessesResolvers,
     securityBankBalancesResolvers,
     securityMarketPricesResolvers,
+    securityYearEndPricesResolvers,
   ],
   providers: () => [
     ForeignSecuritiesProvider,

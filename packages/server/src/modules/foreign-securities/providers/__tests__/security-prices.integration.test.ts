@@ -172,4 +172,37 @@ describe('SecurityPricesProvider', () => {
       }),
     ).rejects.toThrow();
   });
+
+  it('sets and removes several prices of a date at once', async () => {
+    const provider = createProvider();
+    await provider.upsertPrice({
+      securityBusinessId: OTHER_SECURITY_ID,
+      date: YEAR_END,
+      price: 50,
+      currency: Currency.Usd,
+    });
+
+    await provider.setPrices(YEAR_END, [
+      { securityBusinessId: SECURITY_ID, price: 120.5, currency: Currency.Usd },
+      { securityBusinessId: OTHER_SECURITY_ID, price: null, currency: Currency.Usd },
+    ]);
+
+    const prices = await createProvider().getPricesByOwnerAndDate(TEST_OWNER_ID, YEAR_END);
+    expect([...prices.keys()]).toEqual([SECURITY_ID]);
+    expect(Number(prices.get(SECURITY_ID)!.price)).toBe(120.5);
+  });
+
+  it('writes none of the prices when one of them fails', async () => {
+    const provider = createProvider();
+
+    await expect(
+      provider.setPrices(YEAR_END, [
+        { securityBusinessId: SECURITY_ID, price: 120, currency: Currency.Usd },
+        { securityBusinessId: OTHER_SECURITY_ID, price: -1, currency: Currency.Usd },
+      ]),
+    ).rejects.toThrow();
+
+    const prices = await createProvider().getPricesByOwnerAndDate(TEST_OWNER_ID, YEAR_END);
+    expect(prices.size).toBe(0);
+  });
 });

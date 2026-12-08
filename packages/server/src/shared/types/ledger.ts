@@ -75,6 +75,11 @@ export interface LedgerRecordsProto {
   errors: string[];
   /** Securities tax categories the tenant has yet to configure for this charge's ledger */
   missingSecuritiesTaxCategories?: SecuritiesTaxCategoryKey[];
+  /**
+   * Marketable securities held at the end of `year` that have no year-end price, which the
+   * securities fair value charge needs to measure them
+   */
+  missingSecurityPrices?: { year: number; count: number };
 }
 
 /**
