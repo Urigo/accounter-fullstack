@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FinancialChargeEnum,
+  getSecuritiesSettingsMissing,
   useGenerateFinancialCharge,
 } from '../use-generate-financial-charge.js';
 
@@ -103,5 +104,81 @@ describe('useGenerateFinancialCharge dedupe', () => {
     });
 
     expect(mutate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useGenerateFinancialCharge missing securities settings', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  const settingsMissingResult = (ownerId: string) => ({
+    error: {
+      graphQLErrors: [
+        {
+          message: 'Choose the fair value tax categories in the Securities settings.',
+          extensions: {
+            code: 'SECURITIES_SETTINGS_MISSING',
+            ownerId,
+            missingTaxCategories: ['FOREIGN_SECURITIES_FAIR_VALUE_GAIN'],
+          },
+        },
+      ],
+    },
+  });
+
+  it('explains the rejection with a link to the settings, and lets it be retried at once', async () => {
+    const ownerId = 'owner-4';
+    const mutate = vi
+      .fn()
+      .mockResolvedValueOnce(settingsMissingResult(ownerId))
+      .mockResolvedValueOnce(anyChargeResult);
+    const hook = await renderHook(mutate);
+    const variables = { ownerId, date: '2026-12-31' as const };
+
+    let first: boolean | undefined;
+    let second: boolean | undefined;
+    await act(async () => {
+      first = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.SecuritiesFairValue,
+        ...variables,
+      });
+      second = await hook().generateFinancialCharge({
+        type: FinancialChargeEnum.SecuritiesFairValue,
+        ...variables,
+      });
+    });
+
+    expect(first).toBe(false);
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    const [title, options] = toastMock.error.mock.calls[0] as [
+      string,
+      { description: React.ReactElement<{ message: string; ownerId: string }> },
+    ];
+    expect(title).toBe('Securities settings needed');
+    expect(options.description.props).toEqual({
+      message: 'Choose the fair value tax categories in the Securities settings.',
+      ownerId,
+    });
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(second).toBe(true);
+  });
+});
+
+describe('getSecuritiesSettingsMissing', () => {
+  it('ignores other errors, and one without an owner', () => {
+    expect(getSecuritiesSettingsMissing({ error: undefined })).toBeNull();
+    expect(
+      getSecuritiesSettingsMissing({
+        error: { graphQLErrors: [{ message: 'locked', extensions: {} }] } as never,
+      }),
+    ).toBeNull();
+    expect(
+      getSecuritiesSettingsMissing({
+        error: {
+          graphQLErrors: [{ message: 'x', extensions: { code: 'SECURITIES_SETTINGS_MISSING' } }],
+        } as never,
+      }),
+    ).toBeNull();
   });
 });

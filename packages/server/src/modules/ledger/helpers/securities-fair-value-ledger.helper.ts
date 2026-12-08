@@ -1,6 +1,12 @@
+import { GraphQLError } from 'graphql';
+import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
 import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
+import {
+  securitiesTaxCategoryLabel,
+  type SecuritiesTaxCategoryIds,
+} from '../../admin-context/helpers/securities-context.helper.js';
 import {
   calculateFifoHolding,
   type CostBasisExecution,
@@ -32,6 +38,52 @@ export function fairValueYearOfDescription(description: string | null): number |
 /** The charge description `generateSecuritiesFairValueCharge` creates, carrying the year */
 export function fairValueChargeDescription(year: number): string {
   return `Securities fair value charge for ${year}`;
+}
+
+/** The securities settings a fair value charge books to: the charge is tagged with the first */
+export const FAIR_VALUE_TAX_CATEGORY_KEYS = [
+  'FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT',
+  'FOREIGN_SECURITIES_FAIR_VALUE_GAIN',
+  'FOREIGN_SECURITIES_FAIR_VALUE_LOSS',
+] as const satisfies readonly SecuritiesTaxCategoryKey[];
+
+/**
+ * The `extensions.code` of the error a financial charge mutation throws when the owner's
+ * securities settings lack a tax category it books to. The client keys its "open the settings"
+ * notice on it, so keep the two in step.
+ */
+export const SECURITIES_SETTINGS_MISSING_CODE = 'SECURITIES_SETTINGS_MISSING';
+
+/** The fair value tax categories the owner's securities settings have not set */
+export function missingFairValueTaxCategories(
+  taxCategories: SecuritiesTaxCategoryIds,
+): SecuritiesTaxCategoryKey[] {
+  return FAIR_VALUE_TAX_CATEGORY_KEYS.filter(key => !taxCategories[key]);
+}
+
+/**
+ * Why a fair value charge cannot be generated yet, for the person who asked: which settings are
+ * missing and where to set them. `extensions` carries the owner and the missing keys, so the client
+ * can link to the owner's securities settings.
+ */
+export function securitiesSettingsMissingError(
+  ownerId: string,
+  missingKeys: readonly SecuritiesTaxCategoryKey[],
+): GraphQLError {
+  const labels = missingKeys.map(key => `"${securitiesTaxCategoryLabel(key)}"`);
+  const list =
+    labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0];
+  const noun = labels.length > 1 ? 'tax categories' : 'tax category';
+  return new GraphQLError(
+    `The securities fair value charge can't be generated yet: choose the ${list} ${noun} in the Securities settings, on the business's Admin tab.`,
+    {
+      extensions: {
+        code: SECURITIES_SETTINGS_MISSING_CODE,
+        ownerId,
+        missingTaxCategories: [...missingKeys],
+      },
+    },
+  );
 }
 
 /** The day the fair value is measured on, and the day it is reversed on */

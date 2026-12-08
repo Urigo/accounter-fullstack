@@ -8,6 +8,9 @@ import {
   fairValueDates,
   fairValueYearOfDescription,
   measureSecuritiesFairValue,
+  missingFairValueTaxCategories,
+  SECURITIES_SETTINGS_MISSING_CODE,
+  securitiesSettingsMissingError,
   type SecurityFairValueInput,
 } from '../securities-fair-value-ledger.helper.js';
 
@@ -399,5 +402,47 @@ describe('buildFairValueLedgerEntries', () => {
     expect(entries).toHaveLength(2);
     expect(entries[0]!.localCurrencyDebitAmount1).toBeCloseTo(100, 6);
     expect(entries[0]!.currencyRate).toBe(1);
+  });
+});
+
+describe('missing fair value settings', () => {
+  it('lists the fair value tax categories not set', () => {
+    expect(missingFairValueTaxCategories({})).toEqual([
+      'FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT',
+      'FOREIGN_SECURITIES_FAIR_VALUE_GAIN',
+      'FOREIGN_SECURITIES_FAIR_VALUE_LOSS',
+    ]);
+    expect(
+      missingFairValueTaxCategories({
+        FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: 'a',
+        FOREIGN_SECURITIES_FAIR_VALUE_LOSS: 'c',
+      }),
+    ).toEqual(['FOREIGN_SECURITIES_FAIR_VALUE_GAIN']);
+  });
+
+  it('names what is missing and where to set it, and carries the owner for a link', () => {
+    const error = securitiesSettingsMissingError('owner-1', [
+      'FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT',
+      'FOREIGN_SECURITIES_FAIR_VALUE_GAIN',
+      'FOREIGN_SECURITIES_FAIR_VALUE_LOSS',
+    ]);
+    expect(error.message).toBe(
+      'The securities fair value charge can\'t be generated yet: choose the "Fair value adjustment of marketable securities", "Unrealized gain from fair value of marketable securities" and "Unrealized loss from fair value of marketable securities" tax categories in the Securities settings, on the business\'s Admin tab.',
+    );
+    expect(error.extensions).toEqual({
+      code: SECURITIES_SETTINGS_MISSING_CODE,
+      ownerId: 'owner-1',
+      missingTaxCategories: [
+        'FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT',
+        'FOREIGN_SECURITIES_FAIR_VALUE_GAIN',
+        'FOREIGN_SECURITIES_FAIR_VALUE_LOSS',
+      ],
+    });
+  });
+
+  it('uses the singular for one missing category', () => {
+    expect(
+      securitiesSettingsMissingError('owner-1', ['FOREIGN_SECURITIES_FAIR_VALUE_LOSS']).message,
+    ).toContain('choose the "Unrealized loss from fair value of marketable securities" tax category in');
   });
 });
