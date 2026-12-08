@@ -1,13 +1,17 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { TimelessDateString } from '@/helpers/index.js';
+import { useBusinessYearRange, type YearBounds } from '@/hooks/use-business-year-range.js';
 
 const YEAR_PARAM = 'year';
 const ALL_YEARS = 'all';
 
-/** The years a `?year=` may name: anything outside is a typo, not a view */
-export const MIN_ENTITY_YEAR = 1900;
-export const MAX_ENTITY_YEAR = 2999;
+/**
+ * The years a `?year=` may name: anything outside is a typo, not a view. Not the picker's bounds,
+ * which are the business's years (see {@link useEntityYear}).
+ */
+const MIN_URL_YEAR = 1900;
+const MAX_URL_YEAR = 2999;
 
 /** A calendar year, or every year */
 export type EntityYear = number | typeof ALL_YEARS;
@@ -35,12 +39,24 @@ function parseYear(value: string | null): EntityYear | null {
     return null;
   }
   const year = Number(value);
-  return year >= MIN_ENTITY_YEAR && year <= MAX_ENTITY_YEAR ? year : null;
+  return year >= MIN_URL_YEAR && year <= MAX_URL_YEAR ? year : null;
 }
+
+/** Overrides of the business's default year range: either side, or both */
+export type EntityYearOptions = Partial<YearBounds>;
 
 /**
  * Year filter of an entity detail page, kept in the `?year=YYYY|all` search param so a view is
  * linkable. A missing or invalid value resolves to `defaultYear` without rewriting the URL.
+ *
+ * The years offered run from the business's first year to the current one
+ * ({@link useBusinessYearRange}); `options` replaces either side, e.g. `maxYear: currentYear + 5`
+ * for a view of the future. A numeric `defaultYear` is clamped into that range.
+ *
+ * A `?year=` outside the range is still honoured, so a linked view never silently changes and
+ * history from before the business's first year stays reachable. The returned `minYear` /
+ * `maxYear` are widened to include it while it is selected, so the picker lists it: they are the
+ * bounds to hand to {@link EntityYearFilter}.
  *
  * `range` is the year's first and last day, or null for all years.
  * `setYear` only touches `year`: other search params (`tab` included) and the pathname are kept, so
@@ -49,14 +65,26 @@ function parseYear(value: string | null): EntityYear | null {
  * `setYear` changes identity whenever the search params change, so don't use it as a stable
  * dependency of an effect.
  */
-export function useEntityYear(defaultYear: EntityYear): {
+export function useEntityYear(
+  defaultYear: EntityYear,
+  options: EntityYearOptions = {},
+): {
   year: EntityYear;
   setYear: (year: EntityYear) => void;
   range: EntityYearRange | null;
+  minYear: number;
+  maxYear: number;
 } {
   const [searchParams, setSearchParams] = useSearchParams();
+  const businessYears = useBusinessYearRange();
 
-  const year = parseYear(searchParams.get(YEAR_PARAM)) ?? defaultYear;
+  const minYear = options.minYear ?? businessYears.minYear;
+  // An override that crosses the other side must not leave an empty range
+  const maxYear = Math.max(options.maxYear ?? businessYears.maxYear, minYear);
+
+  const year =
+    parseYear(searchParams.get(YEAR_PARAM)) ??
+    (defaultYear === ALL_YEARS ? ALL_YEARS : clampYear(defaultYear, minYear, maxYear));
   const range = useMemo(() => getEntityYearRange(year), [year]);
 
   const setYear = useCallback(
@@ -73,5 +101,16 @@ export function useEntityYear(defaultYear: EntityYear): {
     [setSearchParams],
   );
 
-  return { year, setYear, range };
+  return {
+    year,
+    setYear,
+    range,
+    minYear: year === ALL_YEARS ? minYear : Math.min(minYear, year),
+    maxYear: year === ALL_YEARS ? maxYear : Math.max(maxYear, year),
+  };
+}
+
+/** `year`, moved to the nearest end of `[minYear, maxYear]` when it is outside */
+export function clampYear(year: number, minYear: number, maxYear: number): number {
+  return Math.min(Math.max(year, minYear), maxYear);
 }
