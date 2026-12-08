@@ -33,6 +33,7 @@ import {
 } from './merge-charges-by-reference.helper.js';
 import { buildDeelPaymentMergePlans } from './merge-deel-payments.helper.js';
 import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
+import { buildTransferOrderDocumentMergePlans } from './merge-transfer-order-documents.helper.js';
 
 export type ManualAutomationEventProto =
   | ({ __typename: 'ManualAutomationStepStatus' } & ManualAutomationStepStatus)
@@ -142,6 +143,8 @@ export async function* runManualAutomations(
     ['MERGE_CHARGES_BY_REFERENCE', mergeChargesByReference],
     ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
     ['ASSIGN_TRANSFER_ORDER_COUNTERPARTIES', assignTransferOrderCounterparties],
+    // after the assignment, so the invoices are checked against the counterparty it set
+    ['MERGE_TRANSFER_ORDER_DOCUMENTS', mergeTransferOrderDocuments],
     // after the assignment, so the businesses it just matched get their details too
     ['FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS', fillBusinessDetailsFromTransferOrders],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
@@ -250,6 +253,57 @@ async function* mergeDeelPaymentCharges(
     skipped,
     executeMergePlanInTransaction,
   );
+}
+
+/**
+ * Merges the charges of the invoices a bank transfer names (by serial number, in its reference or
+ * payment details) into the charge of the transfer, when they add up to the amount sent. See
+ * `buildTransferOrderDocumentMergePlans` for when a transfer is left alone.
+ */
+async function* mergeTransferOrderDocuments(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const provider = injector.get(ManualAutomationsProvider);
+  const orders = await provider.getTransferOrdersForDocumentMatch({ ownerId });
+  if (orders.length === 0) {
+    return { affectedCount: 0, errors: [] };
+  }
+  const documents = await provider.getUnpaidDocumentsForTransferMatch({ ownerId });
+  const { plans, skipped } = buildTransferOrderDocumentMergePlans(
+    orders,
+    documents.flatMap(document =>
+      document.charge_id && document.serial_number
+        ? [
+            {
+              ...document,
+              charge_id: document.charge_id,
+              serial_number: document.serial_number,
+              currency_code: document.currency_code ?? null,
+            },
+          ]
+        : [],
+    ),
+  );
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  // The merged charges hold documents only: describe them by their documents
+  const documentRows: SnapshotTransaction[] = documents.flatMap(document =>
+    document.charge_id && document.document_date && document.currency_code
+      ? [
+          {
+            charge_id: document.charge_id,
+            event_date: document.document_date as TimelessDateString,
+            currency: document.currency_code,
+            amount: String(-(document.total_amount ?? 0)),
+            source_description: `Document ${document.serial_number}`,
+          },
+        ]
+      : [],
+  );
+  return yield* executeMergePlans(injector, plans, documentRows, chargeById, skipped);
 }
 
 type MergePlanExecutor = (
