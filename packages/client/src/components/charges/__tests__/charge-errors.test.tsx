@@ -1,17 +1,57 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ChargeErrors } from '../charge-errors.js';
+import { ChargeErrors, describeRateGap } from '../charge-errors.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function chargeData(errors: string[], missingSecuritiesTaxCategories: string[] = []) {
+type MissingAccountTaxCategory = {
+  currency: string;
+  ownerId: string;
+  nonTradable: boolean;
+  account: { id: string; name: string };
+};
+
+function chargeData(
+  errors: string[],
+  missingSecuritiesTaxCategories: string[] = [],
+  missingFinancialAccountTaxCategories: MissingAccountTaxCategory[] = [],
+  exchangeRateGaps: ReturnType<typeof rateGap>[] = [],
+) {
   // fragment masking is type-only: the component reads the plain object
   return {
     id: 'charge-1',
-    errorsLedger: { validate: { errors, missingSecuritiesTaxCategories } },
+    errorsLedger: {
+      exchangeRateGaps,
+      validate: { errors, missingSecuritiesTaxCategories, missingFinancialAccountTaxCategories },
+    },
   } as never;
 }
+
+function rateGap(gapPercent: number, exceedsThreshold: boolean) {
+  return {
+    entity: { id: 'acme', name: 'Acme' },
+    from: 'EUR',
+    to: 'USD',
+    fromAmount: 100,
+    toAmount: 110,
+    date: '2025-01-15',
+    appliedRate: 1.1,
+    officialRate: 1.05,
+    gapPercent,
+    exceedsThreshold,
+    thresholdPercent: 2,
+  };
+}
+
+describe('describeRateGap', () => {
+  it('describes the settlement, both rates and the signed gap', () => {
+    expect(describeRateGap(rateGap(4.7619, true))).toBe(
+      'Acme: EUR 100.00 settled as USD 110.00 on 2025-01-15, at 1.1000 USD/EUR; official 1.0500 (+4.8%, over 2%)',
+    );
+  });
+});
 
 describe('ChargeErrors', () => {
   let container: HTMLDivElement;
@@ -28,7 +68,14 @@ describe('ChargeErrors', () => {
     container.remove();
   });
 
-  const render = (data: never) => act(() => root.render(<ChargeErrors data={data} />));
+  const render = (data: never) =>
+    act(() =>
+      root.render(
+        <MemoryRouter>
+          <ChargeErrors data={data} />
+        </MemoryRouter>,
+      ),
+    );
   const buttons = () => Array.from(container.querySelectorAll('button')).map(b => b.textContent);
 
   it('renders nothing for a valid ledger', () => {
@@ -56,5 +103,66 @@ describe('ChargeErrors', () => {
       'Set Foreign dividend income',
       'Set Foreign dividend withholding tax',
     ]);
+  });
+
+  it("links to the account's settings to add each missing currency tax category", () => {
+    render(
+      chargeData(
+        ['Financial account "Broker" (U1234567) is missing a tax category for USD'],
+        [],
+        [
+          {
+            currency: 'USD',
+            ownerId: 'owner-1',
+            nonTradable: false,
+            account: { id: 'account-1', name: 'Broker' },
+          },
+        ],
+      ),
+    );
+
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links.map(link => link.textContent)).toEqual(['Set USD tax category for Broker']);
+    expect(links[0].getAttribute('href')).toBe(
+      '/businesses/owner-1?tab=accounts&editAccount=account-1&currencies=USD',
+    );
+  });
+
+  it("links to the account's settings to set a missing Long-Term Investments tax category", () => {
+    render(
+      chargeData(
+        ['Financial account "Broker" (U1234567) is missing a Long-Term Investments tax category for USD'],
+        [],
+        [
+          {
+            currency: 'USD',
+            ownerId: 'owner-1',
+            nonTradable: true,
+            account: { id: 'account-1', name: 'Broker' },
+          },
+        ],
+      ),
+    );
+
+    const links = Array.from(container.querySelectorAll('a'));
+    expect(links.map(link => link.textContent)).toEqual([
+      'Set USD Long-Term Investments tax category for Broker',
+    ]);
+    expect(links[0].getAttribute('href')).toBe(
+      '/businesses/owner-1?tab=accounts&editAccount=account-1&currencies=USD',
+    );
+  });
+
+  it('warns about an exchange rate far from the official one, even with no ledger errors', () => {
+    render(chargeData([], [], [], [rateGap(4.7619, true)]));
+
+    expect(container.textContent).toContain('Exchange rate far from the official rate');
+    expect(container.textContent).toContain('(+4.8%, over 2%)');
+  });
+
+  it('stays empty for a rate within the threshold', () => {
+    render(chargeData([], [], [], [rateGap(1.2, false)]));
+
+    expect(container.innerHTML).toBe('');
   });
 });

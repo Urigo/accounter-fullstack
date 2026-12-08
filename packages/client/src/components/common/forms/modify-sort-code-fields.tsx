@@ -4,6 +4,7 @@ import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { NumberInput } from '../index.js';
+import { IrsCodeSelect } from '../inputs/irs-code-select.js';
 import type { EditSortCodeVariables } from '../modals/edit-sort-code.js';
 
 type ModalProps<T extends boolean> = {
@@ -74,11 +75,12 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
           <FormItem>
             <FormLabel>Default IRS Code</FormLabel>
             <FormControl>
-              <NumberInput
-                {...field}
-                value={field.value ?? undefined}
-                hideControls
-                decimalScale={0}
+              <IrsCodeSelect
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                ref={field.ref}
+                formPart
               />
             </FormControl>
             <FormMessage />

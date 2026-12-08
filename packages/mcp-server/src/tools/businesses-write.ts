@@ -79,6 +79,46 @@ export const suggestionsInput = z
       .describe('Tags to suggest on its charges (ids from accounter_list_tags).'),
     description: z.string().max(500).optional().describe('Default charge description to suggest.'),
     priority: z.number().int().optional().describe('Suggestion priority when several match.'),
+    transactionRules: z
+      .array(
+        z
+          .object({
+            phrases: z
+              .array(z.string().min(1).max(200))
+              .min(1)
+              .max(MAX_SUGGESTION_ENTRIES)
+              .optional()
+              .describe('Every phrase must be in the transaction description.'),
+            amount: z
+              .number()
+              .optional()
+              .describe('The exact signed amount: negative for money that left the account.'),
+            sourceOrigin: z
+              .string()
+              .min(1)
+              .max(50)
+              .optional()
+              .describe('The transaction source, e.g. POALIM or ETHERSCAN.'),
+            direction: z
+              .enum(['INCOME', 'EXPENSE'])
+              .optional()
+              .describe('Only money coming in (INCOME) or going out (EXPENSE).'),
+          })
+          .refine(
+            rule =>
+              rule.phrases !== undefined ||
+              rule.amount !== undefined ||
+              rule.sourceOrigin !== undefined,
+            'A rule needs phrases, an amount or a source origin',
+          ),
+      )
+      .max(MAX_SUGGESTION_ENTRIES)
+      .optional()
+      .describe(
+        'Rules that suggest this business for a transaction when all of their conditions hold. ' +
+          'Replaces the existing rules. Use them where one phrase is not enough: several words ' +
+          'that must all appear, a fixed amount, or all incoming/outgoing rows of one source.',
+      ),
   })
   .optional()
   .describe('Auto-matching hints Accounter applies to future transactions and documents.');
@@ -226,6 +266,7 @@ function businessFieldsOf(input: CreateBusinessInput): Record<string, unknown> {
     if (s.tagIds !== undefined) suggestions.tags = s.tagIds.map(id => ({ id }));
     if (s.description !== undefined) suggestions.description = s.description;
     if (s.priority !== undefined) suggestions.priority = s.priority;
+    if (s.transactionRules !== undefined) suggestions.transactionRules = s.transactionRules;
     if (Object.keys(suggestions).length > 0) fields.suggestions = suggestions;
   }
   return fields;
@@ -416,7 +457,8 @@ const updateBusinessInput = z.object({
   isDocumentsOptional: z.boolean().optional(),
   isActive: z.boolean().optional(),
   suggestions: suggestionsInput.describe(
-    'Auto-matching hints. Each list given (`phrases`, `emails`, `tagIds`) REPLACES the stored ' +
+    'Auto-matching hints. Each list given (`phrases`, `emails`, `tagIds`, `transactionRules`) ' +
+      'REPLACES the stored ' +
       'list — send the full list, not just additions; a list left out is kept.',
   ),
 });
@@ -486,6 +528,7 @@ function updateFieldsOf(input: UpdateBusinessInput): Record<string, unknown> {
     if (s.tagIds !== undefined) suggestions.tags = s.tagIds.map(id => ({ id }));
     if (s.description !== undefined) suggestions.description = s.description;
     if (s.priority !== undefined) suggestions.priority = s.priority;
+    if (s.transactionRules !== undefined) suggestions.transactionRules = s.transactionRules;
     if (Object.keys(suggestions).length > 0) fields.suggestions = suggestions;
   }
   return fields;

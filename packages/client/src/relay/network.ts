@@ -149,6 +149,14 @@ export function wasSentRecently(name: string, variables: Variables): boolean {
   return Date.now() - (lastSentAt(name, variables) ?? 0) <= FRESH_MS;
 }
 
+/**
+ * Forgets when the operation was last sent with these variables, so that what the store has of it no
+ * longer counts as recent: its next reader shows it and asks the server again.
+ */
+export function forgetSent(name: string, variables: Variables): void {
+  sentTimes.delete(sentKey(name, variables));
+}
+
 /** Records that what the operation returns for these variables has just been fetched another way. */
 export function noteFetched(name: string, variables: Variables): void {
   sentTimes.set(sentKey(name, variables), Date.now());

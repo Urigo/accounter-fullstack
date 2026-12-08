@@ -18,10 +18,26 @@ import type { AuthContextProvider } from '../../../auth/providers/auth-context.p
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { FiatExchangeProvider } from '../../../exchange-rates/providers/fiat-exchange.provider.js';
+import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { ScraperIngestionProvider } from '../scraper-ingestion.provider.js';
+import {
+  createTestBusiness,
+  removeAccountsOf,
+  setUpAccount,
+  uniqueNumber,
+  unusedNumber,
+} from './financial-accounts.fixtures.js';
 
 let pool: Pool;
 let provider: ScraperIngestionProvider;
+let businessId: string;
+
+const RUN = uniqueNumber(6);
+const CAL_CARD = uniqueNumber(9);
+const DISCOUNT_ACCOUNT = `DISC-${RUN}-1`;
+const DISCOUNT_ACCOUNT_2 = `DISC-${RUN}-2`;
+// `short_card_number` is varchar(4).
+const MAX_CARD = String(uniqueNumber(4));
 
 const TRIGGER_TABLES = [
   'cal_creditcard_transactions',
@@ -59,7 +75,24 @@ beforeAll(async () => {
   fiatExchangeProvider.getExchangeRatesByDatesLoader = {
     loadMany: async (dates: readonly TimelessDateString[]) => dates.map(() => null),
   } as unknown as typeof fiatExchangeProvider.getExchangeRatesByDatesLoader;
-  provider = new ScraperIngestionProvider(dbClient, fiatExchangeProvider);
+  provider = new ScraperIngestionProvider(
+    dbClient,
+    fiatExchangeProvider,
+    new ScraperAccountSetupProvider(dbClient, createMockAuthContextProvider()),
+  );
+
+  businessId = await createTestBusiness(pool, `Scraper Ingestion ${RUN}`);
+  await setUpAccount(pool, { accountNumber: CAL_CARD, type: 'CREDIT_CARD', ownerId: businessId });
+  for (const accountNumber of [DISCOUNT_ACCOUNT, DISCOUNT_ACCOUNT_2]) {
+    await setUpAccount(pool, {
+      accountNumber,
+      type: 'BANK_ACCOUNT',
+      ownerId: businessId,
+      bankNumber: 11,
+      branchNumber: 1,
+    });
+  }
+  await setUpAccount(pool, { accountNumber: MAX_CARD, type: 'CREDIT_CARD', ownerId: businessId });
 
   // Disable triggers so inserts don't cascade into charges/transactions,
   // which require financial_accounts and owner_id to be set up.
@@ -69,6 +102,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (businessId) await removeAccountsOf(pool, businessId);
   for (const table of TRIGGER_TABLES) {
     await pool.query(`ALTER TABLE accounter_schema.${table} ENABLE TRIGGER ALL`);
   }
@@ -85,6 +119,13 @@ async function truncate(table: string) {
   await pool.query(`DELETE FROM accounter_schema.${table}`);
 }
 
+async function countRows(table: string): Promise<number> {
+  const { rows } = await pool.query<{ count: string }>(
+    `SELECT count(*) FROM accounter_schema.${table}`,
+  );
+  return Number(rows[0].count);
+}
+
 // ── Cal ───────────────────────────────────────────────────────────────────────
 
 describe('uploadCalTransactions', () => {
@@ -92,7 +133,7 @@ describe('uploadCalTransactions', () => {
 
   const baseTx: CalTransactionInput = {
     trnIntId: 'CAL-TXN-001',
-    card: 4321,
+    card: CAL_CARD,
     merchantName: 'Cal Store',
     trnAmt: '150.00',
     trnCurrencySymbol: 'ILS',
@@ -118,6 +159,26 @@ describe('uploadCalTransactions', () => {
     expect(result.inserted).toBe(2);
     expect(result.skipped).toBe(0);
   });
+
+  it('refuses a card that is not set up before storing anything, naming it', async () => {
+    const missing = await unusedNumber(pool);
+    const upload = provider.uploadCalTransactions([
+      baseTx,
+      { ...baseTx, trnIntId: 'CAL-TXN-003', card: missing },
+    ]);
+    await expect(upload).rejects.toThrow(`Cal card ending ${missing} is not set up in Accounter`);
+    await expect(upload).rejects.toMatchObject({
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [String(missing)], accountType: 'CREDIT_CARD' },
+    });
+    expect(await countRows('cal_creditcard_transactions')).toBe(0);
+  });
+
+  it('takes an account of any type, as the trigger does', async () => {
+    const card = uniqueNumber(9);
+    await setUpAccount(pool, { accountNumber: card, type: 'BANK_ACCOUNT', ownerId: businessId });
+    const result = await provider.uploadCalTransactions([{ ...baseTx, card }]);
+    expect(result.inserted).toBe(1);
+  });
 });
 
 // ── Discount ──────────────────────────────────────────────────────────────────
@@ -127,7 +188,7 @@ describe('uploadDiscountTransactions', () => {
 
   const baseTx: DiscountTransactionInput = {
     urn: 'DISCOUNT-URN-001',
-    accountNumber: 'ACC-001',
+    accountNumber: DISCOUNT_ACCOUNT,
     operationDate: '2024-01-15',
     operationAmount: '300.00',
     operationDescription: 'Transfer',
@@ -147,10 +208,68 @@ describe('uploadDiscountTransactions', () => {
   });
 
   it('inserts same urn with different accountNumber', async () => {
-    const tx2: DiscountTransactionInput = { ...baseTx, accountNumber: 'ACC-002' };
+    const tx2: DiscountTransactionInput = { ...baseTx, accountNumber: DISCOUNT_ACCOUNT_2 };
     const result = await provider.uploadDiscountTransactions([baseTx, tx2]);
     expect(result.inserted).toBe(2);
     expect(result.skipped).toBe(0);
+  });
+
+  it('refuses an account that is not set up before storing anything, naming it', async () => {
+    const missing = `DISC-${RUN}-missing`;
+    const upload = provider.uploadDiscountTransactions([
+      baseTx,
+      { ...baseTx, accountNumber: missing },
+    ]);
+    await expect(upload).rejects.toThrow(`Discount account ${missing} is not set up in Accounter`);
+    await expect(upload).rejects.toMatchObject({
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accountNumbers: [missing],
+        accounts: [{ accountNumber: missing, bankNumber: 11, reason: 'NOT_SET_UP' }],
+      },
+    });
+    expect(await countRows('bank_discount_transactions')).toBe(0);
+  });
+
+  it('refuses an account without bank details', async () => {
+    const accountNumber = `DISC-${RUN}-no-details`;
+    await setUpAccount(pool, { accountNumber, type: 'BANK_ACCOUNT', ownerId: businessId });
+    await expect(
+      provider.uploadDiscountTransactions([{ ...baseTx, accountNumber }]),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('is set up in Accounter without bank details'),
+      extensions: { accounts: [{ accountNumber, reason: 'NO_BANK_DETAILS' }] },
+    });
+  });
+
+  it('refuses an account set up at another bank, and takes any branch at Discount', async () => {
+    const elsewhere = `DISC-${RUN}-poalim`;
+    await setUpAccount(pool, {
+      accountNumber: elsewhere,
+      type: 'BANK_ACCOUNT',
+      ownerId: businessId,
+      bankNumber: 12,
+      branchNumber: 600,
+    });
+    await expect(
+      provider.uploadDiscountTransactions([{ ...baseTx, accountNumber: elsewhere }]),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('(set up as bank-branch 12-600)'),
+      extensions: { accounts: [{ accountNumber: elsewhere, reason: 'BANK_BRANCH_MISMATCH' }] },
+    });
+
+    const otherBranch = `DISC-${RUN}-branch`;
+    await setUpAccount(pool, {
+      accountNumber: otherBranch,
+      type: 'BANK_ACCOUNT',
+      ownerId: businessId,
+      bankNumber: 11,
+      branchNumber: 999,
+    });
+    const result = await provider.uploadDiscountTransactions([
+      { ...baseTx, accountNumber: otherBranch },
+    ]);
+    expect(result.inserted).toBe(1);
   });
 });
 
@@ -163,6 +282,7 @@ describe('uploadMaxTransactions', () => {
     uid: 'MAX-UID-001',
     merchantName: 'Max Store',
     merchant: 'Max Store',
+    shortCardNumber: MAX_CARD,
     originalAmount: 400.00,
     originalCurrency: 'ILS',
     purchaseDate: '2024-01-15',
@@ -230,6 +350,22 @@ describe('uploadMaxTransactions', () => {
     const result = await provider.uploadMaxTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
+  });
+
+  it('refuses a card that is not set up, or missing, before storing anything', async () => {
+    const missing = String(await unusedNumber(pool, 4));
+    const upload = provider.uploadMaxTransactions([
+      baseTx,
+      { ...baseTx, uid: 'MAX-UID-002', shortCardNumber: missing },
+      { ...baseTx, uid: 'MAX-UID-003', shortCardNumber: null },
+    ]);
+    await expect(upload).rejects.toThrow(
+      `Max cards ending ${missing}, (no account number) are not set up in Accounter`,
+    );
+    await expect(upload).rejects.toMatchObject({
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [missing] },
+    });
+    expect(await countRows('max_creditcard_transactions')).toBe(0);
   });
 });
 

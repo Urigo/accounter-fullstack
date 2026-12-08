@@ -1,10 +1,4 @@
 import { GraphQLError } from 'graphql';
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../../../shared/constants.js';
 import {
   currentTenantYear,
@@ -19,13 +13,13 @@ import { generateDepreciationDisposalsLedger } from '../../../helpers/depreciati
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
+import type { LedgerGenerator } from '../../../types.js';
 
-export const generateLedgerRecordsForDepreciationExpenses: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForDepreciationExpenses: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   try {
     const {
       defaultLocalCurrency,

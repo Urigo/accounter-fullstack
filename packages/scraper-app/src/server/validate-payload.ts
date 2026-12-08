@@ -2,6 +2,8 @@ import { z, ZodError } from 'zod';
 import type {
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransferBeneficiaries,
+  HapoalimForeignTransferOrders,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
   SwiftTransactions,
@@ -25,11 +27,15 @@ import type { PoalimSecuritiesInfoPayload } from './payload-schemas/poalim-secur
 import { PoalimSecuritiesTransactionsPayloadSchema } from './payload-schemas/poalim-securities-transactions.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from './payload-schemas/poalim-securities-transactions.schema.js';
 import { PoalimSwiftPayloadSchema } from './payload-schemas/poalim-swift.schema.js';
+import { PoalimTransferBeneficiariesPayloadSchema } from './payload-schemas/poalim-transfer-beneficiaries.schema.js';
+import { PoalimTransferOrdersPayloadSchema } from './payload-schemas/poalim-transfer-orders.schema.js';
 
 export type PayloadType =
   | 'poalim-ils'
   | 'poalim-foreign'
   | 'poalim-swift'
+  | 'poalim-transfer-orders'
+  | 'poalim-transfer-beneficiaries'
   | 'poalim-securities-info'
   | 'poalim-securities-transactions'
   | 'poalim-deposits-tax-events'
@@ -44,6 +50,8 @@ type PayloadMap = {
   'poalim-ils': HapoalimILSTransactions;
   'poalim-foreign': HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness;
   'poalim-swift': SwiftTransactions;
+  'poalim-transfer-orders': HapoalimForeignTransferOrders;
+  'poalim-transfer-beneficiaries': HapoalimForeignTransferBeneficiaries;
   'poalim-securities-info': PoalimSecuritiesInfoPayload;
   'poalim-securities-transactions': PoalimSecuritiesTransactionsPayload;
   'poalim-deposits-tax-events': PoalimDepositsTaxEventsPayload;
@@ -104,6 +112,8 @@ const schemas: Record<PayloadType, z.ZodType<any>> = {
   'poalim-ils': PoalimIlsPayloadSchema,
   'poalim-foreign': PoalimForeignPayloadSchema,
   'poalim-swift': PoalimSwiftPayloadSchema,
+  'poalim-transfer-orders': PoalimTransferOrdersPayloadSchema,
+  'poalim-transfer-beneficiaries': PoalimTransferBeneficiariesPayloadSchema,
   'poalim-securities-info': PoalimSecuritiesInfoPayloadSchema,
   'poalim-securities-transactions': PoalimSecuritiesTransactionsPayloadSchema,
   'poalim-deposits-tax-events': PoalimDepositsTaxEventsPayloadSchema,

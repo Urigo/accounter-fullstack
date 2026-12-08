@@ -131,6 +131,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await dropRlsRole(pool);
+  // whatever the last test created, or the owners below cannot be deleted
+  await removeSecurityBusinesses();
   // businesses_securities and security_identifiers cascade with the owning business.
   for (const id of [GENERAL_SECURITIES_BUSINESS_ID, TEST_OWNER_ID, OTHER_OWNER_ID]) {
     await pool.query('DELETE FROM accounter_schema.businesses WHERE owner_id = $1', [id]);
@@ -143,7 +145,7 @@ afterAll(async () => {
 
 // DELETE rather than TRUNCATE CASCADE: TRUNCATE takes ACCESS EXCLUSIVE locks that deadlock
 // against concurrently-running integration suites. Scoped to this suite's owners.
-beforeEach(async () => {
+async function removeSecurityBusinesses() {
   const owners = [TEST_OWNER_ID, OTHER_OWNER_ID];
   await pool.query(
     `DELETE FROM accounter_schema.businesses
@@ -157,7 +159,9 @@ beforeEach(async () => {
        AND id NOT IN ($2, $3, $4)`,
     [owners, TEST_OWNER_ID, OTHER_OWNER_ID, GENERAL_SECURITIES_BUSINESS_ID],
   );
-});
+}
+
+beforeEach(removeSecurityBusinesses);
 
 describe('ensureSecurityBusiness', () => {
   it('creates a business named after the security and marks it as one', async () => {
@@ -354,5 +358,46 @@ describe('linkIdentifier', () => {
     });
 
     expect(found).toBeNull();
+  });
+});
+
+describe('tradability', () => {
+  it('starts a security as tradable, and marks it non-tradable and back', async () => {
+    const provider = createProvider();
+    const security = await provider.ensureSecurityBusiness(APPLE);
+    expect(security.is_tradable).toBe(true);
+
+    const nonTradable = await provider.updateIsTradable(security.id, false);
+    expect(nonTradable?.is_tradable).toBe(false);
+    expect((await provider.getSecurityBusinessByIdLoader.load(security.id))?.is_tradable).toBe(
+      false,
+    );
+
+    const tradable = await provider.updateIsTradable(security.id, true);
+    expect(tradable?.is_tradable).toBe(true);
+  });
+
+  it('finds the security of an execution by its Poalim key, then by its ISIN', async () => {
+    const provider = createProvider();
+    const security = await provider.ensureSecurityBusiness(APPLE);
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
+    await provider.linkIdentifier(security.id, 'ISIN', APPLE.isin);
+
+    const byKey = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {
+      security: '5129523',
+      isin: null,
+    });
+    const byIsin = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {
+      security: '0000001',
+      isin: APPLE.isin,
+    });
+    const unknown = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {
+      security: '0000001',
+      isin: null,
+    });
+
+    expect(byKey?.id).toBe(security.id);
+    expect(byIsin?.id).toBe(security.id);
+    expect(unknown).toBeNull();
   });
 });

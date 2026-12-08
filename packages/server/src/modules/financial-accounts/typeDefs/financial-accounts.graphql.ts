@@ -79,6 +79,8 @@ export default gql`
     id: ID!
     currency: Currency!
     taxCategory: TaxCategory!
+    " securities accounts only: the tax category of Long-Term Investments holdings in this currency; taxCategory holds the Marketable ones "
+    nonTradableTaxCategory: TaxCategory
   }
 
   " represent a single credit card "
@@ -190,5 +192,7 @@ export default gql`
   input FinancialAccountCurrencyInput {
     currency: Currency!
     taxCategoryId: UUID!
+    " securities accounts only: the tax category of Long-Term Investments holdings in this currency. Omitted keeps the current one on update, null clears it "
+    nonTradableTaxCategoryId: UUID
   }
 `;

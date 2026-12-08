@@ -9,6 +9,7 @@
 import type { z } from 'zod';
 import { BUSINESSES_FILTER_PARAM } from '@/components/businesses/businesses-filters/constants.js';
 import type { BusinessesPageFilter } from '@/components/businesses/businesses-filters/schema.js';
+import { editAccountSearch } from '@/components/financial-accounts/account-link-params.js';
 import type { DynamicReportFiltersType } from '@/components/reports/dynamic-report/index.js';
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
@@ -103,6 +104,26 @@ function getDepreciationReportParams(filter?: DepreciationReportFilter | null): 
     params.append(DEPRECIATION_REPORT_FILTERS_QUERY_PARAM, encoded);
   }
   return params.size > 0 ? `?${params}` : '';
+}
+
+/** The tax report's search params: `?year=2024&referenceYear=2022&referenceYear=2023` */
+export const TAX_REPORT_YEAR_PARAM = 'year';
+export const TAX_REPORT_REFERENCE_YEAR_PARAM = 'referenceYear';
+
+export function getTaxReportSearchParams(
+  year?: number,
+  referenceYears: readonly number[] = [],
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (year) {
+    params.set(TAX_REPORT_YEAR_PARAM, String(year));
+  }
+  for (const referenceYear of referenceYears) {
+    if (referenceYear !== year) {
+      params.append(TAX_REPORT_REFERENCE_YEAR_PARAM, String(referenceYear));
+    }
+  }
+  return params;
 }
 
 function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): string {
@@ -225,6 +246,7 @@ export const ROUTES = {
     ALL: '/businesses',
     LEDGER: '/businesses/ledger',
     CONTRACTS: '/businesses/contracts',
+    TRANSFER_BENEFICIARIES: '/businesses/transfer-beneficiaries',
     /** The directory opened with `filter` already applied */
     FILTERED: (filter: BusinessesPageFilter): string => {
       const encoded = encodeFilters(normalizeFilter(filter));
@@ -237,6 +259,12 @@ export const ROUTES = {
     DETAIL: (businessId: string) => `/businesses/${businessId}`,
     DETAIL_LEDGER: (businessId: string) => `/businesses/${businessId}/ledger`,
     DETAIL_TAB: (businessId: string, tab: string) => `/businesses/${businessId}?tab=${tab}`,
+    /**
+     * The owner's accounts tab, opening the account's edit dialog. With `currency`, the dialog
+     * starts with a row for that currency, so only its tax category is left to choose.
+     */
+    EDIT_FINANCIAL_ACCOUNT: (businessId: string, accountId: string, currency?: string) =>
+      `/businesses/${businessId}?${editAccountSearch(accountId, currency ? [currency] : [])}`,
     AUTH_MANAGEMENT: (businessId: string) => `/businesses/${businessId}/auth-management`,
   },
 
@@ -268,11 +296,19 @@ export const ROUTES = {
     VAT_MONTHLY: '/reports/vat-monthly',
     PROFIT_AND_LOSS: (year?: number) =>
       year ? `/reports/profit-and-loss/${year}` : '/reports/profit-and-loss',
-    TAX: (year?: number) => (year ? `/reports/tax/${year}` : '/reports/tax'),
+    TAX: (year?: number, referenceYears?: readonly number[]) => {
+      const params = getTaxReportSearchParams(year, referenceYears);
+      return params.size > 0 ? `/reports/tax?${params}` : '/reports/tax';
+    },
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
     FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    /**
+     * Form 901א (`components/screens/reports/form-901a-report/`).
+     * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
+     */
+    FORM_901A: (year?: number) => (year ? `/reports/901a?year=${year}` : '/reports/901a'),
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',

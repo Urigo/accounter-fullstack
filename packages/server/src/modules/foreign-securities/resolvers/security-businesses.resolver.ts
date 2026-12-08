@@ -187,6 +187,17 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
       });
     },
   },
+  Mutation: {
+    updateSecurityBusinessTradability: async (_, { businessId, isTradable }, { injector }) => {
+      const updated = await injector
+        .get(SecurityBusinessesProvider)
+        .updateIsTradable(businessId, isTradable);
+      if (!updated) {
+        throw new GraphQLError(`Security business ID="${businessId}" not found`);
+      }
+      return updated;
+    },
+  },
   PaginatedSecurityExecutions: {
     nodes: executionsPage => executionsPage.nodes,
     pageInfo: executionsPage => ({
@@ -276,6 +287,7 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     isEtf: securityBusiness => securityBusiness.is_etf,
     isForeign: securityBusiness => securityBusiness.is_foreign,
     issuerCountryCode: securityBusiness => securityBusiness.issuer_country_code,
+    isTradable: securityBusiness => securityBusiness.is_tradable,
   },
   SecurityIdentifier: {
     id: identifier => identifier.id,

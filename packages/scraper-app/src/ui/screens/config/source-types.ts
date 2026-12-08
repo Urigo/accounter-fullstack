@@ -10,9 +10,9 @@ export type PoalimSource = {
     isBusinessAccount?: boolean;
     fetchSecurities?: boolean;
     fetchDepositsTaxEvents?: boolean;
-    acceptedAccountNumbers?: string[];
-    acceptedBranchNumbers?: string[];
+    /** @deprecated Left over from an older vault's lists until Poalim lists the account. */
     ignoredAccountNumbers?: string[];
+    /** @deprecated Left over from an older vault's lists until Poalim lists the account. */
     ignoredBranchNumbers?: string[];
   };
 };
@@ -34,8 +34,7 @@ export type IsracardSource = {
   password: string;
   last6Digits: string;
   options?: {
-    acceptedCardNumbers?: string[];
-    ignoredCardNumbers?: string[];
+    /** @deprecated Kept from older vaults; nothing reads it. */
     cardNumberMapping?: Record<string, string>;
   };
 };
@@ -48,8 +47,7 @@ export type AmexSource = {
   password: string;
   last6Digits: string;
   options?: {
-    acceptedCardNumbers?: string[];
-    ignoredCardNumbers?: string[];
+    /** @deprecated Kept from older vaults; nothing reads it. */
     cardNumberMapping?: Record<string, string>;
   };
 };
@@ -61,7 +59,6 @@ export type CalSource = {
   username: string;
   password: string;
   last4Digits: string;
-  options?: { acceptedCardNumbers?: string[]; ignoredCardNumbers?: string[] };
 };
 
 export type MaxSource = {
@@ -70,7 +67,6 @@ export type MaxSource = {
   nickname?: string;
   username: string;
   password: string;
-  options?: { acceptedCardNumbers?: string[]; ignoredCardNumbers?: string[] };
 };
 
 export type OtsarHahayalSource = {

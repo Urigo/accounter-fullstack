@@ -18,20 +18,21 @@ import {
 } from '../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { accountant_statusArray, type IGetChargesByIdsResult } from '../../charges/types.js';
+import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
-import { IGetFinancialEntitiesByIdsResult } from '../../financial-entities/types.js';
 import {
-  ledgerGenerationByCharge,
-  ledgerUnbalancedBusinessesByCharge,
-} from '../helpers/ledger-by-charge-type.helper.js';
+  EXCHANGE_RATE_GAP_THRESHOLD,
+  findCrossCurrencySettlements,
+  rateGap,
+} from '../helpers/exchange-rate-gap.helper.js';
+import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
 import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
 import {
   convertLedgerRecordToInput,
-  convertLedgerRecordToProto,
   ledgerRecordsGenerationFullMatchComparison,
   ledgerRecordsGenerationPartialMatchComparison,
 } from '../helpers/ledgrer-storage.helper.js';
-import { getLedgerBalanceInfo, updateLedgerBalanceByEntry } from '../helpers/utils.helper.js';
+import { getMissingFinancialAccountTaxCategories } from '../helpers/missing-account-tax-categories.helper.js';
 import { LedgerProvider } from '../providers/ledger.provider.js';
 import type {
   IGetLedgerRecordsByChargesIdsResult,
@@ -164,6 +165,7 @@ async function regenerateSingleChargeLedgerRecords(
       return {
         records: storageLedgerRecords,
         charge,
+        balance: generated.balance,
         errors: generated.errors,
       };
     }
@@ -252,6 +254,7 @@ async function regenerateSingleChargeLedgerRecords(
     return {
       records: toUpdate,
       charge: degradedCharges.get(chargeId) ?? charge,
+      balance: generated.balance,
       errors: generated.errors,
     };
   } catch (e) {
@@ -540,63 +543,68 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
   },
   Ledger: {
     records: parent => parent.records,
-    balance: async (parent, _, { injector }) => {
+    exchangeRateGaps: async ({ charge, records }, _, { injector }) => {
+      if (!records.length) {
+        return [];
+      }
+      const {
+        general: {
+          taxCategories: { exchangeRateTaxCategoryId, incomeExchangeRateTaxCategoryId },
+        },
+      } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const localCurrency = await recordLocalCurrency(injector, charge.owner_id);
+      const settlements = findCrossCurrencySettlements(records, {
+        localCurrency,
+        exchangeRateAccountIds: [exchangeRateTaxCategoryId, incomeExchangeRateTaxCategoryId],
+      });
+      const gaps = await Promise.all(
+        settlements.map(async settlement => {
+          try {
+            const officialRate = await injector
+              .get(ExchangeProvider)
+              .getExchangeRates(settlement.from, settlement.to, settlement.date);
+            if (!officialRate) {
+              return null;
+            }
+            const appliedRate = settlement.toAmount / settlement.fromAmount;
+            const gap = rateGap(appliedRate, officialRate);
+            return {
+              ...settlement,
+              appliedRate,
+              officialRate,
+              gapPercent: gap * 100,
+              exceedsThreshold: Math.abs(gap) > EXCHANGE_RATE_GAP_THRESHOLD,
+              thresholdPercent: EXCHANGE_RATE_GAP_THRESHOLD * 100,
+            };
+          } catch (err) {
+            // display-only: a missing rate must not fail the ledger
+            console.error(
+              `Failed to get the ${settlement.from}/${settlement.to} rate of ${settlement.date} for charge ID="${charge.id}"`,
+              err,
+            );
+            return null;
+          }
+        }),
+      );
+      return gaps.filter(gap => gap !== null);
+    },
+    balance: async (parent, _, context, info) => {
       if (parent.balance) {
         return parent.balance;
       }
-      const { ownerId, defaultLocalCurrency } = await injector
-        .get(AdminContextProvider)
-        .getVerifiedAdminContext();
-
-      const financialEntitiesIds = new Set<string>();
-      parent.records.map(record => {
-        if (record.debit_entity1) {
-          financialEntitiesIds.add(record.debit_entity1);
-        }
-        if (record.debit_entity2) {
-          financialEntitiesIds.add(record.debit_entity2);
-        }
-        if (record.credit_entity1) {
-          financialEntitiesIds.add(record.credit_entity1);
-        }
-        if (record.credit_entity2) {
-          financialEntitiesIds.add(record.credit_entity2);
-        }
-      });
-
-      const financialEntitiesPromise = await injector
-        .get(FinancialEntitiesProvider)
-        .getFinancialEntityByIdLoader.loadMany(Array.from(financialEntitiesIds))
-        .then(
-          res =>
-            res.filter(e => !!e && !(e instanceof Error)) as IGetFinancialEntitiesByIdsResult[],
-        );
-      const allowedUnbalancedBusinessesPromise = ledgerUnbalancedBusinessesByCharge(
+      // A stored ledger (`Charge.ledger`) carries no balance. Generating the charge's ledger works
+      // one out with the rules of its charge type: which businesses may stay unbalanced. It is the
+      // balance of the generated records, which are the stored ones unless the status is DIFF.
+      const generated = await ledgerGenerationByCharge(
         parent.charge,
-        injector,
+        { insertLedgerRecordsIfNotExists: false },
+        context,
+        info,
       );
-
-      const [financialEntities, allowedUnbalancedBusinesses] = await Promise.all([
-        financialEntitiesPromise,
-        allowedUnbalancedBusinessesPromise,
-      ]);
-
-      const ledgerBalance = new Map<string, { amount: number; entityId: string }>();
-      const ledgerEntries = parent.records.map(record =>
-        convertLedgerRecordToProto(record, ownerId),
-      );
-
-      for (const ledgerEntry of ledgerEntries) {
-        updateLedgerBalanceByEntry(ledgerEntry, ledgerBalance, defaultLocalCurrency);
+      if (!generated || 'message' in generated) {
+        return null;
       }
-
-      return getLedgerBalanceInfo(
-        injector,
-        ledgerBalance,
-        undefined,
-        allowedUnbalancedBusinesses,
-        financialEntities,
-      );
+      return generated.balance;
     },
     validate: async ({ charge, records }, _, context, info) => {
       const { injector } = context;
@@ -609,6 +617,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: records.map(r => r.id),
           errors: [],
           missingSecuritiesTaxCategories: [],
+          missingFinancialAccountTaxCategories: [],
         };
       }
       const currencyDiffErrors = await getInvoicePaymentCurrencyDiffErrors(charge, injector);
@@ -628,10 +637,16 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: [],
             errors: [...currencyDiffErrors],
             missingSecuritiesTaxCategories: [],
+            missingFinancialAccountTaxCategories: [],
           };
         }
 
         const missingSecuritiesTaxCategories = generated.missingSecuritiesTaxCategories ?? [];
+        const missingFinancialAccountTaxCategories = await getMissingFinancialAccountTaxCategories(
+          injector,
+          charge,
+          generated.errors,
+        );
         const newRecords = generated.records as IGetLedgerRecordsByChargesIdsResult[];
 
         const fullMatching = ledgerRecordsGenerationFullMatchComparison(records, newRecords);
@@ -644,6 +659,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
             errors: [...generated.errors, ...currencyDiffErrors],
             missingSecuritiesTaxCategories,
+            missingFinancialAccountTaxCategories,
           };
         }
 
@@ -662,6 +678,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
           errors: [...generated.errors, ...currencyDiffErrors],
           missingSecuritiesTaxCategories,
+          missingFinancialAccountTaxCategories,
         };
       } catch (err) {
         console.error(err);
@@ -672,9 +689,22 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: [],
           errors: [...currencyDiffErrors],
           missingSecuritiesTaxCategories: [],
+          missingFinancialAccountTaxCategories: [],
         };
       }
     },
+  },
+  ExchangeRateGap: {
+    entity: (parent, _, { injector }) =>
+      injector
+        .get(FinancialEntitiesProvider)
+        .getFinancialEntityByIdLoader.load(parent.entityId)
+        .then(entity => {
+          if (!entity) {
+            throw new GraphQLError(`Financial entity ID="${parent.entityId}" not found`);
+          }
+          return entity;
+        }),
   },
   LedgerBalanceUnbalancedEntity: {
     entity: (parent, _, { injector }) =>

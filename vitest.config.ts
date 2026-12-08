@@ -23,6 +23,10 @@ const alias = [
     replacement: resolve(__dirname, 'packages/pcn874-generator/src/index.ts'),
   },
   {
+    find: '@accounter/shaam6111-generator/code-names',
+    replacement: resolve(__dirname, 'packages/shaam6111-generator/src/code-names.ts'),
+  },
+  {
     find: '@accounter/modern-poalim-scraper',
     replacement: resolve(__dirname, 'packages/modern-poalim-scraper/src/index.ts'),
   },

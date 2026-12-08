@@ -1,11 +1,12 @@
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AccountantStatus } from '../../../../gql/graphql.js';
 import { TreePanel } from '../tree-panel.js';
 import { needsReviewVisibility } from '../utils/approvals.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
 import { isNarrowing, mergeVisibility, type RowVisibility } from '../utils/visibility.js';
+import { createRouterRoot } from '../test-utils/router-root.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -91,7 +92,7 @@ let root: Root;
 beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
-  root = createRoot(container);
+  root = createRouterRoot(container);
 });
 
 afterEach(() => {

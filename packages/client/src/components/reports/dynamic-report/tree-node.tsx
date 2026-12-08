@@ -40,6 +40,7 @@ import {
 import { cn } from '@/lib/utils.js';
 import type { BusinessTransactionsFilter } from '../../../gql/graphql.js';
 import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
+import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { DragOverlayContent } from './drag-overlay.js';
 import { RowTrailing, type RowAnnotations } from './row-trailing.js';
 import type { DragPayload } from './utils/cross-tree-drop.js';
@@ -319,7 +320,18 @@ export function TreeNodeRow({
           )}
         </div>
 
-        <span className={cn('ml-2 truncate', isGhost && 'line-through')}>{node.text}</span>
+        {isGhost ? (
+          <span className="ml-2 truncate line-through">{node.text}</span>
+        ) : (
+          // Opens the entity's own page (a tax category's, or the business page) in a new tab, so
+          // the report keeps its unsaved edits and expanded rows.
+          <FinancialEntityLink
+            entity={{ id: node.id, name: node.text, __typename: node.data.entityTypename }}
+            className="ml-2 min-w-0 font-normal hover:underline"
+          >
+            <span className="truncate">{node.text}</span>
+          </FinancialEntityLink>
+        )}
 
         <RowTrailing annotations={annotations} value={value} withSlots={withSlots}>
           {!isGhost && (

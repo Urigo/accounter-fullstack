@@ -8,6 +8,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   accountant_status,
   charge_type,
+  IBatchUpdateAccountantApprovalQuery,
   IBatchUpdateChargesParams,
   IBatchUpdateChargesQuery,
   IDeleteChargesByIdsParams,
@@ -186,6 +187,15 @@ const updateAccountantApproval = sql<IUpdateAccountantApprovalQuery>`
     accountant_status = $accountantStatus
   WHERE
     id = $chargeId
+  RETURNING *;
+`;
+
+const batchUpdateAccountantApproval = sql<IBatchUpdateAccountantApprovalQuery>`
+  UPDATE accounter_schema.charges
+  SET
+    accountant_status = $accountantStatus
+  WHERE
+    id = ANY($chargeIds::uuid[])
   RETURNING *;
 `;
 
@@ -408,6 +418,32 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       AND ($excludedAccountIds::UUID[] IS NULL OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.transactions
         WHERE account_id = ANY ($excludedAccountIds::UUID[])
+      ))
+      -- A lower date bound, early. The exact date filters run in listed_charges, on the
+      -- aggregates. A charge that passes them has at least one date of its own on or after
+      -- the later of the two lower bounds, among the dates listed here, so this keeps every
+      -- such charge and spares the aggregates the older ones.
+      AND (GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE) IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE event_date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE COALESCE(debit_date_override, debit_date)
+          >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE invoice_date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE value_date >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+        UNION ALL
+        SELECT cse.charge_id FROM accounter_schema.charges_securities_executions cse
+        JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
+        WHERE COALESCE(pst.value_date, pst.trade_date)
+          >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
       ))
   ),
 
@@ -1374,6 +1410,23 @@ export class ChargesProvider {
       this.getChargeByIdLoader.prime(newCharge.id, newCharge);
     }
     return newCharge;
+  }
+
+  /** Sets one accountant status on every given charge, in one statement. */
+  public async batchUpdateAccountantApproval(params: {
+    chargeIds: string[];
+    accountantStatus: accountant_status;
+  }) {
+    await this.auth.canWriteCharge();
+
+    for (const chargeId of params.chargeIds) {
+      this.invalidateCharge(chargeId);
+    }
+    const charges = await batchUpdateAccountantApproval.run(params, this.db);
+    for (const charge of charges) {
+      this.getChargeByIdLoader.prime(charge.id, charge);
+    }
+    return charges;
   }
 
   public async generateCharge(params: IGenerateChargeParams, dbConnection?: IDatabaseConnection) {

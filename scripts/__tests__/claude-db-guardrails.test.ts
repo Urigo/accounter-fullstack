@@ -5,21 +5,23 @@ import { describe, expect, it } from 'vitest';
 import { PER_COMMAND_OPT_INS } from '../../packages/migrations/src/local-db-guard.js';
 
 /**
- * `.claude/settings.json` is what every Claude Code session in this repo starts with. Three
+ * `.claude/settings.json` is what every Claude Code session in this repo starts with. Four
  * things in it are there so that an agent is never what points a command at a deployed
- * database:
+ * database, or reads production's data:
  *
  * - `ENFORCE_LOCAL_DB=1` in every session's environment, so `migration:run` refuses a
  *   non-local database instead of warning;
  * - no reading of env files, which is where a deployed database's credentials would be;
- * - a hook that makes a person confirm any command that sets a per-command opt-in.
+ * - a hook that makes a person confirm any command that sets a per-command opt-in;
+ * - a hook that denies any command naming a local copy of production (`yarn db:fetch-prod`).
  *
- * These tests keep the three in place and run the hook script itself. Nothing here connects
- * to anything: the hook is a pure function of the text it is handed.
+ * These tests keep the four in place and run the hook scripts themselves. Nothing here connects
+ * to anything: each hook is a pure function of the text it is handed.
  */
 
 const repoRoot = join(import.meta.dirname, '../..');
 const HOOK = '.claude/hooks/ask-before-db-opt-in.mjs';
+const PROD_COPY_HOOK = '.claude/hooks/deny-prod-copy-access.mjs';
 
 /** Every tool that runs a shell command. Each passes it as `tool_input.command`. */
 const SHELL_TOOLS = ['Bash', 'PowerShell', 'Monitor', 'mcp__terminal__run_in_terminal'];
@@ -48,8 +50,8 @@ const settings = JSON.parse(
   readFileSync(join(repoRoot, '.claude/settings.json'), 'utf8'),
 ) as Settings;
 
-function runHook(stdin: string): { status: number | null; stdout: string } {
-  const result = spawnSync(process.execPath, [join(repoRoot, HOOK)], {
+function runHook(stdin: string, hook = HOOK): { status: number | null; stdout: string } {
+  const result = spawnSync(process.execPath, [join(repoRoot, hook)], {
     input: stdin,
     encoding: 'utf8',
   });
@@ -60,9 +62,11 @@ function runHook(stdin: string): { status: number | null; stdout: string } {
 function decisionFor(
   command: string,
   toolName = 'Bash',
+  hook = HOOK,
 ): { permissionDecision: string; permissionDecisionReason: string } | undefined {
   const { status, stdout } = runHook(
     JSON.stringify({ tool_name: toolName, tool_input: { command } }),
+    hook,
   );
   expect(status, command).toBe(0);
   if (stdout === '') return undefined;
@@ -176,9 +180,9 @@ describe('.claude/settings.json database guardrails', () => {
     expect(readDenied('.env.example', 'in the session directory')).toBe(false);
   });
 
-  it('runs the opt-in hook before every tool that runs a shell command', () => {
+  it.each([HOOK, PROD_COPY_HOOK])('runs %s before every tool that runs a shell command', file => {
     const entries = (settings.hooks['PreToolUse'] ?? []).filter(entry =>
-      entry.hooks.some(hook => hook.command?.includes(HOOK)),
+      entry.hooks.some(hook => hook.command?.includes(file)),
     );
     expect(entries).toHaveLength(1);
 
@@ -278,6 +282,68 @@ describe('ask-before-db-opt-in hook', () => {
       '{"tool_input":{"command":42}}',
     ]) {
       expect(runHook(stdin), JSON.stringify(stdin)).toEqual({ status: 0, stdout: '' });
+    }
+  });
+});
+
+describe('deny-prod-copy-access hook', () => {
+  const copyDecision = (command: string, toolName = 'Bash') =>
+    decisionFor(command, toolName, PROD_COPY_HOOK);
+
+  it('denies a command that names a local copy of production', () => {
+    const commands = [
+      'docker exec abc psql -U postgres -d accounter_prod_20261202_1309 -c "select 1"',
+      'POSTGRES_DB=accounter_prod_20261202_1309 yarn server:dev',
+      'psql "postgres://postgres:postgres@localhost:5432/accounter_prod_20261202_1309"',
+      "psql -c \"select datname from pg_database where datname like 'ACCOUNTER_PROD_%'\"",
+      'pg_dump -d accounter_prod_20261202_1309 > /tmp/copy.sql',
+      // Only a drop on its own is let through, so a query cannot ride along with one.
+      'yarn db:fetch-prod drop accounter_prod_20261202_1309 && psql -d accounter_prod_20261202_1309',
+      'yarn db:fetch-prod drop accounter_prod_20261202_1309\npsql -d accounter_prod_20261202_1309',
+    ];
+
+    for (const command of commands) {
+      const decision = copyDecision(command);
+
+      expect(decision?.permissionDecision, command).toBe('deny');
+      expect(decision?.permissionDecisionReason, command).toContain('accounter_prod_*');
+    }
+  });
+
+  it('lets a command that only drops one copy through', () => {
+    for (const command of [
+      'yarn db:fetch-prod drop accounter_prod_20261202_1309',
+      'bash scripts/fetch-prod-db.sh drop accounter_prod_20261202_1309',
+      './scripts/fetch-prod-db.sh drop accounter_prod_20261202_1309',
+    ]) {
+      expect(copyDecision(command), command).toBeUndefined();
+    }
+  });
+
+  it.each(SHELL_TOOLS)('answers the same when %s sends the command', toolName => {
+    expect(
+      copyDecision('psql -d accounter_prod_20261202_1309', toolName)?.permissionDecision,
+    ).toBe('deny');
+    expect(copyDecision('psql -d accounter', toolName)).toBeUndefined();
+  });
+
+  it('says nothing for a command that names no copy', () => {
+    for (const command of [
+      'yarn test',
+      'yarn db:fetch-prod list',
+      'POSTGRES_DB=accounter yarn server:dev',
+      'psql -d accounter_test -c "select 1"',
+    ]) {
+      expect(copyDecision(command), command).toBeUndefined();
+    }
+  });
+
+  it('stays silent and exits 0 on input it does not understand', () => {
+    for (const stdin of ['', 'not json', '[]', '{}', '{"tool_input":{"command":42}}']) {
+      expect(runHook(stdin, PROD_COPY_HOOK), JSON.stringify(stdin)).toEqual({
+        status: 0,
+        stdout: '',
+      });
     }
   });
 });

@@ -84,6 +84,7 @@ vi.mock('../../../helpers/cross-year-ledger.helper.js', () => ({
 }));
 
 vi.mock('../../../../deel/helpers/deel.helper.js', () => ({
+  getDeelBusinessId: vi.fn(async () => 'business-deel'),
   getDeelEmployeeId: vi.fn(async () => undefined),
   isDeelDocument: vi.fn(() => false),
 }));

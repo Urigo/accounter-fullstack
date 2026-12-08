@@ -143,5 +143,23 @@ describe('toChargeRow', () => {
     expect(row.vat).toBeUndefined();
     expect(row.counterparty).toBeUndefined();
     expect(row.taxCategory).toBeUndefined();
+    expect(row.bankDeposit).toBeUndefined();
+  });
+
+  it("gives a bank deposit charge its deposit, or none while it isn't assigned to one", () => {
+    const assigned = toChargeRow(
+      charge({ __typename: 'BankDepositCharge', deposit: { id: 'deposit-1', name: 'Savings' } }),
+      undefined,
+      handlers,
+    );
+    expect(assigned.bankDeposit).toEqual({ deposit: { id: 'deposit-1', name: 'Savings' } });
+
+    // Unassigned: the row still has the cell, which shows the warning.
+    const unassigned = toChargeRow(
+      charge({ __typename: 'BankDepositCharge', deposit: null }),
+      undefined,
+      handlers,
+    );
+    expect(unassigned.bankDeposit).toEqual({ deposit: undefined });
   });
 });

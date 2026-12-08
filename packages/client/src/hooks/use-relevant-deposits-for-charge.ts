@@ -13,6 +13,7 @@ import { RelevantDepositsForChargeDocument } from '../gql/graphql.js';
         isOpen
       }
       error
+      suggestedOpenDate
     }
   }
 `;
@@ -28,5 +29,6 @@ export const useRelevantDepositsForCharge = (chargeId: string) => {
     error,
     deposits: data?.relevantDepositsForCharge.deposits ?? [],
     conflictError: data?.relevantDepositsForCharge.error ?? null,
+    suggestedOpenDate: data?.relevantDepositsForCharge.suggestedOpenDate ?? null,
   };
 };

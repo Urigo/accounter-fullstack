@@ -68,11 +68,23 @@ import { DocumentsBatchActionsMenu } from './documents-batch-actions-menu.js';
         __typename
         id
         name
+        ... on LtdFinancialEntity {
+          country {
+            id
+            code
+          }
+        }
       }
       debtor {
         __typename
         id
         name
+        ... on LtdFinancialEntity {
+          country {
+            id
+            code
+          }
+        }
       }
       issuedDocumentInfo {
         id

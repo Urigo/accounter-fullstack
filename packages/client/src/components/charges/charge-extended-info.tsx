@@ -329,6 +329,13 @@ export function ChargeExtendedInfoView({
     }
   }, [hasLedgerRecords]);
 
+  const isConversionCharge = chargeType === 'ConversionCharge';
+  useEffect(() => {
+    if (isConversionCharge && hasTransactions) {
+      setAccordionItems(items => (items.includes('conversion') ? items : [...items, 'conversion']));
+    }
+  }, [isConversionCharge, hasTransactions]);
+
   useEffect(() => {
     if (isSalaryCharge) {
       setAccordionItems(items => (items.includes('salaries') ? items : [...items, 'salaries']));

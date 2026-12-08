@@ -169,6 +169,22 @@ describe('patchLeafValues', () => {
     expect(patched.data.fingerprint).toBe('fp-e-1');
   });
 
+  it("sets the entity's type from the sum, so its name links to the right page", () => {
+    const node = patchLeaf('e-1', { value: 0, isHidden: true });
+    const taxCategorySum = {
+      ...sum('e-1', 'Back', 10),
+      business: { id: 'e-1', name: 'Back', __typename: 'TaxCategory' as const },
+    };
+    const [patched] = patchLeafValues([node], [taxCategorySum]);
+    expect(patched.data.entityTypename).toBe('TaxCategory');
+  });
+
+  it('keeps the last known entity type while the leaf is hidden', () => {
+    const node = patchLeaf('e-1', { entityTypename: 'TaxCategory' });
+    const [patched] = patchLeafValues([node], []);
+    expect(patched.data.entityTypename).toBe('TaxCategory');
+  });
+
   it('preserves structure and every other data field', () => {
     const node = patchLeaf('e-1', { hebrewText: 'שלום', isOpen: true });
     const [patched] = patchLeafValues([node], [sum('e-1', 'X', 5)]);

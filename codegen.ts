@@ -84,6 +84,13 @@ const config: CodegenConfig = {
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
+          BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
+          BankTransferOrder:
+            '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
+          BusinessDetailsFilledFromTransferOrder:
+            '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
+          BusinessDetailsOverrideProposed:
+            '../modules/manual-automations/types.js#BusinessDetailsOverrideProposedProto',
           BankDepositCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           BankFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
@@ -142,6 +149,7 @@ const config: CodegenConfig = {
           DynamicReportSnapshotMeta:
             '../modules/reports/types.js#IGetSnapshotsMetaByOwnerIdsResult',
           DynamicReportThread: '../modules/reports/types.js#IGetThreadsByTemplateResult',
+          ExchangeRateGap: '../modules/ledger/types.js#ExchangeRateGapProto',
           ExchangeRates: 'TimelessDateString',
           FinancialEntity:
             '../modules/financial-entities/types.js#IGetFinancialEntitiesByIdsResult',
@@ -159,7 +167,7 @@ const config: CodegenConfig = {
           LedgerBalanceUnbalancedEntity: '../shared/types#LedgerBalanceUnbalancedEntityProto',
           LedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
           ProposedLedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
-          Ledger: '../shared/types#LedgerRecordsProto',
+          Ledger: '../shared/types#LedgerParentProto',
           LtdFinancialEntity: '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
           MiscExpense: '../modules/misc-expenses/types.js#IGetExpensesByChargeIdsResult',
           MonthlyVatCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -199,7 +207,11 @@ const config: CodegenConfig = {
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
+          TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
+          TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          TransferOrderCounterpartyAssigned:
+            '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
           VatReportRecord: '../modules/reports/helpers/vat-report.helper.js#RawVatReportRecord',
           VatReportResult: '../modules/reports/types.js#VatReportResultProto',

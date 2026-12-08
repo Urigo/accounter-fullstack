@@ -27,9 +27,19 @@ export const PoalimAccountSchema = z.object({
       isBusinessAccount: z.boolean().optional(),
       fetchSecurities: z.boolean().optional(),
       fetchDepositsTaxEvents: z.boolean().optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedAccountNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedBranchNumbers: z.array(z.string()).optional(),
+      /**
+       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * An entry no known account matches stays until Poalim lists that account.
+       */
       ignoredAccountNumbers: z.array(z.string()).optional(),
+      /**
+       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * An entry no known account matches stays until Poalim lists that account.
+       */
       ignoredBranchNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -51,8 +61,11 @@ export const IsracardAmexAccountSchema = z.object({
   last6Digits: z.string(),
   options: z
     .object({
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Ported from `scraper-local-app` and kept so saving a source keeps it; nothing reads it. */
       cardNumberMapping: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
@@ -66,7 +79,9 @@ export const CalAccountSchema = z.object({
   last4Digits: z.string(),
   options: z
     .object({
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -79,7 +94,9 @@ export const MaxAccountSchema = z.object({
   password: z.string(),
   options: z
     .object({
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -128,6 +145,14 @@ export const SettingsSchema = z.object({
   historyFilePath: z.string().default('./history.json'),
   serverUrl: z.string().optional(),
   apiKey: z.string().optional(),
+  /**
+   * The Accounter web app's address (e.g. `http://localhost:3001`), for links into it, such as
+   * creating an account the server doesn't have. An empty string clears it.
+   */
+  accounterWebUrl: z
+    .union([z.literal(''), z.url({ protocol: /^https?$/ })])
+    .transform(value => value || undefined)
+    .optional(),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;

@@ -7,7 +7,9 @@ import {
 } from '@/gql/graphql.js';
 import { getFragmentData } from '@/gql/index.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { cn } from '@/lib/utils.js';
 import { useRegisterChargeRefresh } from '../../providers/charge-refresh.js';
+import { dropRowClassName, useChargeFileDrop } from '../common/index.js';
 import { Card } from '../ui/card.js';
 import { TableCell, TableRow } from '../ui/table.js';
 import { ChargeExtendedInfo } from './charge-extended-info.js';
@@ -16,6 +18,7 @@ import {
   convertChargeFragmentToTableRow,
   type ChargeRow as ChargeRowType,
 } from './charges-table.js';
+import { isRowToggleClick } from './row-toggle-click.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -112,9 +115,26 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
   // eslint-disable-next-line react-hooks/immutability -- intentional react-table row-model mutation
   row.original.onDelete = dropCharge;
 
+  // Files dropped anywhere on the charge, its expansion included, upload to it.
+  const drop = useChargeFileDrop<HTMLTableRowElement>(row.original.id, refetchChargeAndExpansion);
+  const dropClassName = dropRowClassName(drop);
+
   return (
     <>
-      <TableRow key={row.id} className="w-fit max-w-full">
+      <TableRow
+        key={row.id}
+        className={cn('w-fit max-w-full cursor-pointer', dropClassName)}
+        data-charge-id={row.original.id}
+        aria-expanded={row.getIsExpanded()}
+        // Anywhere on the row that is not a control opens or closes it; the expand button stays
+        // the keyboard's way in.
+        onClick={event => {
+          if (isRowToggleClick(event)) {
+            row.toggleExpanded();
+          }
+        }}
+        {...drop.dropProps}
+      >
         {fetching && !row.original ? (
           <TableCell colSpan={row.getVisibleCells().length + 1}>Loading...</TableCell>
         ) : (
@@ -130,7 +150,7 @@ export const ChargeRow = ({ row, updateCharge, removeCharge }: Props): ReactElem
 
       {/* Charge expansion row */}
       {row.getIsExpanded() && (
-        <TableRow>
+        <TableRow className={dropClassName} {...drop.dropProps}>
           <TableCell colSpan={row.getVisibleCells().length}>
             {/* `w-0 min-w-full` keeps the (wide) extended info from contributing to the
                 outer table's intrinsic width — it renders at the row's width, its nested

@@ -15,6 +15,7 @@ import {
   ChargeForChargesTableFieldsFragmentDoc,
   ChargesTableAmountFieldsFragmentDoc,
   ChargesTableApprovalFieldsFragmentDoc,
+  ChargesTableBankDepositFieldsFragmentDoc,
   ChargesTableBusinessTripFieldsFragmentDoc,
   ChargesTableCounterpartyFieldsFragmentDoc,
   ChargesTableDateFieldsFragmentDoc,
@@ -36,6 +37,7 @@ import { useStableValue } from '../../hooks/use-stable-value.js';
 import { ChargeRefreshProvider } from '../../providers/charge-refresh.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import type { AmountProps } from './cells/amount.js';
+import type { BankDepositProps } from './cells/bank-deposit.js';
 import type { BusinessTripProps } from './cells/business-trip.js';
 import type { CounterpartyProps } from './cells/counterparty.js';
 import { getDateProps, type DateProps } from './cells/date.js';
@@ -61,6 +63,14 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
         name
         namePath
       }
+    }
+    counterpartySuggestion {
+      counterparty {
+        __typename
+        id
+        name
+      }
+      transactionIds
     }
   }
 `;
@@ -91,6 +101,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
     ...ChargesTableTagsFields
     ...ChargesTableTaxCategoryFields
     ...ChargesTableBusinessTripFields
+    ...ChargesTableBankDepositFields
     ...ChargesTableMoreInfoFields
   }
 `;
@@ -136,7 +147,7 @@ export interface ChargeRow {
    * `onChange`, plus a refresh of the charge's expansion in expand-all mode. For actions that
    * change what the expansion shows, such as a document upload.
    */
-  onChangeWithExpansion: () => void;
+  onChangeWithExpansion: (detailsOpen: boolean) => void;
   /** Drops this charge's row from the table after it was deleted on the server. */
   onDelete: () => void;
   type: ChargeType;
@@ -148,6 +159,8 @@ export interface ChargeRow {
   tags: Omit<TagsProps, 'onChange'>;
   taxCategory?: TaxCategoryProps;
   businessTrip?: BusinessTripProps;
+  /** Set on bank deposit charges only: the deposit the charge is assigned to, if any. */
+  bankDeposit?: BankDepositProps;
   moreInfo: Omit<MoreInfoProps, 'onChange'>;
   accountantApproval: AccountantStatus;
 }
@@ -182,14 +195,14 @@ export function convertChargeFragmentToTableRow(
   const tags = fieldsOf(ChargesTableTagsFieldsFragmentDoc, row);
   const taxCategory = fieldsOf(ChargesTableTaxCategoryFieldsFragmentDoc, row);
   const businessTrip = fieldsOf(ChargesTableBusinessTripFieldsFragmentDoc, row);
+  const bankDeposit = fieldsOf(ChargesTableBankDepositFieldsFragmentDoc, row);
   const moreInfo = fieldsOf(ChargesTableMoreInfoFieldsFragmentDoc, row);
   const approval = fieldsOf(ChargesTableApprovalFieldsFragmentDoc, row);
   // The suggestions fragment is deferred — its fields are absent from the
   // payload until the patch arrives, so unwrap defensively.
-  const missingInfoSuggestions = fieldsOf(
-    ChargesTableSuggestionsFieldsFragmentDoc,
-    fragmentData,
-  )?.missingInfoSuggestions;
+  const suggestionFields = fieldsOf(ChargesTableSuggestionsFieldsFragmentDoc, fragmentData);
+  const missingInfoSuggestions = suggestionFields?.missingInfoSuggestions;
+  const counterpartySuggestion = suggestionFields?.counterpartySuggestion;
   return {
     id: fragmentData.id,
     onChange: () => {},
@@ -243,6 +256,16 @@ export function convertChargeFragmentToTableRow(
           isMissing: counterparty.validationData?.missingInfo.includes(
             MissingChargeInfo.Counterparty,
           ),
+          suggestion: counterpartySuggestion
+            ? {
+                counterparty: {
+                  __typename: counterpartySuggestion.counterparty.__typename,
+                  id: counterpartySuggestion.counterparty.id,
+                  name: counterpartySuggestion.counterparty.name,
+                },
+                transactionIds: [...counterpartySuggestion.transactionIds],
+              }
+            : undefined,
         }
       : undefined,
     description: {
@@ -284,6 +307,14 @@ export function convertChargeFragmentToTableRow(
         ? {
             id: businessTrip.businessTrip.id,
             name: businessTrip.businessTrip.name,
+          }
+        : undefined,
+    bankDeposit:
+      'deposit' in bankDeposit
+        ? {
+            deposit: bankDeposit.deposit
+              ? { id: bankDeposit.deposit.id, name: bankDeposit.deposit.name }
+              : undefined,
           }
         : undefined,
     moreInfo: {

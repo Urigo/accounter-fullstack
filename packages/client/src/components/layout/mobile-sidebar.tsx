@@ -1,10 +1,17 @@
-import { useState, type JSX } from 'react';
+import { lazy, Suspense, useState, type JSX } from 'react';
 import { MenuIcon } from 'lucide-react';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
-import { UniformFormatFilesDownloadModal } from '../common/modals/uniform-format-files-modal.js';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet.js';
 import { Nav } from './nav.js';
 import { sidelinksFor, type SideLink } from './sidelinks.js';
+
+// Loaded when first opened: it brings the form and date-picker stack, which would otherwise be in
+// the first bundle every screen loads.
+const UniformFormatFilesDownloadModal = lazy(() =>
+  import('../common/modals/uniform-format-files-modal.js').then(m => ({
+    default: m.UniformFormatFilesDownloadModal,
+  })),
+);
 
 export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -57,10 +64,14 @@ export function MobileSidebar(): JSX.Element {
       </Sheet>
 
       {/* Controlled modal */}
-      <UniformFormatFilesDownloadModal
-        open={uniformFormatModalOpen}
-        onOpenChange={setUniformFormatModalOpen}
-      />
+      {uniformFormatModalOpen && (
+        <Suspense fallback={null}>
+          <UniformFormatFilesDownloadModal
+            open={uniformFormatModalOpen}
+            onOpenChange={setUniformFormatModalOpen}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

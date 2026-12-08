@@ -52,6 +52,8 @@ export default gql`
     ERROR
     " Does not block the file, but should be reviewed before filing "
     WARNING
+    " A note that needs no action "
+    INFO
   }
 
   " A single Shaam6111 validation issue "
@@ -60,6 +62,8 @@ export default gql`
     message: String!
     " Where the issue is, e.g. header.withholdingTaxFileNumber or balanceSheet "
     path: String
+    " Stable rule ID of the issue (accounter.* for the report's own diagnostics), when it has one "
+    ruleId: String
   }
 
   " Shaam6111 report data "

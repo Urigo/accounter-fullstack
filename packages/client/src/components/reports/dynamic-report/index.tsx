@@ -103,6 +103,7 @@ import {
         businessTransactionsSum {
           business {
             id
+            __typename
             name
             sortCode {
               id

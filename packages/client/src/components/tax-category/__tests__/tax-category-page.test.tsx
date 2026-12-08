@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaxCategoryPageFragmentDoc } from '../../../gql/graphql.js';
 import { makeFragmentData } from '../../../gql/index.js';
+import { formatIrsCode } from '../../../helpers/irs-codes.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
 import { TaxCategoryPage } from '../index.js';
@@ -282,7 +283,8 @@ describe('TaxCategoryPage', () => {
 
       expect((fieldOf('Name') as HTMLInputElement).value).toBe('Travel');
       expect(container.querySelector('[data-testid="sort-code-select"]')?.textContent).toBe('880');
-      expect((fieldOf('IRS Code') as HTMLInputElement).value).toBe('2300');
+      // A combobox: the trigger shows the code's label (2300 is not in the SHAAM 6111 lists).
+      expect(fieldOf('IRS Code')?.textContent).toBe(formatIrsCode(2300));
       expect(fieldOf('Tax excluded category')?.getAttribute('aria-checked')).toBe('true');
       expect(fieldOf('Active')?.getAttribute('aria-checked')).toBe('false');
     });

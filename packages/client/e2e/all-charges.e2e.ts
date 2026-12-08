@@ -436,7 +436,7 @@ test.describe('expanding a row', () => {
     await page.goto(chargesUrl(ACME_FILTER));
     await expectCharges(page, firstWindows(ACME, 1));
 
-    await page.locator('button:has(svg.lucide-panel-top-open)').last().click();
+    await page.getByRole('button', { name: 'Expand all' }).click();
 
     await expect(page.getByText('Reference#')).toHaveCount(WINDOW_SIZE);
     await settle(page);
@@ -515,13 +515,13 @@ test.describe('approaching a row', () => {
     await expectCharges(page, GLOBEX.descriptions);
     await settle(page);
 
-    // From the heading above the table to the bar below it, across every row in view.
+    // From the heading above the table to the footer below it, across every row in view.
     const heading = (await page.getByRole('heading', { name: 'All Charges' }).boundingBox())!;
-    const bar = (await page.getByRole('button', { name: /Filters \(\d+ active\)/ }).boundingBox())!;
+    const footer = (await page.locator('footer').boundingBox())!;
     const column = (await pointIn(page, target, 0.5)).x;
     await page.mouse.move(column, heading.y);
     await page.waitForTimeout(300);
-    await page.mouse.move(column, bar.y + bar.height / 2, { steps: 8 });
+    await page.mouse.move(column, footer.y + footer.height / 2, { steps: 8 });
 
     await settle(page);
     expect(calls).toEqual([]);
@@ -598,11 +598,14 @@ test.describe('edits in a row', () => {
   const ofTheEdit = (names: string[]): string[] =>
     names.filter(name => name !== 'ChargeExpansionQuery');
 
+  /** The row's status segment for `status`: all three are shown, and one click sets one. */
+  const statusSegment = (page: Page, description: string, status: string) =>
+    chargeRow(page, description).getByRole('radio', { name: status, exact: true });
+
   async function setAccountantStatus(page: Page, description: string, status: string) {
-    const trigger = chargeRow(page, description).locator('[data-accountant-status-trigger]');
-    await trigger.click();
-    await page.getByRole('menuitem', { name: status, exact: true }).click();
-    await expect(trigger).toHaveAttribute('aria-label', status);
+    const segment = statusSegment(page, description, status);
+    await segment.click();
+    await expect(segment).toHaveAttribute('aria-checked', 'true');
   }
 
   test('setting the accountant status sends the mutation and nothing else', async ({ page }) => {
@@ -620,9 +623,7 @@ test.describe('edits in a row', () => {
     expect(ofTheEdit(operations.slice(before))).toEqual(['UpdateChargeAccountantApproval']);
     expect(calls).toHaveLength(1);
     await expectCharges(page, [FIRST, SECOND, EMPTY]);
-    await expect(
-      chargeRow(page, FIRST).locator('[data-accountant-status-trigger]'),
-    ).toHaveAttribute('aria-label', 'Approved');
+    await expect(statusSegment(page, FIRST, 'Approved')).toHaveAttribute('aria-checked', 'true');
   });
 
   /**
@@ -657,9 +658,7 @@ test.describe('edits in a row', () => {
       proxy.release();
       await done;
       await settle(page);
-      await expect(
-        chargeRow(page, SECOND).locator('[data-accountant-status-trigger]'),
-      ).toHaveAttribute('aria-label', 'Approved');
+      await expect(statusSegment(page, SECOND, 'Approved')).toHaveAttribute('aria-checked', 'true');
       expect(calls).toHaveLength(1);
     } finally {
       await proxy.close();
@@ -685,7 +684,8 @@ test.describe('edits in a row', () => {
     await row.getByRole('button').last().click();
     await expect(page.getByText('Reference#')).toBeVisible();
     // The suggestion arrives with the row's deferred part.
-    const accept = row.locator('button:has(svg.lucide-check)');
+    // The status segment "Approved" carries a check mark too.
+    const accept = row.locator('button:not([role="radio"]):has(svg.lucide-check)');
     await expect(accept).toBeVisible();
     await settle(page);
     const before = operations.length;

@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { formatCurrency, formatFinancialAmount } from '../../../shared/helpers/index.js';
 import type { Writeable } from '../../../shared/types/index.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { FinancialAccountsTaxCategoriesProvider } from '../providers/financial-accounts-tax-categories.provider.js';
 import { FinancialAccountsProvider } from '../providers/financial-accounts.provider.js';
 import { FinancialBankAccountsProvider } from '../providers/financial-bank-accounts.provider.js';
@@ -111,55 +112,64 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
           ownerId: input.ownerId,
           type: input.type,
         };
-        const [account] = await injector
-          .get(FinancialAccountsProvider)
-          .insertFinancialAccounts({ bankAccounts: [bankAccount] });
+        const details = input.bankAccountDetails;
+        // One transaction: an account whose bank details or tax categories failed to save would
+        // otherwise stay behind half-made (a bank account without details cannot even be listed).
+        return await injector.get(TenantAwareDBClient).transaction(async client => {
+          const [account] = await injector
+            .get(FinancialAccountsProvider)
+            .insertFinancialAccounts({ bankAccounts: [bankAccount] }, client);
 
-        if (
-          input.bankAccountDetails &&
-          Object.values(input.bankAccountDetails).some(v => v != null)
-        ) {
-          await injector.get(FinancialBankAccountsProvider).insertBankAccounts({
-            bankAccounts: [
+          if (details && Object.values(details).some(v => v != null)) {
+            await injector.get(FinancialBankAccountsProvider).insertBankAccounts(
               {
-                id: account.id,
-                ownerId: input.ownerId,
-                bankNumber: input.bankAccountDetails.bankNumber,
-                branchNumber: input.bankAccountDetails.branchNumber,
-                iban: input.bankAccountDetails.iban,
-                swiftCode: input.bankAccountDetails.swiftCode,
-                extendedBankNumber: input.bankAccountDetails.extendedBankNumber,
-                partyPreferredIndication: input.bankAccountDetails.partyPreferredIndication,
-                partyAccountInvolvementCode: input.bankAccountDetails.partyAccountInvolvementCode,
-                accountDealDate: input.bankAccountDetails.accountDealDate,
-                accountUpdateDate: input.bankAccountDetails.accountUpdateDate,
-                metegDoarNet: input.bankAccountDetails.metegDoarNet,
-                kodHarshaatPeilut: input.bankAccountDetails.kodHarshaatPeilut,
-                accountClosingReasonCode: input.bankAccountDetails.accountClosingReasonCode,
-                accountAgreementOpeningDate: input.bankAccountDetails.accountAgreementOpeningDate,
-                serviceAuthorizationDesc: input.bankAccountDetails.serviceAuthorizationDesc,
-                branchTypeCode: input.bankAccountDetails.branchTypeCode,
-                mymailEntitlementSwitch: input.bankAccountDetails.mymailEntitlementSwitch,
-                productLabel: input.bankAccountDetails.productLabel,
+                bankAccounts: [
+                  {
+                    id: account.id,
+                    ownerId: input.ownerId,
+                    bankNumber: details.bankNumber,
+                    branchNumber: details.branchNumber,
+                    iban: details.iban,
+                    swiftCode: details.swiftCode,
+                    extendedBankNumber: details.extendedBankNumber,
+                    partyPreferredIndication: details.partyPreferredIndication,
+                    partyAccountInvolvementCode: details.partyAccountInvolvementCode,
+                    accountDealDate: details.accountDealDate,
+                    accountUpdateDate: details.accountUpdateDate,
+                    metegDoarNet: details.metegDoarNet,
+                    kodHarshaatPeilut: details.kodHarshaatPeilut,
+                    accountClosingReasonCode: details.accountClosingReasonCode,
+                    accountAgreementOpeningDate: details.accountAgreementOpeningDate,
+                    serviceAuthorizationDesc: details.serviceAuthorizationDesc,
+                    branchTypeCode: details.branchTypeCode,
+                    mymailEntitlementSwitch: details.mymailEntitlementSwitch,
+                    productLabel: details.productLabel,
+                  },
+                ],
               },
-            ],
-          });
-        }
+              client,
+            );
+          }
 
-        if (input.currencies && input.currencies.length > 0) {
-          await injector
-            .get(FinancialAccountsTaxCategoriesProvider)
-            .insertFinancialAccountTaxCategories({
-              financialAccountsTaxCategories: input.currencies.map(c => ({
-                ownerId: input.ownerId,
-                financialAccountId: account.id,
-                currency: c.currency,
-                taxCategoryId: c.taxCategoryId,
-              })),
-            });
-        }
+          if (input.currencies && input.currencies.length > 0) {
+            await injector
+              .get(FinancialAccountsTaxCategoriesProvider)
+              .insertFinancialAccountTaxCategories(
+                {
+                  financialAccountsTaxCategories: input.currencies.map(c => ({
+                    ownerId: input.ownerId,
+                    financialAccountId: account.id,
+                    currency: c.currency,
+                    taxCategoryId: c.taxCategoryId,
+                    nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
+                  })),
+                },
+                client,
+              );
+          }
 
-        return account;
+          return account;
+        });
       } catch (error) {
         const message = 'Failed to create financial account';
         console.error(message, error);
@@ -249,6 +259,10 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                       financialAccountId: account.id,
                       currency: inputTaxCategory.currency,
                       taxCategoryId: inputTaxCategory.taxCategoryId,
+                      nonTradableTaxCategoryId:
+                        inputTaxCategory.nonTradableTaxCategoryId === undefined
+                          ? currentTaxCategory.non_tradable_tax_category_id
+                          : inputTaxCategory.nonTradableTaxCategoryId,
                     }),
                 );
               } else {
@@ -258,6 +272,7 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                   financialAccountId: account.id,
                   currency: inputTaxCategory.currency,
                   taxCategoryId: inputTaxCategory.taxCategoryId,
+                  nonTradableTaxCategoryId: inputTaxCategory.nonTradableTaxCategoryId ?? null,
                 });
               }
             });
@@ -282,6 +297,7 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                   financialAccountId: account.id,
                   currency: c.currency,
                   taxCategoryId: c.taxCategoryId,
+                  nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
                 })),
               });
           }

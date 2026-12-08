@@ -1,12 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-  SecuritiesTaxCategoryKey,
-} from '../../../../__generated__/types.js';
+import type { SecuritiesTaxCategoryKey } from '../../../../__generated__/types.js';
 import type { Currency } from '../../../../shared/enums.js';
 import { formatStringifyAmount } from '../../../../shared/helpers/amount.js';
 import type {
@@ -41,6 +35,7 @@ import {
   type SecurityLocality,
 } from '../../../foreign-securities/helpers/security-locality.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
+import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
@@ -71,6 +66,7 @@ import {
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
 import {
+  getFinancialAccountNonTradableTaxCategoryId,
   getFinancialAccountTaxCategoryId,
   getLedgerBalanceInfo,
   LedgerError,
@@ -79,6 +75,7 @@ import {
   updateLedgerBalanceByEntry,
   validateTransactionBasicVariables,
 } from '../../helpers/utils.helper.js';
+import type { LedgerGenerator } from '../../types.js';
 
 /** Below this, an amount is float noise rather than something to book */
 const MIN_AMOUNT = 0.005;
@@ -88,6 +85,52 @@ const MIN_AMOUNT = 0.005;
  * every cash movement is booked to, through its tax category in the movement's currency.
  */
 const FOREIGN_SECURITIES_ACCOUNT_NUMBER = 'foreign_securities';
+
+/**
+ * Whether an execution's security is marked non-tradable (לא סחיר). A cash movement with no matched
+ * execution, or a security ingestion has not created a business for yet, counts as tradable.
+ */
+async function isNonTradable(
+  injector: Injector,
+  ownerId: string,
+  execution: SecurityExecutionRow | undefined,
+): Promise<boolean> {
+  if (!execution) {
+    return false;
+  }
+  const security = await injector
+    .get(SecurityBusinessesProvider)
+    .getSecurityBusinessOfExecution(ownerId, execution);
+  return security?.is_tradable === false;
+}
+
+/**
+ * The tax category a security is held under in a currency: the securities account's usual one, or
+ * its non-tradable one when the security is marked so
+ */
+async function securitiesTaxCategoryIdOf(
+  injector: Injector,
+  ownerId: string,
+  securitiesAccount: Pick<IGetTransactionsByChargeIdsResult, 'account_id' | 'currency'>,
+  execution: SecurityExecutionRow | undefined,
+): Promise<string> {
+  return (await isNonTradable(injector, ownerId, execution))
+    ? getFinancialAccountNonTradableTaxCategoryId(injector, securitiesAccount)
+    : getFinancialAccountTaxCategoryId(injector, securitiesAccount);
+}
+
+/**
+ * A main transaction's entry with the security held under another tax category. The holding is the
+ * entry's counterparty side: credited when the entry is creditor-counterparty, debited otherwise.
+ */
+function withHoldingTaxCategory(
+  entry: StrictLedgerProto,
+  taxCategoryId: string,
+): StrictLedgerProto {
+  return entry.isCreditorCounterparty
+    ? { ...entry, creditAccountID1: taxCategoryId }
+    : { ...entry, debitAccountID1: taxCategoryId };
+}
 
 /** How a ledger error names a cash movement, so the user can find it in the charge */
 function describeTransaction(transaction: IGetTransactionsByChargeIdsResult): string {
@@ -187,7 +230,7 @@ function bankProfitLossProblems(params: {
       case 'NOMINAL':
         return `a nominal profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪`;
       case 'RATE':
-        return `linkage of ${formatStringifyAmount(-bank)} ₪ (an exchange-rate profit/loss of ${formatStringifyAmount(bank)} ₪), where its FIFO lots come to ${formatStringifyAmount(ours)} ₪`;
+        return `linkage (an exchange-rate profit/loss) of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪`;
       case 'REAL':
         return `a real profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪ (the lower of the price and nominal profit/loss)`;
     }
@@ -627,10 +670,12 @@ async function distributionLedgerEntry(params: {
       return null;
     }
 
-    const securitiesTaxCategoryId = await getFinancialAccountTaxCategoryId(injector, {
-      account_id: params.securitiesAccountId,
-      currency,
-    });
+    const securitiesTaxCategoryId = await securitiesTaxCategoryIdOf(
+      injector,
+      ownerId,
+      { account_id: params.securitiesAccountId, currency },
+      execution,
+    );
 
     const rate =
       currency === params.defaultLocalCurrency
@@ -682,12 +727,11 @@ async function distributionLedgerEntry(params: {
   }
 }
 
-export const generateLedgerRecordsForForeignSecurities: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   const chargeId = charge.id;
   const {
     ownerId,
@@ -815,6 +859,7 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
     // Each resolves to its entries (the main one, then a sale's revaluation) rather than pushing
     // them, so the entries keep the transactions' order however the lookups interleave.
     const mainTransactionsPromises = mainTransactions.map(async transaction => {
+      const execution = executionsByTransactionId.get(transaction.id);
       let baseEntry: StrictLedgerProto;
       try {
         baseEntry = await ledgerEntryFromMainTransaction(
@@ -824,6 +869,17 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
           charge.owner_id,
           mainBusinessId ?? undefined,
         );
+        if (await isNonTradable(injector, charge.owner_id, execution)) {
+          // the entry holds the security under the account's usual tax category: move it to the
+          // non-tradable one
+          baseEntry = withHoldingTaxCategory(
+            baseEntry,
+            await getFinancialAccountNonTradableTaxCategoryId(injector, {
+              account_id: foreignSecuritiesAccountId,
+              currency: transaction.currency,
+            }),
+          );
+        }
       } catch (e) {
         if (e instanceof LedgerError) {
           errors.add(e.message);
@@ -839,7 +895,7 @@ export const generateLedgerRecordsForForeignSecurities: ResolverFn<
         defaultLocalCurrency,
         transaction,
         baseEntry,
-        execution: executionsByTransactionId.get(transaction.id),
+        execution,
         cancelledPaymentOf,
         taxCategories,
         errors,

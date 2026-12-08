@@ -36,6 +36,7 @@ import {
   RectangleEllipsis,
   Rows4,
   Scale,
+  Send,
   ShieldUser,
   Signature,
   SlidersHorizontal,
@@ -192,6 +193,12 @@ export const sidelinks: SideLink[] = [
         icon: <FileText size={18} />,
       },
       {
+        title: 'Form 901A Report',
+        label: '',
+        href: ROUTES.REPORTS.FORM_901A(),
+        icon: <FileText size={18} />,
+      },
+      {
         title: 'IRS Codes Report',
         label: '',
         href: ROUTES.REPORTS.IRS_CODES,
@@ -336,6 +343,12 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.BUSINESSES.CONTRACTS,
         icon: <Signature size={18} />,
+      },
+      {
+        title: 'Transfer Beneficiaries',
+        label: '',
+        href: ROUTES.BUSINESSES.TRANSFER_BENEFICIARIES,
+        icon: <Send size={18} />,
       },
       {
         title: 'Tax Categories',

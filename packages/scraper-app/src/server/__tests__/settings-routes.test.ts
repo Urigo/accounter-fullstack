@@ -131,6 +131,29 @@ describe('PUT /api/vault/settings', () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it('saves the Accounter web app address, and clears it with an empty string', async () => {
+    const put = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PUT', url: '/api/vault/settings', payload });
+
+    const saved = await put({ accounterWebUrl: 'http://localhost:3001' });
+    expect(saved.json()).toMatchObject({ accounterWebUrl: 'http://localhost:3001' });
+
+    const cleared = await put({ accounterWebUrl: '' });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).not.toHaveProperty('accounterWebUrl');
+  });
+
+  it('refuses an Accounter web app address that is not http(s)', async () => {
+    for (const accounterWebUrl of ['javascript:alert(1)', 'not a url', 'ftp://example.com']) {
+      const res = await app.inject({
+        method: 'PUT',
+        url: '/api/vault/settings',
+        payload: { accounterWebUrl },
+      });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
   it('returns 400 for invalid field types', async () => {
     const res = await app.inject({
       method: 'PUT',
