@@ -1,9 +1,11 @@
+import { GraphQLError } from 'graphql';
 import { useExtendContext, YogaInitialContext } from 'graphql-yoga';
 import type { Plugin } from '@envelop/core';
 import type { DBProvider } from '../modules/app-providers/db.provider.js';
 import { handleDevBypassAuth } from '../modules/auth/providers/auth-context.provider.js';
 import type { BusinessScopeParseResult } from '../shared/types/auth.js';
 import { BUSINESS_SCOPE_HEADER, parseBusinessScopeHeader } from './business-scope-header.js';
+import { devAuthRequestRefusal } from './dev-auth-request.js';
 
 export interface RawAuth {
   authType: 'jwt' | 'apiKey' | 'devBypass' | 'gatewayControlPlane' | null;
@@ -59,6 +61,14 @@ export const authPlugin = ({
 
       // Dev bypass takes precedence when explicitly enabled and user is resolvable.
       if (allowDevAuth && devAuthHeader) {
+        // Only from this machine: not from a page on another site, nor a DNS-rebound one. Refused
+        // outright rather than ignored, so a misconfigured client sees why.
+        const refusal = devAuthRequestRefusal(request);
+        if (refusal) {
+          throw new GraphQLError(refusal, {
+            extensions: { code: 'FORBIDDEN', http: { status: 403 } },
+          });
+        }
         const userId = devAuthHeader.trim();
         if (userId.length > 0) {
           const pool = (yogaContext as YogaInitialContext & { pool?: QueryablePool }).pool;
