@@ -13,7 +13,7 @@ export default {
   name: '2026-12-11T12-00-00.security-prices.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.security_prices (
-      id                    UUID        NOT NULL DEFAULT gen_random_uuid()
+      id                    UUID        NOT NULL DEFAULT uuidv7()
                                         CONSTRAINT security_prices_pk PRIMARY KEY,
       owner_id              UUID        NOT NULL
                                         CONSTRAINT security_prices_owner_id_fk
@@ -28,6 +28,9 @@ export default {
       created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+
+    -- for a database that created the table with an earlier draft of this migration
+    ALTER TABLE accounter_schema.security_prices ALTER COLUMN id SET DEFAULT uuidv7();
 
     COMMENT ON TABLE accounter_schema.security_prices IS
       'A security''s market price per unit on a date, entered by hand; the year-end fair value charge reads the 31/12 price';
