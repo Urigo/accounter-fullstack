@@ -9,7 +9,7 @@ come back as compact text tables with `reduce` for totals, and a result too larg
 cut at a row and says how to get the rest. The tools hold no rule of their own: what an agent may
 call is decided by the GraphQL server.
 
-The 42 per-capability tools remain callable. `MCP_LEGACY_TOOLS` decides what becomes of them:
+The 44 per-capability tools remain callable. `MCP_LEGACY_TOOLS` decides what becomes of them:
 `listed` (default: in `tools/list` as one-line stubs that point at the new tools), `callable` (out of
 the list, still callable by name) or `off`.
 
