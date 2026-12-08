@@ -43,6 +43,8 @@ import { getAccountTypeLabel } from './utils.js';
 const currencyTaxCategorySchema = z.object({
   currency: z.enum(Object.values(Currency), 'Currency is required'),
   taxCategoryId: z.uuid('Tax category ID is required'),
+  // securities accounts only: the tax category of non-tradable (לא סחיר) holdings
+  nonTradableTaxCategoryId: z.uuid().nullable().optional(),
 });
 
 // Helper to coerce empty strings to undefined for optional numeric fields
@@ -122,6 +124,7 @@ function convertToFinancialAccountForm(account: FinancialAccount): FinancialAcco
       account.currencies?.map(curr => ({
         currency: curr.currency,
         taxCategoryId: curr.taxCategory.id,
+        nonTradableTaxCategoryId: curr.nonTradableTaxCategory?.id ?? null,
       })) ?? [],
     bankNumber: account.bankNumber,
     branchNumber: account.branchNumber,
@@ -240,6 +243,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     }));
 
     const currenciesFieldArray = useFieldArray({ control, name: 'currencies' });
+    const isSecuritiesAccount = watch('type') === FinancialAccountType.ForeignSecurities;
 
     const handleCloseModal = (): void => {
       setIsModalOpen(false);
@@ -316,7 +320,14 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
               type: values.type,
               privateOrBusiness,
               bankAccountDetails,
-              currencies: values.currencies,
+              currencies: values.currencies.map(c => ({
+                currency: c.currency,
+                taxCategoryId: c.taxCategoryId,
+                // only securities accounts edit it; other accounts leave it as it is
+                ...(values.type === FinancialAccountType.ForeignSecurities && {
+                  nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
+                }),
+              })),
             },
           });
         } else {
@@ -344,7 +355,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
       const listed = new Set((watch('currencies') ?? []).map(row => row.currency));
       const currency =
         [Currency.Usd, ...Object.values(Currency)].find(c => !listed.has(c)) ?? Currency.Usd;
-      currenciesFieldArray.append({ currency, taxCategoryId: '' });
+      currenciesFieldArray.append({ currency, taxCategoryId: '', nonTradableTaxCategoryId: null });
     };
 
     const removeCurrency = (index: number): void => {
@@ -353,7 +364,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
 
     return (
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto grid-cols-1">
           <DialogHeader>
             <DialogTitle>{editingAccount ? 'Edit Account' : 'New Account'}</DialogTitle>
             <DialogDescription>
@@ -459,17 +470,31 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                     The ledger needs a tax category for each currency the account uses.
                   </p>
                 )}
+                {isSecuritiesAccount && currenciesFieldArray.fields.length > 0 && (
+                  // column labels, lined up with the row below (pr-11 clears the remove button)
+                  <div className="hidden sm:flex gap-2 pr-11 text-xs font-medium text-muted-foreground">
+                    <span className="w-24 shrink-0">Currency</span>
+                    <span className="flex-1 min-w-0">Marketable</span>
+                    <span className="flex-1 min-w-0">Long-Term Investments</span>
+                  </div>
+                )}
                 <div className="space-y-3">
                   {currenciesFieldArray.fields.map((field, index) => (
                     <div key={field.id} className="flex gap-2 items-start">
-                      <div className="flex-1 grid grid-cols-2 gap-2">
+                      {/* The currency keeps a fixed width; the tax categories share the rest and
+                          may shrink below their label's width, so a long name truncates. On a
+                          narrow screen they stack. */}
+                      <div className="flex-1 min-w-0 flex flex-col sm:flex-row gap-2">
                         <FormField
                           control={control}
                           name={`currencies.${index}.currency`}
                           render={({ field }) => (
-                            <FormItem className="space-y-2">
+                            <FormItem className="w-24 shrink-0 space-y-2">
                               <Select value={field.value} onValueChange={field.onChange}>
-                                <SelectTrigger id={`currencies.${index}.currency`}>
+                                <SelectTrigger
+                                  id={`currencies.${index}.currency`}
+                                  className="w-full"
+                                >
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -489,7 +514,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                           control={form.control}
                           name={`currencies.${index}.taxCategoryId`}
                           render={({ field }) => (
-                            <FormItem>
+                            <FormItem className="flex-1 min-w-0 grid-cols-1">
                               <FormControl>
                                 <ComboBox
                                   data={selectableTaxCategories}
@@ -504,6 +529,29 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                             </FormItem>
                           )}
                         />
+
+                        {isSecuritiesAccount && (
+                          <FormField
+                            control={form.control}
+                            name={`currencies.${index}.nonTradableTaxCategoryId`}
+                            render={({ field }) => (
+                              <FormItem className="flex-1 min-w-0 grid-cols-1">
+                                <FormControl>
+                                  <ComboBox
+                                    data={selectableTaxCategories}
+                                    disabled={fetchingTaxCategories}
+                                    value={field.value ?? null}
+                                    onChange={field.onChange}
+                                    placeholder="Not set"
+                                    clearable
+                                    formPart
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                        )}
                       </div>
                       <Button
                         type="button"

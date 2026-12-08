@@ -23,6 +23,7 @@ export type {
   IInsertSecurityIdentifierQuery,
   IGetAllSecurityBusinessesQuery,
   IUpdateSecurityBusinessesIsForeignQuery,
+  IUpdateSecurityBusinessIsTradableQuery,
 } from './__generated__/security-businesses.types.js';
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.

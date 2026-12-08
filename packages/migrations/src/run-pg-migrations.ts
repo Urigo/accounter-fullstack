@@ -243,6 +243,7 @@ import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from '.
 import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
 import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
 import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address from './actions/2026-12-10T12-00-00.poalim-swift-latest-beneficiary-address.js';
+import migration_2026_12_10T18_00_00_securities_tradability from './actions/2026-12-10T18-00-00.securities-tradability.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -490,6 +491,7 @@ export const MIGRATIONS = [
   migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders,
   migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries,
   migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address,
+  migration_2026_12_10T18_00_00_securities_tradability,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

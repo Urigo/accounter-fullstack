@@ -686,6 +686,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
             missingFinancialAccountTaxCategories {
               currency
               ownerId
+              nonTradable
               account {
                 id
                 name

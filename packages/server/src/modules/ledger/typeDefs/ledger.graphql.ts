@@ -193,6 +193,8 @@ export default gql`
     currency: Currency!
     " the business whose accounts list sets the account's tax categories "
     ownerId: UUID!
+    " whether it is the Long-Term Investments tax category of a securities account that is missing "
+    nonTradable: Boolean!
   }
 
   " result type for ledger records "

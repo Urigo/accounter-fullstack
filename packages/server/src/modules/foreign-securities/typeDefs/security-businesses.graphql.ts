@@ -28,6 +28,13 @@ export default gql`
     ): PaginatedSecurityExecutions! @requiresAuth
   }
 
+  extend type Mutation {
+    " Put a security in the Marketable group (isTradable true) or the Long-Term Investments group (false). A Long-Term Investments security's holding is booked to its securities account's Long-Term Investments tax category for the currency; regenerate the ledger of its charges to apply the change "
+    updateSecurityBusinessTradability(businessId: UUID!, isTradable: Boolean!): SecurityBusiness!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
   " Which securities, over what period, of what kind. The three identity filters (securityBusinessIds, isins, symbols) union with each other — they are three ways of naming the same axis — while dates and types narrow on top. Naming none of them means every security the tenant has "
   input SecurityExecutionsFilter {
     " Security business ids — the same ids securityHoldings returns "
@@ -119,6 +126,8 @@ export default gql`
     isEtf: Boolean
     isForeign: Boolean
     issuerCountryCode: String
+    " Marketable (true) or Long-Term Investments (false): picks which of its securities account's tax categories its holding is booked to "
+    isTradable: Boolean!
   }
 
   " One source's name for a security "

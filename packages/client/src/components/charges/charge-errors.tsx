@@ -19,6 +19,7 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
         missingFinancialAccountTaxCategories {
           currency
           ownerId
+          nonTradable
           account {
             id
             name
@@ -61,11 +62,17 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
       </ul>
       {missingAccountTaxCategories.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
-          {missingAccountTaxCategories.map(({ account, currency, ownerId }) => (
-            <Button key={`${account.id}-${currency}`} size="sm" variant="outline" asChild>
+          {missingAccountTaxCategories.map(({ account, currency, ownerId, nonTradable }) => (
+            <Button
+              key={`${account.id}-${currency}${nonTradable ? '-non-tradable' : ''}`}
+              size="sm"
+              variant="outline"
+              asChild
+            >
               <Link to={ROUTES.BUSINESSES.EDIT_FINANCIAL_ACCOUNT(ownerId, account.id, currency)}>
                 <Wallet className="size-4" aria-hidden="true" />
-                Set {currency} tax category for {account.name}
+                Set {currency} {nonTradable ? 'Long-Term Investments ' : ''}tax category for{' '}
+                {account.name}
               </Link>
             </Button>
           ))}
