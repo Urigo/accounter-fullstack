@@ -5,6 +5,8 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../../../foreign-securities/providers/security-execution-charges.provider.js';
+import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import { ChargeTagsProvider } from '../../../tags/providers/charge-tags.provider.js';
 import type { IGetChargesByIdsResult } from '../../types.js';
 import { getChargeType } from '../charge-type.js';
@@ -46,7 +48,26 @@ const document = (total_amount: number | null) => ({
   charge_id: charge.id,
 });
 
-function makeInjector(documents: ReturnType<typeof document>[]) {
+/** A ledger record debiting one entity and crediting another, in local currency */
+const ledgerRecord = (debit: string, credit: string, local: number) => ({
+  charge_id: charge.id,
+  debit_entity1: debit,
+  debit_local_amount1: String(local),
+  debit_entity2: null,
+  debit_local_amount2: null,
+  credit_entity1: credit,
+  credit_local_amount1: String(local),
+  credit_entity2: null,
+  credit_local_amount2: null,
+});
+
+function makeInjector(
+  documents: ReturnType<typeof document>[],
+  settlement: {
+    miscExpenses?: unknown[];
+    ledgerRecords?: ReturnType<typeof ledgerRecord>[];
+  } = {},
+) {
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
@@ -68,6 +89,14 @@ function makeInjector(documents: ReturnType<typeof document>[]) {
     ],
     [DocumentsProvider, { getDocumentsByChargeIdLoader: { load: async () => documents } }],
     [ChargeTagsProvider, { getTagsByChargeIDLoader: { load: async () => [{ id: 'tag' }] } }],
+    [
+      MiscExpensesProvider,
+      { getExpensesByChargeIdLoader: { load: async () => settlement.miscExpenses ?? [] } },
+    ],
+    [
+      LedgerProvider,
+      { getLedgerRecordsByChargesIdLoader: { load: async () => settlement.ledgerRecords ?? [] } },
+    ],
   ]);
   // a fresh injector per test, since validation is memoized per injector
   return {
@@ -130,6 +159,83 @@ describe('validateCharge — documents that total zero', () => {
     } as Awaited<ReturnType<typeof getChargeTransactionsMeta>>);
 
     const { missingInfo } = await validateCharge(charge, makeInjector([document(0)]));
+
+    expect(missingInfo).toContain(MissingChargeInfo.Transactions);
+  });
+});
+
+describe('validateCharge — invoices settled by misc expenses', () => {
+  // a USD 750 invoice paid from a prepaid balance: Dr fees / Cr vendor for the invoice, and a misc
+  // expense Dr vendor / Cr prepaid balance for the payment, a day apart, so a small exchange-rate
+  // record closes the vendor in local currency
+  const FEES = 'tax-category-fees';
+  const PREPAID = 'tax-category-prepaid-balance';
+  const EXCHANGE = 'tax-category-exchange-rates';
+  const prepaidPayment = { id: 'misc-prepaid', charge_id: charge.id };
+
+  beforeEach(() => {
+    vi.mocked(getChargeType).mockResolvedValue(ChargeTypeEnum.Common);
+    vi.mocked(getChargeBusinesses).mockResolvedValue({
+      allBusinessIds: [VENDOR],
+      mainBusinessIds: [VENDOR],
+      offsettingBusinessIds: [],
+      spansSeveralSecurities: false,
+      mainBusinessId: VENDOR,
+    });
+    vi.mocked(getChargeTransactionsMeta).mockResolvedValue({
+      invalidTransactions: false,
+      transactionsCount: 0,
+    } as Awaited<ReturnType<typeof getChargeTransactionsMeta>>);
+  });
+
+  it('expects no transaction when the misc expenses leave the counterparty at zero', async () => {
+    const result = await validateCharge(
+      charge,
+      makeInjector([document(750)], {
+        miscExpenses: [prepaidPayment],
+        ledgerRecords: [
+          ledgerRecord(FEES, VENDOR, 2700),
+          ledgerRecord(VENDOR, PREPAID, 2707.5),
+          ledgerRecord(EXCHANGE, VENDOR, 7.5),
+        ],
+      }),
+    );
+
+    expect(result).toEqual({ isValid: true, missingInfo: [] });
+  });
+
+  it('still expects a transaction when the counterparty is left open', async () => {
+    const { missingInfo } = await validateCharge(
+      charge,
+      makeInjector([document(750)], {
+        miscExpenses: [prepaidPayment],
+        ledgerRecords: [ledgerRecord(FEES, VENDOR, 2700), ledgerRecord(VENDOR, PREPAID, 1000)],
+      }),
+    );
+
+    expect(missingInfo).toContain(MissingChargeInfo.Transactions);
+  });
+
+  it('still expects a transaction when the ledger does not touch the counterparty', async () => {
+    const { missingInfo } = await validateCharge(
+      charge,
+      makeInjector([document(750)], {
+        miscExpenses: [prepaidPayment],
+        ledgerRecords: [ledgerRecord(FEES, PREPAID, 2700)],
+      }),
+    );
+
+    expect(missingInfo).toContain(MissingChargeInfo.Transactions);
+  });
+
+  it('still expects a transaction when no misc expense settles the counterparty', async () => {
+    // an invoice and a matching credit note net to zero, with no misc expense to pay anything
+    const { missingInfo } = await validateCharge(
+      charge,
+      makeInjector([document(750)], {
+        ledgerRecords: [ledgerRecord(FEES, VENDOR, 2700), ledgerRecord(VENDOR, FEES, 2700)],
+      }),
+    );
 
     expect(missingInfo).toContain(MissingChargeInfo.Transactions);
   });
