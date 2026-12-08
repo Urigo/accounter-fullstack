@@ -276,6 +276,32 @@ export default gql`
 
   # ── Poalim Swift ────────────────────────────────────────────────────────────
 
+  " Input for a saved beneficiary of a Poalim account's foreign transfers "
+  input PoalimForeignTransferBeneficiaryInput {
+    " the account the beneficiary is saved on "
+    bankNumber: Int!
+    branchNumber: Int!
+    accountNumber: Int!
+    " the bank's id of the beneficiary: transfer orders name it "
+    beneficiaryId: String!
+    beneficiaryExtensionId: String
+    name: String!
+    typeCode: Int
+    typeDescription: String
+    relationshipCode: Int
+    relationshipDescription: String
+    country: String
+    " the beneficiary's account at their bank: an IBAN, or a local account number "
+    beneficiaryAccount: String
+    bankName: String
+    bankId: String
+    bankCountry: String
+    " YYYY-MM-DD "
+    lastTransferDate: String
+    " the beneficiary as the bank returned it, as JSON "
+    raw: String!
+  }
+
   " Input for a Poalim outgoing foreign transfer order: the list row, and the order details when they were fetched "
   input PoalimForeignTransferOrderInput {
     " the account the order was sent from "
@@ -986,6 +1012,11 @@ export default gql`
     " Upserts outgoing foreign transfer orders and links them to the transactions of their account statement rows "
     uploadPoalimForeignTransferOrders(
       orders: [PoalimForeignTransferOrderInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    " Upserts the saved beneficiaries of foreign transfers; never changes which business a beneficiary is "
+    uploadPoalimForeignTransferBeneficiaries(
+      beneficiaries: [PoalimForeignTransferBeneficiaryInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
     uploadPoalimSecurities(securities: [PoalimSecurityInput!]!): ScraperUploadResult!

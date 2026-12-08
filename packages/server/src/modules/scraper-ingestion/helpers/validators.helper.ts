@@ -8,6 +8,7 @@ import {
   MaxTransactionInput,
   PoalimDepositTaxEventInput,
   PoalimForeignTransactionInput,
+  PoalimForeignTransferBeneficiaryInput,
   PoalimForeignTransferOrderInput,
   PoalimIlsTransactionInput,
   PoalimSecurityInput,
@@ -29,6 +30,7 @@ import {
   IUploadPoalimSecuritiesParams,
   IUploadPoalimSecuritiesTransactionsParams,
   IUploadPoalimSwiftTransactionsParams,
+  IUpsertPoalimForeignTransferBeneficiariesParams,
   IUpsertPoalimForeignTransferOrdersParams,
 } from '../types.js';
 import { toCalendarDate, toOptionalCalendarDate } from './utils.helper.js';
@@ -674,6 +676,41 @@ function jsonText(value: string | null | undefined, field: string, optional: boo
 function optionalText(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed || null;
+}
+
+export function validatePoalimForeignTransferBeneficiaries(
+  beneficiaries: readonly PoalimForeignTransferBeneficiaryInput[],
+  ownerId: string,
+): IUpsertPoalimForeignTransferBeneficiariesParams['beneficiaries'] {
+  return beneficiaries.map(b => {
+    const beneficiaryId = b.beneficiaryId.trim();
+    const name = b.name.trim();
+    if (!beneficiaryId || !name) {
+      throw new GraphQLError('A saved beneficiary needs an id and a name', {
+        extensions: { code: 'BAD_USER_INPUT' },
+      });
+    }
+    return {
+      ownerId,
+      bankNumber: b.bankNumber,
+      branchNumber: b.branchNumber,
+      accountNumber: b.accountNumber,
+      beneficiaryId,
+      beneficiaryExtensionId: optionalText(b.beneficiaryExtensionId) ?? '',
+      name,
+      typeCode: b.typeCode ?? null,
+      typeDescription: optionalText(b.typeDescription),
+      relationshipCode: b.relationshipCode ?? null,
+      relationshipDescription: optionalText(b.relationshipDescription),
+      country: optionalText(b.country),
+      beneficiaryAccount: optionalText(b.beneficiaryAccount),
+      bankName: optionalText(b.bankName),
+      bankId: optionalText(b.bankId),
+      bankCountry: optionalText(b.bankCountry),
+      lastTransferDate: toOptionalCalendarDate(b.lastTransferDate),
+      raw: jsonText(b.raw, `raw of saved beneficiary ${beneficiaryId}`, false),
+    };
+  });
 }
 
 export function validatePoalimForeignTransferOrders(

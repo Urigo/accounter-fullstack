@@ -175,3 +175,39 @@ describe('matchBusinessByBeneficiary', () => {
     expect(matchBusinessByBeneficiary(beneficiary(null), [], businesses)).toBeNull();
   });
 });
+
+describe('matchBusinessByBeneficiary — saved beneficiaries', () => {
+  const saved = (businessId: string, beneficiaryId: string, account: string | null = null) => ({
+    beneficiary_id: beneficiaryId,
+    beneficiary_account: account,
+    business_id: businessId,
+  });
+
+  it('takes the business set on the saved beneficiary over any history', () => {
+    expect(
+      matchBusinessByBeneficiary(
+        beneficiary('Example Supplier', 'DE00 1234', '000123'),
+        [history('from-history', { beneficiary_account: 'DE001234' })],
+        [],
+        [saved('from-saved', '123')],
+      ),
+    ).toEqual({ businessId: 'from-saved', reason: 'SAVED_BENEFICIARY' });
+  });
+
+  it('finds the saved beneficiary by account when the order names no id', () => {
+    expect(
+      matchBusinessByBeneficiary(beneficiary('Example Supplier', 'de00 1234'), [], [], [
+        saved('from-saved', '999', 'DE001234'),
+      ]),
+    ).toEqual({ businessId: 'from-saved', reason: 'SAVED_BENEFICIARY' });
+  });
+
+  it('falls through when saved beneficiaries disagree', () => {
+    expect(
+      matchBusinessByBeneficiary(beneficiary('Unknown', null, '7'), [], [], [
+        saved('a', '7'),
+        saved('b', '007'),
+      ]),
+    ).toBeNull();
+  });
+});

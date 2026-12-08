@@ -3,6 +3,7 @@ import {
   HapoalimAccountData,
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransferBeneficiaries,
   HapoalimForeignTransferOrder,
   HapoalimForeignTransferOrderSummary,
   HapoalimILSTransactions,
@@ -102,6 +103,7 @@ export async function scrapePoalim(
     swift: DecoratedSwiftTransactions | null;
     transferOrders: DecoratedTransferOrders | null;
     transferOrdersWarning?: string;
+    transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
     securitiesInfo: PoalimSecuritiesInfoPayload | null;
     securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
     securitiesTransactionsWarning?: string;
@@ -214,6 +216,7 @@ export async function scrapePoalim(
       swift: DecoratedSwiftTransactions | null;
       transferOrders: DecoratedTransferOrders | null;
       transferOrdersWarning?: string;
+      transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
       securitiesInfo: PoalimSecuritiesInfoPayload | null;
       securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
       securitiesTransactionsWarning?: string;
@@ -232,6 +235,7 @@ export async function scrapePoalim(
       let swift: DecoratedSwiftTransactions | null = null;
       let transferOrders: DecoratedTransferOrders | null = null;
       let transferOrdersWarning: string | undefined;
+      let transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null = null;
       let securitiesInfo: PoalimSecuritiesInfoPayload | null = null;
       let securitiesTransactions: PoalimSecuritiesTransactionsPayload | null = null;
       let securitiesTransactionsWarning: string | undefined;
@@ -362,6 +366,36 @@ export async function scrapePoalim(
         transferOrdersWarning = `Transfer orders could not be fetched for account ${accountId}: ${message}`;
       }
 
+      // The saved beneficiaries say which payee each transfer went to: best effort, like the orders
+      try {
+        const {
+          data: beneficiariesData,
+          isValid: beneficiariesValid,
+          errors: beneficiariesErrors,
+        } = await scraper.getForeignTransferBeneficiaries(accountRef);
+        if (beneficiariesValid === false) {
+          transferOrdersWarning = [
+            transferOrdersWarning,
+            `saved beneficiaries could not be read for account ${accountId}: ${describeValidationError(beneficiariesErrors)}`,
+          ]
+            .filter(Boolean)
+            .join('; ');
+        } else if (beneficiariesData) {
+          transferBeneficiaries = validatePayload(
+            'poalim-transfer-beneficiaries',
+            beneficiariesData,
+          );
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        transferOrdersWarning = [
+          transferOrdersWarning,
+          `saved beneficiaries could not be fetched for account ${accountId}: ${message}`,
+        ]
+          .filter(Boolean)
+          .join('; ');
+      }
+
       if (fetchSecurities) {
         emit({
           type: 'task-account-txns-fetching',
@@ -464,6 +498,7 @@ export async function scrapePoalim(
         swift,
         transferOrders,
         ...(transferOrdersWarning ? { transferOrdersWarning } : {}),
+        transferBeneficiaries,
         securitiesInfo,
         securitiesTransactions,
         ...(securitiesTransactionsWarning ? { securitiesTransactionsWarning } : {}),
