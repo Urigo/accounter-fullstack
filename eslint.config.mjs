@@ -207,6 +207,7 @@ export default [
               'DynamicReportLeafApproval',
               'DynamicReportNodeData',
               'DynamicReportSnapshotValue',
+              'ExchangeRateGap',
               'ExchangeRates',
               'FinancialAmount',
               'FinancialIntAmount',

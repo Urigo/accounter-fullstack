@@ -25,6 +25,33 @@ import { Card } from '../../ui/card.js';
   }
 `;
 
+type Rate = { from: string; to: string; rate: number };
+
+/**
+ * How far the bank's rate is from the official one, as a fraction (0.04 is 4%).
+ * Positive: the bank gave more of the target currency per unit than the official rate.
+ * Null when either rate is missing or the two are not for the same currency pair.
+ */
+export function conversionRateGap(
+  eventRate: Rate | null | undefined,
+  officialRate: Rate | null | undefined,
+): number | null {
+  if (!eventRate || !officialRate) {
+    return null;
+  }
+  const event = Number(eventRate.rate);
+  let official = Number(officialRate.rate);
+  if (eventRate.from === officialRate.to && eventRate.to === officialRate.from) {
+    official = 1 / official;
+  } else if (eventRate.from !== officialRate.from || eventRate.to !== officialRate.to) {
+    return null;
+  }
+  if (!Number.isFinite(event) || !Number.isFinite(official) || event === 0 || official === 0) {
+    return null;
+  }
+  return event / official - 1;
+}
+
 type Props = {
   chargeProps: FragmentType<typeof ConversionChargeInfoFragmentDoc>;
 };
@@ -37,6 +64,7 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
   }
 
   const { eventRate, officialRate } = charge;
+  const gap = conversionRateGap(eventRate, officialRate);
   return (
     // Mantine's `Grid justify="center"` with `Grid.Col span="content"`: content-width
     // columns, centred. That is a centred flex row, not a 12-column grid.
@@ -63,6 +91,21 @@ export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
               {`${Number(eventRate.rate)} ${currencyCodeToSymbol(
                 eventRate.from,
               )} => ${currencyCodeToSymbol(eventRate.to)}`}
+            </Badge>
+          </div>
+        </Card>
+      )}
+      {gap !== null && (
+        <Card className="p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-medium">Difference from Official</div>
+            <Badge
+              variant="secondary"
+              className={
+                Math.abs(gap) > 0.02 ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-800'
+              }
+            >
+              {`${gap > 0 ? '+' : ''}${(gap * 100).toFixed(2)}%`}
             </Badge>
           </div>
         </Card>
