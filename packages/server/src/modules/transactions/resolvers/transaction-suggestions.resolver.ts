@@ -14,7 +14,10 @@ import { BusinessesProvider } from '../../financial-entities/providers/businesse
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { extractTransactionSecurityKeys } from '../../foreign-securities/helpers/security-key.helper.js';
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
-import { matchBusinessByBeneficiary, withBusiness } from '../helpers/beneficiary-matching.helper.js';
+import {
+  matchBusinessByBeneficiary,
+  withBusiness,
+} from '../helpers/beneficiary-matching.helper.js';
 import { TransactionsProvider } from '../providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../providers/transfer-orders.provider.js';
 import type { TransactionsModule } from '../types.js';

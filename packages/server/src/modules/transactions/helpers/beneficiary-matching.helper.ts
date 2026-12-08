@@ -202,7 +202,9 @@ export function matchBusinessByBeneficiary(
 
   // The saved beneficiary the transfer names, else the one saved with the same account
   const saved = beneficiaryId
-    ? savedBeneficiaries.filter(entry => normalizeBeneficiaryId(entry.beneficiary_id) === beneficiaryId)
+    ? savedBeneficiaries.filter(
+        entry => normalizeBeneficiaryId(entry.beneficiary_id) === beneficiaryId,
+      )
     : [];
   const savedByAccount =
     saved.length === 0 && account

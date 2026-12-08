@@ -83,8 +83,7 @@ const config: CodegenConfig = {
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
-          BankTransferBeneficiary:
-            '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
+          BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
           BankTransferOrder:
             '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
           BusinessDetailsFilledFromTransferOrder:
