@@ -75,11 +75,25 @@ function involvesAny(record: IGetLedgerRecordsByChargesIdsResult, ids: Set<strin
 }
 
 /**
+ * A "Foreign currency balance" record, which the ledger adds to close each currency of a charge
+ * settled across currencies: it books the business on one side only, or on both sides at once.
+ * Counting it would close the very currencies that show the settlement.
+ */
+function isCurrencyBalanceRecord(record: IGetLedgerRecordsByChargesIdsResult): boolean {
+  const debits = [record.debit_entity1, record.debit_entity2].filter(Boolean);
+  const credits = [record.credit_entity1, record.credit_entity2].filter(Boolean);
+  if (debits.length === 0 || credits.length === 0) {
+    return true;
+  }
+  return debits.some(id => credits.includes(id));
+}
+
+/**
  * Finds the businesses a charge settled across currencies. Per entity, it nets each currency over
  * the charge's ledger records (debits positive, credits negative; local-currency records by their
  * local amount). A cross-currency settlement is exactly two currencies left unsettled, with opposite
- * signs. Records that book an exchange-rate difference are left out: they are the result of the
- * conversion, not part of it.
+ * signs. Records that book an exchange-rate difference, and the currency-balance records that close
+ * each currency, are left out: they are the result of the conversion, not part of it.
  */
 export function findCrossCurrencySettlements(
   records: readonly IGetLedgerRecordsByChargesIdsResult[],
@@ -94,7 +108,7 @@ export function findCrossCurrencySettlements(
   const latestDates = new Map<string, Map<Currency, TimelessDateString>>();
 
   for (const record of records) {
-    if (involvesAny(record, excluded)) {
+    if (involvesAny(record, excluded) || isCurrencyBalanceRecord(record)) {
       continue;
     }
     const currency = record.currency as Currency;

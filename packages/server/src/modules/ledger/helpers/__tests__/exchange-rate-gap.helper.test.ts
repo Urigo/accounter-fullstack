@@ -52,6 +52,25 @@ function record(
   } as IGetLedgerRecordsByChargesIdsResult;
 }
 
+/** A "Foreign currency balance" record as the ledger stores it: the business on one side only. */
+function balance(
+  side: 'debit' | 'credit',
+  entity: string,
+  currency: Currency,
+  amount: number,
+  localAmount: number,
+  valueDate: string,
+): IGetLedgerRecordsByChargesIdsResult {
+  const full = record(entity, entity, currency, amount, localAmount, valueDate);
+  const cleared = side === 'debit' ? 'credit' : 'debit';
+  return {
+    ...full,
+    description: 'Foreign currency balance',
+    [`${cleared}_entity1`]: null,
+    [`${cleared}_foreign_amount1`]: null,
+  } as IGetLedgerRecordsByChargesIdsResult;
+}
+
 const OPTIONS = { localCurrency: Currency.Ils, exchangeRateAccountIds: [EXCHANGE_RATES] };
 
 describe('findCrossCurrencySettlements', () => {
@@ -71,6 +90,47 @@ describe('findCrossCurrencySettlements', () => {
         fromAmount: 100,
         toAmount: 110,
         date: '2025-06-26',
+      },
+    ]);
+  });
+
+  it('still finds the settlement once the ledger has closed each currency with balance records', () => {
+    const records = [
+      record(EXPENSES, PROVIDER, Currency.Eur, 1000, 4000, '2025-06-24'),
+      record(PROVIDER, EUR_BANK, Currency.Eur, 900, 3610, '2025-06-26'),
+      record(PROVIDER, USD_CREDITS, Currency.Usd, 110, 374, '2025-06-26'),
+      balance('debit', PROVIDER, Currency.Eur, 100, 374, '2025-06-26'),
+      balance('credit', PROVIDER, Currency.Usd, 110, 374, '2025-06-26'),
+      record(PROVIDER, EXCHANGE_RATES, Currency.Ils, 16, 16, '2025-06-26'),
+    ];
+
+    expect(findCrossCurrencySettlements(records, OPTIONS)).toEqual([
+      {
+        entityId: PROVIDER,
+        from: Currency.Eur,
+        to: Currency.Usd,
+        fromAmount: 100,
+        toAmount: 110,
+        date: '2025-06-26',
+      },
+    ]);
+  });
+
+  it('ignores a balance record that books the business on both sides', () => {
+    const records = [
+      record(EXPENSES, PROVIDER, Currency.Usd, 100, 340, '2025-06-24'),
+      record(PROVIDER, ILS_BANK, Currency.Ils, 350, 350, '2025-06-25'),
+      { ...record(PROVIDER, PROVIDER, Currency.Usd, 100, 350, '2025-06-25'), credit_foreign_amount1: null },
+    ];
+
+    expect(findCrossCurrencySettlements(records, OPTIONS)).toEqual([
+      {
+        entityId: PROVIDER,
+        from: Currency.Usd,
+        to: Currency.Ils,
+        fromAmount: 100,
+        toAmount: 350,
+        date: '2025-06-25',
       },
     ]);
   });
