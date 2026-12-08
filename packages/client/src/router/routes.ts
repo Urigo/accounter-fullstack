@@ -226,6 +226,7 @@ export const ROUTES = {
     ALL: '/businesses',
     LEDGER: '/businesses/ledger',
     CONTRACTS: '/businesses/contracts',
+    TRANSFER_BENEFICIARIES: '/businesses/transfer-beneficiaries',
     /** The directory opened with `filter` already applied */
     FILTERED: (filter: BusinessesPageFilter): string => {
       const encoded = encodeFilters(normalizeFilter(filter));
