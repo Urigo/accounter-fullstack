@@ -736,6 +736,17 @@ function buildTask(
                 skipped: rto.skipped,
               });
               changedTransactions.push(...(rto.changedTransactions ?? []));
+            } else {
+              // An account that sent no transfer abroad has nothing to upload, but its step still
+              // has to end: without a done event the cell keeps showing it as in progress
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                inserted: 0,
+                skipped: 0,
+              });
             }
 
             const securitiesInfoPayload = accountData.securitiesInfo;
