@@ -7,6 +7,10 @@ Two clients are supported and verified: **Claude** (claude.ai / Claude Desktop) 
 Others are not configured yet — see
 [Adding another static-client MCP host](#adding-another-static-client-mcp-host).
 
+This guide is for operators. The steps a user follows, for every assistant, are in
+[Connect Accounter to your AI assistant](../../../docs/agent-api/connect-your-ai-assistant.md). Keep
+the two in step: a client that gets an Auth0 app here gets its client ID and its status there.
+
 For running the server locally see [`local-development.md`](./local-development.md); for incidents
 see [`operations-runbook.md`](./operations-runbook.md).
 
@@ -32,18 +36,36 @@ which is that same API (gap 3 in
 
 ## Claude (claude.ai / Claude Desktop)
 
-**Settings → Connectors → Add custom connector**
+**Customize → Connectors → Add → Add custom connector**
 
-| Field                 | Value                              |
-| --------------------- | ---------------------------------- |
-| Name                  | `Accounter`                        |
-| Remote MCP server URL | `https://mcp.accounter.tax/mcp`    |
-| OAuth Client ID       | `YHHwkpmelOQBnQw4WLctlIBcBsWrcuis` |
-| OAuth Client Secret   | leave empty                        |
+| Field                 | Value                                                        |
+| --------------------- | ------------------------------------------------------------ |
+| Remote MCP server URL | `https://mcp.accounter.tax/mcp`                              |
+| Name                  | `Accounter`                                                  |
+| Sign-in method        | OAuth                                                        |
+| OAuth client          | **Your own OAuth client** (not the option Claude preselects) |
+| Client ID             | `YHHwkpmelOQBnQw4WLctlIBcBsWrcuis`                           |
+| Client secret         | leave empty                                                  |
 
 Connect, complete the Auth0 sign-in in the browser, then ask Claude to list your businesses.
 
+Claude's dialog was rearranged after this app was verified: it now offers three OAuth clients
+(Claude's own through a Client ID Metadata Document, automatic registration, and your own) and
+preselects one of the first two. Only **Your own OAuth client** uses the app above. Automatic
+registration creates a third-party client, which signs in and is then refused (see
+[Dynamic Client Registration](#dynamic-client-registration-current-behaviour)). The sign-in settings
+of a connector cannot be edited afterwards: remove it and add it again. The labels are from Claude's
+documentation as of 2026-12-08; the client ID and the callback are unchanged.
+
+A connector added in Claude is also available in Claude Code when the user signs in there with the
+same Claude account, with no Auth0 app of its own.
+
 ## Cursor
+
+Cursor's documentation now calls the product Grok Build (cursor.com/docs redirects to
+docs.grok.com). The configuration file, its keys and the desktop callback are the same. Its web and
+cloud agents use another callback, `https://www.cursor.com/agents/mcp/oauth/callback`, which is not
+in the app's Allowed Callback URLs: only the desktop app is supported.
 
 1. In Cursor, remove any older Accounter entry first.
 2. Add this to `~/.cursor/mcp.json`:
@@ -146,12 +168,38 @@ tenant-wide settings (Default Audience, DCR, default client grants).
 
 ### Not yet configured
 
-These clients have no Auth0 app yet. What we know so far is **unverified against our tenant**;
-confirm the exact `redirect_uri` from the Auth0 `f` log on the first attempt.
+These clients have no Auth0 app yet. What follows is from each client's own documentation, read on
+2026-12-08, and is **unverified against our tenant**: confirm the exact `redirect_uri` from the
+Auth0 `f` log on the first attempt.
 
-- **Claude Code** supports a pre-registered public client:
-  `claude mcp add --transport http --client-id <id> --callback-port <port> …`. The redirect is
-  `http://localhost:<port>/callback`. The port must be pinned with `--callback-port`, because the
-  default is random.
-- **VS Code** prompts for a client ID when a server doesn't support self-registration. Redirects:
-  `http://127.0.0.1:33418/` (with the trailing slash) and `https://vscode.dev/redirect`.
+| Client                                | How it takes a client ID                                                                         | Redirect URI(s) it documents                                                                                                   | Open point                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code, added directly           | `claude mcp add --transport http --client-id … --callback-port …`                                | `http://localhost:PORT/callback`                                                                                               | The port is random unless `--callback-port` pins it. Pick one port and publish it with the client ID.                                      |
+| ChatGPT                               | "Static credentials" in the **Add custom MCP server** dialog (under **Plugins**)                 | `https://chatgpt.com/connector_platform_oauth_redirect`, or per connection `https://chatgpt.com/connector/oauth/{callback_id}` | The stable URI is used only when the authorization server returns the RFC 9207 `iss` parameter. Otherwise each connection has its own URI. |
+| Gemini app                            | **Advanced features → Show more** when adding a custom app                                       | Not documented                                                                                                                 | Read it from the `f` log. US personal accounts only.                                                                                       |
+| Gemini CLI                            | `oauth.clientId` and `oauth.redirectUri` in `~/.gemini/settings.json`                            | `http://localhost:PORT/oauth/callback`                                                                                         | The port is random unless `redirectUri` fixes it.                                                                                          |
+| Antigravity                           | `oauth.clientId` in its `mcp_config.json`                                                        | `https://antigravity.google/oauth-callback`                                                                                    |                                                                                                                                            |
+| VS Code with GitHub Copilot           | `oauthClientId` in `~/.copilot/mcp-config.json` (the older `.vscode/mcp.json`: `oauth.clientId`) | `http://127.0.0.1:33418/` (with the trailing slash) and `https://vscode.dev/redirect`                                          |                                                                                                                                            |
+| Cursor web and cloud agents           | The same `auth.CLIENT_ID` as the desktop app                                                     | `https://www.cursor.com/agents/mcp/oauth/callback`                                                                             | Could be added to the existing Cursor app, since it is the same client family.                                                             |
+| Perplexity                            | **Client ID** under **Advanced** when adding a remote MCP connector                              | `https://www.perplexity.ai/rest/connections/oauth_callback` (Enterprise organizations: `https://enterprise.perplexity.ai/…`)   | Whether the secret may stay empty is not documented.                                                                                       |
+| Devin Desktop (formerly Windsurf)     | `oauthClientId` in `~/.config/devin/mcp_config.json`                                             | Not documented                                                                                                                 | Read it from the `f` log.                                                                                                                  |
+| Copilot Studio, Microsoft 365 Copilot | Manual OAuth: client ID, client secret, endpoints                                                | Shown after the tool is created; declarative agents use `https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect`          | They ask for a client secret, which the policy above rules out. Needs a decision before an app is created.                                 |
+| Gemini Enterprise                     | Client ID and client secret, both listed as required                                             | `https://vertexaisearch.cloud.google.com/oauth-redirect`                                                                       | The same decision about a secret.                                                                                                          |
+| Mistral Vibe (formerly Le Chat)       | None: only automatic registration is documented                                                  | Not documented                                                                                                                 | Cannot connect under the policy above.                                                                                                     |
+
+### An alternative to one app per client
+
+The MCP authorization specification now asks a client to try, in this order: credentials registered
+in advance, a Client ID Metadata Document (CIMD), Dynamic Client Registration, and it marks Dynamic
+Client Registration as deprecated
+([client registration](https://modelcontextprotocol.io/specification/latest/basic/authorization/client-registration)).
+Claude, ChatGPT, VS Code and Antigravity document CIMD support, and Auth0 documents it as well
+([CIMD overview](https://auth0.com/docs/get-started/auth0-overview/create-applications/cimd-overview)),
+with the dynamic form in Early Access.
+
+With CIMD a client identifies itself by a URL it publishes, so a host would not need an app created
+here by hand. It does not remove the decision #4616 is about: Auth0 registers a CIMD client as a
+third-party application, and the Accounter API accepts only applications authorized one by one. It
+would also change which client the hosts that prefer CIMD use, Claude among them, once the tenant
+advertises it. Nothing on the tenant has been changed for this; it is recorded here as an option to
+weigh with #4616.

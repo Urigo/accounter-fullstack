@@ -21,8 +21,13 @@ Remote MCP server that gives Claude clients Accounter's GraphQL API. There are t
 - `document.ts` (parsing, `each`), `encode.ts` (compact text, the result budget), `reduce.ts`,
   `files.ts`, `business.ts`, `render.ts` (errors, previews, confirmations).
 - **No rule here.** Which mutations an agent may call, dry runs, atomic batches, confirmations and
-  limits belong to `packages/server` (`src/agent/`, `src/plugins/`, `src/modules/agent/`). If a
-  change needs a safety rule, it goes there, where every agent client is held to it.
+  limits are enforced by the GraphQL server: the generic rules are the plugins of
+  `packages/yoga-plugin-agent-api`, and `packages/server` wires them to Accounter
+  (`src/plugins/agent-plugins.ts`, `src/agent/`, `src/modules/agent/`). If a change needs a safety
+  rule, it goes there, where every agent client is held to it.
+- **Connecting an assistant** is documented twice, and the two must agree:
+  `docs/agent-api/connect-your-ai-assistant.md` for users and `docs/connecting-clients.md` for
+  operators.
 - The text these tools return is read by a model and parsed back by the benchmark
   (`bench/agent/table.ts`): a change to `encode.ts` must keep both true. Run
   `yarn workspace @accounter/mcp-server bench:agent` (see `bench/agent/README.md`) after changing

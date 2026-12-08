@@ -19,8 +19,10 @@ See the design docs:
   implementation plan
 - [`docs/operations-runbook.md`](./docs/operations-runbook.md) — incident handling, metrics, log
   queries, rollback
-- [`docs/connecting-clients.md`](./docs/connecting-clients.md) — connecting Claude and Cursor, and
-  the Auth0 app record for each
+- [Connect Accounter to your AI assistant](../../docs/agent-api/connect-your-ai-assistant.md) — the
+  guide for users: every assistant, step by step
+- [`docs/connecting-clients.md`](./docs/connecting-clients.md) — the same for operators: the Auth0
+  app record for Claude and Cursor, and what each client that is not configured yet would need
 - [`docs/submission-checklist.md`](./docs/submission-checklist.md) — connector submission readiness
 
 ## Status
@@ -842,11 +844,12 @@ curl http://localhost:3100/health
 The server handles `SIGINT`/`SIGTERM` by closing connections and exiting cleanly (forcing exit after
 a grace period).
 
-To connect Claude or Cursor to the production server, see
-[`docs/connecting-clients.md`](./docs/connecting-clients.md). To connect a local server to Claude
-Desktop as a custom connector — HTTPS tunnel, Auth0 application, connector fields, and a
-troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note that
-Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
+To connect an assistant to the production server, see
+[Connect Accounter to your AI assistant](../../docs/agent-api/connect-your-ai-assistant.md) (users)
+and [`docs/connecting-clients.md`](./docs/connecting-clients.md) (operators). To connect a local
+server to Claude Desktop as a custom connector — HTTPS tunnel, Auth0 application, connector fields,
+and a troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note
+that Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
 
 ### Local dev-auth mode (no Auth0)
 
