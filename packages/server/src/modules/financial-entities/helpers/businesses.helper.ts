@@ -75,6 +75,17 @@ export function updateSuggestions(
 
   const priority = newSuggestions.priority ?? currentSuggestionData.priority;
 
+  const currentTransactionRules = currentSuggestionData.transactionRules ?? [];
+  const newTransactionRules = newSuggestions.transactionRules?.map(rule => ({
+    phrases: rule.phrases?.length ? [...rule.phrases] : undefined,
+    amount: rule.amount ?? undefined,
+    sourceOrigin: rule.sourceOrigin ?? undefined,
+    direction: rule.direction ?? undefined,
+  }));
+  const transactionRules = merge
+    ? [...currentTransactionRules, ...(newTransactionRules ?? [])]
+    : (newTransactionRules ?? currentTransactionRules);
+
   const {
     data: updatedSuggestions,
     success,
@@ -85,7 +96,10 @@ export function updateSuggestions(
     description,
     emails,
     emailListener,
+    // not editable here: kept as it is
+    emailIngestion: currentSuggestionData.emailIngestion,
     priority,
+    transactionRules: transactionRules.length > 0 ? transactionRules : undefined,
   });
   if (!success) {
     console.error('Failed to parse business suggestions:', error);

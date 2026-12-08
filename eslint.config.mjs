@@ -273,6 +273,7 @@ export default [
               'Shaam6111Validation',
               'Shaam6111ValidationIssue',
               'SicknessDays',
+              'SuggestionTransactionRule',
               'Suggestions',
               'SuggestionsEmailListenerConfig',
               'TaxAdvancesRate',
