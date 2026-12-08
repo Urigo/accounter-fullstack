@@ -188,21 +188,22 @@ export async function insertFixture(
     }
   }
 
-  // 0a. Upsert exchange rates (a global table, one row per date): only the given currencies are
-  // written, so a row the database already holds keeps its other currencies
+  // 0a. Upsert exchange rates (a global table, one row per date and currency): only the given
+  // currencies are written, so the database keeps the other currencies it holds for that date
   if (fixture.exchangeRates?.rates && fixture.exchangeRates.rates.length > 0) {
-    await executeSavepointSection('exchange_rates', async () => {
+    await executeSavepointSection('fiat_exchange_rates', async () => {
       for (const rate of fixture.exchangeRates!.rates) {
-        const currencies = EXCHANGE_RATE_COLUMNS.filter(column => rate[column] != null);
-        const columns = ['exchange_date', ...currencies];
-        const placeholders = columns.map((_, index) => `$${index + 1}`);
-        const updates = currencies.map(column => `${column} = EXCLUDED.${column}`);
-        await client.query(
-          `INSERT INTO ${qualifyTable('exchange_rates')} (${columns.join(', ')})
-           VALUES (${placeholders.join(', ')})
-           ON CONFLICT (exchange_date) DO ${updates.length > 0 ? `UPDATE SET ${updates.join(', ')}` : 'NOTHING'}`,
-          [rate.date, ...currencies.map(column => rate[column])],
-        );
+        for (const column of EXCHANGE_RATE_COLUMNS) {
+          if (rate[column] == null) {
+            continue;
+          }
+          await client.query(
+            `INSERT INTO ${qualifyTable('fiat_exchange_rates')} (exchange_date, currency, rate, source)
+             VALUES ($1, $2, $3, 'LEGACY')
+             ON CONFLICT (exchange_date, currency) DO UPDATE SET rate = EXCLUDED.rate`,
+            [rate.date, column.toUpperCase(), rate[column]],
+          );
+        }
       }
     });
   }
@@ -633,5 +634,5 @@ export async function insertFixture(
   return idMapping;
 }
 
-/** The currency columns of `exchange_rates` */
+/** The currencies a fixture can give a rate for */
 const EXCHANGE_RATE_COLUMNS = ['usd', 'eur', 'gbp', 'cad', 'jpy', 'aud', 'sek'] as const;

@@ -14,6 +14,7 @@ import { TransactionsProvider } from '../../transactions/providers/transactions.
 import { defineConversionBaseAndQuote, getFiatExchangeRate } from '../helpers/exchange.helper.js';
 import { ExchangeRatesSyncProvider } from '../providers/exchange-rates-sync.provider.js';
 import { ExchangeProvider } from '../providers/exchange.provider.js';
+import { FiatExchangeProvider } from '../providers/fiat-exchange.provider.js';
 import type { ExchangeRatesModule } from '../types.js';
 import { commonTransactionFields } from './common.js';
 
@@ -42,6 +43,14 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
       }
       return date as TimelessDateString;
     },
+    missingExchangeRates: async (_, { fromDate, toDate }, { injector }) => {
+      if (fromDate > toDate) {
+        throw new GraphQLError('fromDate must not be after toDate');
+      }
+      return injector
+        .get(FiatExchangeProvider)
+        .getMissingRates(fromDate as TimelessDateString, toDate as TimelessDateString);
+    },
   },
   Mutation: {
     syncExchangeRates: async (_, { full }, { injector }) => {
@@ -51,9 +60,10 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
         const result = await injector.get(ExchangeRatesSyncProvider).sync({ full: !!full });
         return {
           ...result,
-          conflicts: result.conflicts.map(({ column, ...conflict }) => ({
-            ...conflict,
-            currency: column.toUpperCase() as Currency,
+          revisions: result.revisions.map(revision => ({
+            ...revision,
+            previousRate: Number(revision.previousRate),
+            rate: Number(revision.rate),
           })),
         };
       } catch (error) {
@@ -65,19 +75,19 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
   },
   ExchangeRates: {
     usd: async (timelessDate, _, { injector }) =>
-      getFiatExchangeRate(injector, timelessDate, 'usd'),
+      getFiatExchangeRate(injector, timelessDate, Currency.Usd),
     gbp: async (timelessDate, _, { injector }) =>
-      getFiatExchangeRate(injector, timelessDate, 'gbp'),
+      getFiatExchangeRate(injector, timelessDate, Currency.Gbp),
     eur: async (timelessDate, _, { injector }) =>
-      getFiatExchangeRate(injector, timelessDate, 'eur'),
+      getFiatExchangeRate(injector, timelessDate, Currency.Eur),
     cad: async (timelessDate, _, { injector }) =>
-      getFiatExchangeRate(injector, timelessDate, 'cad'),
+      getFiatExchangeRate(injector, timelessDate, Currency.Cad),
     jpy: async (timelessDate, _, { injector }) =>
-      getFiatExchangeRate(injector, timelessDate, 'jpy'),
+      getFiatExchangeRate(injector, timelessDate, Currency.Jpy),
     aud: async (timelessDate, _, { injector }) =>
-      getFiatExchangeRate(injector, timelessDate, 'aud'),
+      getFiatExchangeRate(injector, timelessDate, Currency.Aud),
     sek: async (timelessDate, _, { injector }) =>
-      getFiatExchangeRate(injector, timelessDate, 'sek'),
+      getFiatExchangeRate(injector, timelessDate, Currency.Sek),
     ils: () => {
       return 1;
     },

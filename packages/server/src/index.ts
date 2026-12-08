@@ -214,8 +214,8 @@ async function main() {
   const exchangeRatesSync = new ExchangeRatesSyncProvider(dbProvider, new BoiExchangeRatesClient());
   const runExchangeRatesSync = async () => {
     try {
-      const { conflicts, ...result } = await exchangeRatesSync.sync();
-      logger.info('Exchange rates sync complete', { ...result, conflicts: conflicts.length });
+      const { revisions, ...result } = await exchangeRatesSync.sync();
+      logger.info('Exchange rates sync complete', { ...result, revisions: revisions.length });
     } catch (error) {
       logger.error('Exchange rates sync failed', { error });
     }
@@ -234,7 +234,7 @@ async function main() {
       cron: `${EXCHANGE_RATES_SYNC_MINUTE_UTC} ${EXCHANGE_RATES_SYNC_HOUR_UTC} * * *`,
       timezone: 'UTC',
     });
-    // Backfills a fresh database from 2010 and catches up after downtime
+    // Backfills the whole BOI history on its first run and catches up after downtime
     void runExchangeRatesSync();
   }
 

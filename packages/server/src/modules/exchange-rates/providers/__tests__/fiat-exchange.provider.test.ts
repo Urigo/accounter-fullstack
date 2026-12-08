@@ -1,24 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import type { DBProvider } from '../../../app-providers/db.provider.js';
-import type { IGetExchangeRatesByDatesResult } from '../../types.js';
+import type { IGetFiatExchangeRatesByDatesResult } from '../../types.js';
 import { FiatExchangeProvider } from '../fiat-exchange.provider.js';
 
-function rateRow(exchangeDate: string, usd: string): IGetExchangeRatesByDatesResult {
-  return {
-    exchange_date: exchangeDate as TimelessDateString,
-    usd,
-    eur: null,
-    gbp: null,
-    cad: null,
-    jpy: null,
-    aud: null,
-    sek: null,
-  } as unknown as IGetExchangeRatesByDatesResult;
+function rateRow(
+  exchangeDate: string,
+  rate: string,
+  currency = 'USD',
+): IGetFiatExchangeRatesByDatesResult {
+  return { exchange_date: exchangeDate as TimelessDateString, currency, rate };
 }
 
 /** A provider whose rates query returns whatever `rows` holds at the time it runs. */
-function providerWithRows(rows: IGetExchangeRatesByDatesResult[]) {
+function providerWithRows(rows: IGetFiatExchangeRatesByDatesResult[]) {
   const query = vi.fn(async () => ({ rows: [...rows], rowCount: rows.length }));
   const provider = new FiatExchangeProvider({ query } as unknown as DBProvider);
   return { provider, query };
@@ -50,8 +45,24 @@ describe('FiatExchangeProvider.getExchangeRatesByDatesLoader', () => {
     expect(late).toMatchObject({ exchange_date: '2026-01-12' });
   });
 
+  it('groups the rows of a date into rates by currency code', async () => {
+    const { provider } = providerWithRows([
+      rateRow('2026-01-12', '3.7'),
+      rateRow('2026-01-12', '4.15', 'CHF'),
+      rateRow('2026-01-12', '0.00004', 'LBP'),
+      rateRow('2026-01-10', '3.6'),
+    ]);
+
+    const rates = await provider.getExchangeRatesByDatesLoader.load(
+      '2026-01-13' as TimelessDateString,
+    );
+
+    expect(rates?.exchange_date).toBe('2026-01-12');
+    expect(Object.fromEntries(rates!.rates)).toEqual({ USD: 3.7, CHF: 4.15, LBP: 0.000_04 });
+  });
+
   it('does not keep a date with no rates in the cache, so rates loaded later are found', async () => {
-    const rows: IGetExchangeRatesByDatesResult[] = [];
+    const rows: IGetFiatExchangeRatesByDatesResult[] = [];
     const { provider, query } = providerWithRows(rows);
     const date = '2026-01-15' as TimelessDateString;
 

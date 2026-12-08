@@ -300,6 +300,10 @@ The server now syncs BOI rates itself: `BoiExchangeRatesClient` (`app-providers`
 longer fetches rates, `uploadCurrencyRates` is deprecated, and `FiatExchangeProvider` is now
 Operation-scoped, so synced rates are visible to the next request.
 
+Rates are stored one row per date and currency in `fiat_exchange_rates` (#5502): the sync keeps
+every daily `RER_<CCY>_ILS` series BOI publishes, back to 1948, and a trigger keeps replaced or
+deleted rates in `fiat_exchange_rate_revisions`. `exchange_rates` is a writable compatibility view.
+
 ## Risks
 
 - **CBS may block non-Israeli or datacenter IPs.** The `X-TS-AJAX-Request` header points to an F5
