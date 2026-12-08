@@ -32,6 +32,8 @@ export type ManualAutomationsRunView = {
   mergedCharges: MergedCharges[];
   /** SWIFT fee charges merged into the charges of their transfers */
   swiftMerges: MergedCharges[];
+  /** Invoice charges merged into the charges of the bank transfers that name them */
+  transferDocumentMerges: MergedCharges[];
   /** Transactions that got their counterparty from the beneficiary of their bank transfer order */
   assignedCounterparties: AssignedCounterparty[];
   /** Businesses whose empty address was filled from a bank transfer order */
@@ -48,6 +50,7 @@ export const AUTOMATION_STEPS = [
   ManualAutomationStep.MergeChargesByReference,
   ManualAutomationStep.MergeSwiftCharges,
   ManualAutomationStep.AssignTransferOrderCounterparties,
+  ManualAutomationStep.MergeTransferOrderDocuments,
   ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
   ManualAutomationStep.FillCreditcardDebitDates,
   ManualAutomationStep.FetchDeelDocuments,
@@ -66,6 +69,7 @@ export function groupAutomationEvents(
       [ManualAutomationStep.MergeChargesByReference]: PENDING_STEP,
       [ManualAutomationStep.MergeSwiftCharges]: PENDING_STEP,
       [ManualAutomationStep.AssignTransferOrderCounterparties]: PENDING_STEP,
+      [ManualAutomationStep.MergeTransferOrderDocuments]: PENDING_STEP,
       [ManualAutomationStep.FillBusinessDetailsFromTransferOrders]: PENDING_STEP,
       [ManualAutomationStep.FillCreditcardDebitDates]: PENDING_STEP,
       [ManualAutomationStep.FetchDeelDocuments]: PENDING_STEP,
@@ -74,6 +78,7 @@ export function groupAutomationEvents(
     flaggedFees: [],
     mergedCharges: [],
     swiftMerges: [],
+    transferDocumentMerges: [],
     assignedCounterparties: [],
     filledBusinessDetails: [],
     filledDebitDates: [],
@@ -99,6 +104,8 @@ export function groupAutomationEvents(
       case 'ChargesMergedByReference':
         if (runningStep === ManualAutomationStep.MergeSwiftCharges) {
           view.swiftMerges.push(event);
+        } else if (runningStep === ManualAutomationStep.MergeTransferOrderDocuments) {
+          view.transferDocumentMerges.push(event);
         } else if (runningStep === ManualAutomationStep.MergeDeelPaymentCharges) {
           view.deelPaymentMerges.push(event);
         } else {
@@ -141,6 +148,7 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
     flaggedFees,
     mergedCharges,
     swiftMerges,
+    transferDocumentMerges,
     assignedCounterparties,
     filledBusinessDetails,
     filledDebitDates,
@@ -149,10 +157,12 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
   } = groupAutomationEvents(events);
   const states = AUTOMATION_STEPS.map(step => steps[step].state);
   // count the charges that were folded into others, not the merge groups
-  const mergedAwayCount = [...mergedCharges, ...swiftMerges, ...deelPaymentMerges].reduce(
-    (sum, merge) => sum + merge.mergedCharges.length,
-    0,
-  );
+  const mergedAwayCount = [
+    ...mergedCharges,
+    ...swiftMerges,
+    ...transferDocumentMerges,
+    ...deelPaymentMerges,
+  ].reduce((sum, merge) => sum + merge.mergedCharges.length, 0);
 
   return {
     failed: states.includes(ManualAutomationStepState.Failed),

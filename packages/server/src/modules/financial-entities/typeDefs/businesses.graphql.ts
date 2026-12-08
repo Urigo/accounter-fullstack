@@ -120,6 +120,25 @@ export default gql`
     emailListener: SuggestionsEmailListenerConfig
     " when several businesses match the same transaction the higher priority wins; unset counts as 0 "
     priority: Int
+    " rules that suggest this business for a transaction when all of their conditions hold "
+    transactionRules: [SuggestionTransactionRule!]!
+  }
+
+  " a rule that suggests a business for a transaction when every condition it sets holds "
+  type SuggestionTransactionRule {
+    " every phrase must be in the transaction description "
+    phrases: [String!]
+    " the exact signed amount, negative for money that left the account "
+    amount: Float
+    " the transaction source, e.g. POALIM or ETHERSCAN "
+    sourceOrigin: String
+    direction: SuggestionTransactionDirection
+  }
+
+  " whether money came into the account or left it "
+  enum SuggestionTransactionDirection {
+    INCOME
+    EXPENSE
   }
 
   " How incoming emails of a business are turned into documents "
@@ -325,6 +344,16 @@ export default gql`
     emailListener: SuggestionsEmailListenerConfigInput
     " when several businesses match the same transaction the higher priority wins; unset counts as 0 "
     priority: Int
+    " replaces the business's transaction rules "
+    transactionRules: [SuggestionTransactionRuleInput!]
+  }
+
+  " input for a rule that suggests a business for a transaction; set at least phrases, an amount or a source origin "
+  input SuggestionTransactionRuleInput {
+    phrases: [String!]
+    amount: Float
+    sourceOrigin: String
+    direction: SuggestionTransactionDirection
   }
 
   " How incoming emails of a business are turned into documents "

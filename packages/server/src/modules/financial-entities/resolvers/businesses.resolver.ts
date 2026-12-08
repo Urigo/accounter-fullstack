@@ -521,6 +521,12 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
           emails: suggestionData.emails ?? [],
           emailListener: suggestionData.emailListener ?? null,
           priority: suggestionData.priority ?? null,
+          transactionRules: (suggestionData.transactionRules ?? []).map(rule => ({
+            phrases: rule.phrases ?? null,
+            amount: rule.amount ?? null,
+            sourceOrigin: rule.sourceOrigin ?? null,
+            direction: rule.direction ?? null,
+          })),
         };
       }
       return null;
