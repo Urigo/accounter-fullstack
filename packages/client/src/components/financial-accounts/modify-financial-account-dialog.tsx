@@ -364,7 +364,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
 
     return (
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto grid-cols-1">
           <DialogHeader>
             <DialogTitle>{editingAccount ? 'Edit Account' : 'New Account'}</DialogTitle>
             <DialogDescription>
@@ -470,25 +470,31 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                     The ledger needs a tax category for each currency the account uses.
                   </p>
                 )}
-                {isSecuritiesAccount && (
-                  <p className="text-xs text-muted-foreground">
-                    Per currency: the tax category of tradable (סחיר) holdings, then that of
-                    non-tradable (לא סחיר) ones.
-                  </p>
+                {isSecuritiesAccount && currenciesFieldArray.fields.length > 0 && (
+                  // column labels, lined up with the row below (pr-11 clears the remove button)
+                  <div className="hidden sm:flex gap-2 pr-11 text-xs font-medium text-muted-foreground">
+                    <span className="w-24 shrink-0">Currency</span>
+                    <span className="flex-1 min-w-0">Tradable (סחיר)</span>
+                    <span className="flex-1 min-w-0">Non-tradable (לא סחיר)</span>
+                  </div>
                 )}
                 <div className="space-y-3">
                   {currenciesFieldArray.fields.map((field, index) => (
                     <div key={field.id} className="flex gap-2 items-start">
-                      <div
-                        className={`flex-1 grid gap-2 ${isSecuritiesAccount ? 'grid-cols-3' : 'grid-cols-2'}`}
-                      >
+                      {/* The currency keeps a fixed width; the tax categories share the rest and
+                          may shrink below their label's width, so a long name truncates. On a
+                          narrow screen they stack. */}
+                      <div className="flex-1 min-w-0 flex flex-col sm:flex-row gap-2">
                         <FormField
                           control={control}
                           name={`currencies.${index}.currency`}
                           render={({ field }) => (
-                            <FormItem className="space-y-2">
+                            <FormItem className="w-24 shrink-0 space-y-2">
                               <Select value={field.value} onValueChange={field.onChange}>
-                                <SelectTrigger id={`currencies.${index}.currency`}>
+                                <SelectTrigger
+                                  id={`currencies.${index}.currency`}
+                                  className="w-full"
+                                >
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -508,7 +514,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                           control={form.control}
                           name={`currencies.${index}.taxCategoryId`}
                           render={({ field }) => (
-                            <FormItem>
+                            <FormItem className="flex-1 min-w-0 grid-cols-1">
                               <FormControl>
                                 <ComboBox
                                   data={selectableTaxCategories}
@@ -529,14 +535,15 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                             control={form.control}
                             name={`currencies.${index}.nonTradableTaxCategoryId`}
                             render={({ field }) => (
-                              <FormItem>
+                              <FormItem className="flex-1 min-w-0 grid-cols-1">
                                 <FormControl>
                                   <ComboBox
                                     data={selectableTaxCategories}
                                     disabled={fetchingTaxCategories}
                                     value={field.value ?? null}
                                     onChange={field.onChange}
-                                    placeholder="Non-tradable (לא סחיר)"
+                                    placeholder="Not set"
+                                    clearable
                                     formPart
                                   />
                                 </FormControl>
