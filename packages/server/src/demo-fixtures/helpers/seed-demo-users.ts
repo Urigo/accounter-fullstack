@@ -34,12 +34,12 @@ export async function seedDemoUsers(
   );
 
   await dbConnection.query(
-    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id, auth0_user_id)
+    `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
      VALUES
-       ($1, $2, 'business_owner', $3),
-       ($4, $2, 'accountant', NULL)
+       ($1, $2, 'business_owner'),
+       ($3, $2, 'accountant')
      ON CONFLICT (user_id, business_id) DO NOTHING`,
-    [adminUserId, businessId, demoAuth0UserId, accountantUserId],
+    [adminUserId, businessId, accountantUserId],
   );
 
   return {

@@ -34,9 +34,10 @@ authorization, roles, and permissions.
 
 ## Identity Model
 
-Each local user maps to exactly one Auth0 user ID (`sub`), stored in `business_users.auth0_user_id`.
-Several sign-in methods per user (for example Google and email/password) are supported through Auth0
-account linking, which keeps that `sub` stable. See
+Each local user maps to exactly one Auth0 user ID (`sub`), stored in `user_accounts.auth0_user_id`
+(unique). Every business membership (`business_users`) references that account, so a user has the
+same local user id in every business. Several sign-in methods per user (for example Google and
+email/password) are supported through Auth0 account linking, which keeps that `sub` stable. See
 [Sign-in Methods](../operations/auth0-runbook.md#sign-in-methods) in the operations runbook.
 
 ## Configuration

@@ -553,7 +553,7 @@ export class AuthContextProvider {
   }
 
   /**
-   * Point a local user (its account and every membership) at a new Auth0 subject.
+   * Point a local user's account at a new Auth0 subject.
    *
    * `user_accounts.auth0_user_id` is unique. The only other account that can hold this subject is one
    * left with no membership (removed from every business), since the caller found no membership for
@@ -575,13 +575,6 @@ export class AuthContextProvider {
       );
       await client.query(
         `UPDATE accounter_schema.user_accounts SET auth0_user_id = $1 WHERE id = $2`,
-        [auth0UserId, userId],
-      );
-      // Kept in sync until business_users.auth0_user_id is dropped.
-      await client.query(
-        `UPDATE accounter_schema.business_users
-         SET auth0_user_id = $1, updated_at = NOW()
-         WHERE user_id = $2`,
         [auth0UserId, userId],
       );
       await client.query('COMMIT');

@@ -124,8 +124,8 @@ async function createTenant(
       [ownerUserId],
     );
     await client.query(
-      `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-       VALUES ($1, NULL, $2, 'business_owner')
+      `INSERT INTO accounter_schema.business_users (user_id, business_id, role_id)
+       VALUES ($1, $2, 'business_owner')
        ON CONFLICT (user_id, business_id) DO NOTHING`,
       [ownerUserId, businessId],
     );

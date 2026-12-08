@@ -16,7 +16,8 @@ Auth0 is the identity provider for user authentication.
   - Password reset / email verification
   - JWT issuance
 - Accounter responsibilities:
-  - Map Auth0 `sub` (`auth0_user_id`) to local `business_users`
+  - Map Auth0 `sub` (`auth0_user_id`) to a local account (`user_accounts`) and its memberships
+    (`business_users`)
   - Tenant authorization and role resolution
   - API key auth (non-Auth0 flow)
 
@@ -160,8 +161,9 @@ Backend auth context provider verifies:
 - Audience: `AUTH0_AUDIENCE`
 - Signature: JWKS from `https://<AUTH0_DOMAIN>/.well-known/jwks.json`
 
-The JWT `sub` claim must map to local `accounter_schema.business_users.auth0_user_id`. If not
-mapped, request remains unauthenticated for business operations.
+The JWT `sub` claim must map to local `accounter_schema.user_accounts.auth0_user_id`, an account
+with at least one membership in `business_users`. If not mapped, request remains unauthenticated for
+business operations.
 
 ## 6. Management API Usage (Current Backend Behavior)
 
@@ -201,7 +203,7 @@ Use this checklist after configuration:
 - [ ] `Username-Password-Authentication` connection enabled
 - [ ] Server Auth0 env vars set (`AUTH0_*`)
 - [ ] Client Auth0 env vars set (`AUTH0_DOMAIN`, `AUTH0_FRONTEND_CLIENT_ID`, `AUTH0_AUDIENCE`)
-- [ ] Local user mapping exists in `business_users.auth0_user_id`
+- [ ] Local user mapping exists in `user_accounts.auth0_user_id`
 
 ## 8. Validation Steps
 
@@ -226,8 +228,8 @@ Use this checklist after configuration:
   - Fix: Ensure API identifier equals backend audience and issuer matches tenant domain
 
 - Symptom: Login succeeds in Auth0 but API acts unauthenticated
-  - Cause: `sub` not mapped to `business_users.auth0_user_id`
-  - Fix: Link Auth0 user ID to local business user row
+  - Cause: `sub` not mapped to `user_accounts.auth0_user_id`
+  - Fix: Link the Auth0 user ID to the local user's `user_accounts` row
 
 - Symptom: Invitation/password-reset operations fail
   - Cause: Missing Management API scopes or wrong management audience
