@@ -8,10 +8,16 @@ import { ROUTES } from '../../../router/routes.js';
 import type { ManualAutomationsRunEvent } from '../manual-automations-events.js';
 import { ManualAutomations } from '../index.js';
 
-const { useRunManualAutomationsMock } = vi.hoisted(() => ({ useRunManualAutomationsMock: vi.fn() }));
+const { useRunManualAutomationsMock, updateBusinessMock } = vi.hoisted(() => ({
+  useRunManualAutomationsMock: vi.fn(),
+  updateBusinessMock: vi.fn(),
+}));
 
 vi.mock('../../../hooks/use-run-manual-automations.js', () => ({
   useRunManualAutomations: useRunManualAutomationsMock,
+}));
+vi.mock('../../../hooks/use-update-business.js', () => ({
+  useUpdateBusiness: () => ({ fetching: false, updateBusiness: updateBusinessMock }),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -220,5 +226,57 @@ describe('ManualAutomations screen', () => {
 
     expect(page.textContent).toContain('Run automations');
     expect(page.textContent).not.toContain('Only business owners');
+  });
+
+  it('shows a business address that differs from the bank, and replaces it on request', async () => {
+    updateBusinessMock.mockReset().mockResolvedValue({ id: 'business-1', name: 'Example Ltd' });
+    const page = await renderManualAutomations({
+      running: false,
+      events: [
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
+          state: ManualAutomationStepState.Running,
+          affectedCount: null,
+          errors: null,
+        },
+        {
+          __typename: 'BusinessDetailsOverrideProposed',
+          ownerId: 'business-admin',
+          business: { id: 'business-1', name: 'Example Ltd' },
+          current: { address: '7 Other St', city: 'Shelbyville', zipCode: null, country: 'ISR' },
+          proposed: {
+            address: 'EXAMPLE AVE 42',
+            city: 'SPRINGFIELD',
+            zipCode: '12345',
+            country: 'USA',
+          },
+        },
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
+          state: ManualAutomationStepState.Succeeded,
+          affectedCount: 0,
+          errors: null,
+        },
+      ],
+    });
+
+    expect(page.textContent).toContain('7 Other St, Shelbyville · ISR');
+    expect(page.textContent).toContain('EXAMPLE AVE 42, 12345 SPRINGFIELD · USA');
+    expect(page.textContent).toContain('1 business address to review');
+    expect(updateBusinessMock).not.toHaveBeenCalled();
+
+    const replace = [...page.querySelectorAll('button')].find(
+      button => button.textContent === 'Replace',
+    );
+    await act(async () => replace!.click());
+
+    expect(updateBusinessMock).toHaveBeenCalledWith({
+      businessId: 'business-1',
+      ownerId: 'business-admin',
+      fields: { address: 'EXAMPLE AVE 42', city: 'SPRINGFIELD', zipCode: '12345', country: 'USA' },
+    });
+    expect(page.textContent).toContain('Replaced');
   });
 });
