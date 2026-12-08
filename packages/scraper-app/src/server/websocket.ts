@@ -600,6 +600,15 @@ function buildTask(
               changedTransactions.push(...(r.changedTransactions ?? []));
             }
 
+            if (accountData.foreignWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'foreign',
+                message: accountData.foreignWarning,
+              });
+            }
             const foreignPayload = accountData.foreign;
             if (foreignPayload) {
               let foreignPendingCount = 0;

@@ -24,6 +24,10 @@ import type { SourceGate } from '../source-gate.js';
 import { validatePayload } from '../validate-payload.js';
 import { getVault } from '../vault-store.js';
 import type { PoalimAccountSchema } from '../vault.js';
+import { summarizeForeignStatement } from './poalim-foreign-summary.js';
+
+/** The months a "last 12 months" run asks for: the bank's whole foreign statement history */
+const FOREIGN_STATEMENT_ROUTINE_MONTHS = 13;
 
 export type PoalimCreds = z.infer<typeof PoalimAccountSchema>;
 
@@ -100,6 +104,7 @@ export async function scrapePoalim(
   {
     ils: HapoalimILSTransactions | null;
     foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+    foreignWarning?: string;
     swift: DecoratedSwiftTransactions | null;
     transferOrders: DecoratedTransferOrders | null;
     transferOrdersWarning?: string;
@@ -213,6 +218,7 @@ export async function scrapePoalim(
     const accountsData: {
       ils: HapoalimILSTransactions | null;
       foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+      foreignWarning?: string;
       swift: DecoratedSwiftTransactions | null;
       transferOrders: DecoratedTransferOrders | null;
       transferOrdersWarning?: string;
@@ -273,6 +279,7 @@ export async function scrapePoalim(
         data: foreignData,
         isValid: foreignValid,
         errors: foreignErrors,
+        historyNote: foreignHistoryNote,
       } = await scraper.getForeignTransactions(accountRef, isBusiness);
       if (foreignValid === false) {
         throw new Error(
@@ -282,6 +289,22 @@ export async function scrapePoalim(
       if (foreignData) {
         foreign = validatePayload('poalim-foreign', foreignData);
       }
+      const foreignSummary = summarizeForeignStatement(foreign, {
+        accountId,
+        range: `last ${months} months`,
+      });
+      console.info(
+        `[poalim] foreign statement for account ${accountId} (${isBusiness ? 'business' : 'personal'}, last ${months} months): ${foreignSummary.description}${foreignHistoryNote ? ` (${foreignHistoryNote})` : ''}`,
+      );
+      // A "last 12 months" run asks for 13 calendar months, so the bank's limit cuts a few weeks
+      // off every routine run: only a longer run is told what it missed
+      const foreignWarning =
+        [
+          foreignSummary.warning,
+          months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
+        ]
+          .filter(Boolean)
+          .join('; ') || undefined;
 
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'swift' });
       const {
@@ -495,6 +518,7 @@ export async function scrapePoalim(
       accountsData.push({
         ils,
         foreign,
+        ...(foreignWarning ? { foreignWarning } : {}),
         swift,
         transferOrders,
         ...(transferOrdersWarning ? { transferOrdersWarning } : {}),
