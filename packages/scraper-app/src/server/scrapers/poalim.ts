@@ -24,6 +24,7 @@ import type { SourceGate } from '../source-gate.js';
 import { validatePayload } from '../validate-payload.js';
 import { getVault } from '../vault-store.js';
 import type { PoalimAccountSchema } from '../vault.js';
+import { summarizeForeignStatement } from './poalim-foreign-summary.js';
 
 export type PoalimCreds = z.infer<typeof PoalimAccountSchema>;
 
@@ -100,6 +101,7 @@ export async function scrapePoalim(
   {
     ils: HapoalimILSTransactions | null;
     foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+    foreignWarning?: string;
     swift: DecoratedSwiftTransactions | null;
     transferOrders: DecoratedTransferOrders | null;
     transferOrdersWarning?: string;
@@ -213,6 +215,7 @@ export async function scrapePoalim(
     const accountsData: {
       ils: HapoalimILSTransactions | null;
       foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+      foreignWarning?: string;
       swift: DecoratedSwiftTransactions | null;
       transferOrders: DecoratedTransferOrders | null;
       transferOrdersWarning?: string;
@@ -282,6 +285,14 @@ export async function scrapePoalim(
       if (foreignData) {
         foreign = validatePayload('poalim-foreign', foreignData);
       }
+      const foreignSummary = summarizeForeignStatement(foreign, {
+        accountId,
+        range: `last ${months} months`,
+      });
+      console.info(
+        `[poalim] foreign statement for account ${accountId} (${isBusiness ? 'business' : 'personal'}, last ${months} months): ${foreignSummary.description}`,
+      );
+      const foreignWarning = foreignSummary.warning;
 
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'swift' });
       const {
@@ -495,6 +506,7 @@ export async function scrapePoalim(
       accountsData.push({
         ils,
         foreign,
+        ...(foreignWarning ? { foreignWarning } : {}),
         swift,
         transferOrders,
         ...(transferOrdersWarning ? { transferOrdersWarning } : {}),
