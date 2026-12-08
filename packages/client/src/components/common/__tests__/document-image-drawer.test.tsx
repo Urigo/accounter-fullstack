@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DocumentImageDrawer } from '../document-image-drawer.js';
+import { DocumentImageDrawer, documentPageUrl, MAX_PAGES } from '../document-image-drawer.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -94,5 +94,92 @@ describe('DocumentImageDrawer: Escape', () => {
     } finally {
       document.removeEventListener('keydown', documentListener, true);
     }
+  });
+});
+
+const CLOUDINARY = 'https://res.cloudinary.com/demo/image/upload/v1700000000/abc123.jpg';
+
+describe('documentPageUrl', () => {
+  it('asks Cloudinary for a page of the upload', () => {
+    expect(documentPageUrl(CLOUDINARY, 1)).toBe(CLOUDINARY);
+    expect(documentPageUrl(CLOUDINARY, 3)).toBe(
+      'https://res.cloudinary.com/demo/image/upload/pg_3/v1700000000/abc123.jpg',
+    );
+    expect(documentPageUrl(CLOUDINARY.replace('https:', 'http:'), 2)).toBe(
+      'http://res.cloudinary.com/demo/image/upload/pg_2/v1700000000/abc123.jpg',
+    );
+  });
+
+  it('has no other pages for an image from anywhere else', () => {
+    expect(documentPageUrl('https://example.com/scan.png', 1)).toBe('https://example.com/scan.png');
+    expect(documentPageUrl('https://example.com/scan.png', 2)).toBeNull();
+    expect(documentPageUrl('https://res.cloudinary.com/demo/raw/upload/v1/doc.pdf', 2)).toBeNull();
+  });
+});
+
+describe('DocumentImageDrawer: pages', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const open = (src: string): void => {
+    act(() => {
+      root.render(<DocumentImageDrawer src={src} opened onClose={vi.fn()} />);
+    });
+  };
+
+  const shownPages = (): string[] =>
+    [...document.querySelectorAll<HTMLImageElement>('img:not([aria-hidden])')].map(img =>
+      img.getAttribute('src')!,
+    );
+
+  const probe = (): HTMLImageElement | null =>
+    document.querySelector<HTMLImageElement>('img[aria-hidden]');
+
+  const probeLoads = (ok: boolean): void => {
+    act(() => {
+      probe()!.dispatchEvent(new Event(ok ? 'load' : 'error'));
+    });
+  };
+
+  it('shows each page once it has loaded, until one past the end fails', () => {
+    open(CLOUDINARY);
+    expect(shownPages()).toEqual([CLOUDINARY]);
+    expect(probe()?.getAttribute('src')).toBe(documentPageUrl(CLOUDINARY, 2));
+
+    probeLoads(true);
+    probeLoads(true);
+    expect(shownPages()).toEqual([1, 2, 3].map(page => documentPageUrl(CLOUDINARY, page)));
+    expect(document.body.textContent).toContain('3+ pages');
+
+    probeLoads(false);
+    expect(probe()).toBeNull();
+    expect(shownPages()).toHaveLength(3);
+    expect(document.body.textContent).toContain('3 pages');
+  });
+
+  it('stops looking after the last page it allows', () => {
+    open(CLOUDINARY);
+    for (let page = 2; page <= MAX_PAGES; page += 1) {
+      probeLoads(true);
+    }
+    expect(shownPages()).toHaveLength(MAX_PAGES);
+    expect(probe()).toBeNull();
+  });
+
+  it('shows a single image from anywhere else, and looks for no other page', () => {
+    open('https://example.com/scan.png');
+    expect(shownPages()).toEqual(['https://example.com/scan.png']);
+    expect(probe()).toBeNull();
   });
 });
