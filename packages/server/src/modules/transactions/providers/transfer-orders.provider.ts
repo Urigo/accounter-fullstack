@@ -21,10 +21,11 @@ import type {
   ISetSavedBeneficiaryBusinessQuery,
 } from '../types.js';
 
+// No owner filter: row-level security limits the rows to the request's business scope, so a
+// caller scoped to several businesses gets the beneficiaries of all of them.
 const getSavedBeneficiaries = sql<IGetSavedBeneficiariesQuery>`
   SELECT *
   FROM accounter_schema.poalim_foreign_transfer_beneficiaries
-  WHERE owner_id = $ownerId
   ORDER BY last_transfer_date DESC NULLS LAST, name;`;
 
 const getSavedBeneficiaryBusinesses = sql<IGetSavedBeneficiaryBusinessesQuery>`
@@ -256,9 +257,9 @@ export class TransferOrdersProvider {
     this.savedBeneficiaryBusinessesCache.delete(ownerId);
   }
 
-  /** The owner's saved transfer beneficiaries, the most recently paid first. */
-  public getSavedBeneficiaries(ownerId: string) {
-    return getSavedBeneficiaries.run({ ownerId }, this.db);
+  /** The saved transfer beneficiaries in the request's business scope, the most recently paid first. */
+  public getSavedBeneficiaries() {
+    return getSavedBeneficiaries.run(undefined, this.db);
   }
 
   private savedBeneficiaryBusinessesCache = new Map<
