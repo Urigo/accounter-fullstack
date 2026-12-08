@@ -3,10 +3,15 @@ import type { BatchUpdateBusinessInput } from '../../gql/graphql.js';
 import { useBatchUpdateBusinesses } from '../../hooks/use-batch-update-businesses.js';
 import { useAllCountries } from '../../hooks/use-get-countries.js';
 import { useGetTags } from '../../hooks/use-get-tags.js';
-import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { cn } from '../../lib/utils.js';
 import { UserContext } from '../../providers/index.js';
-import { ComboBox, IrsCodeSelect, MultiSelect, SortCodeSelect } from '../common/index.js';
+import {
+  ComboBox,
+  IrsCodeSelect,
+  MultiSelect,
+  SortCodeSelect,
+  TaxCategorySelect,
+} from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
   Dialog,
@@ -134,7 +139,6 @@ export function BatchUpdateBusinessesDialog({
   const { fetching, batchUpdateBusinesses } = useBatchUpdateBusinesses();
   const { countries, fetching: fetchingCountries } = useAllCountries();
   const { selectableTags, fetching: fetchingTags } = useGetTags();
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { userContext } = useContext(UserContext);
 
   const fields = buildFields(form);
@@ -179,12 +183,10 @@ export function BatchUpdateBusinessesDialog({
           </div>
           <div className="grid gap-1 sm:col-span-2">
             <Label>Tax category</Label>
-            <ComboBox
-              data={selectableTaxCategories}
+            <TaxCategorySelect
               value={form.taxCategory || null}
               onChange={value => setForm(prev => ({ ...prev, taxCategory: value ?? '' }))}
-              disabled={fetchingTaxCategories}
-              placeholder="Select tax category"
+              placeholder="Select or create a tax category"
             />
           </div>
           <div className="grid gap-1">

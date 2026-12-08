@@ -18,11 +18,10 @@ import {
   type DepreciationSettingsSectionQuery,
 } from '@/gql/graphql.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
-import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
-import { ComboBox } from '../../common/inputs/combo-box.js';
+import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -145,19 +144,13 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
   });
   const context = data?.adminContext;
   const [edits, setEdits] = useState<Partial<Record<SettingInput, string>>>({});
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { updateDepreciationSettings, fetching: saving } = useUpdateDepreciationSettings();
 
-  const options = useMemo(() => {
-    const all = [...selectableTaxCategories];
-    for (const setting of SETTINGS) {
-      const current = context?.[setting.field];
-      if (current && !all.some(option => option.value === current.id)) {
-        all.push({ value: current.id, label: current.name });
-      }
-    }
-    return all;
-  }, [selectableTaxCategories, context]);
+  // keep the current tax categories selectable (and labelled) even when no longer offered
+  const knownTaxCategories = useMemo(
+    () => SETTINGS.map(setting => context?.[setting.field]),
+    [context],
+  );
 
   const changed = Object.keys(edits).length > 0;
 
@@ -211,8 +204,8 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
                     edits[setting.input] !== undefined && 'border-1 border-green-500',
                   )}
                 >
-                  <ComboBox
-                    data={options}
+                  <TaxCategorySelect
+                    knownTaxCategories={knownTaxCategories}
                     value={value}
                     onChange={next => {
                       setEdits(current => {
@@ -226,7 +219,7 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
                       });
                     }}
                     placeholder="Not set"
-                    disabled={saving || fetchingTaxCategories}
+                    disabled={saving}
                   />
                 </div>
               </div>

@@ -33,9 +33,8 @@ import {
 import { Switch } from '@/components/ui/switch.js';
 import { Currency, FinancialAccountType, PrivateOrBusinessType } from '@/gql/graphql.js';
 import { useCreateFinancialAccount } from '@/hooks/use-create-financial-account.js';
-import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useUpdateFinancialAccount } from '@/hooks/use-update-financial-account.js';
-import { ComboBox } from '../common/index.js';
+import { TaxCategorySelect } from '../common/index.js';
 import type { AccountPrefill } from './account-prefill-params.js';
 import type { FinancialAccount } from './types.js';
 import { getAccountTypeLabel } from './utils.js';
@@ -208,7 +207,6 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     const [editingAccount, setEditingAccount] = useState<FinancialAccount | null>(null);
     const { createFinancialAccount, creating } = useCreateFinancialAccount();
     const { updateFinancialAccount, updating } = useUpdateFinancialAccount();
-    const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
     const form = useForm<FinancialAccountForm>({
       resolver: zodResolver(financialAccountSchema) as Resolver<FinancialAccountForm>,
       defaultValues: EMPTY_FORM,
@@ -516,12 +514,9 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                           render={({ field }) => (
                             <FormItem className="flex-1 min-w-0 grid-cols-1">
                               <FormControl>
-                                <ComboBox
-                                  data={selectableTaxCategories}
-                                  disabled={fetchingTaxCategories}
+                                <TaxCategorySelect
                                   value={field.value}
                                   onChange={field.onChange}
-                                  placeholder="Scroll to see all options"
                                   formPart
                                 />
                               </FormControl>
@@ -537,9 +532,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                             render={({ field }) => (
                               <FormItem className="flex-1 min-w-0 grid-cols-1">
                                 <FormControl>
-                                  <ComboBox
-                                    data={selectableTaxCategories}
-                                    disabled={fetchingTaxCategories}
+                                  <TaxCategorySelect
                                     value={field.value ?? null}
                                     onChange={field.onChange}
                                     placeholder="Not set"
