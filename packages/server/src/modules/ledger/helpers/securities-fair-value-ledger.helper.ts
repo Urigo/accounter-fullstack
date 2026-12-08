@@ -128,6 +128,73 @@ export function holdingCurrencyOf(input: SecurityFairValueInput): Currency | nul
   return input.currencyCode;
 }
 
+/**
+ * A Marketable security as held at the end of the measurement date: the units and their FIFO cost,
+ * and, when it cannot be measured whatever its price, why. The year-end prices screen lists these,
+ * and the fair value measurement starts from them.
+ */
+export type YearEndHolding = {
+  input: SecurityFairValueInput;
+  /** The holding currency; null when the security reports none */
+  currency: Currency | null;
+  /** Units held; null when they are not known (no currency to replay the history in) */
+  units: number | null;
+  /** FIFO cost of the units held, in the holding currency; null when it is not known */
+  costForeign: number | null;
+  /** Why the holding cannot be measured whatever its price; null when it can */
+  issue: string | null;
+};
+
+/**
+ * The owner's Marketable holdings at the end of the measurement date, sorted by name: each security
+ * with units held, and each whose units cannot be worked out. A security sold off or never bought
+ * is left out.
+ */
+export function assessYearEndHoldings(
+  inputs: readonly SecurityFairValueInput[],
+  measurementDate: TimelessDateString,
+): YearEndHolding[] {
+  const holdings: YearEndHolding[] = [];
+  for (const input of inputs) {
+    const currency = holdingCurrencyOf(input);
+    if (!currency) {
+      if (input.history.length > 0) {
+        holdings.push({
+          input,
+          currency: null,
+          units: null,
+          costForeign: null,
+          issue: 'it reports no currency, so the units held and their cost are not known',
+        });
+      }
+      continue;
+    }
+    const holding = calculateFifoHolding(input.history, measurementDate, currency);
+    if (holding.units <= UNITS_EPSILON) {
+      continue;
+    }
+    let issue: string | null = null;
+    if (holding.openingPositionUnknown) {
+      issue =
+        'the ingested history starts mid-position, so the units held and their cost are not known';
+    } else if (holding.unknownCostUnits > UNITS_EPSILON) {
+      issue = `${formatUnits(holding.unknownCostUnits)} of the units have no known cost (transferred in or distributed)`;
+    }
+    holdings.push({
+      input,
+      currency,
+      units: holding.units,
+      costForeign: issue ? null : holding.costForeign,
+      issue,
+    });
+  }
+  return holdings.sort(
+    (a, b) =>
+      a.input.name.localeCompare(b.input.name) ||
+      a.input.securityBusinessId.localeCompare(b.input.securityBusinessId),
+  );
+}
+
 /** One security measured at fair value on the measurement date */
 export type SecurityFairValueMeasurement = {
   securityBusinessId: string;
@@ -152,46 +219,36 @@ export type SecurityFairValueMeasurement = {
  * cost to the same rate, so this is the price part alone.
  *
  * A security that cannot be measured is left out with an error saying why: no price, a price in
- * another currency, units of unknown cost, or a history that starts mid-position.
+ * another currency, units of unknown cost, or a history that starts mid-position. Those without a
+ * price are also counted, so the charge can point to the year-end prices screen.
  */
 export function measureSecuritiesFairValue(params: {
   inputs: readonly SecurityFairValueInput[];
   measurementDate: TimelessDateString;
   /** Rates to the local currency on the measurement date, by holding currency */
   rates: ReadonlyMap<Currency, number>;
-}): { measurements: SecurityFairValueMeasurement[]; errors: string[] } {
+}): { measurements: SecurityFairValueMeasurement[]; errors: string[]; missingPriceCount: number } {
   const measurements: SecurityFairValueMeasurement[] = [];
   const errors: string[] = [];
+  let missingPriceCount = 0;
 
-  for (const input of params.inputs) {
-    const currency = holdingCurrencyOf(input);
-    if (!currency) {
-      if (input.history.length > 0) {
-        errors.push(`Security "${input.name}" reports no currency, so it cannot be measured`);
-      }
+  for (const { input, currency, units, costForeign, issue } of assessYearEndHoldings(
+    params.inputs,
+    params.measurementDate,
+  )) {
+    if (!currency || units == null) {
+      errors.push(`Security "${input.name}" reports no currency, so it cannot be measured`);
       continue;
     }
-    const holding = calculateFifoHolding(input.history, params.measurementDate, currency);
-    if (holding.units <= UNITS_EPSILON) {
-      continue;
-    }
-
-    const describeHolding = `${formatUnits(holding.units)} units of "${input.name}" held on ${params.measurementDate}`;
-    if (holding.openingPositionUnknown) {
-      errors.push(
-        `${describeHolding}: the ingested history starts mid-position, so the units held and their cost are not known`,
-      );
-      continue;
-    }
-    if (holding.unknownCostUnits > UNITS_EPSILON) {
-      errors.push(
-        `${describeHolding}: ${formatUnits(holding.unknownCostUnits)} of them have no known cost (transferred in or distributed)`,
-      );
+    const describeHolding = `${formatUnits(units)} units of "${input.name}" held on ${params.measurementDate}`;
+    if (issue || costForeign == null) {
+      errors.push(`${describeHolding}: ${issue}`);
       continue;
     }
     if (!input.price) {
+      missingPriceCount += 1;
       errors.push(
-        `${describeHolding}: no price is set for ${params.measurementDate}. Set it on the security's page`,
+        `${describeHolding}: no price is set for ${params.measurementDate}. Set it on the year-end prices screen`,
       );
       continue;
     }
@@ -207,25 +264,22 @@ export function measureSecuritiesFairValue(params: {
       continue;
     }
 
-    const fairValueForeign = holding.units * input.price.price;
+    const fairValueForeign = units * input.price.price;
     measurements.push({
       securityBusinessId: input.securityBusinessId,
       name: input.name,
       currency,
-      units: holding.units,
+      units,
       price: input.price.price,
       fairValueForeign,
-      costForeign: holding.costForeign,
+      costForeign,
       rate,
-      adjustmentLocal: (fairValueForeign - holding.costForeign) * rate,
+      adjustmentLocal: (fairValueForeign - costForeign) * rate,
     });
   }
 
-  measurements.sort(
-    (a, b) =>
-      a.name.localeCompare(b.name) || a.securityBusinessId.localeCompare(b.securityBusinessId),
-  );
-  return { measurements, errors };
+  // already in name order: the holdings are
+  return { measurements, errors, missingPriceCount };
 }
 
 function formatUnits(units: number): string {

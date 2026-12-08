@@ -86,6 +86,32 @@ export class SecurityPricesProvider {
     return row;
   }
 
+  /**
+   * Sets or removes several securities' prices on one date, all or none: a null price removes the
+   * security's price on the date
+   */
+  public async setPrices(
+    date: TimelessDateString,
+    prices: readonly { securityBusinessId: string; price: number | null; currency: Currency }[],
+  ): Promise<void> {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    await this.db.transaction(async client => {
+      for (const { securityBusinessId, price, currency } of prices) {
+        if (price == null) {
+          await deleteSecurityPrice.run({ securityBusinessId, date }, client);
+        } else {
+          await upsertSecurityPrice.run(
+            { securityBusinessId, date, price, currency, ownerId },
+            client,
+          );
+        }
+      }
+    });
+    for (const { securityBusinessId } of prices) {
+      this.getPricesByBusinessIdLoader.clear(securityBusinessId);
+    }
+  }
+
   /** Removes a security's price on a date; whether there was one */
   public async deletePrice(securityBusinessId: string, date: TimelessDateString) {
     const rows = await deleteSecurityPrice.run({ securityBusinessId, date }, this.db);

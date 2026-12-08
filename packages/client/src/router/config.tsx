@@ -233,6 +233,11 @@ const Salaries = lazyScreen(() =>
 const Securities = lazyScreen(() =>
   import('../components/screens/securities/index.js').then(m => ({ default: m.Securities })),
 );
+const SecuritiesYearEndPrices = lazyScreen(() =>
+  import('../components/screens/securities/year-end-prices/index.js').then(m => ({
+    default: m.SecuritiesYearEndPrices,
+  })),
+);
 const TagsManager = lazyScreen(() =>
   import('../components/tags/index.js').then(m => ({ default: m.TagsManager })),
 );
@@ -808,8 +813,19 @@ export const routes: RouteObject[] = [
               },
               {
                 path: 'securities',
-                element: withSuspense(Securities, <TableSkeleton />),
-                handle: { title: 'Securities', breadcrumb: 'Securities' },
+                handle: { breadcrumb: 'Securities' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(Securities, <TableSkeleton />),
+                    handle: { title: 'Securities' },
+                  },
+                  {
+                    path: 'year-end-prices',
+                    element: withSuspense(SecuritiesYearEndPrices, <TableSkeleton />),
+                    handle: { title: 'Year-End Prices', breadcrumb: 'Year-End Prices' },
+                  },
+                ],
               },
               {
                 path: 'tags',

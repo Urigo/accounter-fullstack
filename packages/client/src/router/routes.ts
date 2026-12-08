@@ -336,6 +336,9 @@ export const ROUTES = {
   ACCOUNTANT_APPROVALS: '/accountant-approvals',
   SALARIES: '/salaries',
   SECURITIES: '/securities',
+  /** The 31/12 prices of the Marketable securities held at the end of `year`, for fair value */
+  SECURITIES_YEAR_END_PRICES: (year?: number) =>
+    year ? `/securities/year-end-prices?year=${year}` : '/securities/year-end-prices',
   TAGS: '/tags',
   TAX_CATEGORIES: {
     ROOT: '/tax-categories',

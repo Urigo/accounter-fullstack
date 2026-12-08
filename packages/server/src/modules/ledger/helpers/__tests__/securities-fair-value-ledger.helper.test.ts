@@ -3,6 +3,7 @@ import { Currency } from '../../../../shared/enums.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import type { CostBasisExecution } from '../../../foreign-securities/helpers/security-cost-basis.helper.js';
 import {
+  assessYearEndHoldings,
   buildFairValueLedgerEntries,
   fairValueChargeDescription,
   fairValueDates,
@@ -444,5 +445,82 @@ describe('missing fair value settings', () => {
     expect(
       securitiesSettingsMissingError('owner-1', ['FOREIGN_SECURITIES_FAIR_VALUE_LOSS']).message,
     ).toContain('choose the "Unrealized loss from fair value of marketable securities" tax category in');
+  });
+});
+
+describe('assessYearEndHoldings', () => {
+  it('lists what is held at year end, with its cost, by name; leaves out what was sold off', () => {
+    const holdings = assessYearEndHoldings(
+      [
+        security({
+          securityBusinessId: 'z',
+          name: 'Zeta',
+          history: [buy('b1', '2024-01-10', 10, 1000), sell('s1', '2024-06-10', 4, 500)],
+        }),
+        security({
+          securityBusinessId: 'sold',
+          name: 'Sold off',
+          history: [buy('b2', '2024-01-10', 10, 1000), sell('s2', '2024-06-10', 10, 1300)],
+        }),
+        security({
+          securityBusinessId: 'next-year',
+          name: 'Bought next year',
+          history: [buy('b3', '2025-01-10', 10, 1000)],
+        }),
+        security({
+          securityBusinessId: 'a',
+          name: 'Alpha',
+          history: [buy('b4', '2024-03-10', 5, 250)],
+          price: { price: 60, currency: Currency.Usd },
+        }),
+      ],
+      YEAR_END,
+    );
+
+    expect(
+      holdings.map(({ input, currency, units, costForeign, issue }) => ({
+        id: input.securityBusinessId,
+        currency,
+        units,
+        costForeign,
+        issue,
+      })),
+    ).toEqual([
+      { id: 'a', currency: Currency.Usd, units: 5, costForeign: 250, issue: null },
+      { id: 'z', currency: Currency.Usd, units: 6, costForeign: 600, issue: null },
+    ]);
+  });
+
+  it('keeps a holding that cannot be measured, saying why, without a cost', () => {
+    const [holding] = assessYearEndHoldings(
+      [
+        security({
+          securityBusinessId: 'a',
+          history: [sell('s1', '2024-01-05', 5, 500), buy('b1', '2024-02-10', 6, 600)],
+        }),
+      ],
+      YEAR_END,
+    );
+
+    expect(holding).toMatchObject({ units: 6, costForeign: null });
+    expect(holding!.issue).toContain('starts mid-position');
+  });
+
+  it('counts the holdings measurement skipped for a missing price', () => {
+    const { missingPriceCount } = measureSecuritiesFairValue({
+      inputs: [
+        security({ securityBusinessId: 'a', history: [buy('b1', '2024-01-10', 10, 1000)] }),
+        security({ securityBusinessId: 'b', history: [buy('b2', '2024-01-10', 10, 1000)] }),
+        security({
+          securityBusinessId: 'c',
+          history: [buy('b3', '2024-01-10', 10, 1000)],
+          price: { price: 120, currency: Currency.Usd },
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(missingPriceCount).toBe(2);
   });
 });

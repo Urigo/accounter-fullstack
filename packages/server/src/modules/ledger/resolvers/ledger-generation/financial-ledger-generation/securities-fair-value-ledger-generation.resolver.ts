@@ -1,35 +1,25 @@
-import type { SecuritiesTaxCategoryKey } from '../../../../../__generated__/types.js';
-import type { Currency } from '../../../../../shared/enums.js';
-import type { LedgerProto } from '../../../../../shared/types/index.js';
+import type { LedgerProto, LedgerRecordsProto } from '../../../../../shared/types/index.js';
 import { securitiesTaxCategoryLabel } from '../../../../admin-context/helpers/securities-context.helper.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
-import { ExchangeProvider } from '../../../../exchange-rates/providers/exchange.provider.js';
-import { buildSecurityBusinessName } from '../../../../foreign-securities/helpers/security-business-name.helper.js';
-import { ForeignSecuritiesProvider } from '../../../../foreign-securities/providers/foreign-securities.provider.js';
-import { SecurityBusinessesProvider } from '../../../../foreign-securities/providers/security-businesses.provider.js';
-import { SecurityPricesProvider } from '../../../../foreign-securities/providers/security-prices.provider.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
+import {
+  loadFairValueRates,
+  loadSecuritiesFairValueInputs,
+} from '../../../helpers/securities-fair-value-inputs.helper.js';
 import {
   buildFairValueLedgerEntries,
   fairValueDates,
   fairValueYearOfDescription,
-  holdingCurrencyOf,
   measureSecuritiesFairValue,
-  type SecurityFairValueInput,
+  missingFairValueTaxCategories,
 } from '../../../helpers/securities-fair-value-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
-const FAIR_VALUE_TAX_CATEGORY_KEYS = [
-  'FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT',
-  'FOREIGN_SECURITIES_FAIR_VALUE_GAIN',
-  'FOREIGN_SECURITIES_FAIR_VALUE_LOSS',
-] as const satisfies readonly SecuritiesTaxCategoryKey[];
-
 /**
  * The year-end fair value charge of Marketable securities (שערוך שווי הוגן): each Marketable
- * security held on 31/12 is measured at its 31/12 price, entered on the security's page, against
+ * security held on 31/12 is measured at its 31/12 price, entered on the year-end prices screen, against
  * the FIFO cost of the units held, and the difference is booked to the fair value adjustment and an
  * unrealized gain or loss. Every entry is reversed on 1/1 of the next year, so the annual reports
  * of the year show the holdings at fair value while every later computation (sales, exchange
@@ -59,9 +49,7 @@ export const generateLedgerRecordsForSecuritiesFairValue: LedgerGenerator = asyn
     } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
     const errors = new Set<string>();
-    const missingSecuritiesTaxCategories = FAIR_VALUE_TAX_CATEGORY_KEYS.filter(
-      key => !taxCategories[key],
-    );
+    const missingSecuritiesTaxCategories = missingFairValueTaxCategories(taxCategories);
     for (const key of missingSecuritiesTaxCategories) {
       errors.add(
         `Missing securities tax category "${securitiesTaxCategoryLabel(key)}" — set it from the charge's ledger errors to book the securities fair value`,
@@ -69,66 +57,33 @@ export const generateLedgerRecordsForSecuritiesFairValue: LedgerGenerator = asyn
     }
 
     const ledgerEntries: LedgerProto[] = [];
+    let missingSecurityPrices: LedgerRecordsProto['missingSecurityPrices'];
 
     if (missingSecuritiesTaxCategories.length === 0) {
-      const [securityBusinesses, executionsByBusinessId, prices] = await Promise.all([
-        injector.get(SecurityBusinessesProvider).getAllSecurityBusinesses(),
-        injector.get(ForeignSecuritiesProvider).getExecutionsBySecurityBusiness(),
-        injector
-          .get(SecurityPricesProvider)
-          .getPricesByOwnerAndDate(charge.owner_id, measurementDate),
-      ]);
-
-      // only this charge owner's Marketable securities: the read scope may span several businesses
-      const inputs: SecurityFairValueInput[] = securityBusinesses
-        .filter(security => security.owner_id === charge.owner_id && security.is_tradable)
-        .map(security => {
-          const price = prices.get(security.id);
-          return {
-            securityBusinessId: security.id,
-            name: buildSecurityBusinessName({
-              isin: security.isin,
-              engName: security.eng_name,
-              symbol: security.symbol,
-            }),
-            currencyCode: (security.currency_code as Currency | null) ?? null,
-            history: (executionsByBusinessId.get(security.id) ?? []).filter(
-              execution => execution.owner_id === charge.owner_id,
-            ),
-            price: price
-              ? { price: Number(price.price), currency: price.currency as Currency }
-              : null,
-          };
-        });
-
-      const currencies = new Set(
-        inputs.map(holdingCurrencyOf).filter((currency): currency is Currency => !!currency),
+      const inputs = await loadSecuritiesFairValueInputs(
+        injector,
+        charge.owner_id,
+        measurementDate,
       );
-      const rates = new Map<Currency, number>();
-      await Promise.all(
-        [...currencies].map(async currency => {
-          if (currency === defaultLocalCurrency) {
-            rates.set(currency, 1);
-            return;
-          }
-          try {
-            rates.set(
-              currency,
-              await injector
-                .get(ExchangeProvider)
-                .getExchangeRates(currency, defaultLocalCurrency, measurementDate),
-            );
-          } catch {
-            // reported per security by the measurement
-          }
-        }),
+      const rates = await loadFairValueRates(
+        injector,
+        inputs,
+        measurementDate,
+        defaultLocalCurrency,
       );
 
-      const { measurements, errors: measurementErrors } = measureSecuritiesFairValue({
+      const {
+        measurements,
+        errors: measurementErrors,
+        missingPriceCount,
+      } = measureSecuritiesFairValue({
         inputs,
         measurementDate,
         rates,
       });
+      if (missingPriceCount > 0) {
+        missingSecurityPrices = { year, count: missingPriceCount };
+      }
       for (const error of measurementErrors) {
         errors.add(error);
       }
@@ -172,6 +127,7 @@ export const generateLedgerRecordsForSecuritiesFairValue: LedgerGenerator = asyn
       },
       errors: Array.from(errors),
       missingSecuritiesTaxCategories,
+      missingSecurityPrices,
     };
   } catch (e) {
     return {

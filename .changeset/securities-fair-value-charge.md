@@ -14,3 +14,9 @@ it (`FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT`, `_GAIN`, `_LOSS`). The charge is
 `generateSecuritiesFairValueCharge` and from the annual audit's financial charges step, where it is
 required once the adjustment category is set. The unrealized gain or loss is taken out of taxable
 income (tax report `securitiesFairValue`, SHAAM 6111 lines 190/200).
+
+A Securities Year-End Prices screen (`/securities/year-end-prices?year=`) lists every Marketable
+security held on 31/12 with its units, FIFO cost and price, and saves the prices of the year at once
+(`securitiesYearEndPrices`, `setSecuritiesYearEndPrices`). When the charge lacks prices, its ledger
+validation reports them (`LedgerValidation.missingSecurityPrices`) and the charge errors link to the
+screen for that year.

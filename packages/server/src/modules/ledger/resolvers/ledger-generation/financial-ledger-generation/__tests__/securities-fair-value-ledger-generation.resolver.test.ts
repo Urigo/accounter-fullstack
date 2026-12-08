@@ -60,7 +60,7 @@ const securityRow = (id: string, ownerId: string, isTradable: boolean) => ({
   is_tradable: isTradable,
 });
 
-function mockInjector(taxCategories: Record<string, string>) {
+function mockInjector(taxCategories: Record<string, string>, pricedIds?: string[]) {
   const securities = [
     securityRow('marketable', OWNER, true),
     securityRow('long-term', OWNER, false),
@@ -78,7 +78,11 @@ function mockInjector(taxCategories: Record<string, string>) {
   });
   const getPricesByOwnerAndDate = vi.fn(
     async () =>
-      new Map(['marketable', 'long-term', 'other-owners'].map(id => [id, price(id)] as const)),
+      new Map(
+        (pricedIds ?? ['marketable', 'long-term', 'other-owners']).map(
+          id => [id, price(id)] as const,
+        ),
+      ),
   );
   const providers = new Map<unknown, unknown>([
     [
@@ -105,8 +109,8 @@ const charge = {
   user_description: 'Securities fair value charge for 2024',
 } as never;
 
-async function generate(taxCategories: Record<string, string>) {
-  const { injector, getPricesByOwnerAndDate } = mockInjector(taxCategories);
+async function generate(taxCategories: Record<string, string>, pricedIds?: string[]) {
+  const { injector, getPricesByOwnerAndDate } = mockInjector(taxCategories, pricedIds);
   const result = (await generateLedgerRecordsForSecuritiesFairValue(
     charge,
     { insertLedgerRecordsIfNotExists: false },
@@ -123,6 +127,7 @@ describe('generateLedgerRecordsForSecuritiesFairValue', () => {
     expect(getPricesByOwnerAndDate).toHaveBeenCalledWith(OWNER, '2024-12-31');
     expect(result.errors).toEqual([]);
     expect(result.missingSecuritiesTaxCategories).toEqual([]);
+    expect(result.missingSecurityPrices).toBeUndefined();
     expect(result.records).toHaveLength(2);
     const [measurement, reversal] = result.records;
     expect(measurement).toMatchObject({
@@ -151,6 +156,16 @@ describe('generateLedgerRecordsForSecuritiesFairValue', () => {
       'FOREIGN_SECURITIES_FAIR_VALUE_LOSS',
     ]);
     expect(result.errors).toHaveLength(2);
+  });
+
+  it('counts the Marketable holdings with no year-end price, for the year-end prices screen', async () => {
+    const { result } = await generate(TAX_CATEGORIES, ['long-term', 'other-owners']);
+
+    expect(result.records).toEqual([]);
+    expect(result.missingSecurityPrices).toEqual({ year: 2024, count: 1 });
+    expect(result.errors).toEqual([
+      expect.stringContaining('no price is set for 2024-12-31. Set it on the year-end prices screen'),
+    ]);
   });
 
   it('asks for the year in the description', async () => {
