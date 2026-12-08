@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ChargeErrors } from '../charge-errors.js';
+import { ChargeErrors, describeRateGap } from '../charge-errors.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -17,15 +17,41 @@ function chargeData(
   errors: string[],
   missingSecuritiesTaxCategories: string[] = [],
   missingFinancialAccountTaxCategories: MissingAccountTaxCategory[] = [],
+  exchangeRateGaps: ReturnType<typeof rateGap>[] = [],
 ) {
   // fragment masking is type-only: the component reads the plain object
   return {
     id: 'charge-1',
     errorsLedger: {
+      exchangeRateGaps,
       validate: { errors, missingSecuritiesTaxCategories, missingFinancialAccountTaxCategories },
     },
   } as never;
 }
+
+function rateGap(gapPercent: number, exceedsThreshold: boolean) {
+  return {
+    entity: { id: 'acme', name: 'Acme' },
+    from: 'EUR',
+    to: 'USD',
+    fromAmount: 100,
+    toAmount: 110,
+    date: '2025-01-15',
+    appliedRate: 1.1,
+    officialRate: 1.05,
+    gapPercent,
+    exceedsThreshold,
+    thresholdPercent: 2,
+  };
+}
+
+describe('describeRateGap', () => {
+  it('describes the settlement, both rates and the signed gap', () => {
+    expect(describeRateGap(rateGap(4.7619, true))).toBe(
+      'Acme: EUR 100.00 settled as USD 110.00 on 2025-01-15, at 1.1000 USD/EUR; official 1.0500 (+4.8%, over 2%)',
+    );
+  });
+});
 
 describe('ChargeErrors', () => {
   let container: HTMLDivElement;
@@ -125,5 +151,18 @@ describe('ChargeErrors', () => {
     expect(links[0].getAttribute('href')).toBe(
       '/businesses/owner-1?tab=accounts&editAccount=account-1&currencies=USD',
     );
+  });
+
+  it('warns about an exchange rate far from the official one, even with no ledger errors', () => {
+    render(chargeData([], [], [], [rateGap(4.7619, true)]));
+
+    expect(container.textContent).toContain('Exchange rate far from the official rate');
+    expect(container.textContent).toContain('(+4.8%, over 2%)');
+  });
+
+  it('stays empty for a rate within the threshold', () => {
+    render(chargeData([], [], [], [rateGap(1.2, false)]));
+
+    expect(container.innerHTML).toBe('');
   });
 });

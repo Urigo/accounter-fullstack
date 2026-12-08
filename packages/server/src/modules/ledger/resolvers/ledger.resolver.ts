@@ -18,7 +18,13 @@ import {
 } from '../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { accountant_statusArray, type IGetChargesByIdsResult } from '../../charges/types.js';
+import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import {
+  EXCHANGE_RATE_GAP_THRESHOLD,
+  findCrossCurrencySettlements,
+  rateGap,
+} from '../helpers/exchange-rate-gap.helper.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
 import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
 import {
@@ -537,6 +543,51 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
   },
   Ledger: {
     records: parent => parent.records,
+    exchangeRateGaps: async ({ charge, records }, _, { injector }) => {
+      if (!records.length) {
+        return [];
+      }
+      const {
+        general: {
+          taxCategories: { exchangeRateTaxCategoryId, incomeExchangeRateTaxCategoryId },
+        },
+      } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const localCurrency = await recordLocalCurrency(injector, charge.owner_id);
+      const settlements = findCrossCurrencySettlements(records, {
+        localCurrency,
+        exchangeRateAccountIds: [exchangeRateTaxCategoryId, incomeExchangeRateTaxCategoryId],
+      });
+      const gaps = await Promise.all(
+        settlements.map(async settlement => {
+          try {
+            const officialRate = await injector
+              .get(ExchangeProvider)
+              .getExchangeRates(settlement.from, settlement.to, settlement.date);
+            if (!officialRate) {
+              return null;
+            }
+            const appliedRate = settlement.toAmount / settlement.fromAmount;
+            const gap = rateGap(appliedRate, officialRate);
+            return {
+              ...settlement,
+              appliedRate,
+              officialRate,
+              gapPercent: gap * 100,
+              exceedsThreshold: Math.abs(gap) > EXCHANGE_RATE_GAP_THRESHOLD,
+              thresholdPercent: EXCHANGE_RATE_GAP_THRESHOLD * 100,
+            };
+          } catch (err) {
+            // display-only: a missing rate must not fail the ledger
+            console.error(
+              `Failed to get the ${settlement.from}/${settlement.to} rate of ${settlement.date} for charge ID="${charge.id}"`,
+              err,
+            );
+            return null;
+          }
+        }),
+      );
+      return gaps.filter(gap => gap !== null);
+    },
     balance: async (parent, _, context, info) => {
       if (parent.balance) {
         return parent.balance;
@@ -642,6 +693,18 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
         };
       }
     },
+  },
+  ExchangeRateGap: {
+    entity: (parent, _, { injector }) =>
+      injector
+        .get(FinancialEntitiesProvider)
+        .getFinancialEntityByIdLoader.load(parent.entityId)
+        .then(entity => {
+          if (!entity) {
+            throw new GraphQLError(`Financial entity ID="${parent.entityId}" not found`);
+          }
+          return entity;
+        }),
   },
   LedgerBalanceUnbalancedEntity: {
     entity: (parent, _, { injector }) =>
