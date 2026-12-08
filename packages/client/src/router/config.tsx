@@ -1,5 +1,5 @@
 import { Suspense, type ComponentType, type ReactElement } from 'react';
-import type { Params, RouteObject } from 'react-router-dom';
+import { Navigate, type Params, type RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
@@ -83,9 +83,9 @@ const AuthManagement = lazyScreen(() =>
   })),
 );
 
-const CreateTenantScreen = lazyScreen(() =>
-  import('../components/screens/admin/create-tenant.js').then(m => ({
-    default: m.CreateTenantScreen,
+const AdminDashboardScreen = lazyScreen(() =>
+  import('../components/screens/admin/admin-dashboard.js').then(m => ({
+    default: m.AdminDashboardScreen,
   })),
 );
 
@@ -854,9 +854,14 @@ export const routes: RouteObject[] = [
                 handle: { title: 'Sort Codes', breadcrumb: 'Sort Codes' },
               },
               {
+                path: 'admin',
+                element: withSuspense(AdminDashboardScreen, <TableSkeleton />),
+                handle: { title: 'Super Admin', breadcrumb: 'Super Admin' },
+              },
+              {
+                // The create-tenant form now opens over the dashboard; old links still land on it.
                 path: 'admin/create-tenant',
-                element: withSuspense(CreateTenantScreen),
-                handle: { title: 'Create Tenant', breadcrumb: 'Create Tenant' },
+                element: <Navigate to={`${ROUTES.ADMIN.DASHBOARD}?create=1`} replace />,
               },
 
               // 404 catch-all

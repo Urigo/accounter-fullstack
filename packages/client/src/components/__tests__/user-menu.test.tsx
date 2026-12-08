@@ -250,24 +250,15 @@ describe('UserNav super-admin entry', () => {
     });
   });
 
-  it('links a super-admin to the create-tenant screen', async () => {
-    const { container, cleanup } = await renderUserNav(
-      baseUserContext,
-      sessionWith({ isSuperAdmin: true }),
-    );
-
-    const link = container.querySelector(`a[href="${ROUTES.ADMIN.CREATE_TENANT}"]`);
-    expect(link?.textContent).toContain('Create Tenant');
-    await cleanup();
-  });
-
   it.each([
+    ['a super-admin', sessionWith({ isSuperAdmin: true })],
     ['a member who is not a super-admin', sessionWith({ isSuperAdmin: false })],
     ['a session that has not loaded', undefined],
-  ])('hides the entry from %s', async (_label, session) => {
+  ])('has no create-tenant entry for %s (it moved to the sidebar)', async (_label, session) => {
     const { container, cleanup } = await renderUserNav(baseUserContext, session);
 
     expect(container.textContent).not.toContain('Create Tenant');
+    expect(container.querySelector('a[href^="/admin"]')).toBeNull();
     await cleanup();
   });
 });
