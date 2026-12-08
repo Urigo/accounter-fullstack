@@ -24,6 +24,7 @@ export default gql`
     id: UUID!
     name: String!
     governmentId: String!
+    " The date the business started. The same date as AdminContext.dateEstablished "
     registrationDate: TimelessDate!
     business: LtdFinancialEntity!
     " Tax Advances Info "

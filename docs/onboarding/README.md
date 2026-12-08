@@ -50,7 +50,8 @@ send it yourself.
 ### 3. Business details
 
 A new tenant has no government id and no registration date. Reports and some screens need them; set
-them in the business settings before going further.
+them in the business settings before going further. The registration date is the business's one
+start date: the annual audit reads it too, as the admin context's `dateEstablished`.
 
 ### 4. Financial accounts
 

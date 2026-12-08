@@ -145,6 +145,7 @@ export default gql`
       @deprecated(
         reason: "Use updateSecuritiesContext with the FOREIGN_SECURITIES_FEES tax category"
       )
+    " The date the business started. The same date as AdminBusiness.registrationDate: setting one sets the other "
     dateEstablished: TimelessDate
     initialAccounterYear: Int
   }
@@ -229,6 +230,7 @@ export default gql`
         reason: "Use the FOREIGN_SECURITIES_FEES entry of securitiesContext.taxCategories"
       )
     securitiesContext: SecuritiesContext!
+    " The date the business started. The same date as AdminBusiness.registrationDate "
     dateEstablished: TimelessDate
     initialAccounterYear: Int
   }
