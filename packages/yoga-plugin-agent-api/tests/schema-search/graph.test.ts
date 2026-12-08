@@ -15,7 +15,7 @@ import {
   type FieldVisibility,
   type PathStep,
   type SchemaGraph,
-} from '../graph.js';
+} from '../../src/schema-search/graph.js';
 import {
   AGENT_MUTATIONS,
   agentVisibility,

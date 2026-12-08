@@ -52,7 +52,7 @@ export const BUSINESS_SCOPE_HEADER = 'x-business-scope';
 /**
  * The header that tells the server a request comes from an agent. The server then holds it to its
  * rules for agents: only mutations marked `@agent`, and a confirmation before a destructive one.
- * Mirrors `packages/server/src/agent/agent-directive.ts`.
+ * Mirrors `AGENT_CLIENT_HEADER` of `@accounter/yoga-plugin-agent-api`.
  */
 export const AGENT_CLIENT_HEADER = 'x-agent-client';
 /** The header a confirmation token is sent back in. */

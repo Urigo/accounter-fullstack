@@ -79,16 +79,19 @@ async function run(
   return (await response.json()) as GraphQLResponse;
 }
 
+/**
+ * The tags this suite's owner has, read from the table. Not through `allTags`: the test pool is a
+ * superuser's, so row-level security does not apply, and that query also returns the tags other
+ * test files insert for their own owners while this one runs.
+ */
 async function tagNames(): Promise<string[]> {
-  const result = await run(/* GraphQL */ `
-    query {
-      allTags {
-        name
-      }
-    }
-  `);
-  expect(result.errors).toBeUndefined();
-  return (result.data!['allTags'] as Array<{ name: string }>).map(tag => tag.name).sort();
+  const { rows } = await withSuperuserClient(client =>
+    client.query<{ name: string }>(
+      `SELECT name FROM ${qualifyTable('tags')} WHERE owner_id = $1 ORDER BY name`,
+      [OWNER_ID],
+    ),
+  );
+  return rows.map(row => row.name).sort();
 }
 
 async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

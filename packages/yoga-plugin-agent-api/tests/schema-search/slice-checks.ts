@@ -17,7 +17,7 @@ import {
   type GraphQLInputField,
   type GraphQLSchema,
 } from 'graphql';
-import type { SliceHit } from '../slice.js';
+import type { SliceHit } from '../../src/schema-search/slice.js';
 
 /**
  * What `validateSchema` says about a document that has no `type Query`. A slice built for a

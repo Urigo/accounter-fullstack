@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSchema, type GraphQLSchema } from 'graphql';
-import { agentDirectiveOfMutation } from '../../agent-directive.js';
-import { SchemaSearch } from '../../schema-search/schema-search.js';
+import { agentDirectiveOfMutation, SchemaSearch } from '@accounter/yoga-plugin-agent-api';
 import { notes } from '../notes.js';
 import { operations } from '../operations.js';
 import { synonyms } from '../synonyms.js';
@@ -30,7 +29,7 @@ export interface CatalogSearch {
 let cached: CatalogSearch | undefined;
 
 /**
- * Search over the real schema with the catalog, built the way `agent-support.ts` builds it for
+ * Search over the real schema with the catalog, built the way `createAgentSupport` builds it for
  * the server: what an agent sees is every query, and the mutations marked `@agent`.
  */
 export function loadCatalogSearch(): CatalogSearch {

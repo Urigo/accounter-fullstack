@@ -2,17 +2,20 @@ import { buildSchema, printSchema, validateSchema } from 'graphql';
 import { createYoga } from 'graphql-yoga';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  agentVisibility,
-  buildFixtureSchema,
-  HIDDEN_MUTATIONS,
-  HIDDEN_ONLY_TYPES,
-} from '../../agent/schema-search/__tests__/fixture-schema.js';
+  useSchemaSearch,
+  type SchemaSearchEndpointOptions,
+} from '../src/schema-search-endpoint.js';
 import {
   SchemaSearch,
   type SchemaSearchRequest,
   type SchemaSearchResult,
-} from '../../agent/schema-search/schema-search.js';
-import { schemaSearchPlugin, type SchemaSearchPluginOptions } from '../schema-search-plugin.js';
+} from '../src/schema-search/schema-search.js';
+import {
+  agentVisibility,
+  buildFixtureSchema,
+  HIDDEN_MUTATIONS,
+  HIDDEN_ONLY_TYPES,
+} from './schema-search/fixture-schema.js';
 
 const PATH = '/graphql/schema';
 const URL_BASE = `http://test${PATH}`;
@@ -41,12 +44,12 @@ const NOTHING: SchemaSearchResult = {
 };
 
 /** A Yoga server with the plugin, its collaborators replaced by recording stubs. */
-function setup(overrides: Partial<SchemaSearchPluginOptions> = {}) {
-  const sdl = vi.fn<SchemaSearchPluginOptions['sdl']>(() => FULL_SDL);
-  const search = vi.fn<SchemaSearchPluginOptions['search']>(() => SLICE);
+function setup(overrides: Partial<SchemaSearchEndpointOptions> = {}) {
+  const sdl = vi.fn<SchemaSearchEndpointOptions['sdl']>(() => FULL_SDL);
+  const search = vi.fn<SchemaSearchEndpointOptions['search']>(() => SLICE);
   const yoga = createYoga({
     schema,
-    plugins: [schemaSearchPlugin({ path: PATH, sdl, search, ...overrides })],
+    plugins: [useSchemaSearch({ path: PATH, sdl, search, ...overrides })],
     maskedErrors: false,
     logging: false,
   });
@@ -69,7 +72,7 @@ function setup(overrides: Partial<SchemaSearchPluginOptions> = {}) {
   return { yoga, sdl, search, get, send, searched };
 }
 
-describe('schemaSearchPlugin', () => {
+describe('useSchemaSearch', () => {
   describe('the full schema', () => {
     it('serves the schema as plain-text SDL for a request without a search', async () => {
       const { get, sdl, search } = setup();
@@ -671,7 +674,7 @@ describe('schemaSearchPlugin', () => {
       const search = vi.fn(() => SLICE);
       const yoga = createYoga({
         schema,
-        plugins: [schemaSearchPlugin({ path: '/api/search', sdl: () => FULL_SDL, search })],
+        plugins: [useSchemaSearch({ path: '/api/search', sdl: () => FULL_SDL, search })],
         maskedErrors: false,
         logging: false,
       });

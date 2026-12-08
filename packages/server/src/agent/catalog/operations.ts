@@ -1,4 +1,4 @@
-import type { OperationSource } from '../schema-search/schema-search.js';
+import type { OperationSource } from '@accounter/yoga-plugin-agent-api';
 
 /*
  * Selections shared by several operations. They are pasted into each document, so every document

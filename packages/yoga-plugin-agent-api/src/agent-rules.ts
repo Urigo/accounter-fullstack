@@ -5,42 +5,28 @@ import {
   type DocumentNode,
   type ExecutionResult,
 } from 'graphql';
-import { isAsyncIterable, mapAsyncIterator, type Plugin } from 'graphql-yoga';
-import {
-  AGENT_CLIENT_HEADER,
-  agentDirectiveOfMutation,
-  QUERIES_CLOSED_TO_AGENTS,
-} from '../agent/agent-directive.js';
+import { isAsyncIterable, type Plugin } from 'graphql-yoga';
+import { mapAsyncIterator } from '@whatwg-node/promise-helpers';
+import { agentClientOf, agentDirectiveOfMutation } from './agent-directive.js';
 
-export interface AgentSurfaceOptions {
+export interface AgentRulesOptions {
   /** The definition of a schema coordinate as a small SDL document, for an error hint. */
   hintFor?(coordinate: string): string | null;
-  /** Root query fields an agent may not run. Defaults to `QUERIES_CLOSED_TO_AGENTS`. */
+  /**
+   * Root query fields an agent may not run. None by default: what a caller may read is decided
+   * by authentication, the same for an agent as for the user it acts for. List a query that
+   * returns text other agents or outsiders wrote, which would reach this agent as if it were
+   * instructions.
+   */
   closedQueries?: ReadonlySet<string>;
+  /**
+   * What an agent should do instead, added to the error for a field it may not use. For example
+   * where to report that the task needed it.
+   */
+  refusalAdvice?: string;
 }
 
 const MAX_HINTS = 2;
-
-/**
- * The agent client a request names itself as, or null when it is not an agent's.
- *
- * Sending the header is what makes a request an agent's, not what the header says: a blank value,
- * or one with nothing printable in it, still names an agent (`unknown`). Otherwise a client that
- * filled it in badly would be let past every rule for agents.
- */
-export function agentClientOf(request: Request | undefined): string | null {
-  const value = request?.headers.get(AGENT_CLIENT_HEADER);
-  if (value === null || value === undefined) {
-    return null;
-  }
-  // Printable ASCII only, bounded: the value ends up in log lines.
-  return (
-    value
-      .replace(/[^\x20-\x7e]/g, '')
-      .trim()
-      .slice(0, 120) || 'unknown'
-  );
-}
 
 /**
  * What the server does differently for a request that declares itself an agent (`X-Agent-Client`):
@@ -48,13 +34,14 @@ export function agentClientOf(request: Request | undefined): string | null {
  * - A mutation runs only if every root field carries `@agent`. The header can only narrow what a
  *   caller may do, never widen it: without it the request is an ordinary one, held to the same
  *   authentication and roles as always. So there is nothing to gain by leaving it out, and an
- *   agent cannot leave it out anyway, because the MCP server sets it, not the model.
- * - A query runs unless it is one of the few closed to agents (`QUERIES_CLOSED_TO_AGENTS`).
+ *   agent cannot leave it out anyway when its client (an MCP server) sets it, not the model.
+ * - A query runs unless it is one of the few closed to agents (`closedQueries`).
  * - A validation or input error comes with the definition of the type it is about
  *   (`extensions.hint`), so the caller can fix the operation without another round trip.
  */
-export function agentSurfacePlugin(options: AgentSurfaceOptions = {}): Plugin {
-  const closedQueries = options.closedQueries ?? QUERIES_CLOSED_TO_AGENTS;
+export function useAgentRules(options: AgentRulesOptions = {}): Plugin {
+  const closedQueries = options.closedQueries ?? new Set<string>();
+  const advice = options.refusalAdvice ? ` ${options.refusalAdvice.trim()}` : '';
   const addHints = (errors: readonly GraphQLError[]): GraphQLError[] => {
     const hinted = new Set<string>();
     return errors.map(error => {
@@ -138,10 +125,9 @@ export function agentSurfacePlugin(options: AgentSurfaceOptions = {}): Plugin {
         setResultAndStopExecution({
           errors: [...new Set(refused)].map(
             name =>
-              new GraphQLError(
-                `${rootType}.${name} is not available to agents. If the task needs it, say so with submitAgentFeedback and ask the user to do this step in Accounter.`,
-                { extensions: { code: 'AGENT_FORBIDDEN', coordinate: `${rootType}.${name}` } },
-              ),
+              new GraphQLError(`${rootType}.${name} is not available to agents.${advice}`, {
+                extensions: { code: 'AGENT_FORBIDDEN', coordinate: `${rootType}.${name}` },
+              }),
           ),
         });
       }

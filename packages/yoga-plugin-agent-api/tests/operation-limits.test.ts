@@ -12,10 +12,10 @@ import {
   DEFAULT_OPERATION_LIMITS,
   measureOperation,
   OPERATION_TOO_COMPLEX,
-  operationLimitsPlugin,
   operationLimitsRule,
+  useOperationLimits,
   type OperationLimits,
-} from '../operation-limits-plugin.js';
+} from '../src/operation-limits.js';
 
 const measure = (source: string, operationName?: string) =>
   measureOperation(parse(source), operationName);
@@ -206,7 +206,10 @@ describe('measureOperation', () => {
     });
 
     it('counts every repeat of __schema, so an operation cannot serialise the schema at will', () => {
-      const repeats = Array.from({ length: 40 }, (_, index) => `s${index}: __schema { types { name } }`);
+      const repeats = Array.from(
+        { length: 40 },
+        (_, index) => `s${index}: __schema { types { name } }`,
+      );
 
       expect(measure(`{ ${repeats.join(' ')} }`)).toEqual({
         depth: 1,
@@ -360,7 +363,10 @@ describe('operationLimitsRule', () => {
   });
 
   it('holds repeated introspection to the root field and alias limits', () => {
-    const repeats = Array.from({ length: 5 }, (_, index) => `s${index}: __schema { types { name } }`);
+    const repeats = Array.from(
+      { length: 5 },
+      (_, index) => `s${index}: __schema { types { name } }`,
+    );
 
     const messages = violations(
       { depth: 0, aliases: 3, rootFields: 4, fields: 0 },
@@ -389,7 +395,7 @@ describe('operationLimitsRule', () => {
   });
 });
 
-describe('operationLimitsPlugin', () => {
+describe('useOperationLimits', () => {
   function server(limits: Partial<OperationLimits>) {
     const resolved = vi.fn(() => ({ id: '1', name: 'one', child: { id: '2' } }));
     const yoga = createYoga({
@@ -408,7 +414,7 @@ describe('operationLimitsPlugin', () => {
         resolvers: { Query: { node: resolved } },
       }),
       logging: false,
-      plugins: [operationLimitsPlugin({ ...NO_LIMITS, ...limits })],
+      plugins: [useOperationLimits({ ...NO_LIMITS, ...limits })],
     });
     const post = async (query: string, accept = 'application/json') => {
       const response = await yoga.fetch('http://localhost/graphql', {

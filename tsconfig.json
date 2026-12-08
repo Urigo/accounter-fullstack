@@ -51,6 +51,7 @@
       "@accounter/shaam-uniform-format-generator": [
         "./packages/shaam-uniform-format-generator/src/"
       ],
+      "@accounter/yoga-plugin-agent-api": ["./packages/yoga-plugin-agent-api/src/"],
       "graphql-modules": ["./node_modules/graphql-modules/index"]
     }
   },

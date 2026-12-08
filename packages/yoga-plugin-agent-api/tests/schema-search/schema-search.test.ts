@@ -10,15 +10,14 @@ import {
   type GraphQLSchema,
 } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
-import { agentDirectiveOfMutation } from '../../agent-directive.js';
-import { synonyms as catalogSynonyms } from '../../catalog/synonyms.js';
+import { agentDirectiveOfMutation } from '../../src/agent-directive.js';
 import {
   coordinateOf,
   SchemaSearch,
   type Note,
   type SchemaSearchOptions,
   type SchemaSearchResult,
-} from '../schema-search.js';
+} from '../../src/schema-search/schema-search.js';
 import {
   agentVisibility,
   buildFixtureSchema,
@@ -1174,11 +1173,13 @@ describe('SchemaSearch', () => {
     });
   });
 
-  // The real schema, when codegen has written it. Nothing here asserts on ranking: that is the
-  // business of the descriptions in the type definitions, and changes with them.
-  const realSchemaPath = fileURLToPath(
-    new URL('../../../../../../schema.graphql', import.meta.url),
-  );
+  // A large real schema: the one of the repository this package lives in, when its codegen has
+  // written it, or the one `SCHEMA_SEARCH_TEST_SCHEMA` points at. Nothing here asserts on
+  // ranking: that is the business of the schema's descriptions, and changes with them. The
+  // intents below are that repository's; with another schema, only the structural tests say much.
+  const realSchemaPath =
+    process.env['SCHEMA_SEARCH_TEST_SCHEMA'] ||
+    fileURLToPath(new URL('../../../../schema.graphql', import.meta.url));
 
   describe.skipIf(!existsSync(realSchemaPath))('against the real schema', () => {
     const load = () => {
@@ -1188,7 +1189,7 @@ describe('SchemaSearch', () => {
       const realSearch = new SchemaSearch(real, {
         isVisible: ({ typeName, fieldName }) =>
           typeName !== mutationTypeName || !!agentDirectiveOfMutation(real, fieldName),
-        synonyms: catalogSynonyms,
+        synonyms: { invoice: ['document'], expense: ['charge'] },
         printedDirectives: ['agent'],
         onInvalidOperation,
       });

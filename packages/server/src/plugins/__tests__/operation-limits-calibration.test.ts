@@ -1,10 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import {
-  DEFAULT_OPERATION_LIMITS,
-  OPERATION_LIMIT_NAMES,
-  type OperationLimitName,
-} from '../operation-limits-plugin.js';
+import { OPERATION_LIMIT_NAMES, type OperationLimitName } from '@accounter/yoga-plugin-agent-api';
+import { DEFAULT_OPERATION_LIMITS } from '../operation-limit-defaults.js';
 import {
   FIRST_PARTY_SOURCES,
   graphqlTemplates,
@@ -84,7 +81,7 @@ describe('default operation limits', () => {
         tooClose,
         `These operations use more than ${HEADROOM * 100}% of the default ${name} limit ` +
           `(${ENV_VARIABLES[name]}=${limit}). Slim them, or raise the default to about twice the ` +
-          'largest in DEFAULT_OPERATION_LIMITS (operation-limits-plugin.ts) and .env.template.',
+          'largest in DEFAULT_OPERATION_LIMITS (operation-limit-defaults.ts) and .env.template.',
       ).toEqual([]);
     },
   );

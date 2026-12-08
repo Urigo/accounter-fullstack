@@ -1,11 +1,11 @@
 import { GraphQLError } from 'graphql';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import type {
   AgentFeedback,
   AgentFeedbackInput,
   AgentFeedbackKind,
   AgentFeedbackStatus,
 } from '../../../__generated__/types.js';
-import { agentClientOf } from '../../../plugins/agent-surface-plugin.js';
 import type { IGetAgentFeedbackResult } from '../types.js';
 
 /**

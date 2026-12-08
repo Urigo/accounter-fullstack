@@ -4,12 +4,12 @@ import {
   AGENT_CLIENT_HEADER,
   agentDirectiveOf,
   agentDirectiveOfMutation,
-} from '../agent-directive.js';
+} from '../src/agent-directive.js';
 import {
   AGENT_MUTATIONS,
   buildFixtureSchema,
   HIDDEN_MUTATIONS,
-} from '../schema-search/__tests__/fixture-schema.js';
+} from './schema-search/fixture-schema.js';
 
 const DIRECTIVE = /* GraphQL */ `
   directive @agent(destructive: Boolean! = false, external: Boolean! = false) on FIELD_DEFINITION

@@ -2,14 +2,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildSchema, parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { createAgentSupport } from '../agent-support.js';
+import { createAccounterAgentSupport } from '../../plugins/agent-plugins.js';
 import { hasSchema, needsSchema } from '../catalog/__tests__/catalog-search.js';
 
 const SCHEMA_PATH = fileURLToPath(new URL('../../../../../schema.graphql', import.meta.url));
 
 describe.skipIf(!hasSchema)(needsSchema('agent support: error hints'), () => {
   const load = () =>
-    createAgentSupport(buildSchema(readFileSync(SCHEMA_PATH, 'utf8'), { assumeValid: true }));
+    createAccounterAgentSupport(buildSchema(readFileSync(SCHEMA_PATH, 'utf8'), { assumeValid: true }));
 
   it('gives the definition of the type an error is about', () => {
     const hint = load().hintFor('ChargeFilter');

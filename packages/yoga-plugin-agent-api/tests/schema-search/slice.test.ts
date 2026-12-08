@@ -8,10 +8,15 @@ import {
   type GraphQLSchema,
 } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { agentDirectiveOf } from '../../agent-directive.js';
-import { buildSchemaGraph } from '../graph.js';
-import { coordinateOf } from '../schema-search.js';
-import { buildSlice, type Slice, type SliceHit, type SliceOptions } from '../slice.js';
+import { agentDirectiveOf } from '../../src/agent-directive.js';
+import { buildSchemaGraph } from '../../src/schema-search/graph.js';
+import { coordinateOf } from '../../src/schema-search/schema-search.js';
+import {
+  buildSlice,
+  type Slice,
+  type SliceHit,
+  type SliceOptions,
+} from '../../src/schema-search/slice.js';
 import {
   agentVisibility,
   buildFixtureSchema,

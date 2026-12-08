@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limits-plugin.js';
+import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
 
 /**
  * `environment.ts` reads `process.env` at import time, so each case needs a

@@ -1,4 +1,4 @@
-import type { Note } from '../schema-search/schema-search.js';
+import type { Note } from '@accounter/yoga-plugin-agent-api';
 
 /**
  * Domain knowledge that no single type or field owns: how the pieces fit together. Anything that

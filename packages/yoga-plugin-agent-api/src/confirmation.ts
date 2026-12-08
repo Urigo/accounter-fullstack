@@ -44,11 +44,17 @@ export interface Confirmations {
 export interface ConfirmationsOptions {
   /** Key material. The signing key is derived from it, so it can be a secret with another use. */
   secret: string | Uint8Array;
+  /**
+   * Goes into the key derivation, so two applications that share a secret do not accept each
+   * other's tokens. Changing it invalidates the tokens that are out.
+   */
+  namespace?: string;
   ttlMs?: number;
   now?: () => number;
 }
 
 const VERSION = 'c1';
+const DEFAULT_NAMESPACE = 'yoga-plugin-agent-api/confirmation/v1';
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
 
 export function createConfirmations(options: ConfirmationsOptions): Confirmations {
@@ -57,7 +63,7 @@ export function createConfirmations(options: ConfirmationsOptions): Confirmation
       'sha256',
       typeof options.secret === 'string' ? Buffer.from(options.secret, 'utf8') : options.secret,
       Buffer.alloc(0),
-      'accounter/agent-confirmation/v1',
+      options.namespace ?? DEFAULT_NAMESPACE,
       32,
     ),
   );

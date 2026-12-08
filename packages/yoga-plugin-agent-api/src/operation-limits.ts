@@ -38,23 +38,10 @@ export type OperationMeasurement = {
 export type OperationLimits = Record<OperationLimitName, number>;
 
 /**
- * The limits a server gets when the environment sets none (`GRAPHQL_MAX_*`, see `environment.ts`).
- *
- * They apply to every caller, so they are calibrated on the operations this repo itself sends:
- * each is about twice the largest first-party operation, and never below a floor (depth 12,
- * aliases 30, root fields 20, fields 1,500). Measured over all 349 of them (web app, scraper app,
- * email gateway, MCP server, gmail listener) when these were set, in December 2026:
- *
- * | Limit      | Largest | Held by                                     | Default       |
- * | ---------- | ------- | ------------------------------------------- | ------------- |
- * | depth      | 8       | `TaxReport`, `ProfitAndLossReport`          | 16            |
- * | aliases    | 1       | `FetchCharge` and four more charge queries  | 30 (floor)    |
- * | rootFields | 2       | `UserContext`, `Step05Templates`            | 20 (floor)    |
- * | fields     | 522     | `TaxReport`                                 | 1,500 (floor) |
- *
- * `__tests__/operation-limits-calibration.test.ts` measures every first-party operation on each
- * run and fails once one passes 60% of a default: raise the default then (here and in
- * `.env.template`), before a caller is rejected.
+ * Limits to start from. They apply to every caller, not only to agents, so calibrate them on the
+ * operations your own clients send: measure each with `measureOperation` and keep every limit at
+ * about twice the largest, never below these. A test that fails once an operation passes a share
+ * of a limit catches a client that is about to be rejected.
  */
 export const DEFAULT_OPERATION_LIMITS: OperationLimits = {
   depth: 16,
@@ -315,7 +302,7 @@ export function operationLimitsRule(limits: OperationLimits): ValidationRule {
 }
 
 /**
- * OperationLimitsPlugin — bounds what one GraphQL operation can ask for, before it runs.
+ * Bounds what one GraphQL operation can ask for, before it runs.
  *
  * The schema lets a caller nest and repeat selections without end, and a caller that writes its
  * own GraphQL (an AI agent, a script) will sooner or later send an operation that is far larger
@@ -324,14 +311,14 @@ export function operationLimitsRule(limits: OperationLimits): ValidationRule {
  * Validation runs before the context is built: nothing is authenticated, resolved or queried for a
  * rejected operation.
  *
- * The limits are a property of the API, not of a client: they hold for the web app, the scraper,
- * the email gateway and the MCP server alike. See {@link DEFAULT_OPERATION_LIMITS} for how the
- * defaults stay clear of first-party operations.
+ * The limits are a property of the API, not of a client: they hold for the application's own
+ * front end as much as for an agent. See {@link DEFAULT_OPERATION_LIMITS} for how to keep them
+ * clear of first-party operations.
  *
  * They bound the shape of an operation, not its cost: a list field still returns as many rows as
  * its resolver allows. Introspection is exempt (see {@link measureOperation}).
  */
-export function operationLimitsPlugin(limits: OperationLimits): Plugin {
+export function useOperationLimits(limits: OperationLimits): Plugin {
   const rule = operationLimitsRule(limits);
   return {
     onValidate({ addValidationRule }) {

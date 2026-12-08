@@ -7,6 +7,7 @@ import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { useHive } from '@graphql-hive/yoga';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
+import { useOperationLimits } from '@accounter/yoga-plugin-agent-api';
 import { env } from './environment.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
 import { scheduleDailyAtUtc } from './jobs/utils.js';
@@ -20,10 +21,9 @@ import { createYogaLogger, log, serializeError, setLogLevel } from './observabil
 import { startPoolMonitor } from './observability/pool-monitor.js';
 import { agentPlugins } from './plugins/agent-plugins.js';
 import { authPlugin } from './plugins/auth-plugin.js';
-import { correlationIdPlugin } from './plugins/correlation-id-plugin.js';
+import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
-import { operationLimitsPlugin } from './plugins/operation-limits-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
 import { AccounterContext } from './shared/types/index.js';
@@ -193,6 +193,7 @@ async function main() {
     // Yoga's 25 MB default is too small for the email-ingestion gateway, which sends up
     // to 20 MB of attachments (`MAX_EXTRACTED_BYTES`) base64-inlined in JSON, ~27 MB.
     maxRequestBodySize: 50_000_000,
+    requestId: yogaRequestIdOptions,
     cors: corsOptions,
     plugins: [
       correlationIdPlugin(),
@@ -201,7 +202,7 @@ async function main() {
       dbCleanupPlugin(),
       authPlugin({ allowDevAuth: env.devAuth.enabled }),
       // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
-      operationLimitsPlugin(env.graphqlLimits),
+      useOperationLimits(env.graphqlLimits),
       // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.
       ...agentPlugins(transformedSchema, { confirmationSecret: env.credentialsEncryptionKey }),
       useGraphQLModules(application),

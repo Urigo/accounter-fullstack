@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
-import { agentClientOf } from '../../../plugins/agent-surface-plugin.js';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { BusinessTripEmployeePaymentsProvider } from '../../business-trips/providers/business-trips-employee-payments.provider.js';
 import { DepreciationDisposalsProvider } from '../../depreciation/providers/depreciation-disposals.provider.js';

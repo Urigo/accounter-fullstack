@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitIdentifier, stem, tokenize } from '../tokenize.js';
+import { splitIdentifier, stem, tokenize } from '../../src/schema-search/tokenize.js';
 
 describe('splitIdentifier', () => {
   it.each([

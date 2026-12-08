@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { Bm25Index, queryTerms, type Bm25Document, type FieldConfig } from '../bm25.js';
+import {
+  Bm25Index,
+  queryTerms,
+  type Bm25Document,
+  type FieldConfig,
+} from '../../src/schema-search/bm25.js';
 
 const FIELDS: Record<string, FieldConfig> = {
   name: { weight: 3, b: 0.3 },

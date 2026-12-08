@@ -10,7 +10,7 @@ import {
   type OperationDefinitionNode,
 } from 'graphql';
 import ts from 'typescript';
-import { measureOperation, type OperationMeasurement } from '../operation-limits-plugin.js';
+import { measureOperation, type OperationMeasurement } from '@accounter/yoga-plugin-agent-api';
 
 /**
  * Finds and measures every GraphQL operation this repo sends to the server, for

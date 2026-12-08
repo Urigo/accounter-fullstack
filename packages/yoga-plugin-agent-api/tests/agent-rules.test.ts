@@ -2,21 +2,16 @@ import { buildSchema, GraphQLError, parse, validate, validateSchema } from 'grap
 import { createYoga, type Plugin } from 'graphql-yoga';
 import { describe, expect, it, vi } from 'vitest';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
-import { AGENT_CLIENT_HEADER } from '../../agent/agent-directive.js';
+import { AGENT_CLIENT_HEADER, agentClientOf } from '../src/agent-directive.js';
+import { coordinateIn, useAgentRules, type AgentRulesOptions } from '../src/agent-rules.js';
+import { SchemaSearch } from '../src/schema-search/schema-search.js';
 import {
   AGENT_MUTATIONS,
   agentVisibility,
   buildExecutableFixtureSchema,
   buildFixtureSchema,
   HIDDEN_MUTATIONS,
-} from '../../agent/schema-search/__tests__/fixture-schema.js';
-import { SchemaSearch } from '../../agent/schema-search/schema-search.js';
-import {
-  agentClientOf,
-  agentSurfacePlugin,
-  coordinateIn,
-  type AgentSurfaceOptions,
-} from '../agent-surface-plugin.js';
+} from './schema-search/fixture-schema.js';
 
 interface ResponseError {
   message: string;
@@ -40,7 +35,7 @@ const charge = (id: unknown) => ({
 
 /** A server over the fixture schema whose mutations record that they ran. */
 function setup(
-  options: AgentSurfaceOptions = {},
+  options: AgentRulesOptions = {},
   yogaOptions: { maskedErrors?: boolean; plugins?: Plugin[] } = {},
 ) {
   const ran: string[] = [];
@@ -84,7 +79,7 @@ function setup(
   });
   const yoga = createYoga({
     schema,
-    plugins: [agentSurfacePlugin(options), ...(yogaOptions.plugins ?? [])],
+    plugins: [useAgentRules(options), ...(yogaOptions.plugins ?? [])],
     maskedErrors: yogaOptions.maskedErrors ?? false,
     logging: false,
   });
@@ -322,7 +317,7 @@ describe('coordinateIn', () => {
   });
 });
 
-describe('agentSurfacePlugin', () => {
+describe('useAgentRules', () => {
   describe('mutations of a request that declares an agent', () => {
     it.each([...AGENT_MUTATIONS])('runs Mutation.%s, which is marked @agent', async name => {
       const { run, ran } = setup();
@@ -358,12 +353,21 @@ describe('agentSurfacePlugin', () => {
       );
     });
 
-    it('tells the agent what to do instead', async () => {
+    it('says which field was refused, and nothing else by default', async () => {
       const { run } = setup();
       const body = await run(`mutation { ${MERGE} }`);
 
+      expect(body.errors![0]!.message).toBe('Mutation.mergeBusinesses is not available to agents.');
+    });
+
+    it('tells the agent what to do instead, in the words the application gives', async () => {
+      const { run } = setup({
+        refusalAdvice: '  If the task needs it, report it with sendFeedback.  ',
+      });
+      const body = await run(`mutation { ${MERGE} }`);
+
       expect(body.errors![0]!.message).toBe(
-        'Mutation.mergeBusinesses is not available to agents. If the task needs it, say so with submitAgentFeedback and ask the user to do this step in Accounter.',
+        'Mutation.mergeBusinesses is not available to agents. If the task needs it, report it with sendFeedback.',
       );
     });
 

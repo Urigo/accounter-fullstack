@@ -101,7 +101,7 @@ class Rollback extends Error {}
  * resolvers use. The context handed to `runInTransaction` and `decide` is the one that execution
  * runs with.
  */
-export function transactionalMutationsPlugin<Context>(
+export function useTransactionalMutations<Context>(
   options: TransactionalMutationsOptions<Context>,
 ): Plugin {
   const errorTypeNames = new Set(options.errorTypeNames ?? []);

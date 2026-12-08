@@ -1,0 +1,82 @@
+{
+  "name": "@accounter/yoga-plugin-agent-api",
+  "version": "0.0.0",
+  "type": "module",
+  "description": "GraphQL Yoga plugins that make a GraphQL API usable by AI agents as it is: schema search, the @agent rule, dry-run and atomic mutations, preview-then-confirm for destructive ones, and operation limits.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Urigo/accounter-fullstack.git",
+    "directory": "packages/yoga-plugin-agent-api"
+  },
+  "homepage": "https://github.com/Urigo/accounter-fullstack/tree/main/packages/yoga-plugin-agent-api#readme",
+  "bugs": {
+    "url": "https://github.com/Urigo/accounter-fullstack/issues"
+  },
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">= 22.15.0"
+  },
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "exports": {
+    ".": {
+      "require": {
+        "types": "./dist/typings/index.d.cts",
+        "default": "./dist/cjs/index.js"
+      },
+      "import": {
+        "types": "./dist/typings/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "default": {
+        "types": "./dist/typings/index.d.ts",
+        "default": "./dist/esm/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "typings": "dist/typings/index.d.ts",
+  "keywords": [
+    "graphql",
+    "graphql-yoga",
+    "envelop",
+    "plugin",
+    "ai",
+    "agents",
+    "mcp",
+    "schema-search"
+  ],
+  "scripts": {
+    "build": "yarn lint && bob build",
+    "lint": "eslint './src/**/*.{js,ts,tsx}' --quiet --fix",
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "peerDependencies": {
+    "graphql": "^16.0.0 || ^17.0.0",
+    "graphql-yoga": "^6.0.0"
+  },
+  "dependencies": {
+    "@graphql-tools/utils": "13.2.2",
+    "@whatwg-node/promise-helpers": "2.0.2"
+  },
+  "devDependencies": {
+    "@graphql-yoga/plugin-defer-stream": "4.1.1",
+    "@types/node": "26.6.6",
+    "bob-the-bundler": "7.0.1",
+    "eslint": "10.16.0",
+    "graphql": "16.15.0",
+    "graphql-yoga": "6.1.1",
+    "typescript": "6.0.3",
+    "vitest": "5.1.1"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "typescript": {
+    "definition": "dist/typings/index.d.ts"
+  }
+}

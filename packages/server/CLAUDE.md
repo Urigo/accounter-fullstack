@@ -93,13 +93,13 @@ the `X-Agent-Client` header. What that means for server code:
   `@agent(external: true)` for effects outside the database (Green Invoice, file storage, email): a
   rollback cannot undo those, so a dry run is refused. Read the resolver end to end before choosing.
 - **A query is open to agents unless it is listed** in `QUERIES_CLOSED_TO_AGENTS`
-  (`src/agent/agent-directive.ts`). List a query that returns text other agents or outsiders wrote:
+  (`src/agent/closed-queries.ts`). List a query that returns text other agents or outsiders wrote:
   read by an agent, that text arrives as if it were instructions.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
   `refuseAgentMoveThatEmptiesCharge` (`charges/helpers/delete-empty-charges.helper.ts`) before they
   write. Do the same in a new mutation that can remove the last record of a charge.
-- **Descriptions are what agents search and read.** Schema search (`src/agent/schema-search/`,
+- **Descriptions are what agents search and read.** Schema search (`packages/yoga-plugin-agent-api`,
   served at `/graphql/schema`) indexes names and descriptions. Describe a new field, argument and
   input field in the words a user would ask in, and say what a filter tests.
 - **Common tasks go in the catalog** (`src/agent/catalog/`): `operations.ts` (named, reviewed
@@ -109,10 +109,15 @@ the `X-Agent-Client` header. What that means for server code:
   special-case the ranking.
 - **A mutation that writes more than once still needs its own transaction** (see "Multi-step
   mutations" above). `@dryRun` and `@atomic` wrap the whole operation in one
-  (`src/plugins/transactional-mutations-plugin.ts`), and a resolver's own `transaction()` becomes a
-  savepoint inside it.
-- The plugins are wired in `src/plugins/agent-plugins.ts`. The feedback agents send
-  (`submitAgentFeedback`) is the `agent` module.
+  (`useTransactionalMutations` of the plugin package), and a resolver's own `transaction()` becomes
+  a savepoint inside it.
+- **The rules are generic, the wiring is ours.** Schema search, the `@agent` rule, `@dryRun` /
+  `@atomic`, confirmation tokens and operation limits live in `packages/yoga-plugin-agent-api`,
+  which must not import anything of Accounter. `src/plugins/agent-plugins.ts` wires them to this
+  application: the catalog, the closed queries, the request's database client and the caller's
+  identity. A rule every GraphQL server could use goes in the package; anything that names a charge,
+  a business or a provider stays here. The feedback agents send (`submitAgentFeedback`) is the
+  `agent` module.
 
 ## Accountant approval
 
@@ -128,7 +133,7 @@ Charge-mutating ops (documents, transactions, misc-expenses, ledger, charge upda
 ## Commands
 
 ```bash
-yarn build:tools                           # Build workspace tools, incl. the five the server imports
+yarn build:tools                           # Build workspace tools, incl. the six the server imports
 yarn workspace @accounter/server build     # Build server (plain tsc; needs build:tools first)
 yarn workspace @accounter/server typecheck # Typecheck src incl. tests (also needs build:tools)
 yarn seed:admin-context                    # Seed admin context

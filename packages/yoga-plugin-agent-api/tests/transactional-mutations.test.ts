@@ -2,15 +2,15 @@ import { GraphQLError, type GraphQLSchema } from 'graphql';
 import { createYoga, type Plugin } from 'graphql-yoga';
 import { describe, expect, it, vi } from 'vitest';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
-import { AGENT_CLIENT_HEADER, agentDirectiveOfMutation } from '../../agent/agent-directive.js';
-import { buildExecutableFixtureSchema } from '../../agent/schema-search/__tests__/fixture-schema.js';
-import { agentSurfacePlugin } from '../agent-surface-plugin.js';
+import { AGENT_CLIENT_HEADER, agentDirectiveOfMutation } from '../src/agent-directive.js';
+import { useAgentRules } from '../src/agent-rules.js';
 import {
-  transactionalMutationsPlugin,
+  useTransactionalMutations,
   type TransactionalMutationsOptions,
   type TransactionDecisionInput,
   type TransactionReport,
-} from '../transactional-mutations-plugin.js';
+} from '../src/transactional-mutations.js';
+import { buildExecutableFixtureSchema } from './schema-search/fixture-schema.js';
 
 interface Context {
   request: Request;
@@ -159,7 +159,7 @@ function setup(
     schema,
     plugins: [
       ...before,
-      transactionalMutationsPlugin<Context>({
+      useTransactionalMutations<Context>({
         runInTransaction: (context, fn) => db.runInTransaction(context, fn),
         refusal,
         errorTypeNames: ['CommonError'],
@@ -207,7 +207,7 @@ const unsupported = (mode: string, reason: string) =>
     extensions: { code: 'TRANSACTION_UNSUPPORTED' },
   });
 
-describe('transactionalMutationsPlugin', () => {
+describe('useTransactionalMutations', () => {
   describe('an operation without @dryRun or @atomic', () => {
     it('is left alone: no transaction, nothing added to the response', async () => {
       const { run, db, onSettled } = setup();
@@ -1079,7 +1079,7 @@ describe('transactionalMutationsPlugin', () => {
 
     it('lets the @agent rule answer first: a refused mutation is not looked at twice', async () => {
       const decide = vi.fn(() => null);
-      const { run, db } = setup({ decide }, { before: [agentSurfacePlugin()] });
+      const { run, db } = setup({ decide }, { before: [useAgentRules()] });
       const body = await run(`mutation @dryRun { ${MERGE} }`, { headers: agent });
 
       expect(body.errors).toHaveLength(1);
@@ -1092,7 +1092,7 @@ describe('transactionalMutationsPlugin', () => {
     });
 
     it('previews and applies a mutation an agent may use', async () => {
-      const { run, db } = setup({}, { before: [agentSurfacePlugin()] });
+      const { run, db } = setup({}, { before: [useAgentRules()] });
       const preview = await run(`mutation @dryRun { ${SET_TAGS} }`, { headers: agent });
       const applied = await run(`mutation @atomic { ${SET_TAGS} }`, { headers: agent });
 
@@ -1102,7 +1102,7 @@ describe('transactionalMutationsPlugin', () => {
     });
 
     it('tells an ordinary request why it cannot preview a mutation that is not marked', async () => {
-      const { run, db } = setup({}, { before: [agentSurfacePlugin()] });
+      const { run, db } = setup({}, { before: [useAgentRules()] });
       const body = await run(`mutation @dryRun { ${MERGE} }`);
 
       expect(body.errors).toEqual([

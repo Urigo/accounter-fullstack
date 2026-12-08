@@ -9,6 +9,10 @@ one to write, one to tell us what was hard. Everything that makes that safe (who
 mutations an agent may call, previews, confirmation, limits, audit) is enforced by the GraphQL
 server when it executes an operation, not by the MCP server in front of it.
 
+To use it rather than read about it, see
+[Connect Accounter to your AI assistant](./connect-your-ai-assistant.md): the steps for each
+assistant, what it can do once connected, and what keeps the books safe.
+
 ```mermaid
 flowchart LR
   A[Agent] -- "search / query / mutate / feedback" --> M[MCP server: a thin adapter]
@@ -307,30 +311,78 @@ the errors.
 
 ## Where it lives
 
-| Part                                                           | Code                                                           |
-| -------------------------------------------------------------- | -------------------------------------------------------------- |
-| Schema search: tokenizer, BM25, graph, SDL slice               | `packages/server/src/agent/schema-search/`                     |
-| Catalog: operations, notes, synonyms                           | `packages/server/src/agent/catalog/`                           |
-| `@agent`, `@dryRun`, `@atomic`, feedback: schema and resolvers | `packages/server/src/modules/agent/`                           |
-| Search endpoint, agent rules, transactions, limits             | `packages/server/src/plugins/` (`agent-plugins.ts` wires them) |
-| Confirmation tokens                                            | `packages/server/src/agent/confirmation.ts`                    |
-| The four tools, result encoding, `reduce`, `each`, files       | `packages/mcp-server/src/native/`                              |
-| Benchmark                                                      | `packages/mcp-server/bench/agent/`                             |
+| Part                                                           | Code                                           |
+| -------------------------------------------------------------- | ---------------------------------------------- |
+| Schema search, agent rules, transactions, confirmation, limits | `packages/yoga-plugin-agent-api/`              |
+| Wiring to this application                                     | `packages/server/src/plugins/agent-plugins.ts` |
+| Catalog: operations, notes, synonyms                           | `packages/server/src/agent/catalog/`           |
+| Queries closed to agents                                       | `packages/server/src/agent/closed-queries.ts`  |
+| `@agent`, `@dryRun`, `@atomic`, feedback: schema and resolvers | `packages/server/src/modules/agent/`           |
+| The four tools, result encoding, `reduce`, `each`, files       | `packages/mcp-server/src/native/`              |
+| Benchmark                                                      | `packages/mcp-server/bench/agent/`             |
 
-The search, slice and plugin code does not depend on Accounter's schema. The parts that do are the
-catalog and the `@agent` marks.
+The server half is a package of its own, `@accounter/yoga-plugin-agent-api`: GraphQL Yoga plugins
+with no import from Accounter. What this application adds is its catalog, the `@agent` marks on its
+mutations, the list of closed queries, and four functions: how to open a transaction on the
+request's database client, who the caller is, and two hooks for the request log.
 
 ## Using it from another GraphQL server
 
-1. Serve schema search next to the GraphQL endpoint (`schemaSearchPlugin`), with your schema.
-2. Mark the mutations agents may call, and which of them are destructive or reach outside the
-   database.
+On a GraphQL Yoga server, the package does steps 1 to 3:
+
+```ts
+import { createYoga } from 'graphql-yoga'
+import {
+  DEFAULT_OPERATION_LIMITS,
+  useAgentApi,
+  useOperationLimits
+} from '@accounter/yoga-plugin-agent-api'
+
+const yoga = createYoga({
+  schema,
+  plugins: [
+    useOperationLimits(DEFAULT_OPERATION_LIMITS),
+    useAgentApi({
+      schema,
+      transactions: { run: (context, fn) => context.db.transaction(fn) },
+      confirmation: { secret, principalOf: context => `${context.user.id}|${context.tenant.id}` },
+      catalog: { operations, notes, synonyms }
+    })
+  ]
+})
+```
+
+1. Serve schema search next to the GraphQL endpoint, with your schema.
+2. Declare the directives (`agentApiDirectives`) and mark the mutations agents may call, and which
+   of them are destructive or reach outside the database.
 3. Run mutation operations through the transaction plugin, wired to how your server opens a
    transaction.
 4. Write the catalog: the ten operations your users ask for most, and the five things about your
    domain that a newcomer gets wrong.
 5. Put the four tools in front of it.
 6. Run the benchmark against your own tool-per-capability server, if you have one.
+
+The package's [README](../../packages/yoga-plugin-agent-api/README.md) has the options and what a
+client has to do. Steps 5 and 6 are not packaged: the MCP adapter in
+`packages/mcp-server/src/native/` is still Accounter's own, although its result encoding, `reduce`
+and operation splitting do not depend on Accounter either.
+
+### What would go upstream
+
+The package is shaped so its parts can move to where they belong:
+
+- `useSchemaSearch` implements the GraphQL AI working group's schema search proposal, with two
+  optional additions (lookup by coordinate, and a JSON answer that carries operations and notes). It
+  is the natural candidate for a Yoga plugin of its own.
+- `useTransactionalMutations` and `useOperationLimits` use only Envelop hooks, so they fit Envelop.
+  Operation limits overlap with existing plugins (GraphQL Armor); what is different here is one
+  measurement for all four limits and an error that says by how much a limit was passed.
+- The `@agent` rule and preview-then-confirm are the new part. They are a convention as much as
+  code: a directive, two headers and an error code, which a second server can implement without this
+  package.
+- With `graphql-modules`, a plugin cannot reach the operation's injector without an internal
+  (`packages/server/src/agent/operation-injector.ts`). `@envelop/graphql-modules` exposing it would
+  remove that.
 
 ## Sources
 

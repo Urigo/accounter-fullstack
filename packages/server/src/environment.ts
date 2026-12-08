@@ -1,6 +1,6 @@
 import { config as dotenv } from 'dotenv';
 import zod from 'zod';
-import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limits-plugin.js';
+import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
 
 // Prefer isolated test env file when provided, otherwise fall back to repo-level .env
 dotenv({
@@ -288,7 +288,7 @@ const PriceIndexSyncModel = zod.object({
 });
 
 // Structural limits on one GraphQL operation, enforced during validation for every caller (see
-// `plugins/operation-limits-plugin.ts`). `0` disables a limit; unset or empty takes the default.
+// `useOperationLimits` of `@accounter/yoga-plugin-agent-api`). `0` disables a limit; unset or empty takes the default.
 // The defaults are calibrated on the operations this repo sends, and a test keeps those well under
 // them: see `DEFAULT_OPERATION_LIMITS`.
 const operationLimit = (fallback: number) =>

@@ -1,6 +1,6 @@
 import { parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { createConfirmations, operationDigest } from '../confirmation.js';
+import { createConfirmations, operationDigest } from '../src/confirmation.js';
 
 const DELETE = parse(/* GraphQL */ `
   mutation DeleteTag($id: UUID!) {
@@ -144,7 +144,8 @@ describe('operationDigest', () => {
   });
 
   it('identifies an upload by its name, size and type', () => {
-    const file = (name: string, content: string) => new File([content], name, { type: 'text/plain' });
+    const file = (name: string, content: string) =>
+      new File([content], name, { type: 'text/plain' });
     const digest = (value: unknown) =>
       operationDigest({ document: DELETE, operationName: 'DeleteTag', variables: { file: value } });
 

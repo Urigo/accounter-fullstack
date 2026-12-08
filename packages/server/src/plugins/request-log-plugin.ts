@@ -13,6 +13,7 @@ import {
   isAsyncIterable,
   type Plugin,
 } from 'graphql-yoga';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import {
   INTERNAL_SERVER_ERROR,
   isOriginalGraphQLError,
@@ -26,7 +27,6 @@ import {
   wasLogged,
 } from '../observability/log.js';
 import type { AccounterContext, RequestLogState } from '../shared/types/index.js';
-import { agentClientOf } from './agent-surface-plugin.js';
 import { correlationIdOf, requestIdOf } from './correlation-id-plugin.js';
 
 /** `msg` of the one line written per GraphQL operation. */

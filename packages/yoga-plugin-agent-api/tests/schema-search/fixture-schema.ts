@@ -1,6 +1,6 @@
 import { buildSchema, isObjectType, type GraphQLSchema } from 'graphql';
-import { agentDirectiveOfMutation } from '../../agent-directive.js';
-import type { FieldVisibility } from '../graph.js';
+import { agentDirectiveOfMutation } from '../../src/agent-directive.js';
+import type { FieldVisibility } from '../../src/schema-search/graph.js';
 
 /**
  * A small accounting schema for the schema-search and agent-plugin tests. It is shaped like the

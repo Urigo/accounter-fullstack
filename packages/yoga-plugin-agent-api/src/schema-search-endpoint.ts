@@ -1,11 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Plugin } from 'graphql-yoga';
-import type {
-  SchemaSearchRequest,
-  SchemaSearchResult,
-} from '../agent/schema-search/schema-search.js';
+import type { SchemaSearchRequest, SchemaSearchResult } from './schema-search/schema-search.js';
 
-export interface SchemaSearchPluginOptions {
+export interface SchemaSearchEndpointOptions {
   /** Path of the endpoint, next to the GraphQL endpoint: `/graphql/schema`. */
   path: string;
   /** The full schema as SDL, served for a request without a search. */
@@ -40,7 +37,7 @@ const JSON_TYPE = 'application/json; charset=utf-8';
  * The schema is as public here as it is through introspection, so the endpoint takes no
  * credentials: nothing it returns depends on who asks.
  */
-export function schemaSearchPlugin(options: SchemaSearchPluginOptions): Plugin {
+export function useSchemaSearch(options: SchemaSearchEndpointOptions): Plugin {
   let cachedSdl: { sdl: string; etag: string } | null = null;
 
   return {

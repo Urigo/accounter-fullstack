@@ -266,7 +266,7 @@ export interface OperationWeight {
 
 /**
  * The size of an operation in the terms the GraphQL server limits (see the server's
- * `operation-limits-plugin`), so a batch can be split into requests that each fit instead of
+ * `useOperationLimits` of `@accounter/yoga-plugin-agent-api`), so a batch can be split into requests that each fit instead of
  * being refused whole.
  */
 export function weighOperation(read: ReadOperation): OperationWeight {

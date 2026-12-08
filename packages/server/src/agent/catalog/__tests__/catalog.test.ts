@@ -17,8 +17,7 @@ import {
   type SelectionSetNode,
 } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import { agentDirectiveOfMutation } from '../../agent-directive.js';
-import type { CatalogOperation } from '../../schema-search/schema-search.js';
+import { agentDirectiveOfMutation, type CatalogOperation } from '@accounter/yoga-plugin-agent-api';
 import { notes } from '../notes.js';
 import { operations } from '../operations.js';
 import { hasSchema, loadCatalogSearch, needsSchema } from './catalog-search.js';
