@@ -31,9 +31,9 @@ describe('GET /api/vault/settings', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({
       showBrowser: false,
-      fetchBankOfIsraelRates: true,
       concurrentScraping: false,
     });
+    expect(res.json()).not.toHaveProperty('fetchBankOfIsraelRates');
   });
 
   it('returns 401 when vault is locked', async () => {
@@ -48,12 +48,12 @@ describe('PUT /api/vault/settings', () => {
     const put = (payload: Record<string, unknown>) =>
       app.inject({ method: 'PUT', url: '/api/vault/settings', payload });
 
-    await put({ fetchBankOfIsraelRates: false });
+    await put({ concurrentScraping: true });
     let settings = (await put({ showBrowser: true })).json() as Record<string, unknown>;
-    expect(settings).toMatchObject({ showBrowser: true, fetchBankOfIsraelRates: false });
+    expect(settings).toMatchObject({ showBrowser: true, concurrentScraping: true });
 
-    settings = (await put({ fetchBankOfIsraelRates: true })).json() as Record<string, unknown>;
-    expect(settings).toMatchObject({ showBrowser: true, fetchBankOfIsraelRates: true });
+    settings = (await put({ concurrentScraping: false })).json() as Record<string, unknown>;
+    expect(settings).toMatchObject({ showBrowser: true, concurrentScraping: false });
 
     await put({ persistHistory: true, defaultDateRangeMonths: 6 });
     settings = (await put({ concurrentScraping: true })).json() as Record<string, unknown>;
@@ -83,7 +83,19 @@ describe('PUT /api/vault/settings', () => {
     const settings = res.json() as Record<string, unknown>;
     expect(settings.showBrowser).toBe(true);
     expect(settings.serverUrl).toBe('https://example.com');
-    expect(settings.fetchBankOfIsraelRates).toBe(true);
+    expect(settings.concurrentScraping).toBe(false);
+  });
+
+  it('ignores the removed fetchBankOfIsraelRates setting sent by an older UI', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/vault/settings',
+      payload: { fetchBankOfIsraelRates: true, showBrowser: true },
+    });
+    expect(res.statusCode).toBe(200);
+    const settings = res.json() as Record<string, unknown>;
+    expect(settings.showBrowser).toBe(true);
+    expect(settings).not.toHaveProperty('fetchBankOfIsraelRates');
   });
 
   it('GET after PUT reflects saved value', async () => {
