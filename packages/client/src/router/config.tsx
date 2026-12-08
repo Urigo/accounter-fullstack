@@ -65,6 +65,11 @@ const BusinessLedgerRecordsSingle = lazyScreen(() =>
     default: m.BusinessLedgerRecordsSingle,
   })),
 );
+const TransferBeneficiaries = lazyScreen(() =>
+  import('../components/screens/businesses/transfer-beneficiaries/index.js').then(m => ({
+    default: m.TransferBeneficiaries,
+  })),
+);
 const ContractsScreen = lazyScreen(() =>
   import('../components/screens/businesses/clients/contracts/contracts.js').then(m => ({
     default: m.ContractsScreen,
@@ -159,6 +164,11 @@ const Shaam6111Report = lazyScreen(() =>
 const Form1214Report = lazyScreen(() =>
   import('../components/screens/reports/form-1214-report/index.js').then(m => ({
     default: m.Form1214Report,
+  })),
+);
+const Form901aReport = lazyScreen(() =>
+  import('../components/screens/reports/form-901a-report/index.js').then(m => ({
+    default: m.Form901aReport,
   })),
 );
 const IrsCodesReport = lazyScreen(() =>
@@ -453,6 +463,14 @@ export const routes: RouteObject[] = [
                     },
                   },
                   {
+                    path: 'transfer-beneficiaries',
+                    element: withSuspense(TransferBeneficiaries, <TableSkeleton />),
+                    handle: {
+                      title: 'Transfer Beneficiaries',
+                      breadcrumb: 'Transfer Beneficiaries',
+                    },
+                  },
+                  {
                     path: 'contracts',
                     element: withSuspense(ContractsScreen, <TableSkeleton />),
                     handle: {
@@ -648,9 +666,14 @@ export const routes: RouteObject[] = [
                       breadcrumb: 'Form 1214',
                     },
                   },
-                  // TODO(form 901א): register `path: '901a'` here (ROUTES.REPORTS.FORM_901A) when
-                  // `components/screens/reports/form-901a-report/` lands, then set `FORM_901A: true`
-                  // in `AVAILABLE_AUDIT_LINKS` (annual-audit/audit-links.ts).
+                  {
+                    path: '901a',
+                    element: withSuspense(Form901aReport, <ReportSkeleton />),
+                    handle: {
+                      title: 'Form 901א',
+                      breadcrumb: 'Form 901א',
+                    },
+                  },
                   {
                     path: 'irs-codes',
                     element: withSuspense(IrsCodesReport, <ReportSkeleton />),

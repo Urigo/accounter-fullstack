@@ -600,6 +600,15 @@ function buildTask(
               changedTransactions.push(...(r.changedTransactions ?? []));
             }
 
+            if (accountData.foreignWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'foreign',
+                message: accountData.foreignWarning,
+              });
+            }
             const foreignPayload = accountData.foreign;
             if (foreignPayload) {
               let foreignPendingCount = 0;
@@ -681,6 +690,72 @@ function buildTask(
               allIds.push(...rs.insertedIds);
               insertedTransactions.push(...(rs.insertedTransactions ?? []));
               changedTransactions.push(...(rs.changedTransactions ?? []));
+            }
+
+            // After the foreign statement upload, so each order finds its statement row and links
+            // to its transaction in the same scrape. Orders only describe those transactions: they
+            // are counted on their own and not added to the transaction totals.
+            if (accountData.transferOrdersWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                message: accountData.transferOrdersWarning,
+              });
+            }
+            // The saved beneficiaries go first and on their own: they change no transaction, and
+            // a failure to store them must not hold back the orders
+            const beneficiariesPayload = accountData.transferBeneficiaries;
+            if (beneficiariesPayload && beneficiariesPayload.beneficiariesData.length > 0) {
+              try {
+                await uploadClient.uploadPoalimTransferBeneficiaries(
+                  beneficiariesPayload,
+                  accountData.bankAccount,
+                );
+              } catch (error) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'transferOrders',
+                  message: `Saved beneficiaries could not be uploaded: ${error instanceof Error ? error.message : String(error)}`,
+                });
+              }
+            }
+            const transferOrdersPayload = accountData.transferOrders;
+            if (transferOrdersPayload && transferOrdersPayload.orders.length > 0) {
+              emit({
+                type: 'task-account-txns-uploading',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                count: transferOrdersPayload.orders.length,
+              });
+              const rto = await uploadClient.uploadPoalimTransferOrders(
+                transferOrdersPayload,
+                accountData.bankAccount,
+              );
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                inserted: rto.inserted,
+                skipped: rto.skipped,
+              });
+              changedTransactions.push(...(rto.changedTransactions ?? []));
+            } else {
+              // An account that sent no transfer abroad has nothing to upload, but its step still
+              // has to end: without a done event the cell keeps showing it as in progress
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                inserted: 0,
+                skipped: 0,
+              });
             }
 
             const securitiesInfoPayload = accountData.securitiesInfo;

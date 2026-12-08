@@ -237,6 +237,12 @@ import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026
 import migration_2026_12_03T12_00_00_add_payoneer_transactions from './actions/2026-12-03T12-00-00.add-payoneer-transactions.js';
 import migration_2026_12_05T18_00_00_ledger_records_charge_id_index from './actions/2026-12-05T18-00-00.ledger-records-charge-id-index.js';
 import migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync from './actions/2026-12-06T12-00-00.otsar-hahayal-creditcard-restatement-sync.js';
+import migration_2026_12_07T12_00_00_tax_incentive_regimes from './actions/2026-12-07T12-00-00.tax-incentive-regimes.js';
+import migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger from './actions/2026-12-07T18-00-00.tax-incentive-regimes-overlap-trigger.js';
+import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from './actions/2026-12-07T21-00-00.provider-credentials-tax-categories.js';
+import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
+import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
+import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address from './actions/2026-12-10T12-00-00.poalim-swift-latest-beneficiary-address.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -478,6 +484,12 @@ export const MIGRATIONS = [
   migration_2026_12_03T12_00_00_add_payoneer_transactions,
   migration_2026_12_05T18_00_00_ledger_records_charge_id_index,
   migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync,
+  migration_2026_12_07T12_00_00_tax_incentive_regimes,
+  migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger,
+  migration_2026_12_07T21_00_00_provider_credentials_tax_categories,
+  migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders,
+  migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries,
+  migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

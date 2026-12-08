@@ -7,6 +7,8 @@ import type {
   InsertedTransactionSummary,
   PoalimDepositTaxEventInput,
   PoalimForeignTransactionInput,
+  PoalimForeignTransferBeneficiaryInput,
+  PoalimForeignTransferOrderInput,
   PoalimIlsTransactionInput,
   PoalimSecurityInput,
   PoalimSecurityTransactionInput,
@@ -22,7 +24,13 @@ import { getSecurityLocality } from '../../foreign-securities/helpers/security-l
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../../foreign-securities/providers/security-execution-charges.provider.js';
 import type { SecurityBusinessDescriptors } from '../../foreign-securities/types.js';
+import { TransferOrdersProvider } from '../../transactions/providers/transfer-orders.provider.js';
 import { BANK_CODES, poalimSwiftLooksUpAccount } from '../helpers/account-setup.helper.js';
+import {
+  currentBeneficiaryAddress,
+  planPoalimSwiftRefresh,
+  type PoalimSwiftRefresh,
+} from '../helpers/poalim-swift-refresh.helper.js';
 import {
   assignSecurityTransactionOccurrences,
   dropRepeatedSecurityTransactions,
@@ -32,6 +40,8 @@ import { formatValue } from '../helpers/utils.helper.js';
 import {
   validatePoalimDepositTaxEvents,
   validatePoalimForeignTransactions,
+  validatePoalimForeignTransferBeneficiaries,
+  validatePoalimForeignTransferOrders,
   validatePoalimIlsTransactions,
   validatePoalimSecurities,
   validatePoalimSecuritiesTransactions,
@@ -50,6 +60,8 @@ import type {
   IFetchPoalimSecuritiesTransactionsByKeysResult,
   IFetchPoalimSwiftByIdsQuery,
   IFetchPoalimSwiftByIdsResult,
+  IRefreshPoalimSecurityQuery,
+  IRefreshPoalimSwiftRowQuery,
   IUploadPoalimDepositTaxEventsParams,
   IUploadPoalimDepositTaxEventsQuery,
   IUploadPoalimDepositTaxEventsResult,
@@ -68,6 +80,8 @@ import type {
   IUploadPoalimSwiftTransactionsParams,
   IUploadPoalimSwiftTransactionsQuery,
   IUploadPoalimSwiftTransactionsResult,
+  IUpsertPoalimForeignTransferBeneficiariesQuery,
+  IUpsertPoalimForeignTransferOrdersQuery,
 } from '../types.js';
 import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
@@ -275,6 +289,10 @@ const fetchPoalimSwiftByIds = sql<IFetchPoalimSwiftByIdsQuery>`
     beneficiary_english_street_name,
     beneficiary_english_city_name,
     beneficiary_english_country_name,
+    latest_beneficiary_english_street_name,
+    latest_beneficiary_english_city_name,
+    latest_beneficiary_english_country_name,
+    latest_beneficiary_address_seen_at,
     swift_remittance_information_70,
     swift_details_of_charges_71a,
     swift_senders_charges_71f
@@ -282,6 +300,61 @@ const fetchPoalimSwiftByIds = sql<IFetchPoalimSwiftByIdsQuery>`
   WHERE transfer_catenated_id = ANY($transferCatenatedIds!)
 
 `;
+
+/**
+ * Brings a stored SWIFT transfer up to date with the bank: its status and codes follow the bank,
+ * and the bank's current beneficiary address is saved next to the one the transfer was sent to.
+ * A null leaves the stored value.
+ */
+const refreshPoalimSwiftRow = sql<IRefreshPoalimSwiftRowQuery>`
+  UPDATE accounter_schema.poalim_swift_account_transactions
+  SET
+    swift_status_code = COALESCE($swiftStatusCode, swift_status_code),
+    swift_status_desc = COALESCE($swiftStatusDesc, swift_status_desc),
+    document_type_code = COALESCE($documentTypeCode, document_type_code),
+    data_origin_code = COALESCE($dataOriginCode, data_origin_code),
+    latest_beneficiary_english_street_name = CASE
+      WHEN $updateAddress! THEN $latestStreet
+      ELSE latest_beneficiary_english_street_name
+    END,
+    latest_beneficiary_english_city_name = CASE
+      WHEN $updateAddress! THEN $latestCity
+      ELSE latest_beneficiary_english_city_name
+    END,
+    latest_beneficiary_english_country_name = CASE
+      WHEN $updateAddress! THEN $latestCountry
+      ELSE latest_beneficiary_english_country_name
+    END,
+    latest_beneficiary_address_seen_at = CASE
+      WHEN $updateAddress! THEN NOW()
+      ELSE latest_beneficiary_address_seen_at
+    END
+  WHERE id = $id!
+  RETURNING id;`;
+
+/** Brings a stored security's attributes up to date with the bank. A null leaves the stored value. */
+const refreshPoalimSecurity = sql<IRefreshPoalimSecurityQuery>`
+  UPDATE accounter_schema.poalim_securities
+  SET
+    eng_name = COALESCE($engName, eng_name),
+    heb_name = COALESCE($hebName, heb_name),
+    item_type = COALESCE($itemType, item_type),
+    is_etf = COALESCE($isEtf, is_etf),
+    is_foreign = COALESCE($isForeign, is_foreign),
+    currency_code = COALESCE($currencyCode, currency_code),
+    exchange = COALESCE($exchange, exchange),
+    equity_type = COALESCE($equityType, equity_type),
+    allowed_order_direction = COALESCE($allowedOrderDirection, allowed_order_direction),
+    equity_sub_type = COALESCE($equitySubType, equity_sub_type),
+    eng_symbol = COALESCE($engSymbol, eng_symbol),
+    heb_symbol = COALESCE($hebSymbol, heb_symbol),
+    symbol = COALESCE($symbol, symbol),
+    expiration_date = COALESCE($expirationDate, expiration_date),
+    stock_type = COALESCE($stockType, stock_type),
+    creation_equity_num = COALESCE($creationEquityNum, creation_equity_num),
+    contract_type = COALESCE($contractType, contract_type)
+  WHERE id = $id!
+  RETURNING id;`;
 
 const fetchPoalimSecuritiesByKeys = sql<IFetchPoalimSecuritiesByKeysQuery>`
   SELECT
@@ -1149,6 +1222,196 @@ const uploadPoalimSwiftTransactions = sql<IUploadPoalimSwiftTransactionsQuery>`
   RETURNING id, start_date, charge_party_name, amount, account_number;
 `;
 
+/**
+ * Detail columns keep their stored value when an upload has none: a re-scrape that could not fetch
+ * an order details must not erase the ones fetched before.
+ */
+// The scraper never sets which business a beneficiary is: business_id is left alone.
+const upsertPoalimForeignTransferBeneficiaries = sql<IUpsertPoalimForeignTransferBeneficiariesQuery>`
+  INSERT INTO accounter_schema.poalim_foreign_transfer_beneficiaries (
+    owner_id,
+    bank_number,
+    branch_number,
+    account_number,
+    beneficiary_id,
+    beneficiary_extension_id,
+    name,
+    type_code,
+    type_description,
+    relationship_code,
+    relationship_description,
+    country,
+    beneficiary_account,
+    bank_name,
+    bank_id,
+    bank_country,
+    last_transfer_date,
+    raw
+  )
+  VALUES $$beneficiaries(
+    ownerId,
+    bankNumber,
+    branchNumber,
+    accountNumber,
+    beneficiaryId,
+    beneficiaryExtensionId,
+    name,
+    typeCode,
+    typeDescription,
+    relationshipCode,
+    relationshipDescription,
+    country,
+    beneficiaryAccount,
+    bankName,
+    bankId,
+    bankCountry,
+    lastTransferDate,
+    raw
+  )
+  ON CONFLICT (owner_id, bank_number, branch_number, account_number, beneficiary_id, beneficiary_extension_id) DO UPDATE SET
+    name = EXCLUDED.name,
+    type_code = EXCLUDED.type_code,
+    type_description = EXCLUDED.type_description,
+    relationship_code = EXCLUDED.relationship_code,
+    relationship_description = EXCLUDED.relationship_description,
+    country = EXCLUDED.country,
+    beneficiary_account = EXCLUDED.beneficiary_account,
+    bank_name = EXCLUDED.bank_name,
+    bank_id = EXCLUDED.bank_id,
+    bank_country = EXCLUDED.bank_country,
+    last_transfer_date = EXCLUDED.last_transfer_date,
+    raw = EXCLUDED.raw,
+    updated_at = now()
+  RETURNING id, name, account_number, last_transfer_date::TEXT AS last_transfer_date, (xmax = 0) AS inserted;`;
+
+const upsertPoalimForeignTransferOrders = sql<IUpsertPoalimForeignTransferOrdersQuery>`
+  INSERT INTO accounter_schema.poalim_foreign_transfer_orders (
+    owner_id,
+    bank_number,
+    branch_number,
+    account_number,
+    order_number,
+    status_code,
+    status_description,
+    beneficiary_name,
+    reference,
+    amount,
+    currency,
+    transfer_purpose,
+    beneficiary_bank_id,
+    last_updated_at,
+    event_serial_id,
+    event_id,
+    debit_date,
+    debit_currency,
+    debit_account_type,
+    transfer_purpose_code,
+    transfer_method,
+    bank_fee_terms,
+    foreign_fee_terms,
+    foreign_fee_terms_code,
+    tax_amount,
+    payment_details,
+    beneficiary_id,
+    beneficiary_type,
+    beneficiary_street,
+    beneficiary_building_number,
+    beneficiary_city,
+    beneficiary_zip_code,
+    beneficiary_country,
+    beneficiary_account,
+    beneficiary_bank_name,
+    beneficiary_bank_swift,
+    beneficiary_bank_address,
+    beneficiary_bank_country,
+    beneficiary_bank_clearing_id,
+    raw_summary,
+    raw_details
+  )
+  VALUES $$orders(
+    ownerId,
+    bankNumber,
+    branchNumber,
+    accountNumber,
+    orderNumber,
+    statusCode,
+    statusDescription,
+    beneficiaryName,
+    reference,
+    amount,
+    currency,
+    transferPurpose,
+    beneficiaryBankId,
+    lastUpdatedAt,
+    eventSerialId,
+    eventId,
+    debitDate,
+    debitCurrency,
+    debitAccountType,
+    transferPurposeCode,
+    transferMethod,
+    bankFeeTerms,
+    foreignFeeTerms,
+    foreignFeeTermsCode,
+    taxAmount,
+    paymentDetails,
+    beneficiaryId,
+    beneficiaryType,
+    beneficiaryStreet,
+    beneficiaryBuildingNumber,
+    beneficiaryCity,
+    beneficiaryZipCode,
+    beneficiaryCountry,
+    beneficiaryAccount,
+    beneficiaryBankName,
+    beneficiaryBankSwift,
+    beneficiaryBankAddress,
+    beneficiaryBankCountry,
+    beneficiaryBankClearingId,
+    rawSummary,
+    rawDetails
+  )
+  ON CONFLICT (owner_id, bank_number, branch_number, account_number, order_number) DO UPDATE SET
+    status_code = EXCLUDED.status_code,
+    status_description = EXCLUDED.status_description,
+    beneficiary_name = EXCLUDED.beneficiary_name,
+    reference = EXCLUDED.reference,
+    amount = EXCLUDED.amount,
+    currency = EXCLUDED.currency,
+    transfer_purpose = EXCLUDED.transfer_purpose,
+    beneficiary_bank_id = EXCLUDED.beneficiary_bank_id,
+    last_updated_at = EXCLUDED.last_updated_at,
+    event_serial_id = COALESCE(EXCLUDED.event_serial_id, poalim_foreign_transfer_orders.event_serial_id),
+    event_id = COALESCE(EXCLUDED.event_id, poalim_foreign_transfer_orders.event_id),
+    debit_date = COALESCE(EXCLUDED.debit_date, poalim_foreign_transfer_orders.debit_date),
+    debit_currency = COALESCE(EXCLUDED.debit_currency, poalim_foreign_transfer_orders.debit_currency),
+    debit_account_type = COALESCE(EXCLUDED.debit_account_type, poalim_foreign_transfer_orders.debit_account_type),
+    transfer_purpose_code = COALESCE(EXCLUDED.transfer_purpose_code, poalim_foreign_transfer_orders.transfer_purpose_code),
+    transfer_method = COALESCE(EXCLUDED.transfer_method, poalim_foreign_transfer_orders.transfer_method),
+    bank_fee_terms = COALESCE(EXCLUDED.bank_fee_terms, poalim_foreign_transfer_orders.bank_fee_terms),
+    foreign_fee_terms = COALESCE(EXCLUDED.foreign_fee_terms, poalim_foreign_transfer_orders.foreign_fee_terms),
+    foreign_fee_terms_code = COALESCE(EXCLUDED.foreign_fee_terms_code, poalim_foreign_transfer_orders.foreign_fee_terms_code),
+    tax_amount = COALESCE(EXCLUDED.tax_amount, poalim_foreign_transfer_orders.tax_amount),
+    payment_details = COALESCE(EXCLUDED.payment_details, poalim_foreign_transfer_orders.payment_details),
+    beneficiary_id = COALESCE(EXCLUDED.beneficiary_id, poalim_foreign_transfer_orders.beneficiary_id),
+    beneficiary_type = COALESCE(EXCLUDED.beneficiary_type, poalim_foreign_transfer_orders.beneficiary_type),
+    beneficiary_street = COALESCE(EXCLUDED.beneficiary_street, poalim_foreign_transfer_orders.beneficiary_street),
+    beneficiary_building_number = COALESCE(EXCLUDED.beneficiary_building_number, poalim_foreign_transfer_orders.beneficiary_building_number),
+    beneficiary_city = COALESCE(EXCLUDED.beneficiary_city, poalim_foreign_transfer_orders.beneficiary_city),
+    beneficiary_zip_code = COALESCE(EXCLUDED.beneficiary_zip_code, poalim_foreign_transfer_orders.beneficiary_zip_code),
+    beneficiary_country = COALESCE(EXCLUDED.beneficiary_country, poalim_foreign_transfer_orders.beneficiary_country),
+    beneficiary_account = COALESCE(EXCLUDED.beneficiary_account, poalim_foreign_transfer_orders.beneficiary_account),
+    beneficiary_bank_name = COALESCE(EXCLUDED.beneficiary_bank_name, poalim_foreign_transfer_orders.beneficiary_bank_name),
+    beneficiary_bank_swift = COALESCE(EXCLUDED.beneficiary_bank_swift, poalim_foreign_transfer_orders.beneficiary_bank_swift),
+    beneficiary_bank_address = COALESCE(EXCLUDED.beneficiary_bank_address, poalim_foreign_transfer_orders.beneficiary_bank_address),
+    beneficiary_bank_country = COALESCE(EXCLUDED.beneficiary_bank_country, poalim_foreign_transfer_orders.beneficiary_bank_country),
+    beneficiary_bank_clearing_id = COALESCE(EXCLUDED.beneficiary_bank_clearing_id, poalim_foreign_transfer_orders.beneficiary_bank_clearing_id),
+    raw_summary = EXCLUDED.raw_summary,
+    raw_details = COALESCE(EXCLUDED.raw_details, poalim_foreign_transfer_orders.raw_details),
+    updated_at = NOW()
+  RETURNING id, (xmax = 0) AS inserted, order_number, beneficiary_name, amount, currency, debit_date, account_number;
+`;
+
 const POALIM_ILS_DIFF_FIELDS: Array<{
   key: keyof IFetchPoalimIlsByKeysResult;
   incoming: (
@@ -1321,13 +1584,25 @@ function normalizeSwiftDiffValue(value: unknown): string {
   return str.trim() === '' ? 'null' : str;
 }
 
+/** The address fields, compared with the latest address saved for the transfer when there is one */
+const POALIM_SWIFT_ADDRESS_FIELDS = {
+  beneficiary_english_street_name: 'street',
+  beneficiary_english_city_name: 'city',
+  beneficiary_english_country_name: 'country',
+} as const;
+
 function diffPoalimSwiftRow(
   existing: IFetchPoalimSwiftByIdsResult,
   incoming: IUploadPoalimSwiftTransactionsParams['transactions'][number],
 ): ChangedField[] {
   const changed: ChangedField[] = [];
+  const address = currentBeneficiaryAddress(existing);
   for (const { key, incoming: getIncoming } of POALIM_SWIFT_DIFF_FIELDS) {
-    const oldStr = normalizeSwiftDiffValue(existing[key]);
+    const addressPart =
+      key in POALIM_SWIFT_ADDRESS_FIELDS
+        ? POALIM_SWIFT_ADDRESS_FIELDS[key as keyof typeof POALIM_SWIFT_ADDRESS_FIELDS]
+        : null;
+    const oldStr = normalizeSwiftDiffValue(addressPart ? address[addressPart] : existing[key]);
     const newStr = normalizeSwiftDiffValue(getIncoming(incoming));
     if (oldStr !== newStr) {
       changed.push({ field: key, oldValue: oldStr, newValue: newStr });
@@ -1583,6 +1858,7 @@ export class PoalimScraperIngestionProvider {
     private securityBusinessesProvider: SecurityBusinessesProvider,
     private securityExecutionChargesProvider: SecurityExecutionChargesProvider,
     private accountSetup: ScraperAccountSetupProvider,
+    private transferOrdersProvider: TransferOrdersProvider,
   ) {}
 
   /**
@@ -1859,6 +2135,14 @@ export class PoalimScraperIngestionProvider {
       }
     }
 
+    // Transfer orders uploaded before their statement rows wait for them: link those now
+    if (insertedIds.length > 0) {
+      const ownerId = await this.getBusinessId();
+      if (ownerId) {
+        await this.transferOrdersProvider.linkTransferOrdersToTransactions(ownerId);
+      }
+    }
+
     return {
       inserted: insertedIds.length,
       skipped: transactions.length - insertedIds.length,
@@ -1908,6 +2192,7 @@ export class PoalimScraperIngestionProvider {
     }));
 
     const changedTransactions: ChangedTransaction[] = [];
+    const refreshes: PoalimSwiftRefresh[] = [];
     for (const t of validated) {
       if (!t.transferCatenatedId) continue;
       const existingRow = existingById.get(t.transferCatenatedId);
@@ -1916,7 +2201,33 @@ export class PoalimScraperIngestionProvider {
         if (changedFields.length > 0) {
           changedTransactions.push({ id: existingRow.id, changedFields });
         }
+        const refresh = planPoalimSwiftRefresh(existingRow, t);
+        if (refresh) {
+          refreshes.push(refresh);
+        }
       }
+    }
+    // The stored rows follow the bank's status and codes, and keep its current beneficiary address
+    // next to the original one. Nothing else is rewritten: the rest are only reported as changed.
+    if (refreshes.length > 0) {
+      await this.db.transaction(async client => {
+        for (const refresh of refreshes) {
+          await refreshPoalimSwiftRow.run(
+            {
+              id: refresh.id,
+              swiftStatusCode: refresh.swiftStatusCode,
+              swiftStatusDesc: refresh.swiftStatusDesc,
+              documentTypeCode: refresh.documentTypeCode,
+              dataOriginCode: refresh.dataOriginCode,
+              updateAddress: refresh.latestAddress !== null,
+              latestStreet: refresh.latestAddress?.street ?? null,
+              latestCity: refresh.latestAddress?.city ?? null,
+              latestCountry: refresh.latestAddress?.country ?? null,
+            },
+            client,
+          );
+        }
+      });
     }
 
     return {
@@ -1925,6 +2236,103 @@ export class PoalimScraperIngestionProvider {
       insertedIds,
       insertedTransactions,
       changedTransactions,
+    };
+  }
+
+  /**
+   * Upserts outgoing foreign transfer orders, then links every unlinked executed order of the
+   * owner to the transaction of its account statement row. Orders describe transactions the
+   * statement brought in, so nothing is created in the ledger; `inserted` counts new orders and
+   * `changedTransactions` lists the transactions newly linked to an order.
+   */
+  async uploadPoalimForeignTransferOrders(
+    orders: readonly PoalimForeignTransferOrderInput[],
+  ): Promise<ScraperUploadResult> {
+    if (orders.length === 0)
+      return {
+        inserted: 0,
+        skipped: 0,
+        insertedIds: [],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+
+    const ownerId = await this.getBusinessId();
+    if (!ownerId) {
+      throw new GraphQLError('No business is set for the uploading scraper', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    await this.assertAccountsSetUp(orders);
+
+    const validated = validatePoalimForeignTransferOrders(orders, ownerId);
+    const rows = await this.db.transaction(async client => {
+      const upserted = await upsertPoalimForeignTransferOrders.run({ orders: validated }, client);
+      const linked = await this.transferOrdersProvider.linkTransferOrdersToTransactions(
+        ownerId,
+        client,
+      );
+      return { upserted, linked };
+    });
+
+    const inserted = rows.upserted.filter(r => r.inserted);
+    return {
+      inserted: inserted.length,
+      skipped: orders.length - inserted.length,
+      insertedIds: inserted.map(r => r.id),
+      insertedTransactions: inserted.map(r => ({
+        id: r.id,
+        date: r.debit_date ?? null,
+        description: r.beneficiary_name ?? null,
+        amount: r.amount == null ? null : `${r.amount} ${r.currency}`,
+        account: r.account_number == null ? null : String(r.account_number),
+      })),
+      changedTransactions: rows.linked
+        .filter((r): r is typeof r & { transaction_id: string } => !!r.transaction_id)
+        .map(r => ({
+          id: r.transaction_id,
+          changedFields: [{ field: 'transfer_order_id', oldValue: null, newValue: r.id }],
+        })),
+    };
+  }
+
+  async uploadPoalimForeignTransferBeneficiaries(
+    beneficiaries: readonly PoalimForeignTransferBeneficiaryInput[],
+  ): Promise<ScraperUploadResult> {
+    if (beneficiaries.length === 0)
+      return {
+        inserted: 0,
+        skipped: 0,
+        insertedIds: [],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+
+    const ownerId = await this.getBusinessId();
+    if (!ownerId) {
+      throw new GraphQLError('No business is set for the uploading scraper', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    await this.assertAccountsSetUp(beneficiaries);
+
+    const rows = await upsertPoalimForeignTransferBeneficiaries.run(
+      { beneficiaries: validatePoalimForeignTransferBeneficiaries(beneficiaries, ownerId) },
+      this.db,
+    );
+    const inserted = rows.filter(r => r.inserted);
+    return {
+      inserted: inserted.length,
+      skipped: beneficiaries.length - inserted.length,
+      insertedIds: inserted.map(r => r.id),
+      insertedTransactions: inserted.map(r => ({
+        id: r.id,
+        date: r.last_transfer_date ?? null,
+        description: r.name,
+        amount: null,
+        account: String(r.account_number),
+      })),
+      changedTransactions: [],
     };
   }
 
@@ -2004,6 +2412,7 @@ export class PoalimScraperIngestionProvider {
     }));
 
     const changedTransactions: ChangedTransaction[] = [];
+    const securityRefreshes: Array<{ id: string; security: (typeof validated)[number] }> = [];
     for (const s of validated) {
       const existingRow = existingByKey.get(
         securityKeyOf(s.bankNumber, s.branchNumber, s.accountNumber, s.securityKey),
@@ -2012,8 +2421,39 @@ export class PoalimScraperIngestionProvider {
         const changedFields = diffPoalimSecurityRow(existingRow, s);
         if (changedFields.length > 0) {
           changedTransactions.push({ id: existingRow.id, changedFields });
+          securityRefreshes.push({ id: existingRow.id, security: s });
         }
       }
+    }
+    // A security's attributes (name, symbol, type) are the bank's reference data: they follow it
+    if (securityRefreshes.length > 0) {
+      await this.db.transaction(async client => {
+        for (const { id, security } of securityRefreshes) {
+          await refreshPoalimSecurity.run(
+            {
+              id,
+              engName: security.engName ?? null,
+              hebName: security.hebName ?? null,
+              itemType: security.itemType ?? null,
+              isEtf: security.isEtf ?? null,
+              isForeign: security.isForeign ?? null,
+              currencyCode: security.currencyCode ?? null,
+              exchange: security.exchange ?? null,
+              equityType: security.equityType ?? null,
+              allowedOrderDirection: security.allowedOrderDirection ?? null,
+              equitySubType: security.equitySubType ?? null,
+              engSymbol: security.engSymbol ?? null,
+              hebSymbol: security.hebSymbol ?? null,
+              symbol: security.symbol ?? null,
+              expirationDate: security.expirationDate ?? null,
+              stockType: security.stockType ?? null,
+              creationEquityNum: security.creationEquityNum ?? null,
+              contractType: security.contractType ?? null,
+            },
+            client,
+          );
+        }
+      });
     }
 
     return {

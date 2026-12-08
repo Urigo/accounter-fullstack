@@ -170,6 +170,44 @@ function TxnTypeCell({
   );
 }
 
+/** The column each step is shown in, to name it next to its warning. */
+const STEP_LABELS = {
+  ils: 'ILS',
+  foreign: 'Foreign',
+  swift: 'Swift',
+  transferOrders: 'Transfers',
+  securitiesInfo: 'Securities',
+  securitiesTransactions: 'Sec. txns',
+  depositTaxEvents: 'Deposit tax',
+} as const;
+
+/** Every warning of every account, spelled out: the ⚠ in a cell carries it only as a tooltip. */
+export function accountStepWarnings(
+  steps: readonly AccountStep[],
+): Array<{ accountId: string; step: string; message: string }> {
+  return steps.flatMap(step =>
+    (Object.keys(STEP_LABELS) as Array<keyof typeof STEP_LABELS>).flatMap(key => {
+      const message = step[key]?.warning;
+      return message ? [{ accountId: step.accountId, step: STEP_LABELS[key], message }] : [];
+    }),
+  );
+}
+
+/** The warnings of a run, kept visible when the accounts table is collapsed. */
+function AccountWarnings({ steps }: { steps: AccountStep[] }) {
+  const warnings = accountStepWarnings(steps);
+  if (warnings.length === 0) return null;
+  return (
+    <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: '0.82em', color: '#b45309' }}>
+      {warnings.map(warning => (
+        <li key={`${warning.accountId}-${warning.step}`}>
+          {`⚠ ${warning.accountId} · ${warning.step}: ${warning.message}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82em' }}>
@@ -180,6 +218,7 @@ function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
           <th style={{ padding: '2px 8px 2px 0' }}>ILS</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Foreign</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Swift</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>Transfers</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Securities</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Sec. txns</th>
           <th style={{ padding: '2px 0' }}>Deposit tax</th>
@@ -199,6 +238,7 @@ function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
               <TxnTypeCell state={step.ils} />
               <TxnTypeCell state={step.foreign} />
               <TxnTypeCell state={step.swift} />
+              <TxnTypeCell state={step.transferOrders} />
               <TxnTypeCell state={step.securitiesInfo} />
               <TxnTypeCell state={step.securitiesTransactions} />
               <TxnTypeCell state={step.depositTaxEvents} />
@@ -517,6 +557,7 @@ export function TaskRow({
           <AccountStepsTable steps={state.accountSteps!} />
         </CollapsibleSection>
       )}
+      {(state.accountSteps?.length ?? 0) > 0 && <AccountWarnings steps={state.accountSteps!} />}
       {(state.monthSteps?.length ?? 0) > 0 && (
         <CollapsibleSection label="Months" count={state.monthSteps!.length} status={state.status}>
           <MonthStepsTable steps={state.monthSteps!} />

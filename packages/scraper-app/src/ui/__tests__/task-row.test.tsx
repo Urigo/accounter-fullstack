@@ -329,3 +329,35 @@ describe('TaskRow — restated transactions to review', () => {
     expect(sent).toEqual([[]]);
   });
 });
+
+describe('TaskRow — account warnings', () => {
+  const warnedState = {
+    status: 'done',
+    inserted: 0,
+    skipped: 0,
+    accountSteps: [
+      {
+        accountId: '600-100000',
+        transferOrders: {
+          phase: 'done',
+          inserted: 3,
+          skipped: 0,
+          warning: 'saved beneficiaries could not be read for account 600-100000',
+        },
+      },
+      { accountId: '600-200000', transferOrders: { phase: 'done', inserted: 0, skipped: 0 } },
+    ],
+  } as TaskState;
+
+  // The accounts table collapses once the run is done, so the warnings stay outside it
+  it('spells out each warning, not only in a tooltip, with the accounts table collapsed', () => {
+    render(<TaskRow sourceId="poalim-1" nickname="Poalim" state={warnedState} />);
+    expect(screen.getByRole('button', { name: /accounts \(2\)/i }).textContent).toContain('▸');
+    expect(
+      screen.getByText(
+        '⚠ 600-100000 · Transfers: saved beneficiaries could not be read for account 600-100000',
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+});

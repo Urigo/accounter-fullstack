@@ -33,12 +33,12 @@ describe('annual-audit links', () => {
     }
   });
 
-  it('builds Form 901א from ROUTES and keeps it unavailable until its route is registered', () => {
+  it('builds Form 901א from ROUTES and links it to its registered screen', () => {
     expect(ROUTES.REPORTS.FORM_901A(YEAR)).toBe('/reports/901a?year=2025');
     expect(ROUTES.REPORTS.FORM_901A()).toBe('/reports/901a');
     expect(auditLinkAction('FORM_901A', 'Generate 901א', YEAR)).toMatchObject({
       href: '/reports/901a?year=2025',
-      unavailable: true,
+      unavailable: false,
     });
   });
 

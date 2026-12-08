@@ -535,7 +535,12 @@ export class DocumentsProvider {
     return getDocumentsByMissingRequiredInfo.run(undefined, this.db);
   }
 
-  public async updateDocument(params: IUpdateDocumentParams) {
+  /**
+   * Pass `dbConnection` to run the update in a transaction scope. The document is read through
+   * `getDocumentsByIdLoader` first, to invalidate its caches: load it before the scope opens, so
+   * that read is a cache hit rather than a DataLoader query inside the scope.
+   */
+  public async updateDocument(params: IUpdateDocumentParams, dbConnection?: IDatabaseConnection) {
     if (params.documentId) {
       const document = await this.getDocumentsByIdLoader.load(params.documentId);
       if (document?.charge_id) {
@@ -544,7 +549,7 @@ export class DocumentsProvider {
       this.invalidateById(params.documentId);
     }
     const totalAmount = params.totalAmount == null ? undefined : Math.abs(params.totalAmount); // ensure amount is positive, as the sign is determined by debtor/creditor
-    return updateDocument.run({ ...params, totalAmount }, this.db);
+    return updateDocument.run({ ...params, totalAmount }, dbConnection ?? this.db);
   }
 
   /**

@@ -23,7 +23,11 @@ import {
   listTagsTool,
   listTaxCategoriesTool,
 } from './lookups.js';
-import { deleteMiscExpenseTool } from './misc-expenses-write.js';
+import {
+  createMiscExpenseTool,
+  deleteMiscExpenseTool,
+  updateMiscExpenseTool,
+} from './misc-expenses-write.js';
 import { getMiscExpensesTool } from './misc-expenses.js';
 import { ToolRegistry } from './registry.js';
 import { balanceReportTool } from './reports/balance-report.js';
@@ -35,6 +39,8 @@ import { explainTerminologyTool } from './terminology.js';
 import { getTransactionsTool } from './transaction-details.js';
 import { uncategorizedTransactionGroupsTool } from './transaction-groups.js';
 import { updateTransactionsTool } from './transactions-write.js';
+import { setTransferBeneficiaryBusinessTool } from './transfer-beneficiaries-write.js';
+import { listTransferBeneficiariesTool } from './transfer-beneficiaries.js';
 
 /**
  * The process-wide registry of curated production tools. Tools register here as
@@ -95,6 +101,9 @@ toolRegistry.register(listSortCodesTool);
 toolRegistry.register(listBusinessesTool);
 // A business's own details (address, contact, tax id) right after the directory that lists it.
 toolRegistry.register(getBusinessDetailsTool);
+// The saved payees of foreign transfers, and the business each one is: read next to the
+// directory those businesses come from.
+toolRegistry.register(listTransferBeneficiariesTool);
 toolRegistry.register(balanceReportTool);
 // The VAT report is the other single-business report, so it sits with it.
 toolRegistry.register(vatReportTool);
@@ -121,6 +130,9 @@ toolRegistry.register(updateDocumentTool);
 toolRegistry.register(deleteDocumentTool);
 toolRegistry.register(createBusinessTool);
 toolRegistry.register(updateBusinessTool);
+// Pointing a saved transfer beneficiary at its business is the other directory write: it decides
+// the counterparty of every later transfer to that payee.
+toolRegistry.register(setTransferBeneficiaryBusinessTool);
 // Recording a signed customer's billing agreement is the other write workflow;
 // it keys on a client, which the read tools above enumerate.
 toolRegistry.register(createContractTool);
@@ -132,7 +144,10 @@ toolRegistry.register(createClientTool);
 toolRegistry.register(createTaxCategoryTool);
 toolRegistry.register(createFinancialAccountTool);
 toolRegistry.register(updateAdminContextTool);
-// Closing a review: remove what a real row has replaced, then rewrite the ledger of every charge
-// the edits above touched — none of them regenerates it.
+// Closing a review: add, correct or move the hand-entered misc expenses, remove one a real row has
+// replaced, then rewrite the ledger of every charge the edits above touched — none of them
+// regenerates it.
+toolRegistry.register(createMiscExpenseTool);
+toolRegistry.register(updateMiscExpenseTool);
 toolRegistry.register(deleteMiscExpenseTool);
 toolRegistry.register(regenerateLedgerTool);

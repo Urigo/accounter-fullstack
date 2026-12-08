@@ -8,6 +8,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   accountant_status,
   charge_type,
+  IBatchUpdateAccountantApprovalQuery,
   IBatchUpdateChargesParams,
   IBatchUpdateChargesQuery,
   IDeleteChargesByIdsParams,
@@ -186,6 +187,15 @@ const updateAccountantApproval = sql<IUpdateAccountantApprovalQuery>`
     accountant_status = $accountantStatus
   WHERE
     id = $chargeId
+  RETURNING *;
+`;
+
+const batchUpdateAccountantApproval = sql<IBatchUpdateAccountantApprovalQuery>`
+  UPDATE accounter_schema.charges
+  SET
+    accountant_status = $accountantStatus
+  WHERE
+    id = ANY($chargeIds::uuid[])
   RETURNING *;
 `;
 
@@ -1400,6 +1410,23 @@ export class ChargesProvider {
       this.getChargeByIdLoader.prime(newCharge.id, newCharge);
     }
     return newCharge;
+  }
+
+  /** Sets one accountant status on every given charge, in one statement. */
+  public async batchUpdateAccountantApproval(params: {
+    chargeIds: string[];
+    accountantStatus: accountant_status;
+  }) {
+    await this.auth.canWriteCharge();
+
+    for (const chargeId of params.chargeIds) {
+      this.invalidateCharge(chargeId);
+    }
+    const charges = await batchUpdateAccountantApproval.run(params, this.db);
+    for (const charge of charges) {
+      this.getChargeByIdLoader.prime(charge.id, charge);
+    }
+    return charges;
   }
 
   public async generateCharge(params: IGenerateChargeParams, dbConnection?: IDatabaseConnection) {

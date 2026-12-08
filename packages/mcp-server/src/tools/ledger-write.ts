@@ -13,9 +13,9 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  * Write tool: regenerate the ledger records of one or more charges.
  *
  * Every edit the other write tools make — moving transactions or documents, setting a
- * counterparty, deleting a misc expense — changes what a charge's ledger should be, but none of
- * them rewrites the stored records. Until now the last step of a review was the UI's
- * "regenerate" button.
+ * counterparty, adding, editing or deleting a misc expense — changes what a charge's ledger should
+ * be, but none of them rewrites the stored records. Until now the last step of a review was the
+ * UI's "regenerate" button.
  *
  * Facts read off `regenerateLedgerRecords` that shape it:
  *
@@ -164,8 +164,9 @@ export const regenerateLedgerTool: ToolDefinition<typeof regenerateLedgerInput> 
   name: REGENERATE_LEDGER_TOOL_NAME,
   description:
     'Regenerate the ledger records of 1–20 charges, as the UI’s regenerate button does — the ' +
-    'last step after moving transactions or documents, setting counterparties or deleting misc ' +
-    'expenses, none of which rewrites the stored ledger. Each charge is regenerated on its own: ' +
+    'last step after moving transactions or documents, setting counterparties or adding, ' +
+    'editing or deleting misc expenses, none of which rewrites the stored ledger. Each charge is ' +
+    'regenerated on its own: ' +
     'one failing (not found, locked by the ledger lock, generation error) does not stop the ' +
     'others. Records that differ are replaced, missing ones added and surplus ones deleted; an ' +
     'APPROVED charge whose ledger changed goes back to PENDING. Each row under `charges` is read ' +

@@ -456,15 +456,6 @@ const missingInfoSuggestions: Resolver<
           .then(res => (res ? [res] : [])),
       };
     }
-    if (description.includes('deel')) {
-      return {
-        description: 'Laurin Salary',
-        tags: await injector
-          .get(TagsProvider)
-          .getTagByNameLoader.load('business')
-          .then(res => (res ? [res] : [])),
-      };
-    }
     if (description.includes('GITHUB')) {
       const suggested = {
         description: 'GitHub Actions',
