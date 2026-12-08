@@ -90,6 +90,10 @@ const resolvers = store => {
     // refetch or a client cache has nothing to match the answer to.
     Query: {
       charge: (_, { chargeId }) => store.get(CHARGE_TYPE, chargeId),
+      // All Charges (Relay) reads a row's expansion through `node`/`nodes`. Answer with the same
+      // charge, or the client never matches the answer to the row and the expansion keeps loading.
+      node: (_, { id }) => store.get(CHARGE_TYPE, id),
+      nodes: (_, { ids }) => ids.map(id => store.get(CHARGE_TYPE, id)),
     },
     Mutation: {
       updateCharge: (_, { chargeId, fields }) => {

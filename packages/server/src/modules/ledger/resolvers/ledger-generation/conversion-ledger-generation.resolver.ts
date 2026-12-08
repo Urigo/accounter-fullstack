@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../__generated__/types.js';
 import type { Currency } from '../../../../shared/enums.js';
 import type {
   LedgerProto,
@@ -30,13 +24,13 @@ import {
   updateLedgerBalanceByEntry,
   validateTransactionBasicVariables,
 } from '../../helpers/utils.helper.js';
+import type { LedgerGenerator } from '../../types.js';
 
-export const generateLedgerRecordsForConversion: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForConversion: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   const {
     defaultLocalCurrency,
     general: {

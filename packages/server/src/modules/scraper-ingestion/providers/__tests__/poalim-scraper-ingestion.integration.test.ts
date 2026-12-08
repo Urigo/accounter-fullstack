@@ -21,7 +21,10 @@ import { FinancialEntitiesProvider } from '../../../financial-entities/providers
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SecurityExecutionChargesProvider } from '../../../foreign-securities/providers/security-execution-charges.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
+import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
+import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { PoalimScraperIngestionProvider } from '../poalim-scraper-ingestion.provider.js';
+import { removeAccountsOf, setUpAccount, unusedNumber } from './financial-accounts.fixtures.js';
 
 let pool: Pool;
 let provider: PoalimScraperIngestionProvider;
@@ -95,6 +98,8 @@ beforeAll(async () => {
     ),
     // Charges for stock distributions are covered by security-execution-charges.integration.test.ts
     { ensureDistributionCharges: () => Promise.resolve([]) } as unknown as SecurityExecutionChargesProvider,
+    new ScraperAccountSetupProvider(dbClient, authContextProvider),
+    new TransferOrdersProvider(dbClient),
   );
 
   // poalim_securities.owner_id is a real FK, so the acting tenant must exist.
@@ -110,6 +115,15 @@ beforeAll(async () => {
      ON CONFLICT (id) DO NOTHING`,
     [TEST_OWNER_ID],
   );
+  // The account the ILS, foreign and SWIFT uploads name: every upload checks it is set up.
+  await removeAccountsOf(pool, TEST_OWNER_ID);
+  await setUpAccount(pool, {
+    accountNumber: 100000,
+    type: 'BANK_ACCOUNT',
+    ownerId: TEST_OWNER_ID,
+    bankNumber: 12,
+    branchNumber: 600,
+  });
 
   // Disable triggers so inserts don't cascade into charges/transactions,
   // which require financial_accounts and owner_id to be set up.
@@ -132,6 +146,7 @@ afterAll(async () => {
     'DELETE FROM accounter_schema.financial_entities WHERE owner_id = $1 AND id <> $1',
     [TEST_OWNER_ID],
   );
+  await removeAccountsOf(pool, TEST_OWNER_ID);
   // Drop the seeded tenant; poalim_securities* rows cascade with it.
   await pool.query('DELETE FROM accounter_schema.businesses WHERE id = $1', [TEST_OWNER_ID]);
   await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = $1', [
@@ -228,6 +243,67 @@ describe('uploadPoalimIlsTransactions', () => {
     const result = await provider.uploadPoalimIlsTransactions([]);
     expect(result).toEqual({ inserted: 0, skipped: 0, insertedIds: [], changedTransactions: [], insertedTransactions: [] });
   });
+
+  it('refuses an account that is not set up before storing anything, naming it', async () => {
+    const missing = await unusedNumber(pool);
+    const upload = provider.uploadPoalimIlsTransactions([
+      baseTx,
+      { ...baseTx, accountNumber: missing, serialNumber: 2 },
+    ]);
+    await expect(upload).rejects.toThrow(
+      `Poalim account 12-600-${missing} is not set up in Accounter`,
+    );
+    await expect(upload).rejects.toMatchObject({
+      extensions: {
+        code: 'ACCOUNT_NOT_SET_UP',
+        accountNumbers: [String(missing)],
+        accounts: [
+          { accountNumber: String(missing), bankNumber: 12, branchNumber: 600, reason: 'NOT_SET_UP' },
+        ],
+      },
+    });
+    const { rowCount } = await pool.query(
+      'SELECT 1 FROM accounter_schema.poalim_ils_account_transactions',
+    );
+    expect(rowCount).toBe(0);
+  });
+
+  it('refuses an account that arrives under a branch it is not set up with', async () => {
+    const accountNumber = await unusedNumber(pool);
+    await setUpAccount(pool, {
+      accountNumber,
+      type: 'BANK_ACCOUNT',
+      ownerId: TEST_OWNER_ID,
+      bankNumber: 12,
+      branchNumber: 600,
+    });
+    await expect(
+      provider.uploadPoalimIlsTransactions([
+        { ...baseTx, accountNumber },
+        { ...baseTx, accountNumber, branchNumber: 615, serialNumber: 2 },
+      ]),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining(
+        `Poalim account 12-615-${accountNumber} (set up as bank-branch 12-600) is set up in Accounter under a different bank or branch`,
+      ),
+      extensions: {
+        accounts: [{ accountNumber: String(accountNumber), branchNumber: 615, reason: 'BANK_BRANCH_MISMATCH' }],
+      },
+    });
+  });
+
+  it('takes an account of any type, as the trigger does', async () => {
+    const accountNumber = await unusedNumber(pool);
+    await setUpAccount(pool, {
+      accountNumber,
+      type: 'BANK_DEPOSIT_ACCOUNT',
+      ownerId: TEST_OWNER_ID,
+      bankNumber: 12,
+      branchNumber: 600,
+    });
+    const result = await provider.uploadPoalimIlsTransactions([{ ...baseTx, accountNumber }]);
+    expect(result.inserted).toBe(1);
+  });
 });
 
 // ── Poalim Foreign ────────────────────────────────────────────────────────────
@@ -282,6 +358,23 @@ describe('uploadPoalimForeignTransactions', () => {
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
   });
+
+  it('refuses an account without bank details before storing anything', async () => {
+    const accountNumber = await unusedNumber(pool);
+    await setUpAccount(pool, { accountNumber, type: 'BANK_ACCOUNT', ownerId: TEST_OWNER_ID });
+    await expect(
+      provider.uploadPoalimForeignTransactions([baseTx, { ...baseTx, accountNumber }]),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining(
+        `Poalim account 12-600-${accountNumber} is set up in Accounter without bank details`,
+      ),
+      extensions: { accounts: [{ accountNumber: String(accountNumber), reason: 'NO_BANK_DETAILS' }] },
+    });
+    const { rowCount } = await pool.query(
+      'SELECT 1 FROM accounter_schema.poalim_foreign_account_transactions',
+    );
+    expect(rowCount).toBe(0);
+  });
 });
 
 // ── Poalim Swift ──────────────────────────────────────────────────────────────
@@ -310,6 +403,95 @@ describe('uploadPoalimSwiftTransactions', () => {
     const result = await provider.uploadPoalimSwiftTransactions([baseSwift]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
+  });
+
+  it('follows the bank status and codes, and keeps the new beneficiary address next to the old', async () => {
+    // Synthetic values only
+    const sent = {
+      ...baseSwift,
+      transferCatenatedId: 'SWIFT-REFRESH',
+      swiftStatusCode: '0W',
+      swiftStatusDesc: 'Pending',
+      dataOriginCode: '1',
+      beneficiaryEnglishStreetName: '1 OLD STREET',
+      beneficiaryEnglishCityName: 'OLDTOWN 12345',
+      beneficiaryEnglishCountryName: 'EXAMPLELAND',
+    };
+    await provider.uploadPoalimSwiftTransactions([sent]);
+
+    const restated = {
+      ...sent,
+      swiftStatusCode: '0Y',
+      swiftStatusDesc: 'Executed',
+      dataOriginCode: '2',
+      documentTypeCode: 2,
+      beneficiaryEnglishStreetName: '2 NEW AVENUE',
+      beneficiaryEnglishCityName: 'NEWTOWN 67890',
+    };
+    const first = await provider.uploadPoalimSwiftTransactions([restated]);
+    expect(first.changedTransactions).toHaveLength(1);
+
+    const { rows } = await pool.query(
+      `SELECT swift_status_code, swift_status_desc, data_origin_code, document_type_code,
+              beneficiary_english_street_name, beneficiary_english_city_name,
+              beneficiary_english_country_name, latest_beneficiary_english_street_name,
+              latest_beneficiary_english_city_name, latest_beneficiary_english_country_name,
+              latest_beneficiary_address_seen_at
+       FROM accounter_schema.poalim_swift_account_transactions
+       WHERE transfer_catenated_id = $1`,
+      ['SWIFT-REFRESH'],
+    );
+    expect(rows[0]).toMatchObject({
+      swift_status_code: '0Y',
+      swift_status_desc: 'Executed',
+      data_origin_code: '2',
+      document_type_code: 2,
+      beneficiary_english_street_name: '1 OLD STREET',
+      beneficiary_english_city_name: 'OLDTOWN 12345',
+      beneficiary_english_country_name: 'EXAMPLELAND',
+      latest_beneficiary_english_street_name: '2 NEW AVENUE',
+      latest_beneficiary_english_city_name: 'NEWTOWN 67890',
+      latest_beneficiary_english_country_name: 'EXAMPLELAND',
+    });
+    expect(rows[0].latest_beneficiary_address_seen_at).toBeInstanceOf(Date);
+
+    // Once stored, the same restatement is no longer a change
+    const second = await provider.uploadPoalimSwiftTransactions([restated]);
+    expect(second.changedTransactions).toEqual([]);
+  });
+
+  it('refuses a transfer whose fee is zero or more, for an account that is not set up', async () => {
+    const missing = await unusedNumber(pool);
+    await expect(
+      provider.uploadPoalimSwiftTransactions([
+        {
+          ...baseSwift,
+          transferCatenatedId: 'SWIFT-FEE',
+          accountNumber: missing,
+          swiftCurrencyInstructedAmount33B: 'USD5000,00',
+          swiftValueDateCurrencyAmount32A: '240115USD4980,00',
+        },
+      ]),
+    ).rejects.toMatchObject({
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [String(missing)] },
+    });
+  });
+
+  it('takes a transfer the trigger stores without a transaction, for any account', async () => {
+    const missing = await unusedNumber(pool);
+    const result = await provider.uploadPoalimSwiftTransactions([
+      // No value-date amount: the fee is NULL.
+      { ...baseSwift, transferCatenatedId: 'SWIFT-NO-FEE', accountNumber: missing },
+      // A negative fee.
+      {
+        ...baseSwift,
+        transferCatenatedId: 'SWIFT-NEGATIVE-FEE',
+        accountNumber: missing,
+        swiftCurrencyInstructedAmount33B: 'USD5000,00',
+        swiftValueDateCurrencyAmount32A: '240115USD5000,01',
+      },
+    ]);
+    expect(result.inserted).toBe(2);
   });
 
   it('does not report a blank placeholder against a stored null as a change', async () => {
@@ -345,7 +527,7 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(await storedDocumentTypeCode()).toBe(3);
   });
 
-  it('reports a different documentTypeCode as a change and keeps the stored one', async () => {
+  it('reports a different documentTypeCode as a change and follows the bank', async () => {
     await provider.uploadPoalimSwiftTransactions([{ ...baseSwift, documentTypeCode: 3 }]);
     const result = await provider.uploadPoalimSwiftTransactions([
       { ...baseSwift, documentTypeCode: 4 },
@@ -354,7 +536,7 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(result.changedTransactions[0].changedFields).toEqual([
       { field: 'document_type_code', oldValue: '3', newValue: '4' },
     ]);
-    expect(await storedDocumentTypeCode()).toBe(3);
+    expect(await storedDocumentTypeCode()).toBe(4);
   });
 });
 
@@ -432,6 +614,23 @@ describe('uploadPoalimSecurities', () => {
         { field: 'is_etf', oldValue: 'false', newValue: 'true' },
       ]),
     );
+  });
+
+  it('updates the stored attributes to the ones the bank reports', async () => {
+    await provider.uploadPoalimSecurities([baseSecurity]);
+    await provider.uploadPoalimSecurities([
+      { ...baseSecurity, engName: 'Example Corporation', symbol: 'EXMC' },
+    ]);
+    const { rows } = await pool.query(
+      'SELECT eng_name, symbol, heb_name FROM accounter_schema.poalim_securities WHERE security_key = $1',
+      [baseSecurity.securityKey],
+    );
+    expect(rows[0]).toEqual({ eng_name: 'Example Corporation', symbol: 'EXMC', heb_name: 'אקזמפל' });
+
+    const again = await provider.uploadPoalimSecurities([
+      { ...baseSecurity, engName: 'Example Corporation', symbol: 'EXMC' },
+    ]);
+    expect(again.changedTransactions).toEqual([]);
   });
 
   it('does not report a change when only asOfDate moves', async () => {

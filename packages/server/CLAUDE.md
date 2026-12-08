@@ -20,7 +20,7 @@ accountant-approval, admin-context, app-providers, auth, bank-deposits, business
 charges-matcher, charts, common, contracts, corporate-taxes, countries, deel, depreciation,
 dividends, documents, email-ingestion, exchange-rates, financial-accounts, financial-entities,
 green-invoice, ledger, manual-automations, misc-expenses, priority, reports, salaries, sort-codes,
-tags, transactions, vat, workspace-settings
+tags, tax-incentives, transactions, vat, workspace-settings
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
 > (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
@@ -36,6 +36,10 @@ tags, transactions, vat, workspace-settings
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.
+- pgtyped parses the SQL inside `sql` tags, comments included. In a `--` comment, an apostrophe or a
+  semicolon breaks codegen and a `$` followed by a name is read as a parameter. A comment inside the
+  final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL
+  free of these characters, or write the comment in TypeScript above the query.
 
 ## Resolver Patterns
 

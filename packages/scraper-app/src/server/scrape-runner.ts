@@ -117,6 +117,7 @@ export async function startRun(
             sourceId: task.sourceId,
             message,
             ...(e.details && { details: e.details }),
+            ...(e.missingAccounts && { missingAccounts: e.missingAccounts }),
           });
         } else {
           const stack = e instanceof Error ? e.stack : undefined;
@@ -124,7 +125,8 @@ export async function startRun(
         }
         return {
           task,
-          result: {
+          // What went through before the failure still counts towards the run.
+          result: (e instanceof UploadError && e.partialResult) || {
             inserted: 0,
             skipped: 0,
             insertedIds: [],

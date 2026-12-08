@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -9,6 +10,11 @@ import {
   PrivateOrBusinessType,
   type AdminFinancialAccountsSectionQuery,
 } from '@/gql/graphql.js';
+import {
+  parseAccountPrefill,
+  parseEditAccountLink,
+  withoutAccountPrefill,
+} from '../../financial-accounts/account-prefill-params.js';
 import { FinancialAccountCard } from '../../financial-accounts/financial-account-card.js';
 import {
   ModifyFinancialAccountModal,
@@ -129,6 +135,29 @@ export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   const handleOpenModal = (account?: FinancialAccount): void => {
     modalRef.current?.open(account);
   };
+
+  // A link with `newAccount=1` (the scraper app sends one for an account it found that isn't set
+  // up yet) opens the "New Account" dialog filled in. A link with `editAccount=<id>` (a ledger
+  // missing a currency's tax category sends one) opens that account's dialog once the accounts are
+  // in, with a row for each currency it lacks. The params are then dropped from the URL, so a
+  // reload or going back doesn't open it again. Nothing is saved until the user submits.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const ownerAccounts = data?.financialAccountsByOwner;
+  useEffect(() => {
+    const prefill = parseAccountPrefill(searchParams);
+    if (prefill) {
+      modalRef.current?.open(undefined, prefill);
+    } else {
+      const editLink = parseEditAccountLink(searchParams);
+      if (!editLink) return;
+      if (!ownerAccounts) return; // wait for the accounts, keeping the link
+      const account = ownerAccounts.find(candidate => candidate.id === editLink.accountId);
+      if (account) {
+        modalRef.current?.open(convertFinancialAccountDataToFormValues(account), editLink.prefill);
+      }
+    }
+    setSearchParams(current => withoutAccountPrefill(current), { replace: true });
+  }, [searchParams, setSearchParams, ownerAccounts]);
 
   // const handleDeleteAccount = (id: string): void => {
   //   const confirmDelete = window.confirm('Delete this account? This action cannot be undone.');

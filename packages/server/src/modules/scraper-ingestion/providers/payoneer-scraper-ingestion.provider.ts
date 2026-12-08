@@ -15,6 +15,7 @@ import type {
   IFetchPayoneerTransactionsByKeysResult,
   IUploadPayoneerTransactionsQuery,
 } from '../types.js';
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 const fetchPayoneerTransactionsByKeys = sql<IFetchPayoneerTransactionsByKeysQuery>`
   SELECT id, account_id, transaction_id, status, amount, fee, balance
@@ -109,6 +110,7 @@ export class PayoneerScraperIngestionProvider {
   constructor(
     private db: TenantAwareDBClient,
     private authContextProvider: AuthContextProvider,
+    private accountSetup: ScraperAccountSetupProvider,
   ) {}
 
   private async getBusinessId() {
@@ -137,6 +139,22 @@ export class PayoneerScraperIngestionProvider {
         changedTransactions: [],
       };
 
+    const ownerId = await this.getBusinessId();
+    // The trigger looks the account up by its Payoneer account ID among bank accounts whose
+    // legacy `owner` is the uploading business. Payoneer is not an Israeli bank, so there are no
+    // bank details to compare. Without a business, row-level security refuses the insert anyway.
+    if (ownerId) {
+      await this.accountSetup.assertAccountsSetUp(
+        {
+          source: 'Payoneer',
+          kind: 'bank',
+          type: 'BANK_ACCOUNT',
+          legacyOwner: { equals: ownerId },
+        },
+        transactions.map(t => ({ number: t.accountId })),
+      );
+    }
+
     const accountIds = [...new Set(transactions.map(t => t.accountId))];
     const transactionIds = [...new Set(transactions.map(t => t.transactionId))];
     const existing = await fetchPayoneerTransactionsByKeys.run(
@@ -146,8 +164,6 @@ export class PayoneerScraperIngestionProvider {
     const existingByKey = new Map(
       existing.map(row => [`${row.account_id}_${row.transaction_id}`, row]),
     );
-
-    const ownerId = await this.getBusinessId();
 
     const params = transactions.map(t => ({
       ownerId,

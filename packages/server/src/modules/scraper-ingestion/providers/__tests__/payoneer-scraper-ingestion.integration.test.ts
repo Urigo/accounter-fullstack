@@ -13,7 +13,9 @@ import type { AuthContextProvider } from '../../../auth/providers/auth-context.p
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { withScraperUploadErrors } from '../../helpers/upload-error.helper.js';
+import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { PayoneerScraperIngestionProvider } from '../payoneer-scraper-ingestion.provider.js';
+import { createTestBusiness } from './financial-accounts.fixtures.js';
 
 let pool: Pool;
 let provider: PayoneerScraperIngestionProvider;
@@ -105,7 +107,11 @@ async function transactionsOf(transactionId: string, accountId = financialAccoun
 function createProvider(businessId: string) {
   const authContextProvider = createMockAuthContextProvider(businessId);
   const dbClient = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
-  return new PayoneerScraperIngestionProvider(dbClient, authContextProvider);
+  return new PayoneerScraperIngestionProvider(
+    dbClient,
+    authContextProvider,
+    new ScraperAccountSetupProvider(dbClient, authContextProvider),
+  );
 }
 
 async function createPayoneerAccount(owner: string, accountNumber: string) {
@@ -242,12 +248,38 @@ describe('uploadPayoneerTransactions', () => {
     expect(await transactionsOf(payment.transactionId)).toHaveLength(2);
   });
 
-  it('rejects an item for a Payoneer account the owner does not have', async () => {
+  it('refuses an item for a Payoneer account the owner does not have, before storing it', async () => {
+    const accountId = `missing-${RUN}`;
     await expect(
       provider.uploadPayoneerTransactions([
-        { ...payment, accountId: `missing-${RUN}`, transactionId: `${RUN}-missing` },
+        { ...payment, accountId, transactionId: `${RUN}-missing` },
       ]),
-    ).rejects.toThrow(/Financial account not found/);
+    ).rejects.toMatchObject({
+      message: expect.stringContaining(`Payoneer account ${accountId} is not set up in Accounter`),
+      extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: [accountId] },
+    });
+    const { rowCount } = await pool.query(
+      `SELECT 1 FROM accounter_schema.payoneer_transactions WHERE transaction_id = $1`,
+      [`${RUN}-missing`],
+    );
+    expect(rowCount).toBe(0);
+  });
+
+  it("does not take another business's account with the same ID, as the trigger does not", async () => {
+    const other = await createTestBusiness(pool, `Payoneer Ingestion Other ${RUN}`);
+    const accountId = `shared-${RUN}`;
+    const otherAccount = await createPayoneerAccount(other, accountId);
+    try {
+      await expect(
+        provider.uploadPayoneerTransactions([
+          { ...payment, accountId, transactionId: `${RUN}-shared` },
+        ]),
+      ).rejects.toMatchObject({ extensions: { code: 'ACCOUNT_NOT_SET_UP' } });
+    } finally {
+      await pool.query(`DELETE FROM accounter_schema.financial_accounts WHERE id = $1`, [
+        otherAccount,
+      ]);
+    }
   });
 });
 

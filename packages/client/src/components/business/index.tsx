@@ -15,7 +15,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
-import { ROUTES, type BusinessTab } from '@/router/routes.js';
+import {
+  BUSINESS_DEFAULT_TAB,
+  BUSINESS_TAB_LABELS,
+  ROUTES,
+  type BusinessTab,
+} from '@/router/routes.js';
 import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
@@ -26,7 +31,9 @@ import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import { FinancialAccountsSection } from './admin/financial-account-section.js';
 import { SecuritiesSettingsSection } from './admin/securities-settings-section.js';
+import { TaxIncentivesSection } from './admin/tax-incentives-section.js';
 import { BusinessHeader } from './business-header.js';
+import { getBusinessRoles, isBusinessTabEnabled } from './business-tabs.js';
 import { ChartsSection } from './client/charts-section.js';
 import { ContractsSection } from './client/contracts-section.js';
 import { IntegrationsSection } from './client/integrations-section.js';
@@ -71,26 +78,24 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
     return <div>Business not found</div>;
   }
 
-  const isClient = 'clientInfo' in business && !!business.clientInfo;
-  const isAdmin = 'adminInfo' in business && !!business.adminInfo;
-  const isSecurity = 'securityInfo' in business && !!business.securityInfo;
+  const roles = getBusinessRoles(business);
 
   const tabs: EntityTab<BusinessTab>[] = [
     {
       value: 'contact',
-      label: 'Contact',
+      label: BUSINESS_TAB_LABELS.contact,
       icon: Building2,
       content: <ContactInfoSection data={business} refetchBusiness={refetchBusiness} />,
     },
     {
       value: 'config',
-      label: 'Config',
+      label: BUSINESS_TAB_LABELS.config,
       icon: Settings,
       content: <ConfigurationsSection data={business} refetchBusiness={refetchBusiness} />,
     },
     {
       value: 'charges',
-      label: 'Charges',
+      label: BUSINESS_TAB_LABELS.charges,
       icon: DollarSign,
       content: (
         <EntityChargesSection
@@ -101,25 +106,25 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
     },
     {
       value: 'transactions',
-      label: 'Transactions',
+      label: BUSINESS_TAB_LABELS.transactions,
       icon: ArrowLeftRight,
       content: <TransactionsSection businessId={business.id} />,
     },
     {
       value: 'documents',
-      label: 'Documents',
+      label: BUSINESS_TAB_LABELS.documents,
       icon: FileText,
       content: <DocumentsSection businessId={business.id} />,
     },
     {
       value: 'ledger',
-      label: 'Ledger',
+      label: BUSINESS_TAB_LABELS.ledger,
       icon: Notebook,
       content: <LedgerSection entityId={business.id} defaultYear="all" />,
     },
     {
       value: 'balance',
-      label: 'Balance',
+      label: BUSINESS_TAB_LABELS.balance,
       icon: ChartLine,
       content: (
         <BalanceSection
@@ -131,63 +136,64 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
     },
     {
       value: 'security',
-      label: 'Security',
+      label: BUSINESS_TAB_LABELS.security,
       icon: CandlestickChart,
-      enabled: isSecurity,
+      enabled: isBusinessTabEnabled('security', roles),
       // Keyed so another security starts from "All accounts", not this one's pick.
       content: <SecuritySection key={business.id} businessId={business.id} />,
     },
     {
       value: 'contracts',
-      label: 'Contracts',
+      label: BUSINESS_TAB_LABELS.contracts,
       icon: FileCheck,
-      enabled: isClient,
+      enabled: isBusinessTabEnabled('contracts', roles),
       content: <ContractsSection clientId={business.id} />,
     },
     {
       value: 'integrations',
-      label: 'Integrations',
+      label: BUSINESS_TAB_LABELS.integrations,
       icon: Plug,
-      enabled: isClient,
-      // Its fragment exists on clients only, which `isClient` narrows `business` to.
-      content: isClient && (
+      enabled: isBusinessTabEnabled('integrations', roles),
+      // Its fragment exists on companies only. The tab is enabled for clients, all of them companies.
+      content: 'clientInfo' in business && (
         <IntegrationsSection data={business} refetchBusiness={refetchBusiness} />
       ),
     },
     {
       value: 'charts',
-      label: 'Charts',
+      label: BUSINESS_TAB_LABELS.charts,
       icon: TrendingUp,
-      enabled: isClient,
+      enabled: isBusinessTabEnabled('charts', roles),
       // Reachable by a link only: it has never had a trigger.
       listed: false,
       content: <ChartsSection />,
     },
     {
       value: 'accounts',
-      label: 'Accounts',
+      label: BUSINESS_TAB_LABELS.accounts,
       icon: Wallet,
-      enabled: isAdmin,
+      enabled: isBusinessTabEnabled('accounts', roles),
       content: <FinancialAccountsSection adminId={business.id} />,
     },
     {
       value: 'admin',
-      label: 'Admin',
+      label: BUSINESS_TAB_LABELS.admin,
       icon: Shield,
-      enabled: isAdmin,
+      enabled: isBusinessTabEnabled('admin', roles),
       content: (
         <div className="flex flex-col gap-4">
           <AdminBusinessSection data={business} refetchBusiness={refetchBusiness} />
           <SecuritiesSettingsSection adminBusinessId={business.id} />
           <DepreciationSettingsSection adminBusinessId={business.id} />
+          <TaxIncentivesSection adminBusinessId={business.id} />
         </div>
       ),
     },
     {
       value: 'admin-config',
-      label: 'Admin Config',
+      label: BUSINESS_TAB_LABELS['admin-config'],
       icon: Shield,
-      enabled: isAdmin,
+      enabled: isBusinessTabEnabled('admin-config', roles),
       content: <ProviderIntegrations />,
     },
   ];
@@ -196,7 +202,7 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
     <EntityPageLayout
       header={<BusinessHeader data={business} />}
       tabs={tabs}
-      defaultTab="contact"
+      defaultTab={BUSINESS_DEFAULT_TAB}
     />
   );
 }

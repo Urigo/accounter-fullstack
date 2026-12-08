@@ -1,34 +1,18 @@
-import { act, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import { Counterparty } from '../counterparty.js';
 
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const { updateTransactions } = vi.hoisted(() => ({
+  updateTransactions: vi.fn(async (_variables: unknown): Promise<string[]> => ['t-1']),
+}));
+vi.mock('../../../../hooks/use-update-transactions.js', () => ({
+  useUpdateTransactions: () => ({ updateTransactions, fetching: false }),
+}));
 
 describe('charges table counterparty cell', () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-
-  function render(element: ReactElement): void {
-    act(() => {
-      root.render(<MemoryRouter>{element}</MemoryRouter>);
-    });
-  }
-
   it('links a business counterparty to its business page', () => {
-    render(
+    const { container } = renderWithRouter(
       <Counterparty
         counterparty={{ id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Acme' }}
         type="CommonCharge"
@@ -38,7 +22,7 @@ describe('charges table counterparty cell', () => {
   });
 
   it('links a tax-category counterparty to its tax category page', () => {
-    render(
+    const { container } = renderWithRouter(
       <Counterparty
         counterparty={{ id: 'tc-1', __typename: 'TaxCategory', name: 'Rent' }}
         type="CommonCharge"
@@ -50,14 +34,51 @@ describe('charges table counterparty cell', () => {
   });
 
   it('shows the red indicator and no link when a required counterparty is missing', () => {
-    render(<Counterparty counterparty={undefined} type="CommonCharge" isMissing />);
+    const { container } = renderWithRouter(<Counterparty counterparty={undefined} type="CommonCharge" isMissing />);
     expect(container.querySelector('a')).toBeNull();
     expect(container.textContent).toContain('Missing');
     expect(container.querySelector('.bg-red-500')).not.toBeNull();
   });
 
+  it('offers to set a missing counterparty when it knows the charge', () => {
+    const { container } = renderWithRouter(
+      <Counterparty counterparty={undefined} type="CommonCharge" isMissing chargeId="c-1" />,
+    );
+    const button = container.querySelector('button')!;
+    expect(button.textContent).toBe('Set counterparty');
+    expect(container.querySelector('.bg-red-500')).not.toBeNull();
+  });
+
+  it('shows a suggested counterparty, and sets it on the transactions when accepted', async () => {
+    const onChange = vi.fn();
+    const { container } = renderWithRouter(
+      <Counterparty
+        counterparty={undefined}
+        type="CommonCharge"
+        isMissing
+        chargeId="c-1"
+        onChange={onChange}
+        suggestion={{
+          counterparty: { id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Acme Ltd' },
+          transactionIds: ['t-1', 't-2'],
+        }}
+      />,
+    );
+    const [pill, accept] = container.querySelectorAll('button');
+    expect(pill.textContent).toBe('Acme Ltd');
+    expect(pill.className).toContain('border-dashed');
+    await act(async () => {
+      accept.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(updateTransactions).toHaveBeenCalledWith({
+      transactionIds: ['t-1', 't-2'],
+      fields: { counterpartyId: 'b-1' },
+    });
+    expect(onChange).toHaveBeenCalled();
+  });
+
   it('lists the securities of a multi-security charge as business links', async () => {
-    render(
+    const { container } = renderWithRouter(
       <Counterparty
         counterparty={undefined}
         counterparties={[

@@ -48,6 +48,19 @@ function authContext(): McpAuthContext {
 }
 
 /** Upstream payloads keyed by the operation each tool issues. */
+function miscExpenseFixture() {
+  return {
+    id: 'm1',
+    chargeId: 'c1',
+    amount: { raw: 10, currency: 'USD' },
+    creditor: { id: 'b1', name: 'Vendor' },
+    debtor: { id: 'b2', name: 'Bank' },
+    description: 'fee',
+    invoiceDate: '2026-10-28',
+    valueDate: '2026-10-27T00:00:00.000Z',
+  };
+}
+
 function dataFor(query: string): unknown {
   if (query.includes('McpUncategorizedTransactionGroups')) {
     return {
@@ -157,6 +170,72 @@ function dataFor(query: string): unknown {
     };
   }
   if (query.includes('mutation McpCreateTag')) return { addTag: true };
+  if (query.includes('insertTaxCategory(')) {
+    return {
+      insertTaxCategory: {
+        id: 'tc-new',
+        name: 'Bank 1 USD',
+        ownerId: B1,
+        irsCode: 7120,
+        isActive: true,
+        taxExcluded: false,
+        sortCode: { key: 110, name: 'Banks' },
+      },
+    };
+  }
+  if (query.includes('financialAccountsByOwner(')) return { financialAccountsByOwner: [] };
+  if (query.includes('createFinancialAccount(')) {
+    return {
+      createFinancialAccount: {
+        __typename: 'BankFinancialAccount',
+        id: 'fa-new',
+        name: 'Bank 1',
+        number: '100001',
+        type: 'BANK_ACCOUNT',
+        privateOrBusiness: 'BUSINESS',
+        accountTaxCategories: [],
+        bankNumber: 0,
+        branchNumber: 0,
+        iban: null,
+        swiftCode: null,
+      },
+    };
+  }
+  if (query.includes('mutation McpInsertMiscExpense')) {
+    return { insertMiscExpense: miscExpenseFixture() };
+  }
+  if (query.includes('mutation McpUpdateMiscExpense')) {
+    return { updateMiscExpense: miscExpenseFixture() };
+  }
+  if (query.includes('mutation McpDeleteMiscExpense')) return { deleteMiscExpense: true };
+  if (query.includes('query McpMiscExpenseCharge')) {
+    return { node: { __typename: 'CommonCharge', id: 'c1', miscExpenses: [miscExpenseFixture()] } };
+  }
+  if (query.includes('query McpGetMiscExpenses')) {
+    return {
+      nodes: [
+        { __typename: 'CommonCharge', id: 'c1', owner: { id: B1 }, miscExpenses: [miscExpenseFixture()] },
+      ],
+    };
+  }
+  if (query.includes('mutation McpRegenerateLedgerRecords')) {
+    return { regenerateLedgerRecords: [{ __typename: 'Ledger' }] };
+  }
+  if (query.includes('query McpLedgerState')) {
+    return {
+      nodes: [
+        {
+          __typename: 'CommonCharge',
+          id: 'c1',
+          metadata: { ledgerCount: 2, invalidLedger: 'VALID' },
+          ledger: { balance: { isBalanced: true, unbalancedEntities: [] }, validate: { isValid: true, errors: [] } },
+        },
+      ],
+    };
+  }
+  if (query.includes('updateAdminContext(')) {
+    return { updateAdminContext: { id: B1, ownerId: B1, swiftBusiness: { id: 'b-1', name: 'Swift' } } };
+  }
   if (query.includes('insertNewBusiness')) {
     return {
       insertNewBusiness: {
@@ -221,6 +300,11 @@ function dataFor(query: string): unknown {
   if (query.includes('allClients')) return { allClients: [] };
   if (query.includes('securityHoldings')) return { securityHoldings: [] };
   if (query.includes('financialAccountBalances')) return { financialAccountBalances: [] };
+  if (query.includes('financialAccountsByOwner')) return { financialAccountsByOwner: [] };
+  if (query.includes('McpGetBusinessDetails')) return { businesses: [] };
+  if (query.includes('McpListTransferBeneficiaries')) return { bankTransferBeneficiaries: [] };
+  if (query.includes('mutation McpSetTransferBeneficiaryBusiness'))
+    return { setBankTransferBeneficiaryBusiness: { id: 'tb1', ownerId: 'b1', name: 'EXAMPLE SUPPLIER GMBH', account: null, business: null } };
   if (query.includes('securityExecutions')) {
     return { securityExecutions: { nodes: [], pageInfo: { totalPages: 0, totalRecords: 0 } } };
   }
@@ -272,6 +356,13 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
   accounter_get_charges: { chargeIds: ['c1'] },
   accounter_get_transactions: { transactionIds: ['t1'] },
   accounter_get_documents: { documentIds: ['d1'] },
+  accounter_get_business_details: { businessIds: ['b1'] },
+  accounter_list_transfer_beneficiaries: {},
+  accounter_set_transfer_beneficiary_business: {
+    memberBusinessId: B1,
+    beneficiaryId: 'tb1',
+    businessId: 'biz-1',
+  },
   // The write tools need a resolved single write target and real arguments; `{}`
   // would only ever exercise the validation-rejection path.
   accounter_update_charges_tags: { memberBusinessId: B1, chargeIds: ['c1'], addTagIds: ['t1'] },
@@ -305,7 +396,35 @@ const ARGS_BY_TOOL: Record<string, unknown> = {
     billingCycle: 'ANNUAL',
     documentType: 'PROFORMA',
   },
-  accounter_create_client: { memberBusinessId: B1, businessId: 'b1', generatedDocumentType: 'PROFORMA' },
+  accounter_create_client: { memberBusinessId: B1, businessId: 'b1', generatedDocumentType: 'PROFORMA' },  accounter_create_tax_category: { memberBusinessId: B1, name: 'Bank 1 USD', sortCode: 110 },
+  accounter_create_financial_account: {
+    memberBusinessId: B1,
+    number: '100001',
+    name: 'Bank 1',
+    type: 'BANK_ACCOUNT',
+    privateOrBusiness: 'BUSINESS',
+    bankAccountDetails: { bankNumber: 0, branchNumber: 0 },
+  },
+  accounter_update_admin_context: { memberBusinessId: B1, swiftBusinessId: 'b-1' },
+  accounter_get_misc_expenses: { chargeIds: ['c1'] },
+  accounter_create_misc_expense: {
+    memberBusinessId: B1,
+    chargeId: 'c1',
+    creditorId: 'b1',
+    debtorId: 'b2',
+    amount: 10,
+    currency: 'USD',
+    invoiceDate: '2026-10-28',
+    valueDate: '2026-10-27',
+  },
+  accounter_update_misc_expense: {
+    memberBusinessId: B1,
+    chargeId: 'c1',
+    miscExpenseId: 'm1',
+    amount: 12,
+  },
+  accounter_delete_misc_expense: { memberBusinessId: B1, chargeId: 'c1', miscExpenseId: 'm1' },
+  accounter_regenerate_ledger: { memberBusinessId: B1, chargeIds: ['c1'] },
 };
 
 interface UsageLine {

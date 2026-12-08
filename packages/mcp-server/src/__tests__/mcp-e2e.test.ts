@@ -374,8 +374,16 @@ const WRITE_TOOLS = [
   'accounter_delete_document',
   'accounter_create_business',
   'accounter_update_business',
+  'accounter_set_transfer_beneficiary_business',
   'accounter_create_contract',
   'accounter_create_client',
+  'accounter_create_tax_category',
+  'accounter_create_financial_account',
+  'accounter_update_admin_context',
+  'accounter_create_misc_expense',
+  'accounter_update_misc_expense',
+  'accounter_delete_misc_expense',
+  'accounter_regenerate_ledger',
 ];
 
 describe('discovery and the 401 challenge', () => {
@@ -431,6 +439,8 @@ describe('authenticated tool invocation', () => {
         'accounter_list_security_holdings',
         'accounter_get_security_executions',
         'accounter_get_account_balances',
+        'accounter_list_financial_accounts',
+        'accounter_get_business_details',
         'accounter_list_clients',
       ]),
     );

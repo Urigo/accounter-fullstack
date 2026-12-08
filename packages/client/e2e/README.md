@@ -51,10 +51,13 @@ Useful while iterating:
 
 ## Writing tests
 
-- Name the rows a test expects through `data.ts` (`pageOf(ACME, 1)`), and wait for them with
+- Name the rows a test expects through `data.ts` (`firstWindows(ACME, 2)`), and wait for them with
   `expectCharges`.
-- Count requests with `trackAllCharges`, and call `settle` before asserting a request was _not_ sent
-  (it waits for GraphQL traffic to stay quiet for 500 ms, so it needs `trackAllCharges`).
+- The list loads a window of 30 charges at a time. `scrollToEnd` brings its end into view, which is
+  what loads the next one.
+- Count the list's requests with `trackChargesList`, and call `settle` before asserting a request
+  was _not_ sent (it waits for GraphQL traffic to stay quiet for 500 ms, so it needs
+  `trackChargesList`).
 - The database is seeded once per run. A test that writes must only touch its own data (as the merge
   test does with the `MERGEABLE` group, and the row-edit tests with `EDITABLE`), and should not be
   retried (`test.describe.configure({ retries: 0 })`): a retry starts from the changed data.
@@ -63,3 +66,48 @@ Useful while iterating:
   group's `empty`: they are seeded without a transaction, so a date filter leaves them out.
 - `startHoldingProxy` holds a deferred (`@defer`) response after its first part, for tests that
   depend on what the user does while it streams.
+
+## Load benchmark
+
+`e2e/bench/all-charges-bench.ts` measures how fast All Charges loads, and compares builds of the
+client. It loads the screen in a fresh browser context once per build per round, alternating the
+order, and reports the median of each metric:
+
+- first rows: the first row of charges is on screen;
+- settled: no GraphQL request has been in flight for a second (the deferred row fields and every
+  lookup the screen makes are in);
+- blocking time: main-thread time beyond 50 ms per task until then;
+- next window on scroll: scrolling to the end of the list until more rows show;
+- GraphQL requests, DOM nodes and JS heap, which are reported but do not fail a comparison.
+
+It reads the page only through what every version of the screen has (table rows and the "Showing N
+of M charges" line), so an older build can run against a newer server.
+
+On every pull request that touches the client, `.github/workflows/client-bench.yml` builds the
+client from the pull request and from its base, serves both against one server and the e2e database,
+and runs 10 rounds with the CPU slowed 4×. The table lands in the job summary. The job fails when a
+gated metric (the first four) is slower by more than 15% and 50 ms, and a one-sided Mann-Whitney
+test over every run says the difference is unlikely to be noise (p < 0.05). The base build runs
+against the pull request's server, so a pull request that removes a field the base client still
+queries fails the benchmark too; that is expected, and the job's other results still say whether the
+screen got slower.
+
+To compare two builds locally, build each with dev auth against the same server, serve each with
+`vite preview` from its own checkout (Vite allows one preview per project folder), and pass them as
+targets:
+
+```bash
+ALLOW_DEV_AUTH=1 DEV_AUTH_USER_ID=00000000-0000-4000-8000-00000000e2e1 GRAPHQL_URL=http://localhost:4000/graphql yarn workspace @accounter/client vite build --outDir dist-bench
+```
+
+```bash
+yarn workspace @accounter/client vite preview --outDir dist-bench --port 4192 --strictPort
+```
+
+```bash
+yarn workspace @accounter/client bench:all-charges --target base=http://localhost:4191 --target head=http://localhost:4192 --compare base,head --cpu-throttle 4 --filter '{"fromAnyDate":"2025-01-01","toAnyDate":"2025-12-31"}'
+```
+
+Without `--filter` (or `--path`) the screen opens its filters dialog and shows no rows. On a busy
+machine, use more rounds (`--rounds 20`): the medians move by a hundred milliseconds or more when
+other work competes for the CPU.

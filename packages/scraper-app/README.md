@@ -16,10 +16,19 @@ transactions to your Accounter server.
 Run the Fastify server (serves the UI and handles scraping):
 
 ```bash
-yarn workspace @accounter/scraper-app dev:server
+yarn scraper:dev
 ```
 
 Then open [http://localhost:4001](http://localhost:4001) in your browser.
+
+`scraper:dev` builds the UI first and rebuilds it whenever its code changes, so the page always
+shows the UI of the code you have checked out: reload it to see a change. For hot reload while
+working on the UI, also run Vite's dev server, which forwards `/api` and `/ws` to the server on port
+4001:
+
+```bash
+yarn workspace @accounter/scraper-app dev:ui
+```
 
 > The default port is `4001`. Override it with the `PORT` environment variable (see below).
 
@@ -98,6 +107,13 @@ does:
   runs, so Payoneer can recognise the computer and skip most of those checks next time. It holds the
   Payoneer session and, unlike the vault, is not encrypted, so pick a private folder. Empty means a
   blank browser, and every check, on every run.
+  - Give a full path: one starting with `/`, or with `~/` for your home folder (for example
+    `~/.accounter/payoneer-profile`). A path without its leading `/` would be created inside the
+    folder the app runs from, so it is refused, and so is any folder inside the app's own code
+    checkout. The folder is saved as the full path, with `~` expanded.
+  - A vault saved before this check can still hold such a folder: the run then stops before opening
+    the browser and says so. Edit the source to fix it. Emptying the field removes the folder
+    setting.
 - The first run discovers the Payoneer account (by its account holder ID) for you to accept or
   ignore in **Config → Accounts**, like the banks' accounts. In Accounter, set the account up as a
   `BANK_ACCOUNT` financial account whose number is that ID, and set the Payoneer business in the

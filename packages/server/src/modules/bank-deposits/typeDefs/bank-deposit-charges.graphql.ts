@@ -12,6 +12,13 @@ export default gql`
     deposits: [BankDeposit!]!
     " Set when the charge transactions have multiple currencies or multiple accounts "
     error: String
+    " Suggested open date for a new deposit created from the charge: the earliest date of the charge's transactions or of a not-yet-assigned transaction that put money into a deposit on the same account and currency "
+    suggestedOpenDate: TimelessDate
+  }
+
+  extend type BankDepositCharge {
+    " The bank deposit this charge is assigned to. Null until the charge is assigned to one "
+    deposit: BankDeposit
   }
 
   extend type Mutation {

@@ -1,7 +1,5 @@
-import { act, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import type { TransactionsTableRowType } from '../../columns.js';
 import { Counterparty } from '../counterparty.js';
 
@@ -25,8 +23,6 @@ vi.mock('@/hooks/use-update-transaction.js', () => ({
 vi.mock('@/components/common/modals/similar-transactions-modal.js', () => ({
   SimilarTransactionsModal: () => null,
 }));
-
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function makeTransaction(
   counterparty: { __typename: string; id: string; name: string } | null,
@@ -52,28 +48,8 @@ function makeTransaction(
 }
 
 describe('transactions table counterparty cell', () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-
-  function render(element: ReactElement): void {
-    act(() => {
-      root.render(<MemoryRouter>{element}</MemoryRouter>);
-    });
-  }
-
   it('links a business counterparty to its business page', () => {
-    render(
+    const { container } = renderWithRouter(
       <Counterparty
         transaction={makeTransaction({
           __typename: 'LtdFinancialEntity',
@@ -89,7 +65,7 @@ describe('transactions table counterparty cell', () => {
   });
 
   it('links a tax-category counterparty to its tax category page', () => {
-    render(
+    const { container } = renderWithRouter(
       <Counterparty
         transaction={makeTransaction({ __typename: 'TaxCategory', id: 'tc-1', name: 'Rent' })}
       />,
@@ -98,7 +74,7 @@ describe('transactions table counterparty cell', () => {
   });
 
   it('renders the picker and no link when there is no counterparty', () => {
-    render(<Counterparty transaction={makeTransaction(null)} />);
+    const { container } = renderWithRouter(<Counterparty transaction={makeTransaction(null)} />);
     expect(container.querySelector('a')).toBeNull();
     expect(container.querySelector('button')).not.toBeNull();
   });

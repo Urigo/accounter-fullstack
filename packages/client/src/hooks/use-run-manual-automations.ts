@@ -74,6 +74,56 @@ import { handleCommonErrors } from '../helpers/error-handling.js';
             }
           }
         }
+        ... on TransferOrderCounterpartyAssigned {
+          beneficiaryName
+          reason
+          counterparty {
+            id
+            name
+          }
+          transaction {
+            id
+            chargeId
+            eventDate
+            sourceDescription
+            amount {
+              formatted
+            }
+            account {
+              id
+              name
+            }
+          }
+        }
+        ... on BusinessDetailsFilledFromTransferOrder {
+          address
+          city
+          zipCode
+          country
+          business {
+            id
+            name
+          }
+        }
+        ... on BusinessDetailsOverrideProposed {
+          ownerId
+          business {
+            id
+            name
+          }
+          current {
+            address
+            city
+            zipCode
+            country
+          }
+          proposed {
+            address
+            city
+            zipCode
+            country
+          }
+        }
         ... on CreditcardDebitDateFilled {
           debitDate
           transaction {

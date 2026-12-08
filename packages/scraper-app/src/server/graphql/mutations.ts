@@ -1,6 +1,7 @@
 import type {
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransferBeneficiaries,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
@@ -8,18 +9,20 @@ import { parseLeumiAmount } from '@accounter/modern-poalim-scraper';
 import {
   IsracardTransactionInput,
   MaxTransactionInput,
+  OtsarHahayalCreditCardTransactionInput,
   PayoneerTransactionInput,
   UploadAmexTransactionsMutationVariables,
   UploadIsracardTransactionsMutationVariables,
   UploadLeumiCreditCardTransactionsMutationVariables,
   UploadLeumiForeignTransactionsMutationVariables,
   UploadLeumiIlsTransactionsMutationVariables,
-  UploadOtsarHahayalCreditCardTransactionsMutationVariables,
   UploadOtsarHahayalForeignTransactionsMutationVariables,
   UploadOtsarHahayalIlsTransactionsMutationVariables,
   UploadPayoneerTransactionsMutationVariables,
   UploadPoalimDepositTaxEventsMutationVariables,
   UploadPoalimForeignTransactionsMutationVariables,
+  UploadPoalimForeignTransferBeneficiariesMutationVariables,
+  UploadPoalimForeignTransferOrdersMutationVariables,
   UploadPoalimIlsTransactionsMutationVariables,
   UploadPoalimSecuritiesMutationVariables,
   UploadPoalimSecuritiesTransactionsMutationVariables,
@@ -39,7 +42,7 @@ import type {
   OtsarHahayalIlsData,
 } from '../scrapers/otsar-hahayal.js';
 import type { PayoneerActivityItem, PayoneerData } from '../scrapers/payoneer.js';
-import { DecoratedSwiftTransactions } from '../scrapers/poalim.js';
+import type { DecoratedSwiftTransactions, DecoratedTransferOrders } from '../scrapers/poalim.js';
 import {
   convertNumberDateToString,
   convertPoalimCurrencyCodeToSymbol,
@@ -76,6 +79,58 @@ export const UPLOAD_POALIM_ILS = /* GraphQL */ `
 export const UPLOAD_POALIM_FOREIGN = /* GraphQL */ `
   mutation UploadPoalimForeignTransactions($transactions: [PoalimForeignTransactionInput!]!) {
     uploadPoalimForeignTransactions(transactions: $transactions) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+export const UPLOAD_POALIM_TRANSFER_BENEFICIARIES = /* GraphQL */ `
+  mutation UploadPoalimForeignTransferBeneficiaries(
+    $beneficiaries: [PoalimForeignTransferBeneficiaryInput!]!
+  ) {
+    uploadPoalimForeignTransferBeneficiaries(beneficiaries: $beneficiaries) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+export const UPLOAD_POALIM_TRANSFER_ORDERS = /* GraphQL */ `
+  mutation UploadPoalimForeignTransferOrders($orders: [PoalimForeignTransferOrderInput!]!) {
+    uploadPoalimForeignTransferOrders(orders: $orders) {
       inserted
       skipped
       insertedIds
@@ -423,6 +478,43 @@ export const UPLOAD_OTSAR_CREDITCARD = /* GraphQL */ `
           newValue
         }
       }
+      pendingRestatements {
+        id
+        incomingIndex
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
+    }
+  }
+`;
+
+/** Applies the restatements the user approved: each rewrites its stored row in place. */
+export const APPLY_OTSAR_CREDITCARD_RESTATEMENTS = /* GraphQL */ `
+  mutation ApplyOtsarHahayalCreditCardRestatements(
+    $restatements: [OtsarHahayalCreditCardRestatementInput!]!
+  ) {
+    applyOtsarHahayalCreditCardRestatements(restatements: $restatements) {
+      inserted
+      skipped
+      insertedIds
+      insertedTransactions {
+        id
+        date
+        description
+        amount
+        account
+      }
+      changedTransactions {
+        id
+        changedFields {
+          field
+          oldValue
+          newValue
+        }
+      }
     }
   }
 `;
@@ -624,6 +716,106 @@ export function poalimForeignVars(
       });
     });
   return { transactions } as UploadPoalimForeignTransactionsMutationVariables;
+}
+
+/** `yyyyMMdd` as `yyyy-MM-dd`, or null for anything else. */
+function poalimDateToIso(value: number | null | undefined): string | null {
+  const text = value == null ? '' : String(value);
+  return /^\d{8}$/.test(text)
+    ? `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
+    : null;
+}
+
+/** The text with blanks dropped, or null when nothing is left. */
+function joinText(parts: readonly (string | null | undefined)[], separator: string): string | null {
+  const kept = parts.map(part => part?.trim()).filter(Boolean);
+  return kept.length > 0 ? kept.join(separator) : null;
+}
+
+export function poalimTransferOrdersVars(
+  payload: DecoratedTransferOrders,
+  bankAccount: {
+    bankNumber: number;
+    branchNumber: number;
+    accountNumber: number;
+  },
+): UploadPoalimForeignTransferOrdersMutationVariables {
+  const orders = payload.orders.map(({ summary, details }) => {
+    const order = details?.orderDetailsData;
+    const beneficiary = details?.beneficiaryData;
+    const bank = details?.bankExtraData;
+    return {
+      bankNumber: bankAccount.bankNumber,
+      branchNumber: bankAccount.branchNumber,
+      accountNumber: bankAccount.accountNumber,
+      orderNumber: summary.orderNumber,
+      statusCode: order?.foreignTradeEventStatusCode ?? summary.foreignTradeEventStatusCode,
+      statusDescription: order?.foreignTradeEventStatusDesc ?? summary.foreignTradeEventStatusDesc,
+      beneficiaryName:
+        joinText([beneficiary?.beneficiaryName], '') ?? summary.beneficiaryEnglishName,
+      reference: summary.referenceNumber,
+      amount: summary.eventAmount,
+      currency: summary.currencySwiftCode,
+      transferPurpose: summary.foreignTradeTransferEssenceDescription,
+      beneficiaryBankId: summary.foreignTradeBankId,
+      lastUpdatedAt: summary.formattedLastUpdatingDateTime,
+      eventSerialId: order?.foreignTradeEventSerialId ?? null,
+      eventId: order ? String(order.eventId) : null,
+      debitDate: poalimDateToIso(order?.debitDate),
+      debitCurrency: order?.debitCurrencySwiftDescription ?? null,
+      debitAccountType: order?.debitDetailedAccountTypeDescription ?? null,
+      transferPurposeCode: order?.foreignTradeTransferEssenceCode ?? null,
+      transferMethod: order?.transferMethodDescription ?? null,
+      bankFeeTerms: order?.bankCommissionDescription ?? null,
+      foreignFeeTerms: order?.foreignBankCommissionDescription ?? null,
+      foreignFeeTermsCode: order?.foreignBankCommissionCode ?? null,
+      taxAmount: order?.eventTaxAmount ?? null,
+      paymentDetails: joinText(
+        [
+          order?.paymentDetailsText1,
+          order?.paymentDetailsText2,
+          order?.paymentDetailsText3,
+          order?.paymentDetailsText4,
+        ],
+        '\n',
+      ),
+      beneficiaryId: details?.beneficiaryIdentifierData.foreignTradeBeneficiaryId ?? null,
+      beneficiaryType: order?.beneficiaryTypeDescription ?? null,
+      beneficiaryStreet: joinText(
+        [beneficiary?.streetName ?? beneficiary?.beneficiaryEnglishStreetName1],
+        '',
+      ),
+      beneficiaryBuildingNumber: joinText([beneficiary?.buildingNumber], ''),
+      beneficiaryCity: joinText(
+        [beneficiary?.cityName ?? beneficiary?.beneficiaryEnglishCityName1],
+        '',
+      ),
+      beneficiaryZipCode: joinText([beneficiary?.zipCode], ''),
+      beneficiaryCountry: joinText(
+        [
+          beneficiary?.beneficiaryEnglishCountryDescription ??
+            beneficiary?.beneficiaryEnglishCountryName,
+        ],
+        '',
+      ),
+      beneficiaryAccount: joinText([bank?.accountNumber], ''),
+      beneficiaryBankName: joinText([bank?.englishBankName], ''),
+      beneficiaryBankSwift:
+        joinText([bank?.catenatedSwiftBankCode], '') ?? summary.foreignTradeBankId,
+      beneficiaryBankAddress: joinText(
+        [bank?.bankEnglishStreetName, bank?.bankEnglishCityName],
+        ', ',
+      ),
+      beneficiaryBankCountry: joinText(
+        [bank?.bankEnglishCountryDescription ?? bank?.bankEnglishCountryName],
+        '',
+      ),
+      beneficiaryBankClearingId: joinText([bank?.clearingId], ''),
+      rawSummary: JSON.stringify(summary),
+      rawDetails: details ? JSON.stringify(details) : null,
+    };
+  });
+  return { orders };
 }
 
 export function poalimSwiftVars(
@@ -1357,9 +1549,13 @@ export function otsarForeignVars(
   return { transactions };
 }
 
-export function otsarCreditCardVars(
-  creditCardData: OtsarHahayalCreditCardData[],
-): UploadOtsarHahayalCreditCardTransactionsMutationVariables {
+/**
+ * Returns a plain array (the generated variables type also allows a single object), so that a
+ * pending restatement's `incomingIndex` can be read back against it.
+ */
+export function otsarCreditCardVars(creditCardData: OtsarHahayalCreditCardData[]): {
+  transactions: OtsarHahayalCreditCardTransactionInput[];
+} {
   const transactions = creditCardData.flatMap(({ card, dealGroup, transactions: txns }) =>
     txns.map(t => ({
       resourceId: card.resourceId,
@@ -1497,4 +1693,53 @@ export function toPayoneerTransactionInput(item: PayoneerActivityItem): Payoneer
 
 export function payoneerVars(data: PayoneerData): UploadPayoneerTransactionsMutationVariables {
   return { transactions: data.items.map(toPayoneerTransactionInput) };
+}
+
+// ── Account set-up check ─────────────────────────────────────────────────────
+
+export const SCRAPER_ACCOUNTS_SET_UP = /* GraphQL */ `
+  query ScraperAccountsSetUp($source: ScraperAccountSource!, $accounts: [ScraperAccountInput!]!) {
+    scraperAccountsSetUp(source: $source, accounts: $accounts) {
+      businessId
+      missing {
+        accountNumber
+        accountType
+        reason
+        setUpAs {
+          bankNumber
+          branchNumber
+        }
+      }
+    }
+  }
+`;
+
+export function poalimTransferBeneficiariesVars(
+  payload: HapoalimForeignTransferBeneficiaries,
+  bankAccount: {
+    bankNumber: number;
+    branchNumber: number;
+    accountNumber: number;
+  },
+): UploadPoalimForeignTransferBeneficiariesMutationVariables {
+  const beneficiaries = payload.beneficiariesData.map(beneficiary => ({
+    bankNumber: bankAccount.bankNumber,
+    branchNumber: bankAccount.branchNumber,
+    accountNumber: bankAccount.accountNumber,
+    beneficiaryId: beneficiary.foreignTradeBeneficiaryId,
+    beneficiaryExtensionId: joinText([beneficiary.foreignTradeBeneficiaryExtensionId], ''),
+    name: beneficiary.beneficiaryEnglishName,
+    typeCode: beneficiary.beneficiaryTypeCode,
+    typeDescription: joinText([beneficiary.beneficiaryTypeDescription], ''),
+    relationshipCode: beneficiary.beneficiaryCorporationRelationshipTypeCode,
+    relationshipDescription: joinText([beneficiary.beneficiaryCorporationRelationshipTypeDesc], ''),
+    country: joinText([beneficiary.beneficiaryEnglishCountryDescription], ''),
+    beneficiaryAccount: joinText([beneficiary.accountNumber], ''),
+    bankName: joinText([beneficiary.englishBankName], ''),
+    bankId: joinText([beneficiary.catenatedSwiftBankCode ?? beneficiary.foreignTradeBankId], ''),
+    bankCountry: joinText([beneficiary.bankEnglishCountryDescription], ''),
+    lastTransferDate: poalimDateToIso(beneficiary.lastTransferDate),
+    raw: JSON.stringify(beneficiary),
+  }));
+  return { beneficiaries };
 }

@@ -47,11 +47,21 @@ import { Input } from '@/components/ui/input.js';
 import { ProviderKey, type ProviderCredentialsQuery } from '@/gql/graphql.js';
 import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-credentials.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
+import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useSetDeelCredentials } from '@/hooks/use-set-deel-credentials.js';
 import { useSetProviderBusiness } from '@/hooks/use-set-provider-business.js';
+import { useSetProviderTaxCategories } from '@/hooks/use-set-provider-tax-categories.js';
 
 type StatusEntry = ProviderCredentialsQuery['providerCredentials'][number];
 type CurrentBusiness = StatusEntry['business'];
+type CurrentTaxCategory = StatusEntry['prepaidCreditsTaxCategory'];
+
+const bookkeepingFormSchema = z.object({
+  prepaidCreditsTaxCategoryId: z.string().nullable(),
+  feesTaxCategoryId: z.string().nullable(),
+});
+
+type BookkeepingFormValues = z.infer<typeof bookkeepingFormSchema>;
 
 const businessFormSchema = z.object({
   businessId: z.string().min(1, 'Required'),
@@ -183,6 +193,161 @@ function DeelBusinessDialog({
   );
 }
 
+/** A tax category picker of the bookkeeping dialog; clearing it stops that booking */
+function TaxCategoryField({
+  control,
+  name,
+  label,
+  description,
+  currentTaxCategory,
+  options: taxCategories,
+  disabled,
+}: {
+  control: Control<BookkeepingFormValues>;
+  name: keyof BookkeepingFormValues;
+  label: string;
+  description: string;
+  currentTaxCategory: CurrentTaxCategory;
+  options: Array<{ value: string; label: string }>;
+  disabled: boolean;
+}): ReactElement {
+  // keep the current category selectable (and labelled) while the list loads, or if it's missing
+  const options = useMemo(() => {
+    if (!currentTaxCategory || taxCategories.some(c => c.value === currentTaxCategory.id)) {
+      return taxCategories;
+    }
+    return [{ value: currentTaxCategory.id, label: currentTaxCategory.name }, ...taxCategories];
+  }, [currentTaxCategory, taxCategories]);
+
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{label}</FormLabel>
+          <FormControl>
+            <ComboBox
+              {...field}
+              value={field.value ?? null}
+              data={options}
+              disabled={disabled && options.length === 0}
+              onChange={value => field.onChange(value ?? null)}
+              placeholder="Not booked"
+              clearable
+              clearLabel="Don't book"
+              formPart
+            />
+          </FormControl>
+          <FormDescription>{description}</FormDescription>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+/**
+ * The tax categories the Deel sync books credits to. The tax categories are loaded only while the
+ * dialog is open (dialog content unmounts when closed).
+ */
+function DeelBookkeepingForm({
+  status,
+  onSaved,
+}: {
+  status: StatusEntry;
+  onSaved: () => void;
+}): ReactElement {
+  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
+  const { fetching, setProviderTaxCategories } = useSetProviderTaxCategories();
+
+  const form = useForm<BookkeepingFormValues>({
+    resolver: zodResolver(bookkeepingFormSchema),
+    defaultValues: {
+      prepaidCreditsTaxCategoryId: status.prepaidCreditsTaxCategoryId ?? null,
+      feesTaxCategoryId: status.feesTaxCategoryId ?? null,
+    },
+  });
+
+  async function onSubmit(values: BookkeepingFormValues) {
+    const result = await setProviderTaxCategories({
+      provider: ProviderKey.Deel,
+      taxCategories: {
+        prepaidCreditsTaxCategoryId: values.prepaidCreditsTaxCategoryId,
+        feesTaxCategoryId: values.feesTaxCategoryId,
+      },
+    });
+    if (result) {
+      onSaved();
+    }
+  }
+
+  return (
+    <Form {...form}>
+      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+        <TaxCategoryField
+          control={form.control}
+          name="prepaidCreditsTaxCategoryId"
+          label="Prepaid credits"
+          description="The asset account prepaid Deel credits are held in. A credits purchase is booked to it, and the credits a payment used are booked from it."
+          currentTaxCategory={status.prepaidCreditsTaxCategory}
+          options={selectableTaxCategories}
+          disabled={fetchingTaxCategories}
+        />
+        <TaxCategoryField
+          control={form.control}
+          name="feesTaxCategoryId"
+          label="Deel fees"
+          description="The account of Deel's fees. The Deel-granted credits a payment used are booked to it, as a discount on the fees."
+          currentTaxCategory={status.feesTaxCategory}
+          options={selectableTaxCategories}
+          disabled={fetchingTaxCategories}
+        />
+        <DialogFooter>
+          <Button type="submit" disabled={fetching}>
+            {fetching ? 'Saving…' : 'Save'}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Form>
+  );
+}
+
+function DeelBookkeepingDialog({
+  status,
+  onSuccess,
+}: {
+  status: StatusEntry;
+  onSuccess: () => void;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline">Bookkeeping accounts</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Deel bookkeeping accounts</DialogTitle>
+          <DialogDescription>
+            The Deel sync books the credits of the invoices and payments it records for the first
+            time to these accounts. Credits without an account are not booked: book them by hand.
+          </DialogDescription>
+        </DialogHeader>
+        {/* the form mounts with the dialog, so it opens on the saved values */}
+        <DeelBookkeepingForm
+          status={status}
+          onSaved={() => {
+            setOpen(false);
+            onSuccess();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function DeelCard({
   status,
   onSuccess,
@@ -236,6 +401,12 @@ export function DeelCard({
                 Deel business not set
               </Badge>
             )}
+            <p className="text-sm text-gray-500">
+              Prepaid credits: {status.prepaidCreditsTaxCategory?.name ?? 'not booked'}
+            </p>
+            <p className="text-sm text-gray-500">
+              Deel fees: {status.feesTaxCategory?.name ?? 'not booked'}
+            </p>
           </div>
         ) : (
           <p className="text-sm text-gray-500">Not connected</p>
@@ -245,6 +416,7 @@ export function DeelCard({
         {status ? (
           <DeelBusinessDialog currentBusiness={status.business} onSuccess={onSuccess} />
         ) : null}
+        {status ? <DeelBookkeepingDialog status={status} onSuccess={onSuccess} /> : null}
         {status ? (
           <AlertDialog>
             <AlertDialogTrigger asChild>

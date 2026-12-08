@@ -55,6 +55,8 @@ export default gql`
     chargeIds: [UUID!]
     " cap the number of returned records. defaults to 10000 "
     limit: Int
+    " return the newest records first (invoice date, value date, id descending), so a capped result leaves out the oldest. defaults to false: oldest first "
+    newestFirst: Boolean
   }
 
   " represent atomic movement of funds "
@@ -64,6 +66,24 @@ export default gql`
     ownerId: UUID
     " the charge the record belongs to "
     chargeId: UUID!
+    debitAmount1: FinancialAmount
+    debitAmount2: FinancialAmount
+    creditAmount1: FinancialAmount
+    creditAmount2: FinancialAmount
+    localCurrencyDebitAmount1: FinancialAmount!
+    localCurrencyDebitAmount2: FinancialAmount
+    localCurrencyCreditAmount1: FinancialAmount!
+    localCurrencyCreditAmount2: FinancialAmount
+    invoiceDate: TimelessDate!
+    valueDate: TimelessDate!
+    description: String
+    reference: String
+  }
+
+  " a ledger record as generating the charge's ledger again would write it; it is not stored, so it has no id of its own "
+  type ProposedLedgerRecord {
+    " the stored record this one would replace; null for a record that would be added "
+    replacesRecordId: UUID
     debitAmount1: FinancialAmount
     debitAmount2: FinancialAmount
     creditAmount1: FinancialAmount
@@ -155,9 +175,24 @@ export default gql`
     isValid: Boolean!
     matches: [UUID!]!
     differences: [LedgerRecord!]!
+      @deprecated(
+        reason: "use proposedRecords: each of these carries the id of the stored record it would replace (or an all-zero id), not an id of its own"
+      )
+    " what generating the ledger again would change: a replacement for each stored record that differs, and each record that would be added "
+    proposedRecords: [ProposedLedgerRecord!]!
     errors: [String!]!
     " securities tax categories the tenant has yet to configure to generate this ledger "
     missingSecuritiesTaxCategories: [SecuritiesTaxCategoryKey!]!
+    " financial accounts the ledger books in a currency they have no tax category for "
+    missingFinancialAccountTaxCategories: [MissingFinancialAccountTaxCategory!]!
+  }
+
+  " a financial account with no tax category for a currency the ledger books it in "
+  type MissingFinancialAccountTaxCategory {
+    account: FinancialAccount!
+    currency: Currency!
+    " the business whose accounts list sets the account's tax categories "
+    ownerId: UUID!
   }
 
   " result type for ledger records "

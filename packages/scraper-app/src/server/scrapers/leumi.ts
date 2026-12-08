@@ -61,7 +61,32 @@ export type LeumiCreditCardData = {
   }[];
 };
 
-type LeumiAccount = { accountIndex: number; number: string; branchNumber: number | null };
+type LeumiAccount = {
+  accountIndex: number;
+  number: string;
+  branchNumber: number | null;
+  currencyCode: string | null;
+};
+
+/** An account Leumi listed, before any of its transactions are read. */
+export type LeumiFoundAccount = {
+  accountNumber: string;
+  branchNumber: number | null;
+  kind: 'ils' | 'foreign';
+  /** ISO code; `null` when the bank's code is not one this app knows. */
+  currency: string | null;
+};
+
+export type LeumiFoundCard = { cardLast4: string; relatedAccountNumber: string };
+
+export type LeumiFound = { accounts: LeumiFoundAccount[]; cards: LeumiFoundCard[] };
+
+/**
+ * Called once Leumi has listed the accounts and cards, before any transactions are read. It
+ * may hold the scrape open while the user deals with them, and resolves with the account
+ * numbers and card digits not to fetch: the ones the user ignores.
+ */
+export type LeumiGate = (found: LeumiFound) => Promise<ReadonlySet<string>>;
 
 export type LeumiScraperResult = {
   ilsData: LeumiIlsData[];
@@ -130,6 +155,12 @@ export function leumiCycleDates(from: Date, to: Date): string[] {
   return cycles;
 }
 
+/** A foreign-currency account's currency, from the bank's code; `null` when it isn't known. */
+export function leumiAccountCurrency(bankCode: string | null): string | null {
+  if (bankCode === null) return null;
+  return CURRENCY_BY_BANK_CODE[String(Number(bankCode))] ?? null;
+}
+
 export function leumiChargeCurrency(bankCode: string): string {
   const currency = CURRENCY_BY_BANK_CODE[String(Number(bankCode))];
   if (!currency) {
@@ -144,6 +175,7 @@ export async function scrapeLeumi(
   dateTo: Date,
   headless: boolean,
   emit: (msg: ServerMessage) => void,
+  gate?: LeumiGate,
 ): Promise<LeumiScraperResult> {
   const { leumi, close } = await init({ headless });
 
@@ -165,6 +197,7 @@ export async function scrapeLeumi(
             account.maskedNumber,
             account.maskedParentForeignAccNumber,
           ),
+          currencyCode: account.currencyCode,
         };
       });
     const checking = accountsOf('CheckingAccounts');
@@ -180,10 +213,65 @@ export async function scrapeLeumi(
       })),
     });
 
-    const ilsData: LeumiIlsData[] = [];
-    const creditCardData: LeumiCreditCardData[] = [];
-
+    // Every card first: with the accounts, they are what the gate looks at.
+    const cards: (LeumiFoundCard & { accountIndex: number; cardIndex: number })[] = [];
     for (const account of checking) {
+      const items = unwrap('credit cards', await scraper.getCreditCards(account.accountIndex));
+      // Cards of other issuers only debit this account; the bank has no transactions for them.
+      for (const card of items.CreditCardsItems ?? []) {
+        cards.push({
+          accountIndex: account.accountIndex,
+          cardIndex: card.CardIndex,
+          cardLast4: card.CardLast4Digits,
+          relatedAccountNumber: card.RelatedAccountNumber,
+        });
+      }
+    }
+
+    const skip = gate
+      ? await gate({
+          accounts: [
+            ...checking.map((account): LeumiFoundAccount => ({
+              accountNumber: account.number,
+              branchNumber: account.branchNumber,
+              kind: 'ils',
+              currency: 'ILS',
+            })),
+            ...foreign.map((account): LeumiFoundAccount => ({
+              accountNumber: account.number,
+              branchNumber: account.branchNumber,
+              kind: 'foreign',
+              currency: leumiAccountCurrency(account.currencyCode),
+            })),
+          ],
+          cards: cards.map(({ cardLast4, relatedAccountNumber }) => ({
+            cardLast4,
+            relatedAccountNumber,
+          })),
+        })
+      : new Set<string>();
+    for (const account of [...checking, ...foreign]) {
+      if (!skip.has(account.number)) continue;
+      emit({
+        type: 'task-account-vault-checked',
+        sourceId: creds.id,
+        accountId: leumiProgressId(account.branchNumber, account.number),
+        status: 'ignored',
+      });
+    }
+    for (const card of cards) {
+      if (!skip.has(card.cardLast4)) continue;
+      emit({
+        type: 'task-account-vault-checked',
+        sourceId: creds.id,
+        accountId: card.cardLast4,
+        status: 'ignored',
+      });
+    }
+
+    const ilsData: LeumiIlsData[] = [];
+    for (const account of checking) {
+      if (skip.has(account.number)) continue;
       emit({
         type: 'task-account-txns-fetching',
         sourceId: creds.id,
@@ -203,43 +291,43 @@ export async function scrapeLeumi(
         branchNumber: account.branchNumber,
         transactions: ils.HistoryTransactionsItems ?? [],
       });
+    }
 
-      const cards = unwrap('credit cards', await scraper.getCreditCards(account.accountIndex));
-      // Cards of other issuers only debit this account; the bank has no transactions for them.
-      for (const card of cards.CreditCardsItems ?? []) {
-        const data: LeumiCreditCardData = {
-          cardLast4: card.CardLast4Digits,
-          relatedAccountNumber: card.RelatedAccountNumber,
-          transactions: [],
-        };
-        for (const cycleDate of leumiCycleDates(dateFrom, dateTo)) {
-          const cycle = unwrap(
-            `card cycle ${cycleDate.slice(0, 7)}`,
-            await scraper.getCreditCardTransactions(
-              { accountIndex: account.accountIndex, cardIndex: card.CardIndex },
-              cycleDate,
-            ),
-          );
-          // A cycle with nothing in it comes back without activity.
-          if (!cycle.Activity) continue;
-          for (const table of cycle.Activity.TabNisTransactionItems) {
-            for (const transaction of table.NisTransactionItems) {
-              data.transactions.push({
-                chargeCurrency: 'ILS',
-                tableId: table.TableID,
-                transaction,
-              });
-            }
-          }
-          for (const table of cycle.Activity.TabForeignTransactionItems) {
-            const chargeCurrency = leumiChargeCurrency(table.Currency);
-            for (const transaction of table.ForeignTransactionItems) {
-              data.transactions.push({ chargeCurrency, tableId: table.TableID, transaction });
-            }
+    const creditCardData: LeumiCreditCardData[] = [];
+    for (const card of cards) {
+      if (skip.has(card.cardLast4)) continue;
+      const data: LeumiCreditCardData = {
+        cardLast4: card.cardLast4,
+        relatedAccountNumber: card.relatedAccountNumber,
+        transactions: [],
+      };
+      for (const cycleDate of leumiCycleDates(dateFrom, dateTo)) {
+        const cycle = unwrap(
+          `card cycle ${cycleDate.slice(0, 7)}`,
+          await scraper.getCreditCardTransactions(
+            { accountIndex: card.accountIndex, cardIndex: card.cardIndex },
+            cycleDate,
+          ),
+        );
+        // A cycle with nothing in it comes back without activity.
+        if (!cycle.Activity) continue;
+        for (const table of cycle.Activity.TabNisTransactionItems) {
+          for (const transaction of table.NisTransactionItems) {
+            data.transactions.push({
+              chargeCurrency: 'ILS',
+              tableId: table.TableID,
+              transaction,
+            });
           }
         }
-        creditCardData.push(data);
+        for (const table of cycle.Activity.TabForeignTransactionItems) {
+          const chargeCurrency = leumiChargeCurrency(table.Currency);
+          for (const transaction of table.ForeignTransactionItems) {
+            data.transactions.push({ chargeCurrency, tableId: table.TableID, transaction });
+          }
+        }
       }
+      creditCardData.push(data);
     }
 
     // Last: reading foreign-currency accounts navigates the page away from the account home.
@@ -251,6 +339,7 @@ export async function scrapeLeumi(
           'Leumi lists a foreign-currency account on its activity page that is not among the accounts it reported',
         );
       }
+      if (skip.has(account.number)) continue;
       emit({
         type: 'task-account-txns-fetching',
         sourceId: creds.id,

@@ -6,7 +6,11 @@ import {
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { getRateForCurrency, isCryptoCurrency } from '../helpers/exchange.helper.js';
+import {
+  ExchangeRateNotAvailableError,
+  getRateForCurrency,
+  isCryptoCurrency,
+} from '../helpers/exchange.helper.js';
 import { CryptoExchangeProvider } from './crypto-exchange.provider.js';
 import { FiatExchangeProvider } from './fiat-exchange.provider.js';
 
@@ -77,7 +81,7 @@ export class ExchangeProvider {
     // adjust rate and convert to local default currency if base or quote are not local
     if (baseCurrency !== defaultLocalCurrency || quoteCurrency !== defaultLocalCurrency) {
       if (!rates) {
-        throw new Error(`No exchange rates are stored on or before ${day}`);
+        throw new ExchangeRateNotAvailableError(`No exchange rates are stored on or before ${day}`);
       }
       if (baseCurrency !== defaultLocalCurrency) {
         rate = rate * getRateForCurrency(baseCurrency, rates, defaultLocalCurrency);

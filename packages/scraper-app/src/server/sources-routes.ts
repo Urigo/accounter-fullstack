@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { checkProfileDir } from './profile-dir.js';
 import { getVault, isLocked, updateVault } from './vault-store.js';
 import {
   CalAccountSchema,
@@ -160,6 +161,22 @@ function removeSource(vault: Vault, id: string): Vault | null {
   return { ...vault, [key]: arr.filter(a => a.id !== id) };
 }
 
+/**
+ * A Payoneer source's browser profile folder, as it is stored: checked and made absolute (see
+ * `checkProfileDir`). An empty folder is "no profile" and is dropped. Returns the error message
+ * to answer with instead when the folder is refused.
+ */
+function withCheckedProfileDir(
+  fields: Record<string, unknown>,
+): { fields: Record<string, unknown>; clearProfileDir: boolean } | { error: string } {
+  if (typeof fields.profileDir !== 'string') return { fields, clearProfileDir: false };
+  const { profileDir, ...rest } = fields;
+  if (profileDir.trim() === '') return { fields: rest, clearProfileDir: true };
+  const checked = checkProfileDir(profileDir);
+  if (!checked.ok) return { error: checked.message };
+  return { fields: { ...rest, profileDir: checked.path }, clearProfileDir: false };
+}
+
 function guardLocked(reply: { status(code: number): { send(body: unknown): unknown } }) {
   if (isLocked()) {
     return reply.status(401).send({ error: 'vault-locked' });
@@ -181,7 +198,14 @@ export async function registerSourcesRoutes(app: FastifyInstance): Promise<void>
     const parsed = SourceConfigSchema.safeParse({ ...req.body, id: randomUUID() });
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.issues });
 
-    await updateVault(v => appendSource(v, parsed.data));
+    let source: SourceConfig = parsed.data;
+    if (source.type === 'payoneer') {
+      const checked = withCheckedProfileDir(source);
+      if ('error' in checked) return reply.status(400).send({ error: checked.error });
+      source = checked.fields as SourceConfig;
+    }
+
+    await updateVault(v => appendSource(v, source));
     return collectSources(getVault());
   });
 
@@ -197,7 +221,24 @@ export async function registerSourcesRoutes(app: FastifyInstance): Promise<void>
       const parsed = typeToPatchSchema[found.type].safeParse(req.body);
       if (!parsed.success) return reply.status(400).send({ error: parsed.error.issues });
 
-      await updateVault(v => patchSource(v, found, parsed.data as Record<string, unknown>));
+      let patch = parsed.data as Record<string, unknown>;
+      let clearProfileDir = false;
+      if (found.type === 'payoneer') {
+        const checked = withCheckedProfileDir(patch);
+        if ('error' in checked) return reply.status(400).send({ error: checked.error });
+        ({ fields: patch, clearProfileDir } = checked);
+      }
+
+      await updateVault(v => {
+        const patched = patchSource(v, found, patch);
+        if (!clearProfileDir) return patched;
+        // An emptied folder removes the profile setting rather than keeping the old one.
+        const arr = patched[found.key] as Array<Record<string, unknown>>;
+        const { profileDir: _cleared, ...kept } = arr[found.idx]!;
+        const next = [...arr];
+        next[found.idx] = kept;
+        return { ...patched, [found.key]: next };
+      });
       return collectSources(getVault());
     },
   );

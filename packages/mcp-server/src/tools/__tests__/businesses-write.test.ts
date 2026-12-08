@@ -234,7 +234,10 @@ describe('updateBusinessTool — request', () => {
         email: 'billing@example.com',
         optionalVat: true,
         taxCategoryId: 'tc-1',
-        suggestions: { emails: ['billing@example.com'] },
+        suggestions: {
+          emails: ['billing@example.com'],
+          transactionRules: [{ phrases: ['EXAMPLE', 'INV'] }, { amount: -600 }],
+        },
       },
       client,
     );
@@ -257,7 +260,10 @@ describe('updateBusinessTool — request', () => {
         email: 'billing@example.com',
         optionalVAT: true,
         taxCategory: 'tc-1',
-        suggestions: { emails: ['billing@example.com'] },
+        suggestions: {
+          emails: ['billing@example.com'],
+          transactionRules: [{ phrases: ['EXAMPLE', 'INV'] }, { amount: -600 }],
+        },
       },
     });
     expect(update.headers['x-business-scope']).toBe(B1);

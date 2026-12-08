@@ -11,6 +11,8 @@ const config: CodegenConfig = {
     './packages/client/src/hooks/**/*.ts',
     './packages/client/src/providers/**/*.tsx',
     './packages/client/**/*.graphql.ts',
+    // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
+    '!./packages/client/src/relay/**',
     './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',
@@ -81,6 +83,13 @@ const config: CodegenConfig = {
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
+          BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
+          BankTransferOrder:
+            '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
+          BusinessDetailsFilledFromTransferOrder:
+            '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
+          BusinessDetailsOverrideProposed:
+            '../modules/manual-automations/types.js#BusinessDetailsOverrideProposedProto',
           BankDepositCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           BankFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
@@ -155,7 +164,8 @@ const config: CodegenConfig = {
           IssuedDocumentInfo: '../modules/documents/types.js#IssuedDocumentInfoProto',
           LedgerBalanceUnbalancedEntity: '../shared/types#LedgerBalanceUnbalancedEntityProto',
           LedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
-          Ledger: '../shared/types#LedgerRecordsProto',
+          ProposedLedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
+          Ledger: '../shared/types#LedgerParentProto',
           LtdFinancialEntity: '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
           MiscExpense: '../modules/misc-expenses/types.js#IGetExpensesByChargeIdsResult',
           MonthlyVatCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -195,7 +205,11 @@ const config: CodegenConfig = {
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
+          TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
+          TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          TransferOrderCounterpartyAssigned:
+            '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
           VatReportRecord: '../modules/reports/helpers/vat-report.helper.js#RawVatReportRecord',
           VatReportResult: '../modules/reports/types.js#VatReportResultProto',
@@ -237,16 +251,6 @@ const config: CodegenConfig = {
             output: 'string',
           },
         },
-      },
-    },
-    // Which concrete types each interface and union covers, for the client's normalized cache
-    // (`packages/client/src/providers/urql-cache.ts`): it files an entity under its concrete
-    // type, so it cannot match a fragment on `Charge` without this. Inside the client preset's
-    // output folder, so the same git-ignore rule and `generate:graphql:clear` cover it.
-    'packages/client/src/gql/possible-types.ts': {
-      plugins: ['fragment-matcher'],
-      config: {
-        useExplicitTyping: true,
       },
     },
     'packages/gmail-listener/src/gql/': {

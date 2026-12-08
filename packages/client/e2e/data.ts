@@ -8,8 +8,8 @@
  * name, and nothing else in the database contains it).
  */
 
-/** Page size of the All Charges list (`ALL_CHARGES_PAGE_SIZE`). */
-export const PAGE_SIZE = 100;
+/** How many charges the All Charges list asks for at a time (`CHARGES_WINDOW_SIZE`). */
+export const WINDOW_SIZE = 30;
 
 export type ChargeGroup = {
   /** Free text that selects exactly this group. */
@@ -22,6 +22,11 @@ export type ChargeGroup = {
   /** Tag added to every `taggedEvery`-th charge. */
   tag?: { name: string; every: number };
   /**
+   * A tag the group's counterparty suggests for its charges (the business's suggestion data). The
+   * charges have no tags, so each row offers it, with a button to accept it.
+   */
+  suggestedTag?: string;
+  /**
    * Descriptions of extra charges with no transaction. The server deletes a charge only while
    * nothing is linked to it, so these are the ones a test can delete. With no transaction they
    * have no date: a date filter leaves them out, and a date sort puts them last.
@@ -32,7 +37,7 @@ export type ChargeGroup = {
 const numbered = (prefix: string, count: number, width: number): string[] =>
   Array.from({ length: count }, (_, i) => `${prefix} ${String(i + 1).padStart(width, '0')}`);
 
-/** Over two pages: 150 charges, so page 0 holds 1–100 and page 1 holds 101–150. */
+/** Five windows of the list: 150 charges. */
 export const ACME: ChargeGroup = {
   search: 'acme',
   counterparty: 'Acme Supplies',
@@ -41,7 +46,7 @@ export const ACME: ChargeGroup = {
   tag: { name: 'Office', every: 10 },
 };
 
-/** One page. */
+/** Exactly one window. */
 export const GLOBEX: ChargeGroup = {
   search: 'globex',
   counterparty: 'Globex Media',
@@ -67,7 +72,16 @@ export const EDITABLE: ChargeGroup = {
   empty: ['Editable charge C (empty)'],
 };
 
-export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE] as const;
+/** For the test that accepts a suggested tag, which changes this charge; no other test reads it. */
+export const TAGGABLE: ChargeGroup = {
+  search: 'taggable',
+  counterparty: 'Stark Tooling',
+  descriptions: ['Taggable charge A'],
+  firstDate: '2025-10-01',
+  suggestedTag: 'Tools',
+};
+
+export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE] as const;
 
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);

@@ -1,10 +1,13 @@
 import path from 'node:path';
 import { config as dotenv } from 'dotenv';
+import relay from 'rolldown-plugin-relay';
 import { defineConfig } from 'vite';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { clientBuildEnvDefines } from './build-env.js';
+import { preloadRouteChunks } from './preload-route-chunks.js';
+import { relayCompiler } from './relay-compiler-plugin.js';
 import { splitGraphqlDocuments } from './split-graphql-documents.js';
 
 // Fills `process.env` for `clientBuildEnvDefines`: `packages/client/.env` first, then the root `.env`.
@@ -12,12 +15,26 @@ dotenv({
   path: [`.env`, `../../.env`],
 });
 
+// Relay's documents live under `src/relay` and compile to artifacts next to them (`relay.config.json`).
+const relayArtifacts = path.resolve(import.meta.dirname, './src/relay/__generated__');
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
+    relayCompiler({
+      schema: path.resolve(import.meta.dirname, '../../schema.graphql'),
+      sourceDirectory: path.resolve(import.meta.dirname, './src/relay'),
+      artifactDirectory: relayArtifacts,
+    }),
+    // Swaps each `graphql` tag for an import of its compiled artifact.
+    relay({ artifactDirectory: relayArtifacts }),
     react(),
     tailwindcss(),
     splitGraphqlDocuments(),
+    // All Charges is where the app opens: its chunks download with the page, not after it.
+    preloadRouteChunks([
+      { path: '/charges', module: 'src/relay/all-charges/all-charges-screen.tsx' },
+    ]),
     nodePolyfills({
       include: ['path', 'stream', 'util'],
       exclude: ['http'],
@@ -35,6 +52,13 @@ export default defineConfig({
   resolve: {
     alias: {
       html2canvas: 'html2canvas-pro',
+      // Resolved from source so the client build needs neither the package's `dist` nor its
+      // Node-oriented root entry (which pulls in `iconv-lite`). Mirrored in `tsconfig.json`
+      // `paths` and the root `vitest.config.ts`.
+      '@accounter/shaam6111-generator/code-names': path.resolve(
+        import.meta.dirname,
+        '../shaam6111-generator/src/code-names.ts',
+      ),
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },

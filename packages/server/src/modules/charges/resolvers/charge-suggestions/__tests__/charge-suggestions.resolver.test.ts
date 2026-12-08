@@ -51,7 +51,7 @@ function makeInjector(): Injector {
       },
     ],
     [ChargeTagsProvider, { getTagsByChargeIDLoader: { load: async () => [] } }],
-    [BusinessesProvider, { getAllBusinesses: () => requestBusinesses }],
+    [BusinessesProvider, { getBusinessSuggestionData: () => requestBusinesses }],
     [
       TransactionsProvider,
       {
@@ -132,6 +132,15 @@ describe('missingInfoSuggestions phrase matching', () => {
 
     expect(result).toBeNull();
     expect(loadTagById).not.toHaveBeenCalled();
+    expect(loadTagByName).not.toHaveBeenCalled();
+  });
+
+  it('suggests nothing for a Deel transfer whose business has no suggestion data', async () => {
+    transactionDescriptions = { c1: 'deel payment 12/24' };
+
+    const result = await suggest('c1', makeInjector());
+
+    expect(result).toBeNull();
     expect(loadTagByName).not.toHaveBeenCalled();
   });
 

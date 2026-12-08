@@ -21,10 +21,12 @@ import {
   type SuggestionData,
 } from '../../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { ChargeTagsProvider } from '../../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../../tags/providers/tags.provider.js';
 import { IGetTagsByIDsResult } from '../../../tags/types.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import { suggestTransactionBusinessId } from '../../../transactions/resolvers/transaction-suggestions.resolver.js';
 import { getChargeType } from '../../helpers/charge-type.js';
 import { calculateTotalAmount, getChargeBusinesses } from '../../helpers/common.helper.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
@@ -42,7 +44,7 @@ function previousTenantMonthName(month: '2-digit' | 'long'): string {
 }
 
 type PhraseSuggestion = Pick<SuggestionData, 'description' | 'tags'>;
-type AllBusinesses = Awaited<ReturnType<BusinessesProvider['getAllBusinesses']>>;
+type AllBusinesses = Awaited<ReturnType<BusinessesProvider['getBusinessSuggestionData']>>;
 
 // Keyed by the request's cached business list, so the phrase table is built once per request
 // rather than once per charge (thousands of businesses carry suggestion data).
@@ -218,7 +220,7 @@ const missingInfoSuggestions: Resolver<
     }
 
     const suggestions = getPhraseSuggestions(
-      await injector.get(BusinessesProvider).getAllBusinesses(),
+      await injector.get(BusinessesProvider).getBusinessSuggestionData(),
     );
 
     const transactions = await injector
@@ -454,15 +456,6 @@ const missingInfoSuggestions: Resolver<
           .then(res => (res ? [res] : [])),
       };
     }
-    if (description.includes('deel')) {
-      return {
-        description: 'Laurin Salary',
-        tags: await injector
-          .get(TagsProvider)
-          .getTagByNameLoader.load('business')
-          .then(res => (res ? [res] : [])),
-      };
-    }
     if (description.includes('GITHUB')) {
       const suggested = {
         description: 'GitHub Actions',
@@ -598,8 +591,55 @@ const missingInfoSuggestions: Resolver<
   }
 };
 
+/**
+ * The counterparty suggested for the charge's main transactions that have none: the one business
+ * the transaction suggestions agree on, or null. Fees are left out, as the charge's counterparty
+ * comes from its main transactions.
+ */
+const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggestion'] = async (
+  DbCharge,
+  _,
+  { injector },
+) => {
+  try {
+    const transactions = await injector
+      .get(TransactionsProvider)
+      .transactionsByChargeIDLoader.load(DbCharge.id);
+    const withoutCounterparty = transactions.filter(
+      transaction => !transaction.business_id && !transaction.is_fee,
+    );
+    if (withoutCounterparty.length === 0) {
+      return null;
+    }
+    const businessIds = new Set(
+      await Promise.all(
+        withoutCounterparty.map(transaction =>
+          suggestTransactionBusinessId(injector, transaction.id),
+        ),
+      ),
+    );
+    const [businessId] = businessIds;
+    if (businessIds.size !== 1 || !businessId) {
+      return null;
+    }
+    const counterparty = await injector
+      .get(FinancialEntitiesProvider)
+      .getFinancialEntityByIdLoader.load(businessId);
+    if (!counterparty) {
+      return null;
+    }
+    return {
+      counterparty,
+      transactionIds: withoutCounterparty.map(transaction => transaction.id),
+    };
+  } catch (error) {
+    throw errorSimplifier('Unexpected error fetching the counterparty suggestion', error);
+  }
+};
+
 const commonChargeFields: ChargesModule.ChargeResolvers = {
   missingInfoSuggestions: missingInfoSuggestions as ChargeResolvers['missingInfoSuggestions'],
+  counterpartySuggestion,
 };
 
 export const chargeSuggestionsResolvers: ChargesModule.Resolvers = {

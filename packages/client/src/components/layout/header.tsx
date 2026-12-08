@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Link, useResolvedPath } from 'react-router-dom';
 import { cn } from '../../lib/utils.js';
 import { ROUTES } from '../../router/routes.js';
+import { FollowUpsInbox } from './follow-ups-inbox.js';
 import { MobileSidebar } from './mobile-sidebar.js';
 import { sidelinks } from './sidelinks.js';
 import { UserNav } from './user-nav.js';
@@ -42,6 +43,7 @@ export function Header(): JSX.Element {
           <MobileSidebar />
         </div>
         <div className="flex items-center gap-2">
+          <FollowUpsInbox />
           <UserNav />
         </div>
       </nav>

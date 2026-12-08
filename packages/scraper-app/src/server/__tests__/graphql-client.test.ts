@@ -4,6 +4,7 @@ import { HttpResponse } from 'msw';
 import { graphql } from 'msw/graphql';
 import { createUploadClient } from '../graphql/client.js';
 import { UploadError } from '../graphql/upload-error.js';
+import type { OtsarHahayalCreditCardData } from '../scrapers/otsar-hahayal.js';
 import { makeMaxAccount } from './fixtures/max.js';
 
 const MOCK_URL = 'http://localhost:4000/graphql';
@@ -575,6 +576,129 @@ describe('upload error messages', () => {
     expect(JSON.stringify(error)).not.toContain('"transactions"');
   });
 
+  it('reads the accounts the server says are not set up, and why', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          data: null,
+          errors: [
+            {
+              message: 'Poalim accounts are not set up in Accounter for this business.',
+              extensions: {
+                code: 'ACCOUNT_NOT_SET_UP',
+                accountNumbers: ['111', '222', '333'],
+                accounts: [
+                  { accountNumber: '111', bankNumber: 12, branchNumber: 532, reason: 'NOT_SET_UP' },
+                  { accountNumber: '222', bankNumber: 12, reason: 'NO_BANK_DETAILS' },
+                  {
+                    accountNumber: '333',
+                    bankNumber: 12,
+                    branchNumber: 600,
+                    reason: 'BANK_BRANCH_MISMATCH',
+                    setUpAs: [{ bankNumber: 12, branchNumber: 532 }],
+                  },
+                  // No number: nothing to create.
+                  { accountNumber: null, reason: 'NOT_SET_UP' },
+                ],
+                accountType: 'BANK_ACCOUNT',
+                businessId: 'business-1',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.details).toBe('Code: ACCOUNT_NOT_SET_UP');
+    expect(error.missingAccounts).toEqual({
+      businessId: 'business-1',
+      accounts: [
+        {
+          type: 'BANK_ACCOUNT',
+          number: '111',
+          bankNumber: 12,
+          branchNumber: 532,
+          currencies: [],
+          suggestedName: 'Account 111',
+          reason: 'NOT_SET_UP',
+        },
+        {
+          type: 'BANK_ACCOUNT',
+          number: '222',
+          bankNumber: 12,
+          branchNumber: null,
+          currencies: [],
+          suggestedName: 'Account 222',
+          reason: 'NO_BANK_DETAILS',
+        },
+        {
+          type: 'BANK_ACCOUNT',
+          number: '333',
+          bankNumber: 12,
+          branchNumber: 600,
+          currencies: [],
+          suggestedName: 'Account 333',
+          reason: 'BANK_BRANCH_MISMATCH',
+          setUpAs: [{ bankNumber: 12, branchNumber: 532 }],
+        },
+      ],
+    });
+  });
+
+  it('takes every listed number as not set up when the server sends no reasons', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          errors: [
+            {
+              message: 'not set up',
+              extensions: {
+                code: 'ACCOUNT_NOT_SET_UP',
+                accountNumbers: ['4444'],
+                accountType: 'CREDIT_CARD',
+                businessId: 'business-1',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.missingAccounts?.accounts).toEqual([
+      {
+        type: 'CREDIT_CARD',
+        number: '4444',
+        bankNumber: null,
+        branchNumber: null,
+        currencies: [],
+        suggestedName: 'Card 4444',
+        reason: 'NOT_SET_UP',
+      },
+    ]);
+  });
+
+  it('leaves the missing accounts out when the extensions are not the expected shape', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
+        HttpResponse.json({
+          errors: [
+            {
+              message: 'not set up',
+              // No business: nothing could be linked to.
+              extensions: { code: 'ACCOUNT_NOT_SET_UP', accountNumbers: ['111'] },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const error = await uploadError();
+    expect(error.details).toBe('Code: ACCOUNT_NOT_SET_UP');
+    expect(error.missingAccounts).toBeUndefined();
+  });
+
   it('prefixes the operation name when the server message lacks it', async () => {
     server.use(
       graphql.link(MOCK_URL).mutation('UploadPoalimIlsTransactions', () =>
@@ -606,5 +730,159 @@ describe('upload error messages', () => {
 
     const error = await uploadError();
     expect(error.message).toContain(`Request to the Accounter server at ${MOCK_URL} failed`);
+  });
+});
+
+describe('accountsSetUp', () => {
+  it('asks for the source and accounts, and returns what the server says is missing', async () => {
+    let variables: unknown;
+    server.use(
+      graphql.link(MOCK_URL).query('ScraperAccountsSetUp', ({ variables: v }) => {
+        variables = v;
+        return HttpResponse.json({
+          data: {
+            scraperAccountsSetUp: {
+              businessId: 'business-1',
+              missing: [
+                {
+                  accountNumber: '111',
+                  accountType: 'BANK_ACCOUNT',
+                  reason: 'NO_BANK_DETAILS',
+                  setUpAs: null,
+                },
+              ],
+            },
+          },
+        });
+      }),
+    );
+
+    const result = await client().accountsSetUp('LEUMI', [
+      { accountNumber: '111', accountType: 'BANK_ACCOUNT' },
+    ]);
+
+    expect(variables).toEqual({
+      source: 'LEUMI',
+      accounts: [{ accountNumber: '111', accountType: 'BANK_ACCOUNT' }],
+    });
+    expect(result.missing).toEqual([
+      { accountNumber: '111', accountType: 'BANK_ACCOUNT', reason: 'NO_BANK_DETAILS', setUpAs: null },
+    ]);
+  });
+});
+
+describe('Otsar HaHayal credit-card restatements', () => {
+  const card = { resourceId: 'res-1', maskedPan: '1234', cardType: 1 };
+  const deal = (name: string, date: string) => ({
+    date,
+    chargeDate: '2026-02-10',
+    name,
+    dealAmount: 10,
+    chargeAmount: 10,
+    notes: '',
+    walletType: 0,
+    chargeCurrency: 'ILS',
+    dealCurrency: 'ILS',
+    counter: 0,
+  });
+  // Two groups, so the index the server answers with runs across the flattened upload.
+  const creditCardData = [
+    { card, dealGroup: 'localDeals', transactions: [deal('SHOP A', '2026-01-01')] },
+    {
+      card,
+      dealGroup: 'dollarDeals',
+      transactions: [deal('SHOP B', '2026-01-02'), deal('SHOP C LTD', '2026-01-03')],
+    },
+  ] as unknown as OtsarHahayalCreditCardData[];
+
+  it('returns each pending restatement with the uploaded transaction it pairs with', async () => {
+    const changedFields = [{ field: 'name', oldValue: 'SHOP C', newValue: 'SHOP C LTD' }];
+    server.use(
+      graphql
+        .link(MOCK_URL)
+        .mutation('UploadOtsarHahayalCreditCardTransactions', () =>
+          HttpResponse.json({
+            data: {
+              uploadOtsarHahayalCreditCardTransactions: {
+                ...MOCK_RESULT,
+                pendingRestatements: [{ id: 'stored-1', incomingIndex: 2, changedFields }],
+              },
+            },
+          }),
+        ),
+    );
+
+    const result = await client().uploadOtsarCreditCard(creditCardData);
+
+    expect(result.inserted).toBe(MOCK_RESULT.inserted);
+    expect(result.pendingRestatements).toEqual([
+      {
+        id: 'stored-1',
+        changedFields,
+        restatement: {
+          storedId: 'stored-1',
+          transaction: expect.objectContaining({
+            name: 'SHOP C LTD',
+            maskedPan: '1234',
+            dealGroup: 'dollarDeals',
+          }),
+        },
+      },
+    ]);
+  });
+
+  it('treats a missing pendingRestatements as none', async () => {
+    server.use(
+      graphql.link(MOCK_URL).mutation('UploadOtsarHahayalCreditCardTransactions', () =>
+        HttpResponse.json({
+          data: {
+            uploadOtsarHahayalCreditCardTransactions: { ...MOCK_RESULT, pendingRestatements: null },
+          },
+        }),
+      ),
+    );
+
+    const result = await client().uploadOtsarCreditCard(creditCardData);
+    expect(result.pendingRestatements).toEqual([]);
+  });
+
+  it('applies the approved restatements', async () => {
+    let variables: unknown;
+    server.use(
+      graphql
+        .link(MOCK_URL)
+        .mutation('ApplyOtsarHahayalCreditCardRestatements', ({ variables: v }) => {
+          variables = v;
+          return HttpResponse.json({
+            data: { applyOtsarHahayalCreditCardRestatements: MOCK_RESULT },
+          });
+        }),
+    );
+    const restatements = [
+      {
+        storedId: 'stored-1',
+        transaction: {
+          resourceId: 'res-1',
+          maskedPan: '1234',
+          cardType: 1,
+          dealGroup: 'localDeals',
+          date: '2026-01-01',
+          chargeDate: '2026-02-10',
+          name: 'SHOP A',
+          dealAmount: 10,
+          chargeAmount: 10,
+          notes: '',
+          walletType: 0,
+          chargeCurrency: 'ILS',
+          dealCurrency: 'ILS',
+          counter: 0,
+        },
+      },
+    ];
+
+    const result = await client().applyOtsarCreditCardRestatements(restatements);
+
+    expect(variables).toEqual({ restatements });
+    expect(result).toEqual(MOCK_RESULT);
   });
 });

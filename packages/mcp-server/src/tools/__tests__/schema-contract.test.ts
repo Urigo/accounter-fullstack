@@ -7,6 +7,7 @@ import {
   CHARGE_SORT_FIELDS,
   CHARGE_TYPES,
   chargeFiltersInput,
+  MISSING_CHARGE_INFO,
   UNSUPPORTED_UPSTREAM_CHARGE_FILTER_FIELDS,
 } from '../charge-filters.js';
 import { SEARCH_CHARGES_FILTER_ALIASES, searchChargesTool } from '../charges.js';
@@ -18,6 +19,23 @@ import {
 import { KNOWN_CHARGE_TYPENAMES } from '../entity-shapes.js';
 import { LIST_BUSINESSES_FILTER_ALIASES, listBusinessesInput } from '../lookups.js';
 import { BILLING_CYCLES, PRODUCTS, SUBSCRIPTION_PLANS } from '../contracts-write.js';
+import {
+  ADMIN_CONTEXT_OMITTED_FIELDS,
+  adminContextOutputField,
+  UPDATE_ADMIN_CONTEXT_MUTATION,
+  updateAdminContextTool,
+} from '../admin-context-write.js';
+import {
+  createFinancialAccountTool,
+  FINANCIAL_ACCOUNT_TYPES,
+  PRIVATE_OR_BUSINESS_TYPES,
+} from '../financial-accounts-write.js';
+import {
+  createMiscExpenseTool,
+  UPDATE_MISC_EXPENSE_FIELD_ALIASES,
+  updateMiscExpenseTool,
+} from '../misc-expenses-write.js';
+import { createTaxCategoryTool } from '../tax-categories-write.js';
 import { transactionFiltersInput } from '../transaction-details.js';
 
 /**
@@ -61,12 +79,12 @@ function typeBlock(schema: string, name: string): string {
 /**
  * Field names of an `input` type in `schema.graphql`.
  *
- * Descriptions inside the block are `"""` strings that never contain braces, so
- * the non-greedy body match is safe; the field match is anchored to the start of
- * a line to skip words inside those descriptions.
+ * The block runs to the `}` that opens a line: a brace inside it (a `@deprecated` reason quoting
+ * an input object, as `AdminContextInput` has) never does. The field match is anchored to the
+ * start of a line to skip words inside descriptions.
  */
 function inputFields(schema: string, name: string): string[] {
-  const match = schema.match(new RegExp(`^input ${name} \\{([^}]*)\\}`, 'm'));
+  const match = schema.match(new RegExp(`^input ${name} \\{([\\s\\S]*?)^\\}`, 'm'));
   if (!match) throw new Error(`input ${name} not found in schema.graphql`);
   const fields = [...match[1]!.matchAll(/^\s{2}(\w+):/gm)].map(field => field[1]!);
   // A regex that stops matching would make every coverage check below pass
@@ -304,7 +322,86 @@ describe('tool inputs cover the upstream filter inputs', () => {
     };
     expect([...CHARGE_TYPES].sort()).toEqual(enumValues('ChargeType').sort());
     expect([...ACCOUNTANT_STATUSES].sort()).toEqual(enumValues('AccountantStatus').sort());
+    expect([...MISSING_CHARGE_INFO].sort()).toEqual(enumValues('MissingChargeInfo').sort());
     expect([...CHARGE_SORT_FIELDS].sort()).toEqual(enumValues('ChargeSortByField').sort());
     expect([...DOCUMENT_TYPES].sort()).toEqual(enumValues('DocumentType').sort());
+  });
+});
+
+/**
+ * The account-setup tools mirror their upstream inputs field for field, so a field added upstream
+ * should fail here rather than be silently unreachable through the tool.
+ */
+describe('account-setup tools match their upstream inputs', () => {
+  const toolFields = (shape: Record<string, unknown>) =>
+    Object.keys(shape).filter(field => field !== 'memberBusinessId');
+
+  it('accounter_create_tax_category exposes every InsertTaxCategoryInput field', () => {
+    expect(toolFields(createTaxCategoryTool.inputSchema.shape).sort()).toEqual(
+      inputFields(loadSchema(), 'InsertTaxCategoryInput').sort(),
+    );
+  });
+
+  it('accounter_create_financial_account exposes every CreateFinancialAccountInput field', () => {
+    const schema = loadSchema();
+    const shape = createFinancialAccountTool.inputSchema.shape;
+    // `ownerId` is the write target, not an input.
+    expect([...toolFields(shape), 'ownerId'].sort()).toEqual(
+      inputFields(schema, 'CreateFinancialAccountInput').sort(),
+    );
+    expect(Object.keys(shape.bankAccountDetails.unwrap().shape).sort()).toEqual(
+      inputFields(schema, 'BankAccountInsertInput').sort(),
+    );
+    expect([...FINANCIAL_ACCOUNT_TYPES].sort()).toEqual(
+      enumValues(schema, 'FinancialAccountType').sort(),
+    );
+    expect([...PRIVATE_OR_BUSINESS_TYPES].sort()).toEqual(
+      enumValues(schema, 'PrivateOrBusinessType').sort(),
+    );
+  });
+
+  it('accounter_update_admin_context exposes every AdminContextInput field it does not omit', () => {
+    expect(
+      [...toolFields(updateAdminContextTool.inputSchema.shape), ...ADMIN_CONTEXT_OMITTED_FIELDS].sort(),
+    ).toEqual(inputFields(loadSchema(), 'AdminContextInput').sort());
+  });
+
+  it('accounter_update_admin_context reads every field it sets back off the result', () => {
+    const resultFields = typeBlock(loadSchema(), 'AdminContextInfo');
+    for (const field of toolFields(updateAdminContextTool.inputSchema.shape)) {
+      const outputField = adminContextOutputField(field);
+      expect(resultFields, `AdminContextInfo has no ${outputField}`).toMatch(
+        new RegExp(`^\\s+${outputField}:`, 'm'),
+      );
+      expect(UPDATE_ADMIN_CONTEXT_MUTATION, `the mutation does not select ${outputField}`).toMatch(
+        new RegExp(`^\\s+${outputField}\\b`, 'm'),
+      );
+    }
+  });
+});
+
+/**
+ * The misc expense writes mirror their upstream inputs field for field, so a field added upstream
+ * fails here rather than going silently unreachable through the tools. The ids the tools take
+ * besides the input (`chargeId`, and the update's `miscExpenseId`) are mutation arguments.
+ */
+describe('misc expense write tools match their upstream inputs', () => {
+  const inputKeys = (shape: Record<string, unknown>, nonInput: readonly string[]) =>
+    Object.keys(shape).filter(field => field !== 'memberBusinessId' && !nonInput.includes(field));
+
+  it('accounter_create_misc_expense exposes every InsertMiscExpenseInput field', () => {
+    expect(inputKeys(createMiscExpenseTool.inputSchema.shape, ['chargeId']).sort()).toEqual(
+      inputFields(loadSchema(), 'InsertMiscExpenseInput').sort(),
+    );
+  });
+
+  it('accounter_update_misc_expense exposes every UpdateMiscExpenseInput field', () => {
+    const aliases: Record<string, string> = { ...UPDATE_MISC_EXPENSE_FIELD_ALIASES };
+    const expected = inputFields(loadSchema(), 'UpdateMiscExpenseInput').map(
+      field => aliases[field] ?? field,
+    );
+    expect(
+      inputKeys(updateMiscExpenseTool.inputSchema.shape, ['chargeId', 'miscExpenseId']).sort(),
+    ).toEqual(expected.sort());
   });
 });

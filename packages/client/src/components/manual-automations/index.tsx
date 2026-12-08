@@ -1,4 +1,4 @@
-import { useContext, useMemo, type ReactElement, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
 import { Link } from 'react-router-dom';
 import { ManualAutomationStep, ManualAutomationStepState } from '../../gql/graphql.js';
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';
+import { useUpdateBusiness } from '../../hooks/use-update-business.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { ConfirmationModal } from '../common/modals/confirmation-modal.js';
@@ -29,8 +30,11 @@ import { canRunManualAutomations } from './manual-automations-access.js';
 import {
   groupAutomationEvents,
   summarizeAutomationEvents,
+  type AssignedCounterparty,
   type AutomationStepView,
+  type BusinessDetailsOverride,
   type DeelCharge,
+  type FilledBusinessDetails,
   type FilledDebitDate,
   type FlaggedFee,
   type ManualAutomationsRunEvent,
@@ -133,7 +137,9 @@ function StepCard({
             <AlertDescription>
               <ul className="list-disc pl-4">
                 {step.errors.map(error => (
-                  <li key={error}>{error}</li>
+                  <li key={error} className="whitespace-pre-wrap">
+                    {error}
+                  </li>
                 ))}
               </ul>
             </AlertDescription>
@@ -149,12 +155,18 @@ function StepCard({
   );
 }
 
-function MergedChargesTable({ merges }: { merges: MergedCharges[] }): ReactElement {
+function MergedChargesTable({
+  merges,
+  referenceHeader = 'Reference',
+}: {
+  merges: MergedCharges[];
+  referenceHeader?: string;
+}): ReactElement {
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Reference</TableHead>
+          <TableHead>{referenceHeader}</TableHead>
           <TableHead>Charge</TableHead>
           <TableHead>Date</TableHead>
           <TableHead>Amount</TableHead>
@@ -237,6 +249,148 @@ function DeelChargesTable({ charges }: { charges: DeelCharge[] }): ReactElement 
   );
 }
 
+const MATCH_REASON_LABELS: Record<AssignedCounterparty['reason'], string> = {
+  ACCOUNT_HISTORY: 'Same beneficiary account as an earlier transfer',
+  SAVED_BENEFICIARY: 'Saved beneficiary set to this business',
+  SAVED_BENEFICIARY_HISTORY: 'Same saved beneficiary as an earlier transfer',
+  NAME_HISTORY: 'Same beneficiary name as an earlier transfer',
+  NAME: 'Business name',
+  PHRASE: 'Business suggestion phrase',
+};
+
+function AssignedCounterpartiesTable({ rows }: { rows: AssignedCounterparty[] }): ReactElement {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Date</TableHead>
+          <TableHead>Amount</TableHead>
+          <TableHead>Beneficiary</TableHead>
+          <TableHead>Counterparty</TableHead>
+          <TableHead>Matched by</TableHead>
+          <TableHead>Charge</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => (
+          <TableRow key={row.transaction.id}>
+            <TableCell>{formatDate(row.transaction.eventDate)}</TableCell>
+            <TableCell>{row.transaction.amount.formatted}</TableCell>
+            <TableCell className="max-w-80 truncate" title={row.beneficiaryName}>
+              {row.beneficiaryName}
+            </TableCell>
+            <TableCell>{row.counterparty.name}</TableCell>
+            <TableCell>{MATCH_REASON_LABELS[row.reason]}</TableCell>
+            <TableCell>
+              <ChargeLink chargeId={row.transaction.chargeId}>Open</ChargeLink>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function FilledBusinessDetailsTable({ rows }: { rows: FilledBusinessDetails[] }): ReactElement {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Business</TableHead>
+          <TableHead>Address</TableHead>
+          <TableHead>Country</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => (
+          <TableRow key={row.business.id}>
+            <TableCell>{row.business.name}</TableCell>
+            <TableCell>
+              {[row.address, [row.zipCode, row.city].filter(Boolean).join(' ')]
+                .filter(Boolean)
+                .join(', ')}
+            </TableCell>
+            <TableCell>{row.country}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+type AddressDetails = BusinessDetailsOverride['current'];
+
+/** "Street 1, 12345 City · USA", leaving out the parts it lacks. */
+function formatAddressDetails(details: AddressDetails): string {
+  const line = [details.address, [details.zipCode, details.city].filter(Boolean).join(' ')]
+    .filter(Boolean)
+    .join(', ');
+  return [line, details.country].filter(Boolean).join(' · ') || '—';
+}
+
+type ApplyState = 'applying' | 'applied' | 'failed';
+
+function BusinessDetailsOverridesTable({
+  rows,
+  onApply,
+}: {
+  rows: BusinessDetailsOverride[];
+  /** Writes the bank's details over the business's own; resolves to whether it worked */
+  onApply?: (row: BusinessDetailsOverride) => Promise<boolean>;
+}): ReactElement {
+  const [states, setStates] = useState<Record<string, ApplyState>>({});
+  const apply = async (row: BusinessDetailsOverride) => {
+    if (!onApply) return;
+    setStates(current => ({ ...current, [row.business.id]: 'applying' }));
+    const applied = await onApply(row).catch(() => false);
+    setStates(current => ({ ...current, [row.business.id]: applied ? 'applied' : 'failed' }));
+  };
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Business</TableHead>
+          <TableHead>Now</TableHead>
+          <TableHead>From the bank</TableHead>
+          <TableHead />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => {
+          const state = states[row.business.id];
+          return (
+            <TableRow key={row.business.id}>
+              <TableCell>{row.business.name}</TableCell>
+              <TableCell className="text-muted-foreground">
+                {formatAddressDetails(row.current)}
+              </TableCell>
+              <TableCell>{formatAddressDetails(row.proposed)}</TableCell>
+              <TableCell className="text-right">
+                {state === 'applied' ? (
+                  <span className="text-sm text-muted-foreground">Replaced</span>
+                ) : (
+                  onApply && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={state === 'applying'}
+                      onClick={() => void apply(row)}
+                    >
+                      {state === 'applying' && <Spinner />}
+                      {state === 'failed' ? 'Retry' : 'Replace'}
+                    </Button>
+                  )
+                )}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
 function TransactionsTable({
   rows,
   debitDateHeader,
@@ -281,7 +435,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, fill missing credit card debit dates, and pull Deel documents';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -293,6 +447,8 @@ type ManualAutomationsViewProps = {
   adminBusinessId?: string | null;
   /** False when the server would refuse the run; the screen then explains instead of offering it. */
   canRun?: boolean;
+  /** Replaces a business's details with the ones its bank transfer order has; resolves to success */
+  onApplyBusinessDetails?: (row: BusinessDetailsOverride) => Promise<boolean>;
 };
 
 /** The manual automations screen, driven by props, so its states can be rendered without a server. */
@@ -302,12 +458,41 @@ export function ManualAutomationsView({
   onRun,
   adminBusinessId,
   canRun = true,
+  onApplyBusinessDetails,
 }: ManualAutomationsViewProps): ReactElement {
-  const { steps, flaggedFees, mergedCharges, filledDebitDates, deelCharges } = useMemo(
-    () => groupAutomationEvents(events),
-    [events],
-  );
+  const {
+    steps,
+    flaggedFees,
+    mergedCharges,
+    swiftMerges,
+    transferDocumentMerges,
+    assignedCounterparties,
+    filledBusinessDetails,
+    businessDetailsOverrides,
+    filledDebitDates,
+    deelCharges,
+    deelPaymentMerges,
+  } = useMemo(() => groupAutomationEvents(events), [events]);
   const hasRun = running || events.length > 0;
+  const deelNotConfiguredHint = (
+    <>
+      Deel isn&apos;t connected for this business.
+      {adminBusinessId && (
+        <>
+          {' '}
+          <Link
+            to={{
+              pathname: ROUTES.BUSINESSES.DETAIL(adminBusinessId),
+              search: '?tab=admin-config',
+            }}
+            className="text-primary hover:underline"
+          >
+            Connect it in Admin Config
+          </Link>
+        </>
+      )}
+    </>
+  );
 
   if (!canRun) {
     return (
@@ -362,6 +547,49 @@ export function ManualAutomationsView({
             <MergedChargesTable merges={mergedCharges} />
           </StepCard>
           <StepCard
+            title="SWIFT fees merged into their transfers"
+            step={steps[ManualAutomationStep.MergeSwiftCharges]}
+            itemsCount={swiftMerges.length}
+          >
+            <MergedChargesTable merges={swiftMerges} referenceHeader="SWIFT reference" />
+          </StepCard>
+          <StepCard
+            title="Counterparties set from bank transfer orders"
+            step={steps[ManualAutomationStep.AssignTransferOrderCounterparties]}
+            itemsCount={assignedCounterparties.length}
+          >
+            <AssignedCounterpartiesTable rows={assignedCounterparties} />
+          </StepCard>
+          <StepCard
+            title="Invoices merged into the bank transfers that paid them"
+            step={steps[ManualAutomationStep.MergeTransferOrderDocuments]}
+            itemsCount={transferDocumentMerges.length}
+          >
+            <MergedChargesTable merges={transferDocumentMerges} referenceHeader="Invoice number" />
+          </StepCard>
+          <StepCard
+            title="Business addresses filled from bank transfer orders"
+            step={steps[ManualAutomationStep.FillBusinessDetailsFromTransferOrders]}
+            itemsCount={filledBusinessDetails.length + businessDetailsOverrides.length}
+          >
+            {filledBusinessDetails.length > 0 && (
+              <FilledBusinessDetailsTable rows={filledBusinessDetails} />
+            )}
+            {businessDetailsOverrides.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm text-muted-foreground">
+                  These businesses already have an address or country that differs from the bank
+                  transfer order that paid them. Nothing was changed: replace the ones the bank has
+                  right.
+                </p>
+                <BusinessDetailsOverridesTable
+                  rows={businessDetailsOverrides}
+                  onApply={onApplyBusinessDetails}
+                />
+              </div>
+            )}
+          </StepCard>
+          <StepCard
             title="Credit card debit dates filled"
             step={steps[ManualAutomationStep.FillCreditcardDebitDates]}
             itemsCount={filledDebitDates.length}
@@ -372,27 +600,17 @@ export function ManualAutomationsView({
             title="Deel documents pulled"
             step={steps[ManualAutomationStep.FetchDeelDocuments]}
             itemsCount={deelCharges.length}
-            notConfiguredHint={
-              <>
-                Deel isn&apos;t connected for this business.
-                {adminBusinessId && (
-                  <>
-                    {' '}
-                    <Link
-                      to={{
-                        pathname: ROUTES.BUSINESSES.DETAIL(adminBusinessId),
-                        search: '?tab=admin-config',
-                      }}
-                      className="text-primary hover:underline"
-                    >
-                      Connect it in Admin Config
-                    </Link>
-                  </>
-                )}
-              </>
-            }
+            notConfiguredHint={deelNotConfiguredHint}
           >
             <DeelChargesTable charges={deelCharges} />
+          </StepCard>
+          <StepCard
+            title="Bank transfers merged into their Deel payments"
+            step={steps[ManualAutomationStep.MergeDeelPaymentCharges]}
+            itemsCount={deelPaymentMerges.length}
+            notConfiguredHint={deelNotConfiguredHint}
+          >
+            <MergedChargesTable merges={deelPaymentMerges} referenceHeader="Deel payment" />
           </StepCard>
         </div>
       ) : (
@@ -412,12 +630,27 @@ export function ManualAutomationsView({
 
 export function ManualAutomations(): ReactElement {
   const { running, events, runJobs } = useRunManualAutomations();
+  const { updateBusiness } = useUpdateBusiness();
   const { userContext } = useContext(UserContext);
+  const applyBusinessDetails = async (row: BusinessDetailsOverride): Promise<boolean> => {
+    const updated = await updateBusiness({
+      businessId: row.business.id,
+      ownerId: row.ownerId,
+      fields: {
+        address: row.proposed.address,
+        city: row.proposed.city,
+        zipCode: row.proposed.zipCode,
+        country: row.proposed.country ?? undefined,
+      },
+    });
+    return !!updated;
+  };
   return (
     <ManualAutomationsView
       running={running}
       events={events}
       onRun={() => void runJobs()}
+      onApplyBusinessDetails={applyBusinessDetails}
       adminBusinessId={userContext?.context.adminBusinessId}
       canRun={canRunManualAutomations(userContext?.context)}
     />

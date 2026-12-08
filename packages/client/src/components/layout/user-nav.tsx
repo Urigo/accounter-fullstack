@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type JSX } from 'react';
+import { lazy, Suspense, useContext, useEffect, useState, type JSX } from 'react';
 import { Building2, CircleCheckBig, FileDown, KeyRound, Shield, User2Icon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
@@ -8,9 +8,6 @@ import { UserContext } from '../../providers/index.js';
 import { getBusinessScopeIds, setBusinessScope } from '../../providers/urql.js';
 import { ROUTES } from '../../router/routes.js';
 import { LogoutButton } from '../common/buttons/logout-button.js';
-import { MultiSelect } from '../common/inputs/multi-select.js';
-import { BalanceChargeModal } from '../common/modals/balance-charge-modal.js';
-import { SyncDocumentsModal } from '../common/modals/sync-green-invoice-documents-modal.js';
 import { Tooltip } from '../common/tooltip.js';
 import { canRunManualAutomations } from '../manual-automations/manual-automations-access.js';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar.js';
@@ -23,6 +20,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
+
+// Loaded when first opened: they bring the form and date-picker stack, which would otherwise be in
+// the first bundle every screen loads.
+const SyncDocumentsModal = lazy(() =>
+  import('../common/modals/sync-green-invoice-documents-modal.js').then(m => ({
+    default: m.SyncDocumentsModal,
+  })),
+);
+const BalanceChargeModal = lazy(() =>
+  import('../common/modals/balance-charge-modal.js').then(m => ({ default: m.BalanceChargeModal })),
+);
+// The business picker's searchable list (cmdk) is loaded apart from the first bundle too. The menu
+// content is force-mounted, so it still loads right after the first render, just not ahead of it.
+const MultiSelect = lazy(() =>
+  import('../common/inputs/multi-select.js').then(m => ({ default: m.MultiSelect })),
+);
 
 /** Same businesses in the same order. Order counts: the server picks the write target by it. */
 function sameBusinessIds(a: string[], b: string[]): boolean {
@@ -167,15 +180,17 @@ export function UserNav(): JSX.Element | null {
                 <span className="text-xs text-muted-foreground">Business scope</span>
               </DropdownMenuLabel>
               <div className="px-2 pb-1">
-                <MultiSelect
-                  options={businessOptions}
-                  defaultValue={selectedBusinessIds}
-                  onValueChange={setSelectedBusinessIds}
-                  onOpenChange={applyBusinessScopeOnClose}
-                  placeholder="All businesses"
-                  maxCount={2}
-                  className="text-xs"
-                />
+                <Suspense fallback={<div className="h-10 rounded-md border" />}>
+                  <MultiSelect
+                    options={businessOptions}
+                    defaultValue={selectedBusinessIds}
+                    onValueChange={setSelectedBusinessIds}
+                    onOpenChange={applyBusinessScopeOnClose}
+                    placeholder="All businesses"
+                    maxCount={2}
+                    className="text-xs"
+                  />
+                </Suspense>
               </div>
               <DropdownMenuSeparator />
             </>
@@ -241,12 +256,15 @@ export function UserNav(): JSX.Element | null {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <SyncDocumentsModal close={closeModal} opened={openModal === 'pull-documents'} />
-
-      <BalanceChargeModal
-        open={openModal === 'balance-charge'}
-        onOpenChange={open => (open ? setOpenModal('balance-charge') : closeModal())}
-      />
+      <Suspense fallback={null}>
+        {openModal === 'pull-documents' && <SyncDocumentsModal close={closeModal} opened />}
+        {openModal === 'balance-charge' && (
+          <BalanceChargeModal
+            open
+            onOpenChange={open => (open ? setOpenModal('balance-charge') : closeModal())}
+          />
+        )}
+      </Suspense>
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { init } from '@accounter/modern-poalim-scraper';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
+import type { SourceGate } from '../source-gate.js';
 import type { OtsarHahayalAccountSchema } from '../vault.js';
 
 export type OtsarHahayalCreds = z.infer<typeof OtsarHahayalAccountSchema>;
@@ -71,18 +72,24 @@ export async function scrapeOtsarHahayal(
   dateTo: Date,
   headless: boolean,
   emit: (msg: ServerMessage) => void,
+  /**
+   * Called as soon as each kind of account is listed, before its transactions are read: it may
+   * hold the scrape while the user approves them, and the ones the user ignores are not read.
+   */
+  gate?: SourceGate,
 ): Promise<OtsarHahayalScraperResult> {
   const { otsarHahayal, close } = await init({ headless });
-  const scraper = await otsarHahayal(
-    { userCode: creds.userCode, password: creds.password },
-    {
-      fromDate: dateFrom.toISOString(),
-      toDate: dateTo.toISOString(),
-      headless,
-    },
-  );
+  let scraper: Scraper | undefined;
 
   try {
+    scraper = await otsarHahayal(
+      { userCode: creds.userCode, password: creds.password },
+      {
+        fromDate: dateFrom.toISOString(),
+        toDate: dateTo.toISOString(),
+      },
+    );
+
     const { data: accounts } = await scraper.getAccounts();
     if (!accounts || accounts.length === 0) {
       return { ilsData: [], foreignData: [], creditCardData: [] };
@@ -98,10 +105,28 @@ export async function scrapeOtsarHahayal(
       })),
     });
 
+    const ignoredAccounts = gate
+      ? await gate([
+          {
+            sourceType: 'otsar-hahayal',
+            payload: accounts.map((a: Account) => ({ account: a.account, branch: a.branch })),
+          },
+        ])
+      : new Set<string>();
+
     // ILS transactions per account
     const ilsData: OtsarHahayalIlsData[] = [];
     for (const account of accounts) {
       const accountId = `${account.branch}-${account.account}`;
+      if (ignoredAccounts.has(accountId)) {
+        emit({
+          type: 'task-account-vault-checked',
+          sourceId: creds.id,
+          accountId,
+          status: 'ignored',
+        });
+        continue;
+      }
       emit({
         type: 'task-account-txns-fetching',
         sourceId: creds.id,
@@ -123,8 +148,27 @@ export async function scrapeOtsarHahayal(
       }
     }
 
-    // Foreign transactions
-    const foreignData: ForeignAccountData[] = await scraper.foreignTransactions();
+    // Foreign transactions: one call reads every foreign account, so ignored ones are dropped
+    // after it.
+    const allForeignData: ForeignAccountData[] = await scraper.foreignTransactions();
+    const foreignIds = allForeignData.map(d => ({
+      account: `${String(d.metadata.account)}-${d.metadata.subAccount}`,
+      branch: String(d.metadata.branch),
+    }));
+    const ignoredForeign =
+      gate && foreignIds.length > 0
+        ? await gate([{ sourceType: 'otsar-hahayal', payload: foreignIds }])
+        : new Set<string>();
+    const foreignData = allForeignData.filter((foreignAccount, i) => {
+      if (!ignoredForeign.has(`${foreignIds[i]!.branch}-${foreignIds[i]!.account}`)) return true;
+      emit({
+        type: 'task-account-vault-checked',
+        sourceId: creds.id,
+        accountId: `${foreignAccount.metadata.branch}-${foreignAccount.metadata.account}-${foreignAccount.metadata.subAccount}`,
+        status: 'ignored',
+      });
+      return false;
+    });
     for (const foreignAccount of foreignData) {
       const accountId = `${foreignAccount.metadata.branch}-${foreignAccount.metadata.account}-${foreignAccount.metadata.subAccount}`;
       emit({
@@ -139,8 +183,25 @@ export async function scrapeOtsarHahayal(
     const creditCardData: OtsarHahayalCreditCardData[] = [];
     const { data: creditCardsResponse } = await scraper.getCreditCards();
     if (creditCardsResponse?.cards?.length) {
+      const ignoredCards = gate
+        ? await gate([
+            {
+              sourceType: 'otsar-hahayal-credit-card',
+              payload: creditCardsResponse.cards.map(card => ({ card })),
+            },
+          ])
+        : new Set<string>();
       const billingMonths = monthsBetween(dateFrom, dateTo);
       for (const card of creditCardsResponse.cards) {
+        if (ignoredCards.has(card.maskedPan)) {
+          emit({
+            type: 'task-account-vault-checked',
+            sourceId: creds.id,
+            accountId: card.maskedPan,
+            status: 'ignored',
+          });
+          continue;
+        }
         for (const month of billingMonths) {
           const { data: billingPeriod } = await scraper.getCreditCardTransactions(
             { resourceId: card.resourceId, cardType: card.cardType, debitDay: card.debitDay },
@@ -163,7 +224,10 @@ export async function scrapeOtsarHahayal(
 
     return { ilsData, foreignData, creditCardData };
   } finally {
-    await scraper.close();
-    await close();
+    try {
+      await scraper?.close();
+    } finally {
+      await close();
+    }
   }
 }

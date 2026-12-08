@@ -1,6 +1,6 @@
-// The charge fields a charge mutation hands back, so the client learns the charge's new state from
-// the mutation result instead of refetching it by id (#4481). The client cache
-// (providers/urql-cache.ts) writes them onto the charge, and every table showing it updates.
+// The charge fields a charge mutation hands back, so a client can learn the charge's new state
+// from the mutation result instead of refetching it by id (#4481). Nothing reads them yet: the
+// urql screens have no cache to write them into, and they refetch the row.
 //
 // They are the fields a charges-table row shows as soon as it loads, `ChargesTableRowFields`
 // (components/charges/charges-table.tsx): one fragment per cell. The row's `@defer`red parts, the

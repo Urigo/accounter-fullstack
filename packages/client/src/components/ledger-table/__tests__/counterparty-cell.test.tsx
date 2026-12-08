@@ -1,31 +1,11 @@
-import { act, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { type ReactElement } from 'react';
+import { describe, expect, it } from 'vitest';
+import { renderWithRouter } from '@/test-utils/render-with-router.js';
 import { CounterpartyCell } from '../counterparty-cell.js';
 
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 describe('ledger counterparty cell', () => {
-  let container: HTMLDivElement;
-  let root: Root;
-
-  beforeEach(() => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-  });
-
-  afterEach(() => {
-    act(() => root.unmount());
-    container.remove();
-  });
-
   function render(element: ReactElement): HTMLAnchorElement[] {
-    act(() => {
-      root.render(<MemoryRouter>{element}</MemoryRouter>);
-    });
-    return [...container.querySelectorAll('a')];
+    return [...renderWithRouter(element).container.querySelectorAll('a')];
   }
 
   it('links a business account to its business page', () => {
