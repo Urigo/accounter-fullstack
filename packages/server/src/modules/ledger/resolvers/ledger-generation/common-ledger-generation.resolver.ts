@@ -22,6 +22,7 @@ import type { currency } from '../../../transactions/types.js';
 import {
   getExchangeDates,
   isRefundCharge,
+  isZeroAmountDocument,
   ledgerEntryFromBalanceCancellation,
   ledgerEntryFromDocument,
   ledgerEntryFromMainTransaction,
@@ -196,7 +197,7 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
 
       // for each invoice - generate accounting ledger entry
       const documentsEntriesPromises = relevantDocuments.map(async document => {
-        if (!documentsTaxCategoryId) {
+        if (!documentsTaxCategoryId || isZeroAmountDocument(document)) {
           return;
         }
 

@@ -210,6 +210,7 @@ function makeInjector(options: {
   disposals?: unknown[];
   depreciationRecords?: unknown[];
   miscExpenses?: unknown[];
+  documents?: unknown[];
 }): Injector {
   return makeMockInjector(
     new Map<unknown, unknown>([
@@ -235,7 +236,8 @@ function makeInjector(options: {
         DocumentsProvider,
         {
           getDocumentsByChargeIdLoader: {
-            load: async () => [{ id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE' }],
+            load: async () =>
+              options.documents ?? [{ id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE' }],
           },
         },
       ],
@@ -369,6 +371,48 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForCommonCharge (TZ=%s)', ti
         valueDate: DAY,
       }),
     ]);
+  });
+
+  it('skips a zero-amount invoice instead of failing the charge', async () => {
+    // a $1,000 invoice paid in full, next to a $0 invoice (a fee waived or covered by credits)
+    vi.mocked(ledgerEntryFromDocument).mockClear();
+    vi.mocked(ledgerEntryFromDocument).mockResolvedValue(
+      invoiceEntry({ currency: Currency.Usd, amount: 1000, rate: 3.6 }),
+    );
+    const injector = makeInjector({
+      documents: [
+        { id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 1000 },
+        { id: 'zero-invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 0 },
+      ],
+      transactions: [payment({ currency: Currency.Usd, amount: '-1000' })],
+      rates: [[Currency.Usd, DAY, 3.6]],
+    });
+
+    const { records, balance, errors } = await generate(injector);
+
+    expect(errors).toEqual([]);
+    expect(balance?.isBalanced).toBe(true);
+    expect(vi.mocked(ledgerEntryFromDocument).mock.calls.map(([, document]) => document.id)).toEqual(
+      ['invoice'],
+    );
+    expect(records.filter(record => record.description === 'invoice')).toHaveLength(1);
+  });
+
+  it('still books an invoice whose amount is missing, so its error is reported', async () => {
+    // `null` is a missing amount, not a zero one: `ledgerEntryFromDocument` reports it
+    vi.mocked(ledgerEntryFromDocument).mockClear();
+    vi.mocked(ledgerEntryFromDocument).mockResolvedValue(
+      invoiceEntry({ currency: Currency.Usd, amount: 1000, rate: 3.6 }),
+    );
+    const injector = makeInjector({
+      documents: [{ id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: null }],
+      transactions: [payment({ currency: Currency.Usd, amount: '-1000' })],
+      rates: [[Currency.Usd, DAY, 3.6]],
+    });
+
+    await generate(injector);
+
+    expect(ledgerEntryFromDocument).toHaveBeenCalledTimes(1);
   });
 
   function assetPurchase(depreciationRecords: unknown[]) {
