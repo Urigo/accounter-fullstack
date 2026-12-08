@@ -24,7 +24,8 @@
 #   PROD_DUMP_SSLMODE     default verify-full (checks the server certificate against the image's
 #                         system CAs). Anything weaker is refused unless PROD_DUMP_HOST is local
 #                         (localhost, 127.0.0.1, ::1, host.docker.internal), for testing the script
-#   PROD_DUMP_PG_IMAGE    default postgres:18-alpine (its major must be >= the server's)
+#   PROD_DUMP_PG_IMAGE    default PG_CLIENT_IMAGE below, postgres:18-alpine pinned by digest (its
+#                         major must be >= the server's; pin a digest if you override it)
 #   ACCOUNTER_BACKUPS_DIR default ~/accounter-backups (must be outside the repo)
 #
 # The restore target is always the local dev container from docker/docker-compose.dev.yml; this
@@ -37,6 +38,9 @@ umask 077
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/docker/docker-compose.dev.yml"
 COPY_NAME_PATTERN='^accounter_prod_[0-9]{8}_[0-9]{4}$'
+# Pinned by digest, not a tag: this image receives the production password and every row, and a
+# tag can be moved to other code. Renovate updates the digest (renovate.json, customManagers).
+PG_CLIENT_IMAGE="postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
 
 die() {
   echo "error: $*" >&2
@@ -138,7 +142,7 @@ cmd_fetch() {
   : "${PROD_DUMP_USER:?set PROD_DUMP_USER}"
   local port="${PROD_DUMP_PORT:-5432}"
   local sslmode="${PROD_DUMP_SSLMODE:-verify-full}"
-  local image="${PROD_DUMP_PG_IMAGE:-postgres:18-alpine}"
+  local image="${PROD_DUMP_PG_IMAGE:-$PG_CLIENT_IMAGE}"
   local backups_dir="${ACCOUNTER_BACKUPS_DIR:-$HOME/accounter-backups}"
 
   # Without certificate verification, anyone on the network path can pose as the server, relay the
@@ -266,6 +270,6 @@ case "${1:-}" in
   drop) cmd_drop "${2:-}" ;;
   --keep-dump) cmd_fetch 1 ;;
   "") cmd_fetch 0 ;;
-  -h | --help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
   *) die "unknown argument '$1' (try --help)" ;;
 esac

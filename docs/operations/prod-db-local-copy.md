@@ -22,8 +22,8 @@ server, and delete the temporary server afterwards, since it bills like a full o
 ## Prerequisites
 
 - Docker running. The script brings up the local dev database from `docker/docker-compose.dev.yml`
-  itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, so no local
-  Postgres client is needed.
+  itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, pinned by
+  digest in the script (`PG_CLIENT_IMAGE`), so no local Postgres client is needed.
 - Your public IP allowed through the production server's firewall, under a rule named after you and
   the day, so a forgotten one is easy to find and trace:
 
@@ -51,15 +51,15 @@ history. The script hands it to the Postgres client containers through a tempora
 only you can read and that is deleted as soon as the dump finishes (or the run fails). It never
 appears on a command line or in a container's environment (`docker inspect`).
 
-| Variable                | Required | What                                                                                      |
-| ----------------------- | -------- | ----------------------------------------------------------------------------------------- |
-| `PROD_DUMP_HOST`        | yes      | Production server host (`<server>.postgres.database.azure.com`)                           |
-| `PROD_DUMP_DB`          | yes      | Production database name                                                                  |
-| `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below                                            |
-| `PROD_DUMP_PORT`        | no       | Default `5432`                                                                            |
-| `PROD_DUMP_SSLMODE`     | no       | Default `verify-full`. Anything weaker is refused for a remote host; see below            |
-| `PROD_DUMP_PG_IMAGE`    | no       | Default `postgres:18-alpine`. Its major version must be at least the server's             |
-| `ACCOUNTER_BACKUPS_DIR` | no       | Where the dump is written. Default `~/accounter-backups`. The script refuses the repo dir |
+| Variable                | Required | What                                                                                                                        |
+| ----------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `PROD_DUMP_HOST`        | yes      | Production server host (`<server>.postgres.database.azure.com`)                                                             |
+| `PROD_DUMP_DB`          | yes      | Production database name                                                                                                    |
+| `PROD_DUMP_USER`        | yes      | The read-only `accounter_dump` role; see below                                                                              |
+| `PROD_DUMP_PORT`        | no       | Default `5432`                                                                                                              |
+| `PROD_DUMP_SSLMODE`     | no       | Default `verify-full`. Anything weaker is refused for a remote host; see below                                              |
+| `PROD_DUMP_PG_IMAGE`    | no       | Default: the script's pinned `postgres:18-alpine`. Its major must be at least the server's. Pin a digest if you override it |
+| `ACCOUNTER_BACKUPS_DIR` | no       | Where the dump is written. Default `~/accounter-backups`. The script refuses the repo dir                                   |
 
 ### Certificate verification
 
@@ -97,7 +97,7 @@ granting `BYPASSRLS` to the app's role: both switch off tenant isolation for the
 The server admin creates it once. Connect as the admin, with the certificate checked:
 
 ```sh
-docker run --rm -it postgres:18-alpine psql \
+docker run --rm -it postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411 psql \
   "host=<server>.postgres.database.azure.com dbname=<database> user=<admin-user> sslmode=verify-full sslrootcert=system"
 ```
 
@@ -239,7 +239,7 @@ database or anything else.
 | `… is subject to row-level security`                                                 | The role is tenant-scoped. Use the `accounter_dump` role (see [Which role](#which-role)).                                                                                                                            |
 | `certificate verify failed` or `server certificate for "…" does not match host name` | `PROD_DUMP_HOST` must be the server's own name (`<server>.postgres.database.azure.com`), not an IP or an alias. If it is, the certificate is not what Azure serves: stop and find out why before going on.           |
 | `permission denied for table …` (or schema, or sequence)                             | `accounter_dump` was set up with the per-schema grants and cannot read that object, for example a table created by a role other than the one that ran `ALTER DEFAULT PRIVILEGES`. Grant `SELECT` on it as its owner. |
-| `pg_dump: error: server version mismatch`                                            | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine`.                                                                                                               |
+| `pg_dump: error: server version mismatch`                                            | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine@<digest>`, with the digest from `docker buildx imagetools inspect postgres:<major>-alpine`.                     |
 | `pg_restore` warns about extensions or roles                                         | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                                                              |
 | `the local db port is published on a non-loopback address`                           | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                                                     |
 | `run this from an interactive terminal`                                              | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                                                         |
