@@ -31,6 +31,7 @@ import type {
   IInsertDocumentsParams,
   IUpdateDocumentParams,
 } from '../../documents/types.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 import { DeelContractsProvider } from '../providers/deel-contracts.provider.js';
@@ -256,6 +257,145 @@ export function getDeelDocumentType(status: string): DocumentType {
   return DocumentType.Invoice;
 }
 
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/** The services Deel bills its own fees under, by breakdown contract type */
+const FEE_SERVICES: Readonly<Record<string, string>> = {
+  payment_processing_fee: 'Payment processing fee',
+  eor_management_fee: 'EOR management fee',
+  ic_contract_fees: 'Contractor fees',
+};
+
+/** Whether a Deel invoice is one of Deel's own fees, by its billing type or its payment row */
+function isDeelFeeInvoice(
+  match: Pick<
+    DeelInvoiceMatch,
+    'billing_type' | 'breakdown_contract_type' | 'breakdown_contractor_employee_name'
+  >,
+): boolean {
+  return (
+    match.billing_type === 'FEE' ||
+    isFeeContractType(match.breakdown_contract_type) ||
+    /\bfees?\b/i.test(match.breakdown_contractor_employee_name)
+  );
+}
+
+/**
+ * What a Deel invoice bills for. A fee's payment row names the fee ("Deel platform fee",
+ * "IC contract fees - (<contract id>)"), which is used without the contract id; a fee without such
+ * a name goes by its contract type.
+ */
+function describeDeelService(match: DeelInvoiceMatch): string {
+  if (isCreditsPurchase(match)) {
+    return 'Prepaid credits';
+  }
+  if (match.billing_type === 'RESERVE') {
+    return 'Deposit';
+  }
+  if (isDeelFeeInvoice(match)) {
+    const feeName = match.breakdown_contractor_employee_name
+      .replace(/\s*-\s*\(.*\)\s*$/, '')
+      .trim();
+    if (/\bfees?\b/i.test(feeName)) {
+      return feeName;
+    }
+    return FEE_SERVICES[match.breakdown_contract_type] ?? 'Deel fees';
+  }
+  if (match.breakdown_contract_type === 'eor') {
+    return 'Payroll';
+  }
+  return 'Work';
+}
+
+/** The worker a payment row names, without the word "Deel" (EOR rows read "Deel <name>") */
+function breakdownWorkerName(match: DeelInvoiceMatch): string | null {
+  if (isCreditsPurchase(match) || isDeelFeeInvoice(match)) {
+    return null;
+  }
+  const name = match.breakdown_contractor_employee_name
+    .replace(/\bdeel\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return name || null;
+}
+
+/**
+ * The description of a Deel invoice's document: `<worker> - <service> for <Month YYYY>`, for
+ * example `Alice Example - Work for October 2025` or `Alice Example - EOR management fee for
+ * October 2025`.
+ *
+ * - The worker is the one the invoice's payment row names. A fee's row names the fee instead, and
+ *   an invoice without a payment has no row, so for those it is `workerName`, the worker of the
+ *   invoice's contract. A prepaid credits purchase, and an invoice with no worker either way (a
+ *   fee billed on no contract), is `<service> for <Month YYYY>`.
+ * - The service is what the invoice bills: a worker's `Work` (`Payroll` for an employer-of-record
+ *   employee), a fee by its name, a `Deposit` or `Prepaid credits`. Deel's invoice API carries no
+ *   description of its own.
+ * - The month is the one the invoice was issued in, on the tenant's calendar.
+ */
+export function getDeelDocumentDescription(
+  match: DeelInvoiceMatch,
+  workerName: string | null = null,
+): string {
+  // a credits purchase is no worker's, whatever contract it carries
+  const name = isCreditsPurchase(match)
+    ? null
+    : (breakdownWorkerName(match) ?? (workerName?.trim() || null));
+  const issuedOn = instantToTimelessDate(new Date(match.issued_at));
+  const [year, month] = issuedOn.split('-').map(Number);
+  const description = `${describeDeelService(match)} for ${MONTH_NAMES[month - 1]} ${year}`;
+  return name ? `${name} - ${description}` : description;
+}
+
+/**
+ * The name of the worker of a Deel invoice's contract: the name of the worker's business, or the
+ * contractor name Deel gave for a contract still linked to the tenant's Deel business (see
+ * `validateContracts`). Null for an invoice without a contract, or one whose worker is unknown; a
+ * failed lookup is logged and is null too, as the name only describes the document.
+ */
+export async function getDeelContractWorkerName(
+  injector: Injector,
+  contractId: string | null,
+  deelBusinessId: string,
+): Promise<string | null> {
+  if (!contractId) {
+    return null;
+  }
+  try {
+    const worker = await injector
+      .get(DeelContractsProvider)
+      .getEmployeeByContractIdLoader.load(contractId);
+    if (!worker) {
+      return null;
+    }
+    if (worker.business_id && worker.business_id !== deelBusinessId) {
+      const business = await injector
+        .get(FinancialEntitiesProvider)
+        .getFinancialEntityByIdLoader.load(worker.business_id);
+      if (business?.name) {
+        return business.name;
+      }
+    }
+    return worker.contractor_name || null;
+  } catch (error) {
+    console.warn(`Could not find the worker of Deel contract ${contractId}: ${error}`);
+    return null;
+  }
+}
+
 /** A Deel invoice's document, before the charge it is recorded on is known */
 export type DeelInvoiceDocument = Omit<IInsertDocumentsParams['documents'][number], 'chargeId'>;
 
@@ -278,7 +418,16 @@ export async function prepareDeelInvoiceDocument(
     // upload file to cloudinary
     const fileUrlsPromise = uploadToCloudinary(injector, file);
 
-    const [{ fileUrl, imageUrl }, fileHash] = await Promise.all([fileUrlsPromise, fileHashPromise]);
+    const workerNamePromise =
+      isCreditsPurchase(match) || breakdownWorkerName(match)
+        ? Promise.resolve(null)
+        : getDeelContractWorkerName(injector, match.contract_id, deelBusinessId);
+
+    const [{ fileUrl, imageUrl }, fileHash, workerName] = await Promise.all([
+      fileUrlsPromise,
+      fileHashPromise,
+      workerNamePromise,
+    ]);
 
     return {
       ownerId,
@@ -299,7 +448,7 @@ export async function prepareDeelInvoiceDocument(
       allocationNumber: null,
       exchangeRateOverride: null,
       fileHash,
-      description: match.breakdown_contractor_employee_name,
+      description: getDeelDocumentDescription(match, workerName),
       // the Deel invoice ID: `getDocumentsByDeelInvoiceIdLoader` finds an invoice's documents by it
       remarks: match.id,
     };
