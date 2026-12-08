@@ -20,7 +20,6 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import {
   IUploadAmexTransactionsParams,
   IUploadCalTransactionsParams,
-  IUploadCurrencyRatesParams,
   IUploadDiscountTransactionsParams,
   IUploadIsracardTransactionsParams,
   IUploadMaxTransactionsParams,
@@ -637,19 +636,35 @@ export function validateIsracardAmexTransactions<
   });
 }
 
+/** The currencies of `CurrencyRateInput`, one field each */
+export const CURRENCY_RATE_INPUT_FIELDS = [
+  'usd',
+  'eur',
+  'gbp',
+  'cad',
+  'jpy',
+  'aud',
+  'sek',
+] as const;
+
+/** One rate per date and currency; missing and non-positive rates are dropped */
 export function validateRates(
   rates: readonly CurrencyRateInput[],
-): IUploadCurrencyRatesParams['rates'] {
-  return rates.map(r => ({
-    exchangeDate: r.exchangeDate,
-    usd: r.usd,
-    eur: r.eur,
-    gbp: r.gbp,
-    cad: r.cad,
-    jpy: r.jpy,
-    aud: r.aud,
-    sek: r.sek,
-  }));
+): { exchangeDate: TimelessDateString; currency: string; rate: number }[] {
+  return rates.flatMap(r =>
+    CURRENCY_RATE_INPUT_FIELDS.flatMap(field => {
+      const rate = r[field];
+      return rate != null && rate > 0
+        ? [
+            {
+              exchangeDate: r.exchangeDate as TimelessDateString,
+              currency: field.toUpperCase(),
+              rate,
+            },
+          ]
+        : [];
+    }),
+  );
 }
 
 /** A JSON text from the scraper, checked to parse; null stays null. */
