@@ -7,6 +7,7 @@ import {
   Shaam6111ReportScreenDocument,
   type Shaam6111ReportScreenQuery,
 } from '../../../../gql/graphql.js';
+import { parseUuidParam } from '../../../../helpers/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { Card, CardContent, CardHeader } from '../../../ui/card.js';
 import { Shaam6111Filters } from './shaam-6111-filters.js';
@@ -39,13 +40,6 @@ function parseYearParam(value: string | null): string | undefined {
   return value && /^(19|20)\d{2}$/.test(value) ? value : undefined;
 }
 
-/** A `?businessId=` value, when it is shaped like a UUID. */
-function parseBusinessIdParam(value: string | null): string | undefined {
-  return value && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value)
-    ? value
-    : undefined;
-}
-
 export function Shaam6111Report() {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -55,7 +49,7 @@ export function Shaam6111Report() {
   // latest closed year.
   const selectedYear = parseYearParam(searchParams.get('year')) ?? getShaam6111AvailableYears()[0];
   const referenceYear = parseYearParam(searchParams.get('referenceYear'));
-  const selectedBusiness = parseBusinessIdParam(searchParams.get('businessId'));
+  const selectedBusiness = parseUuidParam(searchParams.get('businessId'));
 
   const updateSearchParam = useCallback(
     (key: 'referenceYear' | 'businessId', value?: string) => {
