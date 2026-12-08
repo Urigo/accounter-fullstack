@@ -23,6 +23,7 @@ import {
   ChargesFilters,
   useChargesFilter,
 } from '../../components/charges/charges-filters/index.js';
+import { Tooltip } from '../../components/common/tooltip.js';
 import { PageLayout } from '../../components/layout/page-layout.js';
 import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert.js';
@@ -30,6 +31,7 @@ import { Button } from '../../components/ui/button.js';
 import { LoadingOverlay } from '../../components/ui/overlay.js';
 import type { ChargeFilter } from '../../gql/graphql.js';
 import { isObjectEmpty } from '../../helpers/form.js';
+import { useHeightVariable } from '../../hooks/use-height-variable.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { getRelayEnvironment, RelayProvider } from '../environment.js';
 import { noteFetched, wasSentRecently } from '../network.js';
@@ -86,6 +88,12 @@ const AllChargesScreen = (): ReactElement => {
   const isFilterApplied = !isObjectEmpty(filter);
 
   const [attempt, setAttempt] = useState(0);
+  // The list's toolbar and column header read the filters' height, so it is set on the element
+  // holding both the filters and the list.
+  const stickyStack = useRef<HTMLDivElement | null>(null);
+  const filtersHeight = useHeightVariable('--charges-filters-height', stickyStack);
+  const [listActions, setListActions] = useState<HTMLElement | null>(null);
+  const expandLabel = isAllOpened ? 'Collapse all charges' : 'Expand all charges';
 
   // The filters and the list's actions sit above the list, so the footer bar has nothing to show.
   useEffect(() => {
@@ -94,42 +102,67 @@ const AllChargesScreen = (): ReactElement => {
 
   return (
     <PageLayout title="All Charges" description="Manage charges">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        {/* The list loads more as it is scrolled, so the bar has no pager. */}
-        <ChargesFilters
-          filter={filter}
-          setFilter={setFilter}
-          activePage={0}
-          setPage={noPage}
-          initiallyOpened={!isFilterApplied}
-          variant="bar"
-        />
-        <Button variant="outline" size="sm" onClick={(): void => setIsAllOpened(i => !i)}>
-          {isAllOpened ? <PanelTopClose className="size-4" /> : <PanelTopOpen className="size-4" />}
-          {isAllOpened ? 'Collapse all' : 'Expand all'}
-        </Button>
-      </div>
-      {isFilterApplied ? (
-        // A list that failed to load says so in place, with a way to try again. A new filter
-        // clears it too.
-        <ErrorBoundary
-          resetKeys={[filter]}
-          onReset={() => setAttempt(current => current + 1)}
-          fallbackRender={ListError}
+      {/* The filters, the list's toolbar and its column header all stick to the top as the list
+          scrolls, one below the other. Each passes its height down, as a CSS variable, to the
+          next one's offset. */}
+      <div ref={stickyStack} className="flex flex-col">
+        <div
+          ref={filtersHeight}
+          className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 bg-gray-100 py-2"
         >
-          <Suspense fallback={<AccounterBarSpinner className="self-center" />}>
-            <FilteredCharges
-              filter={filter}
-              attempt={attempt}
-              rowSelection={rowSelection}
-              onRowSelectionChange={setRowSelection}
-              isAllOpened={isAllOpened}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      ) : (
-        <span>Please apply filters</span>
-      )}
+          {/* The list loads more as it is scrolled, so the bar has no pager. */}
+          <ChargesFilters
+            filter={filter}
+            setFilter={setFilter}
+            activePage={0}
+            setPage={noPage}
+            initiallyOpened={!isFilterApplied}
+            variant="bar"
+          />
+          <div className="flex items-center gap-2">
+            {/* The list puts its CSV download here: it knows which charges are loaded and
+                selected. */}
+            <div ref={setListActions} className="contents" />
+            <Tooltip content={expandLabel} asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={expandLabel}
+                aria-pressed={isAllOpened}
+                onClick={(): void => setIsAllOpened(i => !i)}
+              >
+                {isAllOpened ? (
+                  <PanelTopClose className="size-4" />
+                ) : (
+                  <PanelTopOpen className="size-4" />
+                )}
+              </Button>
+            </Tooltip>
+          </div>
+        </div>
+        {isFilterApplied ? (
+          // A list that failed to load says so in place, with a way to try again. A new filter
+          // clears it too.
+          <ErrorBoundary
+            resetKeys={[filter]}
+            onReset={() => setAttempt(current => current + 1)}
+            fallbackRender={ListError}
+          >
+            <Suspense fallback={<AccounterBarSpinner className="self-center" />}>
+              <FilteredCharges
+                filter={filter}
+                attempt={attempt}
+                rowSelection={rowSelection}
+                onRowSelectionChange={setRowSelection}
+                isAllOpened={isAllOpened}
+                actionsContainer={listActions}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        ) : (
+          <span>Please apply filters</span>
+        )}
+      </div>
     </PageLayout>
   );
 };
@@ -156,6 +189,8 @@ type FilteredChargesProps = {
   rowSelection: RowSelectionState;
   onRowSelectionChange: React.Dispatch<React.SetStateAction<RowSelectionState>>;
   isAllOpened: boolean;
+  /** Where the list puts its actions that sit in the screen's filters bar. */
+  actionsContainer: HTMLElement | null;
   /** Receives the list's handle while it is mounted. */
   onListHandle?: (handle: ChargesListHandle | null) => void;
 };
