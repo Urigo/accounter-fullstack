@@ -43,6 +43,12 @@ describe('getBillingTypeUpdates', () => {
     ]);
   });
 
+  it('stores a deposit without rerouting it', () => {
+    expect(getBillingTypeUpdates([invoice('a', 'RESERVE')], byId(record('a', null)))).toEqual([
+      { invoiceId: 'a', billingType: 'RESERVE', reroutedDocumentId: null },
+    ]);
+  });
+
   it('skips a record already up to date, and an invoice that is not recorded', () => {
     expect(
       getBillingTypeUpdates(
