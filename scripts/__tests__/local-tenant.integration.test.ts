@@ -37,9 +37,15 @@ const TENANT_GRANTS = [
   { table: 'tax_categories', privileges: 'INSERT, SELECT' },
   { table: 'user_context', privileges: 'INSERT, SELECT' },
   { table: 'businesses_admin', privileges: 'INSERT, UPDATE, SELECT' },
-  { table: 'business_users', privileges: 'INSERT, SELECT' },
+  { table: 'business_users', privileges: 'INSERT, SELECT, DELETE' },
   { table: 'api_keys', privileges: 'INSERT, UPDATE, SELECT' },
-  { table: 'audit_logs', privileges: 'INSERT' },
+  { table: 'audit_logs', privileges: 'INSERT, UPDATE, SELECT' },
+  // What --rotate-owner moves to the new owner id.
+  { table: 'invitations', privileges: 'UPDATE, SELECT' },
+  { table: 'user_permission_overrides', privileges: 'UPDATE, SELECT' },
+  { table: 'dynamic_report_comments', privileges: 'UPDATE, SELECT' },
+  { table: 'dynamic_report_template_snapshots', privileges: 'UPDATE, SELECT' },
+  { table: 'dynamic_report_threads', privileges: 'UPDATE, SELECT' },
 ];
 
 const environment = {
@@ -67,8 +73,17 @@ function input(overrides: Partial<LocalTenantInput> = {}): LocalTenantInput {
     governmentId: '000000000',
     registrationDate: '2024-01-01',
     rotateApiKey: false,
+    rotateOwner: false,
     ...overrides,
   };
+}
+
+/** The server's dev-auth lookup of `X-Dev-Auth: <userId>`, on this connection. */
+function authenticateDevUser(client: PoolClient, userId: string) {
+  return handleDevBypassAuth(
+    { query: (text: string, params?: unknown[]) => client.query(text, params) } as never,
+    userId,
+  );
 }
 
 /** The server's API key authentication, on this connection. */
@@ -227,4 +242,102 @@ describe('yarn local:tenant (writeTenant)', () => {
       expect(await ownersOf(client, first.businessId)).toHaveLength(1);
       expect(await activeKeyCount(client, first.businessId)).toBe(1);
     }));
+
+  describe('--rotate-owner', () => {
+    it('gives the owner a new random id, moves what the old one held, and retires it', () =>
+      withTestTransaction(pool, async client => {
+        const args = input();
+        const first = await writeTenant(client, args);
+        const oldId = first.ownerUserId;
+        // Something that cascades with the membership, and something the old id wrote.
+        const { rows: permissions } = await client.query<{ id: string }>(
+          `SELECT id FROM accounter_schema.permissions ORDER BY id LIMIT 1`,
+        );
+        await client.query(
+          `INSERT INTO accounter_schema.user_permission_overrides
+             (user_id, business_id, permission_id, grant_type)
+           VALUES ($1, $2, $3, 'grant')`,
+          [oldId, first.businessId, permissions[0].id],
+        );
+
+        const rotated = await writeTenant(client, { ...args, rotateOwner: true });
+
+        expect(rotated.created).toBe(false);
+        expect(rotated.businessId).toBe(first.businessId);
+        expect(rotated.replacedOwnerUserId).toBe(oldId);
+        expect(rotated.ownerUserId).toMatch(RANDOM_UUID);
+        expect(rotated.ownerUserId).not.toBe(oldId);
+        expect(await ownersOf(client, first.businessId)).toEqual([
+          { user_id: rotated.ownerUserId, auth0_user_id: null },
+        ]);
+        // The key is untouched.
+        expect(rotated.apiKey).toMatchObject({ id: first.apiKey.id, plaintext: null });
+
+        expect(await authenticateDevUser(client, oldId)).toBeNull();
+        expect((await authenticateDevUser(client, rotated.ownerUserId))?.tenant).toMatchObject({
+          businessId: first.businessId,
+          roleId: 'business_owner',
+        });
+
+        const moved = await client.query<{ audit: number; overrides: number; stale: number }>(
+          `SELECT
+             (SELECT count(*)::int FROM accounter_schema.audit_logs
+               WHERE business_id = $1 AND user_id = $2) AS audit,
+             (SELECT count(*)::int FROM accounter_schema.user_permission_overrides
+               WHERE business_id = $1 AND user_id = $2) AS overrides,
+             (SELECT count(*)::int FROM accounter_schema.audit_logs
+               WHERE business_id = $1 AND user_id = $3) AS stale`,
+          [first.businessId, rotated.ownerUserId, oldId],
+        );
+        expect(moved.rows[0]).toEqual({ audit: 1, overrides: 1, stale: 0 });
+
+        // A later plain run keeps the new owner.
+        const rerun = await writeTenant(client, args);
+        expect(rerun.ownerUserId).toBe(rotated.ownerUserId);
+        expect(rerun.replacedOwnerUserId).toBeNull();
+      }));
+
+    it('replaces an old name-derived owner id, which is then no longer flagged', () =>
+      withTestTransaction(pool, async client => {
+        const args = input();
+        const { businessId } = await writeTenant(client, args);
+        await client.query(`DELETE FROM accounter_schema.business_users WHERE business_id = $1`, [
+          businessId,
+        ]);
+        await client.query(
+          `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
+           VALUES ($1, NULL, $2, 'business_owner')`,
+          [legacyOwnerUserId(businessId), businessId],
+        );
+
+        const rotated = await writeTenant(client, { ...args, rotateOwner: true });
+
+        expect(rotated.replacedOwnerUserId).toBe(legacyOwnerUserId(businessId));
+        expect(rotated.ownerUserIdIsPredictable).toBe(false);
+        expect(await authenticateDevUser(client, legacyOwnerUserId(businessId))).toBeNull();
+      }));
+
+    it('on a new tenant, just creates a random owner', () =>
+      withTestTransaction(pool, async client => {
+        const result = await writeTenant(client, input({ rotateOwner: true }));
+
+        expect(result.created).toBe(true);
+        expect(result.ownerUserId).toMatch(RANDOM_UUID);
+        expect(result.replacedOwnerUserId).toBeNull();
+      }));
+
+    it('works on a non-superuser connection, where RLS applies', () =>
+      withTestTransaction(pool, async client => {
+        const args = input();
+        const first = await runAsRlsRole(client, () => writeTenant(client, args));
+        const rotated = await runAsRlsRole(client, () =>
+          writeTenant(client, { ...args, rotateOwner: true }),
+        );
+
+        expect(rotated.replacedOwnerUserId).toBe(first.ownerUserId);
+        expect(await ownersOf(client, first.businessId)).toEqual([
+          { user_id: rotated.ownerUserId, auth0_user_id: null },
+        ]);
+      }));
+  });
 });

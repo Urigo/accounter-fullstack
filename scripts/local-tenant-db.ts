@@ -13,8 +13,8 @@
  *   `bootstrapNewClient` a super-admin and Auth0), so the script issues the same statements itself.
  *
  * Idempotent: the business id derives from the name, every insert is `ON CONFLICT DO NOTHING`, an
- * existing owner is reused, and an active API key is reported, not replaced (its value cannot be
- * shown again), unless `--rotate-api-key` is passed.
+ * existing owner is reused unless `--rotate-owner` is passed, and an active API key is reported,
+ * not replaced (its value cannot be shown again), unless `--rotate-api-key` is passed.
  *
  * `seedAdminCore` and `seedCountries` are imported dynamically: their modules load the repo `.env`
  * when imported, and the entry point must check its target before that happens.
@@ -31,6 +31,8 @@ export type LocalTenantInput = {
   governmentId: string;
   registrationDate: string;
   rotateApiKey: boolean;
+  /** Replace the dev-auth owner's user id with a new random one, keeping the tenant's data. */
+  rotateOwner: boolean;
 };
 
 export type TenantResult = {
@@ -43,6 +45,8 @@ export type TenantResult = {
    * business name, which anyone with the repo can compute (see {@link legacyOwnerUserId}).
    */
   ownerUserIdIsPredictable: boolean;
+  /** The owner id `--rotate-owner` replaced, which no longer authenticates; `null` otherwise. */
+  replacedOwnerUserId: string | null;
   apiKey: { id: string; plaintext: string | null; createdAt: Date };
   revokedKeys: number;
 };
@@ -91,7 +95,7 @@ export async function createTenant(
  */
 export async function writeTenant(
   client: TenantClient,
-  { name, governmentId, registrationDate, rotateApiKey }: LocalTenantInput,
+  { name, governmentId, registrationDate, rotateApiKey, rotateOwner }: LocalTenantInput,
 ): Promise<TenantResult> {
   const [{ seedAdminCore }, { seedCountries }] = await Promise.all([
     import('../packages/server/scripts/seed-admin-context.js'),
@@ -129,14 +133,20 @@ export async function writeTenant(
   );
 
   // The owner. No Auth0 user: dev auth resolves the membership by user_id alone, so the id is the
-  // whole credential and must not be guessable. A re-run reuses the owner it created before.
-  const ownerUserId = (await existingLocalOwner(client, businessId)) ?? randomUUID();
+  // whole credential and must not be guessable. A re-run reuses the owner it created before,
+  // unless asked to replace its id.
+  const existingOwner = await existingLocalOwner(client, businessId);
+  const replacedOwnerUserId = rotateOwner ? existingOwner : null;
+  const ownerUserId = existingOwner && !rotateOwner ? existingOwner : randomUUID();
   await client.query(
     `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
      VALUES ($1, NULL, $2, 'business_owner')
      ON CONFLICT (user_id, business_id) DO NOTHING`,
     [ownerUserId, businessId],
   );
+  if (replacedOwnerUserId) {
+    await replaceOwner(client, businessId, replacedOwnerUserId, ownerUserId);
+  }
 
   let revokedKeys = 0;
   if (rotateApiKey) {
@@ -189,6 +199,7 @@ export async function writeTenant(
     businessName: name,
     ownerUserId,
     ownerUserIdIsPredictable: ownerUserId === legacyOwnerUserId(businessId),
+    replacedOwnerUserId,
     apiKey,
     revokedKeys,
   };
@@ -207,4 +218,42 @@ async function existingLocalOwner(
     [businessId],
   );
   return rows[0]?.user_id ?? null;
+}
+
+/**
+ * Every column that holds a business user's id, with the column naming the business it belongs
+ * to. The first four are foreign keys to `business_users`, whose delete would null or cascade them;
+ * the rest have no key and would be left pointing at an id that no longer exists.
+ */
+const USER_REFERENCES = [
+  { table: 'audit_logs', column: 'user_id', business: 'business_id' },
+  { table: 'invitations', column: 'user_id', business: 'business_id' },
+  { table: 'invitations', column: 'invited_by_user_id', business: 'invited_by_business_id' },
+  { table: 'user_permission_overrides', column: 'user_id', business: 'business_id' },
+  { table: 'dynamic_report_comments', column: 'author_id', business: 'owner_id' },
+  { table: 'dynamic_report_template_snapshots', column: 'created_by', business: 'owner_id' },
+  { table: 'dynamic_report_threads', column: 'resolved_by', business: 'owner_id' },
+] as const;
+
+/**
+ * Move the tenant's dev-auth owner from `oldUserId` to `newUserId`, which must already be a
+ * member: point everything the old id wrote or holds at the new one, then remove the old
+ * membership, so the old id stops authenticating and nothing of the tenant's is lost.
+ */
+async function replaceOwner(
+  client: TenantClient,
+  businessId: string,
+  oldUserId: string,
+  newUserId: string,
+): Promise<void> {
+  for (const { table, column, business } of USER_REFERENCES) {
+    await client.query(
+      `UPDATE accounter_schema.${table} SET ${column} = $3 WHERE ${business} = $1 AND ${column} = $2`,
+      [businessId, oldUserId, newUserId],
+    );
+  }
+  await client.query(
+    `DELETE FROM accounter_schema.business_users WHERE business_id = $1 AND user_id = $2`,
+    [businessId, oldUserId],
+  );
 }
