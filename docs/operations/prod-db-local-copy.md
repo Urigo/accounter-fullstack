@@ -51,9 +51,21 @@ appears on a command line or in a container's environment (`docker inspect`).
 | `PROD_DUMP_DB`          | yes      | Production database name                                                                  |
 | `PROD_DUMP_USER`        | yes      | The server **admin** role, or another role with `BYPASSRLS`; see below                    |
 | `PROD_DUMP_PORT`        | no       | Default `5432`                                                                            |
-| `PROD_DUMP_SSLMODE`     | no       | Default `require` (Azure requires SSL)                                                    |
+| `PROD_DUMP_SSLMODE`     | no       | Default `verify-full`. Anything weaker is refused for a remote host; see below            |
 | `PROD_DUMP_PG_IMAGE`    | no       | Default `postgres:18-alpine`. Its major version must be at least the server's             |
 | `ACCOUNTER_BACKUPS_DIR` | no       | Where the dump is written. Default `~/accounter-backups`. The script refuses the repo dir |
+
+### Certificate verification
+
+The script connects with `sslmode=verify-full sslrootcert=system`: it checks that the server's
+certificate is signed by a trusted CA and issued for `PROD_DUMP_HOST`. With plain `require` the
+connection is encrypted but the server is not authenticated, so anyone on the network path (public
+Wi-Fi, a compromised router) could pose as the server, pass your login through to the real one, and
+then read or change production as your role. The client image's CA bundle holds the roots Azure uses
+(DigiCert Global Root G2 and Microsoft RSA Root Certificate Authority 2017).
+
+`PROD_DUMP_SSLMODE` can be lowered only when `PROD_DUMP_HOST` is local (`localhost`, `127.0.0.1`,
+`::1` or `host.docker.internal`), for testing the script against a local server.
 
 ### Which role
 
@@ -151,14 +163,15 @@ database or anything else.
 
 ## Troubleshooting
 
-| Symptom                                                                 | Cause and fix                                                                                                                                                                    |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `could not connect to … (is your IP allowed in the server's firewall?)` | Your IP is not in the server's firewall rules, or the host or credentials are wrong.                                                                                             |
-| `… is subject to row-level security`                                    | The role is tenant-scoped. Use the admin role (see [Which role](#which-role)).                                                                                                   |
-| `pg_dump: error: server version mismatch`                               | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine`.                                                                           |
-| `pg_restore` warns about extensions or roles                            | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                          |
-| `the local db port is published on a non-loopback address`              | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                 |
-| `run this from an interactive terminal`                                 | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                     |
-| `… already exists (a fetch in the same minute?)`                        | Names have minute resolution. Wait a minute and run again.                                                                                                                       |
-| Running the steps by hand: `createdb: … socket … failed`                | The container had just started and Postgres was not ready yet. Start it with `docker compose -f docker/docker-compose.dev.yml up -d --wait db`, which waits for the healthcheck. |
-| Running the steps by hand: `directory "…" is not empty`                 | A failed `pg_dump -Fd` left a partial directory behind. Delete it before running again. The script always writes to a new timestamped directory.                                 |
+| Symptom                                                                              | Cause and fix                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `could not connect to … (is your IP allowed in the server's firewall?)`              | Your IP is not in the server's firewall rules, or the host or credentials are wrong.                                                                                                                       |
+| `… is subject to row-level security`                                                 | The role is tenant-scoped. Use the admin role (see [Which role](#which-role)).                                                                                                                             |
+| `certificate verify failed` or `server certificate for "…" does not match host name` | `PROD_DUMP_HOST` must be the server's own name (`<server>.postgres.database.azure.com`), not an IP or an alias. If it is, the certificate is not what Azure serves: stop and find out why before going on. |
+| `pg_dump: error: server version mismatch`                                            | The server runs a newer major than the client image. Set `PROD_DUMP_PG_IMAGE=postgres:<major>-alpine`.                                                                                                     |
+| `pg_restore` warns about extensions or roles                                         | Azure-only extensions and roles (`azure_pg_admin`, …) do not exist locally. Harmless while the table count looks right.                                                                                    |
+| `the local db port is published on a non-loopback address`                           | The dev container still listens on all interfaces. Recreate it from the current compose file: `docker compose -f docker/docker-compose.dev.yml up -d --wait db`.                                           |
+| `run this from an interactive terminal`                                              | The password is only ever prompted for. Run the script in a terminal, not from CI or a pipe.                                                                                                               |
+| `… already exists (a fetch in the same minute?)`                                     | Names have minute resolution. Wait a minute and run again.                                                                                                                                                 |
+| Running the steps by hand: `createdb: … socket … failed`                             | The container had just started and Postgres was not ready yet. Start it with `docker compose -f docker/docker-compose.dev.yml up -d --wait db`, which waits for the healthcheck.                           |
+| Running the steps by hand: `directory "…" is not empty`                              | A failed `pg_dump -Fd` left a partial directory behind. Delete it before running again. The script always writes to a new timestamped directory.                                                           |

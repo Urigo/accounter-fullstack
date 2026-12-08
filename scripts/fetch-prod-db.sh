@@ -20,7 +20,9 @@
 # that outlives the run.
 # Optional:
 #   PROD_DUMP_PORT        default 5432
-#   PROD_DUMP_SSLMODE     default require
+#   PROD_DUMP_SSLMODE     default verify-full (checks the server certificate against the image's
+#                         system CAs). Anything weaker is refused unless PROD_DUMP_HOST is local
+#                         (localhost, 127.0.0.1, ::1, host.docker.internal), for testing the script
 #   PROD_DUMP_PG_IMAGE    default postgres:18-alpine (its major must be >= the server's)
 #   ACCOUNTER_BACKUPS_DIR default ~/accounter-backups (must be outside the repo)
 #
@@ -127,9 +129,18 @@ cmd_fetch() {
   : "${PROD_DUMP_DB:?set PROD_DUMP_DB}"
   : "${PROD_DUMP_USER:?set PROD_DUMP_USER}"
   local port="${PROD_DUMP_PORT:-5432}"
-  local sslmode="${PROD_DUMP_SSLMODE:-require}"
+  local sslmode="${PROD_DUMP_SSLMODE:-verify-full}"
   local image="${PROD_DUMP_PG_IMAGE:-postgres:18-alpine}"
   local backups_dir="${ACCOUNTER_BACKUPS_DIR:-$HOME/accounter-backups}"
+
+  # Without certificate verification, anyone on the network path can pose as the server, relay the
+  # login and then read (or write) production as this role. Only a local test server may skip it.
+  if [[ "$sslmode" != "verify-full" ]]; then
+    case "$PROD_DUMP_HOST" in
+      localhost | 127.0.0.1 | ::1 | host.docker.internal) ;;
+      *) die "PROD_DUMP_SSLMODE=$sslmode does not verify the server certificate; only verify-full is allowed for a remote host" ;;
+    esac
+  fi
 
   command -v docker > /dev/null || die "docker is not installed"
   mkdir -p "$backups_dir"
@@ -162,6 +173,11 @@ cmd_fetch() {
   unset password
 
   local conninfo="host=$PROD_DUMP_HOST port=$port dbname=$PROD_DUMP_DB user=$PROD_DUMP_USER sslmode=$sslmode"
+  # The client image's CA bundle holds Azure's roots (DigiCert Global Root G2, Microsoft RSA Root
+  # Certificate Authority 2017). libpq accepts sslrootcert=system only with verify-full.
+  if [[ "$sslmode" == "verify-full" ]]; then
+    conninfo+=" sslrootcert=system"
+  fi
   local remote=(docker run --rm --user "$(id -u):$(id -g)"
   -v "$SECRETS_DIR/pgpass":/run/pgpass:ro -e PGPASSFILE=/run/pgpass
   -v "$backups_dir":/out "$image")
@@ -170,7 +186,7 @@ cmd_fetch() {
   local can_bypass
   can_bypass="$("${remote[@]}" psql "$conninfo" -Atc \
     "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")" \
-    || die "could not connect to $PROD_DUMP_HOST (is your IP allowed in the server's firewall?)"
+    || die "could not connect to $PROD_DUMP_HOST (is your IP allowed in the server's firewall? For a certificate error, see the guide's Troubleshooting)"
   [[ "$can_bypass" == "t" ]] \
     || die "$PROD_DUMP_USER is subject to row-level security; tables use FORCE RLS, so the dump would fail. Use an admin role with BYPASSRLS"
 
