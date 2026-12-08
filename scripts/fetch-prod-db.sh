@@ -99,6 +99,7 @@ CONTAINER=""
 CONTAINER_DUMP=""
 COPY_NAME=""
 SUCCEEDED=0
+REACHED_PROD=0
 
 cleanup() {
   [[ -n "$SECRETS_DIR" ]] && rm -rf "$SECRETS_DIR"
@@ -112,6 +113,12 @@ cleanup() {
   if [[ "$SUCCEEDED" != "1" && -n "$COPY_NAME" && -n "$CONTAINER" ]]; then
     docker exec "$CONTAINER" dropdb -U postgres --if-exists "$COPY_NAME" > /dev/null 2>&1 || true
     echo "==> Dropped the incomplete local database $COPY_NAME" >&2
+  fi
+  # A firewall rule left open is the easiest thing to forget, and a failed run needs closing too.
+  if [[ "$REACHED_PROD" == "1" ]]; then
+    echo "==> If you opened the production firewall for this run, close it now:" >&2
+    echo "      az postgres flexible-server firewall-rule delete -g <resource-group> -n <server-name> --rule-name <rule-name>" >&2
+    echo "    (guide: \"Close the firewall\")" >&2
   fi
 }
 
@@ -184,6 +191,7 @@ cmd_fetch() {
   -v "$backups_dir":/out "$image")
 
   info "Checking that $PROD_DUMP_USER can read every tenant's rows"
+  REACHED_PROD=1
   # can_bypass: the role reads every tenant's rows. more_than_read: it can also create roles or
   # databases or is a superuser or Azure admin -- more than a dump needs, so it gets a warning.
   local role_info can_bypass more_than_read
@@ -248,8 +256,6 @@ Run the server against it (pass these inline; do not rely on .env):
   POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \\
   POSTGRES_PASSWORD=postgres POSTGRES_DB=$copy_name POSTGRES_SSL=0 \\
   yarn server:dev
-
-Remember to remove your IP from the production server's firewall if you added it.
 EOF
 }
 

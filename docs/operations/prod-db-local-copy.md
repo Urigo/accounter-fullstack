@@ -24,13 +24,19 @@ server, and delete the temporary server afterwards, since it bills like a full o
 - Docker running. The script brings up the local dev database from `docker/docker-compose.dev.yml`
   itself. `pg_dump`, `psql` and `pg_restore` run in a `postgres:18-alpine` container, so no local
   Postgres client is needed.
-- Your public IP allowed through the production server's firewall: Azure portal → the Postgres
-  server → **Networking** → add your client IP. Or:
+- Your public IP allowed through the production server's firewall, under a rule named after you and
+  the day, so a forgotten one is easy to find and trace:
 
   ```sh
   az postgres flexible-server firewall-rule create -g "<resource-group>" -n "<server-name>" \
-    --rule-name local-dump --start-ip-address "<your-ip>" --end-ip-address "<your-ip>"
+    --rule-name "local-dump-$(whoami)-$(date +%Y%m%d)" \
+    --start-ip-address "<your-ip>" --end-ip-address "<your-ip>"
   ```
+
+  Open it only from a network whose public IP is yours alone, such as your home connection. Office,
+  café and hotel Wi-Fi, and mobile hotspots, share one public IP between many people, and the rule
+  lets every one of them reach the production database's port. Close it as soon as the dump is done
+  (see [Close the firewall](#close-the-firewall)).
 
 - The production credentials below.
 
@@ -151,11 +157,22 @@ If the run fails or you stop it, the script removes the partial dump and the inc
 database. Pass `--keep-dump` to keep the dump files after a successful run (for example to restore
 them again later); delete them yourself when done. The script never writes to the production server.
 
-Afterwards, remove your IP from the production firewall if you added it:
+### Close the firewall
+
+The script reminds you on every exit, failed runs included, but cannot close the rule itself. Delete
+it as soon as the dump is done, with the name you created it under:
 
 ```sh
 az postgres flexible-server firewall-rule delete -g "<resource-group>" -n "<server-name>" \
-  --rule-name local-dump
+  --rule-name "local-dump-<you>-<YYYYMMDD>"
+```
+
+To find rules that were left open (yours or anyone's), list them; there should be none between
+fetches:
+
+```sh
+az postgres flexible-server firewall-rule list -g "<resource-group>" -n "<server-name>" \
+  --query "[?starts_with(name, 'local-dump-')].{name:name, ip:startIpAddress}" -o table
 ```
 
 ## Use a copy
