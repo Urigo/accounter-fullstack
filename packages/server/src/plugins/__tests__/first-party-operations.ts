@@ -11,6 +11,7 @@ import {
 } from 'graphql';
 import ts from 'typescript';
 import { measureOperation, type OperationMeasurement } from '@accounter/yoga-plugin-agent-api';
+import { operations as catalogOperations } from '../../agent/catalog/operations.js';
 
 /**
  * Finds and measures every GraphQL operation this repo sends to the server, for
@@ -48,7 +49,9 @@ export type OperationSource = {
 /**
  * Every package that sends GraphQL to the server. Each `src` is searched whole, so a document in a
  * new folder is measured without a change here. `minOperations` is a floor well under what each
- * had when it was set (262, 6, 21, 2, 56 and 2), there to catch a search that went blind.
+ * had when it was set (262, 6, 21, 2, 2 and 2), there to catch a search that went blind. The MCP
+ * server sends few documents of its own: what it sends for an agent is mostly the operations of the
+ * server's agent catalog, measured as `AGENT_CATALOG`.
  */
 export const FIRST_PARTY_SOURCES: OperationSource[] = [
   {
@@ -69,10 +72,21 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
     roots: ['packages/email-ingestion-gateway/src'],
     minOperations: 2,
   },
-  { name: 'mcp-server', roots: ['packages/mcp-server/src'], minOperations: 40 },
+  { name: 'mcp-server', roots: ['packages/mcp-server/src'], minOperations: 2 },
   // Frozen, and kept only for a rollback: drop this entry when the package goes.
   { name: 'gmail-listener', roots: ['packages/gmail-listener/src'], minOperations: 2 },
 ];
+
+/**
+ * The operations of the agent catalog (`src/agent/catalog/operations.ts`), which the MCP server sends
+ * by name for an agent. They are strings in a list, not templates a search finds, so they are read
+ * from the module. `minOperations` is a floor well under the 52 it had when it was set.
+ */
+export const AGENT_CATALOG = {
+  name: 'agent catalog (sent by mcp-server)',
+  file: 'packages/server/src/agent/catalog/operations.ts',
+  minOperations: 40,
+};
 
 /** The Relay compiler's output: git-ignored, so measured only when it is there. */
 export const RELAY_ARTIFACTS = {
@@ -366,9 +380,36 @@ function measureRelayArtifacts(repoRoot: string): SourceReport | null {
   return report;
 }
 
+/** Each operation of the agent catalog, as the MCP server sends it. */
+function measureAgentCatalog(): SourceReport {
+  const report: SourceReport = { source: AGENT_CATALOG.name, operations: [], problems: [] };
+  for (const [index, { document }] of catalogOperations.entries()) {
+    try {
+      const parsed = parse(document, { noLocation: true });
+      for (const definition of parsed.definitions) {
+        if (definition.kind === Kind.OPERATION_DEFINITION) {
+          const operation = definition.name?.value ?? `(anonymous, entry ${index})`;
+          report.operations.push({
+            source: AGENT_CATALOG.name,
+            operation,
+            file: AGENT_CATALOG.file,
+            measurement: measureOperation(parsed, definition.name?.value),
+          });
+        }
+      }
+    } catch (error) {
+      report.problems.push(`entry ${index}: does not parse (${(error as Error).message})`);
+    }
+  }
+  return report;
+}
+
 /** Measures every first-party operation, one report per source. */
 export function measureFirstPartyOperations(repoRoot: string): SourceReport[] {
-  const reports = FIRST_PARTY_SOURCES.map(source => measureSource(repoRoot, source));
+  const reports = [
+    ...FIRST_PARTY_SOURCES.map(source => measureSource(repoRoot, source)),
+    measureAgentCatalog(),
+  ];
   const artifacts = measureRelayArtifacts(repoRoot);
   return artifacts ? [...reports, artifacts] : reports;
 }
