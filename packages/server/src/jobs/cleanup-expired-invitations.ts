@@ -51,7 +51,10 @@ export async function cleanupExpiredInvitations(
         try {
           await client.query(
             `DELETE FROM accounter_schema.business_users
-             WHERE user_id = $1 AND auth0_user_id IS NULL`,
+             WHERE user_id = $1
+               AND user_id IN (
+                 SELECT id FROM accounter_schema.user_accounts WHERE auth0_user_id IS NULL
+               )`,
             [invitation.user_id],
           );
 

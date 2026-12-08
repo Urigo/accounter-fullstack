@@ -59,10 +59,11 @@ async function mapWithConcurrency<T, R>(
 }
 
 const getBusinessUsersByAuth0Ids = sql<IGetBusinessUsersByAuth0IdsQuery>`
-  SELECT user_id, auth0_user_id, business_id, role_id
-  FROM accounter_schema.business_users
-  WHERE auth0_user_id IN $$auth0UserIds
-  ORDER BY updated_at DESC;
+  SELECT bu.user_id, ua.auth0_user_id, bu.business_id, bu.role_id
+  FROM accounter_schema.user_accounts ua
+  JOIN accounter_schema.business_users bu ON bu.user_id = ua.id
+  WHERE ua.auth0_user_id IN $$auth0UserIds
+  ORDER BY bu.updated_at DESC;
 `;
 
 // Memberships by user id, for resolving display names. Filtered by business as well, and the exact
@@ -71,7 +72,7 @@ const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
   SELECT
     bu.user_id,
     bu.business_id,
-    bu.auth0_user_id,
+    ua.auth0_user_id,
     (
       SELECT i.email
       FROM accounter_schema.invitations i
@@ -81,6 +82,7 @@ const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
       LIMIT 1
     ) AS fallback_email
   FROM accounter_schema.business_users bu
+  JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
   WHERE bu.user_id IN $$userIds
     AND bu.business_id IN $$businessIds;
 `;
@@ -109,7 +111,7 @@ const insertBusinessUser = sql<IInsertBusinessUserQuery>`
 const listBusinessUsers = sql<IListBusinessUsersQuery>`
   SELECT
     bu.user_id,
-    bu.auth0_user_id,
+    ua.auth0_user_id,
     bu.role_id,
     bu.created_at,
     (
@@ -121,6 +123,7 @@ const listBusinessUsers = sql<IListBusinessUsersQuery>`
       LIMIT 1
     ) AS fallback_email
   FROM accounter_schema.business_users bu
+  JOIN accounter_schema.user_accounts ua ON ua.id = bu.user_id
   WHERE bu.business_id = $ownerId
   ORDER BY bu.created_at DESC;
 `;

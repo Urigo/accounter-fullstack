@@ -16,7 +16,7 @@ const getAuth0UserReferences = sql<IGetAuth0UserReferencesQuery>`
         AND ($excludeInvitationId::uuid IS NULL OR id <> $excludeInvitationId::uuid)
     )
     OR EXISTS (
-      SELECT 1 FROM accounter_schema.business_users
+      SELECT 1 FROM accounter_schema.user_accounts
       WHERE auth0_user_id = $auth0UserId
     )
   ) AS "referenced!";
@@ -24,7 +24,7 @@ const getAuth0UserReferences = sql<IGetAuth0UserReferencesQuery>`
 
 /**
  * Whether an Auth0 user is referenced by any invitation (other than
- * `excludeInvitationId`) or by any business membership.
+ * `excludeInvitationId`) or linked to an account, with or without memberships.
  */
 export async function isAuth0UserReferenced(
   client: Queryable,
