@@ -744,6 +744,56 @@ describe('syncDeelDocuments', () => {
       ]);
     });
 
+    it('books the credits of a receipt paid from credits alone, and does not report its fee invoices of 0', async () => {
+      // Deel reports a total due equal to the total, and payment rows of 0 for its invoices
+      const creditsOnly = { ...receiptPaidFromCredits('r-credits'), total_due: '1200.00' };
+      mockCreditsReceiptRows('0.00');
+      mockNewPurchaseAndReceipt(creditsOnly);
+      vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+        newInvoices: [invoice('p'), { ...invoice('a'), billing_type: 'FEE', total: '0.00' }],
+        unmatchedExistingInvoices: [],
+        changedInvoices: [],
+      });
+      const { injector } = buildInjector();
+
+      const { bookingIssues } = await syncDeelDocuments(injector);
+
+      expect(insertDeelInvoiceRecord).toHaveBeenCalledWith(
+        injector,
+        match('a', 'r-credits'),
+        {
+          newCharge: {
+            userDescription: expect.any(String),
+            expenses: [
+              { ...PREPAID_CREDITS_ENTRY, debtorId: 'category-fees' },
+              { ...GRANTED_CREDITS_ENTRY, debtorId: 'category-fees' },
+            ],
+          },
+        },
+        'business-deel',
+        [],
+      );
+      expect(bookingIssues).toEqual([]);
+    });
+
+    it("reports a fee invoice of 0 when its receipt's credits are not booked", async () => {
+      vi.mocked(getDeelBookkeepingSettings).mockResolvedValue(SETTINGS_WITHOUT_CATEGORIES);
+      mockCreditsReceiptRows('0.00');
+      mockNewPurchaseAndReceipt();
+      vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+        newInvoices: [invoice('p'), { ...invoice('a'), billing_type: 'FEE', total: '0.00' }],
+        unmatchedExistingInvoices: [],
+        changedInvoices: [],
+      });
+      const { injector } = buildInjector();
+
+      const { bookingIssues } = await syncDeelDocuments(injector);
+
+      expect(bookingIssues).toEqual([
+        'INV-a: a fee invoice of 0. If Deel paid its fees from prepaid credits, book the fees its PDF shows from the credits account to the fees account by hand',
+      ]);
+    });
+
     it('reports the prepaid credits held in another currency, and books the rest', async () => {
       mockNewPurchaseAndReceipt(receiptPaidFromCredits('r-credits', 'USDC'));
       const { injector } = buildInjector();

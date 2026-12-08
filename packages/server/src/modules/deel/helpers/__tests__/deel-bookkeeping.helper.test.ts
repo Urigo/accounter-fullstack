@@ -216,6 +216,18 @@ describe('getReceiptCreditBookings', () => {
     });
   });
 
+  it('moves the credits used to the fees account for a receipt paid from credits alone, whose total due is its total', () => {
+    // Deel's dbc_credits receipts: their invoices are fee invoices of 0, paid from credits
+    const creditsOnly = creditsReceipt({ total: '1500.75', total_due: '1500.75' });
+    expect(getReceiptCreditBookings(creditsOnly, SETTINGS, 0)).toEqual({
+      expenses: [
+        { ...PREPAID_ENTRY, debtorId: 'category-fees' },
+        { ...GRANTED_ENTRY, debtorId: 'category-fees' },
+      ],
+      issues: [],
+    });
+  });
+
   it('reports the credits used when it cannot tell the account to debit', () => {
     expect(
       getReceiptCreditBookings(creditsReceipt(), { ...SETTINGS, feesTaxCategoryId: null }, NET)
