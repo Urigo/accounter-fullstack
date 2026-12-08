@@ -220,6 +220,11 @@ POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \
   real data; old ones are a liability, not a backup.
 - **Do not share it.** No pasting rows, screenshots or query results into PRs, issues, chat tools or
   AI prompts, and no fixtures or tests built from it. Tests use their own `accounter_test` database.
+- **Claude Code sessions do not query it.** A session in this repo reaches the local server with the
+  same password as the dev database, and whatever it reads goes into the conversation. A hook
+  (`.claude/hooks/deny-prod-copy-access.mjs`) denies any shell command that names a copy, apart from
+  `yarn db:fetch-prod drop <name>` on its own. It cannot see a server you pointed at a copy
+  yourself, so do not ask a session to exercise the app while it runs against one.
 
 ## List and drop copies
 
