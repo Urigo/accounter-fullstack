@@ -1,9 +1,19 @@
-import { useContext, useEffect, useState, type ReactElement } from 'react';
-import { useParams } from 'react-router-dom';
+import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
+import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { TaxReportDocument } from '../../../gql/graphql.js';
-import { dedupeFragments } from '../../../helpers/index.js';
+import {
+  dedupeFragments,
+  parseYearListSearchParam,
+  parseYearSearchParam,
+} from '../../../helpers/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
+import {
+  getTaxReportSearchParams,
+  ROUTES,
+  TAX_REPORT_REFERENCE_YEAR_PARAM,
+  TAX_REPORT_YEAR_PARAM,
+} from '../../../router/routes.js';
 import { PrintToPdfButton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -155,13 +165,64 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
   }
 `;
 
-export const TaxReport = (): ReactElement => {
-  const { year: yearFromUrl } = useParams<{ year: string }>();
-  const { setFiltersContext } = useContext(FiltersContext);
-  const [year, setYear] = useState<number>(
-    yearFromUrl ? Number(yearFromUrl) : new Date().getFullYear(),
+/**
+ * `/reports/tax/:year`, from before the year moved to the search params: links to it (bookmarks,
+ * shared links) land on `/reports/tax?year=:year`, keeping any reference years they carry.
+ */
+export const TaxReportYearRedirect = (): ReactElement => {
+  const { year: yearFromPath } = useParams<{ year: string }>();
+  const [searchParams] = useSearchParams();
+  const year = parseYearSearchParam(yearFromPath);
+  const referenceYears = parseYearListSearchParam(
+    searchParams.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM),
   );
-  const [referenceYears, setReferenceYears] = useState<number[]>([]);
+  return <Navigate replace to={ROUTES.REPORTS.TAX(year, referenceYears)} />;
+};
+
+export const TaxReport = (): ReactElement => {
+  const { setFiltersContext } = useContext(FiltersContext);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // The report year and the reference years live in the URL, so a report can be shared, reloaded
+  // or linked to as is. Without a year, default to the current one. A reference year equal to the
+  // report year is ignored: a year is not compared with itself.
+  const year =
+    parseYearSearchParam(searchParams.get(TAX_REPORT_YEAR_PARAM)) ?? new Date().getFullYear();
+  // memoized so the query variables keep their identity between renders of the same URL
+  const referenceYears = useMemo(
+    () =>
+      parseYearListSearchParam(searchParams.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM)).filter(
+        referenceYear => referenceYear !== year,
+      ),
+    [searchParams, year],
+  );
+
+  const setYear = useCallback(
+    (newYear: number) =>
+      setSearchParams(
+        previous =>
+          getTaxReportSearchParams(
+            newYear,
+            // drop a reference year equal to the new report year, so it doesn't silently come
+            // back when the report year changes again
+            parseYearListSearchParam(previous.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM)),
+          ),
+        { replace: true },
+      ),
+    [setSearchParams],
+  );
+  const setReferenceYears = useCallback(
+    (newReferenceYears: number[]) =>
+      setSearchParams(
+        previous =>
+          getTaxReportSearchParams(
+            parseYearSearchParam(previous.get(TAX_REPORT_YEAR_PARAM)),
+            parseYearListSearchParam(newReferenceYears.map(String)),
+          ),
+        { replace: true },
+      ),
+    [setSearchParams],
+  );
 
   // fetch data
   const [{ data, fetching }] = useQuery({
@@ -183,7 +244,7 @@ export const TaxReport = (): ReactElement => {
         />
       </div>,
     );
-  }, [year, fetching, setFiltersContext, referenceYears, setReferenceYears]);
+  }, [year, setYear, setFiltersContext, referenceYears, setReferenceYears]);
 
   const yearlyReports = data?.taxReport;
   const report = yearlyReports?.report;

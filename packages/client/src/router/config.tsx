@@ -1,8 +1,9 @@
 import { Suspense, type ComponentType, type ReactElement } from 'react';
-import type { RouteObject } from 'react-router-dom';
+import type { Params, RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
+import { parseYearSearchParam } from '../helpers/search-params.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
@@ -17,7 +18,8 @@ import {
   shouldRevalidateEntityScreen,
   taxCategoryLoader,
 } from './loaders/index.js';
-import { ROUTES } from './routes.js';
+import { ROUTES, TAX_REPORT_YEAR_PARAM } from './routes.js';
+import type { BreadcrumbContext } from './types.js';
 
 /**
  * Lazy load page components for code splitting (`lazyScreen`, not `React.lazy`: see why there).
@@ -145,6 +147,11 @@ const ProfitAndLossReport = lazyScreen(() =>
 );
 const TaxReport = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({ default: m.TaxReport })),
+);
+const TaxReportYearRedirect = lazyScreen(() =>
+  import('../components/reports/tax-report/index.js').then(m => ({
+    default: m.TaxReportYearRedirect,
+  })),
 );
 const DepreciationReport = lazyScreen(() =>
   import('../components/screens/reports/depreciation-report/index.js').then(m => ({
@@ -620,17 +627,20 @@ export const routes: RouteObject[] = [
                       {
                         index: true,
                         element: withSuspense(TaxReport, <ReportSkeleton />),
-                        handle: { title: 'Tax Report' },
-                      },
-                      {
-                        path: ':year',
-                        element: withSuspense(TaxReport, <ReportSkeleton />),
                         handle: {
                           title: 'Tax Report',
-                          breadcrumb: (data: { year?: string }) => {
-                            return data?.year || 'Year';
-                          },
+                          // the year the report shows: the current one when the URL names none
+                          breadcrumb: (_params: Params, { searchParams }: BreadcrumbContext) =>
+                            String(
+                              parseYearSearchParam(searchParams.get(TAX_REPORT_YEAR_PARAM)) ??
+                                new Date().getFullYear(),
+                            ),
                         },
+                      },
+                      {
+                        // the year used to be a path segment: old links redirect to `?year=`
+                        path: ':year',
+                        element: withSuspense(TaxReportYearRedirect, <ReportSkeleton />),
                       },
                     ],
                   },
