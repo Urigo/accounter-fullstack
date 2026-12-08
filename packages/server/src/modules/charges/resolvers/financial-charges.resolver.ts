@@ -6,6 +6,7 @@ import { instantToTimelessDate } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { getMinDate } from '../../ledger/helpers/ledger-lock.js';
+import { fairValueChargeDescription } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { getChargeType } from '../helpers/charge-type.js';
@@ -76,8 +77,28 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         );
       }
 
+      // Found by its tax category; one that booked nothing (nothing held) has no dates, so the
+      // year-filtered query misses it, and it is looked up by the description it is generated with.
+      const securitiesFairValueAdjustmentId =
+        targetAdminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT;
+      let securitiesFairValueCharge = securitiesFairValueAdjustmentId
+        ? charges.find(c => c.tax_category_id === securitiesFairValueAdjustmentId)
+        : undefined;
+      if (securitiesFairValueAdjustmentId && !securitiesFairValueCharge) {
+        const undatedCharges = await injector.get(ChargesProvider).getChargesByFilters({
+          ownerIds: [targetAdminContext.ownerId],
+          type: 'FINANCIAL',
+          freeText: fairValueChargeDescription(Number(year.substring(0, 4))),
+        });
+        securitiesFairValueCharge = undatedCharges.find(
+          c => c.tax_category_id === securitiesFairValueAdjustmentId,
+        );
+      }
+
       return {
         id: `${year}-financial-charges`,
+        securitiesFairValueCharge,
+        securitiesFairValueChargeRequired: !!securitiesFairValueAdjustmentId,
         revaluationCharge: charges.find(c =>
           c.business_array?.includes(
             targetAdminContext.general.taxCategories.exchangeRevaluationTaxCategoryId,
@@ -298,6 +319,42 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         return charge;
       } catch (e) {
         throw errorSimplifier('Error generating vacation reserves charge', e);
+      }
+    },
+    generateSecuritiesFairValueCharge: async (_, { year, ownerId }, context, info) => {
+      const { injector } = context;
+      const {
+        ledgerLock,
+        foreignSecurities: { taxCategories },
+      } = await getWriteTargetAdminContext(injector, ownerId);
+      const fullYear = Number(year.substring(0, 4));
+      if (ledgerLock && `${fullYear}-12-31` <= ledgerLock) {
+        throw new GraphQLError('Cannot generate securities fair value charge for locked period');
+      }
+      const adjustmentTaxCategoryId = taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT;
+      if (!adjustmentTaxCategoryId) {
+        throw new GraphQLError(
+          'Securities fair value adjustment tax category missing: set it in the securities settings',
+        );
+      }
+      try {
+        const charge = await generateAndTagCharge(
+          injector,
+          ownerId,
+          adjustmentTaxCategoryId,
+          fairValueChargeDescription(fullYear),
+        );
+
+        await generateLedgerRecordsForFinancialCharge(
+          charge,
+          { insertLedgerRecordsIfNotExists: true },
+          context,
+          info,
+        );
+
+        return charge;
+      } catch (e) {
+        throw errorSimplifier('Error generating securities fair value charge', e);
       }
     },
     generateBalanceCharge: async (_, { description, balanceRecords }, context, info) => {

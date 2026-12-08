@@ -39,6 +39,15 @@ export type {
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.
 export type {
+  IDeleteSecurityPriceQuery,
+  IGetSecurityPricesByBusinessIdsQuery,
+  IGetSecurityPricesByBusinessIdsResult,
+  IGetSecurityPricesByOwnerAndDateQuery,
+  IUpsertSecurityPriceQuery,
+} from './__generated__/security-prices.types.js';
+
+// Named rather than `export type *`: the generated module declares `stringArray` too.
+export type {
   IGetChargeIdsByExecutionIdsQuery,
   IGetExecutionIdsByChargeIdsQuery,
   IGetUnlinkedDistributionsQuery,

@@ -8,12 +8,14 @@ import {
   GenerateDepreciationChargeDocument,
   GenerateRecoveryReserveChargeDocument,
   GenerateRevaluationChargeDocument,
+  GenerateSecuritiesFairValueChargeDocument,
   GenerateTaxExpensesChargeDocument,
   GenerateVacationReserveChargeDocument,
   type GenerateBankDepositsRevaluationChargeMutationVariables,
   type GenerateDepreciationChargeMutationVariables,
   type GenerateRecoveryReserveChargeMutationVariables,
   type GenerateRevaluationChargeMutationVariables,
+  type GenerateSecuritiesFairValueChargeMutationVariables,
   type GenerateTaxExpensesChargeMutationVariables,
   type GenerateVacationReserveChargeMutationVariables,
 } from '../gql/graphql.js';
@@ -72,6 +74,14 @@ import {
   }
 `;
 
+/* GraphQL */ `
+  mutation GenerateSecuritiesFairValueCharge($ownerId: UUID!, $date: TimelessDate!) {
+    generateSecuritiesFairValueCharge(ownerId: $ownerId, year: $date) {
+      id
+    }
+  }
+`;
+
 export enum FinancialChargeEnum {
   Revaluation = 'Revaluation',
   BankDeposits = 'BankDeposits',
@@ -79,6 +89,7 @@ export enum FinancialChargeEnum {
   Depreciation = 'Depreciation',
   RecoveryReserve = 'RecoveryReserve',
   VacationReserve = 'VacationReserve',
+  SecuritiesFairValue = 'SecuritiesFairValue',
 }
 
 type Variables<T extends FinancialChargeEnum> = {
@@ -95,7 +106,9 @@ type Variables<T extends FinancialChargeEnum> = {
           ? GenerateRecoveryReserveChargeMutationVariables
           : T extends FinancialChargeEnum.VacationReserve
             ? GenerateVacationReserveChargeMutationVariables
-            : never);
+            : T extends FinancialChargeEnum.SecuritiesFairValue
+              ? GenerateSecuritiesFairValueChargeMutationVariables
+              : never);
 
 type UseGenerateFinancialCharge = {
   fetching: boolean;
@@ -112,6 +125,7 @@ const FINANCIAL_CHARGE_DOCUMENTS: Record<FinancialChargeEnum, object> = {
   [FinancialChargeEnum.Depreciation]: GenerateDepreciationChargeDocument,
   [FinancialChargeEnum.RecoveryReserve]: GenerateRecoveryReserveChargeDocument,
   [FinancialChargeEnum.VacationReserve]: GenerateVacationReserveChargeDocument,
+  [FinancialChargeEnum.SecuritiesFairValue]: GenerateSecuritiesFairValueChargeDocument,
 };
 
 export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
@@ -135,7 +149,10 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
   const [{ fetching: fetchingVacationReserveCharge }, mutateVacationReserveCharge] = useMutation(
     GenerateVacationReserveChargeDocument,
   );
+  const [{ fetching: fetchingSecuritiesFairValueCharge }, mutateSecuritiesFairValueCharge] =
+    useMutation(GenerateSecuritiesFairValueChargeDocument);
   const fetching =
+    fetchingSecuritiesFairValueCharge ||
     fetchingRevaluationCharge ||
     fetchingBankDepositsRevaluationCharge ||
     fetchingTaxExpensesCharge ||
@@ -205,6 +222,12 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
               return data?.generateVacationReserveCharge;
             });
             break;
+          case FinancialChargeEnum.SecuritiesFairValue:
+            charge = await mutateSecuritiesFairValueCharge(variables).then(res => {
+              const data = handleCommonErrors(res, message, notificationId);
+              return data?.generateSecuritiesFairValueCharge;
+            });
+            break;
           default:
             throw new Error(`Unknown financial charge type: ${type}`);
         }
@@ -234,6 +257,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
       mutateDepreciationCharge,
       mutateRecoveryReserveCharge,
       mutateRevaluationCharge,
+      mutateSecuritiesFairValueCharge,
       mutateTaxExpensesCharge,
       mutateVacationReserveCharge,
     ],

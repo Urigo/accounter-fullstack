@@ -4,6 +4,7 @@ import { SecurityBankBalancesProvider } from './providers/security-bank-balances
 import { SecurityBusinessesProvider } from './providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from './providers/security-execution-charges.provider.js';
 import { SecurityMarketPricesProvider } from './providers/security-market-prices.provider.js';
+import { SecurityPricesProvider } from './providers/security-prices.provider.js';
 import { foreignSecuritiesResolvers } from './resolvers/foreign-securities.resolver.js';
 import { securityBankBalancesResolvers } from './resolvers/security-bank-balances.resolver.js';
 import { securityBusinessesResolvers } from './resolvers/security-businesses.resolver.js';
@@ -30,6 +31,7 @@ export const foreignSecuritiesModule = createModule({
     SecurityExecutionChargesProvider,
     SecurityBankBalancesProvider,
     SecurityMarketPricesProvider,
+    SecurityPricesProvider,
   ],
 });
 

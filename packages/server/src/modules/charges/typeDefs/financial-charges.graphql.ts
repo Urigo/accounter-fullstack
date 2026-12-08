@@ -73,6 +73,10 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Year-end fair value of Marketable securities: measured at their 31/12 prices against cost, and reversed on 1/1 of the next year. Pass any date in the year "
+    generateSecuritiesFairValueCharge(ownerId: UUID!, year: TimelessDate!): FinancialCharge!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
     " Creates a manual journal entry: a FINANCIAL charge on the request's primary business, tagged financial, with each balance record inserted as a misc expense of the charge and its ledger generated from them and stored. Needs a default tax category in the admin context and at least one record. Refused when the earliest invoice or value date of the records is on or before the ledger lock. Not one transaction: a failure part way leaves the charge and the records inserted so far. "
     generateBalanceCharge(
       " User description of the new charge "
@@ -133,5 +137,8 @@ export default gql`
     vacationReserveCharge: FinancialCharge
     " revaluation of foreign-currency bank deposits; create with generateBankDepositsRevaluationCharge "
     bankDepositsRevaluationCharge: FinancialCharge
+    securitiesFairValueCharge: FinancialCharge
+    " whether the year needs a securities fair value charge: the business has set its fair value adjustment securities tax category "
+    securitiesFairValueChargeRequired: Boolean!
   }
 `;

@@ -218,6 +218,8 @@ const config: CodegenConfig = {
             '../modules/admin-context/types.js#SecuritiesTaxCategoryAssignmentProto',
           SecurityBankBalance: '../modules/foreign-securities/types.js#SecurityBankBalanceProto',
           SecurityBusiness: '../modules/foreign-securities/types.js#SecurityBusinessRow',
+          SecurityPrice:
+            '../modules/foreign-securities/types.js#IGetSecurityPricesByBusinessIdsResult',
           SecurityBusinessHistory:
             '../modules/foreign-securities/types.js#SecurityBusinessHistoryProto',
           SecurityHistoryExecution:

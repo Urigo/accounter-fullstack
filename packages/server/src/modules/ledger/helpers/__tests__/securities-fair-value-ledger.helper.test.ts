@@ -1,0 +1,403 @@
+import { describe, expect, it } from 'vitest';
+import { Currency } from '../../../../shared/enums.js';
+import type { TimelessDateString } from '../../../../shared/types/index.js';
+import type { CostBasisExecution } from '../../../foreign-securities/helpers/security-cost-basis.helper.js';
+import {
+  buildFairValueLedgerEntries,
+  fairValueChargeDescription,
+  fairValueDates,
+  fairValueYearOfDescription,
+  measureSecuritiesFairValue,
+  type SecurityFairValueInput,
+} from '../securities-fair-value-ledger.helper.js';
+
+/* Year-end fair value of Marketable securities. All values are made up. */
+
+const USD_LABEL = 'דולר ארה"ב';
+const YEAR_END = '2024-12-31' as TimelessDateString;
+const NEXT_YEAR_START = '2025-01-01' as TimelessDateString;
+const USD_RATE = 3.6;
+const RATES = new Map([
+  [Currency.Usd, USD_RATE],
+  [Currency.Ils, 1],
+]);
+const TAX_CATEGORIES = {
+  adjustment: 'tax-category-fair-value-adjustment',
+  gain: 'tax-category-fair-value-gain',
+  loss: 'tax-category-fair-value-loss',
+};
+
+function execution(overrides: Partial<CostBasisExecution> & Pick<CostBasisExecution, 'id'>) {
+  return {
+    trade_date: '2024-01-10',
+    trade_type: 'קניה',
+    security: '1111111',
+    nv: '10',
+    trade_currency: USD_LABEL,
+    settlement_currency: USD_LABEL,
+    net_value_trade_currency: '-1000.00',
+    net_value_settlement_currency: '-1000.00',
+    net_value_nis: '-3700.00',
+    is_cancel_transaction: 'לא',
+    payment_type: null,
+    trade_gross_value_trade_currency: null,
+    bank_number: 12,
+    branch_number: 600,
+    account_number: 111_111,
+    ...overrides,
+  } satisfies CostBasisExecution;
+}
+
+const buy = (id: string, tradeDate: TimelessDateString, units: number, cost: number) =>
+  execution({
+    id,
+    trade_date: tradeDate,
+    nv: String(units),
+    net_value_trade_currency: String(-cost),
+    net_value_settlement_currency: String(-cost),
+  });
+
+const sell = (id: string, tradeDate: TimelessDateString, units: number, proceeds: number) =>
+  execution({
+    id,
+    trade_date: tradeDate,
+    trade_type: 'מכירה',
+    nv: String(units),
+    net_value_trade_currency: String(proceeds),
+    net_value_settlement_currency: String(proceeds),
+  });
+
+function security(
+  overrides: Partial<SecurityFairValueInput> & Pick<SecurityFairValueInput, 'securityBusinessId'>,
+): SecurityFairValueInput {
+  return {
+    name: `Security ${overrides.securityBusinessId}`,
+    currencyCode: Currency.Usd,
+    history: [],
+    price: null,
+    ...overrides,
+  };
+}
+
+describe('fair value charge description and dates', () => {
+  it('carries the year in the description', () => {
+    expect(fairValueYearOfDescription(fairValueChargeDescription(2024))).toBe(2024);
+    expect(fairValueYearOfDescription('no year here')).toBeNull();
+    expect(fairValueYearOfDescription(null)).toBeNull();
+  });
+
+  it('measures on 31/12 and reverses on 1/1 of the next year', () => {
+    expect(fairValueDates(2024)).toEqual({
+      measurementDate: YEAR_END,
+      reversalDate: NEXT_YEAR_START,
+    });
+  });
+});
+
+describe('measureSecuritiesFairValue', () => {
+  it('measures the units held at the year-end price, against their FIFO cost', () => {
+    const { measurements, errors } = measureSecuritiesFairValue({
+      inputs: [
+        security({
+          securityBusinessId: 'a',
+          history: [
+            buy('b1', '2024-01-10', 10, 1000),
+            buy('b2', '2024-02-10', 10, 1200),
+            sell('s1', '2024-06-01', 15, 1800),
+          ],
+          price: { price: 130, currency: Currency.Usd },
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(errors).toEqual([]);
+    expect(measurements).toHaveLength(1);
+    const [measurement] = measurements;
+    expect(measurement!.units).toBeCloseTo(5, 6);
+    expect(measurement!.fairValueForeign).toBeCloseTo(650, 6);
+    expect(measurement!.costForeign).toBeCloseTo(600, 6);
+    expect(measurement!.rate).toBe(USD_RATE);
+    expect(measurement!.adjustmentLocal).toBeCloseTo(50 * USD_RATE, 6);
+  });
+
+  it('skips a security sold out by the year end, and one never traded', () => {
+    const { measurements, errors } = measureSecuritiesFairValue({
+      inputs: [
+        security({
+          securityBusinessId: 'sold',
+          history: [buy('b1', '2024-01-10', 10, 1000), sell('s1', '2024-06-01', 10, 1100)],
+        }),
+        security({ securityBusinessId: 'never-traded' }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(measurements).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('reports a held security with no price for the date, and leaves it out', () => {
+    const { measurements, errors } = measureSecuritiesFairValue({
+      inputs: [
+        security({
+          securityBusinessId: 'a',
+          name: 'ACME',
+          history: [buy('b1', '2024-01-10', 10, 1000)],
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(measurements).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('"ACME"');
+    expect(errors[0]).toContain(`no price is set for ${YEAR_END}`);
+  });
+
+  it('reports a price in another currency than the holding', () => {
+    const { measurements, errors } = measureSecuritiesFairValue({
+      inputs: [
+        security({
+          securityBusinessId: 'a',
+          history: [buy('b1', '2024-01-10', 10, 1000)],
+          price: { price: 400, currency: Currency.Ils },
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(measurements).toEqual([]);
+    expect(errors[0]).toContain('is in ILS, but the holding is in USD');
+  });
+
+  it('reports units of unknown cost rather than measuring them', () => {
+    const { measurements, errors } = measureSecuritiesFairValue({
+      inputs: [
+        security({
+          securityBusinessId: 'a',
+          history: [
+            execution({
+              id: 't1',
+              trade_type: 'העברה לזכות הפקדון',
+              nv: '4',
+              net_value_trade_currency: '0',
+              net_value_settlement_currency: '0',
+            }),
+            buy('b1', '2024-02-10', 6, 600),
+          ],
+          price: { price: 120, currency: Currency.Usd },
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(measurements).toEqual([]);
+    expect(errors[0]).toContain('no known cost');
+  });
+
+  it('reports a history that starts mid-position', () => {
+    const { measurements, errors } = measureSecuritiesFairValue({
+      inputs: [
+        security({
+          securityBusinessId: 'a',
+          history: [sell('s1', '2024-01-05', 5, 500), buy('b1', '2024-02-10', 6, 600)],
+          price: { price: 120, currency: Currency.Usd },
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(measurements).toEqual([]);
+    expect(errors[0]).toContain('starts mid-position');
+  });
+
+  it('reports a missing exchange rate', () => {
+    const { measurements, errors } = measureSecuritiesFairValue({
+      inputs: [
+        security({
+          securityBusinessId: 'a',
+          history: [buy('b1', '2024-01-10', 10, 1000)],
+          price: { price: 120, currency: Currency.Usd },
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: new Map(),
+    });
+
+    expect(measurements).toEqual([]);
+    expect(errors).toEqual([`No USD exchange rate for ${YEAR_END}`]);
+  });
+
+  it('orders the measurements by name, whatever order the securities come in', () => {
+    const history = [buy('b1', '2024-01-10', 10, 1000)];
+    const price = { price: 110, currency: Currency.Usd };
+    const { measurements } = measureSecuritiesFairValue({
+      inputs: [
+        security({ securityBusinessId: 'z', name: 'Zeta', history, price }),
+        security({ securityBusinessId: 'a', name: 'Alpha', history, price }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(measurements.map(measurement => measurement.name)).toEqual(['Alpha', 'Zeta']);
+  });
+});
+
+describe('buildFairValueLedgerEntries', () => {
+  const measure = (inputs: SecurityFairValueInput[]) =>
+    measureSecuritiesFairValue({ inputs, measurementDate: YEAR_END, rates: RATES }).measurements;
+
+  const build = (inputs: SecurityFairValueInput[]) =>
+    buildFairValueLedgerEntries({
+      measurements: measure(inputs),
+      measurementDate: YEAR_END,
+      reversalDate: NEXT_YEAR_START,
+      taxCategories: TAX_CATEGORIES,
+      defaultLocalCurrency: Currency.Ils,
+      ownerId: 'owner',
+      chargeId: 'charge',
+    });
+
+  it('books a gain to the adjustment on 31/12, and reverses it on 1/1', () => {
+    const entries = build([
+      security({
+        securityBusinessId: 'a',
+        name: 'ACME',
+        history: [buy('b1', '2024-01-10', 10, 1000)],
+        price: { price: 120, currency: Currency.Usd },
+      }),
+    ]);
+
+    const amount = 200 * USD_RATE;
+    expect(entries).toHaveLength(2);
+    const [measurement, reversal] = entries;
+    expect(measurement).toMatchObject({
+      invoiceDate: YEAR_END,
+      valueDate: YEAR_END,
+      currency: Currency.Ils,
+      debitAccountID1: TAX_CATEGORIES.adjustment,
+      creditAccountID1: TAX_CATEGORIES.gain,
+      isCreditorCounterparty: false,
+      ownerId: 'owner',
+      chargeId: 'charge',
+      currencyRate: USD_RATE,
+    });
+    expect(measurement!.localCurrencyDebitAmount1).toBeCloseTo(amount, 6);
+    expect(measurement!.localCurrencyCreditAmount1).toBeCloseTo(amount, 6);
+    expect(measurement!.description).toContain('"ACME"');
+    expect(reversal).toMatchObject({
+      invoiceDate: NEXT_YEAR_START,
+      valueDate: NEXT_YEAR_START,
+      debitAccountID1: TAX_CATEGORIES.gain,
+      creditAccountID1: TAX_CATEGORIES.adjustment,
+      isCreditorCounterparty: true,
+    });
+    expect(reversal!.localCurrencyDebitAmount1).toBeCloseTo(amount, 6);
+  });
+
+  it('books a loss against the adjustment, and reverses it on 1/1', () => {
+    const entries = build([
+      security({
+        securityBusinessId: 'a',
+        history: [buy('b1', '2024-01-10', 10, 1000)],
+        price: { price: 90, currency: Currency.Usd },
+      }),
+    ]);
+
+    expect(entries).toHaveLength(2);
+    const [measurement, reversal] = entries;
+    expect(measurement).toMatchObject({
+      debitAccountID1: TAX_CATEGORIES.loss,
+      creditAccountID1: TAX_CATEGORIES.adjustment,
+      isCreditorCounterparty: true,
+    });
+    expect(measurement!.localCurrencyDebitAmount1).toBeCloseTo(100 * USD_RATE, 6);
+    expect(reversal).toMatchObject({
+      invoiceDate: NEXT_YEAR_START,
+      debitAccountID1: TAX_CATEGORIES.adjustment,
+      creditAccountID1: TAX_CATEGORIES.loss,
+    });
+  });
+
+  it('nets each pair to nothing on every account', () => {
+    const entries = build([
+      security({
+        securityBusinessId: 'a',
+        history: [buy('b1', '2024-01-10', 10, 1000)],
+        price: { price: 120, currency: Currency.Usd },
+      }),
+      security({
+        securityBusinessId: 'b',
+        history: [buy('b2', '2024-01-10', 5, 500)],
+        price: { price: 80, currency: Currency.Usd },
+      }),
+    ]);
+
+    const balance = new Map<string, number>();
+    for (const entry of entries) {
+      balance.set(
+        entry.debitAccountID1!,
+        (balance.get(entry.debitAccountID1!) ?? 0) + entry.localCurrencyDebitAmount1,
+      );
+      balance.set(
+        entry.creditAccountID1!,
+        (balance.get(entry.creditAccountID1!) ?? 0) - entry.localCurrencyCreditAmount1,
+      );
+    }
+    for (const amount of balance.values()) {
+      expect(amount).toBeCloseTo(0, 6);
+    }
+    // the measurements come first, then their reversals
+    expect(entries.map(entry => entry.invoiceDate)).toEqual([
+      YEAR_END,
+      YEAR_END,
+      NEXT_YEAR_START,
+      NEXT_YEAR_START,
+    ]);
+  });
+
+  it('books nothing for a security whose fair value is its cost', () => {
+    const entries = build([
+      security({
+        securityBusinessId: 'a',
+        history: [buy('b1', '2024-01-10', 10, 1000)],
+        price: { price: 100, currency: Currency.Usd },
+      }),
+    ]);
+
+    expect(entries).toEqual([]);
+  });
+
+  it('prices a local-currency holding at a rate of 1', () => {
+    const ILS_LABEL = 'שקל חדש';
+    const entries = build([
+      security({
+        securityBusinessId: 'local',
+        currencyCode: Currency.Ils,
+        history: [
+          execution({
+            id: 'b1',
+            nv: '10',
+            trade_currency: ILS_LABEL,
+            settlement_currency: ILS_LABEL,
+            net_value_trade_currency: '-1000',
+            net_value_settlement_currency: '-1000',
+          }),
+        ],
+        price: { price: 110, currency: Currency.Ils },
+      }),
+    ]);
+
+    expect(entries).toHaveLength(2);
+    expect(entries[0]!.localCurrencyDebitAmount1).toBeCloseTo(100, 6);
+    expect(entries[0]!.currencyRate).toBe(1);
+  });
+});
