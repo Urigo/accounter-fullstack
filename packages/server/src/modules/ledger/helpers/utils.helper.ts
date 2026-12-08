@@ -413,7 +413,7 @@ export function missingFinancialAccountNonTradableTaxCategoryMessage(
   const name = account.account_name
     ? `"${account.account_name}" (${account.account_number})`
     : `"${account.account_number}"`;
-  return `Financial account ${name} is missing a non-tradable tax category for ${currency}`;
+  return `Financial account ${name} is missing a Long-Term Investments tax category for ${currency}`;
 }
 
 export async function getFinancialAccountTaxCategoryId(
@@ -463,7 +463,7 @@ export async function getFinancialAccountNonTradableTaxCategoryId(
     throw new LedgerError(
       account
         ? missingFinancialAccountNonTradableTaxCategoryMessage(account, transaction.currency)
-        : `Financial account ID="${transaction.account_id}" is missing a non-tradable tax category for ${transaction.currency}`,
+        : `Financial account ID="${transaction.account_id}" is missing a Long-Term Investments tax category for ${transaction.currency}`,
     );
   }
 

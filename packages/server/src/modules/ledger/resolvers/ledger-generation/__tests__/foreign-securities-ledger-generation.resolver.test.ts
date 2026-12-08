@@ -1208,7 +1208,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
       expect(records).toEqual([]);
       expect(errors).toEqual([
-        'Financial account "Securities" (foreign_securities) is missing a non-tradable tax category for USD',
+        'Financial account "Securities" (foreign_securities) is missing a Long-Term Investments tax category for USD',
       ]);
     });
   });

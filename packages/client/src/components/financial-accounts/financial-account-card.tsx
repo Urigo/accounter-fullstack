@@ -92,7 +92,7 @@ export function FinancialAccountCard({
                   onClick={event => event.stopPropagation()}
                 >
                   <Badge variant="outline" className="text-xs">
-                    {curr.currency} non-tradable → {curr.nonTradableTaxCategory.name}
+                    {curr.currency} Long-Term Investments → {curr.nonTradableTaxCategory.name}
                   </Badge>
                 </Link>
               ) : null,

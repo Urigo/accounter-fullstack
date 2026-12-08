@@ -79,7 +79,7 @@ export default gql`
     id: ID!
     currency: Currency!
     taxCategory: TaxCategory!
-    " securities accounts only: the tax category of non-tradable (לא סחיר) holdings in this currency; taxCategory holds the tradable ones "
+    " securities accounts only: the tax category of Long-Term Investments holdings in this currency; taxCategory holds the Marketable ones "
     nonTradableTaxCategory: TaxCategory
   }
 
@@ -192,7 +192,7 @@ export default gql`
   input FinancialAccountCurrencyInput {
     currency: Currency!
     taxCategoryId: UUID!
-    " securities accounts only: the tax category of non-tradable (לא סחיר) holdings in this currency. Omitted keeps the current one on update, null clears it "
+    " securities accounts only: the tax category of Long-Term Investments holdings in this currency. Omitted keeps the current one on update, null clears it "
     nonTradableTaxCategoryId: UUID
   }
 `;

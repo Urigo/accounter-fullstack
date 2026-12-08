@@ -71,7 +71,8 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
             >
               <Link to={ROUTES.BUSINESSES.EDIT_FINANCIAL_ACCOUNT(ownerId, account.id, currency)}>
                 <Wallet className="size-4" aria-hidden="true" />
-                Set {currency} {nonTradable ? 'non-tradable ' : ''}tax category for {account.name}
+                Set {currency} {nonTradable ? 'Long-Term Investments ' : ''}tax category for{' '}
+                {account.name}
               </Link>
             </Button>
           ))}

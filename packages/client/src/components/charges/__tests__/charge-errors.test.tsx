@@ -102,10 +102,10 @@ describe('ChargeErrors', () => {
     );
   });
 
-  it("links to the account's settings to set a missing non-tradable tax category", () => {
+  it("links to the account's settings to set a missing Long-Term Investments tax category", () => {
     render(
       chargeData(
-        ['Financial account "Broker" (U1234567) is missing a non-tradable tax category for USD'],
+        ['Financial account "Broker" (U1234567) is missing a Long-Term Investments tax category for USD'],
         [],
         [
           {
@@ -120,7 +120,7 @@ describe('ChargeErrors', () => {
 
     const links = Array.from(container.querySelectorAll('a'));
     expect(links.map(link => link.textContent)).toEqual([
-      'Set USD non-tradable tax category for Broker',
+      'Set USD Long-Term Investments tax category for Broker',
     ]);
     expect(links[0].getAttribute('href')).toBe(
       '/businesses/owner-1?tab=accounts&editAccount=account-1&currencies=USD',

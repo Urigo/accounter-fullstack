@@ -106,7 +106,7 @@ describe('getFinancialAccountNonTradableTaxCategoryId', () => {
 
     await expect(result).rejects.toBeInstanceOf(LedgerError);
     await expect(result).rejects.toThrow(
-      'Financial account "Broker" (U1234567) is missing a non-tradable tax category for USD',
+      'Financial account "Broker" (U1234567) is missing a Long-Term Investments tax category for USD',
     );
   });
 });

@@ -474,8 +474,8 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                   // column labels, lined up with the row below (pr-11 clears the remove button)
                   <div className="hidden sm:flex gap-2 pr-11 text-xs font-medium text-muted-foreground">
                     <span className="w-24 shrink-0">Currency</span>
-                    <span className="flex-1 min-w-0">Tradable (סחיר)</span>
-                    <span className="flex-1 min-w-0">Non-tradable (לא סחיר)</span>
+                    <span className="flex-1 min-w-0">Marketable</span>
+                    <span className="flex-1 min-w-0">Long-Term Investments</span>
                   </div>
                 )}
                 <div className="space-y-3">

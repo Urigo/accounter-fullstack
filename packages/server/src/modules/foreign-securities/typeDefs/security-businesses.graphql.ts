@@ -29,7 +29,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Mark a security tradable (סחיר) or not. A non-tradable security's holding is booked to its securities account's non-tradable tax category for the currency; regenerate the ledger of its charges to apply the change "
+    " Put a security in the Marketable group (isTradable true) or the Long-Term Investments group (false). A Long-Term Investments security's holding is booked to its securities account's Long-Term Investments tax category for the currency; regenerate the ledger of its charges to apply the change "
     updateSecurityBusinessTradability(businessId: UUID!, isTradable: Boolean!): SecurityBusiness!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -126,7 +126,7 @@ export default gql`
     isEtf: Boolean
     isForeign: Boolean
     issuerCountryCode: String
-    " Tradable (סחיר) or not: picks which of its securities account's tax categories its holding is booked to "
+    " Marketable (true) or Long-Term Investments (false): picks which of its securities account's tax categories its holding is booked to "
     isTradable: Boolean!
   }
 

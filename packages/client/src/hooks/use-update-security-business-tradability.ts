@@ -27,12 +27,12 @@ export const useUpdateSecurityBusinessTradability = (): UseUpdateSecurityBusines
   const { fetching, execute } = useApiMutation({
     document: UpdateSecurityBusinessTradabilityDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
-    loadingMessage: 'Updating security tradability',
-    errorMessage: 'Error updating security tradability',
+    loadingMessage: 'Updating security group',
+    errorMessage: 'Error updating security group',
     select: data => data.updateSecurityBusinessTradability.isTradable,
     successToast: {
       description:
-        'Security tradability updated. Regenerate the ledger of its charges to book it under the other tax category.',
+        "Security group updated. Regenerate the ledger of its charges to book it under the group's tax category.",
     },
   });
 

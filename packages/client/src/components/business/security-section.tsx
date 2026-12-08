@@ -2,7 +2,13 @@ import { useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Label } from '@/components/ui/label.js';
-import { Switch } from '@/components/ui/switch.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
 import { BusinessSecuritySectionDocument } from '@/gql/graphql.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
@@ -13,6 +19,10 @@ import {
   SecurityExecutionsTable,
 } from '../securities/security-executions-table.js';
 import { SecurityHeading } from '../securities/security-heading.js';
+
+/** The two groups a security is held in, as `isTradable` true and false */
+const MARKETABLE = 'marketable';
+const LONG_TERM_INVESTMENTS = 'long-term-investments';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -116,16 +126,26 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           </SecurityHeading>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
-              <Switch
-                id="security-is-tradable"
-                checked={security.isTradable}
+              <Label htmlFor="security-group">Group</Label>
+              <Select
+                value={security.isTradable ? MARKETABLE : LONG_TERM_INVESTMENTS}
                 disabled={updatingTradability}
-                onCheckedChange={async isTradable => {
-                  await updateSecurityBusinessTradability({ businessId, isTradable });
+                onValueChange={async group => {
+                  await updateSecurityBusinessTradability({
+                    businessId,
+                    isTradable: group === MARKETABLE,
+                  });
                   refetch({ requestPolicy: 'network-only' });
                 }}
-              />
-              <Label htmlFor="security-is-tradable">Tradable (סחיר)</Label>
+              >
+                <SelectTrigger id="security-group" className="w-52">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={MARKETABLE}>Marketable</SelectItem>
+                  <SelectItem value={LONG_TERM_INVESTMENTS}>Long-Term Investments</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <SecurityAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
           </div>
