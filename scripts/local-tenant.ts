@@ -20,6 +20,7 @@ import {
   parseLocalTenantArgs,
   resolveLocalConnection,
   rotateApiKeyCommand,
+  rotateOwnerCommand,
   startCommands,
   USAGE,
   type LocalConnection,
@@ -37,13 +38,20 @@ function report(result: TenantResult, connection: LocalConnection): void {
     `   Owner user id:  ${result.ownerUserId}  (role business_owner, no Auth0 user)`,
     `   API key id:     ${result.apiKey.id}  (role scraper, "${API_KEY_NAME}")`,
   ];
+  if (result.replacedOwnerUserId) {
+    lines.push(
+      `   Replaced owner user id ${result.replacedOwnerUserId}; it no longer authenticates.`,
+      '   Update DEV_AUTH_USER_ID (packages/client/.env) and MCP_LOCAL_DEV_AUTH_USER_ID wherever',
+      '   they hold it. The tenant and its data are unchanged.',
+    );
+  }
   if (result.ownerUserIdIsPredictable) {
     lines.push(
       '',
       '⚠️  This owner was created by an earlier version of this command, whose owner ids derive',
       '   from the business name: anyone with the repo can compute this one, and under dev auth',
-      '   the id is all a request needs. New tenants get a random id. Re-create this tenant (or',
-      '   give it a new business name) before you put real data in it.',
+      '   the id is all a request needs. Give it a random id, keeping the tenant and its data:',
+      `   ${rotateOwnerCommand(result.businessName)}`,
     );
   }
   if (result.revokedKeys > 0) {
