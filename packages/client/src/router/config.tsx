@@ -65,6 +65,11 @@ const BusinessLedgerRecordsSingle = lazyScreen(() =>
     default: m.BusinessLedgerRecordsSingle,
   })),
 );
+const TransferBeneficiaries = lazyScreen(() =>
+  import('../components/screens/businesses/transfer-beneficiaries/index.js').then(m => ({
+    default: m.TransferBeneficiaries,
+  })),
+);
 const ContractsScreen = lazyScreen(() =>
   import('../components/screens/businesses/clients/contracts/contracts.js').then(m => ({
     default: m.ContractsScreen,
@@ -455,6 +460,14 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: 'Access Management',
                       breadcrumb: 'Access Management',
+                    },
+                  },
+                  {
+                    path: 'transfer-beneficiaries',
+                    element: withSuspense(TransferBeneficiaries, <TableSkeleton />),
+                    handle: {
+                      title: 'Transfer Beneficiaries',
+                      breadcrumb: 'Transfer Beneficiaries',
                     },
                   },
                   {

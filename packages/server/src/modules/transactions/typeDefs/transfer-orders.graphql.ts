@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " the saved beneficiaries of the business's foreign bank transfers, the most recently paid first "
+    " the saved beneficiaries of foreign bank transfers in the business scope, the most recently paid first "
     bankTransferBeneficiaries: [BankTransferBeneficiary!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -13,11 +13,14 @@ export default gql`
     setBankTransferBeneficiaryBusiness(id: UUID!, businessId: UUID): BankTransferBeneficiary!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
   " a payee saved on a bank account for foreign transfers, and the business it is "
   type BankTransferBeneficiary {
     id: UUID!
+    " the business whose bank account the beneficiary is saved on "
+    ownerId: UUID!
     name: String!
     " the beneficiary's account at their bank: an IBAN, or a local account number "
     account: String
