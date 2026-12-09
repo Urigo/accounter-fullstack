@@ -26,12 +26,12 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
 - **Viewport parity.** Puppeteer's `newPage()` in `browser-util.ts` sets a 1024x768 viewport. A
   scraper that migrates passes `extraContextOptions: { viewport: { width: 1024, height: 768 } }` so
   its pages keep that size. It is not the helper's default: Otsar Hahayal keeps Playwright's.
-- **Migrated:** `isracard` and `amex` (shared browser), `otsar-hahayal` (own browser, see above) and
-  `payoneer` (own browser, not an `init()` scraper). `isracard` and `amex` run on the same platform,
-  so both are thin wrappers over `src/scrapers/isracard-platform.ts` (login, endpoints, month
-  getters), each adding its site, error label, options and credentials; a platform change goes
-  there, and `isracard.test.ts` covers it once.
-- **Still on Puppeteer:** `hapoalim`, `cal`, `discount`, `max` and `leumi/` (added in
+- **Migrated:** `isracard`, `amex` and `discount` (shared browser), `otsar-hahayal` (own browser,
+  see above) and `payoneer` (own browser, not an `init()` scraper). `isracard` and `amex` run on the
+  same platform, so both are thin wrappers over `src/scrapers/isracard-platform.ts` (login,
+  endpoints, month getters), each adding its site, error label, options and credentials; a platform
+  change goes there, and `isracard.test.ts` covers it once.
+- **Still on Puppeteer:** `hapoalim`, `cal`, `max` and `leumi/` (added in
   Urigo/accounter-fullstack#5205), plus the helpers they share: the `puppeteer-extra` browser with
   the stealth plugin in `src/index.ts`, and `src/utils/browser-util.ts`. `user-agent-override.ts`
   (the Puppeteer `userAgentOverride`) has no callers left: Amex and Isracard were its only users,
