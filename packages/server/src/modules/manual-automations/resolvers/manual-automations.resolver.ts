@@ -2,7 +2,9 @@ import { GraphQLError } from 'graphql';
 import type { Resolvers, ResolversTypes } from '../../../__generated__/types.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import { addressFingerprint } from '../helpers/business-details-from-transfer-order.helper.js';
 import { runManualAutomations } from '../helpers/run-manual-automations.helper.js';
+import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
 import type { ManualAutomationsModule } from '../types.js';
 
 export const manualAutomationsResolvers: ManualAutomationsModule.Resolvers &
@@ -17,6 +19,22 @@ export const manualAutomationsResolvers: ManualAutomationsModule.Resolvers &
           ownerId,
         ) as unknown as readonly ResolversTypes['ManualAutomationEvent'][],
       };
+    },
+    ignoreBusinessAddressSuggestion: async (_, { businessId, address }, { injector }) => {
+      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const details = {
+        address: address.address ?? null,
+        city: address.city ?? null,
+        zipCode: address.zipCode ?? null,
+        country: address.country ?? null,
+      };
+      await injector.get(ManualAutomationsProvider).dismissAddressSuggestion({
+        ownerId,
+        businessId,
+        fingerprint: addressFingerprint(details),
+        ...details,
+      });
+      return true;
     },
   },
   ManualAutomationEvent: {
