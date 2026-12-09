@@ -1045,13 +1045,10 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         ct.charge_type = 'FINANCIAL'
           -- documents that all total zero leave nothing to pay
           OR (COALESCE(lc.transactions_count, 0) = 0 AND f.has_only_zero_amount_documents IS TRUE)
-          -- isSettledByMiscExpenses: misc expenses that leave the counterparty at zero in the
-          -- stored ledger, in local currency, settle the charge without a transaction
+          -- isSettledWithoutTransactions: a counterparty at zero in the stored ledger, in local
+          -- currency, is settled without a transaction
           OR (
             COALESCE(lc.transactions_count, 0) = 0
-            AND EXISTS (
-              SELECT 1 FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id
-            )
             AND COALESCE((
               SELECT abs(sum(side.amount)) < 0.005
               FROM accounter_schema.ledger_records lr

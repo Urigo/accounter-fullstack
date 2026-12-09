@@ -38,7 +38,7 @@ const { Counterparty, Description, Documents, Tags, TaxCategory, Transactions, V
   MissingChargeInfo;
 
 type DocumentSpec = {
-  type: 'INVOICE' | 'RECEIPT' | 'UNPROCESSED';
+  type: 'INVOICE' | 'CREDIT_INVOICE' | 'RECEIPT' | 'UNPROCESSED';
   date?: string;
   total?: number;
   vat?: number;
@@ -220,6 +220,33 @@ const CHARGES = {
     ledger: [
       [TAX_CATEGORY, FOREIGN, 1170],
       [FOREIGN, TAX_CATEGORY, 1000],
+    ],
+  }),
+  // an invoice cancelled by its credit note at another rate, with the exchange-rate record that
+  // closes the counterparty: nothing to pay, and no misc expense
+  cancelledByCreditNote: complete({
+    transactions: [],
+    documents: [
+      invoice({ vat: 0, creditorId: FOREIGN }),
+      invoice({ type: 'CREDIT_INVOICE', date: '2024-06-01', vat: 0, creditorId: FOREIGN }),
+    ],
+    ledger: [
+      [TAX_CATEGORY, FOREIGN, 1170],
+      [FOREIGN, TAX_CATEGORY, 1100],
+      [FOREIGN, TAX_CATEGORY, 70],
+    ],
+  }),
+  // ...but without the exchange-rate record the counterparty is still open
+  cancelledByCreditNoteUnbalanced: complete({
+    expected: [Transactions],
+    transactions: [],
+    documents: [
+      invoice({ vat: 0, creditorId: FOREIGN }),
+      invoice({ type: 'CREDIT_INVOICE', date: '2024-06-01', vat: 0, creditorId: FOREIGN }),
+    ],
+    ledger: [
+      [TAX_CATEGORY, FOREIGN, 1170],
+      [FOREIGN, TAX_CATEGORY, 1100],
     ],
   }),
   // a stock distribution: an execution and nothing else
