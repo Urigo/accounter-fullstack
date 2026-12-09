@@ -151,7 +151,9 @@ It asks for the password, then:
 4. creates `accounter_prod_<timestamp>` locally and restores into it;
 5. prints the table count, the number of tables with forced RLS, and the latest applied migration
    next to the newest migration in the repo;
-6. deletes the dump files.
+6. locks the copy down so it enforces tenant isolation (see [Tenant isolation](#tenant-isolation)),
+   and stops if it cannot prove that it does;
+7. deletes the dump files.
 
 If the run fails or you stop it, the script removes the partial dump and the incomplete local
 database. Pass `--keep-dump` to keep the dump files after a successful run (for example to restore
@@ -181,11 +183,14 @@ Point the server at the copy for that command, with the local settings inline. V
 command line win over your `.env` files:
 
 ```sh
-POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \
-  POSTGRES_PASSWORD=postgres POSTGRES_DB=accounter_prod_20261202_1309 POSTGRES_SSL=0 \
+POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=accounter_local_app \
+  POSTGRES_PASSWORD=accounter_local_app POSTGRES_DB=accounter_prod_20261202_1309 POSTGRES_SSL=0 \
   ALLOW_DEV_AUTH=0 OTEL_ENABLED=0 \
   yarn server:dev
 ```
+
+- **`POSTGRES_USER=accounter_local_app`, not `postgres`.** As `postgres` the server sees every
+  tenant's rows, whatever business is in scope. See [Tenant isolation](#tenant-isolation).
 
 - **`ALLOW_DEV_AUTH=0`.** Your `.env` may turn on the `X-Dev-Auth` bypass for local work, which lets
   a request act as any user by naming their ID. Against a copy that means production's users and
@@ -194,17 +199,54 @@ POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \
 - **`OTEL_ENABLED=0`.** With tracing on, the server sends traces of the copy's requests to whatever
   collector your `.env` names, which may be a shared one.
 - **Migrations.** If the script shows that your branch has newer migrations than the copy, run
-  `migration:run` with the same inline settings. With `ENFORCE_LOCAL_DB=1` set (see the root
-  `README.md`) it refuses anything but a local host.
+  `migration:run` with the same inline settings. `accounter_local_app` owns the schema, so it can
+  apply them, and what they create is its own. If a migration needs a superuser (such as
+  `CREATE EXTENSION`), run it as `postgres` instead, then `yarn db:fetch-prod lockdown <name>` to
+  hand what it created over. With `ENFORCE_LOCAL_DB=1` set (see the root `README.md`)
+  `migration:run` refuses anything but a local host.
 - **Tests do not use the copy.** DB-backed tests always run against their own `accounter_test`.
 - **Seeds refuse it.** `yarn seed:staging-demo` refuses any database whose name carries `prod`, so
   it cannot wipe a copy.
-- **RLS.** The copy keeps production's forced RLS. Locally you connect as `postgres`, a superuser,
-  which bypasses it, the same as with the dev database.
 - **Login.** Users are matched by `business_users.auth0_user_id`, which in the copy holds
   production's Auth0 IDs. To sign in locally, set your user's `auth0_user_id` **in the copy** to the
   ID of your user in your local or dev Auth0 tenant. Do not point the local app at the production
   Auth0 tenant, and do not add `localhost` callback URLs to the production Auth0 application.
+
+### Tenant isolation
+
+Tenants are kept apart by row-level security: each table's `tenant_isolation` policy shows only the
+rows whose `owner_id` is in the request's business scope, which the server sets per request
+(`app.current_business_id`, `app.current_business_scope`). Postgres skips those policies for a
+superuser or a `BYPASSRLS` role, `FORCE ROW LEVEL SECURITY` or not, and a view runs with the rights
+of the role that owns it.
+
+The restore (`--no-owner`) leaves every object owned by `postgres`, a superuser. Left like that, a
+server connected as `postgres` showed every business whatever scope was selected, and even a server
+connected as an ordinary role would read every tenant through the views (`extended_charges`,
+`extended_tags`, …), because `postgres` owns them.
+
+So the script locks every copy down (`scripts/prod-copy-lockdown.sql`), mirroring production, where
+the app connects as, and the objects belong to, roles that RLS applies to:
+
+- it creates the role `accounter_local_app` (once per container; not a superuser, no `BYPASSRLS`,
+  password `accounter_local_app`; the container only listens on `127.0.0.1`);
+- it hands the schema and every table, view, sequence, function and type in it to that role;
+- it then checks that nothing in `accounter_schema` still belongs to a role that skips RLS, and that
+  `accounter_local_app` is refused a read without a business context. The fetch stops, and the copy
+  is dropped, if either check fails.
+
+Copies fetched before this step, and copies you migrated as `postgres`, can be locked down in place:
+
+```sh
+yarn db:fetch-prod lockdown accounter_prod_20261202_1309
+```
+
+It is safe to run again. The server also logs `db-role-bypasses-rls` at startup when it connects as
+a role that skips RLS. Against the dev database that is expected; against a copy it means the
+`POSTGRES_USER` above was not used.
+
+Some admin work needs to see every tenant, such as finding your user to change its `auth0_user_id`
+(see Login above). Do that in `psql` as `postgres`, not through the server.
 
 ## Handling the data
 
@@ -229,8 +271,9 @@ POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \
 ## List and drop copies
 
 ```sh
-yarn db:fetch-prod list                              # name and size of each copy
-yarn db:fetch-prod drop accounter_prod_20261202_1309 # drop one
+yarn db:fetch-prod list                                  # name and size of each copy
+yarn db:fetch-prod drop accounter_prod_20261202_1309     # drop one
+yarn db:fetch-prod lockdown accounter_prod_20261202_1309 # enforce tenant isolation on one
 ```
 
 `drop` only accepts names of the form `accounter_prod_YYYYMMDD_HHMM`, so it cannot drop the dev
