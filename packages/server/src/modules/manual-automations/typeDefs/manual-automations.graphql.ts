@@ -54,7 +54,7 @@ export default gql`
     FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
     " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
-    " link each unlinked bank debit to the card statement(s) it pays when the card is identified or the amount matches without doubt; also links the history the first time it runs "
+    " link each unlinked bank debit to the card statement(s) it pays when the card is identified or the amount matches without doubt; also links the history the first time it runs. An approved charge whose booking a link changes is flagged for accountant review again "
     LINK_CREDITCARD_STATEMENTS
     " pull the business's Deel invoices into charges, creating a charge where needed. Calls the Deel API "
     FETCH_DEEL_DOCUMENTS

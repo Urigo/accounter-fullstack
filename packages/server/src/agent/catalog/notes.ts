@@ -201,13 +201,13 @@ export const notes: readonly Note[] = [
     body:
       'A credit card bill paid from a bank account is a CreditcardBankCharge: the bank debit. ' +
       "The card purchases it pays are a statement, a card account's transactions in one " +
-      'currency with the same debit date. creditCardStatements lists the statements of each ' +
-      'debit: stored links are confirmed, a match computed on read is not. ' +
-      'validCreditCardAmount says whether they add up to the debit. ' +
-      'creditCardStatementSuggestions ranks candidates; linkCreditCardStatements stores or ' +
-      'confirms a link, unlinkCreditCardStatement removes one and dismissCreditCardStatements ' +
-      "rejects a match. runManualAutomations links the clear cases. A card's settlementAccount " +
-      'is the bank account it is debited from.',
+      "currency with one debit date. creditCardStatements lists each debit's statements: " +
+      'stored links are confirmed, a computed match is not. validCreditCardAmount says if they ' +
+      'add up. creditCardStatementSuggestions ranks candidates; linkCreditCardStatements stores ' +
+      'a link, unlinkCreditCardStatement removes one, dismissCreditCardStatements rejects a ' +
+      'match, and runManualAutomations links clear cases. A linked debit is a card debit, ' +
+      'booked against the linked card accounts. settlementAccount is the bank account a card is ' +
+      'debited from.',
   },
   {
     id: 'agent-writes',
