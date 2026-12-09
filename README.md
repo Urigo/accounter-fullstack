@@ -177,10 +177,10 @@ The test suite is organized into three projects for efficiency:
 
 ### Replaying a change over a whole database
 
-`yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates
-every charge's ledger under two versions of the code, on throwaway clones of a local database, and
-reports what the head would change: ledgers that generate or fail, records and account totals that
-move, missing-info reasons, and where the charge page and the All Charges filter disagree. See
+`yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates every
+charge's ledger under two versions of the code, on throwaway clones of a local database, and reports
+what the head would change: ledgers that generate or fail, records and account totals that move,
+missing-info reasons, and where the charge page and the All Charges filter disagree. See
 [docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
 
 ### Running Tests
