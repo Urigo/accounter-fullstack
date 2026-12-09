@@ -79,13 +79,6 @@ const server = setupServer(
     lastVariables = variables as Record<string, unknown>;
     return HttpResponse.json({ data: { uploadMaxTransactions: MOCK_RESULT } });
   }),
-
-  graphql.link(MOCK_URL).mutation('UploadCurrencyRates', ({ request, variables }) => {
-    lastAuthHeader = request.headers.get('X-API-Key');
-    lastMutationName = 'UploadCurrencyRates';
-    lastVariables = variables as Record<string, unknown>;
-    return HttpResponse.json({ data: { uploadCurrencyRates: MOCK_RESULT } });
-  }),
 );
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -270,12 +263,6 @@ const MAX_PAYLOAD = [
       uid: 'UID-1',
     },
   ]),
-];
-
-const CURRENCY_RATES_PAYLOAD = [
-  { date: '2024-01-01', currency: 'USD' as const, rate: 3.712 },
-  { date: '2024-01-01', currency: 'EUR' as const, rate: 4.01 },
-  { date: '2024-01-02', currency: 'USD' as const, rate: 3.72 },
 ];
 
 // ── Helper ────────────────────────────────────────────────────────────────────
@@ -466,32 +453,6 @@ describe('uploadMax', () => {
 
   it('returns UploadResult', async () => {
     const result = await client().uploadMax(MAX_PAYLOAD);
-    expect(result).toEqual(MOCK_RESULT);
-  });
-});
-
-describe('uploadCurrencyRates', () => {
-  it('sends correct mutation name', async () => {
-    await client().uploadCurrencyRates(CURRENCY_RATES_PAYLOAD);
-    expect(lastMutationName).toBe('UploadCurrencyRates');
-  });
-
-  it('pivots { date, currency, rate }[] into { exchangeDate, usd, eur, ... }[] rows', async () => {
-    await client().uploadCurrencyRates(CURRENCY_RATES_PAYLOAD);
-    const rates = lastVariables['rates'] as Array<Record<string, unknown>>;
-    expect(Array.isArray(rates)).toBe(true);
-    // Two distinct dates in fixture
-    expect(rates).toHaveLength(2);
-    const jan1 = rates.find(r => r['exchangeDate'] === '2024-01-01')!;
-    expect(jan1['usd']).toBe(3.712);
-    expect(jan1['eur']).toBe(4.01);
-    const jan2 = rates.find(r => r['exchangeDate'] === '2024-01-02')!;
-    expect(jan2['usd']).toBe(3.72);
-    expect(jan2['eur']).toBeUndefined();
-  });
-
-  it('returns UploadResult', async () => {
-    const result = await client().uploadCurrencyRates(CURRENCY_RATES_PAYLOAD);
     expect(result).toEqual(MOCK_RESULT);
   });
 });

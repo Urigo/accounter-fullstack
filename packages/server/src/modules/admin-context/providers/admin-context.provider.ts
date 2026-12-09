@@ -24,10 +24,17 @@ import type {
   IUpdateSecuritiesContextQuery,
 } from '../types.js';
 
+/**
+ * The business start date is the admin business's `registration_date`, the one date
+ * `AdminBusiness.registrationDate` shows too. Every query that returns a context row reads it
+ * under the name `date_established`, so `normalizeContext` takes one row shape.
+ */
 const getAdminContexts = sql<IGetAdminContextsQuery>`
-  SELECT *
-  FROM accounter_schema.user_context
-  WHERE owner_id IN $$ownerIds;
+  SELECT uc.*, ba.registration_date AS date_established
+  FROM accounter_schema.user_context uc
+  LEFT JOIN accounter_schema.businesses_admin ba
+    ON ba.id = uc.owner_id
+  WHERE uc.owner_id IN $$ownerIds;
 `;
 
 /**
@@ -40,7 +47,15 @@ const getSecurityBusinessIds = sql<IGetSecurityBusinessIdsQuery>`
   WHERE owner_id IN $$ownerIds;
 `;
 
+/** Writes the start date to the admin business, which is where it is stored (see above) */
 const updateAdminContext = sql<IUpdateAdminContextQuery>`
+  WITH updated_admin_business AS (
+    UPDATE accounter_schema.businesses_admin
+    SET registration_date = $dateEstablished::DATE
+    WHERE id = $ownerId
+      AND $dateEstablished::DATE IS NOT NULL
+    RETURNING registration_date
+  )
   UPDATE accounter_schema.user_context
   SET
     default_local_currency = COALESCE(
@@ -309,10 +324,6 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
     ),
     -- foreign_securities_business_id and foreign_securities_fees_category_id are deprecated:
     -- superseded by securities_context, where updateAdminContext writes them instead
-    date_established = COALESCE(
-      $dateEstablished,
-      date_established
-    ),
     initial_accounter_year = COALESCE(
       $initialAccounterYear,
       initial_accounter_year
@@ -322,7 +333,11 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       locality
     )
   WHERE owner_id = $ownerId
-  RETURNING *;
+  RETURNING *,
+    COALESCE(
+      (SELECT registration_date FROM updated_admin_business),
+      (SELECT registration_date FROM accounter_schema.businesses_admin WHERE id = $ownerId)
+    ) AS date_established;
 `;
 
 /** Locks the row, so concurrent patches of the jsonb document apply one after the other */
@@ -341,7 +356,9 @@ const updateSecuritiesContext = sql<IUpdateSecuritiesContextQuery>`
   UPDATE accounter_schema.user_context
   SET securities_context = $securitiesContext!
   WHERE owner_id = $ownerId!
-  RETURNING *;
+  RETURNING *,
+    (SELECT registration_date FROM accounter_schema.businesses_admin WHERE id = $ownerId!)
+      AS date_established;
 `;
 
 @Injectable({

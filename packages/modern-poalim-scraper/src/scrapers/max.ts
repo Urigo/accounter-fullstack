@@ -1,30 +1,11 @@
 import { addMonths, format, isAfter, max as maxDate, startOfMonth, subYears } from 'date-fns';
-import type { Frame, GoToOptions, Page, PuppeteerLifeCycleEvent, WaitForOptions } from 'puppeteer';
+import type { Page } from 'playwright';
 import { fetchGetWithinPage } from '../utils/fetch.js';
 import { maxCategoriesSchema } from './types/max/get-categories.js';
 import {
   maxTransactionsSchema,
   type MaxTransaction,
 } from './types/max/get-transactions-for-month.js';
-
-enum ScraperErrorTypes {
-  TwoFactorRetrieverMissing = 'TWO_FACTOR_RETRIEVER_MISSING',
-  InvalidPassword = 'INVALID_PASSWORD',
-  ChangePassword = 'CHANGE_PASSWORD',
-  AccountBlocked = 'ACCOUNT_BLOCKED',
-}
-
-enum LoginBaseResults {
-  Success = 'SUCCESS',
-  UnknownError = 'UNKNOWN_ERROR',
-}
-
-const LoginResults = {
-  ...ScraperErrorTypes,
-  ...LoginBaseResults,
-};
-
-type LoginResults = ScraperErrorTypes | LoginBaseResults;
 
 enum TransactionTypes {
   Normal = 'normal',
@@ -132,18 +113,6 @@ function sortTransactionsByDate(txns: MaxTransaction[]) {
   return txns.sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate));
 }
 
-async function waitForNavigation(pageOrFrame: Page | Frame, options?: WaitForOptions) {
-  await pageOrFrame.waitForNavigation(options);
-}
-
-function getCurrentUrl(pageOrFrame: Page | Frame, clientSide = false) {
-  if (clientSide) {
-    return pageOrFrame.evaluate(() => window.location.href);
-  }
-
-  return pageOrFrame.url();
-}
-
 interface TransactionsAccount {
   accountNumber: string;
   balance?: number;
@@ -151,27 +120,6 @@ interface TransactionsAccount {
 }
 
 export type MaxScrapingResult = TransactionsAccount[];
-
-type PossibleLoginResults = {
-  [key in LoginResults]?: (
-    string | RegExp | ((options?: { page?: Page; value?: string }) => Promise<boolean>)
-  )[];
-};
-
-interface LoginOptions {
-  loginUrl: string;
-  checkReadiness?: () => Promise<void>;
-  fields: {
-    selector: string;
-    value: string;
-  }[];
-  submitButtonSelector: string | (() => Promise<void>);
-  preAction?: () => Promise<Frame | void>;
-  postAction?: () => Promise<void>;
-  possibleResults: PossibleLoginResults;
-  userAgent?: string;
-  waitUntil?: PuppeteerLifeCycleEvent;
-}
 
 export interface MaxOptions {
   /**
@@ -183,6 +131,13 @@ export interface MaxOptions {
    * scrape transactions to be processed X months in the future
    */
   futureMonthsToScrape?: number;
+
+  /**
+   * Whether the browser has no window. `init()` sets it from its own `headless`. With a window, a
+   * bot-protection CAPTCHA on the way to the login form is left for a person to solve (see
+   * `BOT_CHALLENGE_TIMEOUT_MS`); without one, it fails the login at once.
+   */
+  headless?: boolean;
 }
 
 const BASE_API_ACTIONS_URL = 'https://onlinelcapi.max.co.il';
@@ -192,39 +147,74 @@ const LOGIN_URL = `${BASE_WELCOME_URL}/homepage/welcome`;
 const PASSWORD_EXPIRED_URL = `${BASE_WELCOME_URL}/renew-password`;
 const SUCCESS_URL = `${BASE_WELCOME_URL}/homepage/personal`;
 
+const PERSONAL_AREA_SELECTOR = '.personal-area > a.go-to-personal-area';
 const INVALID_DETAILS_SELECTOR = '#popupWrongDetails';
 const LOGIN_ERROR_SELECTOR = '#popupCardHoldersLoginError';
+const SUBMIT_BUTTON_SELECTOR =
+  '#login-password > app-user-login-form > form > div.button-wrapper > button';
+
+const OK_STATUS = 200;
+
+/** How long each step of the login (a selector, a click, a fill) may take: Puppeteer's default. */
+const STEP_TIMEOUT_MS = 30_000;
+
+/** How long the login may take to reach a final URL or to show one of the two error popups. */
+const LOGIN_TIMEOUT_MS = 20_000;
+
+/** How long a person has to solve the bot-protection CAPTCHA, in a browser with a window. */
+const BOT_CHALLENGE_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Max's bot protection (Radware Bot Manager) sends a browser it suspects to a CAPTCHA page
+ * ("Radware Captcha Page", an hCaptcha) on the site's own origin, under a random path, with its
+ * state in `ss*` query parameters; `ssk` names Radware's support address. Since December 2026 a
+ * fresh headless browser gets it on the welcome page every time.
+ */
+function isBotChallengeUrl(href: string): boolean {
+  try {
+    const params = new URL(href).searchParams;
+    return (
+      (params.get('ssk') ?? '').includes('botmanager') || (params.has('ssa') && params.has('ssi'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The site's error page. The bot protection sends a browser here (`reason=http_error`) on its way
+ * to the CAPTCHA, so landing here is treated as the start of a challenge.
+ */
+function isErrorPageUrl(href: string): boolean {
+  try {
+    return new URL(href).pathname.replace(/\/+$/, '') === '/errornew';
+  } catch {
+    return false;
+  }
+}
+
+/** How long a CAPTCHA page that is already on its way may take to arrive. */
+const BOT_CHALLENGE_ARRIVAL_MS = 10_000;
+
+/**
+ * Whether the bot protection has taken over the page. A step that timed out may have done so while
+ * the CAPTCHA was still loading (from the error page, say), so a page on its way there is given
+ * `BOT_CHALLENGE_ARRIVAL_MS` to arrive; the site's error page counts even if it does not.
+ */
+async function isBlockedByBotProtection(page: Page): Promise<boolean> {
+  if (isBotChallengeUrl(page.url())) return true;
+  if (!isErrorPageUrl(page.url())) return false;
+  await page
+    .waitForURL(url => isBotChallengeUrl(url.href), { timeout: BOT_CHALLENGE_ARRIVAL_MS })
+    .catch(() => {});
+  return true;
+}
+
+export class MaxBotChallengeError extends Error {
+  override name = 'MaxBotChallengeError';
+}
 
 const categories = new Map<number, string>();
-
-async function fillInput(
-  pageOrFrame: Page | Frame,
-  inputSelector: string,
-  inputValue: string,
-): Promise<void> {
-  await pageOrFrame.$eval(inputSelector, (input: Element) => {
-    const inputElement = input;
-    // @ts-expect-error force value
-    inputElement.value = '';
-  });
-  await pageOrFrame.type(inputSelector, inputValue);
-}
-
-async function clickButton(page: Page | Frame, buttonSelector: string) {
-  await page.$eval(buttonSelector, el => (el as HTMLElement).click());
-}
-
-async function elementPresentOnPage(pageOrFrame: Page | Frame, selector: string) {
-  return (await pageOrFrame.$(selector)) !== null;
-}
-
-async function waitUntilElementFound(
-  page: Page | Frame,
-  elementSelector: string,
-  onlyVisible = false,
-) {
-  await page.waitForSelector(elementSelector, { visible: onlyVisible });
-}
 
 function getAllMonthDates(options: MaxOptions) {
   const defaultStartDate = subYears(new Date(), 3);
@@ -246,76 +236,6 @@ function getAllMonthDates(options: MaxOptions) {
   }
 
   return allMonths;
-}
-
-function timeoutPromise<T>(ms: number, promise: Promise<T>, description: string): Promise<T> {
-  const timeout = new Promise((__, reject) => {
-    const id = setTimeout(() => {
-      clearTimeout(id);
-      reject(new Error(description));
-    }, ms);
-  });
-
-  return Promise.race([
-    promise,
-    // casting to avoid type error- safe since this promise will always reject
-    timeout as Promise<T>,
-  ]);
-}
-
-/**
- * Wait until a promise resolves with a truthy value or reject after a timeout
- */
-function waitUntil<T>(
-  asyncTest: () => Promise<T>,
-  description = '',
-  timeout = 10_000,
-  interval = 100,
-) {
-  const promise = new Promise<T>((resolve, reject) => {
-    function wait() {
-      asyncTest()
-        .then(value => {
-          if (value) {
-            resolve(value);
-          } else {
-            setTimeout(wait, interval);
-          }
-        })
-        .catch(() => {
-          reject();
-        });
-    }
-    wait();
-  });
-  return timeoutPromise(timeout, promise, description);
-}
-
-async function waitForRedirect(
-  pageOrFrame: Page | Frame,
-  timeout = 20_000,
-  clientSide = false,
-  ignoreList: string[] = [],
-) {
-  const initial = await getCurrentUrl(pageOrFrame, clientSide);
-
-  await waitUntil(
-    async () => {
-      const current = await getCurrentUrl(pageOrFrame, clientSide);
-      return current !== initial && !ignoreList.includes(current);
-    },
-    `waiting for redirect from ${initial}`,
-    timeout,
-    1000,
-  );
-}
-
-function redirectOrDialog(page: Page) {
-  return Promise.race([
-    waitForRedirect(page, 20_000, false, [BASE_WELCOME_URL, `${BASE_WELCOME_URL}/`]),
-    waitUntilElementFound(page, INVALID_DETAILS_SELECTOR, true),
-    waitUntilElementFound(page, LOGIN_ERROR_SELECTOR, true),
-  ]);
 }
 
 function getTransactionsUrl(date: Date) {
@@ -421,202 +341,217 @@ async function fetchTransactions(page: Page, options: MaxOptions) {
   return accounts;
 }
 
-function getPossibleLoginResults(page: Page): PossibleLoginResults {
-  const urls: PossibleLoginResults = {};
-  urls[LoginResults.Success] = [SUCCESS_URL];
-  urls[LoginResults.ChangePassword] = [PASSWORD_EXPIRED_URL];
-  urls[LoginResults.InvalidPassword] = [
-    async () => {
-      return elementPresentOnPage(page, INVALID_DETAILS_SELECTOR);
-    },
-  ];
-  urls[LoginResults.UnknownError] = [
-    async () => {
-      return elementPresentOnPage(page, LOGIN_ERROR_SELECTOR);
-    },
-  ];
-  return urls;
-}
-
-function createLoginFields(credentials: MaxCredentials) {
-  return [
-    { selector: '#user-name', value: credentials.username },
-    { selector: '#password', value: credentials.password },
-  ];
-}
-
 export type MaxCredentials = {
   username: string;
   password: string;
 };
 
-const OK_STATUS = 200;
+/** The first match, as Puppeteer's `$`/`$eval` took it. */
+const first = (page: Page, selector: string) => page.locator(selector).first();
 
-async function getKeyByValue(
-  object: PossibleLoginResults,
-  value: string,
-  page: Page,
-): Promise<LoginResults> {
-  const keys = Object.keys(object) as LoginResults[];
-  for (const key of keys) {
-    const conditions = object[key];
+const pageKey = (href: string) => {
+  const { origin, pathname } = new URL(href);
+  return `${origin}${pathname}`.toLowerCase().replace(/\/+$/, '');
+};
 
-    for (const condition of conditions ?? []) {
-      let result: boolean;
+/**
+ * Whether `href` is the page `target`: same origin and path, ignoring case, a trailing `/`, the
+ * query and the hash.
+ */
+const urlIs = (href: string, target: string) => pageKey(href) === pageKey(target);
 
-      if (condition instanceof RegExp) {
-        result = condition.test(value);
-      } else if (typeof condition === 'function') {
-        result = await condition({ page, value });
-      } else {
-        result = value.toLowerCase() === condition.toLowerCase();
-      }
+const isPasswordExpiredUrl = (href: string) => urlIs(href, PASSWORD_EXPIRED_URL);
 
-      if (result) {
-        return Promise.resolve(key);
-      }
-    }
-  }
+/** The two pages a finished login ends on: the dashboard, or the "renew your password" page. */
+const isFinalLoginUrl = (url: URL) =>
+  urlIs(url.href, SUCCESS_URL) || isPasswordExpiredUrl(url.href);
 
-  return Promise.resolve(LoginResults.UnknownError);
+/**
+ * Resolves once the submitted login has led somewhere: a final URL or one of the two error popups.
+ * The three waiters are started before the submit button is clicked (see `login`), so a fast
+ * response cannot be missed. Which of them won is deliberately not returned: `login` reads the
+ * page's state again, so nothing depends on the race. The losers keep waiting until their own
+ * timeout, and `Promise.race` handles their rejections, so none surfaces as an unhandled rejection.
+ */
+async function waitForLoginToSettle(page: Page): Promise<void> {
+  await Promise.race([
+    // 'commit' so that a slow `load` does not fail a login that has already reached its final URL;
+    // `login` settles the page best-effort afterwards.
+    page.waitForURL(isFinalLoginUrl, { timeout: LOGIN_TIMEOUT_MS, waitUntil: 'commit' }),
+    first(page, INVALID_DETAILS_SELECTOR).waitFor({ state: 'visible', timeout: LOGIN_TIMEOUT_MS }),
+    first(page, LOGIN_ERROR_SELECTOR).waitFor({ state: 'visible', timeout: LOGIN_TIMEOUT_MS }),
+  ]);
 }
 
-async function getLoginOptions(page: Page, credentials: MaxCredentials): Promise<LoginOptions> {
-  return {
-    loginUrl: LOGIN_URL,
-    fields: createLoginFields(credentials),
-    submitButtonSelector:
-      '#login-password > app-user-login-form > form > div.button-wrapper > button',
-    preAction: async () => {
-      if (await elementPresentOnPage(page, '#closePopup')) {
-        await clickButton(page, '#closePopup');
-      }
-      await clickButton(page, '.personal-area > a.go-to-personal-area');
-      await waitUntilElementFound(page, '#private', true);
-      await clickButton(page, '#private');
-      await waitUntilElementFound(page, '#login-password-link', true);
-      await clickButton(page, '#login-password-link');
-      await waitUntilElementFound(
-        page,
-        '#login-password.tab-pane.active app-user-login-form',
-        true,
-      );
-    },
-    checkReadiness: async () => {
-      await waitUntilElementFound(page, '.personal-area > a.go-to-personal-area', true);
-    },
-    postAction: async () => redirectOrDialog(page),
-    possibleResults: getPossibleLoginResults(page),
-    waitUntil: 'domcontentloaded',
-  };
-}
-
-function handleLoginResult(loginResult: LoginResults): boolean {
-  switch (loginResult) {
-    case LoginResults.Success:
-      return true;
-    case LoginResults.InvalidPassword:
-    case LoginResults.UnknownError:
-      throw new Error(`Login failed with ${loginResult} error`);
-    case LoginResults.ChangePassword:
-      throw new Error('Change password');
-    default:
-      throw new Error(`unexpected login result "${loginResult}"`);
-  }
-}
-
-async function internalFillInputs(
-  pageOrFrame: Page | Frame,
-  fields: {
-    selector: string;
-    value: string;
-  }[],
-): Promise<void> {
-  const modified = [...fields];
-  const input = modified.shift();
-
-  if (!input) {
+/**
+ * Throws the login's error unless the page is on the dashboard. It reads the state now (the URL,
+ * and whether the wrong-details popup is visible), not what the race saw.
+ */
+async function assertLoggedIn(page: Page): Promise<void> {
+  const current = page.url();
+  if (urlIs(current, SUCCESS_URL)) {
     return;
   }
-  await fillInput(pageOrFrame, input.selector, input.value);
-  if (modified.length) {
-    await internalFillInputs(pageOrFrame, modified);
+  if (isPasswordExpiredUrl(current)) {
+    throw new Error('Change password');
   }
+  if (await first(page, INVALID_DETAILS_SELECTOR).isVisible()) {
+    throw new Error('Login failed with INVALID_PASSWORD error');
+  }
+  // The login-error popup, or a page the login should not have ended on.
+  throw new Error('Login failed with UNKNOWN_ERROR error');
 }
 
-async function navigateTo(
-  url: string,
+/**
+ * Clicks a link of the login menu with `element.click()`, as the Puppeteer scraper did, rather than
+ * with the mouse: the homepage's `.buttons-area` can lie over the menu's links and take a mouse
+ * click aimed at them (seen in December 2026 on `#private`). It waits for the element to be visible
+ * first, as the Puppeteer scraper's `waitForSelector` did.
+ */
+async function domClick(page: Page, selector: string): Promise<void> {
+  const element = first(page, selector);
+  await element.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  await element.evaluate(el => (el as HTMLElement).click(), undefined, {
+    timeout: STEP_TIMEOUT_MS,
+  });
+}
+
+/** Opens the personal-area login form. */
+async function openLoginForm(page: Page) {
+  await domClick(page, PERSONAL_AREA_SELECTOR);
+  await domClick(page, '#private');
+  await domClick(page, '#login-password-link');
+  await first(page, '#login-password.tab-pane.active app-user-login-form').waitFor({
+    state: 'visible',
+    timeout: STEP_TIMEOUT_MS,
+  });
+}
+
+/**
+ * Waits for the welcome page's personal-area link. When the bot protection's CAPTCHA shows
+ * instead, a browser with a window waits for a person to solve it and then opens the welcome page
+ * again; a headless one fails with `MaxBotChallengeError`. Solving the CAPTCHA by any other means
+ * is out of scope on purpose.
+ */
+async function waitForWelcomePage(
   page: Page,
-  waitUntilA: PuppeteerLifeCycleEvent | undefined = 'load',
+  headless: boolean,
+  solvedOnce = false,
 ): Promise<void> {
-  const options: GoToOptions = {
-    waitUntil: waitUntilA,
-  };
-  const response = await page.goto(url, options);
-
-  // note: response will be null when navigating to same url while changing the hash part. the condition below will always accept null as valid result.
-  if (response !== null && (response === undefined || response.status() !== OK_STATUS)) {
-    throw new Error(`Error while trying to navigate to url ${url}`);
+  try {
+    await first(page, PERSONAL_AREA_SELECTOR).waitFor({
+      state: 'visible',
+      timeout: STEP_TIMEOUT_MS,
+    });
+    return;
+  } catch (error) {
+    if (!(await isBlockedByBotProtection(page))) throw error;
   }
+
+  if (headless) {
+    throw new MaxBotChallengeError(
+      'Max\'s bot protection is blocking the login page (a CAPTCHA, or the site\'s error page on the way to one). Turn on "Show browser" in the settings and solve the CAPTCHA in the browser window, or try again later.',
+    );
+  }
+  if (solvedOnce) {
+    throw new MaxBotChallengeError(
+      "Max's bot protection showed its CAPTCHA again after it was solved. Try again later.",
+    );
+  }
+
+  if (!isBotChallengeUrl(page.url())) {
+    // Still on the error page: there is no CAPTCHA for a person to solve.
+    throw new MaxBotChallengeError(
+      "Max's bot protection sent the browser to the site's error page instead of the login page. Try again later.",
+    );
+  }
+  console.info(
+    `Max's bot protection is showing a CAPTCHA: solve it in the browser window within ${BOT_CHALLENGE_TIMEOUT_MS / 60_000} minutes.`,
+  );
+  await page
+    .waitForURL(url => !isBotChallengeUrl(url.href), { timeout: BOT_CHALLENGE_TIMEOUT_MS })
+    .catch((cause: unknown) => {
+      throw new MaxBotChallengeError(
+        `Max's CAPTCHA was not solved within ${BOT_CHALLENGE_TIMEOUT_MS / 60_000} minutes.`,
+        { cause },
+      );
+    });
+  // Solving it returns to the site root, not to the welcome page.
+  await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' });
+  await waitForWelcomePage(page, headless, true);
 }
 
-async function login(page: Page, credentials: MaxCredentials): Promise<boolean> {
+async function login(page: Page, credentials: MaxCredentials, headless: boolean): Promise<void> {
   if (!credentials || !page) {
     throw new Error('missing credentials or page');
   }
 
   console.debug('execute login process');
-  const loginOptions = await getLoginOptions(page, credentials);
-
-  if (loginOptions.userAgent) {
-    console.debug('set custom user agent provided in options');
-    await page.setUserAgent({ userAgent: loginOptions.userAgent });
-  }
-
   console.debug('navigate to login url');
-  await navigateTo(loginOptions.loginUrl, page, loginOptions.waitUntil);
-  if (loginOptions.checkReadiness) {
-    console.debug("execute 'checkReadiness' interceptor provided in login options");
-    await loginOptions.checkReadiness();
-  } else if (typeof loginOptions.submitButtonSelector === 'string') {
-    console.debug('wait until submit button is available');
-    await waitUntilElementFound(page, loginOptions.submitButtonSelector);
+  const response = await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' });
+  // `response` is null when navigating to the same url while changing only the hash.
+  if (response !== null && response.status() !== OK_STATUS) {
+    throw new Error(`Error while trying to navigate to url ${LOGIN_URL}`);
   }
 
-  let loginFrameOrPage: Page | Frame | null = page;
-  if (loginOptions.preAction) {
-    console.debug("execute 'preAction' interceptor provided in login options");
-    loginFrameOrPage = (await loginOptions.preAction()) || page;
-  }
+  // The site's popup is closed whenever it shows up, even late and over a click target: Playwright
+  // runs the handler before the actionability checks of the clicks below.
+  await page.addLocatorHandler(first(page, '#closePopup'), popup =>
+    popup.click({ timeout: STEP_TIMEOUT_MS }),
+  );
+
+  await waitForWelcomePage(page, headless);
+  await openLoginForm(page);
 
   console.debug('fill login components input with relevant values');
-  await internalFillInputs(loginFrameOrPage, loginOptions.fields);
-  console.debug('click on login submit button');
-  if (typeof loginOptions.submitButtonSelector === 'string') {
-    await clickButton(loginFrameOrPage, loginOptions.submitButtonSelector);
-  } else {
-    await loginOptions.submitButtonSelector();
-  }
+  // `fill` sets the value and fires `input`/`change`, not the per-key events that `type` fired.
+  await first(page, '#user-name').fill(credentials.username, { timeout: STEP_TIMEOUT_MS });
+  await first(page, '#password').fill(credentials.password, { timeout: STEP_TIMEOUT_MS });
 
-  if (loginOptions.postAction) {
-    console.debug("execute 'postAction' interceptor provided in login options");
-    await loginOptions.postAction();
-  } else {
-    console.debug('wait for page navigation');
-    await waitForNavigation(page);
-  }
+  console.debug('click on login submit button');
+  const initialUrl = page.url();
+  await Promise.all([
+    waitForLoginToSettle(page).catch((cause: unknown) => {
+      // The URL moved, but not to a final one (and not back to the site root): an unexpected page.
+      const current = page.url();
+      if (!urlIs(current, initialUrl) && !urlIs(current, BASE_WELCOME_URL)) {
+        throw new Error('Login failed with UNKNOWN_ERROR error', { cause });
+      }
+      throw new Error(`waiting for redirect from ${initialUrl}`, { cause });
+    }),
+    first(page, SUBMIT_BUTTON_SELECTOR).click({ timeout: STEP_TIMEOUT_MS }),
+  ]);
 
   console.debug('check login result');
-  const current = await getCurrentUrl(page, true);
-  const loginResult = await getKeyByValue(loginOptions.possibleResults, current, page);
-  console.debug(`handle login results ${loginResult}`);
-  return handleLoginResult(loginResult);
+  await assertLoggedIn(page);
+
+  // Best effort: the dashboard's own requests (session setup) should be done before the first data
+  // call, but a slow dashboard must not fail a login that has succeeded.
+  await page.waitForLoadState('load', { timeout: 15_000 }).catch(() => {
+    console.debug('Max dashboard did not finish loading within 15s, carrying on');
+  });
+
+  // The site can still send a signed-in user on to the renew-password page while the dashboard
+  // loads. Nothing else is checked again: the URL may legitimately gain a path or a query.
+  if (isPasswordExpiredUrl(page.url())) {
+    throw new Error('Change password');
+  }
 }
 
 export async function max(page: Page, credentials: MaxCredentials, options: MaxOptions = {}) {
   try {
-    await login(page, credentials);
+    await login(page, credentials, options.headless ?? true);
   } catch (e) {
+    // The CAPTCHA can also show part-way through the login, under whichever step then times out:
+    // name it, not the step.
+    if (!(e instanceof MaxBotChallengeError) && (await isBlockedByBotProtection(page))) {
+      const blocked = new MaxBotChallengeError(
+        "Max's bot protection showed a CAPTCHA part-way through the login. Try again later.",
+        { cause: e },
+      );
+      console.error(blocked);
+      throw blocked;
+    }
     console.error(e);
     throw new Error((e as Error).message, { cause: e });
   }

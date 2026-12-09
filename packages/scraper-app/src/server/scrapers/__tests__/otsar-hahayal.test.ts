@@ -37,9 +37,9 @@ function fakeBank(calls: string[]) {
       calls.push('cards');
       return { data: { cards: [CARD_A, CARD_B] } };
     }),
-    getCreditCardTransactions: vi.fn(async ({ resourceId }: { resourceId: string }) => {
-      calls.push(`card ${resourceId}`);
-      return { data: { localDeals: { deals: [{ id: resourceId }] } } };
+    getCreditCardTransactions: vi.fn(async ({ resourceId }: { resourceId: string }, month: string) => {
+      calls.push(`card ${resourceId} ${month}`);
+      return { data: { localDeals: { deals: [{ id: resourceId, month }] } } };
     }),
     close: vi.fn(async () => {}),
   };
@@ -74,8 +74,10 @@ describe('scrapeOtsarHahayal with an account gate', () => {
       'gate',
       'cards',
       'gate',
-      'card a',
-      'card b',
+      'card a 2026-01-01',
+      'card a 2026-02-01',
+      'card b 2026-01-01',
+      'card b 2026-02-01',
     ]);
     expect(seen).toEqual([
       [
@@ -114,14 +116,38 @@ describe('scrapeOtsarHahayal with an account gate', () => {
     );
 
     expect(calls).not.toContain('ils 200');
-    expect(calls).not.toContain('card b');
+    expect(calls.filter(c => c.startsWith('card b'))).toEqual([]);
     expect(result.ilsData.map(d => d.account.account)).toEqual(['100']);
     expect(result.foreignData.map(d => d.metadata.subAccount)).toEqual(['1']);
-    expect(result.creditCardData.map(d => d.card.maskedPan)).toEqual(['1111']);
+    expect(result.creditCardData.map(d => d.card.maskedPan)).toEqual(['1111', '1111']);
     expect(checked).toEqual([
       ['7-200', 'ignored'],
       ['7-100-2', 'ignored'],
       ['2222', 'ignored'],
     ]);
+  });
+});
+
+describe('scrapeOtsarHahayal credit card billing months', () => {
+  it('reads the billing month after dateTo, where deals not yet debited are', async () => {
+    // A deal made on 1 Dec 2026 and debited on 2 Jan 2027 is in January's billing period.
+    const result = await scrapeOtsarHahayal(
+      CREDS,
+      new Date(2026, 10, 15),
+      new Date(2026, 11, 9),
+      true,
+      () => {},
+    );
+
+    expect(calls.filter(c => c.startsWith('card a'))).toEqual([
+      'card a 2026-11-01',
+      'card a 2026-12-01',
+      'card a 2027-01-01',
+    ]);
+    expect(
+      result.creditCardData
+        .filter(d => d.card.maskedPan === '1111')
+        .flatMap(d => d.transactions.map(t => (t as unknown as { month: string }).month)),
+    ).toEqual(['2026-11-01', '2026-12-01', '2027-01-01']);
   });
 });

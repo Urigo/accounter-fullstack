@@ -29,8 +29,9 @@ gateway.
 | `mime-extractor.ts`    | `postal-mime` parsing → documents + sender evidence + body; size/count/depth guards.                |
 | `forwarded.ts`         | Structural parsing of quoted `---------- Forwarded message ---------` blocks (nested, text + HTML). |
 | `orchestrator.ts`      | control → treatment → ingest sequence; the core flow.                                               |
-| `treatment.ts`         | Build the final document set: attachment filter + body→PDF + internal-link fetch.                   |
+| `treatment.ts`         | Build the final document set: attachment filter + body→PDF + internal-link + Stripe fetch.          |
 | `link-fetcher.ts`      | Fetch documents behind configured links, with SSRF hardening.                                       |
+| `stripe-links.ts`      | Stripe-hosted invoice links (also inside Mandrill trackers) → invoice + receipt PDFs.               |
 | `html-to-pdf.ts`       | Render HTML body → PDF via headless Chromium (JS disabled), shared browser instance.                |
 | `server-client.ts`     | GraphQL client for `requestIngestControl` / `ingestEmail`, with timeouts + retries.                 |
 | `environment.ts`       | `zod`-validated env; exits on invalid config.                                                       |
@@ -83,6 +84,10 @@ read back from the grant.
 - Internal-link fetching keeps the SSRF guard stack in `link-fetcher.ts` (host/path allowlist,
   private-IP + resolved-IP block, http(s)-only, `redirect: 'error'`, content-type allowlist,
   streamed size cap). Don't loosen any of these without review.
+- Stripe fetching (`stripe-links.ts`) needs no per-business config, so its host list is fixed in
+  code: `*.stripe.com` and Stripe's `stripe-upload-api` S3 bucket, https only. It follows redirects
+  by hand (`redirect: 'manual'`, at most 4 hops), re-checking every hop against that list and the
+  private-IP guards, and keeps a file only if it starts with `%PDF-`.
 - Body HTML renders with `javaScriptEnabled: false`, with all remote subresources aborted via
   `page.route()` and with `inline-css`'s `applyLinkTags` off — an untrusted body must not cause any
   outbound fetch. Waits are `domcontentloaded` + best-effort `load`, never `networkidle`, each

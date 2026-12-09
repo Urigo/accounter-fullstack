@@ -88,7 +88,6 @@ const STUB_VAULT = {
   ],
   settings: {
     showBrowser: false,
-    fetchBankOfIsraelRates: false,
     concurrentScraping: false,
     serverUrl: 'http://localhost:4000/graphql',
     apiKey: 'test-key',

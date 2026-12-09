@@ -4,6 +4,7 @@ import { Currency } from '../../../shared/enums.js';
 import { formatCurrency } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import {
   getChargeDocumentsMeta,
   getChargeLedgerMeta,
@@ -11,6 +12,7 @@ import {
 } from '../../charges/helpers/common.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { defineConversionBaseAndQuote, getFiatExchangeRate } from '../helpers/exchange.helper.js';
+import { ExchangeRatesSyncProvider } from '../providers/exchange-rates-sync.provider.js';
 import { ExchangeProvider } from '../providers/exchange.provider.js';
 import type { ExchangeRatesModule } from '../types.js';
 import { commonTransactionFields } from './common.js';
@@ -39,6 +41,26 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
         throw new GraphQLError('Date is required');
       }
       return date as TimelessDateString;
+    },
+  },
+  Mutation: {
+    syncExchangeRates: async (_, { full }, { injector }) => {
+      // Exchange rates are global reference data, so tenant roles must not trigger writes
+      await injector.get(SuperAdminProvider).requireSuperAdmin();
+      try {
+        const result = await injector.get(ExchangeRatesSyncProvider).sync({ full: !!full });
+        return {
+          ...result,
+          conflicts: result.conflicts.map(({ column, ...conflict }) => ({
+            ...conflict,
+            currency: column.toUpperCase() as Currency,
+          })),
+        };
+      } catch (error) {
+        console.error('Error syncing exchange rates', error);
+        // super-admin only, so the underlying cause (e.g. BOI unreachable from this host) is safe to surface
+        throw new GraphQLError(`Error syncing exchange rates: ${(error as Error).message}`);
+      }
     },
   },
   ExchangeRates: {

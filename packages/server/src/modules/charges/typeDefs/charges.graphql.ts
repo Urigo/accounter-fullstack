@@ -362,6 +362,8 @@ export default gql`
     byBusinessTrips: [UUID!]
     " Include only charges with a missing counterparty: a transaction without a business, or a document without a creditor / debtor "
     withMissingCounterparty: Boolean
+    " Include only charges with the 'Invoice-Payment currency difference' switch on: main documents in one currency, paid by main transactions in another "
+    withInvoicePaymentCurrencyDiff: Boolean
     accountantStatus: [AccountantStatus!]
   }
 

@@ -209,6 +209,8 @@ export default [
               'DynamicReportSnapshotValue',
               'ExchangeRateGap',
               'ExchangeRates',
+              'ExchangeRatesSyncResult',
+              'ExchangeRateSyncConflict',
               'FinancialAmount',
               'FinancialIntAmount',
               'ForeignFeeTransactionFlagged',
@@ -432,9 +434,15 @@ export default [
       // Exempt global/auth providers that need direct DB access for RLS bypass to function
       'packages/server/src/modules/auth/providers/auth-context.provider.ts',
       'packages/server/src/modules/auth/providers/accept-invitations.provider.ts',
+      // pending-invitations.provider.ts serves callers with no membership at all,
+      // so TenantAwareDBClient would throw UNAUTHENTICATED. Isolation comes from
+      // filtering on an identity-provider-verified email, never a client-supplied one.
+      'packages/server/src/modules/auth/providers/pending-invitations.provider.ts',
       'packages/server/src/modules/business-trips/providers/business-trips-tax-variables.provider.ts',
       'packages/server/src/modules/countries/providers/countries.provider.ts',
       'packages/server/src/modules/depreciation/providers/depreciation-categories.provider.ts',
+      // Global exchange-rates reference data (no owner_id); the BOI sync also runs outside DI
+      'packages/server/src/modules/exchange-rates/providers/exchange-rates-sync.provider.ts',
       'packages/server/src/modules/exchange-rates/providers/fiat-exchange.provider.ts',
       // Global CBS price-index reference data (no owner_id); the sync also runs outside DI
       'packages/server/src/modules/price-indexes/providers/price-index-sync.provider.ts',

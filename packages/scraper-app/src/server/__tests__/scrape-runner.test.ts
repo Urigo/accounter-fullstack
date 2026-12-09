@@ -103,9 +103,35 @@ describe('task error handling', () => {
       e => e.type === 'task-error' && 'sourceId' in e && e.sourceId === 'src-1',
     );
     expect(taskError).toBeTruthy();
-    expect((taskError as { message: string }).message).toContain('Scraper exploded');
+    // A short single-line message of our own is shown as written; the full error goes along.
+    expect(taskError).toMatchObject({ message: 'Scraper exploded' });
+    expect((taskError as { technical: string }).technical).toMatch(
+      /^Error: Scraper exploded\n\s+at /,
+    );
 
     expect(events.some(e => e.type === 'task-done' && 'sourceId' in e && e.sourceId === 'src-2')).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: 'run-complete', errors: 1 });
+  });
+
+  it('puts a browser failure in plain words and sends its full text for the console', async () => {
+    const events: ServerMessage[] = [];
+    const timeout = new Error(
+      "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('button.next')",
+    );
+    timeout.name = 'TimeoutError';
+    const failing = makeTask('src-1', async () => {
+      throw timeout;
+    });
+
+    await startRun([failing], false, msg => events.push(msg));
+
+    const taskError = events.find(e => e.type === 'task-error') as {
+      message: string;
+      technical: string;
+    };
+    expect(taskError.message).toMatch(/^The website didn't reach the expected page in time\./);
+    expect(taskError.message).not.toContain('locator');
+    expect(taskError.technical).toContain("waiting for locator('button.next')");
     expect(events.at(-1)).toMatchObject({ type: 'run-complete', errors: 1 });
   });
 

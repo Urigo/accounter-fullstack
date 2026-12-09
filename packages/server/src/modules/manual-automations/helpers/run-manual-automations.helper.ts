@@ -28,6 +28,7 @@ import { TransferOrdersProvider } from '../../transactions/providers/transfer-or
 import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../types.js';
 import {
+  addressFingerprint,
   planBusinessDetailsFromTransferOrder,
   type BusinessAddressDetails,
 } from './business-details-from-transfer-order.helper.js';
@@ -471,7 +472,10 @@ async function* fillBusinessDetailsFromTransferOrders(
   ownerId: string,
 ): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
   const transferOrders = injector.get(TransferOrdersProvider);
-  const candidates = await transferOrders.getBusinessEnrichmentCandidates(ownerId);
+  const [candidates, ignored] = await Promise.all([
+    transferOrders.getBusinessEnrichmentCandidates(ownerId),
+    injector.get(ManualAutomationsProvider).getAddressSuggestionDismissals(ownerId),
+  ]);
   const businessesProvider = injector.get(BusinessesProvider);
   const errors: string[] = [];
   let filledCount = 0;
@@ -517,7 +521,11 @@ async function* fillBusinessDetailsFromTransferOrders(
           };
         }
       }
-      if (override) {
+      // a bank address a person chose to ignore for this business is not offered again
+      if (
+        override &&
+        !ignored.get(candidate.business_id)?.has(addressFingerprint(override.proposed))
+      ) {
         yield {
           __typename: 'BusinessDetailsOverrideProposed',
           business: candidate.business_id,

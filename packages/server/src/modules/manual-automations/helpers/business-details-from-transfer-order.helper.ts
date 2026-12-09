@@ -143,3 +143,18 @@ export function planBusinessDetailsFromTransferOrder(
         : null,
   };
 }
+
+/**
+ * The form a proposed address is remembered in once a person ignores it: each part normalized as
+ * the comparison does, words in order, so the bank writing the same address differently later is
+ * still recognized.
+ */
+export function addressFingerprint(details: BusinessAddressDetails): string {
+  const part = (value: string | null) => normalizeAddressPart(value).split(' ').sort().join(' ');
+  return [
+    part(details.address),
+    part(details.city),
+    part(details.zipCode),
+    (details.country ?? '').trim().toUpperCase(),
+  ].join('|');
+}

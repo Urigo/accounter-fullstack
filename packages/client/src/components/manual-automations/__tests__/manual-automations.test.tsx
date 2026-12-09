@@ -8,16 +8,25 @@ import { ROUTES } from '../../../router/routes.js';
 import type { ManualAutomationsRunEvent } from '../manual-automations-events.js';
 import { ManualAutomations } from '../index.js';
 
-const { useRunManualAutomationsMock, updateBusinessMock } = vi.hoisted(() => ({
-  useRunManualAutomationsMock: vi.fn(),
-  updateBusinessMock: vi.fn(),
-}));
+const { useRunManualAutomationsMock, updateBusinessMock, ignoreSuggestionMock } = vi.hoisted(
+  () => ({
+    useRunManualAutomationsMock: vi.fn(),
+    updateBusinessMock: vi.fn(),
+    ignoreSuggestionMock: vi.fn(),
+  }),
+);
 
 vi.mock('../../../hooks/use-run-manual-automations.js', () => ({
   useRunManualAutomations: useRunManualAutomationsMock,
 }));
 vi.mock('../../../hooks/use-update-business.js', () => ({
   useUpdateBusiness: () => ({ fetching: false, updateBusiness: updateBusinessMock }),
+}));
+vi.mock('../../../hooks/use-ignore-business-address-suggestion.js', () => ({
+  useIgnoreBusinessAddressSuggestion: () => ({
+    fetching: false,
+    ignoreBusinessAddressSuggestion: ignoreSuggestionMock,
+  }),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -278,5 +287,48 @@ describe('ManualAutomations screen', () => {
       fields: { address: 'EXAMPLE AVE 42', city: 'SPRINGFIELD', zipCode: '12345', country: 'USA' },
     });
     expect(page.textContent).toContain('Replaced');
+  });
+
+  it('ignores a bank address on request, without changing the business', async () => {
+    updateBusinessMock.mockReset();
+    ignoreSuggestionMock.mockReset().mockResolvedValue(true);
+    const page = await renderManualAutomations({
+      running: false,
+      events: [
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
+          state: ManualAutomationStepState.Running,
+          affectedCount: null,
+          errors: null,
+        },
+        {
+          __typename: 'BusinessDetailsOverrideProposed',
+          ownerId: 'business-admin',
+          business: { id: 'business-2', name: 'Other Ltd' },
+          current: { address: '7 Other St', city: 'Shelbyville', zipCode: null, country: 'USA' },
+          proposed: { address: 'WRONG RD 1', city: 'NOWHERE', zipCode: '00000', country: 'USA' },
+        },
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
+          state: ManualAutomationStepState.Succeeded,
+          affectedCount: 0,
+          errors: null,
+        },
+      ],
+    });
+
+    const ignore = [...page.querySelectorAll('button')].find(
+      button => button.textContent === 'Ignore',
+    );
+    await act(async () => ignore!.click());
+
+    expect(ignoreSuggestionMock).toHaveBeenCalledWith({
+      businessId: 'business-2',
+      address: { address: 'WRONG RD 1', city: 'NOWHERE', zipCode: '00000', country: 'USA' },
+    });
+    expect(updateBusinessMock).not.toHaveBeenCalled();
+    expect(page.textContent).toContain('Ignored');
   });
 });
