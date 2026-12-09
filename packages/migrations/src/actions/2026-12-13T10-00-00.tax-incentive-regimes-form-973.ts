@@ -34,7 +34,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   accounter_schema.tax_incentive_approval_authority;`
  */
 export default {
-  name: '2026-12-08T10-00-00.tax-incentive-regimes-form-973.sql',
+  name: '2026-12-13T10-00-00.tax-incentive-regimes-form-973.sql',
   run: ({ sql }) => sql`
 ALTER TYPE accounter_schema.development_area ADD VALUE IF NOT EXISTS 'DISTRIBUTED';
 
