@@ -175,6 +175,14 @@ The test suite is organized into three projects for efficiency:
   server and its own seeded local database (`accounter_e2e`). Needs the server built and ports 4000
   and 4183 free; see [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
 
+### Replaying a change over a whole database
+
+`yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates
+every charge's ledger under two versions of the code, on throwaway clones of a local database, and
+reports what the head would change: ledgers that generate or fail, records and account totals that
+move, missing-info reasons, and where the charge page and the All Charges filter disagree. See
+[docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
+
 ### Running Tests
 
 ```bash
