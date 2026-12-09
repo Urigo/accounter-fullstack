@@ -2,6 +2,7 @@ import { useCallback, useEffect, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { Form901aReportScreenDocument } from '../../../../gql/graphql.js';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { ROUTES } from '../../../../router/routes.js';
 import {
@@ -68,6 +69,7 @@ export function Form901aReport(): ReactElement {
     variables: { year },
     context: QUERY_CONTEXT,
   });
+  const { minYear: firstYear } = useBusinessYearRange();
   // urql keeps the previous result while another year loads: never show one year as another
   const report = data?.report901a.year === year ? data.report901a : undefined;
 
@@ -86,7 +88,11 @@ export function Form901aReport(): ReactElement {
       error={error}
       errorCount={report ? countErrors(report.issues) : 0}
       controls={
-        <ReportControls year={year} onYearChange={selectYear} years={selectableForm901aYears()} />
+        <ReportControls
+          year={year}
+          onYearChange={selectYear}
+          years={selectableForm901aYears(new Date(), { firstYear, selectedYear: year })}
+        />
       }
     >
       {report && (
