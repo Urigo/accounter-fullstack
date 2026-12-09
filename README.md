@@ -221,6 +221,19 @@ stops being true.
 See [`packages/server/README.md`](packages/server/README.md) for detailed test harness
 documentation.
 
+## PostgreSQL version
+
+Production runs **PostgreSQL 18** (Azure Database for PostgreSQL, Flexible Server). Code and
+migrations may rely on what Postgres 18 offers, such as SQL-standard function bodies
+(`BEGIN ATOMIC`).
+
+Every Postgres the repo starts runs the same major version: the dev database
+(`docker/docker-compose.dev.yml`), the service containers in `.github/workflows/` and the client
+image of `scripts/fetch-prod-db.sh`. `scripts/__tests__/postgres-version.test.ts` holds the major
+version and fails if any of them names another. When production moves to a new major version, update
+that constant and every image in the same PR, and see the note in
+[Getting started](#getting-started) about the local data directory.
+
 ## Database safety
 
 The root `.env` must only ever point at a local database. Keep the credentials of a deployed
