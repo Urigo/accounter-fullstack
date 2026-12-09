@@ -100,6 +100,7 @@ const chargeFixture = {
       minDocumentsDate: '2026-01-04',
       maxDocumentsDate: '2026-01-04',
       tags: [{ id: 't1', name: 'office' }],
+      isInvoicePaymentDifferentCurrency: null,
       metadata: {
         createdAt: '2026-01-06',
         updatedAt: '2026-01-07',
@@ -192,6 +193,33 @@ describe('getChargesTool', () => {
       fileUrl: 'https://files/d1.pdf',
     });
     expect(structured.scope).toEqual({ memberBusinessIds: [B1] });
+  });
+
+  it('reports the Invoice-Payment currency difference switch, unset as off', async () => {
+    const [fixtureCharge] = chargeFixture.chargesByIDs;
+    const client = clientReturning({
+      chargesByIDs: [
+        fixtureCharge,
+        { ...fixtureCharge, id: 'c2', isInvoicePaymentDifferentCurrency: true },
+      ],
+    });
+    const result = await run(getChargesTool, client, authContext([B1]), {
+      chargeIds: ['c1', 'c2'],
+    });
+
+    expect(result.isError).toBeUndefined();
+    const { charges } = result.structuredContent as {
+      charges: Array<{ id: string; isInvoicePaymentDifferentCurrency: boolean }>;
+    };
+    expect(
+      charges.map(({ id, isInvoicePaymentDifferentCurrency }) => ({
+        id,
+        isInvoicePaymentDifferentCurrency,
+      })),
+    ).toEqual([
+      { id: 'c1', isInvoicePaymentDifferentCurrency: false },
+      { id: 'c2', isInvoicePaymentDifferentCurrency: true },
+    ]);
   });
 
   it('forwards include flags and charge ids to upstream', async () => {
@@ -461,6 +489,7 @@ describe('getChargesTool', () => {
         toAnyDate: '2026-01-31',
         toDate: '2026-01-31',
         withMissingCounterparty: false,
+        withInvoicePaymentCurrencyDiff: true,
         withOpenDocuments: true,
         withoutDocuments: false,
         withoutInvoice: false,
@@ -501,6 +530,7 @@ describe('getChargesTool', () => {
       toAnyDate: '2026-01-31',
       toDate: '2026-01-31',
       withMissingCounterparty: false,
+      withInvoicePaymentCurrencyDiff: true,
       withOpenDocuments: true,
       withoutDocuments: false,
       withoutInvoice: false,

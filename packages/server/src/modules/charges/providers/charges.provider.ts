@@ -402,6 +402,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       AND ($withoutLedger::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.ledger_records
       ))
+      AND ($withInvoicePaymentCurrencyDiff::BOOLEAN IS NOT TRUE OR c.invoice_payment_currency_diff IS TRUE)
       AND ($withMissingCounterparty::BOOLEAN IS NOT TRUE OR c.id IN (
         SELECT charge_id FROM accounter_schema.transactions WHERE business_id IS NULL
         UNION
@@ -993,6 +994,8 @@ export interface ChargesListFilters {
   withoutLedger?: boolean | null;
   withoutTags?: boolean | null;
   withMissingCounterparty?: boolean | null;
+  /** Charges with the "Invoice-Payment currency difference" switch on */
+  withInvoicePaymentCurrencyDiff?: boolean | null;
   sortColumn?: 'event_date' | 'event_amount' | 'abs_event_amount' | null;
   asc?: boolean | null;
   limit?: number | null;
@@ -1224,6 +1227,7 @@ export class ChargesProvider {
       withoutLedger: filters.withoutLedger ?? false,
       withoutTags: filters.withoutTags ?? false,
       withMissingCounterparty: filters.withMissingCounterparty ?? false,
+      withInvoicePaymentCurrencyDiff: filters.withInvoicePaymentCurrencyDiff ?? false,
       dividendPaymentBusinessIds: [...DIVIDEND_PAYMENT_BUSINESS_IDS],
       sortColumn: filters.sortColumn ?? 'event_date',
       asc: filters.asc ?? false,
