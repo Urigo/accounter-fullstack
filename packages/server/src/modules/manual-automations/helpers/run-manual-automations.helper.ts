@@ -21,6 +21,7 @@ import {
   getChargeDocumentsMeta,
 } from '../../charges/helpers/common.helper.js';
 import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper.js';
+import { forgetChargeValidation } from '../../charges/helpers/validate.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { syncDeelDocuments } from '../../deel/helpers/sync-deel-documents.helper.js';
@@ -616,8 +617,9 @@ async function* linkCreditcardStatements(
   while (!next.done) {
     const { bankTransactionId, chargeId, method, statements, changesAccounting } = next.value;
     let degradedCharge: IGetChargesByIdsResult | null = null;
-    // the charge's type may have changed with the link
+    // the charge's type and missing info may have changed with the link
     forgetDerivedChargeType(injector, chargeId);
+    forgetChargeValidation(injector, chargeId);
     if (changesAccounting) {
       try {
         const degraded = await degradeChargesAccountantApproval(injector, [chargeId]);

@@ -14,8 +14,17 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   tax category: the ledger books it against the linked card accounts. Its counterparty (the
  *   debit's business) is still required.
  *
+ * Rebuilt from: `2026-12-13T12-00-00.documents-allocation-status-function`, the newest definition
+ * of charges_missing_info when this was written. Everything else in the function is copied from
+ * it unchanged. This migration runs after it and replaces the whole function, so a newer
+ * replacement of charges_missing_info that lands on main before this one would be silently
+ * undone: before merging, re-diff this body against main's newest definition and rebuild it from
+ * that one if the function changed. The conflict check cannot tie the allow below to one base
+ * migration, so the reason names it, and `__tests__/charges-missing-info-card-links.test.ts` fails
+ * when another definition of the function runs between that one and this.
+ *
  * This replaces the 2026-12-13 definition of charges_missing_info on purpose:
- * migration-conflict-allow: accounter_schema.charges_missing_info because linked card debits need no tax category
+ * migration-conflict-allow: accounter_schema.charges_missing_info because it is rebuilt from 2026-12-13T12-00-00.documents-allocation-status-function only, adding the card link rules
  */
 export default {
   name: '2026-12-14T12-00-00.charges-missing-info-card-links.sql',

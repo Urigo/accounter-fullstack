@@ -54,13 +54,13 @@ export const notes: readonly Note[] = [
     id: 'charge-types',
     title: 'Charge types: common, conversion, payroll, internal transfer, dividend, financial',
     body:
-      'The type of a charge decides how its ledger is generated and which info it needs. Read it ' +
-      'from __typename (CommonCharge, ConversionCharge, SalaryCharge, InternalTransferCharge, ' +
-      'MonthlyVatCharge, FinancialCharge, ...): a charge has no type field. COMMON is the ' +
-      'ordinary income or expense with documents and payments. A charge with no stored type gets ' +
-      'one derived on every read: INTERNAL when its transactions are on more than one account, ' +
-      'and VAT, DIVIDEND, CREDITCARD_BANK, BANK_DEPOSIT or FOREIGN_SECURITIES from well-known ' +
-      'businesses of the admin context. CONVERSION, PAYROLL and FINANCIAL are never derived: set ' +
+      'The type of a charge decides how its ledger is generated and which info it needs. Read ' +
+      'it from __typename (CommonCharge, SalaryCharge, ...): a charge has no type field. COMMON ' +
+      'is the ordinary income or expense with documents and payments. A charge with no stored ' +
+      'type gets one derived on every read: INTERNAL when its transactions are on more than one ' +
+      'account, and VAT, DIVIDEND, CREDITCARD_BANK, BANK_DEPOSIT or FOREIGN_SECURITIES from ' +
+      'well-known businesses of the admin context; CREDITCARD_BANK also from a bank debit ' +
+      'linked to a card statement. CONVERSION, PAYROLL and FINANCIAL are never derived: set ' +
       'them with updateCharge fields.type. Filter by type with ChargeFilter.byChargeTypes.',
   },
   {

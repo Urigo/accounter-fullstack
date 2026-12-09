@@ -33,7 +33,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Destructive: remove the stored link between a bank debit and one card statement, and record it as rejected so it is not proposed or linked automatically for that debit again. Linking it by hand undoes it, as a MANUAL link. Fails when the statement is not linked to that debit. Afterwards, a debit with no links left is booked against a card account only when its reference is the number of one of the business's accounts; otherwise its ledger reports that it needs linking. A charge whose counterparty is not a card issuer is then a common charge again, which needs documents. Flags the charge for accountant review again and returns it. "
+    " Destructive: remove the stored link between a bank debit and one card statement, and record it as rejected so it is not proposed or linked automatically for that debit again. Linking it by hand undoes it, as a MANUAL link. Fails when the statement is not linked to that debit. Afterwards, a debit with no links left is booked as before links existed: when its counterparty is an internal wallet (such as the card issuer) and the charge has no invoice or receipt, against the account whose number is the debit's reference, and when no account has that number its ledger reports a missing account (for a card issuer, with a hint to link it); otherwise against its counterparty. A charge whose counterparty is not a card issuer is a common charge again, which needs documents. Flags the charge for accountant review again and returns it. "
     unlinkCreditCardStatement(
       " the bank transaction that debits the card bill "
       bankTransactionId: UUID!

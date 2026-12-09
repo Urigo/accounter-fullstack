@@ -3,13 +3,14 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChargeTypeEnum } from '../../../../shared/enums.js';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
-import { getChargeType } from '../../../charges/helpers/charge-type.js';
+import { forgetDerivedChargeType, getChargeType } from '../../../charges/helpers/charge-type.js';
 import {
   getChargeBusinesses,
   getChargeDocumentsMeta,
 } from '../../../charges/helpers/common.helper.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { mergeChargesExecutor } from '../../../charges/helpers/merge-charges.helper.js';
+import { forgetChargeValidation } from '../../../charges/helpers/validate.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { syncDeelDocuments } from '../../../deel/helpers/sync-deel-documents.helper.js';
@@ -55,6 +56,9 @@ vi.mock('../../../charges/helpers/common.helper.js', async importOriginal => ({
 vi.mock('../../../charges/helpers/charge-type.js', () => ({
   getChargeType: vi.fn(),
   forgetDerivedChargeType: vi.fn(),
+}));
+vi.mock('../../../charges/helpers/validate.helper.js', () => ({
+  forgetChargeValidation: vi.fn(),
 }));
 
 function linkingRun(
@@ -1145,6 +1149,9 @@ describe('runManualAutomations', () => {
 
     expect(degradeChargesAccountantApproval).toHaveBeenCalledTimes(1);
     expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, ['charge-changed']);
+    // the link changed what the charge's type and missing info are derived from
+    expect(forgetDerivedChargeType).toHaveBeenCalledWith(injector, 'charge-changed');
+    expect(forgetChargeValidation).toHaveBeenCalledWith(injector, 'charge-changed');
     expect(events.filter(event => event.__typename === 'CreditcardStatementsLinked')).toEqual([
       expect.objectContaining({ bankTransaction: 'bank-1', degradedCharge }),
       expect.objectContaining({ bankTransaction: 'bank-2', degradedCharge: null }),
