@@ -13,6 +13,11 @@ export default gql`
     emailIngestionAliases(businessId: UUID): [EmailIngestionAlias!]!
       @requiresAuth
       @requiresRole(role: "business_owner")
+
+    " List the rules that tag charges created from incoming mail by its sender (defaults to all businesses in scope) "
+    emailIngestionSenderTagRules(businessId: UUID): [EmailIngestionSenderTagRule!]!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
   }
 
   extend type Mutation {
@@ -35,6 +40,22 @@ export default gql`
 
     " Activate or deactivate an existing email alias owned by a business in scope "
     setEmailIngestionAliasActive(id: UUID!, isActive: Boolean!): EmailIngestionAliasResult!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+
+    " Add a rule that tags charges created from mail sent by the given address "
+    createEmailIngestionSenderTagRule(
+      input: CreateEmailIngestionSenderTagRuleInput!
+    ): EmailIngestionSenderTagRuleResult! @requiresAuth @requiresRole(role: "business_owner")
+
+    " Turn a sender tag rule on or off "
+    setEmailIngestionSenderTagRuleActive(
+      id: UUID!
+      isActive: Boolean!
+    ): EmailIngestionSenderTagRuleResult! @requiresAuth @requiresRole(role: "business_owner")
+
+    " Delete a sender tag rule; returns false when no rule of the caller's business has this id "
+    deleteEmailIngestionSenderTagRule(id: UUID!): Boolean!
       @requiresAuth
       @requiresRole(role: "business_owner")
 
@@ -229,4 +250,32 @@ export default gql`
 
   " Result of an email alias mutation: the alias or an error "
   union EmailIngestionAliasResult = EmailIngestionAlias | CommonError
+
+  " Tags every charge created from incoming mail whose From address is senderEmail "
+  type EmailIngestionSenderTagRule {
+    id: UUID!
+    " The business the rule belongs to "
+    ownerId: UUID!
+    " The sender address, normalized: lower-cased, without a +suffix "
+    senderEmail: String!
+    " The tag applied to the charge "
+    tag: Tag!
+    " Whether the rule applies to newly ingested mail "
+    isActive: Boolean!
+    createdAt: String!
+    updatedAt: String!
+  }
+
+  " Input for adding a sender tag rule "
+  input CreateEmailIngestionSenderTagRuleInput {
+    " The From address to match (whoever sent or forwarded the email to the ingest alias) "
+    senderEmail: String!
+    " The tag to apply; must belong to the business "
+    tagId: UUID!
+    " The business the rule belongs to "
+    businessId: UUID!
+  }
+
+  " Result of a sender tag rule mutation: the rule or an error "
+  union EmailIngestionSenderTagRuleResult = EmailIngestionSenderTagRule | CommonError
 `;
