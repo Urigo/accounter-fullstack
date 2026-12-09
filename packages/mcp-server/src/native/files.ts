@@ -14,13 +14,21 @@ import type { UploadFile } from '../upstream/graphql-client.js';
  *
  * The limits are those of the transport, not of Accounter: the bytes pass through the model's
  * context and the MCP request body, both of which are small. A larger file belongs in a URL the
- * server fetches itself (the schema has mutations that take one).
+ * server fetches itself (the schema has mutations that take one), or, for a model with a shell,
+ * in a direct upload: `createDocumentUploadTarget` returns a signed upload the model runs with curl,
+ * and the stored file is then attached by URL. The bytes never enter the conversation.
  */
 
 export const FILE_MARKER = '$file';
 export const MAX_FILES_PER_CALL = 10;
 export const MAX_FILE_BYTES = 256 * 1024;
 export const MAX_TOTAL_FILE_BYTES = 512 * 1024;
+
+/** Where a file goes that is too large, or too costly, to send inline. */
+export const LARGE_FILE_ADVICE =
+  'With a shell, upload a file from disk instead: createDocumentUploadTarget returns a curl command, ' +
+  'and its fileUrl then attaches the file through batchUploadDocumentsFromUrls. ' +
+  'Otherwise use a mutation that takes a URL, so the server fetches the file itself.';
 
 export interface ExtractedFiles {
   /** The variables with every marker replaced by `null`, as the multipart spec asks. */
@@ -55,7 +63,7 @@ export function extractFiles(variables: Record<string, unknown>): ExtractedFiles
       }
       if (total > MAX_TOTAL_FILE_BYTES) {
         throw new ToolInputError(
-          `The files of this call add up to more than ${kb(MAX_TOTAL_FILE_BYTES)}. Send fewer per call, or use a mutation that takes a URL so the server fetches the file itself.`,
+          `The files of this call add up to more than ${kb(MAX_TOTAL_FILE_BYTES)}. Send fewer per call. ${LARGE_FILE_ADVICE}`,
         );
       }
       files.push({ ...file, variablePath: path });
@@ -86,7 +94,7 @@ function readMarker(marker: unknown, path: string): Omit<UploadFile, 'variablePa
   if (content.byteLength > MAX_FILE_BYTES) {
     throw new ToolInputError(
       `${path}: "${name}" is ${kb(content.byteLength)}, over the ${kb(MAX_FILE_BYTES)} a file sent through a tool call may be. ` +
-        'Do not shrink or re-encode it: a stored document must keep its original quality. Use a mutation that takes a URL, so the server fetches the file itself.',
+        `Do not shrink or re-encode it: a stored document must keep its original quality. ${LARGE_FILE_ADVICE}`,
     );
   }
   return {

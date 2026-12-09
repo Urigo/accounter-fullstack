@@ -20,6 +20,35 @@ export class CloudinaryProvider {
     });
   }
 
+  /** The configured account's name, or undefined when file storage is not configured. */
+  public get cloudName(): string | undefined {
+    return this.env.cloudinary?.name;
+  }
+
+  /**
+   * What a caller needs to upload to the account directly, with the server's signature: the
+   * account's name and API key, and a signer for upload parameters. The API secret never leaves
+   * the server; it only signs. Undefined when file storage is not configured.
+   */
+  public getSignedUploadAccount():
+    | {
+        cloudName: string;
+        apiKey: string;
+        sign: (params: Record<string, string | number>) => string;
+      }
+    | undefined {
+    const config = this.env.cloudinary;
+    if (!config?.name || !config.apiKey || !config.apiSecret) {
+      return undefined;
+    }
+    const { apiSecret } = config;
+    return {
+      cloudName: config.name,
+      apiKey: config.apiKey,
+      sign: params => cloudinary.utils.api_sign_request(params, apiSecret),
+    };
+  }
+
   public async uploadInvoiceToCloudinary(
     base64string: string,
     // fileFormat?: string,

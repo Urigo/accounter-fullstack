@@ -6,6 +6,7 @@ import { timelessDateToTenantInstant } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
 import { GoogleDriveProvider } from '../../app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
 import {
@@ -15,6 +16,11 @@ import {
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import {
+  AgentUploadError,
+  buildAgentUploadTarget,
+  checkAgentUploadUrl,
+} from '../helpers/agent-upload.helper.js';
+import {
   fetchRemoteDocument,
   RemoteDocumentError,
 } from '../helpers/fetch-remote-document.helper.js';
@@ -23,6 +29,7 @@ import {
   describeUploadError,
   uploadDocumentsToCharge,
   validateUploadTarget,
+  type DocumentSource,
 } from '../helpers/upload-to-charge.helper.js';
 import {
   getDocumentFromFile,
@@ -55,6 +62,7 @@ export const documentsResolvers: DocumentsModule.Resolvers &
     | 'UpdateDocumentResult'
     | 'InsertDocumentResult'
     | 'UploadDocumentResult'
+    | 'CreateDocumentUploadTargetResult'
     | 'ReprocessDocumentOcrResult'
     | 'Document'
     | 'FinancialDocument'
@@ -154,22 +162,67 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         isSensitive,
       });
     },
+    createDocumentUploadTarget: async (_, { contentType, filePath }, { injector }) => {
+      const account = injector.get(CloudinaryProvider).getSignedUploadAccount();
+      if (!account) {
+        return {
+          __typename: 'CommonError',
+          message: 'File storage is not configured on this server, so files cannot be uploaded',
+        };
+      }
+      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      try {
+        return buildAgentUploadTarget({ account, businessId: ownerId, contentType, filePath });
+      } catch (error) {
+        if (error instanceof AgentUploadError) {
+          return { __typename: 'CommonError', message: error.message };
+        }
+        throw error;
+      }
+    },
     batchUploadDocumentsFromUrls: async (
       _,
       { urls, isSensitive, chargeId, newCharge },
       { injector },
     ) => {
+      // A file the caller uploaded directly (createDocumentUploadTarget) is already in file
+      // storage: it is reused, and only when it was uploaded for this business.
+      const cloudName = injector.get(CloudinaryProvider).cloudName;
+      const businessId = cloudName
+        ? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId
+        : undefined;
+
       return uploadDocumentsToCharge(injector, {
-        sources: urls.map(url => ({
-          label: url,
-          isUrl: true,
-          // A Drive share link is not a download link — `/file/d/<id>/view`
-          // answers with an HTML page — so those go through the Drive API.
-          load: () =>
-            GoogleDriveProvider.isFileUrl(url)
-              ? injector.get(GoogleDriveProvider).fetchFileFromUrl(url)
-              : fetchRemoteDocument(url),
-        })),
+        sources: urls.map((url): DocumentSource => {
+          const upload = businessId
+            ? checkAgentUploadUrl(url, { cloudName, businessId })
+            : { kind: 'other' as const };
+          if (upload.kind === 'refused') {
+            return {
+              label: url,
+              isUrl: true,
+              load: () => Promise.reject(new RemoteDocumentError(upload.reason)),
+            };
+          }
+          if (upload.kind === 'own') {
+            return {
+              label: url,
+              isUrl: true,
+              load: () => fetchRemoteDocument(upload.fileUrl),
+              storedFileUrl: upload.fileUrl,
+            };
+          }
+          return {
+            label: url,
+            isUrl: true,
+            // A Drive share link is not a download link — `/file/d/<id>/view`
+            // answers with an HTML page — so those go through the Drive API.
+            load: () =>
+              GoogleDriveProvider.isFileUrl(url)
+                ? injector.get(GoogleDriveProvider).fetchFileFromUrl(url)
+                : fetchRemoteDocument(url),
+          };
+        }),
         chargeId,
         newCharge,
         isSensitive,
@@ -607,6 +660,12 @@ export const documentsResolvers: DocumentsModule.Resolvers &
     __resolveType: (obj, _context, _info) => {
       if ('__typename' in obj && obj.__typename === 'CommonError') return 'CommonError';
       return 'UploadDocumentSuccessfulResult';
+    },
+  },
+  CreateDocumentUploadTargetResult: {
+    __resolveType: (obj, _context, _info) => {
+      if ('__typename' in obj && obj.__typename === 'CommonError') return 'CommonError';
+      return 'DocumentUploadTarget';
     },
   },
   ReprocessDocumentOcrResult: {
