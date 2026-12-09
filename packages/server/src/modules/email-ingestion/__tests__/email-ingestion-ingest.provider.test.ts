@@ -733,8 +733,10 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
 
     expect(result).toMatchObject({ outcome: IngestOutcome.INSERTED, ingestId: 'charge-1' });
     expect(uploadInvoiceToCloudinary).toHaveBeenCalledTimes(1);
+    // filed under the grant tenant's folder
     expect(uploadInvoiceToCloudinary).toHaveBeenCalledWith(
       expect.stringContaining('data:application/pdf;base64,'),
+      TENANT_ID,
     );
     // OCR runs at ingest (matching the legacy path) rather than landing UNPROCESSED.
     expect(extractInvoiceDetails).toHaveBeenCalled();

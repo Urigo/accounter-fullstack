@@ -613,7 +613,7 @@ export class EmailIngestionIngestProvider {
           });
           const dataUri = `data:${doc.mimeType};base64,${doc.content}`;
           const [{ fileUrl, imageUrl }, ocrData] = await Promise.all([
-            this.cloudinaryProvider.uploadInvoiceToCloudinary(dataUri),
+            this.cloudinaryProvider.uploadInvoiceToCloudinary(dataUri, tenantId),
             // isSensitive=false → run OCR (Anthropic), as the legacy path does.
             // The pre-resolved businesses/owner enable the OCR business matcher in
             // this control-plane context (see the read block above).

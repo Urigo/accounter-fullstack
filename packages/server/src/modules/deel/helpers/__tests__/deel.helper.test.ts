@@ -613,6 +613,8 @@ describe('insertDeelInvoiceRecord', () => {
       'insert invoice record',
       'commit',
     ]);
+    // filed under the owner's folder
+    expect(uploadToCloudinary).toHaveBeenCalledWith(injector, expect.anything(), 'owner-1');
     expect(insertDocuments).toHaveBeenCalledWith(
       {
         documents: [

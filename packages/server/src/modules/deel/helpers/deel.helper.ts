@@ -276,7 +276,7 @@ export async function prepareDeelInvoiceDocument(
     const fileHashPromise = file.text().then(content => hashStringToInt(content).toString());
 
     // upload file to cloudinary
-    const fileUrlsPromise = uploadToCloudinary(injector, file);
+    const fileUrlsPromise = uploadToCloudinary(injector, file, ownerId);
 
     const [{ fileUrl, imageUrl }, fileHash] = await Promise.all([fileUrlsPromise, fileHashPromise]);
 
