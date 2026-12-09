@@ -10,7 +10,9 @@ vi.mock('cloudinary', () => ({
   v2: { config: vi.fn(), uploader: { destroy: destroyMock, upload: uploadMock } },
 }));
 
-const { CloudinaryProvider } = await import('../cloudinary.js');
+const { CloudinaryProvider, discardUploadsOnFailure, settleWithUpload } = await import(
+  '../cloudinary.js'
+);
 
 describe('CloudinaryProvider.uploadInvoiceToCloudinary', () => {
   const provider = new CloudinaryProvider({} as Environment);
@@ -82,5 +84,108 @@ describe('CloudinaryProvider.deleteUpload', () => {
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).cause).toEqual({ message: 'Invalid signature', http_code: 401 });
+  });
+});
+
+describe('CloudinaryProvider.discardUploads', () => {
+  const provider = new CloudinaryProvider({} as Environment);
+
+  beforeEach(() => {
+    destroyMock.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  it('deletes every upload, skipping missing ones', async () => {
+    destroyMock.mockResolvedValue({ result: 'ok' });
+
+    await provider.discardUploads([
+      { publicId: 'owner-1/a', resourceType: 'image' },
+      null,
+      { publicId: 'owner-1/b', resourceType: 'raw' },
+    ]);
+
+    expect(destroyMock).toHaveBeenCalledTimes(2);
+    expect(destroyMock).toHaveBeenCalledWith('owner-1/a', { resource_type: 'image' });
+    expect(destroyMock).toHaveBeenCalledWith('owner-1/b', { resource_type: 'raw' });
+  });
+
+  it('never throws, and logs the file it could not delete', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    destroyMock.mockRejectedValueOnce({ message: 'Invalid signature' });
+    destroyMock.mockResolvedValueOnce({ result: 'ok' });
+
+    await expect(
+      provider.discardUploads([
+        { publicId: 'owner-1/a', resourceType: 'image' },
+        { publicId: 'owner-1/b', resourceType: 'image' },
+      ]),
+    ).resolves.toBeUndefined();
+
+    expect(destroyMock).toHaveBeenCalledTimes(2);
+    expect(consoleError.mock.calls.flat().join('\n')).toContain('Orphaned cloudinary file [owner-1/a]');
+  });
+});
+
+describe('settleWithUpload', () => {
+  const upload = { publicId: 'owner-1/a', resourceType: 'image' as const, fileUrl: 'f' };
+
+  it('returns the upload and the other results', async () => {
+    const cloudinary = { discardUploads: vi.fn() };
+
+    const result = await settleWithUpload(
+      cloudinary,
+      Promise.resolve(upload),
+      Promise.resolve(1),
+      Promise.resolve('two'),
+    );
+
+    expect(result).toEqual([upload, 1, 'two']);
+    expect(cloudinary.discardUploads).not.toHaveBeenCalled();
+  });
+
+  it('deletes the upload when other work fails, even when the upload finishes later', async () => {
+    const cloudinary = { discardUploads: vi.fn().mockResolvedValue(undefined) };
+    let finishUpload!: (value: typeof upload) => void;
+    const pendingUpload = new Promise<typeof upload>(resolve => {
+      finishUpload = resolve;
+    });
+
+    const result = settleWithUpload(cloudinary, pendingUpload, Promise.reject(new Error('OCR failed')));
+    finishUpload(upload);
+
+    await expect(result).rejects.toThrow('OCR failed');
+    expect(cloudinary.discardUploads).toHaveBeenCalledWith([upload]);
+  });
+
+  it('deletes nothing when the upload itself failed', async () => {
+    const cloudinary = { discardUploads: vi.fn() };
+
+    await expect(
+      settleWithUpload(cloudinary, Promise.reject(new Error('upload failed')), Promise.resolve(1)),
+    ).rejects.toThrow('upload failed');
+    expect(cloudinary.discardUploads).not.toHaveBeenCalled();
+  });
+});
+
+describe('discardUploadsOnFailure', () => {
+  const uploads = [{ publicId: 'owner-1/a', resourceType: 'image' as const }];
+
+  it('keeps the uploads when the work succeeds', async () => {
+    const cloudinary = { discardUploads: vi.fn() };
+
+    await expect(discardUploadsOnFailure(cloudinary, uploads, async () => 'stored')).resolves.toBe(
+      'stored',
+    );
+    expect(cloudinary.discardUploads).not.toHaveBeenCalled();
+  });
+
+  it('deletes the uploads and rethrows when the work fails', async () => {
+    const cloudinary = { discardUploads: vi.fn().mockResolvedValue(undefined) };
+    const error = new Error('transaction rolled back');
+
+    await expect(
+      discardUploadsOnFailure(cloudinary, uploads, () => Promise.reject(error)),
+    ).rejects.toBe(error);
+    expect(cloudinary.discardUploads).toHaveBeenCalledWith(uploads);
   });
 });

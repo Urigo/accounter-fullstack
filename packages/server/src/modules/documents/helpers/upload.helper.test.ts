@@ -157,6 +157,8 @@ describe('getDocumentFromFile', () => {
     const uploadInvoiceToCloudinary = vi.fn().mockResolvedValue({
       fileUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf',
       imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fresh.jpg',
+      publicId: 'owner/fresh',
+      resourceType: 'image',
     });
     const injector = {
       get: (token: unknown) => {
@@ -174,17 +176,19 @@ describe('getDocumentFromFile', () => {
   it('stores the file in file storage', async () => {
     const { injector, uploadInvoiceToCloudinary } = injectorWithStorage();
 
-    const document = await getDocumentFromFile(injector, pdf(), null, true);
+    const { document, upload } = await getDocumentFromFile(injector, pdf(), null, true);
 
     expect(uploadInvoiceToCloudinary).toHaveBeenCalledTimes(1);
     expect(document.file).toBe('https://res.cloudinary.com/demo/image/upload/v1/fresh.pdf');
+    // the caller deletes this upload when storing the document fails
+    expect(upload).toEqual({ publicId: 'owner/fresh', resourceType: 'image' });
   });
 
   it('records a file already in storage under its own URL, without storing it again', async () => {
     const { injector, uploadInvoiceToCloudinary } = injectorWithStorage();
     const stored = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
 
-    const document = await getDocumentFromFile(
+    const { document, upload } = await getDocumentFromFile(
       injector,
       pdf(),
       null,
@@ -199,5 +203,7 @@ describe('getDocumentFromFile', () => {
     expect(document.image).toBe(
       'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.jpg',
     );
+    // the stored file is the caller's: nothing here may delete it
+    expect(upload).toBeNull();
   });
 });
