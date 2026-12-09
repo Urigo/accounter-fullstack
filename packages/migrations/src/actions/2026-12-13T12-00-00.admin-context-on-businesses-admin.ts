@@ -143,6 +143,9 @@ export const ADMIN_CONTEXT_COLUMNS: AdminContextColumn[] = [
   businessId('payoneer_business_id'),
 ];
 
+// migration-conflict-allow: accounter_schema.charges_missing_info because it reads the admin context from businesses_admin now, with the rest of its body unchanged
+// migration-conflict-allow: accounter_schema.insert_payoneer_transaction_handler because it reads the Payoneer business from businesses_admin now, with the rest of its body unchanged
+
 const column = (name: string) => sql.identifier([name]);
 
 export default {
