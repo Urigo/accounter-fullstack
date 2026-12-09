@@ -11,7 +11,6 @@ import { DocumentsProvider } from '../../documents/providers/documents.provider.
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../../foreign-securities/providers/security-execution-charges.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
-import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import type { IGetChargesByIdsResult } from '../types.js';
 import { getChargeType } from './charge-type.js';
@@ -64,12 +63,13 @@ async function hasOnlyZeroAmountDocuments(chargeId: string, injector: Injector):
 }
 
 /**
- * Whether the charge's misc expenses settle its counterparty: it has a misc expense, and the
- * counterparty nets to zero, in local currency, in the charge's stored ledger. Invoices paid from a
- * prepaid balance (Deel fees paid from credits) are settled this way, with no bank transaction. An
- * unpaid invoice leaves the counterparty open, so such a charge still needs its transaction.
+ * Whether the charge's counterparty is settled without a transaction: it nets to zero, in local
+ * currency, in the charge's stored ledger. Invoices paid from a prepaid balance by a misc expense
+ * (Deel fees paid from credits) are settled this way, and so is an invoice cancelled by its credit
+ * note. An unpaid invoice leaves the counterparty open, so such a charge still needs its
+ * transaction, and so does a charge whose ledger does not touch the counterparty.
  */
-async function isSettledByMiscExpenses(
+async function isSettledWithoutTransactions(
   chargeId: string,
   counterpartyId: string | null | undefined,
   injector: Injector,
@@ -77,13 +77,9 @@ async function isSettledByMiscExpenses(
   if (!counterpartyId) {
     return false;
   }
-  const [miscExpenses, ledgerRecords] = await Promise.all([
-    injector.get(MiscExpensesProvider).getExpensesByChargeIdLoader.load(chargeId),
-    injector.get(LedgerProvider).getLedgerRecordsByChargesIdLoader.load(chargeId),
-  ]);
-  if (!miscExpenses.length) {
-    return false;
-  }
+  const ledgerRecords = await injector
+    .get(LedgerProvider)
+    .getLedgerRecordsByChargesIdLoader.load(chargeId);
 
   let touched = false;
   let net = 0;
@@ -225,14 +221,15 @@ const computeChargeValidation = async (
   // for example, issues $0 invoices for fees it paid in full from prepaid credits. The ledger skips
   // such documents too (`isZeroAmountDocument`). A transaction the charge does hold is still checked.
   const paysNothing = !hasTransaction && (await hasOnlyZeroAmountDocuments(charge.id, injector));
-  // A charge settled by its misc expenses (invoices paid from a prepaid balance) has its payment
-  // there instead (see `isSettledByMiscExpenses`).
-  const settledByMiscExpenses =
+  // A charge whose counterparty its ledger settles without a transaction (invoices paid from a
+  // prepaid balance by a misc expense, an invoice cancelled by its credit note) has nothing left to
+  // pay either (see `isSettledWithoutTransactions`).
+  const settledWithoutTransactions =
     !hasTransaction &&
     !paysNothing &&
-    (await isSettledByMiscExpenses(charge.id, mainBusinessId, injector));
+    (await isSettledWithoutTransactions(charge.id, mainBusinessId, injector));
   const transactionsNotRequired =
-    [ChargeTypeEnum.Financial].includes(chargeType) || paysNothing || settledByMiscExpenses;
+    [ChargeTypeEnum.Financial].includes(chargeType) || paysNothing || settledWithoutTransactions;
   const transactionsAreFine =
     transactionsNotRequired ||
     ((hasTransaction || booksSecurityExecutions) && !invalidTransactions);

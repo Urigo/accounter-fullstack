@@ -164,7 +164,7 @@ describe('validateCharge — documents that total zero', () => {
   });
 });
 
-describe('validateCharge — invoices settled by misc expenses', () => {
+describe('validateCharge — invoices settled without a transaction', () => {
   // a USD 750 invoice paid from a prepaid balance: Dr fees / Cr vendor for the invoice, and a misc
   // expense Dr vendor / Cr prepaid balance for the payment, a day apart, so a small exchange-rate
   // record closes the vendor in local currency
@@ -228,12 +228,28 @@ describe('validateCharge — invoices settled by misc expenses', () => {
     expect(missingInfo).toContain(MissingChargeInfo.Transactions);
   });
 
-  it('still expects a transaction when no misc expense settles the counterparty', async () => {
-    // an invoice and a matching credit note net to zero, with no misc expense to pay anything
+  it('expects no transaction for an invoice cancelled by its credit note', async () => {
+    // an invoice and its credit note, valued at different rates, with the exchange-rate record that
+    // closes the vendor in local currency: nothing is left to pay, and no misc expense paid it
+    const result = await validateCharge(
+      charge,
+      makeInjector([document(750)], {
+        ledgerRecords: [
+          ledgerRecord(FEES, VENDOR, 2700),
+          ledgerRecord(VENDOR, FEES, 2600),
+          ledgerRecord(VENDOR, EXCHANGE, 100),
+        ],
+      }),
+    );
+
+    expect(result).toEqual({ isValid: true, missingInfo: [] });
+  });
+
+  it('still expects a transaction for a cancelled invoice whose rate difference is not booked', async () => {
     const { missingInfo } = await validateCharge(
       charge,
       makeInjector([document(750)], {
-        ledgerRecords: [ledgerRecord(FEES, VENDOR, 2700), ledgerRecord(VENDOR, FEES, 2700)],
+        ledgerRecords: [ledgerRecord(FEES, VENDOR, 2700), ledgerRecord(VENDOR, FEES, 2600)],
       }),
     );
 

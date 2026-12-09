@@ -464,6 +464,87 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForCommonCharge (TZ=%s)', ti
     });
   });
 
+  describe('an invoice cancelled by its credit note, without transactions or misc expenses', () => {
+    // USD 1,000 billed on the day at ₪3.60, and cancelled by a credit note three months later at
+    // ₪3.50: the counterparty nets to zero in USD but is left off by ₪100
+    const creditNoteDay: TimelessDateString = '2025-06-12';
+    const INCOME_TAX_CATEGORY_ID = 'tax-category-income';
+
+    function cancelledInvoice(direction: 'income' | 'expense') {
+      const billed = direction === 'income' ? INCOME_TAX_CATEGORY_ID : EXPENSES_TAX_CATEGORY_ID;
+      const entry = (
+        id: string,
+        date: TimelessDateString,
+        rate: number,
+        counterpartyDebited: boolean,
+      ): StrictLedgerProto => ({
+        id,
+        chargeId: CHARGE_ID,
+        ownerId: OWNER_ID,
+        invoiceDate: date,
+        valueDate: date,
+        currency: Currency.Usd,
+        debitAccountID1: counterpartyDebited ? SUPPLIER_ID : billed,
+        debitAmount1: 1000,
+        localCurrencyDebitAmount1: 1000 * rate,
+        creditAccountID1: counterpartyDebited ? billed : SUPPLIER_ID,
+        creditAmount1: 1000,
+        localCurrencyCreditAmount1: 1000 * rate,
+        description: id,
+        isCreditorCounterparty: !counterpartyDebited,
+      });
+      // an income invoice debits the customer, and its credit note credits it back
+      const isIncome = direction === 'income';
+      vi.mocked(ledgerEntryFromDocument).mockImplementation(async (_injector, document) =>
+        document.id === 'invoice'
+          ? entry('invoice', DAY, 3.6, isIncome)
+          : entry('credit-note', creditNoteDay, 3.5, !isIncome),
+      );
+      vi.mocked(calculateTotalAmount).mockResolvedValue(null as never);
+      return makeInjector({
+        documents: [
+          { id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 1000 },
+          { id: 'credit-note', charge_id: CHARGE_ID, type: 'CREDIT_INVOICE', total_amount: 1000 },
+        ],
+        transactions: [],
+        rates: [],
+      });
+    }
+
+    it("books a customer's rate difference to income exchange rates, on the credit note's date", async () => {
+      const { records, balance, errors } = await generate(cancelledInvoice('income'));
+
+      expect(errors).toEqual([]);
+      expect(balance?.isBalanced).toBe(true);
+      // the customer was debited ₪3,600 and credited ₪3,500: ₪100 credited to close it
+      expect(exchangeRecords(records).map(summarize)).toEqual([
+        expect.objectContaining({
+          debit: 'tax-category-income-exchange-rates',
+          credit: SUPPLIER_ID,
+          currency: Currency.Ils,
+          localAmount: 100,
+          valueDate: creditNoteDay,
+        }),
+      ]);
+    });
+
+    it("books a supplier's rate difference to exchange rates", async () => {
+      const { records, balance, errors } = await generate(cancelledInvoice('expense'));
+
+      expect(errors).toEqual([]);
+      expect(balance?.isBalanced).toBe(true);
+      expect(exchangeRecords(records).map(summarize)).toEqual([
+        expect.objectContaining({
+          debit: SUPPLIER_ID,
+          credit: 'tax-category-exchange-rates',
+          currency: Currency.Ils,
+          localAmount: 100,
+          valueDate: creditNoteDay,
+        }),
+      ]);
+    });
+  });
+
   it('still books an invoice whose amount is missing, so its error is reported', async () => {
     // `null` is a missing amount, not a zero one: `ledgerEntryFromDocument` reports it
     vi.mocked(ledgerEntryFromDocument).mockClear();
