@@ -13,6 +13,12 @@ const USERNAME_SELECTOR = 'input[placeholder="שם משתמש"]';
 const PASSWORD_SELECTOR = 'input[placeholder="סיסמה"]';
 const SUBMIT_SELECTOR = 'button[type="submit"]';
 const CHANGE_PASSWORD_SELECTOR = 'form input[name="newPwd"]';
+/**
+ * The sign-in page's cookie-consent banner (new in December 2026) lays an overlay over the whole
+ * page, which takes every click until the banner is closed. Its close button removes both.
+ */
+const COOKIES_OVERLAY_SELECTOR = '.app-cookies-overlay';
+const CLOSE_COOKIES_SELECTOR = 'button.app-close-cookies-btn';
 /** The bank words the rejection more than one way. */
 const INVALID_CREDENTIALS_TEXTS = [
   'אחד או יותר מפרטי ההזדהות שמסרת שגויים',
@@ -70,6 +76,7 @@ export async function login(
   return captureSessionId(
     page,
     async () => {
+      await closeCookieBannerWhenItBlocks(page);
       await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' });
       await firstMatch(page, USERNAME_SELECTOR).waitFor({
         state: 'visible',
@@ -140,6 +147,17 @@ export async function attachToSignedInPage(page: Page): Promise<string> {
     if (!LEGACY_SITE.test(page.url())) {
       throw new LeumiLoginError('TIMEOUT', `Not signed in to Leumi (landed on ${page.url()})`);
     }
+  });
+}
+
+/**
+ * Closes the cookie-consent banner whenever its overlay is in the way. Playwright checks for the
+ * overlay before each action on the page, runs this handler if it is showing, and waits for it to
+ * go before carrying on, so a banner that shows up late is handled too.
+ */
+async function closeCookieBannerWhenItBlocks(page: Page): Promise<void> {
+  await page.addLocatorHandler(page.locator(COOKIES_OVERLAY_SELECTOR), async () => {
+    await firstMatch(page, CLOSE_COOKIES_SELECTOR).click({ timeout: STEP_TIMEOUT_MS });
   });
 }
 

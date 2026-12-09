@@ -412,6 +412,8 @@ function fakeSignInPage({
       }
     }),
     isClosed: vi.fn(() => closed),
+    // Recorded apart from `calls`: Playwright runs the handler only when the overlay shows.
+    addLocatorHandler: vi.fn(async (_locator: unknown, _handler: () => Promise<void>) => {}),
     on: vi.fn((event: string, listener: (request: FakeRequest) => void) => {
       if (event === 'request') listeners.add(listener);
     }),
@@ -466,6 +468,25 @@ describe('leumi login: credentials', () => {
       `read ${PASSWORD}`,
       `click ${SUBMIT}`,
     ]);
+  });
+
+  it('closes the cookie banner whenever its overlay is in the way, from before the page loads', async () => {
+    const { page, mock, calls } = fakeSignInPage();
+
+    await expect(login(page, credentials)).resolves.toBe('session-1');
+
+    // Registered before the first navigation, on the overlay that takes the clicks.
+    expect(mock.addLocatorHandler).toHaveBeenCalledTimes(1);
+    expect(mock.addLocatorHandler.mock.invocationCallOrder[0]).toBeLessThan(
+      mock.goto.mock.invocationCallOrder[0]!,
+    );
+    expect(mock.locator).toHaveBeenCalledWith('.app-cookies-overlay');
+
+    // What Playwright runs when the overlay shows: a click on the banner's close button.
+    const handler = mock.addLocatorHandler.mock.calls[0]![1];
+    calls.length = 0;
+    await handler();
+    expect(calls).toEqual(['click button.app-close-cookies-btn']);
   });
 
   it('types with key events (pressSequentially, 40 ms apart), never fill', async () => {
