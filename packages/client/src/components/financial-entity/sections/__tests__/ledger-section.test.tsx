@@ -15,6 +15,12 @@ const { useQueryMock, tableMock } = vi.hoisted(() => ({
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
 
+/** The business started using Accounter in 2020; the current year is 2026 */
+vi.mock('@/hooks/use-business-year-range.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/hooks/use-business-year-range.js')>()),
+  useBusinessYearRange: () => ({ minYear: 2020, maxYear: 2026, fetching: false }),
+}));
+
 vi.mock('../../../ledger-table/index.js', () => ({
   LedgerTable: (props: { ledgerRecordsData: unknown[] }): ReactNode => {
     tableMock(props);
@@ -53,18 +59,20 @@ describe('LedgerSection', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    document.body.querySelectorAll('[data-slot="popover-content"]').forEach(node => node.remove());
   });
 
   const render = (
     user: UserInfo | null = userContext,
     url = '/businesses/entity-1',
     defaultYear: number | 'all' = 'all',
+    bounds: { minYear?: number; maxYear?: number } = {},
   ): void =>
     act(() =>
       root.render(
         <MemoryRouter initialEntries={[url]}>
           <UserContext.Provider value={{ userContext: user, setUserContext: vi.fn() }}>
-            <LedgerSection entityId="entity-1" defaultYear={defaultYear} />
+            <LedgerSection entityId="entity-1" defaultYear={defaultYear} {...bounds} />
           </UserContext.Provider>
         </MemoryRouter>,
       ),
@@ -72,6 +80,14 @@ describe('LedgerSection', () => {
 
   const lastVariables = (): Record<string, unknown> => useQueryMock.mock.calls.at(-1)![0].variables;
   const notice = (): Element | null => container.querySelector('[data-testid="ledger-truncation"]');
+
+  /** The year buttons of the open picker's grid, by label */
+  const gridYears = (): Map<string, HTMLButtonElement> =>
+    new Map(
+      [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="year-picker"] button')]
+        .filter(button => /^\d{4}$/.test(button.textContent ?? ''))
+        .map(button => [button.textContent!, button]),
+    );
 
   it('asks for the entity, the single scoped business as owner, the explicit limit, and no dates for all years', () => {
     render();
@@ -187,5 +203,27 @@ describe('LedgerSection', () => {
     expect(container.querySelector('[data-testid="ledger-table"]')).toBeNull();
     // The filter stays, so a year change does not close the picker the user is in
     expect(container.querySelector('[data-testid="entity-year-filter"]')).not.toBeNull();
+  });
+
+  it("offers the business's years in the filter by default", () => {
+    render(userContext, '/tax-categories/entity-1', 2026);
+
+    act(() => container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!.click());
+
+    expect(gridYears().get('2019')?.disabled).toBe(true);
+    expect(gridYears().get('2020')?.disabled).toBe(false);
+    expect(gridYears().get('2027')?.disabled).toBe(true);
+  });
+
+  it('passes minYear and maxYear to the year and the filter', () => {
+    render(userContext, '/tax-categories/entity-1', 2023, { minYear: 2025, maxYear: 2027 });
+
+    // The default year is clamped to the overridden range
+    expect(lastVariables()).toMatchObject({ fromAnyDate: '2025-01-01', toAnyDate: '2025-12-31' });
+
+    act(() => container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!.click());
+
+    expect(gridYears().get('2024')?.disabled).toBe(true);
+    expect(gridYears().get('2027')?.disabled).toBe(false);
   });
 });

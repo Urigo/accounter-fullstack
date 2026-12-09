@@ -529,23 +529,6 @@ export function TaskRow({
             )}
           </>
         )}
-
-        {state.status === 'error' && (
-          <button
-            type="button"
-            onClick={() => setExpanded(e => !e)}
-            style={{
-              marginLeft: 'auto',
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              color: '#b91c1c',
-              fontSize: '0.85em',
-            }}
-          >
-            {expanded ? '▲ Hide' : '▼ Details'}
-          </button>
-        )}
       </div>
 
       {(state.accountSteps?.length ?? 0) > 0 && (
@@ -635,27 +618,27 @@ export function TaskRow({
         />
       )}
 
-      {state.status === 'error' && expanded && (
+      {state.status === 'error' && (
         <div
+          role="alert"
           style={{
             background: '#fef2f2',
             border: '1px solid #fecaca',
             borderRadius: 4,
             padding: 10,
             fontSize: '0.85em',
-            fontFamily: 'monospace',
           }}
         >
-          <div style={{ fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' }}>
-            {state.error}
-          </div>
+          <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{state.error}</div>
           {state.details && (
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>
+            <pre style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>
               {state.details}
             </pre>
           )}
-          {state.stack && (
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>{state.stack}</pre>
+          {state.technical && (
+            <div style={{ marginTop: 4, color: '#7f1d1d' }}>
+              The full error is in the browser&apos;s developer console.
+            </div>
           )}
         </div>
       )}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addressFingerprint,
   normalizeAddressPart,
   planBusinessDetailsFromTransferOrder,
   transferOrderAddressLine,
@@ -125,5 +126,30 @@ describe('planBusinessDetailsFromTransferOrder', () => {
       { ...ORDER, street: 'EXAMPLE BANK', buildingNumber: '00000' },
     );
     expect(plan.override).toBeNull();
+  });
+});
+
+describe('addressFingerprint', () => {
+  it('is the same for the same address written differently', () => {
+    expect(
+      addressFingerprint({
+        address: 'EXAMPLE AVE 00042',
+        city: 'SPRINGFIELD',
+        zipCode: '12345',
+        country: 'usa',
+      }),
+    ).toBe(
+      addressFingerprint({
+        address: '42 Example Ave.',
+        city: 'Springfield',
+        zipCode: '12345',
+        country: 'USA',
+      }),
+    );
+  });
+
+  it('differs for a different address', () => {
+    const base = { address: '42 Example Ave', city: 'Springfield', zipCode: '12345', country: 'USA' };
+    expect(addressFingerprint(base)).not.toBe(addressFingerprint({ ...base, address: '7 Other St' }));
   });
 });

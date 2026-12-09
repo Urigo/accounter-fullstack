@@ -13,6 +13,7 @@ import { degradeChargesAccountantApproval } from '../../accountant-approval/help
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import {
+  getChargeBusinesses,
   getChargeDocumentsMeta,
   getChargeTransactionsMeta,
 } from '../../charges/helpers/common.helper.js';
@@ -22,8 +23,9 @@ import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provid
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import {
   EXCHANGE_RATE_GAP_THRESHOLD,
-  findCrossCurrencySettlements,
+  invoicePaymentConversion,
   rateGap,
+  type ExchangeRateGapProto,
 } from '../helpers/exchange-rate-gap.helper.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
 import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
@@ -62,6 +64,16 @@ async function recordLocalCurrency(
   return defaultLocalCurrency;
 }
 
+// The main documents and main transactions of a charge: what the invoice/payment
+// currency-diff handling compares, both to ask for the switch and, once it is on,
+// to measure the rate the payment was made at.
+function getInvoicePaymentMeta(charge: IGetChargesByIdsResult, injector: Injector) {
+  return Promise.all([
+    getChargeDocumentsMeta(charge, injector),
+    getChargeTransactionsMeta(charge, injector),
+  ]);
+}
+
 // When the main financial document (usually the invoice) and the main
 // transaction settle in different currencies, the charge requires the dedicated
 // invoice/payment currency-diff handling. If that flag is off, surface an error
@@ -75,10 +87,10 @@ async function getInvoicePaymentCurrencyDiffErrors(
   }
 
   try {
-    const [{ documentsCurrency }, { transactionsCurrency }] = await Promise.all([
-      getChargeDocumentsMeta(charge, injector),
-      getChargeTransactionsMeta(charge, injector),
-    ]);
+    const [{ documentsCurrency }, { transactionsCurrency }] = await getInvoicePaymentMeta(
+      charge,
+      injector,
+    );
 
     if (documentsCurrency && transactionsCurrency && documentsCurrency !== transactionsCurrency) {
       return [
@@ -94,6 +106,56 @@ async function getInvoicePaymentCurrencyDiffErrors(
       `Failed to evaluate invoice/payment currency-diff for charge ID="${charge.id}"`,
       err,
     );
+    return [];
+  }
+}
+
+// Once the "Invoice-Payment currency difference" switch is on, the rate the main
+// transactions paid the main documents at, against the official rate of the
+// payment's date. A charge with the switch off has none: a foreign-currency charge
+// paid in its own currency only has the exchange-rate record that revalues it
+// between its dates, and that is not a conversion.
+async function getInvoicePaymentRateGaps(
+  charge: IGetChargesByIdsResult,
+  injector: Injector,
+): Promise<ExchangeRateGapProto[]> {
+  if (!charge.invoice_payment_currency_diff) {
+    return [];
+  }
+
+  try {
+    const [documents, transactions] = await getInvoicePaymentMeta(charge, injector);
+    const conversion = invoicePaymentConversion(charge, documents, transactions);
+    if (!conversion) {
+      return [];
+    }
+    const { mainBusinessId } = await getChargeBusinesses(charge, injector);
+    if (!mainBusinessId) {
+      // the ledger balances the currencies against the main business only
+      return [];
+    }
+    const officialRate = await injector
+      .get(ExchangeProvider)
+      .getExchangeRates(conversion.from, conversion.to, conversion.date);
+    if (!officialRate) {
+      return [];
+    }
+    const appliedRate = conversion.toAmount / conversion.fromAmount;
+    const gap = rateGap(appliedRate, officialRate);
+    return [
+      {
+        ...conversion,
+        entityId: mainBusinessId,
+        appliedRate,
+        officialRate,
+        gapPercent: gap * 100,
+        exceedsThreshold: Math.abs(gap) > EXCHANGE_RATE_GAP_THRESHOLD,
+        thresholdPercent: EXCHANGE_RATE_GAP_THRESHOLD * 100,
+      },
+    ];
+  } catch (err) {
+    // display-only: a missing rate must not fail the ledger
+    console.error(`Failed to get the invoice/payment rate gap for charge ID="${charge.id}"`, err);
     return [];
   }
 }
@@ -545,51 +607,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
   },
   Ledger: {
     records: parent => parent.records,
-    exchangeRateGaps: async ({ charge, records }, _, { injector }) => {
-      if (!records.length) {
-        return [];
-      }
-      const {
-        general: {
-          taxCategories: { exchangeRateTaxCategoryId, incomeExchangeRateTaxCategoryId },
-        },
-      } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      const localCurrency = await recordLocalCurrency(injector, charge.owner_id);
-      const settlements = findCrossCurrencySettlements(records, {
-        localCurrency,
-        exchangeRateAccountIds: [exchangeRateTaxCategoryId, incomeExchangeRateTaxCategoryId],
-      });
-      const gaps = await Promise.all(
-        settlements.map(async settlement => {
-          try {
-            const officialRate = await injector
-              .get(ExchangeProvider)
-              .getExchangeRates(settlement.from, settlement.to, settlement.date);
-            if (!officialRate) {
-              return null;
-            }
-            const appliedRate = settlement.toAmount / settlement.fromAmount;
-            const gap = rateGap(appliedRate, officialRate);
-            return {
-              ...settlement,
-              appliedRate,
-              officialRate,
-              gapPercent: gap * 100,
-              exceedsThreshold: Math.abs(gap) > EXCHANGE_RATE_GAP_THRESHOLD,
-              thresholdPercent: EXCHANGE_RATE_GAP_THRESHOLD * 100,
-            };
-          } catch (err) {
-            // display-only: a missing rate must not fail the ledger
-            console.error(
-              `Failed to get the ${settlement.from}/${settlement.to} rate of ${settlement.date} for charge ID="${charge.id}"`,
-              err,
-            );
-            return null;
-          }
-        }),
-      );
-      return gaps.filter(gap => gap !== null);
-    },
+    exchangeRateGaps: ({ charge }, _, { injector }) => getInvoicePaymentRateGaps(charge, injector),
     balance: async (parent, _, context, info) => {
       if (parent.balance) {
         return parent.balance;

@@ -206,20 +206,21 @@ export default gql`
     balance: LedgerBalanceInfo
     " compares the stored records with a fresh generation of the charge's ledger. Costly, and not a pure read: for a charge with no stored records it stores the generated ones "
     validate: LedgerValidation!
-    " each business the charge settled in a currency other than the one it was owed in, with the rate that conversion was made at against the official rate of its date "
+    " when the charge's 'Invoice-Payment currency difference' switch is on: the rate its main transactions paid its main documents at, against the official rate of the payment's date. Empty for any other charge, and when the documents or the transactions are in more than one currency "
     exchangeRateGaps: [ExchangeRateGap!]!
   }
 
-  " a business settled across currencies: what it was owed in one currency was paid in another, and the ledger balances the difference to the official rate with an exchange-rate record "
+  " a charge whose main documents are in one currency and whose main transactions paid them in another, and the ledger balances the difference against the local currency "
   type ExchangeRateGap {
+    " the charge's main business, the one that was paid or that paid "
     entity: FinancialEntity!
-    " the currency the business was owed in "
+    " the main documents' currency "
     from: Currency!
-    " the currency it was paid in "
+    " the main transactions' currency "
     to: Currency!
     fromAmount: Float!
     toAmount: Float!
-    " the conversion's date: the latest of the records that settled it "
+    " the payment's date: the latest debit date of the main transactions, else their event date "
     date: TimelessDate!
     " the rate the conversion was made at: units of 'to' per unit of 'from' "
     appliedRate: Float!

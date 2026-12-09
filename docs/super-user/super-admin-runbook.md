@@ -71,7 +71,10 @@ What this creates in a single transaction:
 
 1. Admin business entity (self-owned `financial_entities` + `businesses`), with its government ID
    (stored as the VAT number) and registration date. Both are required: the admin record exposes
-   them as non-null, so a business without them cannot load its Admin and Accounts tabs.
+   them as non-null, so a business without them cannot load its Admin and Accounts tabs. The
+   registration date is the business's one start date, which the admin context also exposes as
+   `dateEstablished`. The deprecated `dateEstablished` input is accepted only when it equals
+   `registrationDate`.
 2. Authority businesses: VAT, Tax, Social Security
 3. Authority tax categories: Input Vat, Output Vat, Property Output Vat, Tax Expenses
 4. General tax categories (12): exchange rates, fees, fines, balance cancellation, etc.

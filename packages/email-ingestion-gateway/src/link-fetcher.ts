@@ -106,7 +106,7 @@ export function isBlockedHost(hostname: string): boolean {
  * residual is bounded by the exact-host allowlist (the host must equal an
  * operator-configured vendor host, not an attacker-chosen one).
  */
-async function resolvesToBlockedAddress(hostname: string): Promise<boolean> {
+export async function resolvesToBlockedAddress(hostname: string): Promise<boolean> {
   try {
     const addresses = await lookup(hostname, { all: true });
     return addresses.length === 0 || addresses.some(({ address }) => isBlockedIp(address));
@@ -116,7 +116,7 @@ async function resolvesToBlockedAddress(hostname: string): Promise<boolean> {
 }
 
 /** Read a response body into a Buffer, aborting once it exceeds `maxBytes`. */
-async function readCappedBody(response: Response, maxBytes: number): Promise<Buffer | null> {
+export async function readCappedBody(response: Response, maxBytes: number): Promise<Buffer | null> {
   const reader = response.body?.getReader();
   if (!reader) {
     return null;

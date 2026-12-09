@@ -259,6 +259,15 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toHaveLength(1);
   });
 
+  it('accepts an execution carrying ValidityDate', () => {
+    const result = validatePayload('poalim-securities-transactions', {
+      Account: {
+        Execution: [{ ...MINIMAL_EXECUTION, ValidityDate: '2024-01-31T00:00:00.0000000+02:00' }],
+      },
+    });
+    expect(result.Account.Execution).toHaveLength(1);
+  });
+
   // Every field the vars mapper reads must be asserted; a gap would type it
   // `unknown` and ship it to the mutation unchecked.
   it.each(Object.keys(MINIMAL_EXECUTION))(

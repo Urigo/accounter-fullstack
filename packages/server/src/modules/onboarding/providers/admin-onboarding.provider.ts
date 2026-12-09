@@ -30,6 +30,10 @@ export interface BootstrapClientInput {
   registrationDate: TimelessDateString;
   countryCode: string;
   locality?: string | null;
+  /**
+   * @deprecated the business has one start date, `registrationDate`. Accepted only when it equals
+   * `registrationDate`.
+   */
   dateEstablished?: string | null;
   initialAccounterYear?: number | null;
   ownerEmail: string;
@@ -73,9 +77,13 @@ const getBootstrapBusiness = sql<IGetBootstrapBusinessQuery>`
   WHERE b.id = $id;
 `;
 
+// Same row shape as AdminContextProvider's getAdminContexts: the start date is the admin business's.
 const getBootstrapContext = sql<IGetBootstrapContextQuery>`
-  SELECT * FROM accounter_schema.user_context
-  WHERE owner_id = $ownerId;
+  SELECT uc.*, ba.registration_date AS date_established
+  FROM accounter_schema.user_context uc
+  LEFT JOIN accounter_schema.businesses_admin ba
+    ON ba.id = uc.owner_id
+  WHERE uc.owner_id = $ownerId;
 `;
 
 const expireActiveInvitations = sql<IExpireActiveInvitationsQuery>`
@@ -123,6 +131,15 @@ export class AdminOnboardingProvider {
         throw new GraphQLError('A government ID is required to create a business', {
           extensions: { code: 'BAD_USER_INPUT' },
         });
+      }
+
+      // `dateEstablished` and `registrationDate` are stored as one date. A caller that still sends
+      // both gets an error rather than one of them silently dropped.
+      if (dateEstablished && dateEstablished !== registrationDate) {
+        throw new GraphQLError(
+          'dateEstablished is deprecated: a business has one start date, registrationDate. Omit dateEstablished, or send the same date in both.',
+          { extensions: { code: 'BAD_USER_INPUT' } },
+        );
       }
 
       // 0. Ensure country reference data (no RLS on countries table). The whole list, not only
@@ -300,7 +317,6 @@ export class AdminOnboardingProvider {
         income_to_collect_tax_category_id: crossYearTaxCategoryIds['Income to Collect'],
         income_in_advance_tax_category_id: crossYearTaxCategoryIds['Income in Advance'],
         salary_excess_expenses_tax_category_id: generalTaxCategoryIds['Salary Excess Expenses'],
-        ...(dateEstablished ? { date_established: dateEstablished } : {}),
         ...(initialAccounterYear ? { initial_accounter_year: initialAccounterYear } : {}),
       };
 

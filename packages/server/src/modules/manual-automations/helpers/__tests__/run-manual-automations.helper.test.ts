@@ -13,6 +13,7 @@ import { TransactionsProvider } from '../../../transactions/providers/transactio
 import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../../types.js';
+import { addressFingerprint } from '../business-details-from-transfer-order.helper.js';
 import { loadDeelPaymentMergeCandidates } from '../load-deel-payment-candidates.helper.js';
 import {
   buildMergedChargeSnapshots,
@@ -107,6 +108,8 @@ type ManualAutomationsProviderMock = {
   getTransferOrdersForDocumentMatch?: ReturnType<typeof vi.fn>;
   getUnpaidDocumentsForTransferMatch?: ReturnType<typeof vi.fn>;
   calculateCreditcardDebitDate: ReturnType<typeof vi.fn>;
+  /** No ignored bank addresses when left out */
+  getAddressSuggestionDismissals?: ReturnType<typeof vi.fn>;
 };
 
 function buildInjector(
@@ -129,6 +132,7 @@ function buildInjector(
         getSwiftMergeCandidates: vi.fn().mockResolvedValue([]),
         getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([]),
         getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([]),
+        getAddressSuggestionDismissals: vi.fn().mockResolvedValue(new Map()),
         ...manualAutomationsProvider,
       },
     ],
@@ -935,5 +939,52 @@ describe('runManualAutomations', () => {
           event.state === 'SUCCEEDED',
       ),
     ).toMatchObject({ affectedCount: 2 });
+  });
+
+  it('does not offer a bank address a person ignored for the business', async () => {
+    const candidate = {
+      business_id: 'typed',
+      order_id: 'order-1',
+      owner_id: 'owner-1',
+      beneficiary_street: 'MARKET ST',
+      beneficiary_building_number: '00575',
+      beneficiary_city: 'SAN FRANCISCO',
+      beneficiary_zip_code: '94105',
+      beneficiary_country: 'UNITED STATES',
+      beneficiary_country_code: 'USA',
+      business_address: '1 Other Rd',
+      business_city: 'Oakland',
+      business_zip_code: null,
+      business_country: 'USA',
+    };
+    const ignoredFingerprint = addressFingerprint({
+      address: 'Market St 575',
+      city: 'San Francisco',
+      zipCode: '94105',
+      country: 'USA',
+    });
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+        getAddressSuggestionDismissals: vi
+          .fn()
+          .mockResolvedValue(new Map([['typed', new Set([ignoredFingerprint])]])),
+      },
+      [],
+      {
+        transferOrders: {
+          getBusinessEnrichmentCandidates: vi.fn().mockResolvedValue([candidate]),
+          fillBusinessDetailsFromTransferOrder: vi.fn(),
+        },
+      },
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(events.some(event => event.__typename === 'BusinessDetailsOverrideProposed')).toBe(
+      false,
+    );
   });
 });

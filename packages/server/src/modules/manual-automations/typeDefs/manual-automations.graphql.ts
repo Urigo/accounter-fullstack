@@ -4,6 +4,20 @@ export default gql`
   extend type Mutation {
     " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, fill missing credit card debit dates, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
     runManualAutomations: ManualAutomationsRun! @requiresAuth @requiresRole(role: "business_owner")
+    " stop offering this bank address for the business in later runs; a different address from the bank is still offered "
+    ignoreBusinessAddressSuggestion(
+      businessId: UUID!
+      address: BusinessAddressDetailsInput!
+    ): Boolean! @requiresAuth @requiresRole(role: "business_owner")
+  }
+
+  " an address as a business has it or as a transfer order gives it "
+  input BusinessAddressDetailsInput {
+    address: String
+    city: String
+    zipCode: String
+    " three-letter country code "
+    country: String
   }
 
   " result of a manual automations run (@stream is not allowed on root mutation fields, hence the wrapper) "
