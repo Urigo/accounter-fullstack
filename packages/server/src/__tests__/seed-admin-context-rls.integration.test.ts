@@ -31,8 +31,8 @@ const ADMIN_BUSINESS_ID = makeUUID('business', 'Admin Business');
  * Everything seedAdminCore writes. `financial_entities` needs UPDATE as well as INSERT: its
  * upsert is `ON CONFLICT (id) DO UPDATE`, and seedAdminCore also self-owns the admin row with
  * an explicit UPDATE. `businesses_admin` is an `ON CONFLICT (id) DO UPDATE` upsert too, which
- * reads the stored start date. The rest use `ON CONFLICT DO NOTHING` and only pre-check with a
- * SELECT.
+ * reads the stored start date, and the admin context is an UPDATE of that row. The rest use
+ * `ON CONFLICT DO NOTHING` and only pre-check with a SELECT.
  * `countries` carries no RLS, but the role still needs the privilege to run the statement.
  */
 const SEED_GRANTS = [
@@ -41,7 +41,6 @@ const SEED_GRANTS = [
   { table: 'businesses', privileges: 'INSERT, SELECT' },
   { table: 'businesses_admin', privileges: 'INSERT, UPDATE, SELECT' },
   { table: 'tax_categories', privileges: 'INSERT, SELECT' },
-  { table: 'user_context', privileges: 'INSERT, SELECT' },
 ];
 
 describe('seedAdminCore under RLS (non-superuser connection)', () => {
@@ -53,7 +52,7 @@ describe('seedAdminCore under RLS (non-superuser connection)', () => {
     pool = await db.connect();
 
     await ensureRlsRole(pool, { grants: SEED_GRANTS });
-    // user_context and tax_categories carry identity/serial columns in places; without this the
+    // Some of these tables carry identity/serial columns; without this the
     // role fails on the sequence rather than on the policy, which would mask what we assert.
     await pool.query(
       `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA accounter_schema TO ${RLS_TEST_ROLE}`,
