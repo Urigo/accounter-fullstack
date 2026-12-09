@@ -18,11 +18,13 @@ export default gql`
     businessName: String!
     " The business's tax or company registration number, stored as its VAT number "
     governmentId: String!
-    " The date the business was registered "
+    " The date the business started (registered or established) "
     registrationDate: TimelessDate!
     countryCode: String!
     locality: String
+    " Accepted only when it equals registrationDate "
     dateEstablished: TimelessDate
+      @deprecated(reason: "A business has one start date: use registrationDate")
     initialAccounterYear: Int
     ownerEmail: String!
     ownerRole: String!

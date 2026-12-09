@@ -246,6 +246,7 @@ import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address fro
 import migration_2026_12_10T18_00_00_securities_tradability from './actions/2026-12-10T18-00-00.securities-tradability.js';
 import migration_2026_12_11T12_00_00_charges_missing_info_function from './actions/2026-12-11T12-00-00.charges-missing-info-function.js';
 import migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules from './actions/2026-12-12T10-00-00.add-email-ingestion-sender-tag-rules.js';
+import migration_2026_12_12T12_00_00_one_business_start_date from './actions/2026-12-12T12-00-00.one-business-start-date.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -496,6 +497,7 @@ export const MIGRATIONS = [
   migration_2026_12_10T18_00_00_securities_tradability,
   migration_2026_12_11T12_00_00_charges_missing_info_function,
   migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules,
+  migration_2026_12_12T12_00_00_one_business_start_date,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
