@@ -34,7 +34,6 @@ import { RestatementsGate } from './restatements-gate.js';
 import { ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
 import { scrapeAmex, type MonthlyIsracardPayload as MonthlyAmexPayload } from './scrapers/amex.js';
 import { scrapeCal } from './scrapers/cal.js';
-import { scrapeCurrencyRates } from './scrapers/currency-rates.js';
 import { scrapeDiscount } from './scrapers/discount.js';
 import {
   countIsracardTransactions,
@@ -600,6 +599,15 @@ function buildTask(
               changedTransactions.push(...(r.changedTransactions ?? []));
             }
 
+            if (accountData.foreignWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'foreign',
+                message: accountData.foreignWarning,
+              });
+            }
             const foreignPayload = accountData.foreign;
             if (foreignPayload) {
               let foreignPendingCount = 0;
@@ -736,6 +744,17 @@ function buildTask(
                 skipped: rto.skipped,
               });
               changedTransactions.push(...(rto.changedTransactions ?? []));
+            } else {
+              // An account that sent no transfer abroad has nothing to upload, but its step still
+              // has to end: without a done event the cell keeps showing it as in progress
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                inserted: 0,
+                skipped: 0,
+              });
             }
 
             const securitiesInfoPayload = accountData.securitiesInfo;
@@ -1173,7 +1192,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
             const sourceIds = msg.sourceIds;
             const sources = sourceIds ? allRefs.filter(s => sourceIds.includes(s.id)) : allRefs;
 
-            if (sources.length === 0 && !vault.settings.fetchBankOfIsraelRates) {
+            if (sources.length === 0) {
               send(socket, { type: 'run-error', message: 'No matching sources found' });
               break;
             }
@@ -1214,41 +1233,6 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
                 runDateTo,
               ),
             );
-
-            // Append currency-rates task if enabled
-            if (vault.settings.fetchBankOfIsraelRates) {
-              tasks.push({
-                sourceId: 'currency-rates',
-                nickname: 'Currency Rates (Bank of Israel)',
-                type: 'currency-rates',
-                run: async () => {
-                  const payload = await scrapeCurrencyRates(emit, runDateFrom, runDateTo);
-                  if (!uploadClient)
-                    return {
-                      inserted: 0,
-                      skipped: 0,
-                      insertedIds: [],
-                      changedTransactions: [],
-                      insertedTransactions: [],
-                    };
-                  emit({
-                    type: 'task-month-uploading',
-                    sourceId: 'currency-rates',
-                    month: 'rates',
-                    transactionCount: payload.length,
-                  });
-                  const result = await uploadClient.uploadCurrencyRates(payload);
-                  emit({
-                    type: 'task-month-uploaded',
-                    sourceId: 'currency-rates',
-                    month: 'rates',
-                    inserted: result.inserted,
-                    skipped: result.skipped,
-                  });
-                  return result;
-                },
-              });
-            }
 
             void startRun(tasks, vault.settings.concurrentScraping, emit)
               .then(async runRecord => {

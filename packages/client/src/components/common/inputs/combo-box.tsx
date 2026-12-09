@@ -1,5 +1,5 @@
 import React, { useMemo, type ComponentProps, type Ref } from 'react';
-import { Check, ChevronDownIcon, XIcon } from 'lucide-react';
+import { Check, ChevronDownIcon, PlusIcon, XIcon } from 'lucide-react';
 import { useMediaQuery } from '../../../hooks/use-media-query.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
@@ -24,7 +24,7 @@ type Option = {
   description?: string;
 };
 
-type ComboBoxProps = {
+export type ComboBoxProps = {
   data: Array<Option>;
   placeholder?: string;
   triggerProps?: Omit<React.ComponentProps<typeof Button>, 'disabled'>;
@@ -54,6 +54,15 @@ type ComboBoxProps = {
   clearable?: boolean;
   /** Text of the clear item. */
   clearLabel?: string;
+  /**
+   * Offers a "create" item at the bottom of the list while the search text matches no option's
+   * label exactly. Selecting it closes the list and calls `onCreate` with the trimmed search text,
+   * so the caller can open a creation dialog pre-filled with it (the list is gone by then, so the
+   * dialog must not live inside it).
+   */
+  onCreate?: (search: string) => void;
+  /** Text of the create item. Defaults to `Create "<search>"`. */
+  createLabel?: (search: string) => string;
 };
 
 export function ComboBox({
@@ -73,6 +82,8 @@ export function ComboBox({
   ref,
   clearable,
   clearLabel,
+  onCreate,
+  createLabel,
 }: ComboBoxProps) {
   const generatedId = React.useId();
   const triggerId = id ?? generatedId;
@@ -125,6 +136,8 @@ export function ComboBox({
               placeholder={placeholder}
               value={value}
               clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
+              onCreate={onCreate}
+              createLabel={createLabel}
             />
           </PopoverContent>
         </Popover>
@@ -165,6 +178,8 @@ export function ComboBox({
               placeholder={placeholder}
               value={value}
               clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
+              onCreate={onCreate}
+              createLabel={createLabel}
             />
           </div>
         </DrawerContent>
@@ -220,6 +235,8 @@ function OptionsList({
   data,
   value,
   clearLabel,
+  onCreate,
+  createLabel,
 }: {
   setOpen: (open: boolean) => void;
   onChange?: (option: string | null) => void;
@@ -228,6 +245,8 @@ function OptionsList({
   value?: string | null;
   /** Set only when the combo box is clearable. */
   clearLabel?: string;
+  onCreate?: (search: string) => void;
+  createLabel?: (search: string) => string;
 }) {
   // The popover/drawer content unmounts on close, so the search starts empty on every open.
   const [search, setSearch] = React.useState('');
@@ -236,6 +255,11 @@ function OptionsList({
     () => rankOptions(data, search, option => [option.label, option.description]),
     [data, search],
   );
+  const createSearch = search.trim();
+  const showCreate =
+    !!onCreate &&
+    !!createSearch &&
+    !data.some(option => option.label.trim().toLowerCase() === createSearch.toLowerCase());
 
   return (
     // Filtering and ordering happen in `rankOptions`; see there for why cmdk's own filter isn't used.
@@ -286,6 +310,23 @@ function OptionsList({
             </CommandItem>
           ))}
         </CommandGroup>
+        {/* Rendered last, after the matches, so a partial match stays the first (and default) item. */}
+        {showCreate ? (
+          <CommandGroup>
+            <CommandItem
+              // Kept apart from option values, which cmdk also uses as item ids.
+              value="__combo-box-create__"
+              data-combo-box-create=""
+              onSelect={() => {
+                setOpen(false);
+                onCreate?.(createSearch);
+              }}
+            >
+              <PlusIcon className="opacity-65" aria-hidden="true" />
+              <span>{createLabel ? createLabel(createSearch) : `Create "${createSearch}"`}</span>
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
       </CommandList>
     </Command>
   );

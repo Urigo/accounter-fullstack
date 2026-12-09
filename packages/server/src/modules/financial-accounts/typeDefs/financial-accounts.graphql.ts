@@ -97,6 +97,8 @@ export default gql`
     currency: Currency!
     " the tax category ledger records of the account post to for this currency "
     taxCategory: TaxCategory!
+    " securities accounts only: the tax category of Long-Term Investments holdings in this currency; taxCategory holds the Marketable ones "
+    nonTradableTaxCategory: TaxCategory
   }
 
   " represent a single credit card "
@@ -238,5 +240,7 @@ export default gql`
     currency: Currency!
     " id of the tax category that ledger records of the account post to in this currency "
     taxCategoryId: UUID!
+    " securities accounts only: the tax category of Long-Term Investments holdings in this currency. Omitted keeps the current one on update, null clears it "
+    nonTradableTaxCategoryId: UUID
   }
 `;

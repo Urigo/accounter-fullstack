@@ -37,6 +37,7 @@ import {
   Rows4,
   Scale,
   Send,
+  ShieldUser,
   Signature,
   SlidersHorizontal,
   Tags,
@@ -370,3 +371,19 @@ export const sidelinks: SideLink[] = [
     ],
   },
 ];
+
+/** Platform operators only: every tenant, and onboarding new ones. */
+export const superAdminSidelink: SideLink = {
+  title: 'Super Admin',
+  label: '',
+  href: ROUTES.ADMIN.DASHBOARD,
+  icon: <ShieldUser size={18} />,
+};
+
+/**
+ * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard for a
+ * super-admin. Hiding the link is cosmetic; the server refuses its data to anyone else.
+ */
+export function sidelinksFor(viewer: { isSuperAdmin?: boolean } | null | undefined): SideLink[] {
+  return viewer?.isSuperAdmin ? [...sidelinks, superAdminSidelink] : sidelinks;
+}

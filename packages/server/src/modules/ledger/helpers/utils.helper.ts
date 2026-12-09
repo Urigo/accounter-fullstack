@@ -405,6 +405,17 @@ export function missingFinancialAccountTaxCategoryMessage(
   return `Financial account ${name} is missing a tax category for ${currency}`;
 }
 
+/** The same for the tax category a securities account keeps non-tradable (לא סחיר) holdings under */
+export function missingFinancialAccountNonTradableTaxCategoryMessage(
+  account: Pick<IGetFinancialAccountsByOwnerIdsResult, 'account_name' | 'account_number'>,
+  currency: string,
+): string {
+  const name = account.account_name
+    ? `"${account.account_name}" (${account.account_number})`
+    : `"${account.account_number}"`;
+  return `Financial account ${name} is missing a Long-Term Investments tax category for ${currency}`;
+}
+
 export async function getFinancialAccountTaxCategoryId(
   injector: Injector,
   transaction: Pick<IGetTransactionsByChargeIdsResult, 'account_id' | 'currency'>,
@@ -428,6 +439,35 @@ export async function getFinancialAccountTaxCategoryId(
   }
 
   return taxCategory.id;
+}
+
+/**
+ * The tax category a securities account holds non-tradable (לא סחיר) securities under in a
+ * currency, next to the account's usual (tradable) one
+ */
+export async function getFinancialAccountNonTradableTaxCategoryId(
+  injector: Injector,
+  transaction: Pick<IGetTransactionsByChargeIdsResult, 'account_id' | 'currency'>,
+): Promise<string> {
+  const taxCategory = await injector
+    .get(TaxCategoriesProvider)
+    .taxCategoryByFinancialAccountIdsAndCurrenciesLoader.load({
+      financialAccountId: transaction.account_id,
+      currency: transaction.currency as Currency,
+    });
+
+  if (!taxCategory?.non_tradable_tax_category_id) {
+    const account = await injector
+      .get(FinancialAccountsProvider)
+      .getFinancialAccountByAccountIDLoader.load(transaction.account_id);
+    throw new LedgerError(
+      account
+        ? missingFinancialAccountNonTradableTaxCategoryMessage(account, transaction.currency)
+        : `Financial account ID="${transaction.account_id}" is missing a Long-Term Investments tax category for ${transaction.currency}`,
+    );
+  }
+
+  return taxCategory.non_tradable_tax_category_id;
 }
 
 export async function multipleForeignCurrenciesBalanceEntries(

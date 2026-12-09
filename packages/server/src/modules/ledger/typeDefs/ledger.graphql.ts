@@ -206,6 +206,31 @@ export default gql`
     balance: LedgerBalanceInfo
     " compares the stored records with a fresh generation of the charge's ledger. Costly, and not a pure read: for a charge with no stored records it stores the generated ones "
     validate: LedgerValidation!
+    " each business the charge settled in a currency other than the one it was owed in, with the rate that conversion was made at against the official rate of its date "
+    exchangeRateGaps: [ExchangeRateGap!]!
+  }
+
+  " a business settled across currencies: what it was owed in one currency was paid in another, and the ledger balances the difference to the official rate with an exchange-rate record "
+  type ExchangeRateGap {
+    entity: FinancialEntity!
+    " the currency the business was owed in "
+    from: Currency!
+    " the currency it was paid in "
+    to: Currency!
+    fromAmount: Float!
+    toAmount: Float!
+    " the conversion's date: the latest of the records that settled it "
+    date: TimelessDate!
+    " the rate the conversion was made at: units of 'to' per unit of 'from' "
+    appliedRate: Float!
+    " the official rate on that date, in the same units "
+    officialRate: Float!
+    " how far the applied rate is from the official one, in percent: positive when more of 'to' was paid than the official rate asks "
+    gapPercent: Float!
+    " whether the gap is wide enough to flag (see thresholdPercent) "
+    exceedsThreshold: Boolean!
+    " the gap, in percent either way, beyond which it is flagged "
+    thresholdPercent: Float!
   }
 
   " Stored ledger records of a charge compared with a fresh generation of its ledger. For a charge locked by the ledger lock it always reports valid, with no errors "
@@ -234,6 +259,8 @@ export default gql`
     currency: Currency!
     " the business whose accounts list sets the account's tax categories "
     ownerId: UUID!
+    " whether it is the Long-Term Investments tax category of a securities account that is missing "
+    nonTradable: Boolean!
   }
 
   " result type for ledger records "

@@ -88,7 +88,6 @@ const STUB_VAULT = {
   ],
   settings: {
     showBrowser: false,
-    fetchBankOfIsraelRates: false,
     concurrentScraping: false,
     serverUrl: 'http://localhost:4000/graphql',
     apiKey: 'test-key',
@@ -304,6 +303,20 @@ describe('Poalim pending transaction filter', () => {
       ) as Record<string, unknown> | undefined;
       expect(done).toBeDefined();
       expect(done!['skipped']).toBe(2);
+    });
+  });
+
+  describe('Transfer orders', () => {
+    // An account that sent nothing abroad has no orders to upload; its step must still end, or the
+    // UI keeps the Transfers cell spinning after the run is over
+    it('reports the step done for an account without transfer orders', async () => {
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null);
+      const done = msgs.find(
+        (m: unknown) =>
+          (m as Record<string, unknown>)['type'] === 'task-account-txns-done' &&
+          (m as Record<string, unknown>)['txnType'] === 'transferOrders',
+      ) as Record<string, unknown> | undefined;
+      expect(done).toMatchObject({ inserted: 0, skipped: 0 });
     });
   });
 });

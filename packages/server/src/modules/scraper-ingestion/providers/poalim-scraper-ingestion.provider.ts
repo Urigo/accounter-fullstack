@@ -27,6 +27,11 @@ import type { SecurityBusinessDescriptors } from '../../foreign-securities/types
 import { TransferOrdersProvider } from '../../transactions/providers/transfer-orders.provider.js';
 import { BANK_CODES, poalimSwiftLooksUpAccount } from '../helpers/account-setup.helper.js';
 import {
+  currentBeneficiaryAddress,
+  planPoalimSwiftRefresh,
+  type PoalimSwiftRefresh,
+} from '../helpers/poalim-swift-refresh.helper.js';
+import {
   assignSecurityTransactionOccurrences,
   dropRepeatedSecurityTransactions,
   securityTransactionKeyOf,
@@ -55,6 +60,8 @@ import type {
   IFetchPoalimSecuritiesTransactionsByKeysResult,
   IFetchPoalimSwiftByIdsQuery,
   IFetchPoalimSwiftByIdsResult,
+  IRefreshPoalimSecurityQuery,
+  IRefreshPoalimSwiftRowQuery,
   IUploadPoalimDepositTaxEventsParams,
   IUploadPoalimDepositTaxEventsQuery,
   IUploadPoalimDepositTaxEventsResult,
@@ -282,6 +289,10 @@ const fetchPoalimSwiftByIds = sql<IFetchPoalimSwiftByIdsQuery>`
     beneficiary_english_street_name,
     beneficiary_english_city_name,
     beneficiary_english_country_name,
+    latest_beneficiary_english_street_name,
+    latest_beneficiary_english_city_name,
+    latest_beneficiary_english_country_name,
+    latest_beneficiary_address_seen_at,
     swift_remittance_information_70,
     swift_details_of_charges_71a,
     swift_senders_charges_71f
@@ -289,6 +300,61 @@ const fetchPoalimSwiftByIds = sql<IFetchPoalimSwiftByIdsQuery>`
   WHERE transfer_catenated_id = ANY($transferCatenatedIds!)
 
 `;
+
+/**
+ * Brings a stored SWIFT transfer up to date with the bank: its status and codes follow the bank,
+ * and the bank's current beneficiary address is saved next to the one the transfer was sent to.
+ * A null leaves the stored value.
+ */
+const refreshPoalimSwiftRow = sql<IRefreshPoalimSwiftRowQuery>`
+  UPDATE accounter_schema.poalim_swift_account_transactions
+  SET
+    swift_status_code = COALESCE($swiftStatusCode, swift_status_code),
+    swift_status_desc = COALESCE($swiftStatusDesc, swift_status_desc),
+    document_type_code = COALESCE($documentTypeCode, document_type_code),
+    data_origin_code = COALESCE($dataOriginCode, data_origin_code),
+    latest_beneficiary_english_street_name = CASE
+      WHEN $updateAddress! THEN $latestStreet
+      ELSE latest_beneficiary_english_street_name
+    END,
+    latest_beneficiary_english_city_name = CASE
+      WHEN $updateAddress! THEN $latestCity
+      ELSE latest_beneficiary_english_city_name
+    END,
+    latest_beneficiary_english_country_name = CASE
+      WHEN $updateAddress! THEN $latestCountry
+      ELSE latest_beneficiary_english_country_name
+    END,
+    latest_beneficiary_address_seen_at = CASE
+      WHEN $updateAddress! THEN NOW()
+      ELSE latest_beneficiary_address_seen_at
+    END
+  WHERE id = $id!
+  RETURNING id;`;
+
+/** Brings a stored security's attributes up to date with the bank. A null leaves the stored value. */
+const refreshPoalimSecurity = sql<IRefreshPoalimSecurityQuery>`
+  UPDATE accounter_schema.poalim_securities
+  SET
+    eng_name = COALESCE($engName, eng_name),
+    heb_name = COALESCE($hebName, heb_name),
+    item_type = COALESCE($itemType, item_type),
+    is_etf = COALESCE($isEtf, is_etf),
+    is_foreign = COALESCE($isForeign, is_foreign),
+    currency_code = COALESCE($currencyCode, currency_code),
+    exchange = COALESCE($exchange, exchange),
+    equity_type = COALESCE($equityType, equity_type),
+    allowed_order_direction = COALESCE($allowedOrderDirection, allowed_order_direction),
+    equity_sub_type = COALESCE($equitySubType, equity_sub_type),
+    eng_symbol = COALESCE($engSymbol, eng_symbol),
+    heb_symbol = COALESCE($hebSymbol, heb_symbol),
+    symbol = COALESCE($symbol, symbol),
+    expiration_date = COALESCE($expirationDate, expiration_date),
+    stock_type = COALESCE($stockType, stock_type),
+    creation_equity_num = COALESCE($creationEquityNum, creation_equity_num),
+    contract_type = COALESCE($contractType, contract_type)
+  WHERE id = $id!
+  RETURNING id;`;
 
 const fetchPoalimSecuritiesByKeys = sql<IFetchPoalimSecuritiesByKeysQuery>`
   SELECT
@@ -1518,13 +1584,25 @@ function normalizeSwiftDiffValue(value: unknown): string {
   return str.trim() === '' ? 'null' : str;
 }
 
+/** The address fields, compared with the latest address saved for the transfer when there is one */
+const POALIM_SWIFT_ADDRESS_FIELDS = {
+  beneficiary_english_street_name: 'street',
+  beneficiary_english_city_name: 'city',
+  beneficiary_english_country_name: 'country',
+} as const;
+
 function diffPoalimSwiftRow(
   existing: IFetchPoalimSwiftByIdsResult,
   incoming: IUploadPoalimSwiftTransactionsParams['transactions'][number],
 ): ChangedField[] {
   const changed: ChangedField[] = [];
+  const address = currentBeneficiaryAddress(existing);
   for (const { key, incoming: getIncoming } of POALIM_SWIFT_DIFF_FIELDS) {
-    const oldStr = normalizeSwiftDiffValue(existing[key]);
+    const addressPart =
+      key in POALIM_SWIFT_ADDRESS_FIELDS
+        ? POALIM_SWIFT_ADDRESS_FIELDS[key as keyof typeof POALIM_SWIFT_ADDRESS_FIELDS]
+        : null;
+    const oldStr = normalizeSwiftDiffValue(addressPart ? address[addressPart] : existing[key]);
     const newStr = normalizeSwiftDiffValue(getIncoming(incoming));
     if (oldStr !== newStr) {
       changed.push({ field: key, oldValue: oldStr, newValue: newStr });
@@ -2114,6 +2192,7 @@ export class PoalimScraperIngestionProvider {
     }));
 
     const changedTransactions: ChangedTransaction[] = [];
+    const refreshes: PoalimSwiftRefresh[] = [];
     for (const t of validated) {
       if (!t.transferCatenatedId) continue;
       const existingRow = existingById.get(t.transferCatenatedId);
@@ -2122,7 +2201,33 @@ export class PoalimScraperIngestionProvider {
         if (changedFields.length > 0) {
           changedTransactions.push({ id: existingRow.id, changedFields });
         }
+        const refresh = planPoalimSwiftRefresh(existingRow, t);
+        if (refresh) {
+          refreshes.push(refresh);
+        }
       }
+    }
+    // The stored rows follow the bank's status and codes, and keep its current beneficiary address
+    // next to the original one. Nothing else is rewritten: the rest are only reported as changed.
+    if (refreshes.length > 0) {
+      await this.db.transaction(async client => {
+        for (const refresh of refreshes) {
+          await refreshPoalimSwiftRow.run(
+            {
+              id: refresh.id,
+              swiftStatusCode: refresh.swiftStatusCode,
+              swiftStatusDesc: refresh.swiftStatusDesc,
+              documentTypeCode: refresh.documentTypeCode,
+              dataOriginCode: refresh.dataOriginCode,
+              updateAddress: refresh.latestAddress !== null,
+              latestStreet: refresh.latestAddress?.street ?? null,
+              latestCity: refresh.latestAddress?.city ?? null,
+              latestCountry: refresh.latestAddress?.country ?? null,
+            },
+            client,
+          );
+        }
+      });
     }
 
     return {
@@ -2307,6 +2412,7 @@ export class PoalimScraperIngestionProvider {
     }));
 
     const changedTransactions: ChangedTransaction[] = [];
+    const securityRefreshes: Array<{ id: string; security: (typeof validated)[number] }> = [];
     for (const s of validated) {
       const existingRow = existingByKey.get(
         securityKeyOf(s.bankNumber, s.branchNumber, s.accountNumber, s.securityKey),
@@ -2315,8 +2421,39 @@ export class PoalimScraperIngestionProvider {
         const changedFields = diffPoalimSecurityRow(existingRow, s);
         if (changedFields.length > 0) {
           changedTransactions.push({ id: existingRow.id, changedFields });
+          securityRefreshes.push({ id: existingRow.id, security: s });
         }
       }
+    }
+    // A security's attributes (name, symbol, type) are the bank's reference data: they follow it
+    if (securityRefreshes.length > 0) {
+      await this.db.transaction(async client => {
+        for (const { id, security } of securityRefreshes) {
+          await refreshPoalimSecurity.run(
+            {
+              id,
+              engName: security.engName ?? null,
+              hebName: security.hebName ?? null,
+              itemType: security.itemType ?? null,
+              isEtf: security.isEtf ?? null,
+              isForeign: security.isForeign ?? null,
+              currencyCode: security.currencyCode ?? null,
+              exchange: security.exchange ?? null,
+              equityType: security.equityType ?? null,
+              allowedOrderDirection: security.allowedOrderDirection ?? null,
+              equitySubType: security.equitySubType ?? null,
+              engSymbol: security.engSymbol ?? null,
+              hebSymbol: security.hebSymbol ?? null,
+              symbol: security.symbol ?? null,
+              expirationDate: security.expirationDate ?? null,
+              stockType: security.stockType ?? null,
+              creationEquityNum: security.creationEquityNum ?? null,
+              contractType: security.contractType ?? null,
+            },
+            client,
+          );
+        }
+      });
     }
 
     return {

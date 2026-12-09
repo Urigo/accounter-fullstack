@@ -86,7 +86,6 @@ let db: TestDatabase;
 let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
 let supplierId: string;
 let createdBusinessUserRow = false;
-let createdBusinessesAdminRow = false;
 
 type ChangedTransactions = { id: string; changedFields: { field: string }[] }[];
 
@@ -297,12 +296,13 @@ beforeAll(async () => {
     await client.query('BEGIN');
     await client.query("SELECT set_config('app.current_business_id', $1, true)", [ADMIN_ID]);
     // business_users references businesses_admin, which the admin seed doesn't create.
-    const adminRow = await client.query(
+    // The seeded admin's `businesses_admin` row is shared with suites running in parallel: deleting
+    // it would cascade to their `business_users` and sign their users out mid-run. Never remove it.
+    await client.query(
       `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)
        ON CONFLICT DO NOTHING`,
       [ADMIN_ID],
     );
-    createdBusinessesAdminRow = adminRow.rowCount === 1;
     // The upload mutation requires the `scraper` role.
     const { rowCount } = await client.query(
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
@@ -367,11 +367,6 @@ afterAll(async () => {
     if (createdBusinessUserRow) {
       await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
         SCRAPER_USER_ID,
-      ]);
-    }
-    if (createdBusinessesAdminRow) {
-      await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [
-        ADMIN_ID,
       ]);
     }
   });

@@ -2,14 +2,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../../../../router/routes.js';
-import { CreateTenantScreen, invitationLinkFor } from '../create-tenant.js';
+import { CreateTenantForm, invitationLinkFor } from '../create-tenant.js';
 
-const { bootstrapNewClientMock, sessionViewerState, writeTextMock } = vi.hoisted(() => ({
+const { bootstrapNewClientMock, writeTextMock } = vi.hoisted(() => ({
   bootstrapNewClientMock: vi.fn(),
-  sessionViewerState: {
-    fetching: false,
-    viewer: { isSuperAdmin: true } as { isSuperAdmin: boolean } | null,
-  },
   writeTextMock: vi.fn<(text: string) => Promise<void>>(),
 }));
 
@@ -18,14 +14,6 @@ vi.mock('../../../../hooks/use-bootstrap-new-client.js', () => ({
     fetching: false,
     error: undefined,
     bootstrapNewClient: bootstrapNewClientMock,
-  }),
-}));
-
-vi.mock('../../../../hooks/use-viewer.js', () => ({
-  useSessionViewer: () => ({
-    fetching: sessionViewerState.fetching,
-    error: undefined,
-    viewer: sessionViewerState.viewer,
   }),
 }));
 
@@ -55,14 +43,12 @@ async function settle(): Promise<void> {
   }
 }
 
-describe('CreateTenantScreen', () => {
+describe('CreateTenantForm', () => {
   let container: HTMLDivElement;
   let root: Root;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionViewerState.fetching = false;
-    sessionViewerState.viewer = { isSuperAdmin: true };
     writeTextMock.mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -78,9 +64,9 @@ describe('CreateTenantScreen', () => {
     container.remove();
   });
 
-  async function render(): Promise<void> {
+  async function render(props: Parameters<typeof CreateTenantForm>[0] = {}): Promise<void> {
     await act(async () => {
-      root.render(<CreateTenantScreen />);
+      root.render(<CreateTenantForm {...props} />);
       await settle();
     });
   }
@@ -125,21 +111,15 @@ describe('CreateTenantScreen', () => {
     });
   }
 
-  it('refuses the form to a caller who is not a super-admin', async () => {
-    sessionViewerState.viewer = { isSuperAdmin: false };
-    await render();
-
-    expect(container.textContent).toContain('Super-admin access required');
-    expect(container.querySelector('form')).toBeNull();
-  });
-
   it('creates the tenant and shows the invitation link with a copy button', async () => {
     bootstrapNewClientMock.mockResolvedValue({
       id: 'business-1',
       invitationToken: 'secret-token',
       business: { id: 'business-1', name: 'Example Ltd.' },
     });
-    await render();
+    const onCreated = vi.fn();
+    const onDone = vi.fn();
+    await render({ onCreated, onDone });
 
     await fillAndSubmit({
       businessName: '  Example Ltd. ',
@@ -178,6 +158,21 @@ describe('CreateTenantScreen', () => {
       await settle();
     });
     expect(writeTextMock).toHaveBeenCalledWith(expectedLink);
+
+    expect(onCreated).toHaveBeenCalledWith({
+      businessId: 'business-1',
+      businessName: 'Example Ltd.',
+      ownerEmail: 'owner@example.com',
+      invitationLink: expectedLink,
+    });
+    const doneButton = Array.from(container.querySelectorAll('button')).find(
+      button => button.textContent === 'Done',
+    );
+    await act(async () => {
+      doneButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await settle();
+    });
+    expect(onDone).toHaveBeenCalledOnce();
   });
 
   it('does not submit an invalid form', async () => {
@@ -194,7 +189,8 @@ describe('CreateTenantScreen', () => {
 
   it('keeps the form when the mutation fails', async () => {
     bootstrapNewClientMock.mockResolvedValue(undefined);
-    await render();
+    const onCreated = vi.fn();
+    await render({ onCreated });
 
     await fillAndSubmit({
       businessName: 'Example Ltd.',
@@ -204,6 +200,7 @@ describe('CreateTenantScreen', () => {
     });
 
     expect(bootstrapNewClientMock).toHaveBeenCalledOnce();
+    expect(onCreated).not.toHaveBeenCalled();
     expect(container.querySelector('form')).not.toBeNull();
     expect(container.querySelector('input[aria-label="Invitation link"]')).toBeNull();
   });

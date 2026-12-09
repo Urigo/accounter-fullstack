@@ -60,6 +60,10 @@ type ChargeSpec = {
   documents?: DocumentSpec[];
   /** A securities execution booked by the charge directly, with no security business. */
   bookedExecution?: boolean;
+  /** A misc expense paying the counterparty from a prepaid balance (the tax category). */
+  miscExpense?: boolean;
+  /** Stored ledger records, in local currency: [debit entity, credit entity, amount]. */
+  ledger?: [string, string, number][];
 };
 
 const invoice = (overrides: Partial<DocumentSpec> = {}): DocumentSpec => ({
@@ -180,6 +184,43 @@ const CHARGES = {
     taxCategoryId: null,
     transactions: [],
     documents: [],
+  }),
+  // documents that all total zero, say fees paid in full from prepaid credits: nothing to pay
+  zeroAmountDocumentsOnly: complete({
+    transactions: [],
+    documents: [invoice({ total: 0, vat: 0, creditorId: FOREIGN })],
+  }),
+  // one document with an amount is enough to expect a payment
+  zeroAndPayableDocuments: complete({
+    expected: [Transactions],
+    transactions: [],
+    documents: [
+      invoice({ total: 0, vat: 0, creditorId: FOREIGN }),
+      invoice({ vat: 0, creditorId: FOREIGN }),
+    ],
+  }),
+  // an invoice paid from a prepaid balance by a misc expense, a day later at another rate, with an
+  // exchange-rate record closing the counterparty: the misc expense is the payment
+  settledByMiscExpense: complete({
+    transactions: [],
+    documents: [invoice({ vat: 0, creditorId: FOREIGN })],
+    miscExpense: true,
+    ledger: [
+      [TAX_CATEGORY, FOREIGN, 1170],
+      [FOREIGN, TAX_CATEGORY, 1180],
+      [TAX_CATEGORY, FOREIGN, 10],
+    ],
+  }),
+  // ...but one that pays only part of the invoice leaves the counterparty open
+  partlySettledByMiscExpense: complete({
+    expected: [Transactions],
+    transactions: [],
+    documents: [invoice({ vat: 0, creditorId: FOREIGN })],
+    miscExpense: true,
+    ledger: [
+      [TAX_CATEGORY, FOREIGN, 1170],
+      [FOREIGN, TAX_CATEGORY, 1000],
+    ],
   }),
   // a stock distribution: an execution and nothing else
   bookedExecution: complete({
@@ -393,6 +434,27 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
     );
   }
 
+  if (spec.miscExpense) {
+    await pool.query(
+      `INSERT INTO accounter_schema.misc_expenses (
+         charge_id, amount, currency, creditor_id, debtor_id, invoice_date, value_date, owner_id
+       )
+       VALUES ($1, 1180, 'ILS', $2, $3, '2024-05-02', '2024-05-02', $4)`,
+      [chargeId, TAX_CATEGORY, FOREIGN, OWNER],
+    );
+  }
+
+  for (const [debit, credit, amount] of spec.ledger ?? []) {
+    await pool.query(
+      `INSERT INTO accounter_schema.ledger_records (
+         owner_id, charge_id, currency, invoice_date, value_date, debit_entity1,
+         debit_local_amount1, credit_entity1, credit_local_amount1
+       )
+       VALUES ($1, $2, 'ILS', '2024-05-01', '2024-05-02', $3, $4, $5, $4)`,
+      [OWNER, chargeId, debit, amount, credit],
+    );
+  }
+
   if (spec.bookedExecution) {
     const executionId = randomUUID();
     await pool.query(
@@ -418,6 +480,8 @@ async function cleanUp() {
     'poalim_securities_transactions',
     'documents',
     'transactions',
+    'misc_expenses',
+    'ledger_records',
     'charges',
     'tags',
     'financial_accounts',

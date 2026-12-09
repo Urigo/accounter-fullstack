@@ -140,7 +140,7 @@ describe('Run screen', () => {
         ok: true,
         json: async () =>
           url === '/api/vault/settings'
-            ? { fetchBankOfIsraelRates: false, accounterWebUrl: 'http://localhost:3001' }
+            ? { accounterWebUrl: 'http://localhost:3001' }
             : [
                 { id: 'src-1', type: 'leumi', username: 'u', password: 'p' },
                 { id: 'src-2', type: 'poalim', userCode: 'u', password: 'p' },
@@ -198,7 +198,7 @@ describe('Run screen', () => {
         ok: true,
         json: async () =>
           url === '/api/vault/settings'
-            ? { fetchBankOfIsraelRates: false, accounterWebUrl: 'http://localhost:3001' }
+            ? { accounterWebUrl: 'http://localhost:3001' }
             : [{ id: 'src-1', type: 'leumi', username: 'u', password: 'p' }],
       }) as Response),
     );
@@ -261,7 +261,7 @@ describe('Run screen', () => {
         ok: true,
         json: async () =>
           url === '/api/vault/settings'
-            ? { fetchBankOfIsraelRates: false }
+            ? {}
             : [{ id: 'src-1', type: 'otsar-hahayal', username: 'u', password: 'p' }],
       }) as Response),
     );

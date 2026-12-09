@@ -22,6 +22,7 @@ import type { currency } from '../../../transactions/types.js';
 import {
   getExchangeDates,
   isRefundCharge,
+  isZeroAmountDocument,
   ledgerEntryFromBalanceCancellation,
   ledgerEntryFromDocument,
   ledgerEntryFromMainTransaction,
@@ -196,7 +197,7 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
 
       // for each invoice - generate accounting ledger entry
       const documentsEntriesPromises = relevantDocuments.map(async document => {
-        if (!documentsTaxCategoryId) {
+        if (!documentsTaxCategoryId || isZeroAmountDocument(document)) {
           return;
         }
 
@@ -420,6 +421,13 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
       unbalancedBusinesses.map(({ business_id }) => business_id),
     );
 
+    // a charge settled without bank rows (fees paid from prepaid credits, say) is paid by its misc
+    // expenses: they stand in for the transactions when balancing currencies and dating the
+    // exchange-rate record
+    const paymentLedgerEntries: LedgerProto[] = financialAccountLedgerEntries.length
+      ? financialAccountLedgerEntries
+      : miscExpensesLedgerEntries;
+
     // multiple currencies balance
     const businessBalance = ledgerBalance.get(mainBusinessId ?? '');
     if (
@@ -427,7 +435,7 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
       Object.keys(businessBalance?.foreignAmounts ?? {}).length >
         (charge.invoice_payment_currency_diff ? 0 : 1)
     ) {
-      const transactionEntries = financialAccountLedgerEntries.filter(entry => {
+      const transactionEntries = paymentLedgerEntries.filter(entry => {
         if ([entry.creditAccountID1, entry.debitAccountID1].includes(mainBusinessId)) return true;
         return false;
       });
@@ -526,8 +534,8 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
       );
 
       if (mightRequireExchangeRateRecord && unbalancedBusinesses.length === 1) {
-        const transactionEntry = financialAccountLedgerEntries[0];
-        const entryDate = getExchangeDates(financialAccountLedgerEntries);
+        const transactionEntry = paymentLedgerEntries[0];
+        const entryDate = getExchangeDates(paymentLedgerEntries);
 
         const { entityId, balance } = unbalancedBusinesses[0];
         const amount = Math.abs(balance.raw);

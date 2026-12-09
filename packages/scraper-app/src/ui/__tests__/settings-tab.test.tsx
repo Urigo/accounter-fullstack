@@ -8,7 +8,6 @@ import { SettingsTab } from '../screens/config/settings-tab.js';
 
 const DEFAULT_SETTINGS = {
   showBrowser: false,
-  fetchBankOfIsraelRates: true,
   concurrentScraping: true,
   persistHistory: false,
   historyFilePath: './history.json',
@@ -44,7 +43,7 @@ describe('SettingsTab', () => {
     render(<SettingsTab />);
     await waitFor(() => screen.getByLabelText(/show browser/i));
     expect(screen.getByLabelText(/show browser/i)).toBeTruthy();
-    expect(screen.getByLabelText(/fetch bank of israel/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/bank of israel/i)).toBeNull();
     expect(screen.getByLabelText(/scrape sources concurrently/i)).toBeTruthy();
   });
 

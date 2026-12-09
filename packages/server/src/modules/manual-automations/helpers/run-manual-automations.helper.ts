@@ -8,6 +8,7 @@ import type {
   TransferOrderMatchReason,
 } from '../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
+import { countryCodeFromName } from '../../../shared/helpers/country-codes.js';
 import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
@@ -26,6 +27,10 @@ import { TransactionsProvider } from '../../transactions/providers/transactions.
 import { TransferOrdersProvider } from '../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../types.js';
+import {
+  planBusinessDetailsFromTransferOrder,
+  type BusinessAddressDetails,
+} from './business-details-from-transfer-order.helper.js';
 import { loadDeelPaymentMergeCandidates } from './load-deel-payment-candidates.helper.js';
 import {
   buildMergeChargesByTransactionReferencePlan,
@@ -65,6 +70,13 @@ export type ManualAutomationEventProto =
       city: string | null;
       zipCode: string | null;
       country: string | null;
+    }
+  | {
+      __typename: 'BusinessDetailsOverrideProposed';
+      business: string;
+      ownerId: string;
+      current: BusinessAddressDetails;
+      proposed: BusinessAddressDetails;
     };
 
 /** The fields of a merged charge's transactions that its snapshot is built from. */
@@ -449,9 +461,10 @@ async function* assignTransferOrderCounterparties(
 }
 
 /**
- * Fills the address (and the country, when it has none) of each counterparty business that has no
- * address yet, from the latest transfer order that paid it. A business with any address part
- * already set is left as it is: the person who typed it knows better than the bank.
+ * Fills the details of each counterparty business from the latest transfer order that paid it: an
+ * empty address is filled, and the placeholder country replaced, on the spot. A typed address or a
+ * real country that differs from the bank's is never replaced here: the step proposes the bank's
+ * details instead, for a person to confirm, since the person who typed them may know better.
  */
 async function* fillBusinessDetailsFromTransferOrders(
   injector: Injector,
@@ -464,32 +477,55 @@ async function* fillBusinessDetailsFromTransferOrders(
   let filledCount = 0;
 
   for (const candidate of candidates) {
-    const address =
-      [candidate.beneficiary_street, candidate.beneficiary_building_number]
-        .map(part => part?.trim())
-        .filter(Boolean)
-        .join(' ') || null;
+    const { fill, override, paddedAddress } = planBusinessDetailsFromTransferOrder(
+      {
+        address: candidate.business_address,
+        city: candidate.business_city,
+        zipCode: candidate.business_zip_code,
+        country: candidate.business_country,
+      },
+      {
+        street: candidate.beneficiary_street,
+        buildingNumber: candidate.beneficiary_building_number,
+        city: candidate.beneficiary_city,
+        zipCode: candidate.beneficiary_zip_code,
+        // the countries table holds ISO names; banks write "UNITED STATES" or "U.S.A."
+        countryCode:
+          candidate.beneficiary_country_code ?? countryCodeFromName(candidate.beneficiary_country),
+      },
+    );
     try {
-      const updated = await transferOrders.fillBusinessDetailsFromTransferOrder({
-        businessId: candidate.business_id,
-        address,
-        city: candidate.beneficiary_city?.trim() || null,
-        zipCode: candidate.beneficiary_zip_code?.trim() || null,
-        country: candidate.business_country ? null : candidate.beneficiary_country_code,
-      });
-      if (!updated) {
-        continue;
+      if (fill) {
+        const updated = await transferOrders.fillBusinessDetailsFromTransferOrder({
+          businessId: candidate.business_id,
+          paddedAddress,
+          address: fill.address ?? null,
+          city: fill.city ?? null,
+          zipCode: fill.zipCode ?? null,
+          country: fill.country ?? null,
+        });
+        if (updated) {
+          await businessesProvider.invalidateBusinessById(candidate.business_id);
+          filledCount++;
+          yield {
+            __typename: 'BusinessDetailsFilledFromTransferOrder',
+            business: candidate.business_id,
+            address: updated.address,
+            city: updated.city,
+            zipCode: updated.zip_code,
+            country: updated.country,
+          };
+        }
       }
-      await businessesProvider.invalidateBusinessById(candidate.business_id);
-      filledCount++;
-      yield {
-        __typename: 'BusinessDetailsFilledFromTransferOrder',
-        business: candidate.business_id,
-        address: updated.address,
-        city: updated.city,
-        zipCode: updated.zip_code,
-        country: updated.country,
-      };
+      if (override) {
+        yield {
+          __typename: 'BusinessDetailsOverrideProposed',
+          business: candidate.business_id,
+          ownerId: candidate.owner_id,
+          current: override.current,
+          proposed: override.proposed,
+        };
+      }
     } catch (error) {
       errors.push(
         `Failed to fill the details of business ID=${candidate.business_id} from transfer order ${candidate.order_id}: ${errorMessage(error)}`,

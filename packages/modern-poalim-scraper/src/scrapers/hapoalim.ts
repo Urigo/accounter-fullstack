@@ -67,6 +67,10 @@ import {
   SwiftTransactionsSchema,
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
+import {
+  clampForeignTransactionsStart,
+  FOREIGN_TRANSACTIONS_HISTORY_MONTHS,
+} from './hapoalim-foreign-transactions-window.js';
 import { fetchAllExecutions } from './hapoalim-securities-paging.js';
 import {
   clampTransferOrdersWindow,
@@ -396,6 +400,8 @@ export async function hapoalim(
       data: HapoalimForeignTransactionsBusiness | HapoalimForeignTransactionsPersonal | null;
       isValid: boolean | null;
       errors?: unknown;
+      /** Set when the window was cut to what the bank serves, saying what was not read */
+      historyNote?: string;
     }> => {
       /**
        * The URL includes optional "type" query param.
@@ -404,9 +410,18 @@ export async function hapoalim(
        * the non-business option is commented out
        *  */
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      // A start the bank does not serve empties the whole statement, so it is moved up instead
+      const foreignWindow = clampForeignTransactionsStart(startDate);
+      const foreignStartString = foreignWindow.clampedFrom
+        ? toYyyymmdd(foreignWindow.startDate)
+        : startDateString;
+      const historyNote = foreignWindow.clampedFrom
+        ? `the bank serves foreign currency transactions for the last ${FOREIGN_TRANSACTIONS_HISTORY_MONTHS} months: transactions before ${foreignStartString} were not read`
+        : undefined;
       const foreignTransactionsUrl = `${apiSiteUrl}/foreign-currency/transactions?accountId=${fullAccountNumber}${
         isBusiness ? '&type=business' : ''
-      }&view=details&retrievalEndDate=${endDateString}&retrievalStartDate=${startDateString}&currencyCodeList=19,27,51,100,140,248&detailedAccountTypeCodeList=142&lang=he`;
+      }&view=details&retrievalEndDate=${endDateString}&retrievalStartDate=${foreignStartString}&currencyCodeList=19,27,51,100,140,248&detailedAccountTypeCodeList=142&lang=he`;
+      const note = historyNote ? { historyNote } : {};
       const getForeignTransactionsFunction = fetchGetWithinPage<ForeignTransactionsSchema<T>>(
         page,
         foreignTransactionsUrl,
@@ -422,6 +437,7 @@ export async function hapoalim(
             data,
             errors: 'Data seems unreachable. Is the account active?',
             isValid: false,
+            ...note,
           };
         }
         if (isBusiness) {
@@ -430,6 +446,7 @@ export async function hapoalim(
             data: validation.data ?? null,
             isValid: validation.success,
             errors: validation.success ? null : validation.error.issues,
+            ...note,
           };
         }
         const validation = HapoalimForeignTransactionsPersonalSchema.safeParse(data);
@@ -437,10 +454,11 @@ export async function hapoalim(
           data: validation.data ?? null,
           isValid: validation.success,
           errors: validation.success ? null : validation.error.issues,
+          ...note,
         };
       }
 
-      return { data: await getForeignTransactionsFunction, isValid: null };
+      return { data: await getForeignTransactionsFunction, isValid: null, ...note };
     },
     getForeignSwiftTransactions: async (account: {
       bankNumber: number;

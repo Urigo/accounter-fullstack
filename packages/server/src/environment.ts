@@ -305,6 +305,15 @@ const GraphQLLimitsModel = zod.object({
   GRAPHQL_MAX_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.fields),
 });
 
+const ExchangeRatesSyncModel = zod.object({
+  EXCHANGE_RATES_SYNC_ENABLED: emptyString(
+    zod
+      .union([zod.literal('1'), zod.literal('0')])
+      .optional()
+      .default('1'),
+  ),
+});
+
 // The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
 // `ManagementClient` constructor when it carries a scheme, path, query string or
 // fragment. The rest of the codebase already assumes a bare hostname too (it builds
@@ -355,6 +364,7 @@ const models = {
   otel: OtelModel,
   gatewayControlPlane: GatewayControlPlaneModel,
   priceIndexSync: PriceIndexSyncModel,
+  exchangeRatesSync: ExchangeRatesSyncModel,
   logging: LoggingModel,
   graphqlLimits: GraphQLLimitsModel,
 };
@@ -390,6 +400,7 @@ const configs = {
   otel: models.otel.safeParse(process.env),
   gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
   priceIndexSync: models.priceIndexSync.safeParse(process.env),
+  exchangeRatesSync: models.exchangeRatesSync.safeParse(process.env),
   logging: models.logging.safeParse(process.env),
   graphqlLimits: models.graphqlLimits.safeParse(process.env),
 };
@@ -435,6 +446,7 @@ const devAuth = extractConfig(configs.devAuth);
 const otel = extractConfig(configs.otel);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
 const priceIndexSync = extractConfig(configs.priceIndexSync);
+const exchangeRatesSync = extractConfig(configs.exchangeRatesSync);
 const logging = extractConfig(configs.logging);
 const graphqlLimits = extractConfig(configs.graphqlLimits);
 
@@ -523,6 +535,9 @@ export const env = {
   },
   priceIndexSync: {
     enabled: priceIndexSync.PRICE_INDEX_SYNC_ENABLED === '1',
+  },
+  exchangeRatesSync: {
+    enabled: exchangeRatesSync.EXCHANGE_RATES_SYNC_ENABLED === '1',
   },
   logging: {
     level: logging.SERVER_LOG_LEVEL,

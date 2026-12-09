@@ -28,6 +28,7 @@ describe('ledger counterparty cell', () => {
     const links = render(
       <CounterpartyCell
         account={{ id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Old' }}
+        hasDiff
         diffAccount={{ id: 'tc-2', __typename: 'TaxCategory', name: 'New' }}
       />,
     );
@@ -42,10 +43,39 @@ describe('ledger counterparty cell', () => {
     const links = render(
       <CounterpartyCell
         account={{ id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Acme' }}
+        hasDiff
         diffAccount={{ id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Acme' }}
       />,
     );
     expect(links).toHaveLength(1);
     expect(links[0].classList.contains('line-through')).toBe(false);
+  });
+
+  it('strikes through the account and marks it removed when the diff drops it', () => {
+    const { container } = renderWithRouter(
+      <CounterpartyCell
+        account={{ id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Acme' }}
+        hasDiff
+        diffAccount={null}
+      />,
+    );
+    const links = [...container.querySelectorAll('a')];
+    expect(links).toHaveLength(1);
+    expect(links[0].classList.contains('line-through')).toBe(true);
+    expect(container.textContent).toContain('Removed');
+  });
+
+  it('marks nothing when the row has no diff', () => {
+    const { container } = renderWithRouter(
+      <CounterpartyCell account={{ id: 'b-1', __typename: 'LtdFinancialEntity', name: 'Acme' }} />,
+    );
+    const links = [...container.querySelectorAll('a')];
+    expect(links[0].classList.contains('line-through')).toBe(false);
+    expect(container.textContent).not.toContain('Removed');
+  });
+
+  it('marks nothing when the diff has no account either', () => {
+    const { container } = renderWithRouter(<CounterpartyCell hasDiff diffAccount={null} />);
+    expect(container.textContent).toBe('');
   });
 });

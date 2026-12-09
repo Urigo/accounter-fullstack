@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+#
+# Copy the production database into the local dev Postgres container, as a new database named
+# after the fetch time (accounter_prod_YYYYMMDD_HHMM). Earlier copies are left untouched.
+#
+# Guide: docs/operations/prod-db-local-copy.md
+#
+# Usage:
+#   scripts/fetch-prod-db.sh                 # dump prod, restore as a new timestamped database
+#   scripts/fetch-prod-db.sh --keep-dump     # same, but keep the dump files afterwards
+#   scripts/fetch-prod-db.sh list            # list local prod copies
+#   scripts/fetch-prod-db.sh drop <name>     # drop one local prod copy
+#
+# Required environment (never put these in a file inside the repo):
+#   PROD_DUMP_HOST   production server host
+#   PROD_DUMP_DB     production database name
+#   PROD_DUMP_USER   a read-only role that bypasses RLS (the guide's accounter_dump role) -- a
+#                    tenant role fails, and an admin role works but gets a warning
+# The password is always prompted for. It reaches the Postgres client containers only through a
+# private, temporary pgpass file -- never a command line, a container's environment or a file
+# that outlives the run.
+# Optional:
+#   PROD_DUMP_PORT        default 5432
+#   PROD_DUMP_SSLMODE     default verify-full (checks the server certificate against the image's
+#                         system CAs). Anything weaker is refused unless PROD_DUMP_HOST is local
+#                         (localhost, 127.0.0.1, ::1, host.docker.internal), for testing the script
+#   PROD_DUMP_PG_IMAGE    default PG_CLIENT_IMAGE below, postgres:18-alpine pinned by digest (its
+#                         major must be >= the server's; pin a digest if you override it)
+#   ACCOUNTER_BACKUPS_DIR default ~/accounter-backups (must be outside the repo)
+#
+# The restore target is always the local dev container from docker/docker-compose.dev.yml; this
+# script never reads .env and never writes to the production server.
+
+set -euo pipefail
+# Everything this script writes (dump files, the temporary pgpass file) is readable by you only.
+umask 077
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMPOSE_FILE="$REPO_ROOT/docker/docker-compose.dev.yml"
+COPY_NAME_PATTERN='^accounter_prod_[0-9]{8}_[0-9]{4}$'
+# Pinned by digest, not a tag: this image receives the production password and every row, and a
+# tag can be moved to other code. Renovate updates the digest (renovate.json, customManagers).
+PG_CLIENT_IMAGE="postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
+
+die() {
+  echo "error: $*" >&2
+  exit 1
+}
+info() { echo "==> $*" >&2; }
+
+compose() { docker compose -f "$COMPOSE_FILE" "$@" 2> >(grep -v 'attribute `version` is obsolete' >&2); }
+
+local_db_container() {
+  info "Starting the local dev Postgres container (waits until it accepts connections)"
+  compose up -d --wait db > /dev/null
+  local id
+  id="$(compose ps -q db)"
+  [[ -n "$id" ]] || die "could not find the local db container"
+  echo "$id"
+}
+
+# The copy holds real data and the dev container's password is the well-known `postgres`, so
+# refuse to restore into a container whose port is reachable from other machines.
+assert_loopback_only() {
+  local container="$1" bindings
+  bindings="$(docker port "$container" 5432/tcp || true)"
+  if grep -vqE '^(127\.0\.0\.1|\[::1\]):' <<< "$bindings"; then
+    die "the local db port is published on a non-loopback address:
+$bindings
+Bind it to 127.0.0.1 in docker/docker-compose.dev.yml (\"127.0.0.1:5432:5432\") and re-run."
+  fi
+}
+
+local_psql() {
+  local container="$1"
+  shift
+  docker exec "$container" psql -U postgres -v ON_ERROR_STOP=1 "$@"
+}
+
+cmd_list() {
+  local container
+  container="$(local_db_container)"
+  local_psql "$container" -d postgres -Atc "
+    SELECT datname || '  ' || pg_size_pretty(pg_database_size(datname))
+    FROM pg_database WHERE datname ~ '$COPY_NAME_PATTERN' ORDER BY datname"
+}
+
+cmd_drop() {
+  local name="${1:-}"
+  [[ "$name" =~ $COPY_NAME_PATTERN ]] || die "refusing to drop '$name': only accounter_prod_YYYYMMDD_HHMM copies can be dropped"
+  local container
+  container="$(local_db_container)"
+  docker exec "$container" dropdb -U postgres --if-exists "$name"
+  info "Dropped $name"
+}
+
+# State for cleanup(), which runs on every exit -- success, failure or Ctrl-C -- so a failed run
+# leaves no real data and no password behind.
+SECRETS_DIR=""
+DUMP_DIR=""
+KEEP_DUMP=0
+CONTAINER=""
+CONTAINER_DUMP=""
+COPY_NAME=""
+SUCCEEDED=0
+REACHED_PROD=0
+
+cleanup() {
+  [[ -n "$SECRETS_DIR" ]] && rm -rf "$SECRETS_DIR"
+  if [[ -n "$CONTAINER" && -n "$CONTAINER_DUMP" ]]; then
+    docker exec "$CONTAINER" rm -rf "$CONTAINER_DUMP" > /dev/null 2>&1 || true
+  fi
+  if [[ -n "$DUMP_DIR" && -e "$DUMP_DIR" ]] && [[ "$SUCCEEDED" != "1" || "$KEEP_DUMP" != "1" ]]; then
+    rm -rf "$DUMP_DIR"
+    [[ "$SUCCEEDED" == "1" ]] || echo "==> Removed the partial dump at $DUMP_DIR" >&2
+  fi
+  if [[ "$SUCCEEDED" != "1" && -n "$COPY_NAME" && -n "$CONTAINER" ]]; then
+    docker exec "$CONTAINER" dropdb -U postgres --if-exists "$COPY_NAME" > /dev/null 2>&1 || true
+    echo "==> Dropped the incomplete local database $COPY_NAME" >&2
+  fi
+  # A firewall rule left open is the easiest thing to forget, and a failed run needs closing too.
+  if [[ "$REACHED_PROD" == "1" ]]; then
+    echo "==> If you opened the production firewall for this run, close it now:" >&2
+    echo "      az postgres flexible-server firewall-rule delete -g <resource-group> -n <server-name> --rule-name <rule-name>" >&2
+    echo "    (guide: \"Close the firewall\")" >&2
+  fi
+}
+
+# pgpass fields escape '\' and ':' with a backslash.
+pgpass_escape() {
+  local value="${1//\\/\\\\}"
+  printf '%s' "${value//:/\\:}"
+}
+
+cmd_fetch() {
+  KEEP_DUMP="$1"
+  trap cleanup EXIT
+  trap 'exit 130' INT TERM
+
+  : "${PROD_DUMP_HOST:?set PROD_DUMP_HOST (see docs/operations/prod-db-local-copy.md)}"
+  : "${PROD_DUMP_DB:?set PROD_DUMP_DB}"
+  : "${PROD_DUMP_USER:?set PROD_DUMP_USER}"
+  local port="${PROD_DUMP_PORT:-5432}"
+  local sslmode="${PROD_DUMP_SSLMODE:-verify-full}"
+  local image="${PROD_DUMP_PG_IMAGE:-$PG_CLIENT_IMAGE}"
+  local backups_dir="${ACCOUNTER_BACKUPS_DIR:-$HOME/accounter-backups}"
+
+  # Without certificate verification, anyone on the network path can pose as the server, relay the
+  # login and then read (or write) production as this role. Only a local test server may skip it.
+  if [[ "$sslmode" != "verify-full" ]]; then
+    case "$PROD_DUMP_HOST" in
+      localhost | 127.0.0.1 | ::1 | host.docker.internal) ;;
+      *) die "PROD_DUMP_SSLMODE=$sslmode does not verify the server certificate; only verify-full is allowed for a remote host" ;;
+    esac
+  fi
+
+  command -v docker > /dev/null || die "docker is not installed"
+  mkdir -p "$backups_dir"
+  chmod 700 "$backups_dir"
+  backups_dir="$(cd "$backups_dir" && pwd -P)"
+  case "$backups_dir/" in
+    "$(cd "$REPO_ROOT" && pwd -P)/"*) die "ACCOUNTER_BACKUPS_DIR is inside the repo; the dump holds real data and must stay outside it" ;;
+  esac
+
+  local stamp copy_name dump_dir
+  stamp="$(date +%Y%m%d_%H%M)"
+  copy_name="accounter_prod_${stamp}"
+  dump_dir="$backups_dir/prod-dump-${stamp}"
+  [[ ! -e "$dump_dir" ]] || die "$dump_dir already exists (a fetch in the same minute?); wait a minute or remove it"
+
+  local container
+  container="$(local_db_container)"
+  assert_loopback_only "$container"
+  if [[ -n "$(local_psql "$container" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$copy_name'")" ]]; then
+    die "local database $copy_name already exists; wait a minute and re-run"
+  fi
+
+  [[ -t 0 ]] || die "run this from an interactive terminal; it prompts for the password"
+  local password
+  read -rsp "Password for $PROD_DUMP_USER@$PROD_DUMP_HOST: " password
+  echo
+  [[ -n "$password" ]] || die "no password entered"
+  SECRETS_DIR="$(mktemp -d)"
+  printf '*:*:*:*:%s\n' "$(pgpass_escape "$password")" > "$SECRETS_DIR/pgpass"
+  unset password
+
+  local conninfo="host=$PROD_DUMP_HOST port=$port dbname=$PROD_DUMP_DB user=$PROD_DUMP_USER sslmode=$sslmode"
+  # The client image's CA bundle holds Azure's roots (DigiCert Global Root G2, Microsoft RSA Root
+  # Certificate Authority 2017). libpq accepts sslrootcert=system only with verify-full.
+  if [[ "$sslmode" == "verify-full" ]]; then
+    conninfo+=" sslrootcert=system"
+  fi
+  local remote=(docker run --rm --user "$(id -u):$(id -g)"
+  -v "$SECRETS_DIR/pgpass":/run/pgpass:ro -e PGPASSFILE=/run/pgpass
+  -v "$backups_dir":/out "$image")
+
+  info "Checking that $PROD_DUMP_USER can read every tenant's rows"
+  REACHED_PROD=1
+  # can_bypass: the role reads every tenant's rows. more_than_read: it can also create roles or
+  # databases or is a superuser or Azure admin -- more than a dump needs, so it gets a warning.
+  local role_info can_bypass more_than_read
+  role_info="$("${remote[@]}" psql "$conninfo" -AtF '|' -c "
+    SELECT rolsuper OR rolbypassrls,
+           rolsuper OR rolcreaterole OR rolcreatedb
+             OR coalesce(pg_has_role(current_user, to_regrole('azure_pg_admin'), 'MEMBER'), false)
+    FROM pg_roles WHERE rolname = current_user")" \
+    || die "could not connect to $PROD_DUMP_HOST (is your IP allowed in the server's firewall? For a certificate error, see the guide's Troubleshooting)"
+  IFS='|' read -r can_bypass more_than_read <<< "$role_info"
+  [[ "$can_bypass" == "t" ]] \
+    || die "$PROD_DUMP_USER is subject to row-level security; tables use FORCE RLS, so the dump would fail. Use the accounter_dump role from the guide"
+  if [[ "$more_than_read" == "t" ]]; then
+    echo "warning: $PROD_DUMP_USER can do more than read production (superuser, Azure admin, CREATEROLE or" >&2
+    echo "         CREATEDB). The dump only reads, but this login is worth far more if it leaks." >&2
+    echo "         Set up the read-only accounter_dump role instead (guide: \"Which role\")." >&2
+  fi
+
+  info "Dumping production to $dump_dir"
+  DUMP_DIR="$dump_dir"
+  "${remote[@]}" pg_dump "$conninfo" -Fd -j 4 --no-owner --no-privileges -f "/out/prod-dump-${stamp}"
+  [[ -f "$dump_dir/toc.dat" ]] || die "dump finished without toc.dat; it is incomplete"
+  rm -rf "$SECRETS_DIR"
+  SECRETS_DIR=""
+
+  info "Restoring into local database $copy_name"
+  CONTAINER="$container"
+  CONTAINER_DUMP="/tmp/prod-dump-${stamp}"
+  docker cp "$dump_dir" "$container:$CONTAINER_DUMP" > /dev/null
+  COPY_NAME="$copy_name"
+  docker exec "$container" createdb -U postgres "$copy_name"
+  local restore_status=0
+  docker exec "$container" pg_restore -U postgres -d "$copy_name" --no-owner --no-privileges -j 4 \
+    "$CONTAINER_DUMP" || restore_status=$?
+  docker exec "$container" rm -rf "$CONTAINER_DUMP"
+  CONTAINER_DUMP=""
+
+  info "Checking the restored copy"
+  local_psql "$container" -d "$copy_name" -Atc "
+    SELECT 'tables in accounter_schema: ' || count(*) FROM information_schema.tables WHERE table_schema = 'accounter_schema';
+    SELECT 'tables with forced RLS:     ' || count(*) FROM pg_class WHERE relforcerowsecurity;
+    SELECT 'latest migration:           ' || name FROM accounter_schema.migration ORDER BY date DESC LIMIT 1;"
+  echo "latest migration in repo:   $(find "$REPO_ROOT/packages/migrations/src/actions" -maxdepth 1 -name '*.ts' -exec basename {} .ts \; | sort | tail -1)"
+
+  SUCCEEDED=1
+  if [[ "$KEEP_DUMP" == "1" ]]; then
+    info "Kept the dump at $dump_dir -- it holds real data; delete it when done"
+  else
+    info "The local dump files are deleted on exit"
+  fi
+
+  if [[ "$restore_status" != "0" ]]; then
+    echo "warning: pg_restore reported errors (exit $restore_status); see its output above." >&2
+    echo "         Errors about Azure-only extensions or roles are expected and harmless." >&2
+  fi
+
+  cat << EOF
+
+Done: production copy restored as local database '$copy_name'.
+Run the server against it (pass these inline; they win over .env, which may turn on the dev-auth
+bypass or tracing -- see the guide's "Use a copy"):
+
+  POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \\
+  POSTGRES_PASSWORD=postgres POSTGRES_DB=$copy_name POSTGRES_SSL=0 \\
+  ALLOW_DEV_AUTH=0 OTEL_ENABLED=0 \\
+  yarn server:dev
+EOF
+}
+
+case "${1:-}" in
+  list) cmd_list ;;
+  drop) cmd_drop "${2:-}" ;;
+  --keep-dump) cmd_fetch 1 ;;
+  "") cmd_fetch 0 ;;
+  -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
+  *) die "unknown argument '$1' (try --help)" ;;
+esac

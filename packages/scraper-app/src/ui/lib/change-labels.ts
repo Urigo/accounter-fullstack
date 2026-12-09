@@ -4,7 +4,6 @@ import { SOURCE_LABELS } from '../screens/config/source-types.js';
 
 const SETTING_LABELS: Record<string, string> = {
   showBrowser: 'Show browser',
-  fetchBankOfIsraelRates: 'Bank of Israel rates',
   concurrentScraping: 'Concurrent scraping',
   defaultDateRangeMonths: 'Default date range',
   persistHistory: 'Save run history',

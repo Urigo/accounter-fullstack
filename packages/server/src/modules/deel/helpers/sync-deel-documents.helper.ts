@@ -9,6 +9,7 @@ import {
   getCreditPurchaseBookings,
   getCreditPurchaseDescription,
   getReceiptCreditBookings,
+  getZeroFeeInvoiceIssue,
   type DeelBookings,
 } from './deel-bookkeeping.helper.js';
 import {
@@ -84,8 +85,8 @@ function reportRecordedCreditsPurchase(
   {
     booked,
     documentType,
-    prepaidCreditsTaxCategoryId,
-  }: { booked: boolean; documentType: string | null; prepaidCreditsTaxCategoryId: string | null },
+    categoriesSet,
+  }: { booked: boolean; documentType: string | null; categoriesSet: boolean },
 ) {
   if (booked) {
     tally.bookingIssues.push(...bookings.issues);
@@ -98,13 +99,12 @@ function reportRecordedCreditsPurchase(
     });
     return;
   }
-  // the document stays the invoice the earlier sync made until the purchase can be booked with it
-  const keptInvoice = 'its document stays an invoice';
+  // the invoice books the purchase as a fee; without its entry the fee is not moved to the credits
   if (bookings.issues.length > 0) {
-    tally.bookingIssues.push(...bookings.issues.map(issue => `${issue}; ${keptInvoice}`));
-  } else if (!prepaidCreditsTaxCategoryId) {
+    tally.bookingIssues.push(...bookings.issues);
+  } else if (!categoriesSet) {
     tally.bookingIssues.push(
-      `${getCreditPurchaseDescription(match)} not booked: no prepaid credits tax category is set; ${keptInvoice}`,
+      `${getCreditPurchaseDescription(match)} not booked: the prepaid credits and fees tax categories are not both set; the invoice books it as a fee`,
     );
   }
 }
@@ -135,7 +135,7 @@ function countWrittenInvoice(
  * earlier run recorded, except a credits purchase it recorded before it was paid, while its
  * document is still the invoice that run made (see `updateDeelInvoiceRecord`). The entries the
  * settings ask for that cannot be booked are returned as `bookingIssues`, for a person to book by
- * hand.
+ * hand, with the new fee invoices of 0 Deel paid from credits (see `getZeroFeeInvoiceIssue`).
  *
  * Runs for the admin context's owner: new charges take it from the same place as the invoice
  * records, documents and contracts the Deel helpers write.
@@ -150,7 +150,8 @@ export async function syncDeelDocuments(
     invoiceCountByChargeId: new Map(),
     createdChargeIds: new Set(),
     formerChargeIds: new Set(),
-    bookingIssues: [],
+    // a fee invoice paid from credits when it was issued has nothing the sync can book
+    bookingIssues: newInvoices.flatMap(invoice => getZeroFeeInvoiceIssue(invoice) ?? []),
   };
 
   // bring the recorded invoices Deel changed up to date before any of them is matched to a payment
@@ -294,7 +295,11 @@ async function recordInvoices(
         ...newInvoices,
         ...unmatchedExistingInvoices,
       ]);
-      receiptBookings = getReceiptCreditBookings(receipt, bookkeepingSettings);
+      // what the receipt's invoices total tells whether they carry the fees its credits paid
+      const invoicesTotal = paymentBreakdowns
+        .filter(row => row.receipt_id === receipt.id)
+        .reduce((sum, row) => sum + Number(row.total_payment_currency), 0);
+      receiptBookings = getReceiptCreditBookings(receipt, bookkeepingSettings, invoicesTotal);
       target = { newCharge: { userDescription, expenses: receiptBookings.expenses } };
       // TODO: upload receipt file (currently not available from Deel API)
     }
@@ -317,7 +322,9 @@ async function recordInvoices(
       if (updated.creditsPurchase) {
         reportRecordedCreditsPurchase(tally, match, invoiceBookings, {
           ...updated.creditsPurchase,
-          prepaidCreditsTaxCategoryId: bookkeepingSettings.prepaidCreditsTaxCategoryId,
+          categoriesSet:
+            !!bookkeepingSettings.prepaidCreditsTaxCategoryId &&
+            !!bookkeepingSettings.feesTaxCategoryId,
         });
       }
       written = updated;

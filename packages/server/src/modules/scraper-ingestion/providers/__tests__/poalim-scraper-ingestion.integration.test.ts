@@ -405,6 +405,61 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(result.skipped).toBe(1);
   });
 
+  it('follows the bank status and codes, and keeps the new beneficiary address next to the old', async () => {
+    // Synthetic values only
+    const sent = {
+      ...baseSwift,
+      transferCatenatedId: 'SWIFT-REFRESH',
+      swiftStatusCode: '0W',
+      swiftStatusDesc: 'Pending',
+      dataOriginCode: '1',
+      beneficiaryEnglishStreetName: '1 OLD STREET',
+      beneficiaryEnglishCityName: 'OLDTOWN 12345',
+      beneficiaryEnglishCountryName: 'EXAMPLELAND',
+    };
+    await provider.uploadPoalimSwiftTransactions([sent]);
+
+    const restated = {
+      ...sent,
+      swiftStatusCode: '0Y',
+      swiftStatusDesc: 'Executed',
+      dataOriginCode: '2',
+      documentTypeCode: 2,
+      beneficiaryEnglishStreetName: '2 NEW AVENUE',
+      beneficiaryEnglishCityName: 'NEWTOWN 67890',
+    };
+    const first = await provider.uploadPoalimSwiftTransactions([restated]);
+    expect(first.changedTransactions).toHaveLength(1);
+
+    const { rows } = await pool.query(
+      `SELECT swift_status_code, swift_status_desc, data_origin_code, document_type_code,
+              beneficiary_english_street_name, beneficiary_english_city_name,
+              beneficiary_english_country_name, latest_beneficiary_english_street_name,
+              latest_beneficiary_english_city_name, latest_beneficiary_english_country_name,
+              latest_beneficiary_address_seen_at
+       FROM accounter_schema.poalim_swift_account_transactions
+       WHERE transfer_catenated_id = $1`,
+      ['SWIFT-REFRESH'],
+    );
+    expect(rows[0]).toMatchObject({
+      swift_status_code: '0Y',
+      swift_status_desc: 'Executed',
+      data_origin_code: '2',
+      document_type_code: 2,
+      beneficiary_english_street_name: '1 OLD STREET',
+      beneficiary_english_city_name: 'OLDTOWN 12345',
+      beneficiary_english_country_name: 'EXAMPLELAND',
+      latest_beneficiary_english_street_name: '2 NEW AVENUE',
+      latest_beneficiary_english_city_name: 'NEWTOWN 67890',
+      latest_beneficiary_english_country_name: 'EXAMPLELAND',
+    });
+    expect(rows[0].latest_beneficiary_address_seen_at).toBeInstanceOf(Date);
+
+    // Once stored, the same restatement is no longer a change
+    const second = await provider.uploadPoalimSwiftTransactions([restated]);
+    expect(second.changedTransactions).toEqual([]);
+  });
+
   it('refuses a transfer whose fee is zero or more, for an account that is not set up', async () => {
     const missing = await unusedNumber(pool);
     await expect(
@@ -472,7 +527,7 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(await storedDocumentTypeCode()).toBe(3);
   });
 
-  it('reports a different documentTypeCode as a change and keeps the stored one', async () => {
+  it('reports a different documentTypeCode as a change and follows the bank', async () => {
     await provider.uploadPoalimSwiftTransactions([{ ...baseSwift, documentTypeCode: 3 }]);
     const result = await provider.uploadPoalimSwiftTransactions([
       { ...baseSwift, documentTypeCode: 4 },
@@ -481,7 +536,7 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(result.changedTransactions[0].changedFields).toEqual([
       { field: 'document_type_code', oldValue: '3', newValue: '4' },
     ]);
-    expect(await storedDocumentTypeCode()).toBe(3);
+    expect(await storedDocumentTypeCode()).toBe(4);
   });
 });
 
@@ -559,6 +614,23 @@ describe('uploadPoalimSecurities', () => {
         { field: 'is_etf', oldValue: 'false', newValue: 'true' },
       ]),
     );
+  });
+
+  it('updates the stored attributes to the ones the bank reports', async () => {
+    await provider.uploadPoalimSecurities([baseSecurity]);
+    await provider.uploadPoalimSecurities([
+      { ...baseSecurity, engName: 'Example Corporation', symbol: 'EXMC' },
+    ]);
+    const { rows } = await pool.query(
+      'SELECT eng_name, symbol, heb_name FROM accounter_schema.poalim_securities WHERE security_key = $1',
+      [baseSecurity.securityKey],
+    );
+    expect(rows[0]).toEqual({ eng_name: 'Example Corporation', symbol: 'EXMC', heb_name: 'אקזמפל' });
+
+    const again = await provider.uploadPoalimSecurities([
+      { ...baseSecurity, engName: 'Example Corporation', symbol: 'EXMC' },
+    ]);
+    expect(again.changedTransactions).toEqual([]);
   });
 
   it('does not report a change when only asOfDate moves', async () => {

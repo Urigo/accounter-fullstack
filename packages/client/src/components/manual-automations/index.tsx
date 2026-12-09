@@ -1,4 +1,4 @@
-import { useContext, useMemo, type ReactElement, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
 import { Link } from 'react-router-dom';
 import { ManualAutomationStep, ManualAutomationStepState } from '../../gql/graphql.js';
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';
+import { useUpdateBusiness } from '../../hooks/use-update-business.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { ConfirmationModal } from '../common/modals/confirmation-modal.js';
@@ -31,6 +32,7 @@ import {
   summarizeAutomationEvents,
   type AssignedCounterparty,
   type AutomationStepView,
+  type BusinessDetailsOverride,
   type DeelCharge,
   type FilledBusinessDetails,
   type FilledDebitDate,
@@ -316,6 +318,79 @@ function FilledBusinessDetailsTable({ rows }: { rows: FilledBusinessDetails[] })
   );
 }
 
+type AddressDetails = BusinessDetailsOverride['current'];
+
+/** "Street 1, 12345 City · USA", leaving out the parts it lacks. */
+function formatAddressDetails(details: AddressDetails): string {
+  const line = [details.address, [details.zipCode, details.city].filter(Boolean).join(' ')]
+    .filter(Boolean)
+    .join(', ');
+  return [line, details.country].filter(Boolean).join(' · ') || '—';
+}
+
+type ApplyState = 'applying' | 'applied' | 'failed';
+
+function BusinessDetailsOverridesTable({
+  rows,
+  onApply,
+}: {
+  rows: BusinessDetailsOverride[];
+  /** Writes the bank's details over the business's own; resolves to whether it worked */
+  onApply?: (row: BusinessDetailsOverride) => Promise<boolean>;
+}): ReactElement {
+  const [states, setStates] = useState<Record<string, ApplyState>>({});
+  const apply = async (row: BusinessDetailsOverride) => {
+    if (!onApply) return;
+    setStates(current => ({ ...current, [row.business.id]: 'applying' }));
+    const applied = await onApply(row).catch(() => false);
+    setStates(current => ({ ...current, [row.business.id]: applied ? 'applied' : 'failed' }));
+  };
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Business</TableHead>
+          <TableHead>Now</TableHead>
+          <TableHead>From the bank</TableHead>
+          <TableHead />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => {
+          const state = states[row.business.id];
+          return (
+            <TableRow key={row.business.id}>
+              <TableCell>{row.business.name}</TableCell>
+              <TableCell className="text-muted-foreground">
+                {formatAddressDetails(row.current)}
+              </TableCell>
+              <TableCell>{formatAddressDetails(row.proposed)}</TableCell>
+              <TableCell className="text-right">
+                {state === 'applied' ? (
+                  <span className="text-sm text-muted-foreground">Replaced</span>
+                ) : (
+                  onApply && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={state === 'applying'}
+                      onClick={() => void apply(row)}
+                    >
+                      {state === 'applying' && <Spinner />}
+                      {state === 'failed' ? 'Retry' : 'Replace'}
+                    </Button>
+                  )
+                )}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
 function TransactionsTable({
   rows,
   debitDateHeader,
@@ -372,6 +447,8 @@ type ManualAutomationsViewProps = {
   adminBusinessId?: string | null;
   /** False when the server would refuse the run; the screen then explains instead of offering it. */
   canRun?: boolean;
+  /** Replaces a business's details with the ones its bank transfer order has; resolves to success */
+  onApplyBusinessDetails?: (row: BusinessDetailsOverride) => Promise<boolean>;
 };
 
 /** The manual automations screen, driven by props, so its states can be rendered without a server. */
@@ -381,6 +458,7 @@ export function ManualAutomationsView({
   onRun,
   adminBusinessId,
   canRun = true,
+  onApplyBusinessDetails,
 }: ManualAutomationsViewProps): ReactElement {
   const {
     steps,
@@ -390,6 +468,7 @@ export function ManualAutomationsView({
     transferDocumentMerges,
     assignedCounterparties,
     filledBusinessDetails,
+    businessDetailsOverrides,
     filledDebitDates,
     deelCharges,
     deelPaymentMerges,
@@ -491,9 +570,24 @@ export function ManualAutomationsView({
           <StepCard
             title="Business addresses filled from bank transfer orders"
             step={steps[ManualAutomationStep.FillBusinessDetailsFromTransferOrders]}
-            itemsCount={filledBusinessDetails.length}
+            itemsCount={filledBusinessDetails.length + businessDetailsOverrides.length}
           >
-            <FilledBusinessDetailsTable rows={filledBusinessDetails} />
+            {filledBusinessDetails.length > 0 && (
+              <FilledBusinessDetailsTable rows={filledBusinessDetails} />
+            )}
+            {businessDetailsOverrides.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm text-muted-foreground">
+                  These businesses already have an address or country that differs from the bank
+                  transfer order that paid them. Nothing was changed: replace the ones the bank has
+                  right.
+                </p>
+                <BusinessDetailsOverridesTable
+                  rows={businessDetailsOverrides}
+                  onApply={onApplyBusinessDetails}
+                />
+              </div>
+            )}
           </StepCard>
           <StepCard
             title="Credit card debit dates filled"
@@ -536,12 +630,27 @@ export function ManualAutomationsView({
 
 export function ManualAutomations(): ReactElement {
   const { running, events, runJobs } = useRunManualAutomations();
+  const { updateBusiness } = useUpdateBusiness();
   const { userContext } = useContext(UserContext);
+  const applyBusinessDetails = async (row: BusinessDetailsOverride): Promise<boolean> => {
+    const updated = await updateBusiness({
+      businessId: row.business.id,
+      ownerId: row.ownerId,
+      fields: {
+        address: row.proposed.address,
+        city: row.proposed.city,
+        zipCode: row.proposed.zipCode,
+        country: row.proposed.country ?? undefined,
+      },
+    });
+    return !!updated;
+  };
   return (
     <ManualAutomationsView
       running={running}
       events={events}
       onRun={() => void runJobs()}
+      onApplyBusinessDetails={applyBusinessDetails}
       adminBusinessId={userContext?.context.adminBusinessId}
       canRun={canRunManualAutomations(userContext?.context)}
     />

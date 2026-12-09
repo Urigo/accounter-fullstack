@@ -26,7 +26,7 @@ export default gql`
     prepaidCreditsTaxCategory: TaxCategory
     "The id of the tax category of the provider's fees, if set"
     feesTaxCategoryId: UUID
-    "The tax category of the provider's fees, which credits the provider grants are a discount on, if set"
+    "The tax category of the provider's fees, which prepaid credits are bought as fees paid in advance of, if set"
     feesTaxCategory: TaxCategory
   }
 
@@ -34,7 +34,7 @@ export default gql`
   input ProviderTaxCategoriesInput {
     "The asset tax category prepaid credits bought from the provider are held in"
     prepaidCreditsTaxCategoryId: UUID
-    "The tax category of the provider's fees, which credits the provider grants are a discount on"
+    "The tax category of the provider's fees, which prepaid credits are bought as fees paid in advance of"
     feesTaxCategoryId: UUID
   }
 

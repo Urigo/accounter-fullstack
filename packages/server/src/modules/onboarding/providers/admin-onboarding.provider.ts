@@ -18,6 +18,8 @@ import type {
   IGetBootstrapBusinessQuery,
   IGetBootstrapBusinessResult,
   IGetBootstrapContextQuery,
+  IGetExistingTenantQuery,
+  ILockTenantIdQuery,
   ISetRlsContextQuery,
   ISetSelfOwnerQuery,
 } from '../types.js';
@@ -44,6 +46,15 @@ export interface BootstrapClientResult {
 const setRlsContext = sql<ISetRlsContextQuery>`
   SELECT set_config('app.current_business_id', $businessId, true) as "current_business_id",
          set_config('app.current_business_scope', ARRAY[$businessId]::text, true) as "current_business_scope";
+`;
+
+// Serializes concurrent creates of the same tenant id until the transaction ends.
+const lockTenantId = sql<ILockTenantIdQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended($id!::text, 0)) IS NULL AS locked;
+`;
+
+const getExistingTenant = sql<IGetExistingTenantQuery>`
+  SELECT id FROM accounter_schema.businesses_admin WHERE id = $id!;
 `;
 
 const setSelfOwner = sql<ISetSelfOwnerQuery>`
@@ -131,6 +142,18 @@ export class AdminOnboardingProvider {
 
       // Set RLS context — needed for all inserts via the tenant_isolation policy
       await setRlsContext.run({ businessId: adminEntityId }, client);
+
+      // The id comes from the name, so a second tenant with the same name is the first one. Every
+      // insert below would then quietly keep the existing rows, and the new owner would be invited
+      // into the existing tenant. Refuse instead. The lock makes two concurrent creates of the same
+      // name take turns, so the second one sees the first one's row.
+      await lockTenantId.run({ id: adminEntityId }, client);
+      const [existingTenant] = await getExistingTenant.run({ id: adminEntityId }, client);
+      if (existingTenant) {
+        throw new GraphQLError(`A tenant named "${businessName}" already exists`, {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
 
       // Insert financial_entity with owner_id=NULL first (allow_bootstrap_root policy allows
       // id = current_business_id). Then insert businesses, then update owner_id to self.
