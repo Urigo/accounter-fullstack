@@ -18,6 +18,11 @@ vi.mock('../../../business-ledger/business-extended-info.js', () => ({
   },
 }));
 
+/** The business started using Accounter in 2020; the current year is 2026 */
+vi.mock('@/hooks/use-business-year-range.js', () => ({
+  useBusinessYearRange: () => ({ minYear: 2020, maxYear: 2026, fetching: false }),
+}));
+
 const userWithScope = (activeReadScope: string[]): UserInfo =>
   ({
     username: 'user',
@@ -38,12 +43,14 @@ describe('BalanceSection', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    document.body.querySelectorAll('[data-slot="popover-content"]').forEach(node => node.remove());
   });
 
   const render = (
     url: string,
     defaultYear: number | 'all',
     user: UserInfo | null = userWithScope(['admin-business']),
+    bounds: { minYear?: number; maxYear?: number } = {},
   ): void =>
     act(() =>
       root.render(
@@ -53,6 +60,7 @@ describe('BalanceSection', () => {
               entityId="entity-1"
               fullscreenHref="/tax-categories/entity-1/ledger"
               defaultYear={defaultYear}
+              {...bounds}
             />
           </UserContext.Provider>
         </MemoryRouter>,
@@ -60,6 +68,14 @@ describe('BalanceSection', () => {
     );
 
   const lastProps = () => extendedInfoMock.mock.calls.at(-1)![0];
+
+  /** The year buttons of the open picker's grid, by label */
+  const gridYears = (): Map<string, HTMLButtonElement> =>
+    new Map(
+      [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="year-picker"] button')]
+        .filter(button => /^\d{4}$/.test(button.textContent ?? ''))
+        .map(button => [button.textContent!, button]),
+    );
 
   it('hands the entity and the default year of a URL without one to the balance table', () => {
     render('/tax-categories/entity-1', 2026);
@@ -148,5 +164,17 @@ describe('BalanceSection', () => {
     expect(
       container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')?.value,
     ).toBe('2025');
+  });
+
+  it('passes minYear and maxYear to the year and the filter', () => {
+    render('/tax-categories/entity-1', 2023, undefined, { minYear: 2025, maxYear: 2027 });
+
+    // The default year is clamped to the overridden range
+    expect(lastProps().filter).toMatchObject({ fromDate: '2025-01-01', toDate: '2025-12-31' });
+
+    act(() => container.querySelector<HTMLInputElement>('[data-testid="entity-year-filter"] input')!.click());
+
+    expect(gridYears().get('2024')?.disabled).toBe(true);
+    expect(gridYears().get('2027')?.disabled).toBe(false);
   });
 });
