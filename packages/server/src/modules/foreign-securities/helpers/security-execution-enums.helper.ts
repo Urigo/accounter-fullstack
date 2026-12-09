@@ -34,6 +34,7 @@ const TRANSACTION_TYPES: Record<string, SecurityTransactionType> = {
   מכירה: SecurityTransactionType.Sell,
   'תשלומים ואירועי חברה': SecurityTransactionType.PaymentsAndCorporateActions,
   העברות: SecurityTransactionType.Transfers,
+  אחר: SecurityTransactionType.Other,
 };
 
 // Note `פידיון` here against `פדיון` in TRADE_TYPES — the bank spells the same word two ways.

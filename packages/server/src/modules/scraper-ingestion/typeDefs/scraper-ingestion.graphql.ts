@@ -30,6 +30,17 @@ export default gql`
     insertedIds: [String!]!
     insertedTransactions: [InsertedTransactionSummary!]!
     changedTransactions: [ChangedTransaction!]!
+    " Stored rows the bank restated, held back until the user approves them (Otsar Hahayal credit cards only) "
+    pendingRestatements: [PendingRestatement!]
+  }
+
+  " A stored deal the bank restated: applied only once the user approves it "
+  type PendingRestatement {
+    " The stored row the restatement would rewrite "
+    id: ID!
+    " Index of the restating deal in the uploaded transactions "
+    incomingIndex: Int!
+    changedFields: [ChangedField!]!
   }
 
   # ── Poalim ILS ──────────────────────────────────────────────────────────────
@@ -264,6 +275,90 @@ export default gql`
   }
 
   # ── Poalim Swift ────────────────────────────────────────────────────────────
+
+  " Input for a saved beneficiary of a Poalim account's foreign transfers "
+  input PoalimForeignTransferBeneficiaryInput {
+    " the account the beneficiary is saved on "
+    bankNumber: Int!
+    branchNumber: Int!
+    accountNumber: Int!
+    " the bank's id of the beneficiary: transfer orders name it "
+    beneficiaryId: String!
+    beneficiaryExtensionId: String
+    name: String!
+    typeCode: Int
+    typeDescription: String
+    relationshipCode: Int
+    relationshipDescription: String
+    country: String
+    " the beneficiary's account at their bank: an IBAN, or a local account number "
+    beneficiaryAccount: String
+    bankName: String
+    bankId: String
+    bankCountry: String
+    " YYYY-MM-DD "
+    lastTransferDate: String
+    " the beneficiary as the bank returned it, as JSON "
+    raw: String!
+  }
+
+  " Input for a Poalim outgoing foreign transfer order: the list row, and the order details when they were fetched "
+  input PoalimForeignTransferOrderInput {
+    " the account the order was sent from "
+    bankNumber: Int!
+    branchNumber: Int!
+    accountNumber: Int!
+    orderNumber: Int!
+    " the bank's order status code; 06 is executed "
+    statusCode: String!
+    statusDescription: String
+    beneficiaryName: String!
+    " the free-text reference typed when the transfer was sent "
+    reference: String
+    amount: Float!
+    " ISO 4217 code of the transfer currency "
+    currency: String!
+    " the Bank of Israel transfer purpose "
+    transferPurpose: String
+    " the beneficiary bank's SWIFT (BIC) prefix, from the list row "
+    beneficiaryBankId: String
+    " ISO timestamp of the order's last status change "
+    lastUpdatedAt: String
+    " 12-digit serial; its last 5 digits are the account statement row's reference "
+    eventSerialId: String
+    eventId: String
+    " YYYY-MM-DD "
+    debitDate: String
+    debitCurrency: String
+    debitAccountType: String
+    transferPurposeCode: String
+    transferMethod: String
+    bankFeeTerms: String
+    foreignFeeTerms: String
+    foreignFeeTermsCode: String
+    taxAmount: Float
+    " the payment details sent with the transfer, one line per bank field "
+    paymentDetails: String
+    " the beneficiary's id in the account's saved-beneficiaries list "
+    beneficiaryId: String
+    beneficiaryType: String
+    beneficiaryStreet: String
+    beneficiaryBuildingNumber: String
+    beneficiaryCity: String
+    beneficiaryZipCode: String
+    beneficiaryCountry: String
+    " the beneficiary's account at their bank: an IBAN, or a local account number "
+    beneficiaryAccount: String
+    beneficiaryBankName: String
+    beneficiaryBankSwift: String
+    beneficiaryBankAddress: String
+    beneficiaryBankCountry: String
+    beneficiaryBankClearingId: String
+    " the list row as the bank returned it, as JSON "
+    rawSummary: String!
+    " the order details as the bank returned them, as JSON "
+    rawDetails: String
+  }
 
   " Input for a Poalim SWIFT international wire transfer "
   input PoalimSwiftTransactionInput {
@@ -657,7 +752,54 @@ export default gql`
     subTransactions: String!
   }
 
+  # ── Payoneer ────────────────────────────────────────────────────────────────
+
+  " Input for a Payoneer account activity item (from the activity details of the item) "
+  input PayoneerTransactionInput {
+    " Payoneer account holder ID (activityMainData.EntityId) "
+    accountId: String!
+    " Activity item ID (activityMainData.ActivityItemId) "
+    transactionId: String!
+    " Activity type code (e.g. 10 = incoming payment, 1 = withdrawal to bank) "
+    activityType: Int!
+    " Activity item status code (2 = completed) "
+    status: Int
+    " Activity time; Payoneer reports UTC, and a time without an offset is read as UTC "
+    activityDate: String!
+    currency: String!
+    " Change to the Payoneer balance, fee included "
+    amount: Float!
+    " Fee Payoneer took, as a non-positive number (0 when none) "
+    fee: Float!
+    " Balance after the item "
+    balance: Float
+    " Description as listed in the transactions list "
+    description: String!
+    " Payer name for payments, target bank account name for withdrawals "
+    counterpartyName: String
+    " Payment description (remittance info) or the user's withdrawal description "
+    paymentDescription: String
+    " Payoneer receiving account the payment arrived to "
+    receivingAccount: String
+    " Withdrawal transfer ID (activityDetails.LoadId) "
+    transferId: String
+    " Withdrawal target account (IBAN) "
+    targetAccount: String
+    " Gross payment amount, before the fee "
+    grossAmount: Float
+    " Amount sent to the bank on a withdrawal, after the fee "
+    amountSent: Float
+    " The full activity details response, as JSON "
+    rawData: String
+  }
+
   # ── Otsar HaHayal Credit Card ─────────────────────────────────────────────────
+
+  " A restatement the user approved: the stored row and the deal that restates it "
+  input OtsarHahayalCreditCardRestatementInput {
+    storedId: ID!
+    transaction: OtsarHahayalCreditCardTransactionInput!
+  }
 
   " Input for an Otsar HaHayal credit card transaction "
   input OtsarHahayalCreditCardTransactionInput {
@@ -691,6 +833,169 @@ export default gql`
     counter: Int!
   }
 
+  # ── Bank Leumi ───────────────────────────────────────────────────────────────
+
+  " Input for a Bank Leumi shekel account transaction "
+  input LeumiIlsTransactionInput {
+    " Full account number, as set up in the financial accounts "
+    accountNumber: String!
+    " Transaction date (YYYY-MM-DD) "
+    date: String!
+    " Value date (YYYY-MM-DD) "
+    effectiveDate: String!
+    " Signed amount: negative for a debit "
+    amount: Float!
+    credit: Float!
+    debit: Float!
+    description: String!
+    additionalData: String
+    " Account balance after this transaction "
+    runningBalance: Float!
+    " The bank's reference number, as a string of digits "
+    referenceNumber: String!
+    checkNumber: String!
+    " The bank's ID for the row; not unique on its own "
+    fitid: String!
+    typeCode: Int!
+    additionalActivityType: Int!
+    extensionTypeCode: Int!
+    segmentationFlag: Int!
+    creditCardIndex: Int!
+    ifLink: Int!
+  }
+
+  " Input for a Bank Leumi foreign-currency account transaction "
+  input LeumiForeignTransactionInput {
+    " Full number of the foreign-currency account (each currency has its own) "
+    accountNumber: String!
+    " ISO currency code "
+    currency: String!
+    " Transaction date (YYYY-MM-DD) "
+    date: String!
+    description: String!
+    reference: String!
+    debit: Float!
+    credit: Float!
+    " Account balance after this transaction "
+    balance: Float!
+  }
+
+  " Input for a transaction of a credit card issued by Bank Leumi "
+  input LeumiCreditCardTransactionInput {
+    " Last four digits of the card, as set up in the financial accounts "
+    cardLast4: String!
+    " Full number of the account the card is attached to "
+    relatedAccountNumber: String!
+    " The bank's ID for the transaction "
+    cardTransactionId: String!
+    " Date of the deal (YYYY-MM-DD) "
+    dealDate: String!
+    " Date the billing cycle is debited (YYYY-MM-DD) "
+    debitDate: String!
+    merchantName: String!
+    dealDescription: String
+    " Amount of the deal, in its own currency "
+    dealAmount: Float!
+    " The bank's code for the deal currency, as sent "
+    dealCurrencyCode: String!
+    " Amount debited in this cycle; negative for a refund "
+    chargeAmount: Float!
+    " ISO code of the currency the cycle is debited in "
+    chargeCurrency: String!
+    transactionType: Int!
+    " Which of the cycle's tables the row was listed in "
+    tableId: Int!
+  }
+
+  # ── Poalim Deposit Tax Events ───────────────────────────────────────────────
+
+  # Field names mirror the bank's own, misspelling included (crditAmount), so the mapping stays
+  # mechanical. The response rows carry no account; bank/branch/account are the requested account.
+  " A single deposits tax event from Poalim's deposits tax-collection report: interest realized on a deposit event (paid out on withdrawal, or capitalized into the deposit) and the tax charged or credited on it "
+  input PoalimDepositTaxEventInput {
+    bankNumber: Int!
+    branchNumber: Int!
+    accountNumber: Int!
+    " Serial of the event within its executing date (restarts every day) "
+    eventSerialNumber: Int!
+    " Executing date, YYYY-MM-DD "
+    executingDate: String!
+    formattedExecutingDate: String
+    " e.g. 'תשלום ריבית ל' (interest capitalized into the deposit), 'משיכה' (interest paid out on withdrawal) or 'פרעון' (interest paid out on redemption) "
+    actionTypeDescription: String!
+    shortProductName: String
+    taxActionTypeDescription: String
+    " Taxable amount (gross interest) "
+    taxEventAmount: Float!
+    debitCurrencyShortedDescription: String
+    " Tax charged "
+    debitAmount: Float!
+    " Tax credited (bank's spelling) "
+    crditAmount: Float!
+    additionalInformationExistenceSwitch: Int
+  }
+
+  # ── Account set-up check ─────────────────────────────────────────────────────
+
+  " A source whose accounts a scraper can check before uploading "
+  enum ScraperAccountSource {
+    LEUMI
+  }
+
+  " The kind of financial account a scraper uploads to "
+  enum ScraperAccountType {
+    BANK_ACCOUNT
+    CREDIT_CARD
+  }
+
+  " Why an upload would be refused for an account (ACCOUNT_NOT_SET_UP) "
+  enum ScraperAccountSetUpReason {
+    " Not in Accounter for this business "
+    NOT_SET_UP
+    " In Accounter, but without bank details "
+    NO_BANK_DETAILS
+    " In Accounter, under another bank or branch "
+    BANK_BRANCH_MISMATCH
+  }
+
+  " An account or card a scraper found, as its upload would name it "
+  input ScraperAccountInput {
+    " The number exactly as the upload sends it "
+    accountNumber: String!
+    accountType: ScraperAccountType!
+  }
+
+  " The bank details an account is set up with in Accounter "
+  type ScraperAccountBankDetails {
+    bankNumber: Int!
+    branchNumber: Int!
+  }
+
+  " An account or card an upload would be refused for, and why "
+  type ScraperMissingAccount {
+    accountNumber: String!
+    accountType: ScraperAccountType!
+    reason: ScraperAccountSetUpReason!
+    " For BANK_BRANCH_MISMATCH: the bank details it is set up with "
+    setUpAs: [ScraperAccountBankDetails!]
+  }
+
+  " Which of the given accounts the API key's business would be refused for on upload "
+  type ScraperAccountsSetUp {
+    " The business the API key uploads for "
+    businessId: UUID!
+    " The accounts an upload would be refused for (ACCOUNT_NOT_SET_UP), in input order "
+    missing: [ScraperMissingAccount!]!
+  }
+
+  extend type Query {
+    " Checks, without uploading, which accounts an upload from the source would be refused for "
+    scraperAccountsSetUp(
+      source: ScraperAccountSource!
+      accounts: [ScraperAccountInput!]!
+    ): ScraperAccountsSetUp! @requiresAuth @requiresRole(role: "scraper")
+  }
+
   # ── Mutations ────────────────────────────────────────────────────────────────
 
   extend type Mutation {
@@ -704,12 +1009,25 @@ export default gql`
     uploadPoalimSwiftTransactions(swifts: [PoalimSwiftTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
+    " Upserts outgoing foreign transfer orders and links them to the transactions of their account statement rows "
+    uploadPoalimForeignTransferOrders(
+      orders: [PoalimForeignTransferOrderInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    " Upserts the saved beneficiaries of foreign transfers; never changes which business a beneficiary is "
+    uploadPoalimForeignTransferBeneficiaries(
+      beneficiaries: [PoalimForeignTransferBeneficiaryInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
+
     uploadPoalimSecurities(securities: [PoalimSecurityInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 
     uploadPoalimSecuritiesTransactions(
       transactions: [PoalimSecurityTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    uploadPoalimDepositTaxEvents(events: [PoalimDepositTaxEventInput!]!): ScraperUploadResult!
+      @requiresRole(role: "scraper")
 
     uploadIsracardTransactions(transactions: [IsracardTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
@@ -728,6 +1046,9 @@ export default gql`
 
     uploadCurrencyRates(rates: [CurrencyRateInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
+      @deprecated(
+        reason: "The server syncs Bank of Israel exchange rates itself (syncExchangeRates and a daily job). Kept for the legacy scraper rollback path."
+      )
 
     uploadOtsarHahayalIlsTransactions(
       transactions: [OtsarHahayalIlsTransactionInput!]!
@@ -740,5 +1061,24 @@ export default gql`
     uploadOtsarHahayalCreditCardTransactions(
       transactions: [OtsarHahayalCreditCardTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    " Applies restatements the user approved from an upload's pendingRestatements "
+    applyOtsarHahayalCreditCardRestatements(
+      restatements: [OtsarHahayalCreditCardRestatementInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    uploadLeumiIlsTransactions(transactions: [LeumiIlsTransactionInput!]!): ScraperUploadResult!
+      @requiresRole(role: "scraper")
+
+    uploadLeumiForeignTransactions(
+      transactions: [LeumiForeignTransactionInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    uploadLeumiCreditCardTransactions(
+      transactions: [LeumiCreditCardTransactionInput!]!
+    ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    uploadPayoneerTransactions(transactions: [PayoneerTransactionInput!]!): ScraperUploadResult!
+      @requiresRole(role: "scraper")
   }
 `;

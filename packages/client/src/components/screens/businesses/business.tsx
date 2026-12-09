@@ -1,46 +1,32 @@
-import { type ReactElement } from 'react';
-import { useLoaderData, useParams } from 'react-router-dom';
-import { useQuery } from 'urql';
+import type { ReactElement } from 'react';
+import { useLoaderData, useRevalidator } from 'react-router-dom';
 import Business from '@/components/business/index.js';
-import { BusinessScreenDocument, type BusinessScreenQuery } from '../../../gql/graphql.js';
-import { AccounterLoader } from '../../common/index.js';
+import type { BusinessScreenQuery } from '../../../gql/graphql.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessScreen($businessId: UUID!) {
-    business(id: $businessId) {
+    financialEntity(id: $businessId) {
+      __typename
       id
-      ...BusinessPage
+      ... on Business {
+        ...BusinessPage
+      }
     }
   }
 `;
 
+/** Rendered from the route's loader (`businessLoader`), which runs this query. */
 export const BusinessScreen = (): ReactElement => {
-  const { businessId } = useParams<{ businessId: string }>();
+  const { financialEntity } = useLoaderData() as BusinessScreenQuery;
+  const { revalidate } = useRevalidator();
 
-  // Present when the route's loader ran; `undefined` on a route without one.
-  const loaderData = useLoaderData() as BusinessScreenQuery | undefined;
-
-  // Only fetch if we don't have loader data
-  const [{ data, fetching }, fetchBusiness] = useQuery({
-    query: BusinessScreenDocument,
-    pause: !businessId || !!loaderData,
-    variables: {
-      businessId: businessId ?? '',
-    },
-  });
-
-  // Use loader data if available, otherwise use query data
-  const businessData = loaderData || data;
-  const isLoading = !loaderData && fetching;
-
-  if (isLoading && !businessData?.business) {
-    return <AccounterLoader />;
-  }
-
-  if (!businessId || !businessData?.business) {
+  // The loader has already sent a tax category to its own page; this only narrows the type.
+  if (financialEntity.__typename === 'TaxCategory') {
     return <div>Business not found</div>;
   }
 
-  return <Business data={businessData.business} refetchBusiness={async () => fetchBusiness()} />;
+  // Keyed by the entity, so the tabs' own state (a charges page index, a merge selection) starts
+  // over when the route moves from one business to another.
+  return <Business key={financialEntity.id} data={financialEntity} refetchBusiness={revalidate} />;
 };

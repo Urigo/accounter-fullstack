@@ -1,9 +1,13 @@
 import type { ReactElement } from 'react';
 import { Info } from 'lucide-react';
 import type { Control } from 'react-hook-form';
+import type { MissingChargeInfo } from '../../../../gql/graphql.js';
+import { cn } from '../../../../lib/utils.js';
+import { Button } from '../../../ui/button.js';
 import { FormControl, FormField, FormItem, FormLabel } from '../../../ui/form.js';
 import { Switch } from '../../../ui/switch.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip.js';
+import { missingInfoOptions } from '../constants.js';
 import type { COMPLETENESS_KEYS } from '../counts.js';
 import type { ChargeFilterFormValues } from '../schema.js';
 import { useFilterValue } from '../use-filter-value.js';
@@ -34,6 +38,82 @@ const CHARGE_STATE: ToggleDef[] = [
   },
   { name: 'unbalanced', label: 'Unbalanced Businesses' },
 ];
+
+const EMPTY_MISSING_INFO: MissingChargeInfo[] = [];
+
+const MISSING_INFO_TOOLTIP =
+  'Show charges missing any of the selected, by the same rules as the missing-info marks on each charge';
+
+function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues> }): ReactElement {
+  // Cleared to `undefined` below, like the accountant status buttons.
+  const missingInfo = useFilterValue(control, 'missingInfo') ?? EMPTY_MISSING_INFO;
+  const allSelected = missingInfoOptions.every(option => missingInfo.includes(option.value));
+
+  return (
+    <FormField
+      control={control}
+      name="missingInfo"
+      render={({ field }): ReactElement => (
+        <FormItem className="space-y-2">
+          <div className="flex items-center gap-1.5">
+            <FormLabel className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Missing info
+            </FormLabel>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button type="button" aria-label="About Missing info" className="flex">
+                  <Info className="size-3.5 text-muted-foreground" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-56">
+                <p>{MISSING_INFO_TOOLTIP}</p>
+              </TooltipContent>
+            </Tooltip>
+            {/* One click for the common case: a charge missing anything at all. */}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="ml-auto h-auto p-0 text-xs"
+              onClick={(): void =>
+                field.onChange(
+                  allSelected ? undefined : missingInfoOptions.map(option => option.value),
+                )
+              }
+            >
+              {allSelected ? 'Clear' : 'Select all'}
+            </Button>
+          </div>
+          <FormControl>
+            <div className="flex flex-wrap gap-1.5">
+              {missingInfoOptions.map(option => {
+                const selected = missingInfo.includes(option.value);
+                return (
+                  <Button
+                    key={option.value}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-pressed={selected}
+                    className={cn(selected && 'border-primary bg-accent')}
+                    onClick={(): void => {
+                      const next = selected
+                        ? missingInfo.filter(item => item !== option.value)
+                        : [...missingInfo, option.value];
+                      field.onChange(next.length > 0 ? next : undefined);
+                    }}
+                  >
+                    {option.label}
+                  </Button>
+                );
+              })}
+            </div>
+          </FormControl>
+        </FormItem>
+      )}
+    />
+  );
+}
 
 function ToggleRow({
   control,
@@ -108,6 +188,9 @@ export function CompletenessSection({
             <ToggleRow key={def.name} control={control} def={def} />
           ))}
         </div>
+      </div>
+      <div className="sm:col-span-2">
+        <MissingInfoField control={control} />
       </div>
     </div>
   );

@@ -20,12 +20,16 @@ const taxAdvanceRateSchema = z
 export const adminBusinessUpdateSchema = z
   .object({
     id: z.uuid(),
-    businessRegistrationStartDate: timelessDateSchema.optional(),
+    registrationDate: timelessDateSchema.optional(),
     companyTaxId: z.string().optional(),
     advanceTaxRates: z.array(taxAdvanceRateSchema).optional(),
     taxAdvancesIds: z.array(yearlyIdSchema).optional(),
     socialSecurityEmployerIds: z.array(yearlyIdSchema).optional(),
     withholdingTaxAnnualIds: z.array(yearlyIdSchema).optional(),
+    // Optional text fields: undefined keeps the current value, an empty string clears it.
+    taxAssessingOffice: z.string().trim().optional(),
+    taxRepresentativeName: z.string().trim().optional(),
+    taxRepresentativeLicense: z.string().trim().optional(),
   })
   .strict();
 
@@ -34,3 +38,15 @@ export type AdminBusinessUpdateSchema = z.infer<typeof adminBusinessUpdateSchema
 export const yearlyIdsSchema = z.array(yearlyIdSchema);
 
 export const taxAdvancesRatesSchema = z.array(taxAdvanceRateSchema);
+
+/**
+ * Maps a nullable GraphQL text input to the provider's update value: undefined (field omitted)
+ * keeps the stored value; null or a blank string clears it (stored as NULL); anything else is
+ * stored trimmed.
+ */
+export function toClearableText(value: string | null | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  return value?.trim() ?? '';
+}

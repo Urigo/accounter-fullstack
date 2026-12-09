@@ -3,6 +3,7 @@
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "postUpdateOptions": ["yarnDedupeHighest"],
   "automerge": false,
+  "minimumReleaseAge": "2 days",
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true
@@ -24,6 +25,15 @@
         "ACTION_REPO: (?<depName>[\\w.-]+/[\\w.-]+)\\s+ACTION_SHA: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v\\S+)"
       ],
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "Postgres client image of the prod-copy script, pinned by digest because it handles production credentials and data",
+      "fileMatch": ["^scripts/fetch-prod-db\\.sh$", "^docs/operations/prod-db-local-copy\\.md$"],
+      "matchStrings": [
+        "(?<depName>postgres):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "recreateWhen": "auto",

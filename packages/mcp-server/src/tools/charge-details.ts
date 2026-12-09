@@ -1,11 +1,15 @@
 import { z } from 'zod';
 import type {
+  McpChargeOwnersByFiltersQuery,
+  McpChargeOwnersByFiltersQueryVariables,
+  McpChargeOwnersByIdsQuery,
+  McpChargeOwnersByIdsQueryVariables,
   McpGetChargesByFiltersQuery,
   McpGetChargesByFiltersQueryVariables,
   McpGetChargesQuery,
   McpGetChargesQueryVariables,
 } from '../gql/index.js';
-import { UpstreamError } from '../upstream/graphql-client.js';
+import { UpstreamError, type UpstreamRequestContext } from '../upstream/graphql-client.js';
 import {
   buildChargeFilters,
   chargeFiltersInput,
@@ -41,6 +45,16 @@ import { memberBusinessIdsInput, SCOPE_DESCRIPTION_SUFFIX } from './scope-input.
  * `includeTransactions` / `includeDocuments` let a caller trade nesting for
  * more charges per call. `shapeListResult` still applies the byte budget,
  * dropping whole trailing charges if the payload is too big.
+ *
+ * Each charge is read in its owner's context. Upstream resolves one admin context per request:
+ * for the only business in `x-business-scope`, and for the caller's primary business when the
+ * scope holds several. Several charge fields are computed against it — the ledger count and
+ * status (stored records are loaded for the admin context's owner only, and the ledger is
+ * generated with its settings), the charge type and the total amount's local currency — so a
+ * charge of any other business in a multi-business read came back with no ledger records and an
+ * INVALID ledger whatever its real state. With more than one business in scope the tool therefore
+ * first reads which charges match and who owns each, then reads each owner's charges with the
+ * scope narrowed to that owner: one extra round trip, plus one per owner in the result.
  */
 
 export const GET_CHARGES_TOOL_NAME = 'accounter_get_charges';
@@ -263,6 +277,7 @@ const CHARGES_QUERY_DOCUMENT = /* GraphQL */ `
       id
       name
     }
+    isInvoicePaymentDifferentCurrency
     metadata {
       createdAt
       updatedAt
@@ -373,6 +388,37 @@ const CHARGES_QUERY_DOCUMENT = /* GraphQL */ `
   }
 `;
 
+/**
+ * Which charges a request matches and who owns each — the first step of a multi-business read
+ * (see the header comment). Separate documents, so neither selects anything that depends on the
+ * request's admin context.
+ */
+const CHARGE_OWNERS_BY_IDS_QUERY = /* GraphQL */ `
+  query McpChargeOwnersByIds($chargeIDs: [UUID!]!) {
+    chargesByIDs(chargeIDs: $chargeIDs) {
+      id
+      ownerId
+    }
+  }
+`;
+
+const CHARGE_OWNERS_BY_FILTERS_QUERY = /* GraphQL */ `
+  query McpChargeOwnersByFilters($filters: ChargeFilter, $page: Int!, $limit: Int!) {
+    allCharges(filters: $filters, page: $page, limit: $limit) {
+      nodes {
+        id
+        ownerId
+      }
+      pageInfo {
+        totalPages
+        totalRecords
+        currentPage
+        pageSize
+      }
+    }
+  }
+`;
+
 function isNotFoundByIdUpstreamError(error: unknown): boolean {
   if (!(error instanceof UpstreamError) || error.code !== 'UPSTREAM_ERROR') {
     return false;
@@ -421,6 +467,12 @@ interface NormalizedCharge {
     maxDocumentsDate: string | null;
   };
   tags: Array<{ id: string; name: string }>;
+  /**
+   * The charge's "Invoice-Payment currency difference" switch: its main documents are in one
+   * currency and its main transactions paid them in another. Unset reads as false, as the ledger
+   * reads it.
+   */
+  isInvoicePaymentDifferentCurrency: boolean;
   metadata: Record<string, unknown> | null;
   transactions: NormalizedTransaction[];
   documents: NormalizedDocument[];
@@ -492,6 +544,7 @@ function normalizeCharge(charge: RawCharge): NormalizedCharge {
       maxDocumentsDate: charge.maxDocumentsDate ?? null,
     },
     tags: (charge.tags ?? []).map(tag => ({ id: tag.id, name: tag.name })),
+    isInvoicePaymentDifferentCurrency: charge.isInvoicePaymentDifferentCurrency === true,
     metadata: charge.metadata ? { ...charge.metadata } : null,
     transactions: (charge.transactions ?? []).map(raw =>
       normalizeTransaction(raw as RawTransaction),
@@ -505,60 +558,147 @@ function normalizeCharge(charge: RawCharge): NormalizedCharge {
   };
 }
 
+type ChargesPageInfo = McpGetChargesByFiltersQuery['allCharges']['pageInfo'];
+
+interface FetchedCharges {
+  rawCharges: readonly RawCharge[];
+  /** Set for a filtered request only; a by-id request is not paginated. */
+  pageInfo: ChargesPageInfo | null;
+}
+
+/** Upstream `chargesByIDs` throws for any missing id; read that as "none found". */
+function emptyWhenNotFound(error: unknown): { chargesByIDs: [] } {
+  if (isNotFoundByIdUpstreamError(error)) {
+    return { chargesByIDs: [] };
+  }
+  throw error;
+}
+
+async function fetchChargesByIds(
+  chargeIds: readonly string[],
+  input: GetChargesInput,
+  context: ToolExecutionContext,
+  upstream: UpstreamRequestContext,
+): Promise<readonly RawCharge[]> {
+  const data = await context.client
+    .query<McpGetChargesQuery>(
+      {
+        query: CHARGES_QUERY_DOCUMENT,
+        operationName: 'McpGetCharges',
+        variables: {
+          chargeIDs: [...chargeIds],
+          includeTransactions: input.includeTransactions,
+          includeDocuments: input.includeDocuments,
+          includeSecurities: input.includeSecurities,
+        } satisfies McpGetChargesQueryVariables,
+      },
+      upstream,
+    )
+    // Normalizing the not-found condition to an empty result gives callers consistent read
+    // semantics for out-of-scope or unknown ids.
+    .catch(emptyWhenNotFound);
+  return data.chargesByIDs;
+}
+
+/** One business in scope: one read, in that business's own context. */
+async function fetchInScope(
+  input: GetChargesInput,
+  context: ToolExecutionContext,
+  usingIds: boolean,
+): Promise<FetchedCharges> {
+  if (usingIds) {
+    return {
+      rawCharges: await fetchChargesByIds(input.chargeIds!, input, context, context.upstream),
+      pageInfo: null,
+    };
+  }
+  const data = await context.client.query<McpGetChargesByFiltersQuery>(
+    {
+      query: CHARGES_QUERY_DOCUMENT,
+      operationName: 'McpGetChargesByFilters',
+      variables: {
+        filters: buildChargeFilters(input.filters ?? {}, context.readScope.memberBusinessIds),
+        // Upstream `allCharges` pages are 0-based (`OFFSET page * limit`),
+        // so translate the 1-based input page here.
+        page: input.page - 1,
+        limit: input.pageSize,
+        includeTransactions: input.includeTransactions,
+        includeDocuments: input.includeDocuments,
+        includeSecurities: input.includeSecurities,
+      } satisfies McpGetChargesByFiltersQueryVariables,
+    },
+    context.upstream,
+  );
+  return { rawCharges: data.allCharges.nodes, pageInfo: data.allCharges.pageInfo };
+}
+
+/**
+ * Several businesses in scope: find the charges and their owners with the whole scope, then read
+ * each owner's charges with the scope narrowed to that owner, so every charge is resolved in its
+ * own owner's context (see the header comment). The result keeps the first read's order.
+ */
+async function fetchPerOwner(
+  input: GetChargesInput,
+  context: ToolExecutionContext,
+  usingIds: boolean,
+): Promise<FetchedCharges> {
+  let refs: ReadonlyArray<{ id: string; ownerId: string }>;
+  let pageInfo: ChargesPageInfo | null = null;
+  if (usingIds) {
+    const data = await context.client
+      .query<McpChargeOwnersByIdsQuery>(
+        {
+          query: CHARGE_OWNERS_BY_IDS_QUERY,
+          variables: { chargeIDs: input.chargeIds! } satisfies McpChargeOwnersByIdsQueryVariables,
+        },
+        context.upstream,
+      )
+      .catch(emptyWhenNotFound);
+    refs = data.chargesByIDs;
+  } else {
+    const data = await context.client.query<McpChargeOwnersByFiltersQuery>(
+      {
+        query: CHARGE_OWNERS_BY_FILTERS_QUERY,
+        variables: {
+          filters: buildChargeFilters(input.filters ?? {}, context.readScope.memberBusinessIds),
+          page: input.page - 1,
+          limit: input.pageSize,
+        } satisfies McpChargeOwnersByFiltersQueryVariables,
+      },
+      context.upstream,
+    );
+    refs = data.allCharges.nodes;
+    pageInfo = data.allCharges.pageInfo;
+  }
+
+  const scopeIds = new Set(context.readScope.memberBusinessIds);
+  const idsByOwner = new Map<string, string[]>();
+  for (const ref of refs) {
+    // Defense in depth, as below: an owner outside the read scope is never read for.
+    if (!scopeIds.has(ref.ownerId)) continue;
+    const ids = idsByOwner.get(ref.ownerId) ?? [];
+    ids.push(ref.id);
+    idsByOwner.set(ref.ownerId, ids);
+  }
+
+  const perOwner = await Promise.all(
+    [...idsByOwner].map(([ownerId, ids]) =>
+      fetchChargesByIds(ids, input, context, { ...context.upstream, businessScope: [ownerId] }),
+    ),
+  );
+  const byId = new Map(perOwner.flat().map(charge => [charge.id, charge]));
+  return { rawCharges: refs.flatMap(ref => byId.get(ref.id) ?? []), pageInfo };
+}
+
 async function handler(input: GetChargesInput, context: ToolExecutionContext): Promise<ToolResult> {
   const hasChargeIds = input.chargeIds !== undefined && input.chargeIds.length > 0;
   const hasFilters = hasAnyChargeFilter(input.filters);
   const usingIds = hasChargeIds && !hasFilters;
 
-  const byIdsData = usingIds
-    ? await context.client
-        .query<McpGetChargesQuery>(
-          {
-            query: CHARGES_QUERY_DOCUMENT,
-            operationName: 'McpGetCharges',
-            variables: {
-              chargeIDs: input.chargeIds!,
-              includeTransactions: input.includeTransactions,
-              includeDocuments: input.includeDocuments,
-              includeSecurities: input.includeSecurities,
-            } satisfies McpGetChargesQueryVariables,
-          },
-          context.upstream,
-        )
-        .catch(error => {
-          // Upstream `chargesByIDs` throws for any missing id. Normalize this
-          // specific not-found condition to an empty success result so callers
-          // get consistent read semantics for out-of-scope/unknown ids.
-          if (isNotFoundByIdUpstreamError(error)) {
-            return { chargesByIDs: [] } satisfies McpGetChargesQuery;
-          }
-          throw error;
-        })
-    : null;
-
-  const filteredData = usingIds
-    ? null
-    : await context.client.query<McpGetChargesByFiltersQuery>(
-        {
-          query: CHARGES_QUERY_DOCUMENT,
-          operationName: 'McpGetChargesByFilters',
-          variables: {
-            filters: buildChargeFilters(input.filters ?? {}, context.readScope.memberBusinessIds),
-            // Upstream `allCharges` is 0-based (it slices `[page * limit, …]`),
-            // so translate the 1-based input page here.
-            page: input.page - 1,
-            limit: input.pageSize,
-            includeTransactions: input.includeTransactions,
-            includeDocuments: input.includeDocuments,
-            includeSecurities: input.includeSecurities,
-          } satisfies McpGetChargesByFiltersQueryVariables,
-        },
-        context.upstream,
-      );
-
-  const rawCharges = usingIds
-    ? (byIdsData?.chargesByIDs ?? [])
-    : (filteredData?.allCharges.nodes ?? []);
+  const { rawCharges, pageInfo } =
+    context.readScope.memberBusinessIds.length > 1
+      ? await fetchPerOwner(input, context, usingIds)
+      : await fetchInScope(input, context, usingIds);
   const requestedChargeIds = hasChargeIds ? new Set(input.chargeIds) : null;
 
   const scopeIds = new Set(context.readScope.memberBusinessIds);
@@ -578,11 +718,10 @@ async function handler(input: GetChargesInput, context: ToolExecutionContext): P
       ? 0
       : usingIds || hasChargeIds
         ? charges.length
-        : (filteredData?.allCharges.pageInfo.totalRecords ?? charges.length);
+        : (pageInfo?.totalRecords ?? charges.length);
 
   // Only a filtered request is paginated; a by-id request returns exactly the
   // ids asked for, so reporting a page over it would be meaningless.
-  const pageInfo = usingIds ? null : filteredData?.allCharges.pageInfo;
   const pagination = pageInfo
     ? {
         // Reported from the request, not the response: upstream `allCharges`
@@ -616,7 +755,7 @@ async function handler(input: GetChargesInput, context: ToolExecutionContext): P
 export const getChargesTool: ToolDefinition<typeof getChargesInput> = {
   name: GET_CHARGES_TOOL_NAME,
   description:
-    'Fetch charges by id and/or by filters (all ChargeFilter fields), with full detail: owner, counterparty, amounts (`totalAmount`, `vat`, `withholdingTax`), a nested `dates` object, `tags`, `metadata` counts and `chargeType`. Linked transactions and documents are opt-in via `includeTransactions` / `includeDocuments`, and for a foreign-securities charge the security traded and the portfolio executions behind it are opt-in via `includeSecurities` (each reporting a `securityBusinessId` that accounter_list_security_holdings and accounter_get_security_executions accept). Read-only. ' +
+    'Fetch charges by id and/or by filters (all ChargeFilter fields), with full detail: owner, counterparty, amounts (`totalAmount`, `vat`, `withholdingTax`), a nested `dates` object, `tags`, `metadata` counts, `chargeType` and `isInvoicePaymentDifferentCurrency` (the "Invoice-Payment currency difference" switch; filter on it with `withInvoicePaymentCurrencyDiff`). Linked transactions and documents are opt-in via `includeTransactions` / `includeDocuments`, and for a foreign-securities charge the security traded and the portfolio executions behind it are opt-in via `includeSecurities` (each reporting a `securityBusinessId` that accounter_list_security_holdings and accounter_get_security_executions accept). Read-only. With more than one business in scope, each charge is read in its own owner’s context — its `metadata.ledgerCount` and `metadata.invalidLedger`, `chargeType` and amounts depend on it — at the cost of an extra round trip; `metadata.invalidLedger` (VALID, DIFF or INVALID) is the ledger status the Accounter UI shows. ' +
     resultEnvelopeDescription('charges') +
     ' ' +
     SCOPE_DESCRIPTION_SUFFIX,

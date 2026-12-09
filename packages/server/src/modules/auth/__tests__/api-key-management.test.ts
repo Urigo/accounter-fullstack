@@ -1,5 +1,6 @@
 import { GraphQLError, GraphQLResolveInfo } from 'graphql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLogWriter } from '../../../observability/log.js';
 import { ApiKeysProvider } from '../providers/api-keys.provider.js';
 import { apiKeysResolvers } from '../resolvers/api-keys.resolver.js';
 
@@ -161,6 +162,62 @@ describe('API key management', () => {
     await expect(listApiKeysResolver({}, {}, createContext(), mockInfo)).rejects.toSatisfy(error => {
       return error instanceof GraphQLError && error.extensions?.code === 'API_KEY_LIST_FAILED';
     });
+  });
+
+  it('explains a known constraint violation and logs the original error', async () => {
+    const lines: string[] = [];
+    setLogWriter(line => lines.push(line));
+    const fkError = Object.assign(
+      new Error(
+        'insert or update on table "audit_logs" violates foreign key constraint "audit_logs_user_business_fkey"',
+      ),
+      { code: '23503', constraint: 'audit_logs_user_business_fkey' },
+    );
+    mockDb.query.mockRejectedValueOnce(fkError);
+
+    try {
+      await expect(
+        revokeApiKeyResolver({}, { id: 'key-1' }, createContext(), mockInfo),
+      ).rejects.toSatisfy(
+        error =>
+          error instanceof GraphQLError &&
+          error.extensions?.code === 'API_KEY_REVOCATION_FAILED' &&
+          error.message ===
+            'Failed to revoke API key: your user is not a member of the selected business',
+      );
+      const record = JSON.parse(lines.at(-1) ?? '{}');
+      expect(record).toMatchObject({
+        level: 'error',
+        msg: 'api-key-revoke-failed',
+        constraint: 'audit_logs_user_business_fkey',
+        error: { code: '23503' },
+      });
+    } finally {
+      setLogWriter();
+    }
+  });
+
+  it('keeps internals out of the message for unrecognized failures', async () => {
+    setLogWriter(() => {});
+    mockDb.query.mockRejectedValueOnce(new Error('connection to 10.0.0.1 refused'));
+
+    try {
+      await expect(listApiKeysResolver({}, {}, createContext(), mockInfo)).rejects.toSatisfy(
+        error =>
+          error instanceof GraphQLError &&
+          error.message === 'Failed to list API keys: an unexpected server error occurred',
+      );
+    } finally {
+      setLogWriter();
+    }
+  });
+
+  it('passes GraphQL errors through unchanged', async () => {
+    mockAuthProvider.getAuthContext.mockResolvedValueOnce(null);
+
+    await expect(listApiKeysResolver({}, {}, createContext(), mockInfo)).rejects.toSatisfy(
+      error => error instanceof GraphQLError && error.extensions?.code === 'UNAUTHENTICATED',
+    );
   });
 
   it('revokeApiKey wraps unexpected failures', async () => {

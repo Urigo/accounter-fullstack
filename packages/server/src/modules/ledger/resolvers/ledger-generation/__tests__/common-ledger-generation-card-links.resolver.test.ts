@@ -9,6 +9,8 @@ import {
   getChargeDocumentsMeta,
 } from '../../../../charges/helpers/common.helper.js';
 import type { IGetChargesByIdsResult } from '../../../../charges/types.js';
+import { DepreciationDisposalsProvider } from '../../../../depreciation/providers/depreciation-disposals.provider.js';
+import { DepreciationProvider } from '../../../../depreciation/providers/depreciation.provider.js';
 import { ExchangeProvider } from '../../../../exchange-rates/providers/exchange.provider.js';
 import { FinancialAccountsProvider } from '../../../../financial-accounts/providers/financial-accounts.provider.js';
 import { BusinessesProvider } from '../../../../financial-entities/providers/businesses.provider.js';
@@ -238,6 +240,11 @@ function makeInjector(options: {
         },
       ],
       [MiscExpensesProvider, { getExpensesByChargeIdLoader: { load: async () => [] } }],
+      [DepreciationDisposalsProvider, { getDisposalsByChargeIdLoader: { load: async () => [] } }],
+      [
+        DepreciationProvider,
+        { getDepreciationRecordsByChargeIdLoader: { load: async () => [] } },
+      ],
       [FinancialEntitiesProvider, makeFinancialEntitiesProvider([ISSUER_ID])],
     ]),
   );

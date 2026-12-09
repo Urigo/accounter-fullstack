@@ -77,12 +77,15 @@ export const getVatRecords = async (
     const fromDate = filters?.monthDate ? startOfTimelessMonth(filters.monthDate) : undefined;
     const toDate = filters?.monthDate ? endOfTimelessMonth(filters.monthDate) : undefined;
 
-    // get all documents by date filters
+    // get the issuer's documents by date filters. The owner filter is required, not redundant:
+    // RLS lets a request read every business in its scope, so without it a member of several
+    // businesses would get the other businesses' documents, whose charges are never loaded below.
     const relevantDocumentsPromise = injector
       .get(DocumentsProvider)
       .getDocumentsByFilters({
         fromVatDate: fromDate,
         toVatDate: toDate,
+        ownerIDs: reportIssuerId ? [reportIssuerId] : undefined,
       })
       .then(documents =>
         documents.filter(doc => {
@@ -144,9 +147,11 @@ export const getVatRecords = async (
       }),
     );
 
+    const excludedChargeIDs = new Set<string>();
     docsCharges = extendedCharges.filter(charge => {
       for (const businessId of charge.allBusinessIds) {
         if (vatReportExcludedBusinessNames.includes(businessId)) {
+          excludedChargeIDs.add(charge.id);
           return false;
         }
       }
@@ -158,6 +163,11 @@ export const getVatRecords = async (
     const includedChargeIDs = new Set<string>();
 
     relevantDocuments.map(doc => {
+      // a charge involving a business excluded from the VAT report takes its documents out too
+      if (doc.charge_id && excludedChargeIDs.has(doc.charge_id)) {
+        return;
+      }
+
       // filter charge linked to document
       const charge = docsCharges.find(charge => charge.id === doc.charge_id);
       if (!charge) {

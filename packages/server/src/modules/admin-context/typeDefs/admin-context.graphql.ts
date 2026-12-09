@@ -97,7 +97,11 @@ export default gql`
     rndDepreciationExpensesTaxCategoryId: UUID
     gnmDepreciationExpensesTaxCategoryId: UUID
     marketingDepreciationExpensesTaxCategoryId: UUID
+    depreciationDisposalGainTaxCategoryId: UUID
+    depreciationDisposalLossTaxCategoryId: UUID
+    depreciationCorrectionTaxCategoryId: UUID
     bankDepositInterestIncomeTaxCategoryId: UUID
+    bankDepositWithholdingTaxCategoryId: UUID
     businessTripTaxCategoryId: UUID
     businessTripTagId: UUID
     expensesToPayTaxCategoryId: UUID
@@ -126,6 +130,7 @@ export default gql`
     calBusinessId: UUID
     otsarHahayalCreditCardBusinessId: UUID
     etanaBusinessId: UUID
+    payoneerBusinessId: UUID
     krakenBusinessId: UUID
     etherscanBusinessId: UUID
     swiftBusinessId: UUID
@@ -140,6 +145,7 @@ export default gql`
       @deprecated(
         reason: "Use updateSecuritiesContext with the FOREIGN_SECURITIES_FEES tax category"
       )
+    " The date the business started. The same date as AdminBusiness.registrationDate: setting one sets the other "
     dateEstablished: TimelessDate
     initialAccounterYear: Int
   }
@@ -173,7 +179,13 @@ export default gql`
     rndDepreciationExpensesTaxCategory: TaxCategory
     gnmDepreciationExpensesTaxCategory: TaxCategory
     marketingDepreciationExpensesTaxCategory: TaxCategory
+    depreciationDisposalGainTaxCategory: TaxCategory
+    depreciationDisposalLossTaxCategory: TaxCategory
+    " Ordinary income from cost refunds of depreciated assets (the depreciation they reverse) "
+    depreciationCorrectionTaxCategory: TaxCategory
     bankDepositInterestIncomeTaxCategory: TaxCategory
+    " Withholding tax receivable for tax the bank withholds on deposit interest "
+    bankDepositWithholdingTaxCategory: TaxCategory
     businessTripTaxCategory: TaxCategory
     businessTripTag: Tag
     expensesToPayTaxCategory: TaxCategory!
@@ -202,6 +214,7 @@ export default gql`
     calBusiness: Business
     otsarHahayalCreditCardBusiness: Business
     etanaBusiness: Business
+    payoneerBusiness: Business
     krakenBusiness: Business
     etherscanBusiness: Business
     swiftBusiness: Business
@@ -217,6 +230,7 @@ export default gql`
         reason: "Use the FOREIGN_SECURITIES_FEES entry of securitiesContext.taxCategories"
       )
     securitiesContext: SecuritiesContext!
+    " The date the business started. The same date as AdminBusiness.registrationDate "
     dateEstablished: TimelessDate
     initialAccounterYear: Int
   }

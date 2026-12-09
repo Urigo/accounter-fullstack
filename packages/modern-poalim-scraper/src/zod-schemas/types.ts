@@ -16,3 +16,16 @@ export type {
   HapoalimSecuritiesTransactions,
   PoalimSecurityTransaction,
 } from './hapoalim-securities-transactions-schema.js';
+export type {
+  HapoalimDepositsTaxCollection,
+  PoalimDepositTaxEvent,
+} from './hapoalim-deposits-tax-collection-schema.js';
+export type {
+  HapoalimForeignTransferOrders,
+  HapoalimForeignTransferOrderSummary,
+} from './hapoalim-foreign-transfer-orders-schema.js';
+export type { HapoalimForeignTransferOrder } from './hapoalim-foreign-transfer-order-schema.js';
+export type {
+  HapoalimForeignTransferBeneficiaries,
+  HapoalimForeignTransferBeneficiary,
+} from './hapoalim-foreign-transfer-beneficiaries-schema.js';

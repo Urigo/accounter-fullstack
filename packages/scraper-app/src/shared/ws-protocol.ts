@@ -28,11 +28,36 @@ export const OtpSubmitSchema = z.object({
 
 export type OtpSubmitMessage = z.infer<typeof OtpSubmitSchema>;
 
+/** "Check again" on a task paused for accounts: re-reads the Accounts tab and Accounter. */
+export const AccountsRecheckSchema = z.object({
+  type: z.literal('accounts-recheck'),
+  sourceId: z.string(),
+});
+
+/** Gives up on a task paused for accounts; it ends blocked, or failed with the missing ones. */
+export const AccountsCancelSchema = z.object({
+  type: z.literal('accounts-cancel'),
+  sourceId: z.string(),
+});
+
+/**
+ * The answer to `task-restatements-pending`: the restated transactions to update. Those left out
+ * are skipped, and offered again on the next scrape; an empty list skips them all.
+ */
+export const RestatementsSubmitSchema = z.object({
+  type: z.literal('restatements-submit'),
+  sourceId: z.string(),
+  updateIds: z.array(z.string()),
+});
+
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   CancelScrapeSchema,
   PingSchema,
   RunStartSchema,
   OtpSubmitSchema,
+  AccountsRecheckSchema,
+  AccountsCancelSchema,
+  RestatementsSubmitSchema,
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
@@ -87,6 +112,8 @@ const ChangedTransactionSchema = z.object({
   changedFields: z.array(ChangedFieldSchema),
 });
 
+export type ChangedTransaction = z.infer<typeof ChangedTransactionSchema>;
+
 export const TaskDoneSchema = z.object({
   type: z.literal('task-done'),
   sourceId: z.string(),
@@ -99,13 +126,73 @@ export const TaskDoneSchema = z.object({
 
 export type TaskDoneMessage = z.infer<typeof TaskDoneSchema>;
 
+/**
+ * Why the server refused an account (`ACCOUNT_NOT_SET_UP`): it isn't in Accounter at all, it is
+ * there without bank details, or its bank details name another bank or branch.
+ */
+export const MissingAccountReasonSchema = z.enum([
+  'NOT_SET_UP',
+  'NO_BANK_DETAILS',
+  'BANK_BRANCH_MISMATCH',
+]);
+
+export type MissingAccountReason = z.infer<typeof MissingAccountReasonSchema>;
+
+/**
+ * An account or card the Accounter server refused an upload for because it isn't set up there
+ * (`ACCOUNT_NOT_SET_UP`), with what the scraper knows to fill in Accounter's "New Account" form.
+ */
+export const MissingAccountSchema = z.object({
+  type: z.enum(['BANK_ACCOUNT', 'CREDIT_CARD']),
+  /** Exactly as the server looks it up, so the account must be created with this number. */
+  number: z.string(),
+  bankNumber: z.number().nullable(),
+  branchNumber: z.number().nullable(),
+  /** Currencies seen on its transactions; each needs a tax category in Accounter. */
+  currencies: z.array(z.string()),
+  suggestedName: z.string(),
+  /** Only `NOT_SET_UP` is fixed by creating the account; the others by editing its bank details. */
+  reason: MissingAccountReasonSchema,
+  /** For `BANK_BRANCH_MISMATCH`: the bank details the account is set up with in Accounter. */
+  setUpAs: z.array(z.object({ bankNumber: z.number(), branchNumber: z.number() })).optional(),
+});
+
+export type MissingAccount = z.infer<typeof MissingAccountSchema>;
+
+/**
+ * Whether two refused accounts are the same one: the same type and number, and the same bank and
+ * branch where both name them. A number can be set up at more than one branch (Poalim, Discount),
+ * and each of those needs its own fix; an upload that names no branch matches any.
+ */
+export function isSameMissingAccount(a: MissingAccount, b: MissingAccount): boolean {
+  const agree = (x: number | null, y: number | null) => x === null || y === null || x === y;
+  return (
+    a.type === b.type &&
+    a.number === b.number &&
+    agree(a.bankNumber, b.bankNumber) &&
+    agree(a.branchNumber, b.branchNumber)
+  );
+}
+
+export const MissingAccountsSchema = z.object({
+  /** The business the API key uploads for, which the accounts belong to. */
+  businessId: z.string(),
+  accounts: z.array(MissingAccountSchema).min(1),
+});
+
+export type MissingAccounts = z.infer<typeof MissingAccountsSchema>;
+
 export const TaskErrorSchema = z.object({
   type: z.literal('task-error'),
   sourceId: z.string(),
+  /** What went wrong, in one plain sentence (or the server's own answer, for an upload error). */
   message: z.string(),
-  stack: z.string().optional(),
-  /** Human-readable supporting lines (error code, server hint), shown instead of the stack. */
+  /** The original error in full (message, call log, stack), for the developer console only. */
+  technical: z.string().optional(),
+  /** Human-readable supporting lines (error code, server hint), shown with the message. */
   details: z.string().optional(),
+  /** Set when the upload was refused for accounts that aren't set up in Accounter. */
+  missingAccounts: MissingAccountsSchema.optional(),
 });
 
 export type TaskErrorMessage = z.infer<typeof TaskErrorSchema>;
@@ -118,6 +205,47 @@ export const TaskBlockedSchema = z.object({
 });
 
 export type TaskBlockedMessage = z.infer<typeof TaskBlockedSchema>;
+
+/**
+ * The task stopped as soon as it found accounts that need the user, and waits with its browser
+ * session open: accounts to approve in the Accounts tab, accounts to create in Accounter, or
+ * both. `accounts-recheck` looks again; `accounts-cancel` gives up.
+ */
+export const TaskAccountsPendingSchema = z.object({
+  type: z.literal('task-accounts-pending'),
+  sourceId: z.string(),
+  /** Not approved in the Accounts tab yet. */
+  unknownAccounts: z.array(z.string()),
+  /** Approved, but not set up in Accounter, so their upload would be refused. */
+  missingAccounts: MissingAccountsSchema.optional(),
+});
+
+export type TaskAccountsPendingMessage = z.infer<typeof TaskAccountsPendingSchema>;
+
+/** A check found everything resolved: the paused task carries on. */
+export const TaskAccountsResolvedSchema = z.object({
+  type: z.literal('task-accounts-resolved'),
+  sourceId: z.string(),
+});
+
+/**
+ * The bank restated transactions Accounter already has (a new date, name or notes), and the task
+ * waits for the user to choose which to update: `restatements-submit` answers. Each entry is the
+ * stored transaction's id with the fields an update would change.
+ */
+export const TaskRestatementsPendingSchema = z.object({
+  type: z.literal('task-restatements-pending'),
+  sourceId: z.string(),
+  restatements: z.array(ChangedTransactionSchema),
+});
+
+export type TaskRestatementsPendingMessage = z.infer<typeof TaskRestatementsPendingSchema>;
+
+/** The user answered, or the wait ended: the paused task carries on. */
+export const TaskRestatementsResolvedSchema = z.object({
+  type: z.literal('task-restatements-resolved'),
+  sourceId: z.string(),
+});
 
 export const OtpRequiredSchema = z.object({
   type: z.literal('otp-required'),
@@ -186,7 +314,8 @@ export const TaskAccountsFoundSchema = z.object({
   accounts: z.array(
     z.object({
       accountNumber: z.string(),
-      branchNumber: z.number(),
+      /** `null` when the bank gives none to read (some Leumi accounts). */
+      branchNumber: z.number().nullable(),
       bankNumber: z.number(),
     }),
   ),
@@ -199,18 +328,30 @@ export const TaskAccountVaultCheckedSchema = z.object({
   status: z.enum(['accepted', 'ignored', 'blocked', 'unknown']),
 });
 
+/** The per-account data kinds a scrape fetches and uploads, one task-row cell each. */
+export const TxnTypeSchema = z.enum([
+  'ils',
+  'foreign',
+  'swift',
+  'transferOrders',
+  'securitiesInfo',
+  'securitiesTransactions',
+  'depositTaxEvents',
+]);
+export type TxnType = z.infer<typeof TxnTypeSchema>;
+
 export const TaskAccountTxnsFetchingSchema = z.object({
   type: z.literal('task-account-txns-fetching'),
   sourceId: z.string(),
   accountId: z.string(),
-  txnType: z.enum(['ils', 'foreign', 'swift', 'securitiesInfo', 'securitiesTransactions']),
+  txnType: TxnTypeSchema,
 });
 
 export const TaskAccountTxnsUploadingSchema = z.object({
   type: z.literal('task-account-txns-uploading'),
   sourceId: z.string(),
   accountId: z.string(),
-  txnType: z.enum(['ils', 'foreign', 'swift', 'securitiesInfo', 'securitiesTransactions']),
+  txnType: TxnTypeSchema,
   count: z.number(),
 });
 
@@ -218,7 +359,7 @@ export const TaskAccountTxnsDoneSchema = z.object({
   type: z.literal('task-account-txns-done'),
   sourceId: z.string(),
   accountId: z.string(),
-  txnType: z.enum(['ils', 'foreign', 'swift', 'securitiesInfo', 'securitiesTransactions']),
+  txnType: TxnTypeSchema,
   inserted: z.number(),
   skipped: z.number(),
 });
@@ -232,7 +373,7 @@ export const TaskAccountWarningSchema = z.object({
   type: z.literal('task-account-warning'),
   sourceId: z.string(),
   accountId: z.string(),
-  txnType: z.enum(['ils', 'foreign', 'swift', 'securitiesInfo', 'securitiesTransactions']),
+  txnType: TxnTypeSchema,
   message: z.string(),
 });
 
@@ -245,6 +386,10 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TaskDoneSchema,
   TaskErrorSchema,
   TaskBlockedSchema,
+  TaskAccountsPendingSchema,
+  TaskAccountsResolvedSchema,
+  TaskRestatementsPendingSchema,
+  TaskRestatementsResolvedSchema,
   OtpRequiredSchema,
   RunCompleteSchema,
   RunErrorSchema,

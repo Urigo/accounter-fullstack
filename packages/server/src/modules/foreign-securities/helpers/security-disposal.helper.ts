@@ -1,5 +1,4 @@
 import { Currency, SecurityTradeType } from '../../../shared/enums.js';
-import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { SecurityExecutionRow } from '../types.js';
 import { executionAmountInCurrency } from './match-security-executions.helper.js';
 import { TRANSFER_PAIRING_WINDOW_DAYS, type FifoCostBasis } from './security-cost-basis.helper.js';
@@ -20,7 +19,7 @@ import {
  * - local (ILS) PnL     = F × R_s − C × R_lot = price PnL + rate PnL
  *
  * Which rates go in depends on the question. The ledger counts the sale at the rate its cash leg
- * was booked at and each lot at the rate the securities account carries it at; a tax computation
+ * was booked at and each lot at the rate it was bought at; a tax computation
  * counts both at the representative rate of their trade dates; the bank cross-check, at the bank's
  * own rates.
  */
@@ -99,32 +98,6 @@ export function calculateDisposalPnL(params: {
   };
 }
 
-/**
- * The last revaluation of the securities account a lot was held over: the latest revaluation on or
- * after the day the lot's cost was booked and before the disposal. It moved the lot's local
- * carrying value to that day's rate; with none (null), the lot is still carried at the rate it was
- * booked at.
- *
- * Read from the revaluations actually booked rather than assumed from the calendar, so a year whose
- * revaluation was never booked leaves the lot where it was. One booked after the disposal's ledger
- * was generated is only seen once that ledger is regenerated.
- *
- * Both dates are ledger (invoice) dates, not rate dates, since that is what a revaluation decides
- * by whether it counted a record: `bookedOn` is the invoice date of the record that booked the lot,
- * `disposedOn` the disposal entry's.
- */
-export function lastRevaluationOver(
-  bookedOn: TimelessDateString,
-  disposedOn: TimelessDateString,
-  revaluationDates: readonly TimelessDateString[],
-): TimelessDateString | null {
-  return revaluationDates.reduce<TimelessDateString | null>(
-    (latest, date) =>
-      date >= bookedOn && date < disposedOn && (!latest || date > latest) ? date : latest,
-    null,
-  );
-}
-
 function toNumber(value: string | null | undefined): number {
   const amount = Number(value ?? 0);
   return Number.isFinite(amount) ? amount : 0;
@@ -185,8 +158,8 @@ export type BankProfitLossMismatch = {
 /**
  * Where a disposal's PnL, worked out at the bank's own rates, disagrees with the bank's report:
  * - its nominal PnL in shekels is the local PnL;
- * - its linkage is the rate PnL with the sign turned: the bank reports it on the cost side, as
- *   what the shekel's moves added to the cost;
+ * - its linkage is the rate PnL, sign included: what the exchange rate's move added to the lots'
+ *   cost, C × (R_s − R_lot) — the inflationary amount its real PnL takes off its nominal one;
  * - its real PnL is the individual's under s.88 (`lowerOfTwo`).
  *
  * Whether the bank deducts the trade's commissions is not known, so a figure that matches with them
@@ -222,8 +195,8 @@ export function compareWithBankProfitLoss(params: {
   if (nominal != null && !matches(deduction => pnl.localPnL - deduction, nominal)) {
     mismatches.push({ field: 'NOMINAL', ours: pnl.localPnL, bank: nominal });
   }
-  if (isForeign && linkage != null && !matches(() => pnl.ratePnL, -linkage)) {
-    mismatches.push({ field: 'RATE', ours: pnl.ratePnL, bank: -linkage });
+  if (isForeign && linkage != null && !matches(() => pnl.ratePnL, linkage)) {
+    mismatches.push({ field: 'RATE', ours: pnl.ratePnL, bank: linkage });
   }
   if (
     isForeign &&

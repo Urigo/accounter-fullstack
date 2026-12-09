@@ -3,6 +3,8 @@ import type { Currency, FinancialAccountType } from '@/gql/graphql.js';
 export interface CurrencyTaxCategory {
   currency: Currency;
   taxCategory: { id: string; name: string };
+  /** Securities accounts only: the tax category of non-tradable (לא סחיר) holdings */
+  nonTradableTaxCategory?: { id: string; name: string } | null;
 }
 
 export interface FinancialAccount {

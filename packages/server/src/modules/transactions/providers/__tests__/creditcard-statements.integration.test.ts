@@ -83,7 +83,13 @@ function createInjector(ownerId = OWNER_ID): Injector {
     [CreditCardStatementsProvider, statements],
     [CreditCardTransactionsProvider, transactions],
     [FinancialCreditCardAccountsProvider, new FinancialCreditCardAccountsProvider(db)],
-    [ChargesProvider, { getChargeByIdLoader: { load: async (id: string) => ({ id }) } }],
+    [
+      ChargesProvider,
+      {
+        getChargeByIdLoader: { load: async (id: string) => ({ id }) },
+        getMissingInfoByChargeIdLoader: { clear: () => undefined },
+      },
+    ],
   ]);
   return {
     get: (token: unknown) => {

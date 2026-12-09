@@ -26,9 +26,20 @@ export const PoalimAccountSchema = z.object({
     .object({
       isBusinessAccount: z.boolean().optional(),
       fetchSecurities: z.boolean().optional(),
+      fetchDepositsTaxEvents: z.boolean().optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedAccountNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedBranchNumbers: z.array(z.string()).optional(),
+      /**
+       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * An entry no known account matches stays until Poalim lists that account.
+       */
       ignoredAccountNumbers: z.array(z.string()).optional(),
+      /**
+       * @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`).
+       * An entry no known account matches stays until Poalim lists that account.
+       */
       ignoredBranchNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -50,8 +61,11 @@ export const IsracardAmexAccountSchema = z.object({
   last6Digits: z.string(),
   options: z
     .object({
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Ported from `scraper-local-app` and kept so saving a source keeps it; nothing reads it. */
       cardNumberMapping: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
@@ -65,7 +79,9 @@ export const CalAccountSchema = z.object({
   last4Digits: z.string(),
   options: z
     .object({
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -78,7 +94,9 @@ export const MaxAccountSchema = z.object({
   password: z.string(),
   options: z
     .object({
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       acceptedCardNumbers: z.array(z.string()).optional(),
+      /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
     })
     .optional(),
@@ -91,9 +109,35 @@ export const OtsarHahayalAccountSchema = z.object({
   password: z.string(),
 });
 
+export const LeumiAccountSchema = z.object({
+  id: z.string(),
+  nickname: z.string().optional(),
+  username: z.string(),
+  password: z.string(),
+});
+
+/**
+ * Payoneer sign-in. The email and password are filled in for the person, who completes the
+ * verification Payoneer asks for in the browser window the run opens.
+ *
+ * `profileDir`, when set, is a folder the run keeps its browser profile in, so Payoneer can
+ * recognise the device next time instead of asking for every check again. Unlike the vault it
+ * is not encrypted: it holds the Payoneer session's cookies. Saving a source stores it as an
+ * absolute path outside this checkout (`checkProfileDir`); the schema itself accepts any string,
+ * so a vault saved before that check still opens, and the run refuses such a folder instead.
+ */
+export const PayoneerAccountSchema = z.object({
+  id: z.string(),
+  nickname: z.string().optional(),
+  username: z.string(),
+  password: z.string(),
+  profileDir: z.string().optional(),
+});
+
 export const SettingsSchema = z.object({
   showBrowser: z.boolean().default(false),
-  fetchBankOfIsraelRates: z.boolean().default(true),
+  // `fetchBankOfIsraelRates` was dropped when the server took over the BOI exchange-rates sync;
+  // old vaults still holding it parse, since `z.object` strips unknown keys.
   concurrentScraping: z.boolean().default(false),
   defaultDateRangeMonths: z.number().int().positive().default(3),
   // Run history is kept in memory for the session; writing it to `historyFilePath` is opt-in.
@@ -102,6 +146,14 @@ export const SettingsSchema = z.object({
   historyFilePath: z.string().default('./history.json'),
   serverUrl: z.string().optional(),
   apiKey: z.string().optional(),
+  /**
+   * The Accounter web app's address (e.g. `http://localhost:3001`), for links into it, such as
+   * creating an account the server doesn't have. An empty string clears it.
+   */
+  accounterWebUrl: z
+    .union([z.literal(''), z.url({ protocol: /^https?$/ })])
+    .transform(value => value || undefined)
+    .optional(),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -118,6 +170,9 @@ export const AccountRecordSchema = z.object({
     'max',
     'otsar-hahayal',
     'otsar-hahayal-credit-card',
+    'leumi',
+    'leumi-credit-card',
+    'payoneer',
   ]),
   accountNumber: z.string(),
   branchNumber: z.string().optional(),
@@ -134,10 +189,11 @@ export const VaultSchema = z.object({
   calAccounts: z.array(CalAccountSchema).default([]),
   maxAccounts: z.array(MaxAccountSchema).default([]),
   otsarHahayalAccounts: z.array(OtsarHahayalAccountSchema).default([]),
+  leumiAccounts: z.array(LeumiAccountSchema).default([]),
+  payoneerAccounts: z.array(PayoneerAccountSchema).default([]),
   accountRecords: z.array(AccountRecordSchema).default([]),
   settings: SettingsSchema.default({
     showBrowser: false,
-    fetchBankOfIsraelRates: true,
     concurrentScraping: false,
     defaultDateRangeMonths: 3,
     persistHistory: false,

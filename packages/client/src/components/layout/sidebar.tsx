@@ -1,10 +1,18 @@
-import { useState, type JSX } from 'react';
+import { lazy, Suspense, useState, type JSX } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { useSidebar } from '../../hooks/use-sidebar.js';
+import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { cn } from '../../lib/utils.js';
-import { UniformFormatFilesDownloadModal } from '../common/modals/uniform-format-files-modal.js';
 import { Nav } from './nav.js';
-import { sidelinks, type SideLink } from './sidelinks.js';
+import { sidelinksFor, type SideLink } from './sidelinks.js';
+
+// Loaded when first opened: it brings the form and date-picker stack, which would otherwise be in
+// the first bundle every screen loads.
+const UniformFormatFilesDownloadModal = lazy(() =>
+  import('../common/modals/uniform-format-files-modal.js').then(m => ({
+    default: m.UniformFormatFilesDownloadModal,
+  })),
+);
 
 type SidebarProps = {
   className?: string;
@@ -12,6 +20,7 @@ type SidebarProps = {
 
 export function Sidebar({ className }: SidebarProps): JSX.Element {
   const { isMinimized, toggle } = useSidebar();
+  const { viewer } = useSessionViewer();
   const [status, setStatus] = useState(false);
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 
@@ -22,7 +31,7 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
   };
 
   // Create enhanced sidelinks with modal actions
-  const enhancedSidelinks: SideLink[] = sidelinks.map(link => {
+  const enhancedSidelinks: SideLink[] = sidelinksFor(viewer).map(link => {
     if (link.sub) {
       return {
         ...link,
@@ -68,10 +77,14 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
       </nav>
 
       {/* Controlled modal */}
-      <UniformFormatFilesDownloadModal
-        open={uniformFormatModalOpen}
-        onOpenChange={setUniformFormatModalOpen}
-      />
+      {uniformFormatModalOpen && (
+        <Suspense fallback={null}>
+          <UniformFormatFilesDownloadModal
+            open={uniformFormatModalOpen}
+            onOpenChange={setUniformFormatModalOpen}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

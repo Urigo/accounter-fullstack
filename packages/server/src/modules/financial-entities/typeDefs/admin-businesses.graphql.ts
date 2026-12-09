@@ -24,6 +24,7 @@ export default gql`
     id: UUID!
     name: String!
     governmentId: String!
+    " The date the business started. The same date as AdminContext.dateEstablished "
     registrationDate: TimelessDate!
     business: LtdFinancialEntity!
     " Tax Advances Info "
@@ -35,6 +36,12 @@ export default gql`
     " Social Security Info "
     socialSecurityDeductionsId: String
     socialSecurityEmployerIds: [AnnualId!]!
+    " Tax Authority Representation Info: the tax assessing office (משרד פקיד השומה), free text "
+    taxAssessingOffice: String
+    " Name of the CPA representing the business before the Tax Authority "
+    taxRepresentativeName: String
+    " Licence number (מ.ר.) of the CPA representing the business "
+    taxRepresentativeLicense: String
   }
 
   " Represents an annual identifier for tax purposes. "
@@ -73,6 +80,12 @@ export default gql`
     withholdingTaxAnnualIds: [AnnualIdInput!]
     " Social Security Info "
     socialSecurityEmployerIds: [AnnualIdInput!]
+    " Tax Authority Representation Info: the tax assessing office (משרד פקיד השומה). Omit to keep, null or empty to clear "
+    taxAssessingOffice: String
+    " Name of the CPA representing the business. Omit to keep, null or empty to clear "
+    taxRepresentativeName: String
+    " Licence number (מ.ר.) of the CPA representing the business. Omit to keep, null or empty to clear "
+    taxRepresentativeLicense: String
   }
 
   " Input type representing an annual identifier for tax purposes. "

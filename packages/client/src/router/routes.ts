@@ -7,6 +7,9 @@
  */
 
 import type { z } from 'zod';
+import { BUSINESSES_FILTER_PARAM } from '@/components/businesses/businesses-filters/constants.js';
+import type { BusinessesPageFilter } from '@/components/businesses/businesses-filters/schema.js';
+import { editAccountSearch } from '@/components/financial-accounts/account-link-params.js';
 import type { DynamicReportFiltersType } from '@/components/reports/dynamic-report/index.js';
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
@@ -103,6 +106,26 @@ function getDepreciationReportParams(filter?: DepreciationReportFilter | null): 
   return params.size > 0 ? `?${params}` : '';
 }
 
+/** The tax report's search params: `?year=2024&referenceYear=2022&referenceYear=2023` */
+export const TAX_REPORT_YEAR_PARAM = 'year';
+export const TAX_REPORT_REFERENCE_YEAR_PARAM = 'referenceYear';
+
+export function getTaxReportSearchParams(
+  year?: number,
+  referenceYears: readonly number[] = [],
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (year) {
+    params.set(TAX_REPORT_YEAR_PARAM, String(year));
+  }
+  for (const referenceYear of referenceYears) {
+    if (referenceYear !== year) {
+      params.append(TAX_REPORT_REFERENCE_YEAR_PARAM, String(referenceYear));
+    }
+  }
+  return params;
+}
+
 function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): string {
   const params = new URLSearchParams();
 
@@ -114,6 +137,82 @@ function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): s
 
   const queryParams = params.size > 0 ? `?${params}` : '';
   return queryParams;
+}
+
+/** The `?tab=` values of the tax category page */
+export const TAX_CATEGORY_TABS = ['details', 'charges', 'ledger', 'balance', 'businesses'] as const;
+export type TaxCategoryTab = (typeof TAX_CATEGORY_TABS)[number];
+
+/** The tab the tax category page shows for a missing or unknown `?tab=` */
+export const TAX_CATEGORY_DEFAULT_TAB: TaxCategoryTab = 'details';
+
+/** What the tax category page's tabs and its breadcrumb call each tab */
+export const TAX_CATEGORY_TAB_LABELS: Record<TaxCategoryTab, string> = {
+  details: 'Details',
+  charges: 'Charges',
+  ledger: 'Ledger',
+  balance: 'Balance',
+  businesses: 'Businesses',
+};
+
+/** The `?tab=` values of the business page */
+export const BUSINESS_TABS = [
+  'contact',
+  'config',
+  'charges',
+  'transactions',
+  'documents',
+  'ledger',
+  'balance',
+  'security',
+  'contracts',
+  'integrations',
+  'charts',
+  'accounts',
+  'admin',
+  'admin-config',
+] as const;
+export type BusinessTab = (typeof BUSINESS_TABS)[number];
+
+/** The tab the business page shows for a missing, unknown or disabled `?tab=` */
+export const BUSINESS_DEFAULT_TAB: BusinessTab = 'contact';
+
+/** What the business page's tabs and its breadcrumb call each tab */
+export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
+  contact: 'Contact',
+  config: 'Config',
+  charges: 'Charges',
+  transactions: 'Transactions',
+  documents: 'Documents',
+  ledger: 'Ledger',
+  balance: 'Balance',
+  security: 'Security',
+  contracts: 'Contracts',
+  integrations: 'Integrations',
+  charts: 'Charts',
+  accounts: 'Accounts',
+  admin: 'Admin',
+  'admin-config': 'Admin Config',
+};
+
+export type FinancialEntityTypename =
+  'LtdFinancialEntity' | 'PersonalFinancialEntity' | 'TaxCategory';
+
+/**
+ * What it takes to link to a financial entity. `__typename` is required but may be `undefined` on
+ * purpose: a query that forgets to select it is a type error, and an unknown type falls back to the
+ * business page (which redirects a tax category to its own page).
+ */
+export type FinancialEntityRef = { id: string; __typename: FinancialEntityTypename | undefined };
+
+/** A financial entity to link to, with the name to show for it. */
+export type NamedFinancialEntityRef = FinancialEntityRef & { name: string };
+
+/** The page of a financial entity: a tax category has its own, every other entity is a business. */
+export function getFinancialEntityHref({ id, __typename }: FinancialEntityRef): string {
+  return __typename === 'TaxCategory'
+    ? ROUTES.TAX_CATEGORIES.DETAIL(id)
+    : ROUTES.BUSINESSES.DETAIL(id);
 }
 
 export const ROUTES = {
@@ -147,9 +246,25 @@ export const ROUTES = {
     ALL: '/businesses',
     LEDGER: '/businesses/ledger',
     CONTRACTS: '/businesses/contracts',
+    TRANSFER_BENEFICIARIES: '/businesses/transfer-beneficiaries',
+    /** The directory opened with `filter` already applied */
+    FILTERED: (filter: BusinessesPageFilter): string => {
+      const encoded = encodeFilters(normalizeFilter(filter));
+      // Like the other filter links, the page reads this param as an `encodeFilters` string, so
+      // `URLSearchParams` encodes it a second time on purpose
+      return encoded
+        ? `/businesses?${new URLSearchParams({ [BUSINESSES_FILTER_PARAM]: encoded })}`
+        : '/businesses';
+    },
     DETAIL: (businessId: string) => `/businesses/${businessId}`,
     DETAIL_LEDGER: (businessId: string) => `/businesses/${businessId}/ledger`,
     DETAIL_TAB: (businessId: string, tab: string) => `/businesses/${businessId}?tab=${tab}`,
+    /**
+     * The owner's accounts tab, opening the account's edit dialog. With `currency`, the dialog
+     * starts with a row for that currency, so only its tax category is left to choose.
+     */
+    EDIT_FINANCIAL_ACCOUNT: (businessId: string, accountId: string, currency?: string) =>
+      `/businesses/${businessId}?${editAccountSearch(accountId, currency ? [currency] : [])}`,
     AUTH_MANAGEMENT: (businessId: string) => `/businesses/${businessId}/auth-management`,
   },
 
@@ -181,10 +296,19 @@ export const ROUTES = {
     VAT_MONTHLY: '/reports/vat-monthly',
     PROFIT_AND_LOSS: (year?: number) =>
       year ? `/reports/profit-and-loss/${year}` : '/reports/profit-and-loss',
-    TAX: (year?: number) => (year ? `/reports/tax/${year}` : '/reports/tax'),
+    TAX: (year?: number, referenceYears?: readonly number[]) => {
+      const params = getTaxReportSearchParams(year, referenceYears);
+      return params.size > 0 ? `/reports/tax?${params}` : '/reports/tax';
+    },
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
+    FORM_1214: (year?: number) => (year ? `/reports/1214?year=${year}` : '/reports/1214'),
+    /**
+     * Form 901א (`components/screens/reports/form-901a-report/`).
+     * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
+     */
+    FORM_901A: (year?: number) => (year ? `/reports/901a?year=${year}` : '/reports/901a'),
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
@@ -213,8 +337,24 @@ export const ROUTES = {
   SALARIES: '/salaries',
   SECURITIES: '/securities',
   TAGS: '/tags',
-  TAX_CATEGORIES: '/tax-categories',
+  TAX_CATEGORIES: {
+    ROOT: '/tax-categories',
+    ALL: '/tax-categories',
+    DETAIL: (taxCategoryId: string, tab?: TaxCategoryTab) =>
+      `/tax-categories/${taxCategoryId}${tab ? `?tab=${tab}` : ''}`,
+    DETAIL_LEDGER: (taxCategoryId: string) => `/tax-categories/${taxCategoryId}/ledger`,
+  },
+  FINANCIAL_ENTITIES: {
+    DETAIL: (entity: FinancialEntityRef) => getFinancialEntityHref(entity),
+  },
   SORT_CODES: '/sort-codes',
+
+  ADMIN: {
+    /** Super-admin only: every tenant on the platform, and creating new ones. */
+    DASHBOARD: '/admin',
+    /** Former home of the create-tenant form; redirects to the dashboard with the form open. */
+    CREATE_TENANT: '/admin/create-tenant',
+  },
 } as const;
 
 /**

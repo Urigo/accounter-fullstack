@@ -30,6 +30,18 @@ import {
   validateTransactionDates,
 } from './utils.helper.js';
 
+/**
+ * A document whose total is exactly zero books nothing: there is no amount to debit or credit.
+ * Deel, for example, issues $0 invoices for fees covered by a discount or paid from prepaid
+ * credits. Callers skip these instead of booking them, so they don't fail ledger generation. A
+ * document with no amount at all (`null`) is still an error: its amount is missing, not zero.
+ */
+export function isZeroAmountDocument(
+  document: Pick<IGetDocumentsByChargeIdResult, 'total_amount'>,
+) {
+  return document.total_amount === 0;
+}
+
 export async function ledgerEntryFromDocument(
   injector: Injector,
   document: IGetDocumentsByChargeIdResult,
@@ -47,8 +59,11 @@ export async function ledgerEntryFromDocument(
   if (!document.creditor_id) {
     throw new LedgerError(`Document serial "${document.serial_number}" is missing the creditor`);
   }
-  if (!document.total_amount) {
+  if (document.total_amount == null) {
     throw new LedgerError(`Document serial "${document.serial_number}" is missing amount`);
+  }
+  if (isZeroAmountDocument(document)) {
+    throw new LedgerError(`Document serial "${document.serial_number}" has a zero amount`);
   }
   if (!document.currency_code) {
     throw new LedgerError(`Document serial "${document.serial_number}" is missing currency code`);

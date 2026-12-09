@@ -16,12 +16,17 @@ import {
 } from '../../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
-import { suggestionDataSchema } from '../../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
+import {
+  suggestionDataSchema,
+  type SuggestionData,
+} from '../../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { ChargeTagsProvider } from '../../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../../tags/providers/tags.provider.js';
 import { IGetTagsByIDsResult } from '../../../tags/types.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import { suggestTransactionBusinessId } from '../../../transactions/resolvers/transaction-suggestions.resolver.js';
 import { getChargeType } from '../../helpers/charge-type.js';
 import { calculateTotalAmount, getChargeBusinesses } from '../../helpers/common.helper.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
@@ -38,6 +43,64 @@ function previousTenantMonthName(month: '2-digit' | 'long'): string {
   return timelessDateToUtcDate(previousMonth).toLocaleString('default', { month, timeZone: 'UTC' });
 }
 
+type PhraseSuggestion = Pick<SuggestionData, 'description' | 'tags'>;
+type AllBusinesses = Awaited<ReturnType<BusinessesProvider['getBusinessSuggestionData']>>;
+
+// Keyed by the request's cached business list, so the phrase table is built once per request
+// rather than once per charge (thousands of businesses carry suggestion data).
+const phraseSuggestionsByBusinesses = new WeakMap<
+  AllBusinesses,
+  Record<string, PhraseSuggestion>
+>();
+
+/**
+ * Every suggestion phrase of every business, mapped to that business's suggestion. A phrase two
+ * businesses share goes to the later one. Only the description and the raw tag references are
+ * kept: tags are looked up once a phrase matches, for that one suggestion.
+ */
+export function getPhraseSuggestions(businesses: AllBusinesses): Record<string, PhraseSuggestion> {
+  const cached = phraseSuggestionsByBusinesses.get(businesses);
+  if (cached) {
+    return cached;
+  }
+  const suggestions: Record<string, PhraseSuggestion> = {};
+  for (const business of businesses) {
+    if (!business.suggestion_data) continue;
+    const {
+      data: suggestionData,
+      error,
+      success,
+    } = suggestionDataSchema.safeParse(business.suggestion_data);
+    if (!success) {
+      console.error('Failed to parse suggestion data for business', {
+        businessId: business.id,
+        error,
+      });
+      continue;
+    }
+    for (const phrase of suggestionData.phrases ?? []) {
+      suggestions[phrase] = { description: suggestionData.description, tags: suggestionData.tags };
+    }
+  }
+  phraseSuggestionsByBusinesses.set(businesses, suggestions);
+  return suggestions;
+}
+
+/** Resolves a suggestion's tag references (ids, or names on legacy data); unknown ones drop out. */
+function loadSuggestionTags(
+  tags: readonly string[] | undefined,
+  injector: GraphQLModules.Context['injector'],
+): Promise<IGetTagsByIDsResult[]> {
+  const tagsProvider = injector.get(TagsProvider);
+  return Promise.all(
+    (tags ?? []).map(tag =>
+      UUID_REGEX.test(tag)
+        ? tagsProvider.getTagByIDLoader.load(tag)
+        : tagsProvider.getTagByNameLoader.load(tag),
+    ),
+  ).then(loaded => loaded.filter(Boolean) as IGetTagsByIDsResult[]);
+}
+
 const missingInfoSuggestions: Resolver<
   Maybe<Suggestion>,
   ResolversParentTypes['Charge'],
@@ -51,6 +114,7 @@ const missingInfoSuggestions: Resolver<
         etherScanBusinessId,
         krakenBusinessId,
         etanaBusinessId,
+        payoneerBusinessId,
       },
       defaultLocalCurrency,
     } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -104,13 +168,7 @@ const missingInfoSuggestions: Resolver<
 
         return {
           description: suggestionData.description,
-          tags: await Promise.all(
-            (suggestionData.tags ?? []).map(tag =>
-              UUID_REGEX.test(tag)
-                ? injector.get(TagsProvider).getTagByIDLoader.load(tag)
-                : injector.get(TagsProvider).getTagByNameLoader.load(tag),
-            ),
-          ).then(tags => tags.filter(Boolean) as IGetTagsByIDsResult[]),
+          tags: await loadSuggestionTags(suggestionData.tags, injector),
         };
       }
     }
@@ -121,6 +179,7 @@ const missingInfoSuggestions: Resolver<
         etherScanBusinessId && allBusinessIds.includes(etherScanBusinessId);
       const isEtanaIncluded = etanaBusinessId && allBusinessIds.includes(etanaBusinessId);
       const isPoalimIncluded = poalimBusinessId && allBusinessIds.includes(poalimBusinessId);
+      const isPayoneerIncluded = payoneerBusinessId && allBusinessIds.includes(payoneerBusinessId);
 
       if (isKrakenIncluded && isEtherscanIncluded) {
         return {
@@ -149,55 +208,20 @@ const missingInfoSuggestions: Resolver<
             .then(res => (res ? [res] : [])),
         };
       }
-    }
-
-    const allBusinesses = await injector.get(BusinessesProvider).getAllBusinesses();
-    const suggestions: Record<string, Suggestion> = {};
-    for (const business of allBusinesses) {
-      if (!business.suggestion_data) continue;
-      const {
-        data: suggestionData,
-        error,
-        success,
-      } = suggestionDataSchema.safeParse(business.suggestion_data);
-      if (!success) {
-        console.error('Failed to parse suggestion data for business', {
-          businessId: business.id,
-          error,
-        });
-        continue;
-      }
-
-      if (business.id in allBusinessIds) {
+      if (isPoalimIncluded && isPayoneerIncluded) {
         return {
-          description: suggestionData.description,
-          tags: await Promise.all(
-            (suggestionData.tags ?? []).map(tag =>
-              UUID_REGEX.test(tag)
-                ? injector.get(TagsProvider).getTagByIDLoader.load(tag)
-                : injector.get(TagsProvider).getTagByNameLoader.load(tag),
-            ),
-          ).then(tags => tags.filter(Boolean) as IGetTagsByIDsResult[]),
-        };
-      }
-
-      if (!suggestionData.phrases) continue;
-
-      for (const phrase of suggestionData.phrases) {
-        suggestions[phrase] = {
-          description: suggestionData.description,
-          tags: suggestionData.tags
-            ? await Promise.all(
-                suggestionData.tags.map(tag =>
-                  UUID_REGEX.test(tag)
-                    ? injector.get(TagsProvider).getTagByIDLoader.load(tag)
-                    : injector.get(TagsProvider).getTagByNameLoader.load(tag),
-                ),
-              ).then(tags => tags.filter(Boolean) as IGetTagsByIDsResult[])
-            : [],
+          description: 'Payoneer to Poalim transfer',
+          tags: await injector
+            .get(TagsProvider)
+            .getTagByNameLoader.load('financial')
+            .then(res => (res ? [res] : [])),
         };
       }
     }
+
+    const suggestions = getPhraseSuggestions(
+      await injector.get(BusinessesProvider).getBusinessSuggestionData(),
+    );
 
     const transactions = await injector
       .get(TransactionsProvider)
@@ -205,11 +229,11 @@ const missingInfoSuggestions: Resolver<
     const description = transactions.map(t => t.source_description).join(' ');
 
     for (const [phrase, suggestion] of Object.entries(suggestions)) {
-      if (Array.isArray(phrase) && new RegExp(phrase.join('|')).test(description)) {
-        return suggestion;
-      }
       if (description.includes(phrase)) {
-        return suggestion;
+        return {
+          description: suggestion.description,
+          tags: await loadSuggestionTags(suggestion.tags, injector),
+        };
       }
     }
 
@@ -432,15 +456,6 @@ const missingInfoSuggestions: Resolver<
           .then(res => (res ? [res] : [])),
       };
     }
-    if (description.includes('deel')) {
-      return {
-        description: 'Laurin Salary',
-        tags: await injector
-          .get(TagsProvider)
-          .getTagByNameLoader.load('business')
-          .then(res => (res ? [res] : [])),
-      };
-    }
     if (description.includes('GITHUB')) {
       const suggested = {
         description: 'GitHub Actions',
@@ -576,8 +591,55 @@ const missingInfoSuggestions: Resolver<
   }
 };
 
+/**
+ * The counterparty suggested for the charge's main transactions that have none: the one business
+ * the transaction suggestions agree on, or null. Fees are left out, as the charge's counterparty
+ * comes from its main transactions.
+ */
+const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggestion'] = async (
+  DbCharge,
+  _,
+  { injector },
+) => {
+  try {
+    const transactions = await injector
+      .get(TransactionsProvider)
+      .transactionsByChargeIDLoader.load(DbCharge.id);
+    const withoutCounterparty = transactions.filter(
+      transaction => !transaction.business_id && !transaction.is_fee,
+    );
+    if (withoutCounterparty.length === 0) {
+      return null;
+    }
+    const businessIds = new Set(
+      await Promise.all(
+        withoutCounterparty.map(transaction =>
+          suggestTransactionBusinessId(injector, transaction.id),
+        ),
+      ),
+    );
+    const [businessId] = businessIds;
+    if (businessIds.size !== 1 || !businessId) {
+      return null;
+    }
+    const counterparty = await injector
+      .get(FinancialEntitiesProvider)
+      .getFinancialEntityByIdLoader.load(businessId);
+    if (!counterparty) {
+      return null;
+    }
+    return {
+      counterparty,
+      transactionIds: withoutCounterparty.map(transaction => transaction.id),
+    };
+  } catch (error) {
+    throw errorSimplifier('Unexpected error fetching the counterparty suggestion', error);
+  }
+};
+
 const commonChargeFields: ChargesModule.ChargeResolvers = {
   missingInfoSuggestions: missingInfoSuggestions as ChargeResolvers['missingInfoSuggestions'],
+  counterpartySuggestion,
 };
 
 export const chargeSuggestionsResolvers: ChargesModule.Resolvers = {

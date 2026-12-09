@@ -11,15 +11,18 @@ import { env } from './environment.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
 import { scheduleDailyAtUtc } from './jobs/utils.js';
 import { createGraphQLApp } from './modules-app.js';
+import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { startTenantDbClientWatchdog } from './modules/app-providers/tenant-db-client.js';
 import { Auth0ManagementProvider } from './modules/auth/providers/auth0-management.provider.js';
+import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
 import { createYogaLogger, log, serializeError, setLogLevel } from './observability/log.js';
 import { startPoolMonitor } from './observability/pool-monitor.js';
 import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin } from './plugins/correlation-id-plugin.js';
+import { corsOptions } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
@@ -33,6 +36,11 @@ const CLEANUP_SCHEDULE_MINUTE_UTC = 0;
 // either DST state
 const PRICE_INDEX_SYNC_HOUR_UTC = 17;
 const PRICE_INDEX_SYNC_MINUTE_UTC = 0;
+// BOI publishes a business day's representative rates around 15:30 Israel time, and the sync keeps
+// only days before today in Israel (today's rate can still change). Right after midnight in Israel
+// (00:30 in winter, 01:30 in summer) the day that just ended is in.
+const EXCHANGE_RATES_SYNC_HOUR_UTC = 22;
+const EXCHANGE_RATES_SYNC_MINUTE_UTC = 30;
 
 async function main() {
   // From SERVER_LOG_LEVEL (default `info`), never from `DEBUG`. One level for this server's own
@@ -181,6 +189,33 @@ async function main() {
     void runPriceIndexSync();
   }
 
+  const exchangeRatesSync = new ExchangeRatesSyncProvider(dbProvider, new BoiExchangeRatesClient());
+  const runExchangeRatesSync = async () => {
+    try {
+      const { conflicts, ...result } = await exchangeRatesSync.sync();
+      logger.info('Exchange rates sync complete', { ...result, conflicts: conflicts.length });
+    } catch (error) {
+      logger.error('Exchange rates sync failed', { error });
+    }
+  };
+  const exchangeRatesSchedule = env.exchangeRatesSync.enabled
+    ? scheduleDailyAtUtc(
+        EXCHANGE_RATES_SYNC_HOUR_UTC,
+        EXCHANGE_RATES_SYNC_MINUTE_UTC,
+        DAY_IN_MS,
+        runExchangeRatesSync,
+      )
+    : null;
+
+  if (exchangeRatesSchedule) {
+    logger.info('Scheduled exchange rates sync job', {
+      cron: `${EXCHANGE_RATES_SYNC_MINUTE_UTC} ${EXCHANGE_RATES_SYNC_HOUR_UTC} * * *`,
+      timezone: 'UTC',
+    });
+    // Backfills a fresh database from 2010 and catches up after downtime
+    void runExchangeRatesSync();
+  }
+
   const { application, transformedSchema } = await createGraphQLApp(env, pool);
 
   const yoga = createYoga({
@@ -190,6 +225,7 @@ async function main() {
     // Yoga's 25 MB default is too small for the email-ingestion gateway, which sends up
     // to 20 MB of attachments (`MAX_EXTRACTED_BYTES`) base64-inlined in JSON, ~27 MB.
     maxRequestBodySize: 50_000_000,
+    cors: corsOptions,
     plugins: [
       correlationIdPlugin(),
       // Before useGraphQLModules, and so before Yoga's error masking: it logs errors unmasked.
@@ -250,6 +286,7 @@ async function main() {
 
     cleanupSchedule?.cancel();
     priceIndexSchedule?.cancel();
+    exchangeRatesSchedule?.cancel();
     dbClientWatchdog.stop();
     poolMonitor?.stop();
 

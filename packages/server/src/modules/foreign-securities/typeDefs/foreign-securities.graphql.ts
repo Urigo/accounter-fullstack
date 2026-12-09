@@ -143,6 +143,8 @@ export default gql`
     SELL
     PAYMENTS_AND_CORPORATE_ACTIONS
     TRANSFERS
+    " The bank's catch-all bucket (אחר) "
+    OTHER
   }
 
   " The corporate action behind a payment execution "

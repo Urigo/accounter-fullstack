@@ -87,7 +87,12 @@ export function migrateLegacyTemplateNodes(
             nodeType: 'financial-entity',
             value: bizSum ? bizSum.total.raw * -1 : 0,
             isOpen: false,
-            ...(bizSum ? { fingerprint: bizSum.ledgerFingerprint } : { isHidden: true }),
+            ...(bizSum
+              ? {
+                  fingerprint: bizSum.ledgerFingerprint,
+                  entityTypename: bizSum.business.__typename,
+                }
+              : { isHidden: true }),
           },
         });
       }
@@ -104,7 +109,9 @@ export function migrateLegacyTemplateNodes(
           nodeType: 'financial-entity',
           value: bizSum ? bizSum.total.raw * -1 : 0,
           isOpen: node.data.isOpen,
-          ...(bizSum ? { fingerprint: bizSum.ledgerFingerprint } : { isHidden: true }),
+          ...(bizSum
+            ? { fingerprint: bizSum.ledgerFingerprint, entityTypename: bizSum.business.__typename }
+            : { isHidden: true }),
           ...(node.data.hebrewText == null ? {} : { hebrewText: node.data.hebrewText }),
         },
       });

@@ -35,7 +35,7 @@ runs:
   using: 'composite'
   steps:
     - name: Install NodeJS
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version-file: .node-version
         cache: ${{ inputs.installDependencies == 'true' && 'yarn' }}
@@ -134,6 +134,7 @@ runs:
           packages/server/src/__generated__
           packages/server/src/modules/**/__generated__
           packages/client/src/gql
+          packages/client/src/relay/__generated__
           packages/gmail-listener/src/gql
           packages/email-ingestion-gateway/src/gql
           packages/mcp-server/src/gql
@@ -146,7 +147,8 @@ runs:
           'yarn.lock', 'packages/server/src/modules/*/typeDefs/*.graphql.ts',
           'packages/client/src/components/**/*.tsx', 'packages/client/src/hooks/**/*.ts',
           'packages/client/src/providers/**/*.tsx', 'packages/client/src/**/*.graphql.ts',
-          'packages/gmail-listener/src/server-requests.ts',
+          'packages/client/relay.config.json', 'packages/client/src/relay/**/*.ts',
+          'packages/client/src/relay/**/*.tsx', 'packages/gmail-listener/src/server-requests.ts',
           'packages/scraper-app/src/server/graphql/mutations.ts',
           'packages/email-ingestion-gateway/src/graphql/mutations.ts',
           'packages/mcp-server/src/tools/*.ts', 'packages/mcp-server/src/tools/reports/*.ts',
