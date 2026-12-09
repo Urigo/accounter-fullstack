@@ -46,7 +46,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `DROP TABLE IF EXISTS accounter_schema.report_973_profiles;`
  */
 export default {
-  name: '2026-12-08T11-00-00.report-973-profiles.sql',
+  name: '2026-12-13T11-00-00.report-973-profiles.sql',
   run: ({ sql }) => sql`
 create table if not exists accounter_schema.report_973_profiles
 (
