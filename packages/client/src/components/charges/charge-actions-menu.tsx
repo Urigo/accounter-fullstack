@@ -96,6 +96,7 @@ export function ChargeActionsMenu({
           <Button
             variant="ghost"
             size="icon"
+            className="size-7"
             aria-label="Charge actions"
             onClick={event => event.stopPropagation()}
           >

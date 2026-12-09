@@ -49,7 +49,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * ```
  */
 export default {
-  name: '2026-12-12T09-00-00.one-business-start-date.sql',
+  name: '2026-12-12T12-00-00.one-business-start-date.sql',
   run: async ({ connection }) => {
     // The data steps run with no tenant session, so FORCE RLS would hide every row from them.
     await connection.query(sql.unsafe`
@@ -89,7 +89,7 @@ export default {
           'businesses_admin',
           d.id::text,
           jsonb_build_object(
-            'migration', '2026-12-12T09-00-00.one-business-start-date',
+            'migration', '2026-12-12T12-00-00.one-business-start-date',
             'kept', COALESCE(d.business_registration_start_date, d.date_established, d.registration_date),
             'businesses_admin.business_registration_start_date', d.business_registration_start_date,
             'user_context.date_established', d.date_established,

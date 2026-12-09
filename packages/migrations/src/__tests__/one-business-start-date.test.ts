@@ -1,7 +1,7 @@
 import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
-import oneBusinessStartDate from '../actions/2026-12-12T09-00-00.one-business-start-date.js';
+import oneBusinessStartDate from '../actions/2026-12-12T12-00-00.one-business-start-date.js';
 import { createConnectionString } from '../connection-string.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
@@ -209,7 +209,7 @@ describe('one business start date migration', () => {
         entity: 'businesses_admin',
         entity_id: tenants.disagree.id,
         details: {
-          migration: '2026-12-12T09-00-00.one-business-start-date',
+          migration: '2026-12-12T12-00-00.one-business-start-date',
           kept: '2018-03-03',
           'businesses_admin.business_registration_start_date': '2018-03-03',
           'user_context.date_established': '2020-01-01',
