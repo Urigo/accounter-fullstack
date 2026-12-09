@@ -2,38 +2,47 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type CreditcardBankCharge {
-    " card transactions settled by the charge's bank debits, flattened across its statements "
+    " the credit card transactions this charge's bank debits pay for: every transaction of the card statements in creditCardStatements, flattened. A statement is a card account's transactions in one currency with the same debit date "
     creditCardTransactions: [Transaction!]!
-    " true when every bank debit settles card statements whose totals equal the debit "
+    " true when every bank debit of the charge (fees aside) settles card statements whose totals add up exactly to the debit; false when one has no statement or the totals differ, for example because card transactions are missing "
     validCreditCardAmount: Boolean!
-    " card statements settled by the charge's bank debits, linked or confidently matched "
+    " the card statements (billing cycles) this charge's bank debits pay for: the stored links (confirmed), else a match computed on read that is not stored (unconfirmed) "
     creditCardStatements: [CreditCardStatement!]!
-    " candidate statements per bank debit: for an unlinked debit, for a debit whose statements are only a computed (unconfirmed) match, and for a debit whose linked statements do not add up to it. Excludes the statements already shown "
+    " card statements a person may link to each bank debit of the charge, ranked: for a debit with no statement, with only an unconfirmed match, or whose linked statements do not add up to it. Leaves out the statements already in creditCardStatements "
     creditCardStatementSuggestions: [CreditCardStatementSuggestions!]!
   }
 
   extend type Mutation {
-    " link a bank debit to the card statement(s) it settles (also confirms a computed match) "
+    " Link a bank debit to the card statement(s) it pays (a credit card bill paid from a bank account), or confirm a computed match. Stores MANUAL links, all or none, and clears an earlier unlink or dismissal of the same statements. Refuses a bank transaction or card account of another business, an account that is not a credit card, a card or fee transaction as the debit, and a statement already linked to another debit. Flags the charge for accountant review again and returns it. "
     linkCreditCardStatements(
+      " the bank transaction that debits the card bill "
       bankTransactionId: UUID!
+      " the statements it pays; one debit can pay several "
       statements: [CreditCardStatementKeyInput!]!
     ): CreditCardStatementLinkResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " reject a match computed for a bank debit without linking anything: the statements are not proposed again for it (link them by hand to undo) "
+      @agent
+    " Reject a computed match between a bank debit and card statements without linking anything: the statements are not proposed or linked automatically for that debit again. Linking them by hand undoes it. Refuses a statement that is linked to the debit (unlink it instead). Flags the charge for accountant review again and returns it. "
     dismissCreditCardStatements(
+      " the bank transaction the match was computed for "
       bankTransactionId: UUID!
+      " the matched statements to reject "
       statements: [CreditCardStatementKeyInput!]!
     ): CreditCardStatementLinkResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " remove a stored link between a bank debit and a card statement; it is not proposed again for that debit "
+      @agent
+    " Remove the stored link between a bank debit and one card statement, and record it as rejected so it is not proposed or linked automatically for that debit again. Linking it by hand undoes it, as a MANUAL link. Fails when the statement is not linked to that debit. Flags the charge for accountant review again and returns it. "
     unlinkCreditCardStatement(
+      " the bank transaction that debits the card bill "
       bankTransactionId: UUID!
+      " the linked statement to remove "
       statement: CreditCardStatementKeyInput!
     ): CreditCardStatementLinkResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
   }
 
   " how a bank debit got linked to a card statement "
@@ -50,14 +59,19 @@ export default gql`
   type CreditCardStatement {
     " synthetic id, derived from the card account, currency and debit date "
     id: ID!
+    " the credit card account the statement belongs to "
     cardAccount: FinancialAccount!
+    " the currency of the statement's transactions "
     currency: Currency!
+    " the date the card bill is debited from the bank: the transactions' debit date, or its override "
     debitDate: TimelessDate!
     " sum of the statement's card transactions "
     total: FinancialAmount!
+    " the card transactions of the statement "
     transactions: [Transaction!]!
     " the bank debit settling this statement, if linked or matched "
     bankTransaction: Transaction
+    " how the statement was linked or matched to its bank debit; null for a suggestion "
     linkMethod: CreditCardStatementLinkMethod
     " true when the link is stored, false when it is a match computed on read or a suggestion "
     confirmed: Boolean!
@@ -65,6 +79,7 @@ export default gql`
 
   " a candidate set of statements for a bank debit "
   type CreditCardStatementSuggestion {
+    " the statements to link together "
     statements: [CreditCardStatement!]!
     " short explanation of the ranking "
     reason: String!
@@ -74,14 +89,19 @@ export default gql`
 
   " ranked candidate statements a person may link to a bank debit, instead of or in addition to the ones shown "
   type CreditCardStatementSuggestions {
+    " the bank debit the suggestions are for "
     bankTransaction: Transaction!
+    " the candidates, best first "
     suggestions: [CreditCardStatementSuggestion!]!
   }
 
   " identifies a card statement "
   input CreditCardStatementKeyInput {
+    " the credit card account "
     cardAccountId: UUID!
+    " the currency of the statement "
     currency: Currency!
+    " the statement's debit date "
     debitDate: TimelessDate!
   }
 
@@ -90,6 +110,7 @@ export default gql`
 
   " the charge of the bank debit, after the link change "
   type CreditCardStatementLinkSuccessfulResult {
+    " the charge, with its fresh accountant approval status "
     charge: Charge!
   }
 `;

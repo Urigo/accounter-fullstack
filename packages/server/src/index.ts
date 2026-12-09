@@ -7,6 +7,7 @@ import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { useHive } from '@graphql-hive/yoga';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
+import { useOperationLimits } from '@accounter/yoga-plugin-agent-api';
 import { env } from './environment.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
 import { scheduleDailyAtUtc } from './jobs/utils.js';
@@ -20,6 +21,7 @@ import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/ex
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
 import { createYogaLogger, log, serializeError, setLogLevel } from './observability/log.js';
 import { startPoolMonitor } from './observability/pool-monitor.js';
+import { agentPlugins } from './plugins/agent-plugins.js';
 import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
@@ -232,6 +234,10 @@ async function main() {
       requestLogPlugin(),
       dbCleanupPlugin(),
       authPlugin({ allowDevAuth: env.devAuth.enabled }),
+      // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
+      useOperationLimits(env.graphqlLimits),
+      // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.
+      ...agentPlugins(transformedSchema, { confirmationSecret: env.credentialsEncryptionKey }),
       useGraphQLModules(application),
       useSchema(transformedSchema),
       useDeferStream(),

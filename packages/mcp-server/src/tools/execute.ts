@@ -5,8 +5,10 @@ import {
   toErrorPayload,
   toToolErrorResult,
   type McpErrorCode,
+  type McpErrorPayload,
 } from '../errors/taxonomy.js';
 import { log } from '../logger.js';
+import type { NativeUpstream } from '../native/upstream.js';
 import { outcomeForCode, type Metrics, type RequestOutcome } from '../observability/metrics.js';
 import { withSpan } from '../observability/tracing.js';
 import { rateLimitKey, type RateLimiterLike } from '../rate-limit/limiter.js';
@@ -149,6 +151,8 @@ export interface ExecuteToolParams {
   auth: McpAuthContext;
   correlationId: string;
   client: UpstreamGraphQLClient;
+  /** The upstream the schema-native tools use. Omitted: the process-wide one. */
+  graphql?: NativeUpstream;
   authorization?: string;
   /** Optional rate limiter; when provided, enforced before the handler runs. */
   limiter?: RateLimiterLike;
@@ -227,7 +231,41 @@ export async function executeRegisteredTool(params: ExecuteToolParams): Promise<
     metrics?.recordLabeled(counter, label);
   }
 
+  // A text-only tool's `structuredContent` exists for the lines above (the outcome code, what
+  // `observe` reads). The caller gets the text, on the success path and on every error path.
+  if (tool.textOnly && result.structuredContent !== undefined) {
+    return {
+      content: result.isError ? textOnlyError(result) : result.content,
+      ...(result.isError ? { isError: true } : {}),
+    };
+  }
   return result;
+}
+
+/**
+ * The text of a text-only tool's error. A taxonomy error (a refused input, a policy refusal, a
+ * failed upstream) is mirrored as a line plus its JSON for the curated tools; here it is said
+ * once, in lines: what went wrong, each field that was refused, and the reference to quote.
+ */
+function textOnlyError(result: ToolResult): ToolResult['content'] {
+  const payload = result.structuredContent as Partial<McpErrorPayload> | undefined;
+  if (typeof payload?.message !== 'string' || typeof payload.correlationId !== 'string') {
+    // The tool wrote its own error text.
+    return result.content;
+  }
+  const lines = [`${payload.code}: ${payload.message}`];
+  for (const issue of payload.issues ?? []) {
+    lines.push(`- ${issue.path || '(arguments)'}: ${issue.message}`);
+  }
+  if (payload.retryable) {
+    lines.push(
+      payload.retryAfterMs === undefined
+        ? 'The same call can be tried again.'
+        : `The same call can be tried again in ${Math.ceil(payload.retryAfterMs / 1000)}s.`,
+    );
+  }
+  lines.push(`(ref ${payload.correlationId})`);
+  return [{ type: 'text', text: lines.join('\n') }];
 }
 
 /**
@@ -252,7 +290,7 @@ interface ToolRun {
 }
 
 async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
-  const { tool, rawArgs, auth, correlationId, client, authorization, limiter } = params;
+  const { tool, rawArgs, auth, correlationId, client, graphql, authorization, limiter } = params;
 
   // 1. Strict input validation (unknown fields rejected).
   const validation = validateToolInput(tool, rawArgs);
@@ -267,11 +305,19 @@ async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
   }
   const input = validation.data;
 
-  // 2. Authorization policy (roles + business scope narrowing).
+  // 2. Authorization policy (roles + business scope narrowing). A tool that names its businesses
+  // some other way than `memberBusinessId(s)` says which it means; the policy still holds the
+  // answer to the caller's memberships.
+  let requested: readonly string[] | undefined;
+  try {
+    requested = tool.scopeOf ? tool.scopeOf(input, auth) : requestedMemberBusinessIds(input);
+  } catch (error) {
+    return { result: toToolErrorResult(toErrorPayload(error, correlationId)) };
+  }
   const decision = evaluateToolPolicy({
     policy: tool.policy,
     auth,
-    requestedMemberBusinessIds: requestedMemberBusinessIds(input),
+    requestedMemberBusinessIds: requested,
   });
   if (!decision.allowed) {
     return {
@@ -335,6 +381,7 @@ async function runTool(params: ExecuteToolParams): Promise<ToolRun> {
     readScope: decision.readScope,
     correlationId,
     client,
+    graphql,
     authorization,
     upstream: {
       correlationId,

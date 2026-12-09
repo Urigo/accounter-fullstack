@@ -87,7 +87,7 @@ jobs:
       # The server resolves its sibling workspace packages through their `dist` (see
       # packages/server/README.md); `green-invoice-graphql`'s build also generates its SDK. The list
       # is derived from the server's own dependencies (`--recursive --from`), so a new one is built
-      # without editing this file; today it is the same five as `server:build:prod`.
+      # without editing this file; today it is the same six as `server:build:prod`.
       - name: Build Server
         run: |
           yarn workspaces foreach --recursive --parallel --topological \

@@ -2,32 +2,52 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    chargesWithLedgerChanges(filters: ChargeFilter, limit: Int): [ChargesWithLedgerChangesResult!]!
-      @requiresAuth
-    ledgerRecordsByDates(fromDate: TimelessDate!, toDate: TimelessDate!): [LedgerRecord!]!
-      @requiresAuth
+    " Charges whose stored ledger records differ from a fresh generation, or whose generation fails: the charges that need regenerateLedgerRecords. Charges locked by the ledger lock are skipped. Costly: it generates the ledger of every candidate charge. The result is a stream of progress items; an item carries a charge only when that charge has changes. Only these filters are applied: byOwners, fromDate, toDate, fromAnyDate (raised to the ledger lock date when earlier), toAnyDate, sortBy, chargesType, byBusinesses, withoutInvoice, withoutReceipt, withoutDocuments, withoutLedger, byTags and accountantStatus. "
+    chargesWithLedgerChanges(
+      " Which charges to check. Filters other than the ones listed above are ignored. Omitted: every charge after the ledger lock "
+      filters: ChargeFilter
+      " Check only this many charges, from the start of the filtered list. Omitted: all of them "
+      limit: Int
+    ): [ChargesWithLedgerChangesResult!]! @requiresAuth
+    " Ledger records of the request's primary business whose invoice date is within the range (both ends inclusive), oldest invoice date first. Not paginated. For other businesses, value dates, entities or charges use ledgerRecordsByFilters "
+    ledgerRecordsByDates(
+      " First invoice date to include. Later than toDate is an error "
+      fromDate: TimelessDate!
+      " Last invoice date to include "
+      toDate: TimelessDate!
+    ): [LedgerRecord!]! @requiresAuth
     ledgerRecordsByFinancialEntity(financialEntityId: UUID!): [LedgerRecord!]!
       @requiresAuth
       @deprecated(reason: "use ledgerRecordsByFilters")
-    " search ledger records by a combination of date, financial entity, owner and charge filters "
-    ledgerRecordsByFilters(filters: LedgerRecordsFilters): [LedgerRecord!]! @requiresAuth
+    " Search ledger records (double-entry bookkeeping lines) by a combination of date, financial entity, owner and charge filters, all of which must match. Use it for an account card of a business or tax category, or for the ledger of a period. At most filters.limit records are returned (10000 by default), oldest first unless filters.newestFirst. A from date later than its to date is an error. "
+    ledgerRecordsByFilters(
+      " Omitted: every readable ledger record, up to the default limit "
+      filters: LedgerRecordsFilters
+    ): [LedgerRecord!]! @requiresAuth
   }
 
   extend type Mutation {
-    " regenerate ledger records for one or more charges; returns a result per charge, in order "
+    " Regenerates the ledger records of one or more charges from their current transactions, documents and misc expenses, and stores the result: stored records that differ are replaced, missing ones added, surplus ones deleted. Run it after changing a charge, or for the charges chargesWithLedgerChanges reports. Returns one result per charge, in order: a Ledger, or a CommonError when the charge is not found, is locked by the ledger lock, or its generation fails. One failure does not stop the others. A charge whose ledger changed drops from APPROVED to PENDING accountant status. When records changed, the returned records are only the replaced and added ones, not re-read after the write: query the charge's ledger for the stored result. "
     regenerateLedgerRecords(chargeIds: [UUID!]!): [GeneratedLedgerRecords!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    lockLedgerRecords(date: TimelessDate!): Boolean!
+      @agent
+    " Locks the ledger up to a date, to close a bookkeeping period: marks every ledger record with an invoice date or value date on or before the date as locked, and stores the date as the ledger lock of the request's primary business. A charge whose earliest date is on or before the lock can no longer be regenerated and always validates as valid. There is no mutation to unlock. Fails with an error; the two writes are not one database transaction, so a failure can leave one of them done. "
+    lockLedgerRecords(" The last locked day " date: TimelessDate!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
   }
 
   " the account slots a ledger record holds financial entities in "
   enum LedgerRecordAccount {
+    " primary debit side: where value goes to, such as the expense category. Always present "
     DEBIT_ACCOUNT_1
+    " optional second debit side: the split-out portion, most often input VAT on a purchase "
     DEBIT_ACCOUNT_2
+    " primary credit side: where value comes from, such as the supplier or revenue. Always present "
     CREDIT_ACCOUNT_1
+    " optional second credit side: the split-out portion, typically output VAT on a sale or withheld tax "
     CREDIT_ACCOUNT_2
   }
 
@@ -59,24 +79,35 @@ export default gql`
     newestFirst: Boolean
   }
 
-  " represent atomic movement of funds "
+  " A double-entry bookkeeping line: an atomic movement of funds, generated from a charge and never hand-entered. It has up to two debit and two credit slots; slot 2 holds the split-out portion of the same entry, such as VAT or withholding tax. To fix a record, fix its charge and call regenerateLedgerRecords "
   type LedgerRecord {
     id: UUID!
     " the business owning the record "
     ownerId: UUID
     " the charge the record belongs to "
     chargeId: UUID!
+    " debit slot 1 amount in the record's original currency; null when the record has no original-currency amount for it "
     debitAmount1: FinancialAmount
+    " debit slot 2 amount in the record's original currency; null when the slot is unused "
     debitAmount2: FinancialAmount
+    " credit slot 1 amount in the record's original currency; null when the record has no original-currency amount for it "
     creditAmount1: FinancialAmount
+    " credit slot 2 amount in the record's original currency; null when the slot is unused "
     creditAmount2: FinancialAmount
+    " debit slot 1 amount in the local currency of the owning business. Aggregate on the local-currency amounts, never across original currencies "
     localCurrencyDebitAmount1: FinancialAmount!
+    " debit slot 2 amount in local currency; null when the slot is unused "
     localCurrencyDebitAmount2: FinancialAmount
+    " credit slot 1 amount in the local currency of the owning business "
     localCurrencyCreditAmount1: FinancialAmount!
+    " credit slot 2 amount in local currency; null when the slot is unused "
     localCurrencyCreditAmount2: FinancialAmount
+    " the accrual / recognition date: when the obligation arose. Accounting periods are cut on it "
     invoiceDate: TimelessDate!
+    " the cash / settlement date: when the money actually moved "
     valueDate: TimelessDate!
     description: String
+    " what the record was generated from. For a record made from a document: the document's serial number. For a record made from a bank or card transaction: the transaction's origin key, an internal key of the source row. That key is neither Transaction.id nor Transaction.referenceKey and Transaction does not expose it, so it cannot be used to look the transaction up "
     reference: String
   }
 
@@ -99,7 +130,7 @@ export default gql`
   }
 
   extend interface Charge {
-    " ledger records linked to the charge "
+    " the charge's stored ledger records (newest invoice date first), with their balance and their validation against a fresh generation "
     ledger: Ledger!
   }
 
@@ -148,25 +179,32 @@ export default gql`
   }
 
   extend type ChargeMetadata {
+    " true when the charge is closed by the ledger lock: its earliest date (transactions, documents or ledger records) is on or before the lock date. Its ledger can no longer be regenerated "
     isLedgerLocked: Boolean!
   }
 
-  " unbalanced entity over ledger records "
+  " A financial entity whose debits and credits do not net to zero across a charge's ledger records "
   type LedgerBalanceUnbalancedEntity {
     entity: FinancialEntity!
+    " the entity's net over the charge's ledger records, in local currency "
     balance: FinancialAmount!
   }
 
-  " info about ledger total balance "
+  " Whether a charge's ledger balances. Balancing is checked per financial entity: businesses must net to zero, tax categories are expected not to "
   type LedgerBalanceInfo {
+    " false when a business that is not allowed to stay open has a non-zero net on the charge, or when the records do not sum to zero "
     isBalanced: Boolean!
+    " every entity with a non-zero net, tax categories and allowed businesses included: a non-empty list does not by itself mean the charge is unbalanced "
     unbalancedEntities: [LedgerBalanceUnbalancedEntity!]!
   }
 
-  " array of ledger records linked to the charge "
+  " The ledger of one charge: its ledger records, their balance and their validation "
   type Ledger {
+    " as Charge.ledger: the stored records of the charge. As a regenerateLedgerRecords result: the stored records when nothing changed, otherwise only the records that were replaced or added "
     records: [LedgerRecord!]!
+    " balance of the charge's ledger as generating it again works it out; null when the generation fails "
     balance: LedgerBalanceInfo
+    " compares the stored records with a fresh generation of the charge's ledger. Costly, and not a pure read: for a charge with no stored records it stores the generated ones "
     validate: LedgerValidation!
     " when the charge's 'Invoice-Payment currency difference' switch is on: the rate its main transactions paid its main documents at, against the official rate of the payment's date. Empty for any other charge, and when the documents or the transactions are in more than one currency "
     exchangeRateGaps: [ExchangeRateGap!]!
@@ -196,9 +234,11 @@ export default gql`
     thresholdPercent: Float!
   }
 
-  " ledger validation info"
+  " Stored ledger records of a charge compared with a fresh generation of its ledger. For a charge locked by the ledger lock it always reports valid, with no errors "
   type LedgerValidation {
+    " true when every stored record matches the fresh generation and invoice and payment currencies raise no error. Errors of the generation itself do not make it false once the records match, so read errors too "
     isValid: Boolean!
+    " ids of the stored records that match the fresh generation "
     matches: [UUID!]!
     differences: [LedgerRecord!]!
       @deprecated(
@@ -206,6 +246,7 @@ export default gql`
       )
     " what generating the ledger again would change: a replacement for each stored record that differs, and each record that would be added "
     proposedRecords: [ProposedLedgerRecord!]!
+    " problems the generation reported, such as an unbalanced business or missing information, plus an invoice / payment currency mismatch. Empty when the generation fails outright "
     errors: [String!]!
     " securities tax categories the tenant has yet to configure to generate this ledger "
     missingSecuritiesTaxCategories: [SecuritiesTaxCategoryKey!]!
@@ -226,9 +267,11 @@ export default gql`
   " result type for ledger records "
   union GeneratedLedgerRecords = Ledger | CommonError
 
-  " result type for charges with ledger changes "
+  " One item of the chargesWithLedgerChanges stream "
   type ChargesWithLedgerChangesResult {
+    " share of the candidate charges checked so far, 0 to 100 "
     progress: Float!
+    " a charge whose ledger differs from a fresh generation or fails to generate; null on a progress-only item "
     charge: Charge
   }
 `;

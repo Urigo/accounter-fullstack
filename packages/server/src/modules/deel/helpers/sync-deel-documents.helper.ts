@@ -52,6 +52,8 @@ type SyncTally = {
   formerChargeIds: Set<string>;
   /** Entries the tenant's settings ask for that this run could not book, and why */
   bookingIssues: string[];
+  /** Invoices on a receipt whose credits this run booked */
+  creditsBookedInvoiceIds: Set<string>;
 };
 
 /**
@@ -135,7 +137,8 @@ function countWrittenInvoice(
  * earlier run recorded, except a credits purchase it recorded before it was paid, while its
  * document is still the invoice that run made (see `updateDeelInvoiceRecord`). The entries the
  * settings ask for that cannot be booked are returned as `bookingIssues`, for a person to book by
- * hand, with the new fee invoices of 0 Deel paid from credits (see `getZeroFeeInvoiceIssue`).
+ * hand, with the new fee invoices of 0 Deel paid from credits (see `getZeroFeeInvoiceIssue`)
+ * whose receipt's credits this run did not book.
  *
  * Runs for the admin context's owner: new charges take it from the same place as the invoice
  * records, documents and contracts the Deel helpers write.
@@ -150,8 +153,8 @@ export async function syncDeelDocuments(
     invoiceCountByChargeId: new Map(),
     createdChargeIds: new Set(),
     formerChargeIds: new Set(),
-    // a fee invoice paid from credits when it was issued has nothing the sync can book
-    bookingIssues: newInvoices.flatMap(invoice => getZeroFeeInvoiceIssue(invoice) ?? []),
+    bookingIssues: [],
+    creditsBookedInvoiceIds: new Set(),
   };
 
   // bring the recorded invoices Deel changed up to date before any of them is matched to a payment
@@ -168,7 +171,15 @@ export async function syncDeelDocuments(
     await recordInvoices(injector, { newInvoices, unmatchedExistingInvoices }, tally);
   }
 
-  const { invoiceCountByChargeId, createdChargeIds, formerChargeIds, bookingIssues } = tally;
+  // a fee invoice Deel paid from credits when it issued it has nothing the sync can book, unless
+  // the receipt it is on reports the credits it used and this run booked them
+  const bookingIssues = [
+    ...newInvoices.flatMap(invoice =>
+      tally.creditsBookedInvoiceIds.has(invoice.id) ? [] : (getZeroFeeInvoiceIssue(invoice) ?? []),
+    ),
+    ...tally.bookingIssues,
+  ];
+  const { invoiceCountByChargeId, createdChargeIds, formerChargeIds } = tally;
   if (invoiceCountByChargeId.size === 0 && formerChargeIds.size === 0) {
     return { charges: [], bookingIssues };
   }
@@ -242,6 +253,9 @@ async function recordInvoices(
   // fetch contacts and validate
   const contractsInfo = getContractsFromPaymentBreakdowns(matches);
   await validateContracts(contractsInfo, injector, deelBusinessId);
+
+  // the receipts whose credits this run booked, on the charge it created for them
+  const creditsBookedReceiptIds = new Set<string>();
 
   const { receiptChargeMap, invoiceChargeMap, newReceipts } = await getChargeMatchesForPayments(
     injector,
@@ -349,6 +363,12 @@ async function recordInvoices(
         booked: written.isNewCharge,
         notBookedReason: "an earlier sync recorded the receipt's charge",
       });
+      if (written.isNewCharge && receiptBookings.expenses.length > 0) {
+        creditsBookedReceiptIds.add(match.breakdown_receipt_id);
+      }
+    }
+    if (creditsBookedReceiptIds.has(match.breakdown_receipt_id)) {
+      tally.creditsBookedInvoiceIds.add(match.id);
     }
     if (written.chargeId && !receiptChargeMap.has(match.breakdown_receipt_id)) {
       // the receipt's other invoices join the charge this one went on

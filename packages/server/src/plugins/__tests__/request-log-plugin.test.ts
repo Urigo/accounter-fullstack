@@ -1,10 +1,15 @@
-import { GraphQLError } from 'graphql';
+import { getOperationAST, GraphQLError, parse } from 'graphql';
 import { createSchema, createYoga, useExtendContext } from 'graphql-yoga';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
 import { createYogaLogger, markLogged } from '../../observability/log.js';
 import type { AccounterContext } from '../../shared/types/index.js';
-import { ERROR_LOG_MSG, OPERATION_LOG_MSG, requestLogPlugin } from '../request-log-plugin.js';
+import {
+  ERROR_LOG_MSG,
+  mutationFieldsOf,
+  OPERATION_LOG_MSG,
+  requestLogPlugin,
+} from '../request-log-plugin.js';
 
 const schema = createSchema<AccounterContext>({
   typeDefs: /* GraphQL */ `
@@ -18,6 +23,10 @@ const schema = createSchema<AccounterContext>({
       upstream: String
       deliberateFault: String
       whoAmI: String
+    }
+    type Mutation {
+      rename(name: String): String
+      remove(id: ID): Boolean
     }
   `,
   resolvers: {
@@ -58,6 +67,10 @@ const schema = createSchema<AccounterContext>({
         context.requestLog!.businessId = 'business-1';
         return 'me';
       },
+    },
+    Mutation: {
+      rename: () => 'renamed',
+      remove: () => true,
     },
   },
 });
@@ -337,5 +350,61 @@ describe('requestLogPlugin', () => {
     expect(byMsg(OPERATION_LOG_MSG)).toEqual([
       expect.objectContaining({ errorCodes: ['INTERNAL_SERVER_ERROR'] }),
     ]);
+  });
+
+  describe('the mutation fields of a write', () => {
+    const logged = () => byMsg(OPERATION_LOG_MSG)[0]!['mutationFields'];
+
+    it('lists the root fields of a mutation, and nothing for a query', async () => {
+      await post(yoga(), { query: 'mutation Tidy { rename(name: "a") remove(id: "1") }' });
+      expect(logged()).toEqual(['rename', 'remove']);
+
+      stdout.mockClear();
+      await post(yoga(), { query: '{ hello }' });
+      expect(byMsg(OPERATION_LOG_MSG)[0]).not.toHaveProperty('mutationFields');
+    });
+
+    it.each([
+      ['an inline fragment', 'mutation Tidy { ... on Mutation { remove(id: "1") } }'],
+      [
+        'a named fragment',
+        'mutation Tidy { ...Hidden } fragment Hidden on Mutation { remove(id: "1") }',
+      ],
+      [
+        'fragments inside fragments',
+        `mutation Tidy { ...Outer }
+         fragment Outer on Mutation { ... { ...Inner } }
+         fragment Inner on Mutation { remove(id: "1") }`,
+      ],
+    ])('lists a field spread in through %s: the operation name is the caller\'s to choose', async (_label, query) => {
+      await post(yoga(), { query });
+
+      expect(logged()).toEqual(['remove']);
+    });
+
+    it('lists an aliased field by its name, once', async () => {
+      await post(yoga(), {
+        query: 'mutation { a: remove(id: "1") b: remove(id: "2") __typename }',
+      });
+
+      expect(logged()).toEqual(['remove']);
+    });
+  });
+});
+
+describe('mutationFieldsOf', () => {
+  const fieldsOf = (source: string) => {
+    const document = parse(source);
+    return mutationFieldsOf(document, getOperationAST(document)!);
+  };
+
+  it('follows fragments in order, ends on a cycle and skips an unknown fragment', () => {
+    expect(
+      fieldsOf(`
+        mutation { first ...A ...Missing last }
+        fragment A on Mutation { second ...B }
+        fragment B on Mutation { third ...A }
+      `),
+    ).toEqual(['first', 'second', 'third', 'last']);
   });
 });

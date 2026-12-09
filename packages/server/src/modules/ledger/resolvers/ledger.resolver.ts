@@ -586,7 +586,9 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
         return true;
       } catch (error) {
         console.error(`Error locking ledger for ${date}: ${error}`);
-        return false;
+        // Thrown, not answered with false: a caller that reads only "no errors", and an @atomic
+        // operation deciding whether to commit, would both take false for a lock that happened.
+        throw new GraphQLError(`Error locking ledger for ${date}`);
       }
     },
   },

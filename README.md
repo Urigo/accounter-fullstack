@@ -163,6 +163,18 @@ DB table — not through the app.
   categorised charges, per-bank notes, and what to watch for (also packaged for coding agents as the
   `onboard-user` skill)
 
+## AI assistants
+
+AI agents work through the same GraphQL API as the web app, behind a small MCP server.
+
+- [Connect Accounter to your AI assistant](docs/agent-api/connect-your-ai-assistant.md) — for users:
+  adding the connector to Claude, Cursor and the other assistants, what it can do, and what keeps
+  the books safe
+- [The schema is the agent API](docs/agent-api/README.md) — the design, what it costs, and how to
+  use it in another GraphQL server
+- [`@accounter/yoga-plugin-agent-api`](packages/yoga-plugin-agent-api/README.md) — the generic
+  GraphQL Yoga plugins it is built from
+
 ## Testing
 
 The test suite is organized into three projects for efficiency:
@@ -174,6 +186,14 @@ The test suite is organized into three projects for efficiency:
 - **Client browser E2E** (`yarn test:e2e`): Playwright against a production client build, the real
   server and its own seeded local database (`accounter_e2e`). Needs the server built and ports 4000
   and 4183 free; see [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
+
+### Replaying a change over a whole database
+
+`yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates every
+charge's ledger under two versions of the code, on throwaway clones of a local database, and reports
+what the head would change: ledgers that generate or fail, records and account totals that move,
+missing-info reasons, and where the charge page and the All Charges filter disagree. See
+[docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
 
 ### Running Tests
 

@@ -2,19 +2,24 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    adminContext(ownerId: UUID): AdminContextInfo!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The admin context of the business the request acts on: the registry that maps well-known accounting roles (VAT, tax, fee, exchange-rate, salary and depreciation tax categories, the bank and card businesses) to concrete entities, with the default currencies and the ledger lock date. Ledger generation depends on it. Fails with code FORBIDDEN when the business has no admin context. "
+    adminContext(
+      " ignored: the context returned is always that of the business the request acts on "
+      ownerId: UUID
+    ): AdminContextInfo! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
+    " Change which tax category, business or tag fills an accounting role in the admin context of the business the request acts on, or its default local currency, locality, ledger lock date and establishment details. Omitted or null fields keep their value, so a role or the ledger lock cannot be cleared here. context.ownerId and context.defaultForeignCurrency are ignored. Returns the context after the update. For the securities roles use updateSecuritiesContext. "
     updateAdminContext(context: AdminContextInput!): AdminContextInfo!
       @requiresAuth
       @requiresRole(role: "business_owner")
-    " set or clear the tenant's securities tax categories and sort code "
+      @agent
+    " Set or clear the securities ledger configuration of the business the request acts on: the general foreign-securities business, the sort code for new securities tax categories, and the tax category per securities key. Only the fields and keys passed change. Every tax category and the business must belong to that business and the sort code must exist, otherwise the call fails and nothing is saved. "
     updateSecuritiesContext(input: SecuritiesContextInput!): SecuritiesContext!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
   " the tax categories securities income, withheld tax and sale and redemption gains are booked to "
@@ -51,6 +56,7 @@ export default gql`
   type SecuritiesTaxCategoryAssignment {
     id: ID!
     key: SecuritiesTaxCategoryKey!
+    " the tax category assigned to the key; null when none is assigned "
     taxCategory: TaxCategory
   }
 
@@ -60,21 +66,27 @@ export default gql`
     foreignSecuritiesBusinessId: UUID
     " null clears the stored sort code "
     sortCode: Int
+    " assignments to change; keys not listed keep their tax category "
     taxCategories: [SecuritiesTaxCategoryAssignmentInput!]
   }
 
   " a tax category to assign to a securities key; a null taxCategoryId unassigns it "
   input SecuritiesTaxCategoryAssignmentInput {
     key: SecuritiesTaxCategoryKey!
+    " must be passed explicitly: an id assigns it, null unassigns the key. Leaving it out is rejected "
     taxCategoryId: UUID
   }
 
-  " input variables for updateAdminContext "
+  " input variables for updateAdminContext. Every field is optional in effect: an omitted or null field keeps its stored value, so nothing can be cleared. Each field sets the role of the same name on AdminContextInfo "
   input AdminContextInput {
+    " ignored: the context updated is always that of the business the request acts on "
     ownerId: UUID!
+    " the currency the books are kept in "
     defaultLocalCurrency: Currency
+    " ignored: the stored value is not changed "
     defaultForeignCurrency: Currency
     defaultTaxCategoryId: UUID
+    " country of the business, as a three-letter country code (ISR for Israel); a counterparty of another country is treated as foreign "
     locality: String
     vatBusinessId: UUID
     inputVatTaxCategoryId: UUID
@@ -103,6 +115,7 @@ export default gql`
     bankDepositInterestIncomeTaxCategoryId: UUID
     bankDepositWithholdingTaxCategoryId: UUID
     businessTripTaxCategoryId: UUID
+    " id of the tag that marks business-trip charges "
     businessTripTagId: UUID
     expensesToPayTaxCategoryId: UUID
     expensesInAdvanceTaxCategoryId: UUID
@@ -138,6 +151,7 @@ export default gql`
     dividendWithholdingTaxBusinessId: UUID
     dividendTaxCategoryId: UUID
     salaryExcessExpensesTaxCategoryId: UUID
+    " the ledger lock date (YYYY-MM-DD): charges dated on or before it are locked and their ledger is not regenerated. Any date is accepted, earlier or later than the current one; null does not remove the lock "
     ledgerLock: TimelessDate
     foreignSecuritiesBusinessId: UUID
       @deprecated(reason: "Use updateSecuritiesContext(input: { foreignSecuritiesBusinessId })")
@@ -147,36 +161,62 @@ export default gql`
       )
     " The date the business started. The same date as AdminBusiness.registrationDate: setting one sets the other "
     dateEstablished: TimelessDate
+    " first tax year the business keeps its books in Accounter "
     initialAccounterYear: Int
   }
 
-  " defines a tag / category for charge arrangement"
+  " The admin context of one business: the registry mapping well-known accounting roles to concrete entity ids, which the ledger engine depends on. A non-null role that is not configured fails with an error naming the role "
   type AdminContextInfo {
+    " same value as ownerId "
     id: ID!
+    " the business this context configures "
     ownerId: UUID!
+    " the currency the books are kept in "
     defaultLocalCurrency: Currency!
+    " the fiat currency crypto-currency amounts are converted to "
     defaultForeignCurrency: Currency!
+    " fallback tax category ledger generation uses when a charge with documents has none of its own "
     defaultTaxCategory: TaxCategory!
+    " country of the business, as a three-letter country code (ISR for Israel); a counterparty of another country is treated as foreign "
     locality: String!
+    " the VAT authority, as a business "
     vatBusiness: Business!
+    " VAT on purchases (input VAT) is booked to this tax category "
     inputVatTaxCategory: TaxCategory!
+    " VAT on sales (output VAT) is booked to this tax category "
     outputVatTaxCategory: TaxCategory!
+    " output VAT on property is booked to this tax category. Fails with an error, rather than returning null, when it is not configured "
     propertyOutputVatTaxCategory: TaxCategory
+    " the income tax authority, as a business; used by the tax-expenses ledger of financial charges "
     taxBusiness: Business!
+    " tax expenses are booked to this tax category "
     taxExpensesTaxCategory: TaxCategory!
+    " the social security authority, as a business; used by salary ledger generation "
     socialSecurityBusiness: Business!
+    " exchange-rate differences between a document and its payment are booked to this tax category, where ledger generation does not book them to the tax category of the document itself "
     exchangeRateTaxCategory: TaxCategory!
+    " exchange-rate differences of income charges are booked to this tax category "
     incomeExchangeRateTaxCategory: TaxCategory!
+    " revaluation of foreign-currency balances is booked to this tax category "
     exchangeRateRevaluationTaxCategory: TaxCategory!
+    " fee transactions are booked to this tax category "
     feeTaxCategory: TaxCategory!
+    " general bank fees are booked to this tax category; a charge assigned to it needs no documents "
     generalFeeTaxCategory: TaxCategory!
+    " fines; the tax report totals the amounts booked to it separately "
     fineTaxCategory: TaxCategory!
+    " gifts that are not tax deductible; the tax report totals the amounts booked to it separately "
     untaxableGiftsTaxCategory: TaxCategory!
+    " balances cancelled during salary and monthly VAT ledger generation are booked to this tax category "
     balanceCancellationTaxCategory: TaxCategory!
+    " development expenses abroad; used by the corporate-tax ruling compliance report "
     developmentForeignTaxCategory: TaxCategory!
+    " local development expenses; used by the corporate-tax ruling compliance report "
     developmentLocalTaxCategory: TaxCategory!
     accumulatedDepreciationTaxCategory: TaxCategory
+    " depreciation expenses of research and development assets "
     rndDepreciationExpensesTaxCategory: TaxCategory
+    " depreciation expenses of general and management assets "
     gnmDepreciationExpensesTaxCategory: TaxCategory
     marketingDepreciationExpensesTaxCategory: TaxCategory
     depreciationDisposalGainTaxCategory: TaxCategory
@@ -187,10 +227,15 @@ export default gql`
     " Withholding tax receivable for tax the bank withholds on deposit interest "
     bankDepositWithholdingTaxCategory: TaxCategory
     businessTripTaxCategory: TaxCategory
+    " the tag that marks business-trip charges "
     businessTripTag: Tag
+    " mediating tax category for the part of a spread expense that belongs to a year before its document "
     expensesToPayTaxCategory: TaxCategory!
+    " mediating tax category for the part of a spread expense that belongs to a year after its document "
     expensesInAdvanceTaxCategory: TaxCategory!
+    " mediating tax category for the part of spread income that belongs to a year before its document "
     incomeToCollectTaxCategory: TaxCategory!
+    " mediating tax category for the part of spread income that belongs to a year after its document; the default tax category when none is configured "
     incomeInAdvanceTaxCategory: TaxCategory
     zkufotExpensesTaxCategory: TaxCategory
     zkufotIncomeTaxCategory: TaxCategory
@@ -199,29 +244,49 @@ export default gql`
     trainingFundExpensesTaxCategory: TaxCategory
     pensionFundExpensesTaxCategory: TaxCategory
     compensationFundExpensesTaxCategory: TaxCategory
+    " the business that stands for all employees together: a salary payment made to it is split between the employees by salary ledger generation "
     batchedEmployeesBusiness: Business
+    " the business that stands for all funds together: a payment made to it is split between the funds by salary ledger generation "
     batchedFundsBusiness: Business
+    " the business that tax deducted from salaries is owed to in salary ledger records "
     taxDeductionsBusiness: Business
     recoveryReserveExpensesTaxCategory: TaxCategory
     recoveryReserveTaxCategory: TaxCategory
     vacationReserveExpensesTaxCategory: TaxCategory
     vacationReserveTaxCategory: TaxCategory
+    " the business that stands for Bank Hapoalim; one of the financial-accounts businesses (see UserContext.financialAccountsBusinessesIds) "
     poalimBusiness: Business
+    " the business that stands for Discount Bank; one of the financial-accounts businesses "
     discountBusiness: Business
+    " the business that stands for Otsar Hahayal bank; one of the financial-accounts businesses "
     otsarHahayalBusiness: Business
+    " the business that stands for the Isracard card company; one of the financial-accounts businesses "
     isracardBusiness: Business
+    " the business that stands for the Amex card company; one of the financial-accounts businesses "
     amexBusiness: Business
+    " the business that stands for the Cal card company; one of the financial-accounts businesses "
     calBusiness: Business
+    " the business that stands for Otsar Hahayal credit cards; one of the financial-accounts businesses "
     otsarHahayalCreditCardBusiness: Business
+    " the business that stands for Etana; one of the financial-accounts businesses "
     etanaBusiness: Business
+    " the business that stands for Payoneer; one of the financial-accounts businesses "
     payoneerBusiness: Business
+    " the business that stands for Kraken; one of the financial-accounts businesses "
     krakenBusiness: Business
+    " the business that stands for Etherscan (on-chain wallets); one of the financial-accounts businesses "
     etherscanBusiness: Business
+    " the business that stands for SWIFT; ledger generation treats a fee transaction against it as a fee taken by an intermediary, not by the institution holding the account "
     swiftBusiness: Business
+    " the business that stands for bank deposits; a charge with it as a party is a bank deposit charge "
     bankDepositBusiness: Business
+    " the business that tax withheld on paid dividends is credited to in the dividend ledger "
     dividendWithholdingTaxBusiness: Business
+    " the tax category paid dividends are debited to in the dividend ledger "
     dividendTaxCategory: TaxCategory
+    " excess salary expenses; the tax report totals the amounts booked to it separately "
     salaryExcessExpensesTaxCategory: TaxCategory!
+    " the ledger lock date: a charge whose earliest date (over its transactions, documents and ledger records) is on or before it is locked and its ledger is not regenerated. Null when no lock is set "
     ledgerLock: TimelessDate
     foreignSecuritiesBusiness: Business
       @deprecated(reason: "Use securitiesContext.foreignSecuritiesBusiness")
@@ -229,9 +294,11 @@ export default gql`
       @deprecated(
         reason: "Use the FOREIGN_SECURITIES_FEES entry of securitiesContext.taxCategories"
       )
+    " the securities ledger configuration: the general foreign-securities business, the sort code and the tax category per securities key "
     securitiesContext: SecuritiesContext!
-    " The date the business started. The same date as AdminBusiness.registrationDate "
+    " The date the business started. The same date as AdminBusiness.registrationDate; null when not recorded "
     dateEstablished: TimelessDate
+    " first tax year the business keeps its books in Accounter; null when not recorded "
     initialAccounterYear: Int
   }
 `;

@@ -2,137 +2,211 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
+    " Every document the caller can read, newest created first. Not paginated and not filtered: prefer documentsByFilters "
     documents: [Document!]! @requiresAuth
-    documentsByFilters(filters: DocumentsFilters!): [Document!]! @requiresAuth
+    " Documents (invoices, receipts, credit invoices, proformas and files not classified yet) that match all the given filters, newest created first. Search here by business, charge, date, type, missing info or free text. Not paginated: every match is returned, so bound the query with dates, charges, businesses or types. A document amount is the total including VAT, stored as a positive number; whether it is income or an expense follows from which of creditor and debtor is the owner. "
+    documentsByFilters(
+      " Filters, all of which must match. An empty object returns every readable document "
+      filters: DocumentsFilters!
+    ): [Document!]! @requiresAuth
+    " One document by id. Null when it does not exist or is outside the read scope "
     documentById(documentId: UUID!): Document @requiresAuth
+    " Documents by id. A repeated id is returned once, and ids that do not exist or are outside the read scope are left out without an error "
     documentsByIds(documentIds: [UUID!]!): [Document!]! @requiresAuth
-    recentDocumentsByBusiness(businessId: UUID!, limit: Int): [Document!]! @requiresAuth
-    recentDocumentsByClient(clientId: UUID!, limit: Int): [Document!]! @requiresAuth
-    recentIssuedDocumentsByType(documentType: DocumentType!, limit: Int): [Document!]! @requiresAuth
+    " The latest documents in which the given business is the creditor or the debtor, newest document date first (creation time for an undated document) "
+    recentDocumentsByBusiness(
+      businessId: UUID!
+      " How many documents to return. Default 7 "
+      limit: Int
+    ): [Document!]! @requiresAuth
+    " The latest documents issued through the invoicing provider (Green Invoice) in which the given client is the debtor or the creditor, newest document date first "
+    recentDocumentsByClient(
+      " The client's business id "
+      clientId: UUID!
+      " How many documents to return. Default 7 "
+      limit: Int
+    ): [Document!]! @requiresAuth
+    " The latest documents of one type issued through the invoicing provider (Green Invoice), highest serial number first. Use it to see the last invoice or receipt number issued "
+    recentIssuedDocumentsByType(
+      documentType: DocumentType!
+      " How many documents to return. Default 3 "
+      limit: Int
+    ): [Document!]! @requiresAuth
   }
 
-  " input variables for documents filtering "
+  " Filters of documentsByFilters. All the given filters must match; an omitted or empty one does not restrict "
   input DocumentsFilters {
+    " Include only documents in which one of these businesses is the creditor or the debtor (the counterparty of an invoice or receipt) "
     businessIDs: [UUID!]
+    " Include only documents owned by one of these businesses "
     ownerIDs: [UUID!]
     " Include only documents linked to the given charges "
     chargeIDs: [UUID!]
+    " Include only documents dated on or after this date. It is the document date, not the VAT report date; undated documents are left out "
     fromDate: TimelessDate
+    " Include only documents dated on or before this date. It is the document date, not the VAT report date; undated documents are left out "
     toDate: TimelessDate
-    " Include only documents without matching transactions "
+    " Include only documents without matching transactions: the document's charge has no bank or card transaction. Documents with no charge match too "
     unmatched: Boolean
     " Include only documents of the given types "
     type: [DocumentType!]
     " Include only documents with a missing creditor or debtor "
     missingCounterparty: Boolean
-    " Include only documents that fail basic information validation "
+    " Include only documents that fail basic information validation: UNPROCESSED documents always, OTHER never, and any other type when the debtor, creditor, date, total amount, currency, serial number or charge is missing, or the VAT amount of an invoice type "
     missingInfo: Boolean
     " Free text search across serial number, amount, description, remarks and counterparty (creditor / debtor) names "
     freeText: String
   }
 
   extend type Mutation {
+    " Creates a document record from the given fields, with no file upload and no OCR. Use it to register an invoice or receipt whose details are already known; to add a file use batchUploadDocuments or batchUploadDocumentsFromUrls. The owner is the charge's owner, or the request's primary business when no chargeId is given, in which case the document has no charge. The charge drops from APPROVED to PENDING accountant status. Failures come back as CommonError. "
     insertDocument(record: InsertDocumentInput!): InsertDocumentResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    updateDocument(documentId: UUID!, fields: UpdateDocumentFieldsInput!): UpdateDocumentResult!
+      @agent
+    " Updates fields of one document: type, serial number, date, amount, VAT, creditor and debtor, charge link and more. Omitted or null fields are left as is. Every call also marks the document as reviewed. Moving it to another charge deletes the former charge when that leaves it with no transactions, documents or misc expenses, and reports it in deletedChargeId. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. The document's charge, and the charge it is moved to, drop from APPROVED to PENDING accountant status. Not one database transaction; failures come back as CommonError or as a GraphQL error. "
+    updateDocument(
+      documentId: UUID!
+      " The values to set. Omitted or null fields are left as is "
+      fields: UpdateDocumentFieldsInput!
+    ): UpdateDocumentResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Deletes one document record. The stored file itself is not removed from file storage. Cannot be undone. When the document was the last thing on its charge (no transactions, documents or misc expenses left), that charge is deleted too and reported in deletedChargeId; otherwise the charge drops from APPROVED to PENDING accountant status. An unknown id is an error. "
     deleteDocument(documentId: UUID!): DeleteDocumentResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    uploadDocument(file: FileScalar!, chargeId: UUID): UploadDocumentResult!
+      @agent(destructive: true)
+    " Uploads one file to file storage (Cloudinary) and stores it as an UNPROCESSED document. OCR does not run here, so type, amounts and parties stay empty until updateDocument or reprocessDocumentOcr fills them. Prefer batchUploadDocuments, which can run OCR and create the charge. Any failure comes back as a CommonError with a generic message. "
+    uploadDocument(
+      file: FileScalar!
+      " The charge to attach the document to. Omitted: the document is stored with no charge "
+      chargeId: UUID
+    ): UploadDocumentResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Attach uploaded files to a charge. Without chargeId, one new charge is created for the batch (see newCharge) — only once at least one file has been processed, so a batch that fails entirely leaves no empty charge. Results are positional — one entry per input file. "
+      @agent(external: true)
+    " Uploads files and attaches them to a charge as documents (invoices, receipts). Each file goes to file storage (Cloudinary); with isSensitive false it is also read by OCR (Anthropic), which fills the document type, serial number, date, amount, currency, VAT, allocation number, description and parties. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed, so a batch that fails entirely leaves no empty charge. An existing charge drops from APPROVED to PENDING accountant status. Results are positional: one entry per input file, a CommonError for a file that failed. "
     batchUploadDocuments(
       documents: [FileScalar!]!
+      " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
       isSensitive: Boolean
+      " The existing charge to attach the documents to. Omitted: one new charge is created for the batch "
       chargeId: UUID
       " Settings for the charge created when chargeId is omitted; must not be combined with chargeId "
       newCharge: NewDocumentsChargeInput
     ): [UploadDocumentResult!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Attach documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive share links are resolved through the Drive API; every other URL must answer with a PDF or an image. Without chargeId, one new charge is created for the batch (see newCharge) — only once at least one document has been processed. Results are positional — one entry per input URL, so a partial failure names the URL that failed. "
+      @agent(external: true)
+    " Attaches documents to a charge by fetching them from URLs server-side, so the bytes never travel through the caller. Google Drive file share links are resolved through the Drive API; every other URL must answer with a PDF or an image. Each file is stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one document has been processed. Results are positional: one entry per input URL, so a partial failure names the URL that failed. "
     batchUploadDocumentsFromUrls(
       urls: [String!]!
+      " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
       isSensitive: Boolean
+      " The existing charge to attach the documents to. Omitted: one new charge is created for the batch "
       chargeId: UUID
       " Settings for the charge created when chargeId is omitted; must not be combined with chargeId "
       newCharge: NewDocumentsChargeInput
     ): [UploadDocumentResult!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(external: true)
+    " Attaches every file of a shared Google Drive folder to a charge as documents. Each file is downloaded, stored in file storage (Cloudinary) and, with isSensitive false, read by OCR (Anthropic), as in batchUploadDocuments. Without chargeId, one new charge is created for the batch (see newCharge), only once at least one file has been processed. Results are positional: one entry per file of the folder. "
     batchUploadDocumentsFromGoogleDrive(
+      " Link to the shared folder: a drive.google.com URL whose path contains /folders/. Anything else is an error "
       sharedFolderUrl: String!
+      " true or omitted: OCR is skipped and the documents are stored UNPROCESSED, with no extracted data. Pass false to run OCR "
       isSensitive: Boolean
+      " The existing charge to attach the documents to. Omitted: one new charge is created for the batch "
       chargeId: UUID
       " Settings for the charge created when chargeId is omitted; must not be combined with chargeId "
       newCharge: NewDocumentsChargeInput
     ): [UploadDocumentResult!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Re-run OCR against the document's already-stored file and fill in whatever information it is missing. Values the document already has are never overwritten; its type is replaced only while it is still UNPROCESSED. "
+      @agent(external: true)
+    " Re-runs OCR (Anthropic) against the document's already-stored file and fills in whatever information it is missing. Values the document already has are never overwritten; its type is replaced only while it is still UNPROCESSED. The document must belong to the request's primary business and have a stored file. Its charge drops from APPROVED to PENDING accountant status only when something was filled. Failures come back as CommonError. "
     reprocessDocumentOcr(documentId: UUID!): ReprocessDocumentOcrResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Re-run OCR for several documents at once. Results are positional — one entry per input id, so a partial failure names the document that failed. "
+      @agent(external: true)
+    " Re-runs OCR (Anthropic) for up to 20 documents in one call, as reprocessDocumentOcr does for one. Results are positional: one entry per input id, so a partial failure names the document that failed "
     batchReprocessDocumentsOcr(documentIds: [UUID!]!): [ReprocessDocumentOcrResult!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    closeDocument(id: UUID!): Boolean!
+      @agent(external: true)
+    " Closes a document that was issued through the invoicing provider (Green Invoice): closes it there, then sets its local status to CLOSED. Use it to close an open issued document by hand. Fails for a document that was not issued through the provider. The close in the provider cannot be undone from here. Returns true; re-read the document for its new status. "
+    closeDocument(" The document id " id: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    chargeSpreadDocuments(chargeId: UUID!, documentIdsToKeep: [UUID!]): [Charge!]!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true, external: true)
+    " Splits a charge by its documents: every document of the charge that is not listed in documentIdsToKeep is moved to a new charge of its own. The original charge is deleted when that leaves it with no transactions, documents or misc expenses; otherwise it drops from APPROVED to PENDING accountant status. Returns the original charge (unless deleted) followed by the new charges, or an empty list when there was nothing to move. Not one database transaction. To move a single document use updateDocument with fields.chargeId. "
+    chargeSpreadDocuments(
+      chargeId: UUID!
+      " Documents that stay on the charge. Omitted or empty: every document is moved out "
+      documentIdsToKeep: [UUID!]
+    ): [Charge!]! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   " Settings for the charge a batch upload creates when no chargeId is given "
   input NewDocumentsChargeInput {
     " Description of the new charge; defaults to 'New uploaded documents' "
     userDescription: String
-    " Tags to set on the new charge "
+    " Tags to set on the new charge. Each must exist and belong to the business the charge is created for, or the whole call fails before anything is uploaded "
     tagIds: [UUID!]
   }
 
-  " All possible document types "
+  " Document types. The categories overlap: an invoice is any of INVOICE, INVOICE_RECEIPT and CREDIT_INVOICE, and a receipt is RECEIPT or INVOICE_RECEIPT "
   enum DocumentType {
+    " tax invoice: creates the obligation and carries the VAT, independent of payment "
     INVOICE
+    " receipt: proof of payment "
     RECEIPT
+    " combined tax invoice and receipt; counts as both an invoice and a receipt in every filter and check "
     INVOICE_RECEIPT
+    " credit note that reverses or reduces an earlier invoice; counts as an invoice "
     CREDIT_INVOICE
+    " proforma invoice: a pre-invoice with no tax effect; it does not count as an invoice "
     PROFORMA
+    " not classified yet, for example uploaded without OCR; always fails validation "
     UNPROCESSED
+    " classified as a non-financial document "
     OTHER
   }
 
   " represent a link to an external file "
   interface Linkable {
+    " URL of the original file "
     file: URL
+    " free-text description "
     description: String
+    " free-text remarks "
     remarks: String
   }
 
-  " represent a generic document with identifier and a URL "
+  " A financial paper attached to a charge: an invoice, receipt, credit invoice or proforma, or a file that is not classified yet. The concrete type follows documentType, except that a document of type OTHER is returned as Unprocessed "
   interface Document implements Linkable {
     id: UUID!
-    " previewable image "
+    " URL of a preview image of the document "
     image: URL
-    " link to original file gmail, pdf "
+    " URL of the original file (PDF or image) "
     file: URL
     " the specific type of the document"
     # eslint-disable-next-line @graphql-eslint/no-typename-prefix
     documentType: DocumentType
+    " whether a person has reviewed the document; every updateDocument call sets it to true "
     isReviewed: Boolean
+    " what the document is for, as OCR extracted it or a user typed it "
     description: String
+    " free-text remarks "
     remarks: String
     " owning business (financial entity) of this document "
     ownerId: UUID!
   }
 
-  " document that haven't yet been processed"
+  " A document that is not classified as a financial document: type UNPROCESSED (not classified yet) or OTHER (non-financial). It can already carry amounts and dates, described on FinancialDocument, but has no validation "
   type Unprocessed implements Document & Linkable {
     id: UUID!
     image: URL
@@ -154,7 +228,7 @@ export default gql`
     exchangeRateOverride: Float
   }
 
-  " processed non-financial document "
+  " Never returned: a document of type OTHER is resolved as Unprocessed "
   type OtherDocument implements Document & Linkable {
     id: UUID!
     image: URL
@@ -192,19 +266,20 @@ export default gql`
     isValid: Boolean!
     " human readable list of all detected validation issues "
     issues: [String!]!
-    " basic required-fields validation (see basicDocumentValidation) "
+    " required fields: debtor, creditor, date, total amount, currency, serial number and a charge, plus a VAT amount on invoice types "
     basicValidation: DocumentValidationCheck!
-    " VAT amount validation "
+    " VAT amount validation: a VAT amount must match the VAT rate of the document date applied to the total less noVatAmount. A document without VAT passes "
     vatValidation: DocumentValidationCheck!
-    " allocation number validation "
+    " allocation number validation: an INVOICE or INVOICE_RECEIPT with VAT, dated 2025 or later, needs an allocation number once its pre-VAT amount in local currency reaches the threshold in force on its date "
     allocationValidation: DocumentValidationCheck!
   }
 
-  " represent a financial document "
+  " A classified financial document: Invoice, Receipt, InvoiceReceipt, CreditInvoice or Proforma. It names a creditor (the party being paid) and a debtor (the party who owes); which of the two is the owner decides whether it is income or an expense "
   interface FinancialDocument implements Document & Linkable {
     id: UUID!
     image: URL
     file: URL
+    " VAT amount of the document, in the document's currency "
     vat: FinancialAmount
     documentType: DocumentType
     isReviewed: Boolean
@@ -212,18 +287,25 @@ export default gql`
     remarks: String
     ownerId: UUID!
 
+    " the document's own number, such as the invoice number; an empty string when unknown "
     serialNumber: String
+    " the document date (its issue date) "
     date: TimelessDate
+    " total amount including VAT, in the document's currency. Always a positive number: the direction comes from creditor and debtor, not from the sign "
     amount: FinancialAmount
+    " date to report the document's VAT on, used instead of the document date when set "
     vatReportDateOverride: TimelessDate
+    " the part of the total that is not subject to VAT, in the document's currency "
     noVatAmount: Float
+    " allocation number of the invoice from the tax authority, required above an amount threshold (see validation.allocationValidation) "
     allocationNumber: String
+    " exchange rate to the local currency to use for this document instead of the official rate of its date "
     exchangeRateOverride: Float
     " aggregated validation info combining all document validations "
     validation: DocumentValidationInfo
   }
 
-  " invoice document "
+  " Tax invoice: the document that creates the obligation and carries the VAT. Fields are described on FinancialDocument "
   type Invoice implements FinancialDocument & Document & Linkable {
     id: UUID!
     image: URL
@@ -245,7 +327,7 @@ export default gql`
     validation: DocumentValidationInfo
   }
 
-  " proforma document "
+  " Proforma invoice: a pre-invoice with no tax effect. Fields are described on FinancialDocument "
   type Proforma implements FinancialDocument & Document & Linkable {
     id: UUID!
     image: URL
@@ -267,7 +349,7 @@ export default gql`
     validation: DocumentValidationInfo
   }
 
-  " receipt document "
+  " Receipt: proof of payment. Fields are described on FinancialDocument "
   type Receipt implements FinancialDocument & Document & Linkable {
     id: UUID!
     image: URL
@@ -332,31 +414,45 @@ export default gql`
     validation: DocumentValidationInfo
   }
 
-  " input variables for updateDocument "
+  " The fields updateDocument can set. A field that is omitted or null is left as is, so none of them can be cleared "
   input UpdateDocumentFieldsInput {
+    " VAT amount. Only raw is used: the document's currency comes from amount.currency "
     vat: FinancialAmountInput
+    " The document's own number, such as the invoice number "
     serialNumber: String
+    " The document date (its issue date) "
     date: TimelessDate
+    " Total amount including VAT. Stored as a positive number whatever the sign; its currency becomes the document's currency "
     amount: FinancialAmountInput
     documentType: DocumentType
+    " URL of the preview image "
     image: URL
+    " URL of the original file "
     file: URL
+    " Moves the document to this existing charge. The all-zero UUID (00000000-0000-0000-0000-000000000000) moves it to a new charge of its own "
     chargeId: UUID
+    " The party being paid, who issued the document (financial entity id) "
     creditorId: UUID
+    " The party who owes, who received the document (financial entity id) "
     debtorId: UUID
+    " Date to report the document's VAT on, instead of the document date "
     vatReportDateOverride: TimelessDate
+    " The part of the total that is not subject to VAT "
     noVatAmount: Float
+    " Allocation number of the invoice from the tax authority "
     allocationNumber: String
+    " Exchange rate to the local currency to use instead of the official rate of the document date "
     exchangeRateOverride: Float
     description: String
     remarks: String
   }
 
-  " result type for updateCharge "
+  " result type for updateDocument "
   union UpdateDocumentResult = UpdateDocumentSuccessfulResult | CommonError
 
   " result type for updateDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
   type UpdateDocumentSuccessfulResult {
+    " the document as it is after the update "
     document: Document
     " set when the document's former charge became empty by the update and was deleted "
     deletedChargeId: UUID
@@ -364,6 +460,7 @@ export default gql`
 
   " result type for deleteDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
   type DeleteDocumentResult {
+    " always true: a failed delete is raised as an error "
     success: Boolean!
     " the charge the deleted document belonged to, if any "
     chargeId: UUID
@@ -373,19 +470,33 @@ export default gql`
 
   " input variables for insertDocument "
   input InsertDocumentInput {
+    " URL of the preview image "
     image: URL
+    " URL of the original file "
     file: URL
+    " VAT amount. Only raw is used: the document's currency comes from amount.currency "
     vat: FinancialAmountInput
+    " Omitted: UNPROCESSED "
     documentType: DocumentType
+    " The document's own number, such as the invoice number "
     serialNumber: String
+    " The document date (its issue date) "
     date: TimelessDate
+    " Total amount including VAT. Stored as a positive number whatever the sign; its currency becomes the document's currency "
     amount: FinancialAmountInput
+    " The charge to attach the document to; it must exist. Omitted: the document is stored with no charge "
     chargeId: UUID
+    " The party being paid, who issued the document (financial entity id) "
     creditorId: UUID
+    " The party who owes, who received the document (financial entity id) "
     debtorId: UUID
+    " Date to report the document's VAT on, instead of the document date "
     vatReportDateOverride: TimelessDate
+    " The part of the total that is not subject to VAT "
     noVatAmount: Float
+    " Allocation number of the invoice from the tax authority "
     allocationNumber: String
+    " Exchange rate to the local currency to use instead of the official rate of the document date "
     exchangeRateOverride: Float
     description: String
     remarks: String
@@ -396,6 +507,7 @@ export default gql`
 
   " result type for insertDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
   type InsertDocumentSuccessfulResult {
+    " the new document "
     document: Document
   }
 
@@ -404,6 +516,7 @@ export default gql`
 
   " result type for reprocessDocumentOcr" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
   type ReprocessDocumentOcrSuccessfulResult {
+    " the document as it is after the pass "
     document: Document
     " names of the fields this pass filled in; empty when OCR produced nothing the document was missing "
     updatedFields: [String!]!
@@ -414,11 +527,12 @@ export default gql`
 
   " result type for uploadDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
   type UploadDocumentSuccessfulResult {
+    " the stored document "
     document: Document
   }
 
   extend interface Charge {
-    " additional documents attached to the charge "
+    " every document attached to the charge, of any type: invoices, receipts, proformas and unclassified files. Despite the name this is the charge's whole document list. Ordered by when each was added, newest first, not by document date "
     additionalDocuments: [Document!]!
   }
 

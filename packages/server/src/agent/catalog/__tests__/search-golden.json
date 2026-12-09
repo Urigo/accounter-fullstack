@@ -1,0 +1,783 @@
+{
+  "about": "What people and models ask the agent search for, in their own words, with the answers that would serve them: catalog operation names and schema coordinates. An intent is a hit when any one of its answers comes back. `scenario` is the task the wording comes from (1 to 20, 0 for general). Add an intent when a real search misses; do not reword one to make it pass. `leads` holds wordings that cold agents used and that once led with the wrong operation: the first operation returned must be one of `first`. `readOnly` holds requests that only read: no mutation may come back in full for them.",
+  "intents": [
+    {
+      "scenario": 1,
+      "intent": "which companies do I have access to",
+      "expect": [
+        "myBusinesses",
+        "Query.myMemberships",
+        "Query.userContext"
+      ]
+    },
+    {
+      "scenario": 2,
+      "intent": "incomplete charges for March",
+      "expect": [
+        "chargesMissingInfo",
+        "Query.chargesWithMissingRequiredInfo",
+        "ChargeFilter.missingInfo"
+      ]
+    },
+    {
+      "scenario": 2,
+      "intent": "charges that are missing an invoice",
+      "expect": [
+        "chargesMissingInfo",
+        "Query.chargesWithMissingRequiredInfo",
+        "ChargeFilter.missingInfo",
+        "ChargeFilter.withoutInvoice",
+        "MissingChargeInfo.DOCUMENTS"
+      ]
+    },
+    {
+      "scenario": 3,
+      "intent": "expenses with no receipt attached",
+      "expect": [
+        "chargesMissingInfo",
+        "searchCharges",
+        "Query.chargesWithMissingRequiredInfo",
+        "ChargeFilter.withoutReceipt",
+        "ChargeFilter.withoutDocuments"
+      ]
+    },
+    {
+      "scenario": 3,
+      "intent": "payments that have no vendor assigned yet",
+      "expect": [
+        "uncategorizedTransactionGroups",
+        "searchTransactions",
+        "chargesMissingInfo",
+        "Query.uncategorizedTransactionGroups",
+        "TransactionsFilters.withMissingCounterparty",
+        "ChargeFilter.withMissingCounterparty"
+      ]
+    },
+    {
+      "scenario": 2,
+      "intent": "what is left to do before closing the month",
+      "expect": [
+        "chargesMissingInfo",
+        "vatReportSummary",
+        "Query.chargesWithMissingRequiredInfo"
+      ]
+    },
+    {
+      "scenario": 4,
+      "intent": "show me everything about one charge",
+      "expect": [
+        "chargeDetails",
+        "Query.charge"
+      ]
+    },
+    {
+      "scenario": 4,
+      "intent": "bank movements and invoices attached to a charge",
+      "expect": [
+        "chargeDetails",
+        "Charge.transactions",
+        "Charge.additionalDocuments"
+      ]
+    },
+    {
+      "scenario": 14,
+      "intent": "search charges by amount or text",
+      "expect": [
+        "searchCharges",
+        "Query.charges",
+        "Query.allCharges",
+        "ChargeFilter.freeText"
+      ]
+    },
+    {
+      "scenario": 5,
+      "intent": "look up a supplier by name",
+      "expect": [
+        "searchBusinesses",
+        "Query.allBusinesses",
+        "BusinessFilter.name"
+      ]
+    },
+    {
+      "scenario": 5,
+      "intent": "what tags exist",
+      "expect": [
+        "listTags",
+        "Query.allTags"
+      ]
+    },
+    {
+      "scenario": 5,
+      "intent": "which bookkeeping accounts can an expense be booked to",
+      "expect": [
+        "listTaxCategories",
+        "Query.taxCategories"
+      ]
+    },
+    {
+      "scenario": 5,
+      "intent": "is this company one of our clients",
+      "expect": [
+        "listClients",
+        "businessDetails",
+        "searchBusinesses",
+        "Query.client",
+        "Query.allClients",
+        "BusinessFilter.isClient",
+        "LtdFinancialEntity.isClient"
+      ]
+    },
+    {
+      "scenario": 5,
+      "intent": "contact details and tax id of a business",
+      "expect": [
+        "businessDetails",
+        "Query.business"
+      ]
+    },
+    {
+      "scenario": 6,
+      "intent": "change the description of a charge",
+      "expect": [
+        "updateCharge",
+        "updateChargeDescriptions",
+        "Mutation.updateCharge",
+        "UpdateChargeInput.userDescription"
+      ]
+    },
+    {
+      "scenario": 6,
+      "intent": "correct the amount and date on an invoice",
+      "expect": [
+        "updateDocument",
+        "Mutation.updateDocument"
+      ]
+    },
+    {
+      "scenario": 6,
+      "intent": "mark a charge as not needing an invoice",
+      "expect": [
+        "updateCharge",
+        "Mutation.updateCharge",
+        "UpdateChargeInput.optionalDocuments"
+      ]
+    },
+    {
+      "scenario": 6,
+      "intent": "reclassify a charge as a currency conversion",
+      "expect": [
+        "updateCharge",
+        "updateChargeDescriptions",
+        "Mutation.updateCharge",
+        "UpdateChargeInput.type",
+        "ChargeType.CONVERSION"
+      ]
+    },
+    {
+      "scenario": 7,
+      "intent": "move a bank transaction to a different charge",
+      "expect": [
+        "updateTransactions",
+        "Mutation.updateTransactions",
+        "Mutation.updateTransaction"
+      ]
+    },
+    {
+      "scenario": 7,
+      "intent": "split a charge in two",
+      "expect": [
+        "updateTransactions",
+        "updateDocument",
+        "Mutation.updateTransactions"
+      ]
+    },
+    {
+      "scenario": 7,
+      "intent": "combine two duplicate charges into one",
+      "expect": [
+        "mergeCharges",
+        "Mutation.mergeCharges"
+      ]
+    },
+    {
+      "scenario": 7,
+      "intent": "which invoice belongs to this payment",
+      "expect": [
+        "findChargeMatches",
+        "Query.findChargeMatches",
+        "Query.chargesAwaitingMatchQueue"
+      ]
+    },
+    {
+      "scenario": 7,
+      "intent": "assign a counterparty to several transactions at once",
+      "expect": [
+        "updateTransactions",
+        "Mutation.updateTransactions"
+      ]
+    },
+    {
+      "scenario": 7,
+      "intent": "tag a batch of charges",
+      "expect": [
+        "updateChargeTags",
+        "Mutation.batchUpdateChargesTags"
+      ]
+    },
+    {
+      "scenario": 7,
+      "intent": "remove a label from some charges",
+      "expect": [
+        "updateChargeTags",
+        "Mutation.batchUpdateChargesTags"
+      ]
+    },
+    {
+      "scenario": 8,
+      "intent": "attach an invoice PDF from a link",
+      "expect": [
+        "uploadDocumentsFromUrls",
+        "Mutation.batchUploadDocumentsFromUrls"
+      ]
+    },
+    {
+      "scenario": 8,
+      "intent": "add a receipt that sits in Google Drive",
+      "expect": [
+        "uploadDocumentsFromUrls",
+        "Mutation.batchUploadDocumentsFromUrls",
+        "Mutation.batchUploadDocumentsFromGoogleDrive"
+      ]
+    },
+    {
+      "scenario": 8,
+      "intent": "rebuild the bookkeeping entries after changing a charge",
+      "expect": [
+        "regenerateLedger",
+        "Mutation.regenerateLedgerRecords"
+      ]
+    },
+    {
+      "scenario": 8,
+      "intent": "is the ledger of this charge valid",
+      "expect": [
+        "chargesLedgerStatus",
+        "ChargeMetadata.invalidLedger",
+        "Ledger.validate"
+      ]
+    },
+    {
+      "scenario": 9,
+      "intent": "VAT report for last month",
+      "expect": [
+        "vatReport",
+        "vatReportSummary",
+        "Query.vatReport"
+      ]
+    },
+    {
+      "scenario": 9,
+      "intent": "how much VAT do we have to pay",
+      "expect": [
+        "vatReportSummary",
+        "vatReport",
+        "Query.vatReport",
+        "VatReportSummary.totalVat"
+      ]
+    },
+    {
+      "scenario": 9,
+      "intent": "is the month ready for the VAT filing",
+      "expect": [
+        "vatReportSummary",
+        "vatReport",
+        "Query.vatReport"
+      ]
+    },
+    {
+      "scenario": 10,
+      "intent": "what does the contract with this customer say",
+      "expect": [
+        "clientContracts",
+        "Query.contractsByFilters"
+      ]
+    },
+    {
+      "scenario": 10,
+      "intent": "invoices we issued to a customer",
+      "expect": [
+        "searchDocuments",
+        "Query.documentsByFilters",
+        "Query.recentDocumentsByClient"
+      ]
+    },
+    {
+      "scenario": 10,
+      "intent": "billing email of a client",
+      "expect": [
+        "listClients",
+        "Query.client",
+        "Query.allClients",
+        "Client.emails"
+      ]
+    },
+    {
+      "scenario": 10,
+      "intent": "turn a business into a customer we invoice",
+      "expect": [
+        "createClient",
+        "Mutation.insertClient"
+      ]
+    },
+    {
+      "scenario": 10,
+      "intent": "record a new billing agreement",
+      "expect": [
+        "createContract",
+        "Mutation.createContract"
+      ]
+    },
+    {
+      "scenario": 11,
+      "intent": "reconcile a supplier statement against our books",
+      "expect": [
+        "ledgerStatement",
+        "Query.businessTransactionsFromLedgerRecords"
+      ]
+    },
+    {
+      "scenario": 11,
+      "intent": "account card of a vendor",
+      "expect": [
+        "ledgerStatement",
+        "ledgerRecords",
+        "Query.ledgerRecordsByFilters",
+        "Query.businessTransactionsFromLedgerRecords"
+      ]
+    },
+    {
+      "scenario": 12,
+      "intent": "how much do we owe a supplier",
+      "expect": [
+        "ledgerBalances",
+        "Query.businessTransactionsSumFromLedgerRecords"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "add a new vendor",
+      "expect": [
+        "createBusiness",
+        "Mutation.insertNewBusiness"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "register a new credit card",
+      "expect": [
+        "createFinancialAccount",
+        "Mutation.createFinancialAccount"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "create an expense account for the books",
+      "expect": [
+        "createTaxCategory",
+        "Mutation.insertTaxCategory"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "change the address and phone of a business",
+      "expect": [
+        "updateBusiness",
+        "Mutation.updateBusiness"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "which bank accounts and cards are connected",
+      "expect": [
+        "listFinancialAccounts",
+        "Query.allFinancialAccounts"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "how much money is in the bank",
+      "expect": [
+        "accountBalances",
+        "Query.financialAccountBalances"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "set which business is the VAT authority",
+      "expect": [
+        "updateAdminContext",
+        "Mutation.updateAdminContext",
+        "Query.adminContext"
+      ]
+    },
+    {
+      "scenario": 13,
+      "intent": "create a new tag",
+      "expect": [
+        "createTag",
+        "Mutation.addTag"
+      ]
+    },
+    {
+      "scenario": 14,
+      "intent": "all documents from a supplier this year",
+      "expect": [
+        "searchDocuments",
+        "Query.documentsByFilters",
+        "DocumentsFilters.businessIDs"
+      ]
+    },
+    {
+      "scenario": 14,
+      "intent": "bank transactions between two dates",
+      "expect": [
+        "searchTransactions",
+        "Query.transactionsByFilters"
+      ]
+    },
+    {
+      "scenario": 14,
+      "intent": "find a card payment by its description text",
+      "expect": [
+        "searchTransactions",
+        "Query.transactionsByFilters",
+        "TransactionsFilters.freeText"
+      ]
+    },
+    {
+      "scenario": 14,
+      "intent": "charges from one supplier in 2024",
+      "expect": [
+        "searchCharges",
+        "Query.charges",
+        "Query.allCharges",
+        "ChargeFilter.byBusinesses"
+      ]
+    },
+    {
+      "scenario": 14,
+      "intent": "what happened in the bank account last week",
+      "expect": [
+        "searchTransactions",
+        "Query.transactionsByFilters"
+      ]
+    },
+    {
+      "scenario": 15,
+      "intent": "delete a duplicate invoice",
+      "expect": [
+        "deleteDocument",
+        "Mutation.deleteDocument"
+      ]
+    },
+    {
+      "scenario": 15,
+      "intent": "documents with missing fields",
+      "expect": [
+        "searchDocuments",
+        "Query.documentsByFilters",
+        "DocumentsFilters.missingInfo"
+      ]
+    },
+    {
+      "scenario": 16,
+      "intent": "manual ledger entries on a charge",
+      "expect": [
+        "miscExpensesByCharge",
+        "addMiscExpense",
+        "Query.miscExpensesByCharge",
+        "Charge.miscExpenses"
+      ]
+    },
+    {
+      "scenario": 16,
+      "intent": "add a manual adjustment to a charge",
+      "expect": [
+        "addMiscExpense",
+        "Mutation.insertMiscExpense"
+      ]
+    },
+    {
+      "scenario": 16,
+      "intent": "remove a misc expense",
+      "expect": [
+        "deleteMiscExpense",
+        "Mutation.deleteMiscExpense"
+      ]
+    },
+    {
+      "scenario": 17,
+      "intent": "write descriptions for fifty charges in one go",
+      "expect": [
+        "updateChargeDescriptions",
+        "Mutation.updateChargesFields"
+      ]
+    },
+    {
+      "scenario": 17,
+      "intent": "charges the accountant has not approved yet",
+      "expect": [
+        "searchCharges",
+        "accountantApprovalCounts",
+        "Query.accountantApprovalStatus",
+        "ChargeFilter.accountantStatus"
+      ]
+    },
+    {
+      "scenario": 17,
+      "intent": "how many charges are pending review",
+      "expect": [
+        "accountantApprovalCounts",
+        "Query.accountantApprovalStatus"
+      ]
+    },
+    {
+      "scenario": 17,
+      "intent": "approve a list of charges",
+      "expect": [
+        "setChargesAccountantApproval",
+        "Mutation.batchUpdateChargesAccountantApproval",
+        "Mutation.updateChargeAccountantApproval"
+      ]
+    },
+    {
+      "scenario": 18,
+      "intent": "payroll for 2023",
+      "expect": [
+        "salaryRecords",
+        "Query.salaryRecordsByDates"
+      ]
+    },
+    {
+      "scenario": 18,
+      "intent": "pension contributions per employee",
+      "expect": [
+        "salaryRecords",
+        "Query.salaryRecordsByDates"
+      ]
+    },
+    {
+      "scenario": 19,
+      "intent": "what stocks do we hold",
+      "expect": [
+        "securityHoldings",
+        "Query.securityHoldings"
+      ]
+    },
+    {
+      "scenario": 19,
+      "intent": "dividends received from a security",
+      "expect": [
+        "securityExecutions",
+        "Query.securityExecutions"
+      ]
+    },
+    {
+      "scenario": 20,
+      "intent": "cash flow by month",
+      "expect": [
+        "balanceReportTransactions",
+        "Query.transactionsForBalanceReport"
+      ]
+    },
+    {
+      "scenario": 20,
+      "intent": "group unassigned bank lines by description",
+      "expect": [
+        "uncategorizedTransactionGroups",
+        "Query.uncategorizedTransactionGroups"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "report a problem with this API",
+      "expect": [
+        "submitAgentFeedback",
+        "Mutation.submitAgentFeedback"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "chart of accounts groups",
+      "expect": [
+        "listSortCodes",
+        "Query.allSortCodes"
+      ]
+    }
+  ],
+  "negatives": [
+    "weather forecast for tomorrow",
+    "pizza recipe",
+    "premier league fixtures",
+    "translate a poem into French",
+    "horoscope for a Gemini"
+  ],
+  "leads": [
+    {
+      "intent": "charges of a month that are missing documents or information",
+      "first": [
+        "chargesMissingInfo"
+      ]
+    },
+    {
+      "intent": "charges missing documents in a month",
+      "first": [
+        "chargesMissingInfo"
+      ]
+    },
+    {
+      "intent": "incomplete charges for October",
+      "first": [
+        "chargesMissingInfo"
+      ]
+    },
+    {
+      "intent": "which charges of the month still need attention",
+      "first": [
+        "chargesMissingInfo"
+      ]
+    },
+    {
+      "intent": "close the month: what is missing",
+      "first": [
+        "chargesMissingInfo"
+      ]
+    },
+    {
+      "intent": "ledger balance of a business",
+      "first": [
+        "ledgerBalances"
+      ]
+    },
+    {
+      "intent": "balance of a counterparty from the ledger",
+      "first": [
+        "ledgerBalances"
+      ]
+    },
+    {
+      "intent": "documents of a supplier in a year",
+      "first": [
+        "searchDocuments"
+      ]
+    },
+    {
+      "intent": "change the type and date of documents",
+      "first": [
+        "updateDocument"
+      ]
+    },
+    {
+      "intent": "merge two charges",
+      "first": [
+        "mergeCharges"
+      ]
+    },
+    {
+      "intent": "delete a document",
+      "first": [
+        "deleteDocument"
+      ]
+    },
+    {
+      "intent": "security executions of a charge",
+      "first": [
+        "securityExecutions",
+        "securitiesChargeExecutions"
+      ]
+    },
+    {
+      "intent": "count charges by accountant status for a supplier",
+      "first": [
+        "searchCharges",
+        "accountantApprovalCounts"
+      ]
+    },
+    {
+      "intent": "payroll charges of a year",
+      "first": [
+        "salaryRecords",
+        "searchCharges"
+      ]
+    },
+    {
+      "intent": "ledger balance with a business (counterparty) over a date range, per currency",
+      "first": [
+        "ledgerBalances"
+      ]
+    },
+    {
+      "intent": "documents of a vendor/counterparty in a date range with serial number, date, amount and document type",
+      "first": [
+        "searchDocuments"
+      ]
+    },
+    {
+      "intent": "charges for a business (vendor) by name in a date range",
+      "first": [
+        "searchCharges"
+      ]
+    },
+    {
+      "intent": "charges of a business (counterparty) by name, e.g. Cloudflare",
+      "first": [
+        "searchCharges",
+        "searchBusinesses"
+      ]
+    },
+    {
+      "intent": "charges from one supplier in 2024",
+      "first": [
+        "searchCharges"
+      ]
+    },
+    {
+      "intent": "find a business by name",
+      "first": [
+        "searchBusinesses"
+      ]
+    },
+    {
+      "intent": "rename a business",
+      "first": [
+        "updateBusiness"
+      ]
+    },
+    {
+      "intent": "open one charge by id with everything attached: its transactions, documents, ledger records and misc expenses",
+      "first": [
+        "chargeDetails"
+      ]
+    },
+    {
+      "intent": "list charges in a date range that have no description",
+      "first": [
+        "chargesMissingInfo",
+        "searchCharges"
+      ]
+    },
+    {
+      "intent": "regenerate a charge ledger and check whether the ledger is valid",
+      "first": [
+        "regenerateLedger",
+        "chargesLedgerStatus"
+      ]
+    }
+  ],
+  "readOnly": [
+    "ledger balance of a business",
+    "documents of a supplier in a year",
+    "which charges of the month still need attention",
+    "payroll charges of a year"
+  ]
+}

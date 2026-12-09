@@ -2,15 +2,21 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    shaam6111(year: Int!, businessId: UUID): Shaam6111Report!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Form 6111 (נספח 6111, the coded financial statements appendix to the annual income tax return) of a business for one tax year: profit and loss, tax adjustment and balance sheet lines by IRS code, computed from the ledger records by invoice date in local currency, with the file to upload to SHAAM and its validation issues. Profit and loss covers the tax year; the balance sheet is cumulative up to the year's end. An account reaches the report through its IRS code (its own, else the default of its sort code). Fails when the business has no VAT number "
+    shaam6111(
+      " the tax year, 2000 to 2100 "
+      year: Int!
+      " the business to report for, which must be within your read scope; the request's business when omitted "
+      businessId: UUID
+    ): Shaam6111Report! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Not implemented: the field has no resolver, so it always fails. Call shaam6111 once per year instead "
     shaam6111ByYear(businessId: UUID, fromYear: Int!, toYear: Int!): [Shaam6111Report!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
+    " Not implemented: the field has no resolver, so it always fails and saves nothing "
     updateShaam6111(businessId: UUID, year: Int!, content: String!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -19,10 +25,13 @@ export default gql`
   " record of Shaam6111 report "
   type Shaam6111Report {
     id: ID!
+    " the business the report is for "
     business: Business!
+    " the tax year "
     year: Int!
     " The file to upload to SHAAM. Null (with an error) while the report has blocking validation issues, so data and validation still resolve alongside it "
     file: Shaam6111File
+    " the report's figures: the header and the three sections "
     data: Shaam6111Data!
     " SHAAM validation rules applied to the report, plus data-quality diagnostics "
     validation: Shaam6111Validation!
@@ -33,7 +42,9 @@ export default gql`
     id: ID!
     " The report record (8612 characters), as text "
     reportContent: String!
+    " always an empty string: not implemented "
     diffContent: String
+    " the file name SHAAM expects for the upload; the same for every report "
     fileName: String!
     " The full file (record + CR LF + EOF marker), Windows-1255 encoded, as base64 "
     encodedContent: String!
@@ -43,6 +54,7 @@ export default gql`
   type Shaam6111Validation {
     " Whether the report has no blocking (ERROR) issue "
     isValid: Boolean!
+    " SHAAM rule violations first, then the report's own diagnostics, such as accounts with a balance but no usable IRS code "
     issues: [Shaam6111ValidationIssue!]!
   }
 
@@ -59,6 +71,7 @@ export default gql`
   " A single Shaam6111 validation issue "
   type Shaam6111ValidationIssue {
     severity: Shaam6111ValidationSeverity!
+    " what is wrong, as text for a person to read "
     message: String!
     " Where the issue is, e.g. header.withholdingTaxFileNumber or balanceSheet "
     path: String
@@ -69,10 +82,15 @@ export default gql`
   " Shaam6111 report data "
   type Shaam6111Data {
     id: ID!
+    " the file header. The tax year, the registration and file numbers and the entry counts come from the business and the report; the descriptive values (industry code, business description, business type, reporting and accounting methods, IFRS, currency, audit opinion, partnership) are fixed defaults, not stored per business "
     header: Shaam6111Header!
+    " profit and loss section for the tax year: one entry per code of the form, in code order, zero lines included "
     profitAndLoss: [Shaam6111ReportEntry!]!
+    " tax adjustment section (דוח התאמה למס), from the same computation as taxReport "
     taxAdjustment: [Shaam6111ReportEntry!]!
+    " balance sheet section: cumulative balances up to the end of the tax year, with retained earnings taken from the profit and loss of all years, since the ledger has no closing entries "
     balanceSheet: [Shaam6111ReportEntry!]
+    " COMPANY when the business's registration number is a corporate one (9 digits starting with 5, except 55), otherwise INDIVIDUAL "
     individualOrCompany: IndividualOrCompany
   }
 
@@ -220,8 +238,11 @@ export default gql`
 
   " Report Entry interface representing a single financial data entry in any report section "
   type Shaam6111ReportEntry {
+    " the line's code in form 6111 (the IRS code of the accounts summed into it) "
     code: Int!
+    " whole shekels. Profit and loss and balance sheet lines are oriented to their natural side, so income and expense lines are both positive in the normal case "
     amount: Int!
+    " the line's name in the form, in Hebrew "
     label: String!
   }
 `;

@@ -18,7 +18,12 @@ import type {
   ToolObservation,
   ToolResult,
 } from './registry.js';
-import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './scope-input.js';
+import {
+  CONFIRM_DESCRIPTION_SUFFIX,
+  confirmInput,
+  WRITE_SCOPE_DESCRIPTION_SUFFIX,
+  writeTargetBusinessIdInput,
+} from './scope-input.js';
 
 /**
  * Write tools on misc expenses: add one to a charge (`accounter_create_misc_expense`), edit or
@@ -64,7 +69,8 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  *   is no unlink: the all-zero UUID is not a charge.
  * - On a move, upstream deletes the former charge when the move left it empty. The mutation does
  *   not report it, so the tool reads the former charge again afterwards and reports
- *   `deletedChargeId` when it is gone.
+ *   `deletedChargeId` when it is gone. This tool's requests declare an agent client, and upstream
+ *   refuses an agent a move that would empty a charge, so that does not happen through it.
  * - An `APPROVED` charge goes back to `PENDING` review — both charges, on a move.
  *
  * Facts read off `deleteMiscExpense` that shape the delete tool:
@@ -181,8 +187,9 @@ const updateMiscExpenseInput = z.object({
     .min(1)
     .optional()
     .describe(
-      'Move the misc expense onto this charge (one in scope; there is no unlink). Upstream then ' +
-        'deletes the former charge if the move left it empty, reported as `deletedChargeId`.',
+      'Move the misc expense onto this charge (one in scope; there is no unlink). A move that ' +
+        'would leave the former charge empty is refused: merge the two charges with ' +
+        '`accounter_merge_charges` instead.',
     ),
   creditorId: z.string().min(1).optional().describe(FIELD_DESCRIPTIONS.creditorId),
   debtorId: z.string().min(1).optional().describe(FIELD_DESCRIPTIONS.debtorId),
@@ -204,6 +211,7 @@ const deleteMiscExpenseInput = z.object({
     .string()
     .min(1)
     .describe('The misc expense to delete (an id from accounter_get_misc_expenses).'),
+  confirm: confirmInput,
 });
 type DeleteMiscExpenseInput = z.infer<typeof deleteMiscExpenseInput>;
 
@@ -484,7 +492,7 @@ async function deleteMiscExpenseHandler(
 
   const data = await context.client.mutate<McpDeleteMiscExpenseMutation>(
     { query: DELETE_MISC_EXPENSE_MUTATION, variables: { id: input.miscExpenseId } },
-    context.upstream,
+    { ...context.upstream, confirm: input.confirm },
   );
   if (data.deleteMiscExpense !== true) {
     throw new UpstreamError('UPSTREAM_ERROR', 'Misc expense deletion failed', false);
@@ -572,8 +580,9 @@ export const updateMiscExpenseTool: ToolDefinition<typeof updateMiscExpenseInput
     'business or a tax category: `accounter_list_businesses` / ' +
     '`accounter_list_tax_categories`), `amount` (negative swaps the ledger sides), `currency`, ' +
     '`description`, `invoiceDate` and `valueDate` (also the exchange-rate date). ' +
-    '`moveToChargeId` moves it onto another charge in scope; upstream then deletes the former ' +
-    'charge if the move left it empty, reported as `deletedChargeId`. An APPROVED charge goes ' +
+    '`moveToChargeId` moves it onto another charge in scope; a move that would leave the former ' +
+    'charge empty is refused, since the empty charge would be deleted: merge the two charges ' +
+    'with `accounter_merge_charges` instead. An APPROVED charge goes ' +
     'back to PENDING (both charges, on a move). The ledger is not regenerated: call ' +
     '`accounter_regenerate_ledger` afterwards on every charge the edit touched. The echo under ' +
     '`miscExpenses` is the expense as it now stands; `previous` is the expense as it was, ' +
@@ -605,6 +614,8 @@ export const deleteMiscExpenseTool: ToolDefinition<typeof deleteMiscExpenseInput
     '`deletedChargeId`. An APPROVED charge goes back to PENDING. The ledger is not regenerated: ' +
     'call `accounter_regenerate_ledger` afterwards. The echo under `miscExpenses` is the deleted ' +
     'expense as it was, alongside `miscExpenseId`, `chargeId` and `remainingMiscExpenseCount`. ' +
+    CONFIRM_DESCRIPTION_SUFFIX +
+    ' ' +
     writeResultDescription('miscExpenses') +
     ' ' +
     WRITE_SCOPE_DESCRIPTION_SUFFIX,

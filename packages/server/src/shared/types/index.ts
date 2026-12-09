@@ -137,6 +137,14 @@ export type RequestLogState = {
   errorCodes: Set<string>;
   /** Set once the line is written, so it is written exactly once. */
   logged: boolean;
+  /** The agent client that sent the request (`X-Agent-Client`), when it named one. */
+  agentClient?: string | null;
+  /** Root fields of a mutation operation: the record of what the caller asked to change. */
+  mutationFields?: string[];
+  /** How a `@dryRun` / `@atomic` mutation operation ended. */
+  transaction?: { mode: 'dryRun' | 'atomic'; committed: boolean };
+  /** Set when a destructive mutation ran because the agent sent a valid confirmation token. */
+  confirmed?: boolean;
 };
 
 export type AccounterContext = YogaInitialContext & {
