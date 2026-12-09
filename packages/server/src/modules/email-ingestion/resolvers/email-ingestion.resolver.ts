@@ -2,6 +2,11 @@ import { GraphQLError } from 'graphql';
 import type { BusinessEmailConfig } from '../../../__generated__/types.js';
 import { hashStringToInt } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import {
+  CloudinaryProvider,
+  discardUploadsOnFailure,
+  type CloudinaryUpload,
+} from '../../app-providers/cloudinary.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { getDocumentFromFile } from '../../documents/helpers/upload.helper.js';
@@ -71,8 +76,12 @@ const insertEmailDocuments: EmailIngestionModule.MutationResolvers['insertEmailD
   try {
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
+    const cloudinary = injector.get(CloudinaryProvider);
     const newDocuments: Array<IInsertDocumentsParams['documents'][number]> = [];
-    await Promise.all(
+    const uploads: CloudinaryUpload[] = [];
+    // Every document is processed even when one fails, so the files the others uploaded are known
+    // and can be deleted: the email's documents are stored all together or not at all.
+    const results = await Promise.allSettled(
       documents.map(async doc => {
         const hash = hashStringToInt(await doc.text());
 
@@ -84,7 +93,7 @@ const insertEmailDocuments: EmailIngestionModule.MutationResolvers['insertEmailD
           return;
         }
 
-        const newDocument = await getDocumentFromFile(
+        const { document: newDocument, upload } = await getDocumentFromFile(
           injector,
           doc,
           null,
@@ -92,38 +101,46 @@ const insertEmailDocuments: EmailIngestionModule.MutationResolvers['insertEmailD
           businessId ?? undefined,
           hash,
         );
+        uploads.push(upload);
         newDocuments.push({ ...newDocument, remarks: userDescription });
       }),
     );
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) {
+      await cloudinary.discardUploads(uploads);
+      throw failure.reason;
+    }
 
     if (newDocuments.length > 0) {
-      await injector.get(TenantAwareDBClient).transaction(async client => {
-        const charge = await injector
-          .get(ChargesProvider)
-          .generateCharge(
-            {
-              ownerId,
-              userDescription,
-            },
-            client,
-          )
-          .catch(e => {
-            throw new Error(`Error generating charge for email id=${messageId}: ${e}`);
-          });
+      await discardUploadsOnFailure(cloudinary, uploads, () =>
+        injector.get(TenantAwareDBClient).transaction(async client => {
+          const charge = await injector
+            .get(ChargesProvider)
+            .generateCharge(
+              {
+                ownerId,
+                userDescription,
+              },
+              client,
+            )
+            .catch(e => {
+              throw new Error(`Error generating charge for email id=${messageId}: ${e}`);
+            });
 
-        if (!charge?.id) {
-          throw new Error(`Charge creation failed for email id=${messageId}`);
-        }
+          if (!charge?.id) {
+            throw new Error(`Charge creation failed for email id=${messageId}`);
+          }
 
-        const documentsWithChargeId = newDocuments.map(doc => ({
-          ...doc,
-          chargeId: charge.id,
-        }));
+          const documentsWithChargeId = newDocuments.map(doc => ({
+            ...doc,
+            chargeId: charge.id,
+          }));
 
-        return await injector
-          .get(DocumentsProvider)
-          .insertDocuments({ documents: documentsWithChargeId }, client);
-      });
+          return await injector
+            .get(DocumentsProvider)
+            .insertDocuments({ documents: documentsWithChargeId }, client);
+        }),
+      );
     }
 
     return true;

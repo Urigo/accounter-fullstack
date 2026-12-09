@@ -6,8 +6,10 @@ import { timelessDateToTenantInstant } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider, discardUploadsOnFailure } from '../../app-providers/cloudinary.js';
 import { GoogleDriveProvider } from '../../app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   deleteChargesIfEmpty,
   refuseAgentMoveThatEmptiesCharge,
@@ -121,13 +123,31 @@ export const documentsResolvers: DocumentsModule.Resolvers &
   Mutation: {
     uploadDocument: async (_, { file, chargeId }, { injector }) => {
       try {
-        const newDocument = await getDocumentFromFile(injector, file, chargeId);
+        const { document: newDocument, upload } = await getDocumentFromFile(
+          injector,
+          file,
+          chargeId,
+        );
 
-        const [document] = await injector
-          .get(DocumentsProvider)
-          .insertDocuments({ documents: [newDocument] });
+        // The file is already in Cloudinary: if storing its document fails, the transaction rolls
+        // back the rows and the file is deleted with them.
+        const document = await discardUploadsOnFailure(
+          injector.get(CloudinaryProvider),
+          [upload],
+          () =>
+            injector.get(TenantAwareDBClient).transaction(async client => {
+              const [inserted] = await injector
+                .get(DocumentsProvider)
+                .insertDocuments({ documents: [newDocument] }, client);
+              if (!inserted) {
+                throw new Error('Document was not inserted');
+              }
 
-        await degradeChargesAccountantApproval(injector, [document?.charge_id, chargeId]);
+              await degradeChargesAccountantApproval(injector, [inserted.charge_id, chargeId]);
+
+              return inserted;
+            }),
+        );
 
         return { document };
       } catch (e) {

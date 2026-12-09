@@ -179,10 +179,14 @@ function makeProvider(
     validateAndConsumeGrant,
   } as unknown as EmailIngestionControlProvider;
 
-  const uploadInvoiceToCloudinary = vi
-    .fn()
-    .mockResolvedValue({ fileUrl: 'https://cdn/file.pdf', imageUrl: 'https://cdn/file.jpg' });
-  const cloudinaryProvider = { uploadInvoiceToCloudinary } as never;
+  const uploadInvoiceToCloudinary = vi.fn().mockResolvedValue({
+    fileUrl: 'https://cdn/file.pdf',
+    imageUrl: 'https://cdn/file.jpg',
+    publicId: 'tenant/file',
+    resourceType: 'image',
+  });
+  const discardUploads = vi.fn().mockResolvedValue(undefined);
+  const cloudinaryProvider = { uploadInvoiceToCloudinary, discardUploads } as never;
 
   // Tenant-bound work runs inside a transaction on a pooled client. The mock
   // serves BEGIN / SET LOCAL / COMMIT transparently and dispenses `dbResponses`
@@ -212,6 +216,7 @@ function makeProvider(
     validateGrant,
     validateAndConsumeGrant,
     uploadInvoiceToCloudinary,
+    discardUploads,
     queryFn,
     connect,
     release,
@@ -719,7 +724,7 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
   };
 
   it('uploads, creates a charge, and inserts the document when bytes are present', async () => {
-    const { provider, uploadInvoiceToCloudinary, dataCalls } = makeProvider(
+    const { provider, uploadInvoiceToCloudinary, discardUploads, dataCalls } = makeProvider(
       VALID_GRANT_WITH_BUSINESS,
       [
         { rows: [], rowCount: 0 }, // early idempotency miss
@@ -753,6 +758,100 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
     expect(docInsert?.values).toContain(DocumentType.Invoice);
     // and the recognized issuing business is attributed as the document creditor
     expect(docInsert?.values).toContain(BUSINESS_ID);
+    // the stored document keeps its file
+    expect(discardUploads).not.toHaveBeenCalled();
+  });
+
+  it('deletes the uploaded file when the write transaction fails', async () => {
+    const { provider, discardUploads, queryFn } = makeProvider(VALID_GRANT_WITH_BUSINESS, [
+      { rows: [], rowCount: 0 }, // early idempotency miss
+      { rows: [], rowCount: 0 }, // document-by-hash miss (prepare tx, pre-upload)
+      ...prepareContextRows(), // prepareDocuments: businesses + admin locality
+      { rows: [], rowCount: 0 }, // idempotency miss
+      { rows: [], rowCount: 0 }, // dedup fingerprint miss
+    ]);
+    const insertError = new Error('charge insert failed');
+    queryFn.mockImplementation((text: unknown) => {
+      const sqlText = typeof text === 'string' ? text : '';
+      if (sqlText.includes('INTO accounter_schema.charges')) {
+        return Promise.reject(insertError);
+      }
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    });
+
+    await expect(provider.performIngest(inputWithContent, ocrInjector)).rejects.toBe(insertError);
+
+    expect(discardUploads).toHaveBeenCalledWith([
+      { publicId: 'tenant/file', resourceType: 'image' },
+    ]);
+  });
+
+  it('deletes the uploaded file when the email turns out to be a duplicate', async () => {
+    const { provider, discardUploads, dataCalls } = makeProvider(VALID_GRANT_WITH_BUSINESS, [
+      { rows: [], rowCount: 0 }, // early idempotency miss
+      { rows: [], rowCount: 0 }, // document-by-hash miss (prepare tx, pre-upload)
+      ...prepareContextRows(), // prepareDocuments: businesses + admin locality
+      { rows: [], rowCount: 0 }, // idempotency miss
+      { rows: [dedupRow], rowCount: 1 }, // dedup hit: a concurrent delivery got here first
+    ]);
+
+    const result = await provider.performIngest(inputWithContent, ocrInjector);
+
+    expect(result).toMatchObject({ outcome: IngestOutcome.DUPLICATE });
+    expect(dataCalls.some(c => c.text.includes('INTO accounter_schema.documents'))).toBe(false);
+    expect(discardUploads).toHaveBeenCalledWith([
+      { publicId: 'tenant/file', resourceType: 'image' },
+    ]);
+  });
+
+  it("deletes the other documents' files when one document of the email fails to upload", async () => {
+    const idemRow = {
+      id: 'idem-row', idempotency_key: IDEM_KEY, owner_id: TENANT_ID,
+      outcome: IngestOutcome.QUARANTINED, ingest_id: null, audit_id: 'audit-up', created_at: NOW,
+    };
+    const { provider, uploadInvoiceToCloudinary, discardUploads, dataCalls } = makeProvider(
+      VALID_GRANT_WITH_BUSINESS,
+      [
+        { rows: [], rowCount: 0 }, // early idempotency miss
+        { rows: [], rowCount: 0 }, // document-by-hash miss, first document
+        { rows: [], rowCount: 0 }, // document-by-hash miss, second document
+        ...prepareContextRows(), // prepareDocuments: businesses + admin locality
+        { rows: [{ id: 'q-id' }], rowCount: 1 }, // quarantine insert
+        { rows: [idemRow], rowCount: 1 }, // idempotency insert
+        { rows: [], rowCount: 0 }, // dedup insert
+      ],
+    );
+    uploadInvoiceToCloudinary.mockResolvedValueOnce({
+      fileUrl: 'https://cdn/first.pdf',
+      imageUrl: 'https://cdn/first.jpg',
+      publicId: 'tenant/first',
+      resourceType: 'raw',
+    });
+    uploadInvoiceToCloudinary.mockRejectedValueOnce(new Error('cloudinary down'));
+
+    const result = await provider.performIngest(
+      {
+        ...inputWithContent,
+        extractedDocuments: [
+          ...inputWithContent.extractedDocuments,
+          {
+            hash: 'doc-hash-2',
+            sizeBytes: 1024,
+            mimeType: 'application/pdf',
+            filename: 'second.pdf',
+            content: Buffer.from('another document').toString('base64'),
+          },
+        ],
+      },
+      ocrInjector,
+    );
+
+    expect(result).toMatchObject({
+      outcome: IngestOutcome.QUARANTINED,
+      reasonCode: IngestReasonCode.UPLOAD_FAILED,
+    });
+    expect(discardUploads).toHaveBeenCalledWith([{ publicId: 'tenant/first', resourceType: 'raw' }]);
+    expect(dataCalls.some(c => c.text.includes('INTO accounter_schema.documents'))).toBe(false);
   });
 
   it('tags the new charge with the tags the sender tag rules bound to the grant', async () => {
