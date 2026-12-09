@@ -4,7 +4,7 @@ import { init, type IsracardCardsTransactionsList } from '@accounter/modern-poal
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { validatePayload } from '../validate-payload.js';
 import type { IsracardAmexAccountSchema } from '../vault.js';
-import { countIsracardTransactions } from './isracard.js';
+import { checkMonthResult, countIsracardTransactions } from './isracard.js';
 
 export type AmexCreds = z.infer<typeof IsracardAmexAccountSchema>;
 
@@ -57,18 +57,15 @@ export async function scrapeAmex(
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
       let fetched: IsracardCardsTransactionsList | null = null;
       try {
-        const { data, isValid } = await scraper.getMonthTransactions(month);
-
-        if (!data) continue;
-
-        if (!isValid) {
-          throw new Error(`Invalid Amex data for ${monthStr}`);
-        }
-
-        if (data.Header?.Status !== '1') {
-          throw new Error(
-            `Amex login/password issue (Header.Status=${data.Header?.Status}) for ${monthStr}`,
-          );
+        const data = checkMonthResult('Amex', monthStr, await scraper.getMonthTransactions(month));
+        if (!data) {
+          emit({
+            type: 'task-month-fetched',
+            sourceId: creds.id,
+            month: monthStr,
+            transactionCount: 0,
+          });
+          continue;
         }
 
         const validated = validatePayload('amex', data);

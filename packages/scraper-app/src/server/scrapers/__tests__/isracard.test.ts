@@ -214,3 +214,54 @@ describe('scrapeIsracard — account gate', () => {
     expect(gate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('scrapeIsracard — month with no data', () => {
+  it('reports a month the site has nothing for as fetched with no transactions', async () => {
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      isracard: vi.fn().mockResolvedValue({
+        getMonthTransactions: vi
+          .fn()
+          .mockResolvedValueOnce({ data: VALID_PAYLOAD, isValid: true })
+          .mockResolvedValue({ data: null, isValid: null }),
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const emitted: Array<{ type: string; month?: string; transactionCount?: number }> = [];
+    const result = await scrapeIsracard(CREDS, DATE_FROM, new Date('2024-02-15'), msg => emitted.push(msg));
+    const months = [...new Set(emitted.map(m => m.month))];
+
+    expect(result).toHaveLength(1);
+    for (const month of months) {
+      expect(emitted.filter(m => m.month === month).at(-1)!.type).toBe('task-month-fetched');
+    }
+    expect(emitted.at(-1)).toMatchObject({ type: 'task-month-fetched', transactionCount: 0 });
+  });
+
+  it('reports a schema failure as an error, not as an empty month', async () => {
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      isracard: vi.fn().mockResolvedValue({
+        getMonthTransactions: vi.fn().mockResolvedValue({
+          data: null,
+          isValid: false,
+          errors: [{ path: ['CardsTransactionsListBean', 'Index0'], message: 'Required' }],
+        }),
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const emitted: Array<{ type: string; error?: string }> = [];
+    await expect(scrapeIsracard(CREDS, DATE_FROM, DATE_TO, msg => emitted.push(msg))).rejects.toThrow(
+      'All months failed to scrape',
+    );
+    expect(emitted.filter(m => m.type === 'task-month-fetched')).toHaveLength(0);
+    expect(emitted.find(m => m.type === 'task-month-error')?.error).toContain(
+      'Invalid Isracard data',
+    );
+    expect(emitted.find(m => m.type === 'task-month-error')?.error).toContain(
+      'CardsTransactionsListBean.Index0: Required',
+    );
+  });
+});
