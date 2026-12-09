@@ -101,6 +101,9 @@ yarn seed:admin-context # Seed admin context for server
   providers via `context.injector.get(ProviderClass)` — never instantiate directly.
 - **Database**: Postgres is accessed only through provider classes. Resolvers must not query the DB
   directly.
+- **Postgres version**: production runs PostgreSQL 18, and dev and CI use the same major version
+  (enforced by `scripts/__tests__/postgres-version.test.ts`). SQL may use Postgres 18 features. See
+  "PostgreSQL version" in `README.md`.
 - **Client**: React + urql for GraphQL queries/mutations, shadcn/ui component library, Tailwind CSS.
 - **Type safety**: end-to-end via graphql-codegen — schema changes propagate automatically to server
   resolver types and client operation types.
