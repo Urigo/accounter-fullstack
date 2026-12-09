@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
 
 /**
  * `environment.ts` reads `process.env` at import time, so each case needs a
@@ -304,5 +306,77 @@ describe('dev auth bypass', () => {
 
   it('rejects any other value at startup', async () => {
     await expect(loadEnv({ ...REQUIRED, ALLOW_DEV_AUTH: 'true' })).rejects.toBeDefined();
+  });
+});
+
+describe('graphql operation limits', () => {
+  const VARIABLES = {
+    depth: 'GRAPHQL_MAX_DEPTH',
+    aliases: 'GRAPHQL_MAX_ALIASES',
+    rootFields: 'GRAPHQL_MAX_ROOT_FIELDS',
+    fields: 'GRAPHQL_MAX_FIELDS',
+  } as const;
+  const KEYS = [...Object.values(VARIABLES), ...Object.keys(REQUIRED)];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+    for (const key of Object.values(VARIABLES)) {
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  it.each([
+    ['unset', {}],
+    ['empty', Object.fromEntries(Object.values(VARIABLES).map(key => [key, '']))],
+  ])('uses the calibrated defaults when %s', async (_, overrides) => {
+    const env = await loadEnv({ ...REQUIRED, ...overrides });
+
+    expect(env.graphqlLimits).toEqual(DEFAULT_OPERATION_LIMITS);
+  });
+
+  it('honours explicit limits', async () => {
+    const env = await loadEnv({
+      ...REQUIRED,
+      GRAPHQL_MAX_DEPTH: '9',
+      GRAPHQL_MAX_ALIASES: '5',
+      GRAPHQL_MAX_ROOT_FIELDS: '3',
+      GRAPHQL_MAX_FIELDS: '4000',
+    });
+
+    expect(env.graphqlLimits).toEqual({ depth: 9, aliases: 5, rootFields: 3, fields: 4000 });
+  });
+
+  it('accepts 0, which disables that limit only', async () => {
+    const env = await loadEnv({ ...REQUIRED, GRAPHQL_MAX_ALIASES: '0' });
+
+    expect(env.graphqlLimits).toEqual({ ...DEFAULT_OPERATION_LIMITS, aliases: 0 });
+  });
+
+  it.each(['-1', '12.5', 'off'])('rejects %s at startup', async value => {
+    await expect(loadEnv({ ...REQUIRED, GRAPHQL_MAX_DEPTH: value })).rejects.toBeDefined();
+  });
+
+  it('shows the same defaults in .env.template', () => {
+    const template = readFileSync(new URL('../.env.template', import.meta.url), 'utf8');
+    const documented = Object.fromEntries(
+      Object.entries(VARIABLES).map(([name, variable]) => [
+        name,
+        Number(new RegExp(`^# ${variable}=(\\d+)$`, 'm').exec(template)?.[1]),
+      ]),
+    );
+
+    expect(documented).toEqual(DEFAULT_OPERATION_LIMITS);
   });
 });

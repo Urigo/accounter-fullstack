@@ -66,6 +66,8 @@ export default [
       '**/vitest.config.ts',
       'packages/*/scripts/',
       'packages/*/tools/',
+      // Run with tsx and type-checked by the package's own tsconfig.bench.json.
+      'packages/*/bench/',
       '**/.eslintrc.cjs',
       '**/.*rc.*js',
       '**/.bob/',

@@ -49,6 +49,15 @@ export interface GraphQLRequest<TVariables = Record<string, unknown>> {
  */
 export const BUSINESS_SCOPE_HEADER = 'x-business-scope';
 
+/**
+ * The header that tells the server a request comes from an agent. The server then holds it to its
+ * rules for agents: only mutations marked `@agent`, and a confirmation before a destructive one.
+ * Mirrors `AGENT_CLIENT_HEADER` of `@accounter/yoga-plugin-agent-api`.
+ */
+export const AGENT_CLIENT_HEADER = 'x-agent-client';
+/** The header a confirmation token is sent back in. */
+export const AGENT_CONFIRM_HEADER = 'x-agent-confirm';
+
 /** Per-call context propagated to the upstream server. */
 export interface UpstreamRequestContext {
   correlationId: string;
@@ -66,6 +75,12 @@ export interface UpstreamRequestContext {
    * mean the exact opposite of "no businesses". See the guard in `executeOnce`.
    */
   businessScope?: readonly string[];
+  /**
+   * The confirmation token of a destructive mutation, as the caller passed it back. Sent as
+   * `x-agent-confirm`; the server applies the mutation only if the token is the one it issued
+   * for exactly this operation and these variables.
+   */
+  confirm?: string;
 }
 
 /**
@@ -99,6 +114,12 @@ export interface UpstreamClientConfig {
   maxRetries?: number;
   /** Injectable fetch (defaults to global fetch) for testing. */
   fetchImpl?: typeof fetch;
+  /**
+   * The name sent in `x-agent-client` on every request. Every tool of this server is called by a
+   * model, so every request it sends upstream is an agent's and says so: the rules for agents
+   * are the server's to enforce, and it can only enforce them on requests that carry the header.
+   */
+  agentClient?: string;
 }
 
 /** Per-call knobs a tool may set on a read or a write. */
@@ -126,7 +147,38 @@ export interface UpstreamCallOptions {
 
 interface GraphQLResponseBody<TData> {
   data?: TData;
-  errors?: Array<{ message?: unknown }>;
+  errors?: Array<{ message?: unknown; extensions?: { code?: unknown } | null }>;
+  extensions?: { confirmation?: { token?: unknown; expiresAt?: unknown } | null } | null;
+}
+
+/** The error code the server answers a destructive mutation with until it is confirmed. */
+const CONFIRMATION_REQUIRED = 'AGENT_CONFIRMATION_REQUIRED';
+
+/**
+ * What to tell the model when the server held a destructive mutation back: nothing was saved, and
+ * the same call with the token applies it. Null when the response is not such an answer.
+ */
+function confirmationMessage(
+  body: GraphQLResponseBody<unknown>,
+  presented: boolean,
+): string | null {
+  const required = body.errors?.some(error => error?.extensions?.code === CONFIRMATION_REQUIRED);
+  const token = body.extensions?.confirmation?.token;
+  if (!required || typeof token !== 'string' || !token) {
+    return null;
+  }
+  const expiresAt = body.extensions?.confirmation?.expiresAt;
+  return (
+    'Not applied: this change cannot be undone, so the server asks for a confirmation first. ' +
+    'Nothing was saved. ' +
+    (presented
+      ? 'The `confirm` token that was sent does not match: a token confirms one exact set of ' +
+        'arguments, for a few minutes. '
+      : '') +
+    'Tell the user what is about to change and, if they agree, call this tool again with ' +
+    `exactly the same arguments plus confirm: "${token}".` +
+    (typeof expiresAt === 'string' ? ` The token is valid until ${expiresAt}.` : '')
+  );
 }
 
 // Reject a `mutation`/`subscription` keyword anywhere in the document, not just
@@ -198,8 +250,10 @@ export class UpstreamGraphQLClient {
   private readonly longRunningTimeoutMs: number;
   private readonly maxRetries: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly agentClient: string | undefined;
 
   constructor(config: UpstreamClientConfig) {
+    this.agentClient = config.agentClient;
     this.endpoint = config.endpoint;
     this.timeoutMs = config.timeoutMs;
     this.longRunningTimeoutMs = Math.max(config.longRunningTimeoutMs ?? 0, config.timeoutMs);
@@ -403,6 +457,12 @@ export class UpstreamGraphQLClient {
     if (businessScope.length > 0) {
       headers[BUSINESS_SCOPE_HEADER] = businessScope.join(',');
     }
+    if (this.agentClient) {
+      headers[AGENT_CLIENT_HEADER] = this.agentClient;
+    }
+    if (context.confirm) {
+      headers[AGENT_CONFIRM_HEADER] = context.confirm;
+    }
 
     // The timeout budget spans the entire exchange — obtaining the response AND
     // consuming its body — so an upstream that sends headers then stalls the body
@@ -458,7 +518,11 @@ export class UpstreamGraphQLClient {
       }
       if (Array.isArray(body.errors) && body.errors.length > 0) {
         // GraphQL-level errors are not retried (not transient).
-        throw new UpstreamError('UPSTREAM_ERROR', sanitizeGraphQLErrors(body.errors), false);
+        throw new UpstreamError(
+          'UPSTREAM_ERROR',
+          confirmationMessage(body, !!context.confirm) ?? sanitizeGraphQLErrors(body.errors),
+          false,
+        );
       }
       if (body.data === undefined) {
         throw new UpstreamError('UPSTREAM_ERROR', 'Upstream returned no data', false);

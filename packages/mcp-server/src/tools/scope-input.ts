@@ -84,3 +84,27 @@ export const WRITE_SCOPE_DESCRIPTION_SUFFIX =
   'several, pass `memberBusinessId` (call `accounter_list_business_memberships` to choose), ' +
   'otherwise your only membership is used. The response echoes the effective ' +
   '`scope.memberBusinessIds`.';
+
+/**
+ * The confirmation token of a destructive write.
+ *
+ * The server does not apply a destructive mutation an agent sends until it is sent again with the
+ * token of the first answer (`@agent(destructive: true)`, enforced in `packages/server`). The tool
+ * passes the token through; it does not decide anything.
+ */
+export const confirmInput = z
+  .string()
+  .min(1)
+  .max(500)
+  .optional()
+  .describe(
+    'The confirmation token the first call returned. Leave it out on the first call: the ' +
+      'server then changes nothing and answers with a token. Send exactly the same arguments ' +
+      'again with it to apply the change.',
+  );
+
+/** Trailing clause for the description of a tool that takes {@link confirmInput}. */
+export const CONFIRM_DESCRIPTION_SUFFIX =
+  'Runs in two steps: the first call changes nothing and returns a confirmation token; tell the ' +
+  'user what is about to change and, if they agree, call again with the same arguments plus ' +
+  '`confirm`.';

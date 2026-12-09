@@ -13,6 +13,7 @@ export default gql`
     setBankTransferBeneficiaryBusiness(id: UUID!, businessId: UUID): BankTransferBeneficiary!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
   " a payee saved on a bank account for foreign transfers, and the business it is "

@@ -7,7 +7,7 @@ export default gql`
   extend type Query {
     " Form 901a (annual notice of an industrial preferred enterprise, s.18A of the Law for the Encouragement of Capital Investments, 1959): header, markets table and checks, computed from the books. Read-only. A year the owner's regimes do not require it for is still computed, with required = false "
     report901a(
-      " The company to report for; the request's active business when omitted "
+      " The company to report for; the request's active business when omitted. An explicit one must be within your read scope, with you as its owner or accountant "
       ownerId: UUID
       " Tax year, 2011 or later and not after the current year "
       year: Int!

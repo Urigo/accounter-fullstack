@@ -163,6 +163,18 @@ DB table — not through the app.
   categorised charges, per-bank notes, and what to watch for (also packaged for coding agents as the
   `onboard-user` skill)
 
+## AI assistants
+
+AI agents work through the same GraphQL API as the web app, behind a small MCP server.
+
+- [Connect Accounter to your AI assistant](docs/agent-api/connect-your-ai-assistant.md) — for users:
+  adding the connector to Claude, Cursor and the other assistants, what it can do, and what keeps
+  the books safe
+- [The schema is the agent API](docs/agent-api/README.md) — the design, what it costs, and how to
+  use it in another GraphQL server
+- [`@accounter/yoga-plugin-agent-api`](packages/yoga-plugin-agent-api/README.md) — the generic
+  GraphQL Yoga plugins it is built from
+
 ## Testing
 
 The test suite is organized into three projects for efficiency:

@@ -2,39 +2,51 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
+    " Tax-authority registration details of one of your own (admin) businesses: VAT number, registration date, tax advances, withholding tax and social security ids. id is the business id. Errors when the business has no admin record. For the accounting configuration of the business (default tax categories, ledger lock) use adminContext. "
     adminBusiness(id: UUID!): AdminBusiness! @requiresAuth
+    " Registration details of every admin business the caller can see: the businesses whose books are kept here, as opposed to their counterparties. Not paginated. "
     allAdminBusinesses: [AdminBusiness!]! @requiresAuth
   }
   extend type Mutation {
+    " Not implemented: always fails with an error. "
     createAdminBusiness(input: CreateAdminBusinessInput!): AdminBusiness!
       @requiresAuth
       @requiresRole(role: "business_owner")
 
-    updateAdminBusiness(businessId: UUID!, fields: UpdateAdminBusinessInput!): AdminBusiness!
-      @requiresAuth
-      @requiresRole(role: "business_owner")
+    " Update the tax-authority registration details of an admin business: registration date, tax advances ids and rates, withholding tax ids, social security employer ids and the tax representative. Omitted fields keep their value; each list passed replaces the stored list. fields.name and fields.governmentId are ignored: change those with updateBusiness. Returns the admin business after the update. "
+    updateAdminBusiness(
+      " id of the admin business, which is its business id "
+      businessId: UUID!
+      fields: UpdateAdminBusinessInput!
+    ): AdminBusiness! @requiresAuth @requiresRole(role: "business_owner")
 
+    " Not implemented: always fails with an error. "
     deleteAdminBusiness(businessId: UUID!): Boolean!
       @requiresAuth
       @requiresRole(role: "business_owner")
   }
 
-  " Represents a business entity managed by an accountant in the system."
+  " One of your own businesses (a business whose books are kept here) with its tax-authority registration details. Its id is the business id. "
   type AdminBusiness {
     id: UUID!
     name: String!
+    " VAT registration number of the business. Errors when the business has none "
     governmentId: String!
-    " The date the business started. The same date as AdminContext.dateEstablished "
+    " The date the business started. The same date as AdminContext.dateEstablished. Errors when it is not set "
     registrationDate: TimelessDate!
+    " The same business as a directory entry, with contact details and flags "
     business: LtdFinancialEntity!
-    " Tax Advances Info "
+    " Tax advances ids, one per year "
     taxAdvancesAnnualIds: [AnnualId!]!
+    " Tax advances rates, each recorded with its date "
     taxAdvancesRates: [TaxAdvancesRate!]!
-    " Withholding Tax Info "
+    " Company tax id of the business; null when not set "
     withholdingTaxCompanyId: String
+    " Withholding tax ids, one per year "
     withholdingTaxAnnualIds: [AnnualId!]!
-    " Social Security Info "
+    " Social security deductions id, derived as the company tax id followed by 00; null when the company tax id is not set "
     socialSecurityDeductionsId: String
+    " Social security employer ids, one per year "
     socialSecurityEmployerIds: [AnnualId!]!
     " Tax Authority Representation Info: the tax assessing office (משרד פקיד השומה), free text "
     taxAssessingOffice: String
@@ -46,17 +58,20 @@ export default gql`
 
   " Represents an annual identifier for tax purposes. "
   type AnnualId {
+    " The tax year the identifier applies to "
     year: Int!
+    " The identifier used for that year "
     id: String!
   }
 
   " Represents the tax advance rate for a specific date. "
   type TaxAdvancesRate {
     date: TimelessDate!
+    " Rate as a fraction between 0 and 1 "
     rate: Float!
   }
 
-  " Input type for creating a new admin business. "
+  " Input type for creating a new admin business. Unused: createAdminBusiness is not implemented. "
   input CreateAdminBusinessInput {
     businessId: UUID!
     registrationDate: TimelessDate!
@@ -67,18 +82,23 @@ export default gql`
     socialSecurityEmployerId: String
   }
 
-  " Input type for updating admin business details. "
+  " Input type for updating admin business details. Omitted fields keep their stored value. "
   input UpdateAdminBusinessInput {
+    " Ignored by updateAdminBusiness; rename the business with updateBusiness "
     name: String
+    " Ignored by updateAdminBusiness; set the VAT number with updateBusiness "
     governmentId: String
+    " Date the business was registered "
     registrationDate: TimelessDate
-    " Tax Advances Info "
+    " Tax advances ids per year; replaces the whole stored list "
     taxAdvancesAnnualIds: [AnnualIdInput!]
+    " Tax advances rates; replaces the whole stored list "
     taxAdvancesRates: [TaxAdvancesRateInput!]
-    " Withholding Tax Info "
+    " Company tax id of the business "
     withholdingTaxCompanyId: String
+    " Withholding tax ids per year; replaces the whole stored list "
     withholdingTaxAnnualIds: [AnnualIdInput!]
-    " Social Security Info "
+    " Social security employer ids per year; replaces the whole stored list "
     socialSecurityEmployerIds: [AnnualIdInput!]
     " Tax Authority Representation Info: the tax assessing office (משרד פקיד השומה). Omit to keep, null or empty to clear "
     taxAssessingOffice: String
@@ -90,17 +110,21 @@ export default gql`
 
   " Input type representing an annual identifier for tax purposes. "
   input AnnualIdInput {
+    " The tax year the identifier applies to, 2000 to 2100 "
     year: Int!
+    " The identifier used for that year "
     id: String!
   }
 
   " Input type representing the tax advance rate for a specific date. "
   input TaxAdvancesRateInput {
     date: TimelessDate!
+    " Rate as a fraction between 0 and 1 "
     rate: Float!
   }
 
   extend type LtdFinancialEntity {
+    " Tax-authority registration details when the business is one of your own (admin) businesses; null for counterparties "
     adminInfo: AdminBusiness
     " whether the business is one of the admin/owner managed businesses (has a businesses_admin record) "
     isAdmin: Boolean!

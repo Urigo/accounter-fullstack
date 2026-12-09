@@ -2,13 +2,17 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " get similar transactions "
-    similarTransactions(transactionId: UUID!, withMissingInfo: Boolean): [Transaction!]!
-      @requiresAuth
+    " Transactions of the same owner with exactly the same source description or the same counter account as the given one, in no particular order and not paginated. The given transaction is among them. Use it to give a whole group the same counterparty with updateTransactions "
+    similarTransactions(
+      " The transaction to compare with. An unknown id is an error "
+      transactionId: UUID!
+      " true: only transactions that have no counterparty. Default false "
+      withMissingInfo: Boolean
+    ): [Transaction!]! @requiresAuth
   }
 
   extend interface Transaction {
-    " missing info suggestions data "
+    " suggested counterparty for a transaction that has none, from built-in rules on its source, description and amount. Null when it already has a counterparty or nothing can be suggested "
     missingInfoSuggestions: TransactionSuggestions
   }
 
@@ -20,8 +24,9 @@ export default gql`
     missingInfoSuggestions: TransactionSuggestions
   }
 
-  " represent transaction suggestions for missing info "
+  " A suggested counterparty for a transaction that has none. Nothing is applied: set it with updateTransaction or updateTransactions "
   type TransactionSuggestions {
+    " the suggested counterparty; pass its id as fields.counterpartyId "
     business: FinancialEntity!
   }
 `;

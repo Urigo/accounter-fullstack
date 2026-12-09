@@ -2,36 +2,54 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    taxReport(reportYear: Int!, referenceYears: [Int!]!): TaxReport!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Tax adjustment report (דוח התאמה לצורכי מס) of the request's business for a tax year, with other years for comparison: the path from the accounting profit before tax to the taxable income and the corporate income tax on it. Built from the ledger by invoice date, like profitAndLossReport, plus the two preceding years for the R&D spread. Amounts are in the local currency. Fails with 'No tax rate for year' when no corporate tax rate is defined for a year "
+    taxReport(
+      " the tax year to report; from 2000 up to the current year, otherwise the query fails with Invalid year "
+      reportYear: Int!
+      " years to compare with, same limits; pass an empty list for none. A year equal to reportYear is dropped "
+      referenceYears: [Int!]!
+    ): TaxReport! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
-  " result type for taxReport "
+  " tax adjustment report of a year, with the comparison years "
   type TaxReport {
     id: ID!
+    " the requested report year "
     report: TaxReportYear!
+    " the comparison years "
     reference: [TaxReportYear!]!
   }
 
-  " tax data for a single year "
+  " tax adjustment figures of a single year, in local currency. taxableIncome is profitBeforeTax plus every adjustment below, less specialTaxableIncome; add-backs are positive "
   type TaxReportYear {
+    " not unique against ProfitAndLossReportYear: both use the form profit-and-loss-year-<year> "
     id: ID!
     year: Int!
+    " accounting profit before tax, as in profitAndLossReport "
     profitBeforeTax: ReportCommentary!
+    " the year's R&D expenses as booked (sort codes 920 to 925, 930 and 931), added back as a positive amount "
     researchAndDevelopmentExpensesByRecords: ReportCommentary!
+    " R&D deduction allowed for the year: a third of the R&D expenses of this year and the two before it (negative), plus the add-back of sort code 922 expenses on tax-excluded categories "
     researchAndDevelopmentExpensesForTax: FinancialAmount!
 
+    " fines, added back: the ledger records on the admin context's fines tax category "
     fines: ReportCommentary!
+    " non-deductible gifts, added back: the admin context's untaxable gifts tax category "
     untaxableGifts: ReportCommentary!
+    " non-deductible business trip expenses, added back: the excess expenditure of the trips dated in the year, plus sort code 945 expenses on tax-excluded categories "
     businessTripsExcessExpensesAmount: FinancialAmount!
+    " non-deductible salary expenses, added back: the admin context's salary excess expenses tax category "
     salaryExcessExpensesAmount: FinancialAmount!
+    " reserves, added back: sort code 931 accounts that are not tax-excluded "
     reserves: ReportCommentary!
+    " non-taxable linkage differences: sort code 990 accounts that are tax-excluded, with the sign reversed "
     nontaxableLinkage: ReportCommentary!
 
+    " taxable income outside sort code 991, taxed at taxRate; negative in a loss "
     taxableIncome: FinancialAmount!
     " tax rate of the income outside sort code 991: the preferred rate under a tax incentive regime, otherwise the regular rate "
     taxRate: Float!
+    " sort code 991 income (such as capital gains on fixed assets), taxed apart at specialTaxRate "
     specialTaxableIncome: ReportCommentary!
     " regular (non-preferred) tax rate, applied to the sort code 991 income "
     specialTaxRate: Float!
@@ -43,22 +61,29 @@ export default gql`
     mixedRateLoss: Boolean!
   }
 
-  " Tax report commentary summary "
+  " a report line with its breakdown: the total, then by sort code, by account and by ledger record "
   type ReportCommentary {
+    " total of the line, in local currency "
     amount: FinancialAmount!
+    " the line broken down by sort code "
     records: [ReportCommentaryRecord!]!
   }
 
-  " Report commentary record "
+  " the part of a report line that belongs to one sort code "
   type ReportCommentaryRecord {
+    " the sort code; fails when the business has no sort code with that number "
     sortCode: SortCode!
+    " total of the sort code's accounts, in local currency "
     amount: FinancialAmount!
+    " the sort code's part broken down by account "
     records: [ReportCommentarySubRecord!]!
   }
 
-  " Report commentary sub-record "
+  " the part of a report line that belongs to one account "
   type ReportCommentarySubRecord {
+    " the account: a business or a tax category "
     financialEntity: FinancialEntity!
+    " total of the account's ledger records, in local currency "
     amount: FinancialAmount!
     " ledger records formulating the financial entity sum "
     ledgerRecords: [LedgerRecord!]!

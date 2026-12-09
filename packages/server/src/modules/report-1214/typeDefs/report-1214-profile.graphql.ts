@@ -3,24 +3,35 @@ import { gql } from 'graphql-modules';
 export default gql`
   extend type Query {
     " The owner's form 1214 profile for a tax year: what the books cannot supply. Empty defaults when nothing is stored yet "
-    report1214Profile(ownerId: UUID, year: Int!): Report1214Profile!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    report1214Profile(
+      " the company; the request's active business when omitted. An explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID
+      " the tax year, 2000 to 2100 "
+      year: Int!
+    ): Report1214Profile! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
-    " Updates the owner's form 1214 profile for a tax year. Each block of the input is optional: an omitted block is kept, a provided block replaces the stored one, and null clears it "
+    " Updates the owner's form 1214 profile for a tax year. Each block of the input is optional: an omitted block is kept, a provided block replaces the stored one, and null clears it. A block is replaced whole, lists included: members and list entries left out of a provided block are lost, so read report1214Profile first and send the block complete. Creates the year's profile when none is stored "
     updateReport1214Profile(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
       ownerId: UUID
+      " the tax year, 2000 to 2100 "
       year: Int!
+      " the blocks to save "
       input: Report1214ProfileInput!
-    ): Report1214Profile! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    ): Report1214Profile!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
   " The user-entered data of the annual company report (form 1214) of an owner and tax year "
   type Report1214Profile {
     id: ID!
+    " The company the profile belongs to "
     ownerId: UUID!
+    " The tax year "
     year: Int!
     " Overrides and extras for the company identity the books lack "
     company: Report1214CompanyOverrides!
@@ -270,13 +281,21 @@ export default gql`
 
   " Profile blocks to save: omit a block to keep it, pass null to clear it, pass a value to replace it "
   input Report1214ProfileInput {
+    " Overrides and extras for the company identity the books lack "
     company: Report1214CompanyOverridesInput
+    " The yes/no and flag declarations of record 1000 "
     declarations: Report1214DeclarationsInput
+    " The person or office that helped fill in the report "
     preparer: Report1214PreparerInput
+    " Numbers of certificates attached to the report "
     attachments: Report1214AttachmentsInput
+    " A changed bank account to report; null when the account on file stays "
     bankAccount: Report1214BankAccountInput
+    " Other taxable income in Israel and abroad "
     otherTaxableIncome: Report1214OtherTaxableIncomeInput
+    " Capital-gains appendices, transmitted and not "
     capitalGainsSummary: Report1214CapitalGainsSummaryInput
+    " Purchase of a qualifying company (part A of the form) "
     qualifyingCompany: Report1214QualifyingCompanyInput
     " The form allows 3 (the report validation reports more); at most 50 are stored "
     relatedCompanies: [Report1214RelatedCompanyInput!]
@@ -324,7 +343,7 @@ export default gql`
     balanceSheetDate: TimelessDate!
   }
 
-  " Declarations of record 1000; unset members are stored as unset "
+  " Declarations of record 1000; unset members are stored as unset. Each member is the one of the same name on Report1214Declarations, which gives its field number on the form "
   input Report1214DeclarationsInput {
     hasTaxPlanningAction: Boolean
     hadRelatedPartyTransactions: Boolean

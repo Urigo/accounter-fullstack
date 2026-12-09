@@ -14,13 +14,14 @@ Each module in `src/modules/<name>/` contains:
   wrappers)
 - `index.ts` — module registration via `createModule()`
 
-## Existing Modules (34)
+## Existing Modules (40)
 
-accountant-approval, admin-context, app-providers, auth, bank-deposits, business-trips, charges,
-charges-matcher, charts, common, contracts, corporate-taxes, countries, deel, depreciation,
-dividends, documents, email-ingestion, exchange-rates, financial-accounts, financial-entities,
-green-invoice, ledger, manual-automations, misc-expenses, priority, reports, salaries, sort-codes,
-tags, tax-incentives, transactions, vat, workspace-settings
+accountant-approval, admin-context, agent, annual-audit, app-providers, auth, bank-deposits,
+business-trips, charges, charges-matcher, charts, common, contracts, corporate-taxes, countries,
+deel, depreciation, dividends, documents, email-ingestion, exchange-rates, financial-accounts,
+financial-entities, foreign-securities, green-invoice, ledger, manual-automations, misc-expenses,
+onboarding, price-indexes, provider-credentials, report-1214, reports, salaries, scraper-ingestion,
+sort-codes, tags, tax-incentives, transactions, vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
 > (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
@@ -80,10 +81,58 @@ in the provider when the steps belong to one provider. Do it in the resolver
 
 Modules under `src/modules/auth/` handle authentication and authorization.
 
+## Agent surface
+
+AI agents work through this API as it is; the MCP server (`packages/mcp-server`) is a thin adapter
+in front of it. The design is in `docs/agent-api/README.md`. A request is an agent's when it carries
+the `X-Agent-Client` header. What that means for server code:
+
+- **A mutation is closed to agents until it is marked.** Add `@agent` to the field in its typeDefs
+  to open it. Use `@agent(destructive: true)` for what cannot be put back (a delete, a merge, a
+  lock): an agent then gets a preview and a confirmation token instead of the change. Use
+  `@agent(external: true)` for effects outside the database (Green Invoice, file storage, email): a
+  rollback cannot undo those, so a dry run is refused. Read the resolver end to end before choosing.
+- **A query is open to agents unless it is listed** in `QUERIES_CLOSED_TO_AGENTS`
+  (`src/agent/closed-queries.ts`). List a query that returns text other agents or outsiders wrote:
+  read by an agent, that text arrives as if it were instructions.
+- **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
+  charge deletes it, so the resolvers that move a transaction, document or misc expense call
+  `refuseAgentMoveThatEmptiesCharge` (`charges/helpers/delete-empty-charges.helper.ts`) before they
+  write. Do the same in a new mutation that can remove the last record of a charge.
+- **Descriptions are what agents search and read.** Schema search (`packages/yoga-plugin-agent-api`,
+  served at `/graphql/schema`) indexes names and descriptions. Describe a new field, argument and
+  input field in the words a user would ask in, and say what a filter tests.
+- **Common tasks go in the catalog** (`src/agent/catalog/`): `operations.ts` (named, reviewed
+  documents, validated against the schema by `catalog.test.ts`), `notes.ts` (how the data fits
+  together) and `synonyms.ts`. When search ranks the wrong thing for a wording users use, add the
+  wording to `catalog/__tests__/search-golden.json` and fix the description or the synonyms; do not
+  special-case the ranking.
+- **A mutation that writes more than once still needs its own transaction** (see "Multi-step
+  mutations" above). `@dryRun` and `@atomic` wrap the whole operation in one
+  (`useTransactionalMutations` of the plugin package), and a resolver's own `transaction()` becomes
+  a savepoint inside it.
+- **The rules are generic, the wiring is ours.** Schema search, the `@agent` rule, `@dryRun` /
+  `@atomic`, confirmation tokens and operation limits live in `packages/yoga-plugin-agent-api`,
+  which must not import anything of Accounter. `src/plugins/agent-plugins.ts` wires them to this
+  application: the catalog, the closed queries, the request's database client and the caller's
+  identity. A rule every GraphQL server could use goes in the package; anything that names a charge,
+  a business or a provider stays here. The feedback agents send (`submitAgentFeedback`) is the
+  `agent` module.
+
 ## Accountant approval
 
 Charge-mutating ops (documents, transactions, misc-expenses, ledger, charge update/merge) must call
 `degradeChargesAccountantApproval` after success — see `.claude/rules/graphql-server.md`.
+
+## GraphQL Yoga version
+
+The server stays on `graphql-yoga` 5 for now. Yoga 6 executes with `@graphql-tools/executor` 4,
+which delivers a deferred fragment that reaches into an object the response already sent as several
+incremental entries, at the deeper paths, under one label. Relay 21 places an incremental entry by
+its label and path, so it drops those entries and the deferred fields of All Charges never arrive:
+11 of the client e2e tests fail. Upgrading needs the Relay network layer
+(`packages/client/src/relay/network.ts`) to merge those entries back into one per fragment, or a
+Relay that reads the newer incremental format. The client e2e suite catches a regression.
 
 ## Testing
 
@@ -94,7 +143,7 @@ Charge-mutating ops (documents, transactions, misc-expenses, ledger, charge upda
 ## Commands
 
 ```bash
-yarn build:tools                           # Build workspace tools, incl. the five the server imports
+yarn build:tools                           # Build workspace tools, incl. the six the server imports
 yarn workspace @accounter/server build     # Build server (plain tsc; needs build:tools first)
 yarn workspace @accounter/server typecheck # Typecheck src incl. tests (also needs build:tools)
 yarn seed:admin-context                    # Seed admin context
