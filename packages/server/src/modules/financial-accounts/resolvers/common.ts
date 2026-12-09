@@ -25,13 +25,20 @@ export const commonFinancialAccountFields: FinancialAccountsModule.FinancialAcco
     const taxCategories = await injector
       .get(TaxCategoriesProvider)
       .taxCategoryByFinancialAccountIdsLoader.load(DbAccount.id)
-      .then(categories => {
-        return categories.map(category => ({
-          id: `${DbAccount.id}-${category.currency}`,
-          currency: category.currency as Currency,
-          taxCategory: category,
-        }));
-      });
+      .then(categories =>
+        Promise.all(
+          categories.map(async category => ({
+            id: `${DbAccount.id}-${category.currency}`,
+            currency: category.currency as Currency,
+            taxCategory: category,
+            nonTradableTaxCategory: category.non_tradable_tax_category_id
+              ? ((await injector
+                  .get(TaxCategoriesProvider)
+                  .taxCategoryByIdLoader.load(category.non_tradable_tax_category_id)) ?? null)
+              : null,
+          })),
+        ),
+      );
     return taxCategories;
   },
 };

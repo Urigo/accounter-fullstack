@@ -187,6 +187,14 @@ The test suite is organized into three projects for efficiency:
   server and its own seeded local database (`accounter_e2e`). Needs the server built and ports 4000
   and 4183 free; see [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
 
+### Replaying a change over a whole database
+
+`yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates every
+charge's ledger under two versions of the code, on throwaway clones of a local database, and reports
+what the head would change: ledgers that generate or fail, records and account totals that move,
+missing-info reasons, and where the charge page and the All Charges filter disagree. See
+[docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
+
 ### Running Tests
 
 ```bash
@@ -232,6 +240,19 @@ stops being true.
 
 See [`packages/server/README.md`](packages/server/README.md) for detailed test harness
 documentation.
+
+## PostgreSQL version
+
+Production runs **PostgreSQL 18** (Azure Database for PostgreSQL, Flexible Server). Code and
+migrations may rely on what Postgres 18 offers, such as SQL-standard function bodies
+(`BEGIN ATOMIC`).
+
+Every Postgres the repo starts runs the same major version: the dev database
+(`docker/docker-compose.dev.yml`), the service containers in `.github/workflows/` and the client
+image of `scripts/fetch-prod-db.sh`. `scripts/__tests__/postgres-version.test.ts` holds the major
+version and fails if any of them names another. When production moves to a new major version, update
+that constant and every image in the same PR, and see the note in
+[Getting started](#getting-started) about the local data directory.
 
 ## Database safety
 
@@ -290,8 +311,8 @@ error until the line is removed.
 
 ### Claude Code sessions
 
-`.claude/settings.json` adds three things for agent sessions in this repo, so that an agent is never
-what points a command at a deployed database:
+`.claude/settings.json` adds four things for agent sessions in this repo, so that an agent is never
+what points a command at a deployed database, or reads production's data:
 
 - `ENFORCE_LOCAL_DB=1` is set in the session's environment.
 - Env files cannot be read or edited. The templates can. Inside the session's own folder that is
@@ -304,6 +325,10 @@ what points a command at a deployed database:
 - A command that sets `ALLOW_REMOTE_DB`, `ALLOW_DEMO_SEED` or `ALLOW_DEMO_SEED_DATABASE` waits for a
   person to confirm it (`.claude/hooks/ask-before-db-opt-in.mjs`). Where nobody can be asked, as in
   `claude -p` or `dontAsk` mode, it is refused instead.
+- A command that names a local copy of production (`accounter_prod_*`, made by `yarn db:fetch-prod`;
+  see [the guide](docs/operations/prod-db-local-copy.md)) is denied
+  (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. Copies hold
+  real customer and bank data, and what a session reads goes into its conversation.
 
 They load when a session starts, so a session that was already open keeps its earlier settings.
 

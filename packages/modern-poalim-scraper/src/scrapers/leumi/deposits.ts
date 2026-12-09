@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { z } from 'zod';
 import { getJson, LEUMI_BASE_URL, LEUMI_MOBILE_API, validate } from './broker.js';
 import {

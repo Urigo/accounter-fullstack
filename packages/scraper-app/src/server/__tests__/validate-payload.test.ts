@@ -259,6 +259,15 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toHaveLength(1);
   });
 
+  it('accepts an execution carrying ValidityDate', () => {
+    const result = validatePayload('poalim-securities-transactions', {
+      Account: {
+        Execution: [{ ...MINIMAL_EXECUTION, ValidityDate: '2024-01-31T00:00:00.0000000+02:00' }],
+      },
+    });
+    expect(result.Account.Execution).toHaveLength(1);
+  });
+
   // Every field the vars mapper reads must be asserted; a gap would type it
   // `unknown` and ship it to the mutation unchecked.
   it.each(Object.keys(MINIMAL_EXECUTION))(
@@ -469,14 +478,6 @@ describe('validatePayload — valid fixtures', () => {
     const result = validatePayload('max', []);
     expect(result).toEqual([]);
   });
-
-  it('accepts a currency-rates payload', () => {
-    const result = validatePayload('currency-rates', [
-      { date: '2024-01-01', currency: 'USD', rate: 3.712 },
-    ]);
-    expect(result).toHaveLength(1);
-    expect(result[0]!.currency).toBe('USD');
-  });
 });
 
 describe('validatePayload — invalid fixtures', () => {
@@ -524,12 +525,6 @@ describe('validatePayload — invalid fixtures', () => {
         ],
         retrievalTransactionData: { accountNumber: 1, branchNumber: 2, bankNumber: 12 },
       }),
-    ).toThrow(PayloadValidationError);
-  });
-
-  it('throws for wrong currency in currency-rates', () => {
-    expect(() =>
-      validatePayload('currency-rates', [{ date: '2024-01-01', currency: 'XYZ', rate: 1.0 }]),
     ).toThrow(PayloadValidationError);
   });
 });

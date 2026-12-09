@@ -5,6 +5,11 @@ import {
   Report901aRowKind,
 } from '../../../../gql/graphql.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import {
+  FALLBACK_MIN_YEAR,
+  includeYears,
+  listYearsLatestFirst,
+} from '../../../../hooks/use-business-year-range.js';
 
 /** The first tax year the form (and the server's report) covers */
 export const MIN_FORM_901A_YEAR = 2011;
@@ -12,10 +17,21 @@ export const MIN_FORM_901A_YEAR = 2011;
 /** The form's table has four lines for individual markets (rows 2-5) */
 export const FORM_901A_MARKET_SLOTS = 4;
 
-/** Latest first, from the current year back to the first year of the form */
-export function selectableForm901aYears(today: Date = new Date()): number[] {
+/**
+ * Latest first, from the current year back to the business's first year (`useBusinessYearRange`),
+ * but never before the first year of the form. The selected year stays listed even outside that
+ * range, so the select never renders blank.
+ */
+export function selectableForm901aYears(
+  today: Date = new Date(),
+  {
+    firstYear = FALLBACK_MIN_YEAR,
+    selectedYear,
+  }: { firstYear?: number; selectedYear?: number } = {},
+): number[] {
   const current = today.getFullYear();
-  return Array.from({ length: current - MIN_FORM_901A_YEAR + 1 }, (_, index) => current - index);
+  const minYear = Math.min(Math.max(firstYear, MIN_FORM_901A_YEAR), current);
+  return listYearsLatestFirst(includeYears({ minYear, maxYear: current }, [selectedYear]));
 }
 
 /**

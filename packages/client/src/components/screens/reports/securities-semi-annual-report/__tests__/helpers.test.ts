@@ -7,6 +7,7 @@ import {
   formatShortDate,
   formatTaxRate,
   formatWholeShekels,
+  MIN_REPORT_YEAR,
   selectableYears,
   semiAnnualFileName,
   semiAnnualFilterSchema,
@@ -37,8 +38,24 @@ describe('defaultSemiAnnualFilter', () => {
 });
 
 describe('selectableYears', () => {
-  it('counts back from the current year', () => {
-    expect(selectableYears(new Date(2026, 9, 26), 3)).toEqual([2026, 2025, 2024]);
+  const today = new Date(2026, 9, 26);
+
+  it("counts back from the current year to the business's first year", () => {
+    expect(selectableYears(today, { firstYear: 2024 })).toEqual([2026, 2025, 2024]);
+  });
+
+  it('never goes back before the first year the report covers', () => {
+    expect(selectableYears(today, { firstYear: 1990 }).at(-1)).toBe(MIN_REPORT_YEAR);
+  });
+
+  it('always offers the current year', () => {
+    expect(selectableYears(today, { firstYear: 2030 })).toEqual([2026]);
+  });
+
+  it('keeps the selected year listed outside the range', () => {
+    expect(selectableYears(today, { firstYear: 2025, selectedYear: 2022 })).toEqual([
+      2026, 2025, 2024, 2023, 2022,
+    ]);
   });
 });
 

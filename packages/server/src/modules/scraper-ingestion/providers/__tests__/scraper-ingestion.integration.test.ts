@@ -74,6 +74,7 @@ beforeAll(async () => {
   // Stub the DataLoader so it returns null for any date (no pre-existing rates in test DB)
   fiatExchangeProvider.getExchangeRatesByDatesLoader = {
     loadMany: async (dates: readonly TimelessDateString[]) => dates.map(() => null),
+    clearAll: () => {},
   } as unknown as typeof fiatExchangeProvider.getExchangeRatesByDatesLoader;
   provider = new ScraperIngestionProvider(
     dbClient,
@@ -372,7 +373,13 @@ describe('uploadMaxTransactions', () => {
 // ── Currency Rates ────────────────────────────────────────────────────────────
 
 describe('uploadCurrencyRates', () => {
-  beforeEach(() => truncate('exchange_rates'));
+  // `exchange_rates` is global and other suites run concurrently against it (the exchange-rates
+  // sync and provider tests): only clear the dates this suite writes.
+  beforeEach(() =>
+    pool.query(
+      `DELETE FROM accounter_schema.exchange_rates WHERE exchange_date IN ('2024-01-15', '2024-01-16')`,
+    ),
+  );
 
   const baseRate = {
     exchangeDate: '2024-01-15' as const,

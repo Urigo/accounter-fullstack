@@ -32,7 +32,7 @@ export default gql`
     name: String!
     " VAT registration number of the business. Errors when the business has none "
     governmentId: String!
-    " Date the business was registered. Errors when it is not set "
+    " The date the business started. The same date as AdminContext.dateEstablished. Errors when it is not set "
     registrationDate: TimelessDate!
     " The same business as a directory entry, with contact details and flags "
     business: LtdFinancialEntity!

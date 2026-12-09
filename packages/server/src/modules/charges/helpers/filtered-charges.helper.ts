@@ -212,6 +212,7 @@ async function fetchChargesWindow(
         businessTripIds: filters?.byBusinessTrips,
         accountIds: filters?.byFinancialAccounts,
         withMissingCounterparty: filters?.withMissingCounterparty,
+        withInvoicePaymentCurrencyDiff: filters?.withInvoicePaymentCurrencyDiff,
         withoutInvoice: filters?.withoutInvoice,
         withoutReceipt: filters?.withoutReceipt,
         withoutDocuments: filters?.withoutDocuments,

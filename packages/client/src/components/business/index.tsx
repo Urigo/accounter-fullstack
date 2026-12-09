@@ -22,6 +22,7 @@ import {
   type BusinessTab,
 } from '@/router/routes.js';
 import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
+import { SenderTagRulesCard } from '../admin-settings/email-ingestion/sender-tag-rules-card.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
@@ -194,7 +195,12 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
       label: BUSINESS_TAB_LABELS['admin-config'],
       icon: Shield,
       enabled: isBusinessTabEnabled('admin-config', roles),
-      content: <ProviderIntegrations />,
+      content: (
+        <div className="flex flex-col gap-4">
+          <ProviderIntegrations />
+          <SenderTagRulesCard businessId={business.id} />
+        </div>
+      ),
     },
   ];
 

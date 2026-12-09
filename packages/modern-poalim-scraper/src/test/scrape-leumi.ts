@@ -14,7 +14,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addDays, addMonths, format, startOfMonth, subMonths } from 'date-fns';
 import dotenv from 'dotenv';
-import puppeteer, { type Browser } from 'puppeteer';
+import { chromium } from 'playwright';
 import { init } from '../index.js';
 import { leumi } from '../scrapers/leumi/index.js';
 import type { LeumiResult } from '../scrapers/leumi/index.js';
@@ -57,24 +57,30 @@ async function main() {
   const username = process.env['LEUMI_USERNAME'];
   const password = process.env['LEUMI_PASSWORD'];
 
-  let attached: Browser | undefined;
-  let close: () => Promise<unknown>;
-  let scraper: Awaited<ReturnType<typeof leumi>>;
+  // Exactly one of these is set, and `close` is defined before anything that can fail. For a
+  // browser attached to with `connectOverCDP`, `close()` only drops the connection: the browser,
+  // its tabs and the signed-in session stay open.
+  const attached = browserUrl ? await chromium.connectOverCDP(browserUrl) : undefined;
+  const scrapers = attached ? undefined : await init({ headless: false });
+  const close = () => (attached ? attached.close() : scrapers!.close());
 
-  if (browserUrl) {
-    attached = await puppeteer.connect({ browserURL: browserUrl, defaultViewport: null });
-    const page = (await attached.pages()).find(p => p.url().includes('hb2.bankleumi.co.il'));
-    if (!page) throw new Error(`No Leumi tab found in the browser at ${browserUrl}`);
-    scraper = await leumi(page, undefined, { alreadySignedIn: true });
-    // Leave the person's browser open.
-    close = () => attached!.disconnect();
-  } else {
-    const scrapers = await init({ headless: false });
-    close = scrapers.close;
-    scraper = await scrapers.leumi(username && password ? { username, password } : undefined);
-  }
-
+  // Everything after the connection is inside the `try`, so a failure still releases it.
   try {
+    let scraper: Awaited<ReturnType<typeof leumi>>;
+    if (attached) {
+      // The person's own Chrome: its signed-in tab keeps its own user agent and client hints, so
+      // no user-agent override is applied here (a rewrite mid-session could trip the bank's
+      // device check).
+      const page = attached
+        .contexts()
+        .flatMap(context => context.pages())
+        .find(p => p.url().includes('hb2.bankleumi.co.il'));
+      if (!page) throw new Error(`No Leumi tab found in the browser at ${browserUrl}`);
+      scraper = await leumi(page, undefined, { alreadySignedIn: true });
+    } else {
+      scraper = await scrapers!.leumi(username && password ? { username, password } : undefined);
+    }
+
     const toDate = new Date();
     // The bank serves three years back; one day inside that, so a 36-month run is accepted.
     const fromDate = addDays(subMonths(toDate, months), 1);

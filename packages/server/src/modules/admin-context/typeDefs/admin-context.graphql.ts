@@ -159,7 +159,7 @@ export default gql`
       @deprecated(
         reason: "Use updateSecuritiesContext with the FOREIGN_SECURITIES_FEES tax category"
       )
-    " day the business was established "
+    " The date the business started. The same date as AdminBusiness.registrationDate: setting one sets the other "
     dateEstablished: TimelessDate
     " first tax year the business keeps its books in Accounter "
     initialAccounterYear: Int
@@ -296,7 +296,7 @@ export default gql`
       )
     " the securities ledger configuration: the general foreign-securities business, the sort code and the tax category per securities key "
     securitiesContext: SecuritiesContext!
-    " day the business was established; null when not recorded "
+    " The date the business started. The same date as AdminBusiness.registrationDate; null when not recorded "
     dateEstablished: TimelessDate
     " first tax year the business keeps its books in Accounter; null when not recorded "
     initialAccounterYear: Int

@@ -14,16 +14,22 @@ import {
  * - Authority businesses (VAT, Tax, Social Security)
  * - General tax categories (DEFAULT, Exchange Rates, etc.)
  * - Cross-year tax categories (Expenses to Pay, etc.)
+ * - businesses_admin row, holding the business start date
  * - user_context row with ILS defaults
  *
  * @param client - PostgreSQL client (should be in a transaction for rollback safety)
  * @param options.name - Name of the admin business. Its id is derived from it with
  *   `makeUUID('business', name)`, as `bootstrapNewClient` does. Default: `Admin Business`.
+ * @param options.registrationDate - The business start date (YYYY-MM-DD), set when the admin
+ *   business has none. Default: `2020-01-01`.
  * @returns Promise resolving to admin entity ID
  */
 export async function seedAdminCore(
   client: PoolClient | Client,
-  { name: adminName = 'Admin Business' }: { name?: string } = {},
+  {
+    name: adminName = 'Admin Business',
+    registrationDate = '2020-01-01',
+  }: { name?: string; registrationDate?: string } = {},
 ): Promise<{ adminEntityId: string }> {
   console.log('🌱 Starting admin context seed...');
 
@@ -65,6 +71,21 @@ export async function seedAdminCore(
     adminEntityId,
   ]);
   console.log('✅ Admin entity owner_id set to self');
+
+  // Register as an admin business, as `bootstrapNewClient` does (business_users and api_keys
+  // reference it). It holds the business start date, `AdminContext.dateEstablished`. A date
+  // already set is kept.
+  await client.query(
+    `INSERT INTO accounter_schema.businesses_admin (id, owner_id, registration_date)
+     VALUES ($1, $1, $2::date)
+     ON CONFLICT (id) DO UPDATE
+     SET registration_date = COALESCE(
+       accounter_schema.businesses_admin.registration_date,
+       EXCLUDED.registration_date
+     )`,
+    [adminEntityId, registrationDate],
+  );
+  console.log('✅ Admin business record (businesses_admin) ensured');
 
   // 2. Create authority businesses
   const authorities = {
@@ -180,7 +201,6 @@ export async function seedAdminCore(
     income_to_collect_tax_category_id: crossYearTaxCategoryIds['Income to Collect'],
     income_in_advance_tax_category_id: crossYearTaxCategoryIds['Income in Advance'],
     salary_excess_expenses_tax_category_id: generalTaxCategoryIds['Salary Excess Expenses'],
-    date_established: '2020-01-01',
     initial_accounter_year: 2020,
   };
 

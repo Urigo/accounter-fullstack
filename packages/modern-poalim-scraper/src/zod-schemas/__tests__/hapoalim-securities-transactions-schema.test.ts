@@ -163,6 +163,19 @@ describe('HapoalimSecuritiesTransactionsSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('accepts ValidityDate as a timestamp or null, and rejects another shape', () => {
+    for (const ValidityDate of ['2024-01-31T00:00:00.0000000+02:00', null]) {
+      const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+        response([{ ...buy, ValidityDate }]),
+      );
+      expect(result.success).toBe(true);
+    }
+    const bad = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...buy, ValidityDate: '2024-01-31' }]),
+    );
+    expect(bad.success).toBe(false);
+  });
+
   it('accepts a Hebrew-named local security', () => {
     const result = HapoalimSecuritiesTransactionsSchema.safeParse(response([israeliFund]));
     expect(result.success).toBe(true);

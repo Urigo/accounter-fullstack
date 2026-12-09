@@ -29,7 +29,6 @@ import {
   UploadPoalimSwiftTransactionsMutationVariables,
 } from '../gql/index.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
-import type { CurrencyRatesPayload } from '../payload-schemas/currency-rates.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
 import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
@@ -281,31 +280,6 @@ export const UPLOAD_DISCOUNT = /* GraphQL */ `
 export const UPLOAD_MAX = /* GraphQL */ `
   mutation UploadMaxTransactions($transactions: [MaxTransactionInput!]!) {
     uploadMaxTransactions(transactions: $transactions) {
-      inserted
-      skipped
-      insertedIds
-      insertedTransactions {
-        id
-        date
-        description
-        amount
-        account
-      }
-      changedTransactions {
-        id
-        changedFields {
-          field
-          oldValue
-          newValue
-        }
-      }
-    }
-  }
-`;
-
-export const UPLOAD_CURRENCY_RATES = /* GraphQL */ `
-  mutation UploadCurrencyRates($rates: [CurrencyRateInput!]!) {
-    uploadCurrencyRates(rates: $rates) {
       inserted
       skipped
       insertedIds
@@ -1575,29 +1549,6 @@ export function otsarCreditCardVars(creditCardData: OtsarHahayalCreditCardData[]
     })),
   );
   return { transactions };
-}
-
-export function currencyRatesVars(payload: CurrencyRatesPayload) {
-  // CurrencyRatesPayload is { date, currency, rate }[] — one entry per currency per day.
-  // The DB table has one row per date with one column per currency.
-  // Pivot: group by date, set the matching currency column.
-  const byDate = new Map<string, Record<string, number | undefined>>();
-  for (const entry of payload) {
-    const row = byDate.get(entry.date) ?? {};
-    row[entry.currency.toLowerCase()] = entry.rate;
-    byDate.set(entry.date, row);
-  }
-  const rates = Array.from(byDate.entries()).map(([exchangeDate, cols]) => ({
-    exchangeDate,
-    usd: cols['usd'],
-    eur: cols['eur'],
-    gbp: cols['gbp'],
-    cad: cols['cad'],
-    jpy: cols['jpy'],
-    aud: cols['aud'],
-    sek: cols['sek'],
-  }));
-  return { rates };
 }
 
 /**

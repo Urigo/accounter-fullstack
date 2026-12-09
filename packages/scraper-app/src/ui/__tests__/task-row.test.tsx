@@ -193,6 +193,33 @@ describe('TaskRow — accounts not set up in Accounter', () => {
     expect(screen.queryByText(/the ledger needs one/i)).toBeNull();
   });
 
+  it('shows the message of any error at once, and points to the console for the full one', () => {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={{ status: 'error', error: 'Could not sign in.', technical: 'Error: x\n  at y' }}
+      />,
+    );
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toContain('Could not sign in.');
+    expect(alert).toContain('developer console');
+    expect(alert).not.toContain('at y');
+  });
+
+  it('does not point to the console when there is nothing more there', () => {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={{ status: 'error', error: 'server down', details: 'Code: X' }}
+      />,
+    );
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toContain('Code: X');
+    expect(alert).not.toContain('developer console');
+  });
+
   it('shows no panel for any other error', () => {
     render(
       <TaskRow
@@ -327,5 +354,37 @@ describe('TaskRow — restated transactions to review', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /skip all/i }));
     expect(sent).toEqual([[]]);
+  });
+});
+
+describe('TaskRow — account warnings', () => {
+  const warnedState = {
+    status: 'done',
+    inserted: 0,
+    skipped: 0,
+    accountSteps: [
+      {
+        accountId: '600-100000',
+        transferOrders: {
+          phase: 'done',
+          inserted: 3,
+          skipped: 0,
+          warning: 'saved beneficiaries could not be read for account 600-100000',
+        },
+      },
+      { accountId: '600-200000', transferOrders: { phase: 'done', inserted: 0, skipped: 0 } },
+    ],
+  } as TaskState;
+
+  // The accounts table collapses once the run is done, so the warnings stay outside it
+  it('spells out each warning, not only in a tooltip, with the accounts table collapsed', () => {
+    render(<TaskRow sourceId="poalim-1" nickname="Poalim" state={warnedState} />);
+    expect(screen.getByRole('button', { name: /accounts \(2\)/i }).textContent).toContain('▸');
+    expect(
+      screen.getByText(
+        '⚠ 600-100000 · Transfers: saved beneficiaries could not be read for account 600-100000',
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 });

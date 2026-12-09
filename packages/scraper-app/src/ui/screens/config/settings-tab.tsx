@@ -31,9 +31,7 @@ export function SettingsTab(): ReactElement {
     }
   }
 
-  function handleToggle(
-    key: 'showBrowser' | 'fetchBankOfIsraelRates' | 'concurrentScraping' | 'persistHistory',
-  ) {
+  function handleToggle(key: 'showBrowser' | 'concurrentScraping' | 'persistHistory') {
     return (e: ChangeEvent<HTMLInputElement>) => {
       const value = e.target.checked;
       setSettings(s => (s ? { ...s, [key]: value } : s));
@@ -94,16 +92,6 @@ export function SettingsTab(): ReactElement {
             onChange={handleToggle('showBrowser')}
           />
           Show browser during scraping
-        </label>
-
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <input
-            id="fetchBankOfIsraelRates"
-            type="checkbox"
-            checked={settings.fetchBankOfIsraelRates}
-            onChange={handleToggle('fetchBankOfIsraelRates')}
-          />
-          Fetch Bank of Israel exchange rates
         </label>
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>

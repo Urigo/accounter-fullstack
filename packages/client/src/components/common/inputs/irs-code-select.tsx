@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement, type Ref } from 'react';
-import { formatIrsCode, getIrsCodeOptions } from '../../../helpers/irs-codes.js';
+import { formatIrsCode, getIrsCodeOptions, isIrsSummaryCode } from '../../../helpers/irs-codes.js';
 import { ComboBox } from './combo-box.js';
 
 type IrsCodeSelectProps = {
@@ -23,9 +23,11 @@ type IrsCodeSelectProps = {
 /**
  * Searchable IRS code selector.
  *
- * Options are every code in the SHAAM 6111 code lists (balance sheet, profit & loss and tax
- * adjustment), labelled `name (code)` and searchable by either. A current value that is not in the
- * lists stays visible as `Unknown (code)` rather than blanking the field.
+ * Options are every assignable code in the SHAAM 6111 code lists (balance sheet, profit & loss and
+ * tax adjustment), labelled `name (code)` and searchable by either. Summary codes are left out: they
+ * are computed from other codes, so nothing is assigned to them directly. A current value that is
+ * not offered stays visible rather than blanking the field: a summary code under its name, marked
+ * as one, any other code as `Unknown (code)`.
  */
 export function IrsCodeSelect({
   value,
@@ -45,7 +47,11 @@ export function IrsCodeSelect({
   const options = useMemo(() => {
     const list = [...getIrsCodeOptions()];
     if (stringValue !== null && !list.some(option => option.value === stringValue)) {
-      list.unshift({ value: stringValue, label: formatIrsCode(stringValue), description: '' });
+      list.unshift({
+        value: stringValue,
+        label: formatIrsCode(stringValue),
+        description: isIrsSummaryCode(stringValue) ? 'Summary code: not assignable' : '',
+      });
     }
     return list;
   }, [stringValue]);

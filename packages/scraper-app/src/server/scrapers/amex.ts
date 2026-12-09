@@ -57,12 +57,18 @@ export async function scrapeAmex(
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
       let fetched: IsracardCardsTransactionsList | null = null;
       try {
-        const { data, isValid } = await scraper.getMonthTransactions(month);
+        const { data, isValid, errors } = await scraper.getMonthTransactions(month);
 
-        if (!data) continue;
+        if (isValid === false) {
+          const issues = (errors ?? [])
+            .slice(0, 5)
+            .map(issue => `${issue.path.join('.')}: ${issue.message}`)
+            .join('; ');
+          throw new Error(`Invalid Amex data for ${monthStr}: ${issues}`);
+        }
 
-        if (!isValid) {
-          throw new Error(`Invalid Amex data for ${monthStr}`);
+        if (!data) {
+          throw new Error(`Amex returned no data for ${monthStr}`);
         }
 
         if (data.Header?.Status !== '1') {

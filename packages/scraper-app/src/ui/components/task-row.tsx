@@ -170,6 +170,44 @@ function TxnTypeCell({
   );
 }
 
+/** The column each step is shown in, to name it next to its warning. */
+const STEP_LABELS = {
+  ils: 'ILS',
+  foreign: 'Foreign',
+  swift: 'Swift',
+  transferOrders: 'Transfers',
+  securitiesInfo: 'Securities',
+  securitiesTransactions: 'Sec. txns',
+  depositTaxEvents: 'Deposit tax',
+} as const;
+
+/** Every warning of every account, spelled out: the ⚠ in a cell carries it only as a tooltip. */
+export function accountStepWarnings(
+  steps: readonly AccountStep[],
+): Array<{ accountId: string; step: string; message: string }> {
+  return steps.flatMap(step =>
+    (Object.keys(STEP_LABELS) as Array<keyof typeof STEP_LABELS>).flatMap(key => {
+      const message = step[key]?.warning;
+      return message ? [{ accountId: step.accountId, step: STEP_LABELS[key], message }] : [];
+    }),
+  );
+}
+
+/** The warnings of a run, kept visible when the accounts table is collapsed. */
+function AccountWarnings({ steps }: { steps: AccountStep[] }) {
+  const warnings = accountStepWarnings(steps);
+  if (warnings.length === 0) return null;
+  return (
+    <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: '0.82em', color: '#b45309' }}>
+      {warnings.map(warning => (
+        <li key={`${warning.accountId}-${warning.step}`}>
+          {`⚠ ${warning.accountId} · ${warning.step}: ${warning.message}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82em' }}>
@@ -491,23 +529,6 @@ export function TaskRow({
             )}
           </>
         )}
-
-        {state.status === 'error' && (
-          <button
-            type="button"
-            onClick={() => setExpanded(e => !e)}
-            style={{
-              marginLeft: 'auto',
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              color: '#b91c1c',
-              fontSize: '0.85em',
-            }}
-          >
-            {expanded ? '▲ Hide' : '▼ Details'}
-          </button>
-        )}
       </div>
 
       {(state.accountSteps?.length ?? 0) > 0 && (
@@ -519,6 +540,7 @@ export function TaskRow({
           <AccountStepsTable steps={state.accountSteps!} />
         </CollapsibleSection>
       )}
+      {(state.accountSteps?.length ?? 0) > 0 && <AccountWarnings steps={state.accountSteps!} />}
       {(state.monthSteps?.length ?? 0) > 0 && (
         <CollapsibleSection label="Months" count={state.monthSteps!.length} status={state.status}>
           <MonthStepsTable steps={state.monthSteps!} />
@@ -596,27 +618,27 @@ export function TaskRow({
         />
       )}
 
-      {state.status === 'error' && expanded && (
+      {state.status === 'error' && (
         <div
+          role="alert"
           style={{
             background: '#fef2f2',
             border: '1px solid #fecaca',
             borderRadius: 4,
             padding: 10,
             fontSize: '0.85em',
-            fontFamily: 'monospace',
           }}
         >
-          <div style={{ fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' }}>
-            {state.error}
-          </div>
+          <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{state.error}</div>
           {state.details && (
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>
+            <pre style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>
               {state.details}
             </pre>
           )}
-          {state.stack && (
-            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', color: '#7f1d1d' }}>{state.stack}</pre>
+          {state.technical && (
+            <div style={{ marginTop: 4, color: '#7f1d1d' }}>
+              The full error is in the browser&apos;s developer console.
+            </div>
           )}
         </div>
       )}

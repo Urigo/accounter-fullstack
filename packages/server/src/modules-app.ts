@@ -6,6 +6,7 @@ import { AdminContextProvider } from './modules/admin-context/providers/admin-co
 import { agentModule } from './modules/agent/index.js';
 import { annualAuditModule } from './modules/annual-audit/index.js';
 import { AnthropicProvider } from './modules/app-providers/anthropic.js';
+import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { CloudinaryProvider } from './modules/app-providers/cloudinary.js';
 import { CoinMarketCapProvider } from './modules/app-providers/coinmarketcap.js';
@@ -130,6 +131,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       GreenInvoiceTokenCacheProvider,
       CoinMarketCapProvider,
       CbsPriceIndexClient,
+      BoiExchangeRatesClient,
       IsraeliCorporationsRegistryClient,
       AnthropicProvider,
       GoogleDriveProvider,

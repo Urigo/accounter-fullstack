@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Wallet } from 'lucide-react';
+import { TriangleAlert, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ChargesTableErrorsFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
@@ -13,12 +13,29 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
   fragment ChargesTableErrorsFields on Charge {
     id
     errorsLedger: ledger {
+      exchangeRateGaps {
+        entity {
+          id
+          name
+        }
+        from
+        to
+        fromAmount
+        toAmount
+        date
+        appliedRate
+        officialRate
+        gapPercent
+        exceedsThreshold
+        thresholdPercent
+      }
       validate {
         errors
         missingSecuritiesTaxCategories
         missingFinancialAccountTaxCategories {
           currency
           ownerId
+          nonTradable
           account {
             id
             name
@@ -28,6 +45,32 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
     }
   }
 `;
+
+type RateGap = {
+  entity: { name: string };
+  from: string;
+  to: string;
+  fromAmount: number;
+  toAmount: number;
+  date: string;
+  appliedRate: number;
+  officialRate: number;
+  gapPercent: number;
+  thresholdPercent: number;
+};
+
+const amount = (value: number): string =>
+  value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** e.g. "Acme: EUR 100.00 settled as USD 110.00 on 2025-01-15, at 1.1000 USD/EUR; official 1.0500 (+4.8%, over 2%)" */
+export function describeRateGap(gap: RateGap): string {
+  const sign = gap.gapPercent > 0 ? '+' : '';
+  return (
+    `${gap.entity.name}: ${gap.from} ${amount(gap.fromAmount)} settled as ${gap.to} ` +
+    `${amount(gap.toAmount)} on ${gap.date}, at ${gap.appliedRate.toFixed(4)} ${gap.to}/${gap.from}; ` +
+    `official ${gap.officialRate.toFixed(4)} (${sign}${gap.gapPercent.toFixed(1)}%, over ${gap.thresholdPercent}%)`
+  );
+}
 
 interface Props {
   data?: FragmentType<typeof ChargesTableErrorsFieldsFragmentDoc>;
@@ -42,30 +85,57 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
     charge?.errorsLedger?.validate?.missingSecuritiesTaxCategories ?? [];
   const missingAccountTaxCategories =
     charge?.errorsLedger?.validate?.missingFinancialAccountTaxCategories ?? [];
+  const flaggedRateGaps = (charge?.errorsLedger?.exchangeRateGaps ?? []).filter(
+    gap => gap.exceedsThreshold,
+  );
+  const hasErrors =
+    errors.length > 0 ||
+    missingSecuritiesTaxCategories.length > 0 ||
+    missingAccountTaxCategories.length > 0;
 
-  return charge &&
-    (errors.length ||
-      missingSecuritiesTaxCategories.length ||
-      missingAccountTaxCategories.length) ? (
+  return charge && (hasErrors || flaggedRateGaps.length > 0) ? (
     // Mantine's `Paper shadow="xs" p="md"` carried its own 16px padding; shadcn's Card
     // carries none. `List withPadding` indented by theme.spacing.xl (32px), and its
     // list-style-position was inside with no padding of its own.
     <Card className="p-4 shadow-xs">
-      <div className="text-red-500">Errors:</div>
-      <ul className="list-disc list-inside pl-8 text-sm">
-        {errors.map((error, i) => (
-          <li key={i} className="text-red-500">
-            {error}
-          </li>
-        ))}
-      </ul>
+      {hasErrors && (
+        <>
+          <div className="text-red-500">Errors:</div>
+          <ul className="list-disc list-inside pl-8 text-sm">
+            {errors.map((error, i) => (
+              <li key={i} className="text-red-500">
+                {error}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {flaggedRateGaps.length > 0 && (
+        <div className={hasErrors ? 'pt-3' : undefined}>
+          <div className="flex items-center gap-1.5 text-amber-600">
+            <TriangleAlert className="size-4" aria-hidden="true" />
+            Exchange rate far from the official rate:
+          </div>
+          <ul className="list-disc list-inside pl-8 text-sm text-amber-700">
+            {flaggedRateGaps.map(gap => (
+              <li key={`${gap.entity.id}-${gap.from}-${gap.to}`}>{describeRateGap(gap)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {missingAccountTaxCategories.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
-          {missingAccountTaxCategories.map(({ account, currency, ownerId }) => (
-            <Button key={`${account.id}-${currency}`} size="sm" variant="outline" asChild>
+          {missingAccountTaxCategories.map(({ account, currency, ownerId, nonTradable }) => (
+            <Button
+              key={`${account.id}-${currency}${nonTradable ? '-non-tradable' : ''}`}
+              size="sm"
+              variant="outline"
+              asChild
+            >
               <Link to={ROUTES.BUSINESSES.EDIT_FINANCIAL_ACCOUNT(ownerId, account.id, currency)}>
                 <Wallet className="size-4" aria-hidden="true" />
-                Set {currency} tax category for {account.name}
+                Set {currency} {nonTradable ? 'Long-Term Investments ' : ''}tax category for{' '}
+                {account.name}
               </Link>
             </Button>
           ))}

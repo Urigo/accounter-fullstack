@@ -1,7 +1,16 @@
 import { useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { Label } from '@/components/ui/label.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
 import { BusinessSecuritySectionDocument } from '@/gql/graphql.js';
+import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
@@ -10,6 +19,10 @@ import {
   SecurityExecutionsTable,
 } from '../securities/security-executions-table.js';
 import { SecurityHeading } from '../securities/security-heading.js';
+
+/** The two groups a security is held in, as `isTradable` true and false */
+const MARKETABLE = 'marketable';
+const LONG_TERM_INVESTMENTS = 'long-term-investments';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -26,6 +39,7 @@ import { SecurityHeading } from '../securities/security-heading.js';
         symbol
         engName
         hebName
+        isTradable
         ...SecurityDescriptorFields
         identifiers {
           id
@@ -75,10 +89,12 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
 
 export function SecuritySection({ businessId }: Props): ReactElement {
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [{ data, fetching }] = useQuery({
+  const [{ data, fetching }, refetch] = useQuery({
     query: BusinessSecuritySectionDocument,
     variables: { businessId, financialAccountId: accountId },
   });
+  const { fetching: updatingTradability, updateSecurityBusinessTradability } =
+    useUpdateSecurityBusinessTradability();
 
   // Only the first load replaces the section: a refetch for another account keeps the picker
   // mounted and the previous numbers in place until the new ones land.
@@ -108,7 +124,31 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           >
             <SecurityDescriptorBadges security={security} />
           </SecurityHeading>
-          <SecurityAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="security-group">Group</Label>
+              <Select
+                value={security.isTradable ? MARKETABLE : LONG_TERM_INVESTMENTS}
+                disabled={updatingTradability}
+                onValueChange={async group => {
+                  await updateSecurityBusinessTradability({
+                    businessId,
+                    isTradable: group === MARKETABLE,
+                  });
+                  refetch({ requestPolicy: 'network-only' });
+                }}
+              >
+                <SelectTrigger id="security-group" className="w-52">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={MARKETABLE}>Marketable</SelectItem>
+                  <SelectItem value={LONG_TERM_INVESTMENTS}>Long-Term Investments</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <SecurityAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

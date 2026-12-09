@@ -8,6 +8,7 @@ import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expe
 import {
   getCreditPurchaseBookings,
   getReceiptCreditBookings,
+  getZeroFeeInvoiceIssue,
   insertDeelMiscExpenses,
   isSameMiscExpense,
   type DeelBookkeepingSettings,
@@ -44,6 +45,11 @@ function purchase(overrides: Partial<DeelInvoiceMatch> = {}): DeelInvoiceMatch {
   } as DeelInvoiceMatch;
 }
 
+/** What the invoices of `creditsReceipt` total when they carry the fees before credits */
+const GROSS = 3000;
+/** What they total when they are already net of the credits */
+const NET = 1499.25;
+
 /** A receipt paid partly from credits, late on the tenant's April 30th */
 function creditsReceipt(overrides: Partial<PaymentReceipts> = {}): PaymentReceipts {
   return {
@@ -72,12 +78,12 @@ function creditsReceipt(overrides: Partial<PaymentReceipts> = {}): PaymentReceip
 }
 
 describe('getCreditPurchaseBookings', () => {
-  it('debits the credits account and credits Deel for the total, on the tenant day of the payment', () => {
+  it('moves the total from the fees to the credits account, on the tenant day of the payment', () => {
     expect(getCreditPurchaseBookings(purchase(), SETTINGS)).toEqual({
       expenses: [
         {
           debtorId: 'category-credits',
-          creditorId: 'business-deel',
+          creditorId: 'category-fees',
           amount: 2500.5,
           currency: Currency.Usd,
           description: 'INV-0001: prepaid Deel credits purchase',
@@ -109,10 +115,21 @@ describe('getCreditPurchaseBookings', () => {
     ).toEqual({ expenses: [], issues: [] });
   });
 
-  it('books nothing while the credits account is not set', () => {
+  it('tells a credits purchase by its billing type when it has no payment row', () => {
+    const [entry] = getCreditPurchaseBookings(
+      purchase({ billing_type: 'PREPAID_BILLING', breakdown_contract_type: '' }),
+      SETTINGS,
+    ).expenses;
+    expect(entry.creditorId).toBe('category-fees');
+  });
+
+  it('books nothing while the credits or the fees account is not set', () => {
     expect(getCreditPurchaseBookings(purchase(), UNSET)).toEqual({ expenses: [], issues: [] });
     expect(
       getCreditPurchaseBookings(purchase(), { ...SETTINGS, prepaidCreditsTaxCategoryId: null }),
+    ).toEqual({ expenses: [], issues: [] });
+    expect(
+      getCreditPurchaseBookings(purchase(), { ...SETTINGS, feesTaxCategoryId: null }),
     ).toEqual({ expenses: [], issues: [] });
   });
 
@@ -170,7 +187,7 @@ describe('getReceiptCreditBookings', () => {
   };
   const GRANTED_ENTRY: DeelMiscExpense = {
     debtorId: 'business-deel',
-    creditorId: 'category-fees',
+    creditorId: 'category-credits',
     amount: 266.25,
     currency: Currency.Eur,
     description: 'REC-0001: 266.25 EUR paid from Deel granted credits',
@@ -178,24 +195,71 @@ describe('getReceiptCreditBookings', () => {
     valueDate: new Date('2026-04-30T21:15:00.000Z'),
   };
 
-  it('debits Deel and credits the credits and fees accounts for the credits used, in the payment currency', () => {
-    expect(getReceiptCreditBookings(creditsReceipt(), SETTINGS)).toEqual({
+  it('debits Deel and credits the credits account for the credits used when the invoices carry the fees before credits', () => {
+    expect(getReceiptCreditBookings(creditsReceipt(), SETTINGS, GROSS)).toEqual({
       expenses: [PREPAID_ENTRY, GRANTED_ENTRY],
+      issues: [],
+    });
+    // the fees account is not needed for it
+    expect(
+      getReceiptCreditBookings(creditsReceipt(), { ...SETTINGS, feesTaxCategoryId: null }, GROSS),
+    ).toEqual({ expenses: [PREPAID_ENTRY, GRANTED_ENTRY], issues: [] });
+  });
+
+  it('moves the credits used back to the fees account when the invoices are net of them', () => {
+    expect(getReceiptCreditBookings(creditsReceipt(), SETTINGS, NET)).toEqual({
+      expenses: [
+        { ...PREPAID_ENTRY, debtorId: 'category-fees' },
+        { ...GRANTED_ENTRY, debtorId: 'category-fees' },
+      ],
       issues: [],
     });
   });
 
-  it('books only the credits whose account is set', () => {
-    expect(getReceiptCreditBookings(creditsReceipt(), UNSET)).toEqual({ expenses: [], issues: [] });
+  it('moves the credits used to the fees account for a receipt paid from credits alone, whose total due is its total', () => {
+    // Deel's dbc_credits receipts: their invoices are fee invoices of 0, paid from credits
+    const creditsOnly = creditsReceipt({ total: '1500.75', total_due: '1500.75' });
+    expect(getReceiptCreditBookings(creditsOnly, SETTINGS, 0)).toEqual({
+      expenses: [
+        { ...PREPAID_ENTRY, debtorId: 'category-fees' },
+        { ...GRANTED_ENTRY, debtorId: 'category-fees' },
+      ],
+      issues: [],
+    });
+  });
+
+  it('reports the credits used when it cannot tell the account to debit', () => {
     expect(
-      getReceiptCreditBookings(creditsReceipt(), { ...SETTINGS, feesTaxCategoryId: null }),
-    ).toEqual({ expenses: [PREPAID_ENTRY], issues: [] });
+      getReceiptCreditBookings(creditsReceipt(), { ...SETTINGS, feesTaxCategoryId: null }, NET)
+        .issues,
+    ).toEqual([
+      'REC-0001: prepaid credits used not booked: its invoices are net of the credits, and no fees tax category is set',
+      'REC-0001: Deel granted credits used not booked: its invoices are net of the credits, and no fees tax category is set',
+    ]);
+    expect(getReceiptCreditBookings(creditsReceipt(), SETTINGS, 2000).issues).toEqual([
+      'REC-0001: prepaid credits used not booked: its invoices total 2,000.00, neither its total before credits (3000.00) nor after (1499.25)',
+      'REC-0001: Deel granted credits used not booked: its invoices total 2,000.00, neither its total before credits (3000.00) nor after (1499.25)',
+    ]);
     expect(
-      getReceiptCreditBookings(creditsReceipt(), {
-        ...SETTINGS,
-        prepaidCreditsTaxCategoryId: null,
-      }),
-    ).toEqual({ expenses: [GRANTED_ENTRY], issues: [] });
+      getReceiptCreditBookings(creditsReceipt({ total: undefined }), SETTINGS, GROSS).issues,
+    ).toEqual([
+      'REC-0001: prepaid credits used not booked: Deel reports no total before and after credits for the receipt',
+      'REC-0001: Deel granted credits used not booked: Deel reports no total before and after credits for the receipt',
+    ]);
+  });
+
+  it('books nothing while the credits account is not set', () => {
+    expect(getReceiptCreditBookings(creditsReceipt(), UNSET, GROSS)).toEqual({
+      expenses: [],
+      issues: [],
+    });
+    expect(
+      getReceiptCreditBookings(
+        creditsReceipt(),
+        { ...SETTINGS, prepaidCreditsTaxCategoryId: null },
+        GROSS,
+      ),
+    ).toEqual({ expenses: [], issues: [] });
   });
 
   it('books nothing for credits not used', () => {
@@ -210,6 +274,7 @@ describe('getReceiptCreditBookings', () => {
           deel_granted_credits_used: undefined,
         }),
         SETTINGS,
+        GROSS,
       ),
     ).toEqual({ expenses: [], issues: [] });
   });
@@ -218,18 +283,24 @@ describe('getReceiptCreditBookings', () => {
     const [byReference] = getReceiptCreditBookings(
       creditsReceipt({ label: undefined }),
       SETTINGS,
+      GROSS,
     ).expenses;
     expect(byReference.description).toBe('DEEL-REF-0001: 1,234.50 EUR paid from prepaid credits');
 
     const [byId] = getReceiptCreditBookings(
       creditsReceipt({ label: '', deel_reference: null }),
       SETTINGS,
+      GROSS,
     ).expenses;
     expect(byId.description).toBe('receipt-1: 1,234.50 EUR paid from prepaid credits');
   });
 
   it('dates the entries by the creation of the receipt when Deel reports no payment', () => {
-    const { expenses } = getReceiptCreditBookings(creditsReceipt({ paid_at: null }), SETTINGS);
+    const { expenses } = getReceiptCreditBookings(
+      creditsReceipt({ paid_at: null }),
+      SETTINGS,
+      GROSS,
+    );
     expect(expenses.map(({ invoiceDate, valueDate }) => [invoiceDate, valueDate])).toEqual([
       ['2026-04-28', new Date('2026-04-28T10:00:00.000Z')],
       ['2026-04-28', new Date('2026-04-28T10:00:00.000Z')],
@@ -247,6 +318,7 @@ describe('getReceiptCreditBookings', () => {
           },
         }),
         SETTINGS,
+        GROSS,
       ),
     ).toEqual({
       expenses: [GRANTED_ENTRY],
@@ -267,6 +339,7 @@ describe('getReceiptCreditBookings', () => {
           },
         }),
         SETTINGS,
+        GROSS,
       ).issues,
     ).toEqual([
       'REC-0001: prepaid credits used not booked: Deel reports 1200.00 EUR taken from them, but 1234.50 EUR used',
@@ -285,19 +358,20 @@ describe('getReceiptCreditBookings', () => {
           },
         }),
         SETTINGS,
+        GROSS,
       ),
     ).toEqual({ expenses: [GRANTED_ENTRY], issues: [] });
   });
 
   it('reports what it cannot book', () => {
     expect(
-      getReceiptCreditBookings(creditsReceipt({ payment_currency: 'XYZ' }), SETTINGS).issues,
+      getReceiptCreditBookings(creditsReceipt({ payment_currency: 'XYZ' }), SETTINGS, GROSS).issues,
     ).toEqual([
       'REC-0001: prepaid credits used not booked: the payment currency, XYZ, is not supported',
       'REC-0001: Deel granted credits used not booked: the payment currency, XYZ, is not supported',
     ]);
     expect(
-      getReceiptCreditBookings(creditsReceipt({ paid_at: null, created_at: undefined }), SETTINGS)
+      getReceiptCreditBookings(creditsReceipt({ paid_at: null, created_at: undefined }), SETTINGS, GROSS)
         .issues,
     ).toEqual([
       'REC-0001: prepaid credits used not booked: Deel reports no payment date for the receipt',
@@ -313,6 +387,7 @@ describe('getReceiptCreditBookings', () => {
           },
         }),
         SETTINGS,
+        GROSS,
       ),
     ).toEqual({
       expenses: [PREPAID_ENTRY],
@@ -323,11 +398,28 @@ describe('getReceiptCreditBookings', () => {
   });
 });
 
+describe('getZeroFeeInvoiceIssue', () => {
+  it('reports a fee invoice of 0', () => {
+    expect(
+      getZeroFeeInvoiceIssue({ id: 'invoice-2', label: 'INV-0002', billing_type: 'FEE', total: '0.00' }),
+    ).toBe(
+      'INV-0002: a fee invoice of 0. If Deel paid its fees from prepaid credits, book the fees its PDF shows from the credits account to the fees account by hand',
+    );
+  });
+
+  it.each([
+    ['a fee invoice with a total', { billing_type: 'FEE' as const, total: '450.00' }],
+    ['a work invoice of 0', { billing_type: 'WORK' as const, total: '0.00' }],
+  ])('reports nothing for %s', (_case, overrides) => {
+    expect(getZeroFeeInvoiceIssue({ id: 'invoice-2', label: 'INV-0002', ...overrides })).toBeNull();
+  });
+});
+
 describe('isSameMiscExpense', () => {
   const entry = getCreditPurchaseBookings(purchase(), SETTINGS).expenses[0];
   const row = {
     debtor_id: 'category-credits',
-    creditor_id: 'business-deel',
+    creditor_id: 'category-fees',
     amount: '2500.50',
     description: 'INV-0001: prepaid Deel credits purchase',
   };
@@ -351,6 +443,7 @@ describe('insertDeelMiscExpenses', () => {
   const [prepaidEntry, grantedEntry] = getReceiptCreditBookings(
     creditsReceipt(),
     SETTINGS,
+    GROSS,
   ).expenses;
 
   function buildInjector(existing: Array<Record<string, unknown>> = []) {
@@ -397,7 +490,7 @@ describe('insertDeelMiscExpenses', () => {
             chargeId: 'charge-1',
             ownerId: 'owner-1',
             debtorId: 'business-deel',
-            creditorId: 'category-fees',
+            creditorId: 'category-credits',
             amount: 266.25,
             currency: Currency.Eur,
             description: 'REC-0001: 266.25 EUR paid from Deel granted credits',
@@ -430,7 +523,7 @@ describe('insertDeelMiscExpenses', () => {
       }),
     ).resolves.toEqual([grantedEntry]);
     expect(insertExpenses).toHaveBeenCalledWith(
-      { miscExpenses: [expect.objectContaining({ creditorId: 'category-fees' })] },
+      { miscExpenses: [expect.objectContaining({ amount: 266.25 })] },
       client,
     );
   });
@@ -467,7 +560,7 @@ describe('insertDeelMiscExpenses', () => {
       }),
     ).resolves.toEqual([grantedEntry]);
     expect(insertExpenses).toHaveBeenCalledWith(
-      { miscExpenses: [expect.objectContaining({ creditorId: 'category-fees' })] },
+      { miscExpenses: [expect.objectContaining({ amount: 266.25 })] },
       client,
     );
   });

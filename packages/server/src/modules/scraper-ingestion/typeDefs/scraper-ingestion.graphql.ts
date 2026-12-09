@@ -1046,6 +1046,9 @@ export default gql`
 
     uploadCurrencyRates(rates: [CurrencyRateInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
+      @deprecated(
+        reason: "The server syncs Bank of Israel exchange rates itself (syncExchangeRates and a daily job). Kept for the legacy scraper rollback path."
+      )
 
     uploadOtsarHahayalIlsTransactions(
       transactions: [OtsarHahayalIlsTransactionInput!]!

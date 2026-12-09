@@ -1,8 +1,9 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { MenuIcon } from 'lucide-react';
+import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet.js';
 import { Nav } from './nav.js';
-import { sidelinks, type SideLink } from './sidelinks.js';
+import { sidelinksFor, type SideLink } from './sidelinks.js';
 
 // Loaded when first opened: it brings the form and date-picker stack, which would otherwise be in
 // the first bundle every screen loads.
@@ -14,10 +15,11 @@ const UniformFormatFilesDownloadModal = lazy(() =>
 
 export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
+  const { viewer } = useSessionViewer();
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 
   // Create enhanced sidelinks with modal actions
-  const enhancedSidelinks: SideLink[] = sidelinks.map(link => {
+  const enhancedSidelinks: SideLink[] = sidelinksFor(viewer).map(link => {
     if (link.sub) {
       return {
         ...link,

@@ -76,6 +76,7 @@ const config: CodegenConfig = {
         mappers: {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
+          AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
@@ -84,6 +85,8 @@ const config: CodegenConfig = {
             '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
           BusinessDetailsFilledFromTransferOrder:
             '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
+          BusinessDetailsOverrideProposed:
+            '../modules/manual-automations/types.js#BusinessDetailsOverrideProposedProto',
           BankDepositCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           BankFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
@@ -142,6 +145,9 @@ const config: CodegenConfig = {
           DynamicReportSnapshotMeta:
             '../modules/reports/types.js#IGetSnapshotsMetaByOwnerIdsResult',
           DynamicReportThread: '../modules/reports/types.js#IGetThreadsByTemplateResult',
+          EmailIngestionSenderTagRule:
+            '../modules/email-ingestion/types.js#IGetSenderTagRulesResult',
+          ExchangeRateGap: '../modules/ledger/types.js#ExchangeRateGapProto',
           ExchangeRates: 'TimelessDateString',
           FinancialEntity:
             '../modules/financial-entities/types.js#IGetFinancialEntitiesByIdsResult',

@@ -59,6 +59,9 @@ function makeDeps(over: Partial<TreatmentDeps> = {}): TreatmentDeps {
   return {
     renderHtmlToPdf: vi.fn().mockResolvedValue(doc('application/pdf', 'body.pdf')),
     fetchInternalLinkDocuments: vi.fn().mockResolvedValue([]),
+    fetchStripeDocuments: vi
+      .fn()
+      .mockResolvedValue({ documents: [], invoicesFound: 0, receiptLinksFound: 0 }),
     ...over,
   };
 }

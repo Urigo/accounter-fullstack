@@ -70,7 +70,8 @@ export type TaskState = {
   inserted?: number;
   skipped?: number;
   error?: string;
-  stack?: string;
+  /** The original error in full. Not shown: it is logged to the developer console. */
+  technical?: string;
   details?: string;
   /**
    * Accounts that aren't set up in Accounter: what the upload was refused for (`error`), or
@@ -159,6 +160,16 @@ export function useRunSocket(): UseRunSocketResult {
       if (!result.success) return;
       const msg = result.data;
 
+      // The row shows one plain sentence; the full error is for the developer console. Logged
+      // here rather than in the state update, which React may run twice.
+      if (msg.type === 'task-error') {
+        console.error(
+          `[scraper] ${msg.sourceId} failed: ${msg.message}`,
+          ...(msg.details ? [`\n${msg.details}`] : []),
+          ...(msg.technical ? [`\n${msg.technical}`] : []),
+        );
+      }
+
       setTaskStates(prev => {
         const next = new Map(prev);
         const get = (id: string): TaskState => next.get(id) ?? { status: 'pending' };
@@ -186,7 +197,7 @@ export function useRunSocket(): UseRunSocketResult {
             next.set(msg.sourceId, {
               status: 'error',
               error: msg.message,
-              stack: msg.stack,
+              technical: msg.technical,
               details: msg.details,
               missingAccounts: msg.missingAccounts,
               accountSteps,

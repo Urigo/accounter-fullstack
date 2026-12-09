@@ -17,5 +17,6 @@ export * from './select-with-search.js';
 export * from './sort-code-select.js';
 export * from './string-array-input.js';
 export * from './tag-input.js';
+export * from './tax-category-select.js';
 export * from './update-accountant-status.js';
 export * from './year-picker-input.js';

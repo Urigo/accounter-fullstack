@@ -2,9 +2,11 @@ import { createModule } from 'graphql-modules';
 import { EmailIngestionAliasProvider } from './providers/email-ingestion-alias.provider.js';
 import { EmailIngestionControlProvider } from './providers/email-ingestion-control.provider.js';
 import { EmailIngestionIngestProvider } from './providers/email-ingestion-ingest.provider.js';
+import { EmailIngestionSenderTagRulesProvider } from './providers/email-ingestion-sender-tag-rules.provider.js';
 import { emailIngestionAliasResolver } from './resolvers/email-ingestion-alias.resolver.js';
 import { emailIngestionControlResolver } from './resolvers/email-ingestion-control.resolver.js';
 import { emailIngestionIngestResolver } from './resolvers/email-ingestion-ingest.resolver.js';
+import { emailIngestionSenderTagRulesResolver } from './resolvers/email-ingestion-sender-tag-rules.resolver.js';
 import { emailIngestionResolvers } from './resolvers/email-ingestion.resolver.js';
 import emailIngestion from './typeDefs/email-ingestion.graphql.js';
 
@@ -19,11 +21,13 @@ export const emailIngestionModule = createModule({
     emailIngestionControlResolver,
     emailIngestionIngestResolver,
     emailIngestionAliasResolver,
+    emailIngestionSenderTagRulesResolver,
   ],
   providers: [
     EmailIngestionAliasProvider,
     EmailIngestionControlProvider,
     EmailIngestionIngestProvider,
+    EmailIngestionSenderTagRulesProvider,
   ],
 });
 

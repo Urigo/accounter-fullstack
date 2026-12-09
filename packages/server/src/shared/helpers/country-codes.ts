@@ -263,3 +263,95 @@ export function countryCodeToAlpha2(countryCode: string): string | null {
     ? COUNTRY_CODE_TO_ALPHA2[countryCode as CountryCode]
     : null;
 }
+
+/** Upper case, without "(the)", accents and punctuation, single-spaced. */
+function normalizeCountryName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toUpperCase()
+    .replace(/\(THE\)/g, ' ')
+    .replace(/[^\p{L}\p{N}()]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/** Names banks and people write that the ISO names in `CountryCode` don't cover. */
+const COUNTRY_NAME_ALIASES: Record<string, CountryCode> = {
+  US: CountryCode['United States of America (the)'],
+  USA: CountryCode['United States of America (the)'],
+  'U S A': CountryCode['United States of America (the)'],
+  'UNITED STATES': CountryCode['United States of America (the)'],
+  'UNITED STATES OF AMERICA': CountryCode['United States of America (the)'],
+  AMERICA: CountryCode['United States of America (the)'],
+  UK: CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  'U K': CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  'UNITED KINGDOM': CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  'GREAT BRITAIN': CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  BRITAIN: CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  ENGLAND: CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  SCOTLAND: CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  WALES: CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  'NORTHERN IRELAND': CountryCode['United Kingdom of Great Britain and Northern Ireland (the)'],
+  KOREA: CountryCode['Korea (the Republic of)'],
+  'SOUTH KOREA': CountryCode['Korea (the Republic of)'],
+  'REPUBLIC OF KOREA': CountryCode['Korea (the Republic of)'],
+  RUSSIA: CountryCode['Russian Federation (the)'],
+  'CZECH REPUBLIC': CountryCode.Czechia,
+  VIETNAM: CountryCode['Viet Nam'],
+  HOLLAND: CountryCode['Netherlands (the)'],
+  UAE: CountryCode['United Arab Emirates (the)'],
+  MACEDONIA: CountryCode['Republic of North Macedonia'],
+  'NORTH MACEDONIA': CountryCode['Republic of North Macedonia'],
+  TURKIYE: CountryCode.Turkey,
+  'IVORY COAST': CountryCode["Côte d'Ivoire"],
+  SWAZILAND: CountryCode.Eswatini,
+  PALESTINE: CountryCode['Palestine, State of'],
+};
+
+let countryNameIndex: Map<string, CountryCode> | null = null;
+
+/**
+ * Every name a country is looked up by: its ISO name, the ISO name without what is in brackets
+ * when only one country has that short name ("Netherlands", "Iran"), its alpha-3 code, and the
+ * aliases above, which win over the others.
+ */
+function getCountryNameIndex(): Map<string, CountryCode> {
+  if (countryNameIndex) return countryNameIndex;
+  const index = new Map<string, CountryCode>();
+  const shortNames = new Map<string, CountryCode | null>();
+  for (const [name, code] of Object.entries(CountryCode)) {
+    index.set(normalizeCountryName(name), code);
+    index.set(code, code);
+    const short = normalizeCountryName(name.replace(/\(.*?\)/g, ' ').split(',')[0] ?? name);
+    if (short) {
+      shortNames.set(short, shortNames.has(short) && shortNames.get(short) !== code ? null : code);
+    }
+  }
+  for (const [short, code] of shortNames) {
+    if (code && !index.has(short)) index.set(short, code);
+  }
+  for (const [alias, code] of Object.entries(COUNTRY_NAME_ALIASES)) {
+    index.set(alias, code);
+  }
+  countryNameIndex = index;
+  return index;
+}
+
+/**
+ * The alpha-3 code of a country named in free text, as banks write it ("UNITED STATES", "U.S.A.",
+ * "Netherlands", "MADRID, SPAIN"); null when it names no known country. Text with commas is also
+ * tried by its last and first parts.
+ */
+export function countryCodeFromName(name: string | null | undefined): CountryCode | null {
+  if (!name?.trim()) return null;
+  const index = getCountryNameIndex();
+  const parts = name.split(',');
+  // "MADRID, SPAIN" ends with the country; "KOREA, REPUBLIC OF" starts with it
+  const candidates = [name, parts.at(-1) ?? '', parts[0] ?? ''];
+  for (const candidate of candidates) {
+    const code = index.get(normalizeCountryName(candidate));
+    if (code) return code;
+  }
+  return null;
+}

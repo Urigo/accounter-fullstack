@@ -5,6 +5,7 @@ import {
   Form1214ReportScreenDocument,
   Form1214SupportedYearsDocument,
 } from '../../../../gql/graphql.js';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -22,7 +23,12 @@ import { Form1214DownloadButton } from './download-button.js';
 import { Form1214ReportProvider, useForm1214DirtySections } from './report-context.js';
 import { Form1214ReportSections } from './report-sections.js';
 import { Form1214ValidationPanel } from './validation-panel.js';
-import { resolveForm1214Year, sortForm1214Years } from './years.js';
+import {
+  form1214UnavailableReason,
+  getForm1214YearOptions,
+  resolveForm1214Year,
+  sortForm1214Years,
+} from './years.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -77,10 +83,21 @@ export function Form1214Report(): ReactElement {
     () => sortForm1214Years(yearsData?.report1214SupportedYears ?? []),
     [yearsData],
   );
+  // The select lists the business's years; those form 1214 does not support are disabled
+  const businessYears = useBusinessYearRange();
+  const { minYear, maxYear } = businessYears;
+  const yearOptions = useMemo(
+    () => getForm1214YearOptions({ minYear, maxYear }, supportedYears),
+    [minYear, maxYear, supportedYears],
+  );
+  const optionsFetching = yearsFetching || businessYears.fetching;
+  const hasEnabledYear = yearOptions.some(option => !option.disabled);
   const yearParam = searchParams.get('year');
-  const selectedYear = resolveForm1214Year(yearParam, supportedYears);
+  // Resolved only once both lists are known, so the URL is not rewritten to a year that the
+  // business's years then rule out
+  const selectedYear = optionsFetching ? undefined : resolveForm1214Year(yearParam, yearOptions);
 
-  // A year the URL asked for but form 1214 does not support (the annual audit links here with the
+  // A year the URL asked for but that cannot be picked (the annual audit links here with the
   // audited year), and the year shown instead. Kept apart from the URL, which the fallback rewrites.
   const [unsupportedYear, setUnsupportedYear] = useState<
     { requested: number; shown: number } | undefined
@@ -202,15 +219,16 @@ export function Form1214Report(): ReactElement {
             <Select
               value={selectedYear ? String(selectedYear) : ''}
               onValueChange={selectYear}
-              disabled={supportedYears.length === 0}
+              disabled={optionsFetching || !hasEnabledYear}
             >
               <SelectTrigger id="form-1214-year" className="w-28">
                 <SelectValue placeholder="Year" />
               </SelectTrigger>
               <SelectContent>
-                {supportedYears.map(year => (
-                  <SelectItem key={year} value={String(year)}>
+                {yearOptions.map(({ year, disabled, reason }) => (
+                  <SelectItem key={year} value={String(year)} disabled={disabled}>
                     {year}
+                    {reason && <span className="ml-2 text-xs text-muted-foreground">{reason}</span>}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -231,13 +249,18 @@ export function Form1214Report(): ReactElement {
       {unsupportedYear && unsupportedYear.shown === selectedYear && (
         <Alert>
           <AlertTitle>Form 1214 is not available for {unsupportedYear.requested}</AlertTitle>
-          <AlertDescription>Showing {unsupportedYear.shown} instead.</AlertDescription>
+          <AlertDescription>
+            {form1214UnavailableReason(unsupportedYear.requested, yearOptions)}. Showing{' '}
+            {unsupportedYear.shown} instead.
+          </AlertDescription>
         </Alert>
       )}
-      {!loadError && !yearsFetching && supportedYears.length === 0 && (
+      {!loadError && !optionsFetching && !hasEnabledYear && (
         <Alert>
           <AlertTitle>No supported tax years</AlertTitle>
-          <AlertDescription>Form 1214 cannot be generated for any tax year yet.</AlertDescription>
+          <AlertDescription>
+            Form 1214 cannot be generated for any of the business&apos;s years yet.
+          </AlertDescription>
         </Alert>
       )}
       {report ? (
@@ -247,7 +270,7 @@ export function Form1214Report(): ReactElement {
         </Form1214ReportProvider>
       ) : (
         !loadError &&
-        (yearsFetching || selectedYear !== undefined) && (
+        (optionsFetching || selectedYear !== undefined) && (
           <div className="flex justify-center p-8">
             <AccounterSpinner className="size-24" />
           </div>
