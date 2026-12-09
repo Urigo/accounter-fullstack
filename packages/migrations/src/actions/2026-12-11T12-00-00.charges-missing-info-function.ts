@@ -13,9 +13,14 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `dividend_payment_business_ids` are the businesses dividends are paid to, for every tenant alike;
  * the server passes its list (`DIVIDEND_PAYMENT_BUSINESS_IDS`).
  *
+ * The body is SQL-standard (BEGIN ATOMIC), so Postgres checks it against the tables when it is
+ * created and records the columns it reads: a rename follows into the body, and a migration that
+ * drops one of those columns or changes its type fails until it replaces this function as well.
+ *
  * It is planned anew on every call (`plan_cache_mode = force_custom_plan`), with the charge ids it
  * was given, so a call for a page of charges and one for a whole year both get a plan that suits
- * them; a plan made for an unknown number of ids walks the child tables once per charge. Lookups
+ * them. Left to itself, Postgres 18 switches a SQL function to a generic plan after five calls,
+ * and a plan made for an unknown number of ids walks the child tables once per charge. Lookups
  * are joins rather than subqueries per charge, so row level security is checked once per table.
  * The OFFSET 0 subqueries make Postgres compute each step once, as without them the planner
  * copies a step into every expression that reads it.
@@ -28,14 +33,11 @@ export default {
       dividend_payment_business_ids UUID[] DEFAULT '{}'
     )
     RETURNS TABLE (charge_id UUID, missing_info TEXT[])
-    LANGUAGE plpgsql
+    LANGUAGE sql
     STABLE
     SECURITY INVOKER
     SET plan_cache_mode = force_custom_plan
-    AS $function$
-    #variable_conflict use_column
-    BEGIN
-      RETURN QUERY
+    BEGIN ATOMIC
       WITH
       mi_charges AS MATERIALIZED (
         SELECT c.*
@@ -443,7 +445,6 @@ export default {
         OFFSET 0
       ) r;
     END;
-    $function$;
 
     COMMENT ON FUNCTION accounter_schema.charges_missing_info(UUID[], UUID[]) IS
       'What each of the given charges is missing (COUNTERPARTY, DOCUMENTS, TRANSACTIONS, DESCRIPTION, TAGS, VAT, TAX_CATEGORY), in that order; an empty array when nothing is. The one definition of the rule: the charge page and the charges list filter both read it';
