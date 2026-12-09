@@ -682,7 +682,7 @@ test.describe('edits in a row', () => {
     );
     await expectCharges(page, [TAGGED]);
     const row = chargeRow(page, TAGGED).first();
-    await row.getByRole('button').last().click();
+    await row.getByRole('button', { name: 'Expand info' }).click();
     await expect(page.getByText('Reference#')).toBeVisible();
     // The suggestion arrives with the row's deferred part.
     // The status segment "Approved" carries a check mark too.
