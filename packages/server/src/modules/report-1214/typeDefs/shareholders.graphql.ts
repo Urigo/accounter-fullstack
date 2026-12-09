@@ -4,26 +4,47 @@ import { gql } from 'graphql-modules';
 // which also gates an explicit `ownerId` by the caller's role in that business.
 export default gql`
   extend type Query {
-    " The owner's shareholders for a tax year (form 1214 records 1020), in report order "
-    shareholders(ownerId: UUID, year: Int!): [Shareholder!]!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The owner's shareholders for a tax year (form 1214 records 1020), in report order. Shareholders are stored per year: a year nothing was saved for gives an empty list "
+    shareholders(
+      " the company; the request's active business when omitted. An explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID
+      " the tax year, 2000 to 2100 "
+      year: Int!
+    ): [Shareholder!]! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
-    " Replaces the owner's shareholders for a tax year with the given list, in that order "
-    setShareholders(ownerId: UUID, year: Int!, shareholders: [ShareholderInput!]!): [Shareholder!]!
+    " Replaces the owner's shareholders for a tax year with the given list, in that order. The year's stored shareholders that are not in the list are deleted, and every row gets a new ID; the replacement is one transaction. Other years are not touched "
+    setShareholders(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
+      ownerId: UUID
+      " the tax year, 2000 to 2100 "
+      year: Int!
+      " the year's complete list, at most 99 rows; an empty list clears the year. ID numbers must be unique within the list, except the two placeholder numbers "
+      shareholders: [ShareholderInput!]!
+    ): [Shareholder!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Copies the owner's shareholders of one tax year into another year that has none yet "
-    copyShareholdersFromYear(ownerId: UUID, fromYear: Int!, toYear: Int!): [Shareholder!]!
+      @agent
+    " Copies the owner's shareholders of one tax year into another year that has none yet. Fails with code SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY when the target year already has shareholders (use setShareholders to replace them). Returns the new rows of the target year, an empty list when the source year has none "
+    copyShareholdersFromYear(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
+      ownerId: UUID
+      " the tax year to copy from, 2000 to 2100 "
+      fromYear: Int!
+      " the tax year to copy into, 2000 to 2100; must differ from fromYear "
+      toYear: Int!
+    ): [Shareholder!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
   " A shareholder of the owner company in a tax year (form 1214 record 1020) "
   type Shareholder {
+    " ID of the stored row; it changes whenever the year's list is replaced "
     id: UUID!
+    " the tax year the row belongs to "
     year: Int!
     " Israeli ID or company number, zero-padded to 9 digits; 999999964 / 999999998 are shared placeholders "
     idNumber: String!

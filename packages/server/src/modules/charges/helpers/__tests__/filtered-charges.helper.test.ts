@@ -204,8 +204,23 @@ describe('fetchChargesConnection', () => {
     expect(result.pageInfo).toMatchObject({ hasNextPage: false, hasPreviousPage: true });
   });
 
+  it('counts the matches and returns none of them for `first: 0`', async () => {
+    getChargesByFilters.mockResolvedValue(rows(['c0'], 7));
+
+    const result = await fetchChargesConnection(injector, { filters: {}, first: 0 });
+
+    // The total rides on the rows, so one is read and dropped.
+    expect(getChargesByFilters.mock.calls[0]![0]).toMatchObject({ limit: 1, offset: 0 });
+    // No window was asked for, so no page follows it: the count is whole.
+    expect(result).toEqual({
+      edges: [],
+      pageInfo: { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null },
+      totalCount: 7,
+    });
+  });
+
   it.each([
-    ['zero rows', { first: 0 }],
+    ['a negative number of rows', { first: -1 }],
     ['more rows than the limit', { first: MAX_CHARGES_CONNECTION_SIZE + 1 }],
     ['a cursor from somewhere else', { first: 30, after: 'not-a-cursor' }],
     [

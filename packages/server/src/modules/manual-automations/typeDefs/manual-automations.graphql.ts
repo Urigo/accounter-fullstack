@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Mutation {
-    " run all manual automation steps in order. Select its events with @stream to get every change as it happens "
+    " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, fill missing credit card debit dates, link bank debits of credit card bills to the card statements they pay, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
     runManualAutomations: ManualAutomationsRun! @requiresAuth @requiresRole(role: "business_owner")
     " stop offering this bank address for the business in later runs; a different address from the bank is still offered "
     ignoreBusinessAddressSuggestion(
@@ -40,7 +40,9 @@ export default gql`
 
   " manual automation steps, in execution order "
   enum ManualAutomationStep {
+    " mark as a fee each foreign-currency transaction of 30 or less (in its own currency) whose bank description marks a foreign currency transfer and whose reference is shared with another transaction "
     FLAG_FOREIGN_FEES
+    " merge charges whose transactions share one bank reference into a single charge "
     MERGE_CHARGES_BY_REFERENCE
     " merge each charge that holds only a SWIFT fee into the charge of its transfer "
     MERGE_SWIFT_CHARGES
@@ -50,8 +52,11 @@ export default gql`
     MERGE_TRANSFER_ORDER_DOCUMENTS
     " fill the empty address and placeholder country of counterparty businesses from the transfer orders that paid them, and propose the bank's details where the business has different ones "
     FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
+    " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
+    " link each unlinked bank debit to the card statement(s) it pays when the card is identified or the amount matches without doubt; also links the history the first time it runs "
     LINK_CREDITCARD_STATEMENTS
+    " pull the business's Deel invoices into charges, creating a charge where needed. Calls the Deel API "
     FETCH_DEEL_DOCUMENTS
     " merge each charge that holds a Deel payment receipt with the charge of the bank transfer that paid it "
     MERGE_DEEL_PAYMENT_CHARGES
@@ -59,10 +64,13 @@ export default gql`
 
   " manual automation step state "
   enum ManualAutomationStepState {
+    " the step has started "
     RUNNING
+    " the step finished with no errors "
     SUCCEEDED
     " the step finished, but some of its items failed (see errors) "
     COMPLETED_WITH_ERRORS
+    " the step stopped on an error (see errors); the steps after it are SKIPPED "
     FAILED
     " not executed, because a previous step failed "
     SKIPPED
@@ -76,11 +84,13 @@ export default gql`
     state: ManualAutomationStepState!
     " number of changes made by the step, set once the step is done "
     affectedCount: Int
+    " error messages of the step; null when there are none "
     errors: [String!]
   }
 
   " a transaction flagged as a fee by the manual automations "
   type ForeignFeeTransactionFlagged {
+    " the transaction that is now marked as a fee "
     transaction: Transaction!
   }
 
@@ -97,6 +107,7 @@ export default gql`
   " snapshot of a charge that was merged into another charge (and deleted) "
   type MergedChargeSnapshot {
     id: UUID!
+    " the charge's user description, else the source description of one of its transactions "
     description: String
     " earliest event date of the charge's matched transactions "
     date: TimelessDate
@@ -107,13 +118,17 @@ export default gql`
   " a credit card transaction whose missing debit date was filled by the manual automations "
   type CreditcardDebitDateFilled {
     transaction: Transaction!
+    " the debit date that was set as the transaction's debit date override "
     debitDate: TimelessDate!
   }
 
   " a bank card debit the manual automations linked to the card statement(s) it settles "
   type CreditcardStatementsLinked {
+    " the bank debit that was linked "
     bankTransaction: Transaction!
+    " how it was matched: the card identified in the bank row (REFERENCE) or the amount (AMOUNT) "
     method: CreditCardStatementLinkMethod!
+    " the card statements it was linked to "
     statements: [CreditCardStatement!]!
     " the debit's charge, when the link changed how an approved charge is booked and re-flagged it for accountant review "
     degradedCharge: Charge

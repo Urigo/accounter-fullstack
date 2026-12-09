@@ -30,6 +30,7 @@ COPY packages/scraper-local-app/package.json ./packages/scraper-local-app/
 COPY packages/server/package.json ./packages/server/
 COPY packages/shaam-uniform-format-generator/package.json ./packages/shaam-uniform-format-generator/
 COPY packages/shaam6111-generator/package.json ./packages/shaam6111-generator/
+COPY packages/yoga-plugin-agent-api/package.json ./packages/yoga-plugin-agent-api/
 RUN yarn install --immutable
 
 # Copy the rest of the source code

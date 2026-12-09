@@ -65,6 +65,7 @@ export default gql`
   union DeleteProviderCredentialsResult = ProviderCredentialDeleteResult | CommonError
 
   extend type Query {
+    "The third-party providers (Green Invoice, Deel) the current business has credentials saved for, with the business and tax categories each is booked to. A provider without saved credentials is not listed, and the secrets themselves are never returned"
     providerCredentials: [ProviderCredentialStatus!]!
       @requiresAuth
       @requiresRole(role: "business_owner")

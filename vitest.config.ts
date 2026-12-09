@@ -30,6 +30,10 @@ const alias = [
     find: '@accounter/modern-poalim-scraper',
     replacement: resolve(__dirname, 'packages/modern-poalim-scraper/src/index.ts'),
   },
+  {
+    find: '@accounter/yoga-plugin-agent-api',
+    replacement: resolve(__dirname, 'packages/yoga-plugin-agent-api/src/index.ts'),
+  },
   // `graphql` ships CJS (`main`) and ESM (`module`) entries with no `exports` map. Vite
   // resolves source imports to the ESM one while externalized deps (yoga, envelop) load
   // the CJS one under Node, so tests would see two `GraphQLError` classes and yoga would

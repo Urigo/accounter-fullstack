@@ -5,27 +5,48 @@ import { gql } from 'graphql-modules';
 // business.
 export default gql`
   extend type Query {
-    " What the owner's tax incentive regimes say about a tax year: active regimes, whether form 901a is required and the form 1214 defaults "
-    taxIncentivesForYear(ownerId: UUID, year: Int!): TaxIncentivesForYear!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " What the owner's tax incentive regimes say about a tax year: active regimes, whether form 901a is required and the form 1214 defaults. Derived from the stored regimes on each call. To list all the regimes of a business, whatever the year, read AdminBusiness.taxIncentiveRegimes "
+    taxIncentivesForYear(
+      " the company; the request's active business when omitted. An explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID
+      " the tax year. Not validated: a year no regime covers gives no active regimes "
+      year: Int!
+    ): TaxIncentivesForYear! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
     " Adds a tax incentive regime to the owner (the active business when no ownerId is given). Rows of the same regime cannot overlap in years "
-    insertTaxIncentiveRegime(ownerId: UUID, input: TaxIncentiveRegimeInput!): TaxIncentiveRegime!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Replaces every editable field of one of the owner's tax incentive regimes "
-    updateTaxIncentiveRegime(
+    insertTaxIncentiveRegime(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
       ownerId: UUID
-      id: UUID!
+      " the regime's fields "
       input: TaxIncentiveRegimeInput!
-    ): TaxIncentiveRegime! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Deletes one of the owner's tax incentive regimes "
-    deleteTaxIncentiveRegime(ownerId: UUID, id: UUID!): Boolean!
+    ): TaxIncentiveRegime!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Replaces every editable field of one of the owner's tax incentive regimes. It is a full replace, not a patch: an optional field left out of the input is cleared, so send the regime complete. Fails with NOT_FOUND when the owner has no regime with that ID, and when the new years overlap another row of the same regime "
+    updateTaxIncentiveRegime(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
+      ownerId: UUID
+      " the regime's ID, from AdminBusiness.taxIncentiveRegimes or taxIncentivesForYear "
+      id: UUID!
+      " the regime's fields, all of them "
+      input: TaxIncentiveRegimeInput!
+    ): TaxIncentiveRegime!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Deletes one of the owner's tax incentive regimes. Returns true; fails with NOT_FOUND when the owner has no regime with that ID. The form 901a requirement and the form 1214 defaults derived from the regime go with it "
+    deleteTaxIncentiveRegime(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
+      ownerId: UUID
+      " the regime's ID "
+      id: UUID!
+    ): Boolean!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
   }
 
   extend type AdminBusiness {
@@ -60,10 +81,13 @@ export default gql`
   " A tax incentive regime a business holds over a range of tax years "
   type TaxIncentiveRegime {
     id: UUID!
+    " The business that holds the regime "
     ownerId: UUID!
+    " Which regime of the law it is "
     regime: TaxIncentiveRegimeType!
     " Industrial enterprise: with a preferred or special preferred regime, it files annual form 901a "
     isIndustrial: Boolean!
+    " The development area the enterprise is located in, when recorded; it affects the statutory tax rate "
     developmentArea: DevelopmentArea
     " First tax year the regime applies to, inclusive "
     fromYear: Int!
@@ -81,29 +105,38 @@ export default gql`
 
   " The fields of a tax incentive regime a user edits "
   input TaxIncentiveRegimeInput {
+    " Which regime of the law it is "
     regime: TaxIncentiveRegimeType!
+    " Whether the enterprise is industrial: with a preferred or special preferred regime, it files annual form 901a "
     isIndustrial: Boolean!
+    " The development area the enterprise is located in "
     developmentArea: DevelopmentArea
-    " First tax year, inclusive "
+    " First tax year, inclusive; 1959 to 2100 "
     fromYear: Int!
-    " Last tax year, inclusive; leave empty for a regime still in force "
+    " Last tax year, inclusive; leave empty for a regime still in force. Not before fromYear "
     toYear: Int
+    " Year the enterprise elected to join the regime (שנת הבחירה); for a benefited enterprise it must be within the regime's years "
     electionYear: Int
+    " Date form 908 was filed (YYYY-MM-DD) "
     form908FiledOn: TimelessDate
+    " Date of the notice about the enterprise (YYYY-MM-DD), form 1214 fields 851-852 "
     noticeDate: TimelessDate
+    " Reference of the tax ruling or approval certificate, at most 500 characters; trimmed, empty means not set "
     taxRulingReference: String
   }
 
   " What an owner's regimes say about one tax year "
   type TaxIncentivesForYear {
     id: ID!
+    " The business the regimes belong to "
     ownerId: UUID!
+    " The tax year asked for "
     year: Int!
-    " The regimes in force that year "
+    " The regimes in force that year: fromYear is not after it and toYear is empty or not before it "
     activeRegimes: [TaxIncentiveRegime!]!
     " An industrial preferred or special preferred enterprise is active: annual form 901a is due "
     requiresForm901a: Boolean!
-    " Development area of the active regimes "
+    " Development area of the active regimes: the first one recorded among them; null when none records one "
     developmentArea: DevelopmentArea
     " Default of form 1214 field 849: any regime is active "
     claimsCapitalInvestmentLawBenefits: Boolean!

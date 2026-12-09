@@ -30,6 +30,7 @@
     "accounter"
   ],
   "scripts": {
+    "bench:agent": "tsx bench/agent/run.ts",
     "benchmark": "cd ../.. && vitest run --project unit packages/mcp-server/src/__tests__/perf.test.ts",
     "build": "tsc",
     "dev": "tsx watch --import ./src/bootstrap-telemetry.ts src/index.ts",
@@ -37,7 +38,7 @@
     "start": "node --import ./dist/bootstrap-telemetry.js dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.bench.json"
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
@@ -48,6 +49,7 @@
     "@opentelemetry/sdk-trace": "3.1.1",
     "@opentelemetry/semantic-conventions": "1.45.0",
     "dotenv": "18.0.10",
+    "graphql": "16.15.0",
     "jose": "6.3.0",
     "zod": "4.6.7"
   },

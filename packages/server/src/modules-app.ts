@@ -3,6 +3,7 @@ import pg from 'pg';
 import { accountantApprovalModule } from './modules/accountant-approval/index.js';
 import { adminContextModule } from './modules/admin-context/index.js';
 import { AdminContextProvider } from './modules/admin-context/providers/admin-context.provider.js';
+import { agentModule } from './modules/agent/index.js';
 import { annualAuditModule } from './modules/annual-audit/index.js';
 import { AnthropicProvider } from './modules/app-providers/anthropic.js';
 import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
@@ -63,6 +64,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
     modules: [
       commonModule,
       authModule,
+      agentModule,
       accountantApprovalModule,
       businessTripsModule,
       chargesModule,

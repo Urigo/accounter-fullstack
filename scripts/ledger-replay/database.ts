@@ -1,0 +1,345 @@
+import pg from 'pg';
+import { isLocalDatabaseHost } from '../../packages/migrations/src/local-db-guard.js';
+import type { ChargeFacts, NormalizedRecord } from './types.js';
+
+/**
+ * Everything the replay does to Postgres directly: cloning the source database, preparing a clone
+ * for a server to run on, and reading what the server left in it. Only ever against a local server.
+ */
+
+export type ServerTarget = { host: string; port: number; user: string; password: string };
+
+/** The role the replayed server connects as: a plain one, so row-level security applies to it. */
+export const REPLAY_ROLE = 'accounter_replay';
+const REPLAY_ROLE_PASSWORD = 'accounter_replay';
+
+/** The user every replay request authenticates as (`X-Dev-Auth`), a member of every owner. */
+export const REPLAY_USER_ID = '00000000-0000-4000-8000-00000000a1a1';
+
+const IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
+
+export function assertLocal(target: ServerTarget): void {
+  if (!isLocalDatabaseHost(target.host)) {
+    throw new Error(
+      `The replay only runs against a local Postgres; "${target.host}" is not local. Copy the ` +
+        'database locally first (docs/operations/prod-db-local-copy.md).',
+    );
+  }
+}
+
+/** A database name the replay may create and drop: it derives from the source and says so. */
+export function cloneName(source: string, label: string): string {
+  const name = `${source}_replay_${label}`;
+  if (!IDENTIFIER.test(name)) {
+    throw new Error(
+      `"${name}" is not a usable database name (lowercase letters, digits and _, at most 63).`,
+    );
+  }
+  return name;
+}
+
+function quote(identifier: string): string {
+  if (!IDENTIFIER.test(identifier)) {
+    throw new Error(`Refusing an unexpected identifier: ${identifier}`);
+  }
+  return `"${identifier}"`;
+}
+
+async function withClient<T>(
+  target: ServerTarget,
+  database: string,
+  fn: (client: pg.Client) => Promise<T>,
+): Promise<T> {
+  assertLocal(target);
+  const client = new pg.Client({ ...target, database, ssl: false });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+export async function databaseExists(target: ServerTarget, name: string): Promise<boolean> {
+  return withClient(target, 'postgres', async client => {
+    const { rowCount } = await client.query('SELECT 1 FROM pg_database WHERE datname = $1', [name]);
+    return (rowCount ?? 0) > 0;
+  });
+}
+
+/**
+ * A fresh copy of `source` named `clone`, replacing an earlier one of that name. `CREATE DATABASE …
+ * TEMPLATE` needs `source` to have no other connections, so close anything connected to it first.
+ */
+export async function createClone(
+  target: ServerTarget,
+  source: string,
+  clone: string,
+): Promise<void> {
+  if (!clone.startsWith(`${source}_replay_`)) {
+    throw new Error(`Refusing to replace "${clone}": it is not a replay clone of "${source}".`);
+  }
+  await withClient(target, 'postgres', async client => {
+    await client.query(`DROP DATABASE IF EXISTS ${quote(clone)} WITH (FORCE)`);
+    await client.query(`CREATE DATABASE ${quote(clone)} TEMPLATE ${quote(source)}`);
+  });
+}
+
+export async function dropClone(target: ServerTarget, source: string, clone: string) {
+  if (!clone.startsWith(`${source}_replay_`)) {
+    throw new Error(`Refusing to drop "${clone}": it is not a replay clone of "${source}".`);
+  }
+  await withClient(target, 'postgres', client =>
+    client.query(`DROP DATABASE IF EXISTS ${quote(clone)} WITH (FORCE)`),
+  );
+}
+
+/** The owners (tenants) in a database, those named in `only` if given. */
+export async function listOwners(
+  target: ServerTarget,
+  database: string,
+  only: string[] | null,
+): Promise<string[]> {
+  return withClient(target, database, async client => {
+    const { rows } = await client.query<{ owner_id: string }>(
+      `SELECT owner_id FROM accounter_schema.user_context
+       WHERE $1::uuid[] IS NULL OR owner_id = ANY($1::uuid[])
+       ORDER BY owner_id`,
+      [only],
+    );
+    return rows.map(row => row.owner_id);
+  });
+}
+
+/**
+ * Makes a clone ready for a replayed server, after its migrations ran:
+ * - the replay role can read and write it, through row-level security;
+ * - the replay user is a business owner of every owner in `owners`;
+ * - nothing is locked, so every charge's ledger can be generated again. What was locked in the
+ *   source is read before this, with the facts.
+ */
+export async function prepareClone(
+  target: ServerTarget,
+  clone: string,
+  owners: string[],
+): Promise<void> {
+  await withClient(target, 'postgres', async client => {
+    await client.query(`
+      DO $do$ BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${REPLAY_ROLE}') THEN
+          CREATE ROLE ${REPLAY_ROLE} LOGIN PASSWORD '${REPLAY_ROLE_PASSWORD}' NOSUPERUSER NOBYPASSRLS;
+        END IF;
+      END $do$`);
+    await client.query(`GRANT CONNECT ON DATABASE ${quote(clone)} TO ${REPLAY_ROLE}`);
+  });
+  await withClient(target, clone, async client => {
+    const { rows } = await client.query<{ nspname: string }>(
+      `SELECT nspname FROM pg_namespace
+       WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'`,
+    );
+    for (const { nspname } of rows) {
+      if (!IDENTIFIER.test(nspname)) {
+        continue;
+      }
+      await client.query(`GRANT USAGE ON SCHEMA ${quote(nspname)} TO ${REPLAY_ROLE}`);
+      await client.query(`GRANT ALL ON ALL TABLES IN SCHEMA ${quote(nspname)} TO ${REPLAY_ROLE}`);
+      await client.query(
+        `GRANT ALL ON ALL SEQUENCES IN SCHEMA ${quote(nspname)} TO ${REPLAY_ROLE}`,
+      );
+      await client.query(
+        `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${quote(nspname)} TO ${REPLAY_ROLE}`,
+      );
+    }
+    await client.query(
+      `INSERT INTO accounter_schema.businesses_admin (id, owner_id)
+       SELECT owner, owner FROM unnest($1::uuid[]) AS owner
+       ON CONFLICT (id) DO NOTHING`,
+      [owners],
+    );
+    await client.query(
+      `INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
+       SELECT $1::uuid, NULL, owner, 'business_owner' FROM unnest($2::uuid[]) AS owner
+       ON CONFLICT (user_id, business_id) DO NOTHING`,
+      [REPLAY_USER_ID, owners],
+    );
+    await client.query(`UPDATE accounter_schema.user_context SET ledger_lock = NULL`);
+    await client.query(
+      `UPDATE accounter_schema.ledger_records SET locked = FALSE WHERE locked IS TRUE`,
+    );
+  });
+  // The tables now hold the replay role's grants; vacuum-analyze is left to autovacuum.
+}
+
+/** The replay role's connection, for the server. */
+export function replayRoleTarget(target: ServerTarget): ServerTarget {
+  return { ...target, user: REPLAY_ROLE, password: REPLAY_ROLE_PASSWORD };
+}
+
+const num = (value: string | number | null): number | null =>
+  value === null || value === undefined ? null : Number(value);
+const day = (value: Date | string | null): string | null => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (value instanceof Date) {
+    // `pg` reads DATE columns as local midnight.
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  }
+  return String(value).slice(0, 10);
+};
+
+/** What each charge of the owners is made of, and whether it was locked in this database. */
+export async function readFacts(
+  target: ServerTarget,
+  database: string,
+  owners: string[],
+): Promise<Map<string, ChargeFacts>> {
+  return withClient(target, database, async client => {
+    const facts = new Map<string, ChargeFacts>();
+    const charges = await client.query<{ id: string; owner_id: string; type: string | null }>(
+      `SELECT id, owner_id, type::TEXT AS type FROM accounter_schema.charges
+       WHERE owner_id = ANY($1::uuid[])`,
+      [owners],
+    );
+    for (const row of charges.rows) {
+      facts.set(row.id, {
+        chargeId: row.id,
+        ownerId: row.owner_id,
+        type: row.type,
+        documents: [],
+        transactions: [],
+        miscExpenses: 0,
+        lockedInSource: false,
+      });
+    }
+    const documents = await client.query<{
+      charge_id: string;
+      type: string;
+      currency_code: string | null;
+      date: Date | null;
+    }>(
+      `SELECT d.charge_id, d.type::TEXT AS type, d.currency_code::TEXT AS currency_code, d.date
+       FROM accounter_schema.documents d
+       JOIN accounter_schema.charges c ON c.id = d.charge_id
+       WHERE c.owner_id = ANY($1::uuid[])`,
+      [owners],
+    );
+    for (const row of documents.rows) {
+      facts
+        .get(row.charge_id)
+        ?.documents.push({ type: row.type, currency: row.currency_code, date: day(row.date) });
+    }
+    const transactions = await client.query<{
+      charge_id: string;
+      currency: string | null;
+      event_date: Date | null;
+    }>(
+      `SELECT t.charge_id, t.currency::TEXT AS currency, t.event_date
+       FROM accounter_schema.transactions t
+       JOIN accounter_schema.charges c ON c.id = t.charge_id
+       WHERE c.owner_id = ANY($1::uuid[])`,
+      [owners],
+    );
+    for (const row of transactions.rows) {
+      facts
+        .get(row.charge_id)
+        ?.transactions.push({ currency: row.currency, date: day(row.event_date) });
+    }
+    const misc = await client.query<{ charge_id: string; count: number }>(
+      `SELECT m.charge_id, count(*)::INT AS count
+       FROM accounter_schema.misc_expenses m
+       JOIN accounter_schema.charges c ON c.id = m.charge_id
+       WHERE c.owner_id = ANY($1::uuid[])
+       GROUP BY m.charge_id`,
+      [owners],
+    );
+    for (const row of misc.rows) {
+      const fact = facts.get(row.charge_id);
+      if (fact) {
+        fact.miscExpenses = row.count;
+      }
+    }
+    // isChargeLocked: the charge's earliest date (ledger, transactions, documents) is on or before
+    // its owner's ledger lock.
+    const locked = await client.query<{ charge_id: string }>(
+      `WITH dates AS (
+         SELECT charge_id, invoice_date AS d FROM accounter_schema.ledger_records
+         UNION ALL SELECT charge_id, value_date FROM accounter_schema.ledger_records
+         UNION ALL SELECT charge_id, event_date FROM accounter_schema.transactions
+         UNION ALL SELECT charge_id, debit_date FROM accounter_schema.transactions
+         UNION ALL SELECT charge_id, date FROM accounter_schema.documents
+       )
+       SELECT c.id AS charge_id
+       FROM accounter_schema.charges c
+       JOIN accounter_schema.user_context uc ON uc.owner_id = c.owner_id
+       JOIN dates ON dates.charge_id = c.id
+       WHERE c.owner_id = ANY($1::uuid[]) AND uc.ledger_lock IS NOT NULL
+       GROUP BY c.id, uc.ledger_lock
+       HAVING min(dates.d) <= uc.ledger_lock`,
+      [owners],
+    );
+    for (const row of locked.rows) {
+      const fact = facts.get(row.charge_id);
+      if (fact) {
+        fact.lockedInSource = true;
+      }
+    }
+    return facts;
+  });
+}
+
+/** The ledger records of the charges, normalized, by charge. */
+export async function readRecords(
+  target: ServerTarget,
+  database: string,
+  owners: string[],
+): Promise<Map<string, NormalizedRecord[]>> {
+  return withClient(target, database, async client => {
+    const { rows } = await client.query(
+      `SELECT lr.* FROM accounter_schema.ledger_records lr
+       JOIN accounter_schema.charges c ON c.id = lr.charge_id
+       WHERE c.owner_id = ANY($1::uuid[])`,
+      [owners],
+    );
+    const byCharge = new Map<string, NormalizedRecord[]>();
+    for (const row of rows) {
+      const record: NormalizedRecord = {
+        invoiceDate: day(row.invoice_date) ?? '',
+        valueDate: day(row.value_date) ?? '',
+        currency: row.currency ?? '',
+        debit1: row.debit_entity1 ?? null,
+        debitLocal1: num(row.debit_local_amount1),
+        debitForeign1: num(row.debit_foreign_amount1),
+        debit2: row.debit_entity2 ?? null,
+        debitLocal2: num(row.debit_local_amount2),
+        debitForeign2: num(row.debit_foreign_amount2),
+        credit1: row.credit_entity1 ?? null,
+        creditLocal1: num(row.credit_local_amount1),
+        creditForeign1: num(row.credit_foreign_amount1),
+        credit2: row.credit_entity2 ?? null,
+        creditLocal2: num(row.credit_local_amount2),
+        creditForeign2: num(row.credit_foreign_amount2),
+        description: row.description ?? null,
+        reference: row.reference1 ?? row.reference ?? null,
+      };
+      const list = byCharge.get(row.charge_id) ?? [];
+      list.push(record);
+      byCharge.set(row.charge_id, list);
+    }
+    return byCharge;
+  });
+}
+
+/** Names of the financial entities, for the report. */
+export async function readEntityNames(
+  target: ServerTarget,
+  database: string,
+): Promise<Map<string, string>> {
+  return withClient(target, database, async client => {
+    const { rows } = await client.query<{ id: string; name: string }>(
+      'SELECT id, name FROM accounter_schema.financial_entities',
+    );
+    return new Map(rows.map(row => [row.id, row.name]));
+  });
+}

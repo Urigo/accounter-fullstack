@@ -18,8 +18,11 @@ export default gql`
 
   " the calling identity, exposing nothing beyond the caller's own credentials " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- identity of the caller; has no addressable id
   type Viewer {
+    " the caller's email address; null when none is known "
     email: String
+    " whether the identity provider has verified that email address "
     emailVerified: Boolean!
+    " whether the caller is linked to a business, and if not, why "
     status: ViewerStatus!
     " whether the caller is a platform super-admin, who may create new client tenants; false for a caller linked to no business "
     isSuperAdmin: Boolean!

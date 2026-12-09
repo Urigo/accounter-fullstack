@@ -27,22 +27,26 @@ export default gql`
     isOffsetting: Boolean!
   }
 
-  " A single executed action in a Poalim securities portfolio, matched to a charge transaction "
+  " One executed action in a Poalim securities portfolio: a buy, sale, dividend, interest payment, redemption, distribution or transfer. Scraped from the bank's portfolio feed, not from the bank statement; the bank transaction that moved the cash is a separate record. Amounts are not converted: each field says which currency it is in "
   type SecurityExecution {
     id: UUID!
     " Trade (execution) date "
     tradeDate: TimelessDate!
+    " Value date (YYYY-MM-DD). The cash movement is paired to the execution by this date: the bank transaction's debit date, or else its event date, is expected to equal it "
     valueDate: TimelessDate
+    " Settlement date (YYYY-MM-DD), as the bank reports it "
     settlementDate: TimelessDate
     " Set for corporate actions such as dividends "
     paymentDate: TimelessDate
+    " What the execution did: buy, sale, dividend or interest payment, redemption, stock distribution or transfer "
     tradeType: SecurityTradeType!
+    " The coarser bucket the bank files the execution under "
     transactionType: SecurityTransactionType!
     " Set for corporate actions such as dividends "
     paymentType: SecurityPaymentType
     " Nominal value — source field NV. Fractional for ETFs and mutual funds "
     quantity: Float
-    " Price per unit, in the trade currency "
+    " The bank's quoted price of the trade, a bare number passed through as is (source field TradePrice): its unit is the bank's, not recorded or converted here. No amount is computed from it, so quantity times tradePrice is not guaranteed to equal the value of the trade. For money read tradeGrossValue or netValue, which carry their currency "
     tradePrice: Float
     " Value before commissions and taxes "
     tradeGrossValue: FinancialAmount
@@ -50,7 +54,9 @@ export default gql`
     netValue: FinancialAmount
     " The same net effect in ILS, as the bank reports it "
     netValueIls: FinancialAmount
+    " Trade commission, in the trade currency "
     tradeCommission: FinancialAmount
+    " Management fees, in the trade currency "
     managementFees: FinancialAmount
     " Israeli tax, in the trade currency. Source column israe_tax_value — the missing letter is the bank's. The tax withheld from the cash leg, per kind and in the settlement currency, is in the fields below "
     israelTaxValue: FinancialAmount
@@ -60,9 +66,13 @@ export default gql`
     israelTaxValueByPayments: FinancialAmount
     " Capital gains tax, in the settlement currency; negative for a refund. Usually restates israelTaxValueByPayments rather than adding to it. Source column capital_tax_value_settlement_currency "
     capitalTaxValue: FinancialAmount
+    " Nominal profit or loss in ILS, as the bank reports it. For a figure computed from the ingested FIFO lots use capitalGain "
     nominalProfitLoss: FinancialAmount
+    " Real profit or loss in ILS, as the bank reports it "
     realProfitLoss: FinancialAmount
+    " The security's symbol as carried by the execution row; null when the bank reports none "
     symbol: String
+    " The security's ISIN as carried by the execution row; null when the bank reports none "
     isin: String
     " For a sale or a redemption: its capital gain, worked out from the FIFO lots of the account it was made in; lots moved in from another of the owner's accounts keep their cost. Null for any other execution and for a cancelled one "
     capitalGain: SecurityCapitalGainResult
@@ -92,6 +102,7 @@ export default gql`
     inflationaryAmount: FinancialAmount!
     " s.88: the nominal gain less the inflationary amount (רווח הון ריאלי). A loss is not indexed "
     realGain: FinancialAmount!
+    " The acquisitions the disposed units are drawn from, first in, first out "
     lots: [SecurityCapitalGainLot!]!
   }
 
@@ -100,12 +111,15 @@ export default gql`
     id: ID!
     " The buy (or dividend in kind) the units came from "
     purchaseExecutionId: UUID!
+    " Trade date of that acquisition (YYYY-MM-DD) "
     purchaseDate: TimelessDate!
+    " Units of the disposal drawn from this acquisition "
     quantity: Float!
     " What the units cost, in the currency they were paid in "
     cost: FinancialAmount!
     " The cost at the rate of the purchase date: the original price "
     costLocal: FinancialAmount!
+    " Exchange rate to the local currency on the purchase date; 1 when the security is paid in the local currency "
     purchaseRate: Float!
     " The lot's share of the local proceeds: the consideration "
     consideration: FinancialAmount!
@@ -115,8 +129,11 @@ export default gql`
     saleIndexPeriod: String!
     " The CPI known on the sale date over the CPI known on the purchase date "
     indexRatio: Float!
+    " The lot's consideration less its local cost, in the local currency "
     nominalGain: FinancialAmount!
+    " The lot's part of SecurityCapitalGain.inflationaryAmount, in the local currency "
     inflationaryAmount: FinancialAmount!
+    " The lot's part of SecurityCapitalGain.realGain, in the local currency "
     realGain: FinancialAmount!
   }
 
@@ -125,15 +142,25 @@ export default gql`
 
   " Direction of a securities execution, as the bank files it "
   enum SecurityTradeType {
+    " adds units to the position; cash goes out "
     BUY
+    " removes units from the position; cash comes in "
     SELL
+    " cash comes in; the unit count does not change "
     DIVIDEND_PAYMENT
+    " cash comes in; the unit count does not change "
     INTEREST_PAYMENT
+    " removes units from the position; cash comes in "
     REDEMPTION
+    " adds units with no cash movement, e.g. a dividend in kind "
     STOCK_DISTRIBUTION
+    " units moved into the account; no cash movement "
     TRANSFER_IN
+    " units moved out of the account; no cash movement "
     TRANSFER_OUT
+    " two-sided transfer into the account: adds units, no cash movement "
     TRANSFER_IN_TWO_SIDED
+    " two-sided transfer out of the account: removes units, no cash movement "
     TRANSFER_OUT_TWO_SIDED
   }
 
@@ -150,6 +177,7 @@ export default gql`
   " The corporate action behind a payment execution "
   enum SecurityPaymentType {
     DIVIDEND
+    " shares received instead of cash "
     DIVIDEND_IN_KIND
     INTEREST
     REDEMPTION
@@ -164,17 +192,21 @@ export default gql`
     id: UUID!
     " Poalim security key, as reported by the bank (unpadded) "
     key: String!
+    " English name, as the bank reports it "
     engName: String!
+    " Hebrew name, as the bank reports it "
     hebName: String!
     symbol: String
     engSymbol: String
     hebSymbol: String
+    " Instrument type label, as the bank reports it (free text) "
     itemType: String!
     stockType: String
     " Empty string in the source is normalized to null "
     exchange: String
     " Kept as a free string, not the Currency enum, for source fidelity "
     currencyCode: String!
+    " Whether the bank flags the security as an ETF; null when not reported "
     isEtf: Boolean
     " The bank's raw flag, as reported. For locality against the tenant use SecurityBusiness.isForeign (null when unknown) "
     isForeign: Boolean! @deprecated(reason: "Use ChargeSecurity.securityBusiness.isForeign")

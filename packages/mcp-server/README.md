@@ -1,20 +1,34 @@
 # @accounter/mcp-server
 
-Remote MCP (Model Context Protocol) server that exposes a curated, **read-only** subset of Accounter
-capabilities to Claude clients (Claude.ai / Claude Desktop).
+Remote MCP (Model Context Protocol) server that gives Claude clients (Claude.ai / Claude Desktop)
+Accounter's GraphQL API through four tools: `accounter_search`, `accounter_query`,
+`accounter_mutate` and `accounter_feedback`. What an agent may do is decided by the GraphQL server,
+not here. The design, the reasons for it and what it costs are in
+[`docs/agent-api`](../../docs/agent-api/README.md); [Schema-native tools](#schema-native-tools)
+below is the reference.
+
+The per-capability tools this server started with (`accounter_search_charges` and the rest) are
+still served, as the previous surface: see [`MCP_LEGACY_TOOLS`](#schema-native-tools). Most of this
+README documents them.
 
 See the design docs:
 
+- [`docs/agent-api`](../../docs/agent-api/README.md) — the schema-native design
 - [`docs/spec.md`](./docs/spec.md) — connector specification
 - [`docs/implementation-blueprint.md`](./docs/implementation-blueprint.md) — incremental
   implementation plan
 - [`docs/operations-runbook.md`](./docs/operations-runbook.md) — incident handling, metrics, log
   queries, rollback
-- [`docs/connecting-clients.md`](./docs/connecting-clients.md) — connecting Claude and Cursor, and
-  the Auth0 app record for each
+- [Connect Accounter to your AI assistant](../../docs/agent-api/connect-your-ai-assistant.md) — the
+  guide for users: every assistant, step by step
+- [`docs/connecting-clients.md`](./docs/connecting-clients.md) — the same for operators: the Auth0
+  app record for Claude and Cursor, and what each client that is not configured yet would need
 - [`docs/submission-checklist.md`](./docs/submission-checklist.md) — connector submission readiness
 
 ## Status
+
+The schema-native tools are the surface a model is sent to. The two phases below are the
+per-capability tools, kept for the pages and clients that call them by name.
 
 Phase 1 (read-only) is feature-complete. The server provides: strict startup env validation; an HTTP
 transport with `/health`, `/metrics`, the OAuth protected-resource metadata endpoint, and the MCP
@@ -53,7 +67,50 @@ payment platform for ingestion, and the four that close a review: `accounter_cre
 See [Write tools](#write-tools) for the model, and [Known limitations](#known-limitations) for what
 is still out of scope.
 
+## Schema-native tools
+
+| Tool                 | What it does                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------- |
+| `accounter_search`   | Finds what the API offers for a task: a slice of the schema as SDL, ready-made operations and notes.     |
+| `accounter_query`    | Runs one GraphQL query: written by the agent, or a ready-made operation by name.                         |
+| `accounter_mutate`   | Runs one GraphQL mutation, with `dryRun`, `atomic` and `confirm`. Offered with `MCP_ENABLE_WRITE_TOOLS`. |
+| `accounter_feedback` | Sends the Accounter team a note about what was missing, misleading or took too many calls.               |
+
+They are listed first, and the server's instructions (built per caller, naming the caller's
+businesses) send a model to them. The code is in `src/native/`:
+
+- **Nothing about a capability lives here.** There is no tool, input schema or description per query
+  or mutation, so a field added to the GraphQL schema is searchable and usable without a change to
+  this package. Search is served by the GraphQL server (`/graphql/schema`), and the ready-made
+  operations and notes are its catalog.
+- **No rule that matters lives here either.** This server forwards the caller's token and the
+  business scope, and adds the `X-Agent-Client` header. Which mutations an agent may call
+  (`@agent`), dry runs, all-or-nothing batches, the confirmation of destructive changes and the
+  operation limits are enforced by the GraphQL server for every agent client.
+- **What this server adds** is what a model needs and a browser does not: results as compact text
+  (`encode.ts`), `reduce` to count, total and group a list before it is returned (`reduce.ts`),
+  `each` to run one operation for up to 200 sets of variables in one call (`document.ts`), files as
+  `$file` values (`files.ts`), `business` by name (`business.ts`), and the server's errors, previews
+  and confirmations in the tools' own terms (`render.ts`).
+
+`MCP_LEGACY_TOOLS` decides what becomes of the per-capability tools:
+
+| Value      | `tools/list`                                        | `tools/call` by name |
+| ---------- | --------------------------------------------------- | -------------------- |
+| `listed`   | After the four, each as a one-line deprecation stub | Works                |
+| `callable` | Not listed                                          | Works                |
+| `off`      | Not listed                                          | Refused              |
+
+`listed` is the default because published pages call those tools by name, and a client may refuse a
+call to a tool it was not shown. `MCP_ENABLE_WRITE_TOOLS` and `MCP_TOOL_ALLOWLIST` apply to them as
+before.
+
+[`bench/agent`](bench/agent/README.md) measures what a task costs an agent with each set of tools,
+after checking that both give the same answer.
+
 ## Tools
+
+The rest of this section, and [Write tools](#write-tools), describe the per-capability tools.
 
 `tools/call` for a registered tool runs input validation → authorization policy → handler. Every
 failure is normalized through a single error taxonomy (`src/errors/taxonomy.ts`) and returned as a
@@ -403,18 +460,20 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   loaded _before_ those fields are applied, so the tool re-reads the merged charge for its echo.
 - **`accounter_update_transactions`** — set `counterpartyId`, `chargeId` and/or `isFee` on 1–50
   transactions in one upstream batch. This is where a charge's counterparty is actually set.
-  `chargeId` moves the rows onto another charge; upstream deletes the former charges the move left
-  with no transactions, documents or misc expenses and the tool relays them as `deletedChargeIds`.
-  The all-zero UUID unlinks: upstream then creates **one** new charge and moves every listed
-  transaction into it (not one charge per row). Reports `requestedCount` vs `updatedCount`, since
-  upstream skips ids it cannot resolve.
+  `chargeId` moves the rows onto another charge. A move that would leave a former charge with no
+  transactions, documents or misc expenses is refused upstream (`AGENT_WOULD_DELETE_CHARGE`): an
+  emptied charge is deleted, and to an agent that takes `accounter_merge_charges` and its
+  confirmation. `deletedChargeIds` stays in the result and is empty. The all-zero UUID unlinks:
+  upstream then creates **one** new charge and moves every listed transaction into it (not one
+  charge per row). Reports `requestedCount` vs `updatedCount`, since upstream skips ids it cannot
+  resolve.
 - **`accounter_update_document`** — edit an existing document: `chargeId` moves it (the all-zero
-  UUID unlinks it), and upstream deletes the former charge when the move left it empty, reported as
-  `deletedChargeId`; `creditorId` / `debtorId` fix the parties the extractor read; and
-  `documentType`, `serialNumber`, `date` (a real calendar date, checked with the shared helper),
-  `amount`, `vat` and `description` fix extracted values. `amount` is `{ value, currency }` and sets
-  the document's currency; `vat` is a bare number in that currency, because upstream takes the
-  currency from `amount` only and would silently ignore one on `vat`.
+  UUID unlinks it), and upstream refuses a move that would leave the former charge empty, as for
+  transactions; `creditorId` / `debtorId` fix the parties the extractor read; and `documentType`,
+  `serialNumber`, `date` (a real calendar date, checked with the shared helper), `amount`, `vat` and
+  `description` fix extracted values. `amount` is `{ value, currency }` and sets the document's
+  currency; `vat` is a bare number in that currency, because upstream takes the currency from
+  `amount` only and would silently ignore one on `vat`.
 - **`accounter_delete_document`** — delete one document for good; the charge goes with it when the
   document was all it held (`deletedChargeId`). Not reversible, so the description tells the model
   to read it back first and to prefer `accounter_update_document` for a real document in the wrong
@@ -509,9 +568,9 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   (`previous`). Upstream writes every column as `COALESCE($new, column)`, so only the fields passed
   change and none can be cleared; a call that sets nothing is refused before any round trip. The
   move target is read too and refused when it is not a charge in scope (the foreign key would take a
-  charge the caller cannot see). On a move upstream deletes the former charge when that left it
-  empty, without saying so, so the tool reads it again and reports `deletedChargeId`. An `APPROVED`
-  charge goes back to `PENDING` (both, on a move). The ledger is not regenerated.
+  charge the caller cannot see). Upstream refuses a move that would leave the former charge empty,
+  as for transactions. An `APPROVED` charge goes back to `PENDING` (both, on a move). The ledger is
+  not regenerated.
 - **`accounter_delete_misc_expense`** — delete a misc expense, e.g. one entered by hand for a fee
   that has since arrived as a real transaction. Upstream `deleteMiscExpense` takes only the id and
   returns `true`, so the tool also takes the `chargeId`, reads the charge first, and refuses an id
@@ -800,11 +859,12 @@ curl http://localhost:3100/health
 The server handles `SIGINT`/`SIGTERM` by closing connections and exiting cleanly (forcing exit after
 a grace period).
 
-To connect Claude or Cursor to the production server, see
-[`docs/connecting-clients.md`](./docs/connecting-clients.md). To connect a local server to Claude
-Desktop as a custom connector — HTTPS tunnel, Auth0 application, connector fields, and a
-troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note that
-Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
+To connect an assistant to the production server, see
+[Connect Accounter to your AI assistant](../../docs/agent-api/connect-your-ai-assistant.md) (users)
+and [`docs/connecting-clients.md`](./docs/connecting-clients.md) (operators). To connect a local
+server to Claude Desktop as a custom connector — HTTPS tunnel, Auth0 application, connector fields,
+and a troubleshooting table — see [`docs/local-development.md`](./docs/local-development.md). Note
+that Claude requires an HTTPS connector URL, so `http://localhost:3100` cannot be used directly.
 
 ### Local dev-auth mode (no Auth0)
 
@@ -874,6 +934,7 @@ startup. The template documents every variable; the table below is the summary.
 | `MCP_ENABLED`                      | no       | `1`                      | Master kill-switch (`1` on / `0` off)                              |
 | `MCP_TOOL_ALLOWLIST`               | no       | `''` (all tools)         | Comma-separated tool names to expose; empty exposes every tool     |
 | `MCP_ENABLE_WRITE_TOOLS`           | no       | `0`                      | Expose mutating (write) tools (`1` on / `0` off)                   |
+| `MCP_LEGACY_TOOLS`                 | no       | `listed`                 | Per-capability tools: `listed` (as stubs), `callable` or `off`     |
 | `AUTH0_JWKS_URL`                   | no       | derived from issuer      | JWKS endpoint; defaults to `<issuer>/.well-known/jwks.json`        |
 | `MCP_LOCAL_DEV_AUTH_USER_ID`       | no       | — (off)                  | Local only: act as this user, send `X-Dev-Auth` upstream (below)   |
 | `GRAPHQL_UPSTREAM_TIMEOUT_MS`      | no       | `10000`                  | Upstream GraphQL request timeout budget (ms)                       |
@@ -894,12 +955,13 @@ startup. The template documents every variable; the table below is the summary.
 ## Scripts
 
 ```bash
-yarn workspace @accounter/mcp-server build     # tsc → dist/
-yarn workspace @accounter/mcp-server dev       # run entrypoint with tsx (watch)
-yarn workspace @accounter/mcp-server lint      # eslint
-yarn workspace @accounter/mcp-server test      # vitest (package-scoped)
-yarn workspace @accounter/mcp-server typecheck # tsc --noEmit
-yarn workspace @accounter/mcp-server benchmark # perf/timeout suite → bench/summary.md
+yarn workspace @accounter/mcp-server build       # tsc → dist/
+yarn workspace @accounter/mcp-server dev         # run entrypoint with tsx (watch)
+yarn workspace @accounter/mcp-server lint        # eslint
+yarn workspace @accounter/mcp-server test        # vitest (package-scoped)
+yarn workspace @accounter/mcp-server typecheck   # tsc --noEmit
+yarn workspace @accounter/mcp-server benchmark   # perf/timeout suite → bench/summary.md
+yarn workspace @accounter/mcp-server bench:agent # tasks with both sets of tools (bench/agent/README.md)
 ```
 
 ## Smoke test
@@ -1067,11 +1129,16 @@ Two tool-specific rules worth knowing:
 - `accounter_update_charges_tags` is incremental, not a replacement: tags not named in
   `removeTagIds` stay. Removals are applied before additions, so a tag id passed in _both_ lists
   ends up added.
-- Emptied charges are cleaned up upstream. `updateTransactions` and `updateDocument` delete a former
-  charge any move (onto an existing charge or an all-zero-UUID unlink) left with no transactions,
-  documents or misc expenses, and report it (`deletedChargeIds` / `deletedChargeId`).
-  `accounter_update_transactions` and `accounter_update_document` relay those reports rather than
-  cleaning up themselves.
+- A move never deletes a charge here. Upstream deletes a former charge that a move
+  (`updateTransactions`, `updateDocument`, `updateMiscExpense`; onto an existing charge or an
+  all-zero-UUID unlink) left with no transactions, documents or misc expenses. These tools send
+  `X-Agent-Client`, and upstream refuses an agent that move before anything changes: merge the
+  charges with `accounter_merge_charges` instead.
+- The three tools that cannot be undone (`accounter_merge_charges`, `accounter_delete_document`,
+  `accounter_delete_misc_expense`) take two calls. Upstream answers the first with a preview and a
+  token instead of the change; the tool relays the token in its error, and the same arguments plus
+  `confirm: "<token>"` apply it. The token is bound to the caller and the exact arguments and
+  expires after a few minutes.
 - A charge's counterparty is **not** a charge field. `accounter_update_charge` rejects
   `counterpartyId` on purpose — upstream computes the counterparty from the businesses on the
   charge's transactions and the creditor/debtor on its documents, so the edit lives in

@@ -1,0 +1,13 @@
+{
+  // Type-checks the agent benchmark (bench/agent), which is run with tsx and never emitted.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "sourceMap": false,
+    "declaration": false,
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/mcp-server-bench.tsbuildinfo"
+  },
+  "include": ["bench/**/*.ts"],
+  "exclude": []
+}
