@@ -153,3 +153,116 @@ describe('scrapeIsracard — invalid payload', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 });
+
+describe('scrapeIsracard — account gate', () => {
+  it('checks each month as soon as it is read, before reading the next', async () => {
+    const order: string[] = [];
+    const getMonthTransactions = vi.fn().mockImplementation(async () => {
+      order.push('read');
+      return { data: VALID_PAYLOAD, isValid: true };
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      isracard: vi.fn().mockResolvedValue({ getMonthTransactions }),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const gate = vi.fn(async () => {
+      order.push('gate');
+    });
+
+    await scrapeIsracard(CREDS, DATE_FROM, DATE_TO, noop, true, gate);
+
+    expect(order).toEqual(['read', 'gate', 'read', 'gate']);
+    expect(gate).toHaveBeenCalledWith(expect.objectContaining({ Header: VALID_PAYLOAD.Header }));
+  });
+
+  it('stops the scrape, rather than the month, when the gate gives up', async () => {
+    const getMonthTransactions = vi.fn().mockResolvedValue({ data: VALID_PAYLOAD, isValid: true });
+    const close = vi.fn().mockResolvedValue(undefined);
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      isracard: vi.fn().mockResolvedValue({ getMonthTransactions }),
+      close,
+    });
+    const emit = vi.fn();
+
+    await expect(
+      scrapeIsracard(CREDS, DATE_FROM, DATE_TO, emit, true, async () => {
+        throw new Error('blocked');
+      }),
+    ).rejects.toThrow('blocked');
+    expect(getMonthTransactions).toHaveBeenCalledTimes(1);
+    expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'task-month-error' }));
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('does not check a month that failed to read', async () => {
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      isracard: vi.fn().mockResolvedValue({
+        getMonthTransactions: vi
+          .fn()
+          .mockResolvedValueOnce({ data: VALID_PAYLOAD, isValid: false })
+          .mockResolvedValue({ data: VALID_PAYLOAD, isValid: true }),
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const gate = vi.fn(async () => {});
+
+    await scrapeIsracard(CREDS, DATE_FROM, DATE_TO, noop, true, gate);
+
+    expect(gate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('scrapeIsracard — month with no data', () => {
+  it('ends a month the site has nothing for as an error, never left on fetching', async () => {
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      isracard: vi.fn().mockResolvedValue({
+        getMonthTransactions: vi
+          .fn()
+          .mockResolvedValueOnce({ data: VALID_PAYLOAD, isValid: true })
+          .mockResolvedValue({ data: null, isValid: null }),
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const emitted: Array<{ type: string; month?: string; error?: string }> = [];
+    const result = await scrapeIsracard(CREDS, DATE_FROM, new Date('2024-02-15'), msg => emitted.push(msg));
+    const months = [...new Set(emitted.map(m => m.month))];
+
+    expect(result).toHaveLength(1);
+    for (const month of months) {
+      expect(emitted.filter(m => m.month === month).at(-1)!.type).not.toBe('task-month-fetching');
+    }
+    expect(emitted.at(-1)).toMatchObject({ type: 'task-month-error' });
+    expect(emitted.at(-1)!.error).toContain('Isracard returned no data');
+  });
+
+  it('reports a schema failure as an error, not as an empty month', async () => {
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      isracard: vi.fn().mockResolvedValue({
+        getMonthTransactions: vi.fn().mockResolvedValue({
+          data: null,
+          isValid: false,
+          errors: [{ path: ['CardsTransactionsListBean', 'Index0'], message: 'Required' }],
+        }),
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const emitted: Array<{ type: string; error?: string }> = [];
+    await expect(scrapeIsracard(CREDS, DATE_FROM, DATE_TO, msg => emitted.push(msg))).rejects.toThrow(
+      'All months failed to scrape',
+    );
+    expect(emitted.filter(m => m.type === 'task-month-fetched')).toHaveLength(0);
+    expect(emitted.find(m => m.type === 'task-month-error')?.error).toContain(
+      'Invalid Isracard data',
+    );
+    expect(emitted.find(m => m.type === 'task-month-error')?.error).toContain(
+      'CardsTransactionsListBean.Index0: Required',
+    );
+  });
+});

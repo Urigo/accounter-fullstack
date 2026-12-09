@@ -1,0 +1,113 @@
+# Client end-to-end tests
+
+Playwright tests that drive a production build of the client against the real server and a real
+Postgres, from the database all the way to the UI.
+
+Each run:
+
+1. drops and recreates the e2e database (`accounter_e2e` by default), migrates it to the latest
+   migration and seeds it (`seed-database.ts`, data in `data.ts`);
+2. starts the server (`packages/server/dist`) against it, with dev auth (`ALLOW_DEV_AUTH=1`);
+3. builds the client into `dist-e2e` with `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves
+   it with `vite preview`;
+4. runs `*.e2e.ts` in Chromium.
+
+Nothing reads the root `.env` (which may point at production): the database comes from `E2E_*`
+variables or local defaults, it must be local (`assertLocalDatabaseOnly`: `ALLOW_REMOTE_DB` does not
+apply), and its name must end in `_e2e`, since the seed drops it.
+
+## Running locally
+
+Prerequisites: a local Postgres (by default `localhost:5432`, user and password `postgres`), and the
+Chromium Playwright uses (`yarn workspace @accounter/client playwright install chromium`).
+
+Generate and build once, and again after changing the server (any migrated local database works for
+codegen; never the root `.env` one):
+
+```bash
+POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres POSTGRES_PASSWORD=postgres POSTGRES_DB=accounter_test POSTGRES_SSL=0 yarn generate
+```
+
+```bash
+yarn build:tools && yarn workspace @accounter/server build
+```
+
+Then run the suite:
+
+```bash
+yarn test:e2e
+```
+
+Ports 4000 (server) and 4183 (client) must be free: neither server is reused, so a dev server
+pointed at another database can't be picked up by mistake.
+
+Useful while iterating:
+
+- `E2E_SKIP_CLIENT_BUILD=1` serves the last `dist-e2e` build instead of building again (rebuild
+  after changing the client).
+- `yarn test:e2e -g "back and forward"` runs matching tests; `--headed` or `--ui` shows the browser.
+- `E2E_POSTGRES_HOST`, `E2E_POSTGRES_PORT`, `E2E_POSTGRES_USER`, `E2E_POSTGRES_PASSWORD`,
+  `E2E_POSTGRES_DB` point at another local database; `E2E_CLIENT_PORT` moves the client.
+
+## Writing tests
+
+- Name the rows a test expects through `data.ts` (`firstWindows(ACME, 2)`), and wait for them with
+  `expectCharges`.
+- The list loads a window of 30 charges at a time. `scrollToEnd` brings its end into view, which is
+  what loads the next one.
+- Count the list's requests with `trackChargesList`, and call `settle` before asserting a request
+  was _not_ sent (it waits for GraphQL traffic to stay quiet for 500 ms, so it needs
+  `trackChargesList`).
+- The database is seeded once per run. A test that writes must only touch its own data (as the merge
+  test does with the `MERGEABLE` group, and the row-edit tests with `EDITABLE`), and should not be
+  retried (`test.describe.configure({ retries: 0 })`): a retry starts from the changed data.
+- Count the operations an edit sends with `trackOperations` (every GraphQL operation, by name).
+- A charge can be deleted only while nothing is linked to it. List the ones a test deletes under the
+  group's `empty`: they are seeded without a transaction, so a date filter leaves them out.
+- `startHoldingProxy` holds a deferred (`@defer`) response after its first part, for tests that
+  depend on what the user does while it streams.
+
+## Load benchmark
+
+`e2e/bench/all-charges-bench.ts` measures how fast All Charges loads, and compares builds of the
+client. It loads the screen in a fresh browser context once per build per round, alternating the
+order, and reports the median of each metric:
+
+- first rows: the first row of charges is on screen;
+- settled: no GraphQL request has been in flight for a second (the deferred row fields and every
+  lookup the screen makes are in);
+- blocking time: main-thread time beyond 50 ms per task until then;
+- next window on scroll: scrolling to the end of the list until more rows show;
+- GraphQL requests, DOM nodes and JS heap, which are reported but do not fail a comparison.
+
+It reads the page only through what every version of the screen has (table rows and the "Showing N
+of M charges" line), so an older build can run against a newer server.
+
+On every pull request that touches the client, `.github/workflows/client-bench.yml` builds the
+client from the pull request and from its base, serves both against one server and the e2e database,
+and runs 10 rounds with the CPU slowed 4×. The table lands in the job summary. The job fails when a
+gated metric (the first four) is slower by more than 15% and 50 ms, and a one-sided Mann-Whitney
+test over every run says the difference is unlikely to be noise (p < 0.05). The base build runs
+against the pull request's server, so a pull request that removes a field the base client still
+queries fails the benchmark too; that is expected, and the job's other results still say whether the
+screen got slower.
+
+To compare two builds locally, build each with dev auth against the same server, serve each with
+`vite preview` from its own checkout (Vite allows one preview per project folder), and pass them as
+targets:
+
+```bash
+ALLOW_DEV_AUTH=1 DEV_AUTH_USER_ID=00000000-0000-4000-8000-00000000e2e1 GRAPHQL_URL=http://localhost:4000/graphql yarn workspace @accounter/client vite build --outDir dist-bench
+```
+
+```bash
+yarn workspace @accounter/client vite preview --outDir dist-bench --port 4192 --strictPort
+```
+
+```bash
+yarn workspace @accounter/client bench:all-charges --target base=http://localhost:4191 --target head=http://localhost:4192 --compare base,head --cpu-throttle 4 --filter '{"fromAnyDate":"2025-01-01","toAnyDate":"2025-12-31"}'
+```
+
+Without `--filter` (or `--path`) the screen opens its filters dialog and shows no rows. On a busy
+machine, use more rounds (`--rounds 20`): the medians move by a hundred milliseconds or more when
+other work competes for the CPU.

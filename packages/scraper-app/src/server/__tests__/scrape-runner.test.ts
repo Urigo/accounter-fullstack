@@ -103,9 +103,35 @@ describe('task error handling', () => {
       e => e.type === 'task-error' && 'sourceId' in e && e.sourceId === 'src-1',
     );
     expect(taskError).toBeTruthy();
-    expect((taskError as { message: string }).message).toContain('Scraper exploded');
+    // A short single-line message of our own is shown as written; the full error goes along.
+    expect(taskError).toMatchObject({ message: 'Scraper exploded' });
+    expect((taskError as { technical: string }).technical).toMatch(
+      /^Error: Scraper exploded\n\s+at /,
+    );
 
     expect(events.some(e => e.type === 'task-done' && 'sourceId' in e && e.sourceId === 'src-2')).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: 'run-complete', errors: 1 });
+  });
+
+  it('puts a browser failure in plain words and sends its full text for the console', async () => {
+    const events: ServerMessage[] = [];
+    const timeout = new Error(
+      "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('button.next')",
+    );
+    timeout.name = 'TimeoutError';
+    const failing = makeTask('src-1', async () => {
+      throw timeout;
+    });
+
+    await startRun([failing], false, msg => events.push(msg));
+
+    const taskError = events.find(e => e.type === 'task-error') as {
+      message: string;
+      technical: string;
+    };
+    expect(taskError.message).toMatch(/^The website didn't reach the expected page in time\./);
+    expect(taskError.message).not.toContain('locator');
+    expect(taskError.technical).toContain("waiting for locator('button.next')");
     expect(events.at(-1)).toMatchObject({ type: 'run-complete', errors: 1 });
   });
 
@@ -124,6 +150,61 @@ describe('task error handling', () => {
       message: 'uploadPoalimIlsTransactions failed: denied',
       details: 'Code: DB_PERMISSION_DENIED',
     });
+  });
+
+  it('sends the accounts an upload was refused for as not set up', async () => {
+    const events: ServerMessage[] = [];
+    const missingAccounts = {
+      businessId: 'business-1',
+      accounts: [
+        {
+          type: 'CREDIT_CARD' as const,
+          number: '1234',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: ['ILS'],
+          suggestedName: 'Leumi card 1234',
+          reason: 'NOT_SET_UP' as const,
+        },
+      ],
+    };
+    const failing = makeTask('src-1', async () => {
+      throw new UploadError('1 account is not set up', 'Code: ACCOUNT_NOT_SET_UP', {
+        missingAccounts,
+      });
+    });
+
+    await startRun([failing], false, msg => events.push(msg));
+
+    expect(events.find(e => e.type === 'task-error')).toEqual({
+      type: 'task-error',
+      sourceId: 'src-1',
+      message: '1 account is not set up',
+      details: 'Code: ACCOUNT_NOT_SET_UP',
+      missingAccounts,
+    });
+  });
+
+  it('counts what a task uploaded before an upload error failed it', async () => {
+    const events: ServerMessage[] = [];
+    const failing = makeTask('src-1', async () => {
+      const error = new UploadError('1 account is not set up', 'Code: ACCOUNT_NOT_SET_UP');
+      error.partialResult = {
+        inserted: 5,
+        skipped: 2,
+        insertedIds: ['a'],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+      throw error;
+    });
+
+    const record = await startRun([failing, makeTask('src-2')], false, msg => events.push(msg));
+
+    expect(record.totalInserted).toBe(7);
+    expect(record.totalSkipped).toBe(3);
+    expect(record.sources[0]).toMatchObject({ status: 'error', inserted: 5, skipped: 2 });
+    expect(events.find(e => e.type === 'run-complete')).toMatchObject({ totalInserted: 7 });
   });
 
   it('run-complete totals reflect only the successful task', async () => {

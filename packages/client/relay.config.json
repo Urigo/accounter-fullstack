@@ -1,0 +1,24 @@
+{
+  "src": "./src/relay",
+  "schema": "../../schema.graphql",
+  "language": "typescript",
+  "artifactDirectory": "./src/relay/__generated__",
+  "eagerEsModules": true,
+  "excludes": ["**/node_modules/**", "**/__generated__/**", "**/__tests__/**"],
+  "noFutureProofEnums": true,
+  "requireCustomScalarTypes": true,
+  "customScalarTypes": {
+    "UUID": "string",
+    "TimelessDate": {
+      "name": "TimelessDateString",
+      "path": "../../helpers/index.js"
+    },
+    "DateTime": "string",
+    "URL": "string",
+    "BigInt": "string",
+    "CountryCode": "string",
+    "FileScalar": "string",
+    "Rate": "number"
+  },
+  "useImportTypeSyntax": true
+}

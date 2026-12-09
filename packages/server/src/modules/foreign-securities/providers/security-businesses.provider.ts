@@ -18,6 +18,7 @@ import type {
   IInsertSecurityBusinessQuery,
   IInsertSecurityIdentifierQuery,
   IUpdateSecurityBusinessesIsForeignQuery,
+  IUpdateSecurityBusinessIsTradableQuery,
   SecurityBusinessDescriptors,
   SecurityBusinessRow,
   SecurityIdentifierRow,
@@ -83,6 +84,12 @@ const updateSecurityBusinessesIsForeign = sql<IUpdateSecurityBusinessesIsForeign
   UPDATE accounter_schema.businesses_securities
   SET is_foreign = $isForeign!
   WHERE id = ANY($ids!)
+  RETURNING *;`;
+
+const updateSecurityBusinessIsTradable = sql<IUpdateSecurityBusinessIsTradableQuery>`
+  UPDATE accounter_schema.businesses_securities
+  SET is_tradable = $isTradable!
+  WHERE id = $businessId!
   RETURNING *;`;
 
 const insertSecurityIdentifier = sql<IInsertSecurityIdentifierQuery>`
@@ -447,6 +454,42 @@ export class SecurityBusinessesProvider {
       }
       throw error;
     }
+  }
+
+  /**
+   * The security business an execution traded, within its owner: by the bank's own key, then by
+   * ISIN. Null when ingestion has not created one yet.
+   */
+  public async getSecurityBusinessOfExecution(
+    ownerId: string,
+    execution: { security: string; isin: string | null },
+  ): Promise<SecurityBusinessRow | null> {
+    const byKey = await this.getSecurityBusinessByIdentifierLoader.load({
+      ownerId,
+      type: 'POALIM_SECURITY_KEY',
+      value: execution.security,
+    });
+    if (byKey || !execution.isin) {
+      return byKey;
+    }
+    return this.getSecurityBusinessByIdentifierLoader.load({
+      ownerId,
+      type: 'ISIN',
+      value: execution.isin,
+    });
+  }
+
+  /**
+   * Marks a security tradable (סחיר) or not, which picks which of its securities account's tax
+   * categories its holding is booked to. Ledgers already stored are left as they are.
+   */
+  public async updateIsTradable(
+    businessId: string,
+    isTradable: boolean,
+  ): Promise<SecurityBusinessRow | null> {
+    const [row] = await updateSecurityBusinessIsTradable.run({ businessId, isTradable }, this.db);
+    this.clearCache();
+    return row ?? null;
   }
 
   public async linkIdentifier(

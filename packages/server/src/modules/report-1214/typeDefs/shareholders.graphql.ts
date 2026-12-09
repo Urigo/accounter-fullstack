@@ -1,0 +1,100 @@
+import { gql } from 'graphql-modules';
+
+// The `@requiresAnyRole` role lists below must match REPORT_1214_ROLES (helpers/owner.helper.ts),
+// which also gates an explicit `ownerId` by the caller's role in that business.
+export default gql`
+  extend type Query {
+    " The owner's shareholders for a tax year (form 1214 records 1020), in report order. Shareholders are stored per year: a year nothing was saved for gives an empty list "
+    shareholders(
+      " the company; the request's active business when omitted. An explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID
+      " the tax year, 2000 to 2100 "
+      year: Int!
+    ): [Shareholder!]! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  extend type Mutation {
+    " Replaces the owner's shareholders for a tax year with the given list, in that order. The year's stored shareholders that are not in the list are deleted, and every row gets a new ID; the replacement is one transaction. Other years are not touched "
+    setShareholders(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
+      ownerId: UUID
+      " the tax year, 2000 to 2100 "
+      year: Int!
+      " the year's complete list, at most 99 rows; an empty list clears the year. ID numbers must be unique within the list, except the two placeholder numbers "
+      shareholders: [ShareholderInput!]!
+    ): [Shareholder!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Copies the owner's shareholders of one tax year into another year that has none yet. Fails with code SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY when the target year already has shareholders (use setShareholders to replace them). Returns the new rows of the target year, an empty list when the source year has none "
+    copyShareholdersFromYear(
+      " the company; the request's active business when omitted. An explicit one must be the active business, otherwise the call is refused: switch the active business first "
+      ownerId: UUID
+      " the tax year to copy from, 2000 to 2100 "
+      fromYear: Int!
+      " the tax year to copy into, 2000 to 2100; must differ from fromYear "
+      toYear: Int!
+    ): [Shareholder!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+  }
+
+  " A shareholder of the owner company in a tax year (form 1214 record 1020) "
+  type Shareholder {
+    " ID of the stored row; it changes whenever the year's list is replaced "
+    id: UUID!
+    " the tax year the row belongs to "
+    year: Int!
+    " Israeli ID or company number, zero-padded to 9 digits; 999999964 / 999999998 are shared placeholders "
+    idNumber: String!
+    " Full name "
+    fullName: String!
+    " Whether the shareholder is a controlling shareholder "
+    isControllingShareholder: Boolean!
+    " Rights to dividends, percent (0-100) "
+    dividendRightsPercent: Float
+    " Voting rights, percent (0-100) "
+    votingRightsPercent: Float
+    " Other rights, percent (0-100) "
+    otherRightsPercent: Float
+    " Whether the shareholder is a material shareholder "
+    isMaterialShareholder: Boolean
+    " Salary paid in months 1-9 of the year, ILS "
+    salaryMonths1To9: Float
+    " Salary paid in months 10-12 of the year, ILS "
+    salaryMonths10To12: Float
+    " Other payments to the shareholder, ILS "
+    otherPayments: Float
+    " ID of the shareholder's own business in the owner's books, when linked "
+    businessId: UUID
+    " The shareholder's own business in the owner's books, when linked "
+    business: Business
+  }
+
+  " A shareholder row to store; the list order is the report order (at most 99 rows) "
+  input ShareholderInput {
+    " Israeli ID or company number, 1-9 digits (zero-padded to 9 on save); 999999964 (not registered in Israel) and 999999998 (public holding) may repeat "
+    idNumber: String!
+    " Full name, at most 200 characters (trimmed) "
+    fullName: String!
+    " Whether the shareholder is a controlling shareholder "
+    isControllingShareholder: Boolean!
+    " Rights to dividends, percent (0-100, at most 4 decimals) "
+    dividendRightsPercent: Float
+    " Voting rights, percent (0-100, at most 4 decimals) "
+    votingRightsPercent: Float
+    " Other rights, percent (0-100, at most 4 decimals) "
+    otherRightsPercent: Float
+    " Whether the shareholder is a material shareholder "
+    isMaterialShareholder: Boolean
+    " Salary paid in months 1-9 of the year, ILS "
+    salaryMonths1To9: Float
+    " Salary paid in months 10-12 of the year, ILS "
+    salaryMonths10To12: Float
+    " Other payments to the shareholder, ILS "
+    otherPayments: Float
+    " Optional link to the shareholder's own business, which must belong to the owner "
+    businessId: UUID
+  }
+`;

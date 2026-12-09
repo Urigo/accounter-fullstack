@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
@@ -13,7 +14,10 @@ export const financialEntitiesResolvers: FinancialEntitiesModule.Resolvers &
         .get(FinancialEntitiesProvider)
         .getFinancialEntityByIdLoader.load(id);
       if (!dbFe) {
-        throw new Error(`Financial entity ID="${id}" not found`);
+        // A GraphQLError reaches the client as is; a plain Error is masked as `Unexpected error.`
+        throw new GraphQLError(`Financial entity ID="${id}" not found`, {
+          extensions: { code: 'NOT_FOUND' },
+        });
       }
 
       return dbFe;
@@ -104,6 +108,13 @@ export const financialEntitiesResolvers: FinancialEntitiesModule.Resolvers &
     ...commonDocumentsFields,
   },
   LedgerRecord: {
+    creditAccount1: ledgerCounterparty('CreditAccount1'),
+    creditAccount2: ledgerCounterparty('CreditAccount2'),
+    debitAccount1: ledgerCounterparty('DebitAccount1'),
+    debitAccount2: ledgerCounterparty('DebitAccount2'),
+  },
+  // A proposed record is the same row shape as a stored one, so its accounts resolve alike.
+  ProposedLedgerRecord: {
     creditAccount1: ledgerCounterparty('CreditAccount1'),
     creditAccount2: ledgerCounterparty('CreditAccount2'),
     debitAccount1: ledgerCounterparty('DebitAccount1'),

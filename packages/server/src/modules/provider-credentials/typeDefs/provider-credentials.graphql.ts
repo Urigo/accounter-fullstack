@@ -20,6 +20,22 @@ export default gql`
     businessId: UUID
     "The business entity that represents the provider in the books, if set"
     business: Business
+    "The id of the asset tax category prepaid credits bought from the provider are held in, if set"
+    prepaidCreditsTaxCategoryId: UUID
+    "The asset tax category prepaid credits bought from the provider are held in, if set"
+    prepaidCreditsTaxCategory: TaxCategory
+    "The id of the tax category of the provider's fees, if set"
+    feesTaxCategoryId: UUID
+    "The tax category of the provider's fees, which prepaid credits are bought as fees paid in advance of, if set"
+    feesTaxCategory: TaxCategory
+  }
+
+  "The tax categories a provider's document sync books to. A field left out keeps its value; null clears it"
+  input ProviderTaxCategoriesInput {
+    "The asset tax category prepaid credits bought from the provider are held in"
+    prepaidCreditsTaxCategoryId: UUID
+    "The tax category of the provider's fees, which prepaid credits are bought as fees paid in advance of"
+    feesTaxCategoryId: UUID
   }
 
   "Result returned after successfully saving provider credentials"
@@ -49,6 +65,7 @@ export default gql`
   union DeleteProviderCredentialsResult = ProviderCredentialDeleteResult | CommonError
 
   extend type Query {
+    "The third-party providers (Green Invoice, Deel) the current business has credentials saved for, with the business and tax categories each is booked to. A provider without saved credentials is not listed, and the secrets themselves are never returned"
     providerCredentials: [ProviderCredentialStatus!]!
       @requiresAuth
       @requiresRole(role: "business_owner")
@@ -69,6 +86,11 @@ export default gql`
     setProviderBusiness(provider: ProviderKey!, businessId: UUID): SetProviderCredentialsResult!
       @requiresAuth
       @requiresRole(role: "business_owner")
+    "Set the tax categories a connected provider's document sync books to; a category not set is not booked"
+    setProviderTaxCategories(
+      provider: ProviderKey!
+      taxCategories: ProviderTaxCategoriesInput!
+    ): SetProviderCredentialsResult! @requiresAuth @requiresRole(role: "business_owner")
   }
 
   extend type Mutation {

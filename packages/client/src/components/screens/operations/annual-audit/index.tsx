@@ -12,6 +12,7 @@ import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Progress } from '../../../ui/progress.js';
 // Import step components
+import { auditLinkAction } from './audit-links.js';
 import { Step01ValidateCharges } from './step-01-validate-charges/index.js';
 import { Step02LedgerChanges } from './step-02-ledger-changes/index.js';
 import { Step03OpeningBalance } from './step-03-opening-balance/index.js';
@@ -23,6 +24,7 @@ import { Step10ExportTrialBalance } from './step-10-export-trial-balance/index.j
 import { Step11DepreciationReport } from './step-11-depreciation-report/index.js';
 import { Step13TaxReport } from './step-13-tax-report/index.js';
 import { Step14TaxComplianceReport } from './step-14-tax-compliance-report/index.js';
+import { Step18Form1214 } from './step-18-form-1214/index.js';
 import type { StepStatus } from './step-base.js';
 import { SimpleStep } from './step-simple.js';
 import { isLoadingStepStatuses } from './step-statuses-loading.js';
@@ -258,8 +260,9 @@ export const AnnualAuditFlow = (): ReactNode => {
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                { label: 'Manage Shareholders', href: '/shareholders/manage' },
-                { label: 'Import Data', href: '/shareholders/import' },
+                auditLinkAction('MANAGE_SHAREHOLDERS', 'Manage Shareholders', year, {
+                  openInNewTab: true,
+                }),
               ]}
             />
 
@@ -343,7 +346,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[{ label: 'Generate Reports', href: '/reports/financial' }]}
+              actions={[auditLinkAction('FINANCIAL_REPORTS', 'Generate Reports', year)]}
             />
 
             <Step13TaxReport
@@ -373,8 +376,8 @@ export const AnnualAuditFlow = (): ReactNode => {
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                { label: 'Generate 973', href: '/reports/973' },
-                { label: 'Generate 901א', href: '/reports/901a' },
+                auditLinkAction('FORM_973', 'Generate 973', year),
+                auditLinkAction('FORM_901A', 'Generate 901א', year),
               ]}
             />
 
@@ -384,9 +387,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[
-                { label: 'Generate 6111', href: `${ROUTES.REPORTS.SHAAM_6111}?year=${year}` },
-              ]}
+              actions={[auditLinkAction('SHAAM_6111', 'Generate 6111', year)]}
             />
 
             <SimpleStep
@@ -395,16 +396,17 @@ export const AnnualAuditFlow = (): ReactNode => {
               icon={<FileText className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[{ label: 'Generate Dividend Report', href: '/reports/dividend-1214b' }]}
+              actions={[auditLinkAction('DIVIDEND_1214B', 'Generate Dividend Report', year)]}
             />
 
-            <SimpleStep
+            <Step18Form1214
               id="18"
               title="Generate 1214 Report"
               icon={<FileText className="h-4 w-4" />}
+              year={year}
+              adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[{ label: 'Generate 1214', href: '/reports/1214' }]}
             />
 
             <SimpleStep
@@ -414,7 +416,7 @@ export const AnnualAuditFlow = (): ReactNode => {
               icon={<Calculator className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[{ label: 'Compare Expenses', href: '/tax/compare-expenses' }]}
+              actions={[auditLinkAction('COMPARE_TAX_EXPENSES', 'Compare Expenses', year)]}
             />
 
             <SimpleStep
@@ -425,8 +427,8 @@ export const AnnualAuditFlow = (): ReactNode => {
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                { label: 'Prepare Documents', href: '/signing/prepare' },
-                { label: 'Digital Signing', href: '/signing/digital' },
+                auditLinkAction('SIGNING_PREPARE', 'Prepare Documents', year),
+                auditLinkAction('SIGNING_DIGITAL', 'Digital Signing', year),
               ]}
             />
 
@@ -438,8 +440,8 @@ export const AnnualAuditFlow = (): ReactNode => {
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
               actions={[
-                { label: 'Prepare Filing', href: '/filing/prepare' },
-                { label: 'Submit Report', href: '/filing/submit' },
+                auditLinkAction('FILING_PREPARE', 'Prepare Filing', year),
+                auditLinkAction('FILING_SUBMIT', 'Submit Report', year),
               ]}
             />
           </div>

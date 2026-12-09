@@ -11,6 +11,7 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { autoLinkCreditCardStatements } from '../../../transactions/helpers/link-creditcard-statements.helper.js';
 import { CreditCardStatementsProvider } from '../../../transactions/providers/creditcard-statements.provider.js';
+import { ScraperAccountSetupProvider } from '../account-setup.provider.js';
 import { OtsarHahayalScraperIngestionProvider } from '../otsar-hahayal-scraper-ingestion.provider.js';
 
 /**
@@ -74,7 +75,12 @@ function createIngestionProvider(beforeClaim?: () => Promise<unknown>) {
       return query(text, params);
     });
   }
-  return new OtsarHahayalScraperIngestionProvider(db, createAuthContextProvider(OWNER_ID));
+  const auth = createAuthContextProvider(OWNER_ID);
+  return new OtsarHahayalScraperIngestionProvider(
+    db,
+    auth,
+    new ScraperAccountSetupProvider(db, auth),
+  );
 }
 
 /** A raw row written by someone else, committed, with triggers off */
@@ -169,6 +175,15 @@ async function createAccount(type: 'BANK_ACCOUNT' | 'CREDIT_CARD', accountNumber
      VALUES ($1, $2, 'BUSINESS', $3, $4, $3)`,
     [id, accountNumber, OWNER_ID, type],
   );
+  if (type === 'BANK_ACCOUNT') {
+    // ingestion refuses a bank account without its bank details (Otsar Hahayal is bank 14);
+    // they go with the account when it is deleted
+    await pool.query(
+      `INSERT INTO accounter_schema.financial_bank_accounts (id, bank_number, branch_number, owner_id)
+       VALUES ($1, 14, 101, $2)`,
+      [id, OWNER_ID],
+    );
+  }
   created.accountIds.push(id);
   return id;
 }

@@ -12,6 +12,7 @@
  */
 import {
   BALANCE_SHEET_CODE_NAMES,
+  isValidIsraeliID,
   PROFIT_LOSS_CODE_NAMES,
   SECTION_1_1,
   SECTION_1_4,
@@ -50,12 +51,14 @@ export type Shaam6111Entry = {
   label: string;
 };
 
-export type Shaam6111IssueSeverity = 'ERROR' | 'WARNING';
+export type Shaam6111IssueSeverity = 'ERROR' | 'WARNING' | 'INFO';
 
 export type Shaam6111Issue = {
   severity: Shaam6111IssueSeverity;
   message: string;
   path?: string | null;
+  /** Stable rule ID, for the issues that have one (`accounter.*`). */
+  ruleId?: string | null;
 };
 
 type LedgerRecordAmounts = {
@@ -315,6 +318,9 @@ function leafAmounts(
   return rounded;
 }
 
+/** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
+export const SHAAM6111_MISSING_VAT_NUMBER_MESSAGE = 'Business does not have a VAT number';
+
 /**
  * The most a total can differ from the rounded total of its unrounded parts when it is summed from
  * `lineCount` lines that were each rounded to the shekel: half a shekel per line, plus the half
@@ -558,4 +564,26 @@ export function fileEntries<T extends { code: number; amount: number }>(
 export function isCorporateRegistrationNumber(registrationNumber?: string | null): boolean {
   const normalized = registrationNumber?.trim() ?? '';
   return /^5\d{8}$/.test(normalized) && !normalized.startsWith('55');
+}
+
+/**
+ * The business's withholding tax (ניכויים) file number, as the 6111 and 1214 reports read it from
+ * the admin business: the first of `company_tax_id` and `tax_nikuim_pinkas_number` that is set
+ * (trimmed), is a valid Israeli ID and is not the company's own number (`vatNumber`, also
+ * trimmed), since the withholding file is a separate 9-digit file. `undefined` when none qualifies.
+ */
+export function selectWithholdingTaxFileNumber(
+  adminBusiness:
+    | {
+        company_tax_id?: string | null;
+        tax_nikuim_pinkas_number?: string | null;
+      }
+    | null
+    | undefined,
+  vatNumber: string | null | undefined,
+): string | undefined {
+  const ownNumber = vatNumber?.trim();
+  return [adminBusiness?.company_tax_id, adminBusiness?.tax_nikuim_pinkas_number]
+    .map(id => id?.trim())
+    .find(id => !!id && id !== ownNumber && isValidIsraeliID(id));
 }

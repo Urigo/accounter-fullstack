@@ -2,14 +2,20 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    uniformFormat(fromDate: TimelessDate!, toDate: TimelessDate!): UniformFormat
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Uniform format files (קבצים במבנה אחיד, the Israeli Tax Authority's standard export of computerized books) of the request's business for a period: its accounts and its journal entries, taken from the ledger records whose invoice date is in the period. Documents and inventory are not included. Fails when the business has no VAT number or when the generated files do not pass the format validation; never returns null "
+    uniformFormat(
+      " first invoice date to include (YYYY-MM-DD) "
+      fromDate: TimelessDate!
+      " last invoice date to include (YYYY-MM-DD), inclusive "
+      toDate: TimelessDate!
+    ): UniformFormat @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
-  " result type for uniformFormat "
+  " the two files of a uniform format export, as text "
   type UniformFormat {
+    " content of the BKMVDATA.TXT file: the account and journal entry records "
     bkmvdata: FileScalar!
+    " content of the INI.TXT file that describes the export "
     ini: FileScalar!
   }
 `;

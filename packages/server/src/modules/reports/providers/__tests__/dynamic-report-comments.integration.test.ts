@@ -188,6 +188,7 @@ function buildCommentsSchema(): GraphQLSchema {
   const base = gql.parse(`
     directive @requiresAuth on FIELD_DEFINITION
     directive @requiresAnyRole(roles: [String!]!) on FIELD_DEFINITION
+    directive @agent(destructive: Boolean! = false, external: Boolean! = false) on FIELD_DEFINITION
     scalar UUID
     scalar DateTime
     scalar TimelessDate

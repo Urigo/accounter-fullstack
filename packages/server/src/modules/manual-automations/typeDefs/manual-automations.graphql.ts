@@ -2,8 +2,22 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Mutation {
-    " run all manual automation steps in order. Select its events with @stream to get every change as it happens "
+    " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, fill missing credit card debit dates, link bank debits of credit card bills to the card statements they pay, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
     runManualAutomations: ManualAutomationsRun! @requiresAuth @requiresRole(role: "business_owner")
+    " stop offering this bank address for the business in later runs; a different address from the bank is still offered "
+    ignoreBusinessAddressSuggestion(
+      businessId: UUID!
+      address: BusinessAddressDetailsInput!
+    ): Boolean! @requiresAuth @requiresRole(role: "business_owner")
+  }
+
+  " an address as a business has it or as a transfer order gives it "
+  input BusinessAddressDetailsInput {
+    address: String
+    city: String
+    zipCode: String
+    " three-letter country code "
+    country: String
   }
 
   " result of a manual automations run (@stream is not allowed on root mutation fields, hence the wrapper) "
@@ -20,22 +34,43 @@ export default gql`
     | CreditcardDebitDateFilled
     | CreditcardStatementsLinked
     | DeelChargeSynced
+    | TransferOrderCounterpartyAssigned
+    | BusinessDetailsFilledFromTransferOrder
+    | BusinessDetailsOverrideProposed
 
   " manual automation steps, in execution order "
   enum ManualAutomationStep {
+    " mark as a fee each foreign-currency transaction of 30 or less (in its own currency) whose bank description marks a foreign currency transfer and whose reference is shared with another transaction "
     FLAG_FOREIGN_FEES
+    " merge charges whose transactions share one bank reference into a single charge "
     MERGE_CHARGES_BY_REFERENCE
+    " merge each charge that holds only a SWIFT fee into the charge of its transfer "
+    MERGE_SWIFT_CHARGES
+    " link bank transfer orders to their transactions, and give each transaction without a counterparty the business its beneficiary is "
+    ASSIGN_TRANSFER_ORDER_COUNTERPARTIES
+    " merge the charges of the invoices a bank transfer names in its reference or payment details into the charge of the transfer, when they add up to the amount sent "
+    MERGE_TRANSFER_ORDER_DOCUMENTS
+    " fill the empty address and placeholder country of counterparty businesses from the transfer orders that paid them, and propose the bank's details where the business has different ones "
+    FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
+    " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
+    " link each unlinked bank debit to the card statement(s) it pays when the card is identified or the amount matches without doubt; also links the history the first time it runs. An approved charge whose booking a link changes is flagged for accountant review again "
     LINK_CREDITCARD_STATEMENTS
+    " pull the business's Deel invoices into charges, creating a charge where needed. Calls the Deel API "
     FETCH_DEEL_DOCUMENTS
+    " merge each charge that holds a Deel payment receipt with the charge of the bank transfer that paid it "
+    MERGE_DEEL_PAYMENT_CHARGES
   }
 
   " manual automation step state "
   enum ManualAutomationStepState {
+    " the step has started "
     RUNNING
+    " the step finished with no errors "
     SUCCEEDED
     " the step finished, but some of its items failed (see errors) "
     COMPLETED_WITH_ERRORS
+    " the step stopped on an error (see errors); the steps after it are SKIPPED "
     FAILED
     " not executed, because a previous step failed "
     SKIPPED
@@ -49,16 +84,19 @@ export default gql`
     state: ManualAutomationStepState!
     " number of changes made by the step, set once the step is done "
     affectedCount: Int
+    " error messages of the step; null when there are none "
     errors: [String!]
   }
 
   " a transaction flagged as a fee by the manual automations "
   type ForeignFeeTransactionFlagged {
+    " the transaction that is now marked as a fee "
     transaction: Transaction!
   }
 
-  " charges merged by the manual automations, based on shared transaction reference "
+  " charges merged by the manual automations: by shared transaction reference, a SWIFT fee charge into its transfer charge, or a bank transfer charge into the Deel payment charge it paid "
   type ChargesMergedByReference {
+    " the shared transaction reference, the SWIFT reference, or the Deel payment ID "
     reference: String!
     " the charge that was kept, and now holds the merged charges' data "
     baseCharge: Charge!
@@ -69,6 +107,7 @@ export default gql`
   " snapshot of a charge that was merged into another charge (and deleted) "
   type MergedChargeSnapshot {
     id: UUID!
+    " the charge's user description, else the source description of one of its transactions "
     description: String
     " earliest event date of the charge's matched transactions "
     date: TimelessDate
@@ -79,13 +118,17 @@ export default gql`
   " a credit card transaction whose missing debit date was filled by the manual automations "
   type CreditcardDebitDateFilled {
     transaction: Transaction!
+    " the debit date that was set as the transaction's debit date override "
     debitDate: TimelessDate!
   }
 
   " a bank card debit the manual automations linked to the card statement(s) it settles "
   type CreditcardStatementsLinked {
+    " the bank debit that was linked "
     bankTransaction: Transaction!
+    " how it was matched: the card identified in the bank row (REFERENCE) or the amount (AMOUNT) "
     method: CreditCardStatementLinkMethod!
+    " the card statements it was linked to "
     statements: [CreditCardStatement!]!
     " the debit's charge, when the link changed how an approved charge is booked and re-flagged it for accountant review "
     degradedCharge: Charge
@@ -98,5 +141,57 @@ export default gql`
     isNew: Boolean!
     " number of Deel invoices recorded on the charge by this run "
     invoiceCount: Int!
+  }
+
+  " why a transfer order beneficiary was matched to a business "
+  enum TransferOrderMatchReason {
+    " the saved beneficiary the transfer was sent to is set to this business "
+    SAVED_BENEFICIARY
+    " an earlier transfer to the same beneficiary account (IBAN) had this counterparty "
+    ACCOUNT_HISTORY
+    " an earlier transfer to the same saved beneficiary had this counterparty "
+    SAVED_BENEFICIARY_HISTORY
+    " an earlier transfer to a beneficiary of the same name had this counterparty "
+    NAME_HISTORY
+    " the business name is the beneficiary name "
+    NAME
+    " a business suggestion phrase is in the beneficiary name "
+    PHRASE
+  }
+
+  " a transaction that got its counterparty from the beneficiary of its bank transfer order "
+  type TransferOrderCounterpartyAssigned {
+    transaction: Transaction!
+    counterparty: FinancialEntity!
+    " the beneficiary name on the transfer order "
+    beneficiaryName: String!
+    reason: TransferOrderMatchReason!
+  }
+
+  " a business whose empty address, or placeholder country, was filled from a bank transfer order that paid it "
+  type BusinessDetailsFilledFromTransferOrder {
+    business: FinancialEntity!
+    address: String
+    city: String
+    zipCode: String
+    country: String
+  }
+
+  " a business whose address or country differs from the latest bank transfer order that paid it. Nothing was changed: the bank's details wait for a person to confirm them "
+  type BusinessDetailsOverrideProposed {
+    business: FinancialEntity!
+    " the business the counterparty is set up under, for the update that applies the proposal "
+    ownerId: UUID!
+    current: BusinessAddressDetails!
+    proposed: BusinessAddressDetails!
+  }
+
+  " the address parts of a business, as the business has them or as a transfer order gives them "
+  type BusinessAddressDetails {
+    address: String
+    city: String
+    zipCode: String
+    " three-letter country code "
+    country: String
   }
 `;

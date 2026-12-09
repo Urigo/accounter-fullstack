@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { ChangePill } from '../../components/change-pill.js';
 import { SkeletonRow } from '../../components/skeleton.js';
 import { useVaultChanges } from '../../contexts/vault-context.js';
-import { createSource, deleteSource, getSources, updateSource } from '../../lib/api.js';
+import { ApiError, createSource, deleteSource, getSources, updateSource } from '../../lib/api.js';
 import { changeFor } from '../../lib/change-labels.js';
 import { SourceForm } from './source-forms.js';
 import {
@@ -17,6 +17,13 @@ type DialogState =
   | { mode: 'edit'; source: SourceConfig }
   | { mode: 'confirm-delete'; source: SourceConfig }
   | null;
+
+/** A save the server refused with a reason (a 400 whose error is a string) shows that reason. */
+function saveErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError && error.status === 400 && !error.message.startsWith('HTTP ')
+    ? error.message
+    : fallback;
+}
 
 export function SourcesTab(): ReactElement {
   const changes = useVaultChanges();
@@ -50,8 +57,8 @@ export function SourcesTab(): ReactElement {
       });
       setSources(list);
       setDialog(null);
-    } catch {
-      setError('Failed to add source');
+    } catch (e) {
+      setError(saveErrorMessage(e, 'Failed to add source'));
     }
   }
 
@@ -61,8 +68,8 @@ export function SourcesTab(): ReactElement {
       const list = await updateSource<SourceConfig>(source.id, data);
       setSources(list);
       setDialog(null);
-    } catch {
-      setError('Failed to update source');
+    } catch (e) {
+      setError(saveErrorMessage(e, 'Failed to update source'));
     }
   }
 

@@ -11,7 +11,12 @@ import type {
   ToolObservation,
   ToolResult,
 } from './registry.js';
-import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './scope-input.js';
+import {
+  CONFIRM_DESCRIPTION_SUFFIX,
+  confirmInput,
+  WRITE_SCOPE_DESCRIPTION_SUFFIX,
+  writeTargetBusinessIdInput,
+} from './scope-input.js';
 import { EMPTY_UUID } from './transactions-write.js';
 
 /**
@@ -27,7 +32,10 @@ import { EMPTY_UUID } from './transactions-write.js';
  *
  * Upstream `updateDocument` deletes the former charge when a move (onto a real
  * charge or an EMPTY_UUID unlink) leaves it with no transactions, documents or
- * misc expenses, and reports it as `deletedChargeId`.
+ * misc expenses, and reports it as `deletedChargeId`. This tool's requests
+ * declare an agent client, and upstream refuses an agent a move that would
+ * empty a charge, so a move reports none. A delete can still report one: it
+ * is confirmed as a whole (`confirm`).
  */
 
 export const UPDATE_DOCUMENT_TOOL_NAME = 'accounter_update_document';
@@ -67,8 +75,8 @@ const updateDocumentInput = z.object({
     .describe(
       'Move the document onto this charge — typically the one holding the bank or card ' +
         `transaction it documents. Pass the all-zero UUID (${EMPTY_UUID}) to unlink the document ` +
-        'into a new charge of its own. Either way, upstream deletes the former charge when the ' +
-        'move left it empty and reports it as `deletedChargeId`.',
+        'into a new charge of its own. A move that would leave the former charge empty is ' +
+        'refused: merge the two charges with `accounter_merge_charges` instead.',
     ),
   creditorId: z
     .string()
@@ -117,6 +125,7 @@ type UpdateDocumentInput = z.infer<typeof updateDocumentInput>;
 const deleteDocumentInput = z.object({
   memberBusinessId: writeTargetBusinessIdInput,
   documentId: z.string().min(1).describe('The document to delete.'),
+  confirm: confirmInput,
 });
 type DeleteDocumentInput = z.infer<typeof deleteDocumentInput>;
 
@@ -133,6 +142,46 @@ const UPDATE_DOCUMENT_MUTATION = /* GraphQL */ `
             id
           }
           ... on FinancialDocument {
+            serialNumber
+            date
+            amount {
+              raw
+              currency
+            }
+            vat {
+              raw
+              currency
+            }
+            creditor {
+              id
+              name
+            }
+            debtor {
+              id
+              name
+            }
+          }
+          ... on Unprocessed {
+            serialNumber
+            date
+            amount {
+              raw
+              currency
+            }
+            vat {
+              raw
+              currency
+            }
+            creditor {
+              id
+              name
+            }
+            debtor {
+              id
+              name
+            }
+          }
+          ... on OtherDocument {
             serialNumber
             date
             amount {
@@ -267,7 +316,7 @@ async function deleteDocumentHandler(
 ): Promise<ToolResult> {
   const data = await context.client.mutate<McpDeleteDocumentMutation>(
     { query: DELETE_DOCUMENT_MUTATION, variables: { documentId: input.documentId } },
-    context.upstream,
+    { ...context.upstream, confirm: input.confirm },
   );
 
   const result = data.deleteDocument;
@@ -315,8 +364,9 @@ export const updateDocumentTool: ToolDefinition<typeof updateDocumentInput> = {
   name: UPDATE_DOCUMENT_TOOL_NAME,
   description:
     'Edit an existing document or move it to another charge: set `chargeId` to attach a receipt ' +
-    'to the charge holding the card or bank row it documents — upstream then deletes the former ' +
-    'charge if the move left it empty, reported as `deletedChargeId`. `creditorId` / `debtorId` ' +
+    'to the charge holding the card or bank row it documents. A move that would leave the former ' +
+    'charge empty is refused, since the empty charge would be deleted: merge the two charges ' +
+    'with `accounter_merge_charges` instead. `creditorId` / `debtorId` ' +
     'correct the businesses the extractor read off it, which is also what sets the charge’s ' +
     'counterparty on the document side. `documentType`, `serialNumber`, `date`, `amount`, `vat` (a number in the document’s ' +
     'currency) and `description` fix extracted values. Only the fields you pass change. The echo ' +
@@ -346,6 +396,8 @@ export const deleteDocumentTool: ToolDefinition<typeof deleteDocumentInput> = {
     'first, and prefer `accounter_update_document` when the document is real but in the wrong ' +
     'place. The echo under `documents` names the deleted id, alongside `documentId`, `chargeId` ' +
     'and `deletedChargeId`. ' +
+    CONFIRM_DESCRIPTION_SUFFIX +
+    ' ' +
     writeResultDescription('documents') +
     ' ' +
     WRITE_SCOPE_DESCRIPTION_SUFFIX,

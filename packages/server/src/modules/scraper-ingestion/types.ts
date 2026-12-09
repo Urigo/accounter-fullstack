@@ -23,10 +23,33 @@ export type {
   IUploadOtsarHahayalForeignTransactionsParams,
   IUploadOtsarHahayalForeignTransactionsResult,
   IUploadOtsarHahayalForeignTransactionsQuery,
-  IFetchOtsarHahayalCreditCardByKeysParams,
-  IFetchOtsarHahayalCreditCardByKeysResult,
-  IFetchOtsarHahayalCreditCardByKeysQuery,
+  IFetchOtsarHahayalCreditCardByIdsParams,
+  IFetchOtsarHahayalCreditCardByIdsResult,
+  IFetchOtsarHahayalCreditCardByIdsQuery,
+  IFetchOtsarHahayalCreditCardByStatementsParams,
+  IFetchOtsarHahayalCreditCardByStatementsResult,
+  IFetchOtsarHahayalCreditCardByStatementsQuery,
+  IUpdateOtsarHahayalCreditCardRestatementParams,
+  IUpdateOtsarHahayalCreditCardRestatementResult,
+  IUpdateOtsarHahayalCreditCardRestatementQuery,
+  IGetChargeIdsByOtsarHahayalCreditCardIdsParams,
+  IGetChargeIdsByOtsarHahayalCreditCardIdsResult,
+  IGetChargeIdsByOtsarHahayalCreditCardIdsQuery,
   IUploadOtsarHahayalCreditCardTransactionsParams,
   IUploadOtsarHahayalCreditCardTransactionsResult,
   IUploadOtsarHahayalCreditCardTransactionsQuery,
 } from './__generated__/otsar-hahayal-scraper-ingestion.types.js';
+export type * from './__generated__/leumi-scraper-ingestion.types.js';
+export type {
+  IFetchPayoneerTransactionsByKeysParams,
+  IFetchPayoneerTransactionsByKeysResult,
+  IFetchPayoneerTransactionsByKeysQuery,
+  IUploadPayoneerTransactionsParams,
+  IUploadPayoneerTransactionsResult,
+  IUploadPayoneerTransactionsQuery,
+} from './__generated__/payoneer-scraper-ingestion.types.js';
+export type {
+  IGetScraperUploadAccountsParams,
+  IGetScraperUploadAccountsResult,
+  IGetScraperUploadAccountsQuery,
+} from './__generated__/account-setup.types.js';

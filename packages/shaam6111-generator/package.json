@@ -34,6 +34,20 @@
         "default": "./dist/esm/index.js"
       }
     },
+    "./code-names": {
+      "require": {
+        "types": "./dist/typings/code-names.d.cts",
+        "default": "./dist/cjs/code-names.js"
+      },
+      "import": {
+        "types": "./dist/typings/code-names.d.ts",
+        "default": "./dist/esm/code-names.js"
+      },
+      "default": {
+        "types": "./dist/typings/code-names.d.ts",
+        "default": "./dist/esm/code-names.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "typings": "dist/typings/index.d.ts",
@@ -58,7 +72,7 @@
   },
   "devDependencies": {
     "bob-the-bundler": "7.0.1",
-    "eslint": "10.15.0",
+    "eslint": "10.16.0",
     "vitest": "5.1.1"
   },
   "publishConfig": {

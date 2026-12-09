@@ -117,7 +117,17 @@ function alwaysNull(field: string) {
 /** Answers to the bank's yes/no flags. */
 const HEBREW_YES_NO = ['כן', 'לא'] as const;
 
-const TRANSACTION_TYPES = ['קניה', 'מכירה', 'תשלומים ואירועי חברה', 'העברות'] as const;
+const OTHER_TRANSACTION_TYPE = 'אחר';
+
+const TRANSACTION_TYPES = [
+  'קניה',
+  'מכירה',
+  'תשלומים ואירועי חברה',
+  'העברות',
+  // The bank's catch-all bucket ("other"). It can hold a plain buy (seen on a
+  // TASE share), so it says nothing about TradeType; see the cross-field check.
+  OTHER_TRANSACTION_TYPE,
+] as const;
 
 const TRADE_TYPES = [
   'קניה',
@@ -164,23 +174,27 @@ const CURRENCIES = [
 ] as const;
 
 const SECURITY_GROUPS = [
+  'מניות', // TASE-listed shares
   'מניות ניע"ז',
   'אג"ח ממשלתי ניע"ז',
   'אג"ח קונצרני ניע"ז',
   'תעודת סל ETF ניע"ז',
+  'תעודות סל מניתיות', // TASE equity ETFs; "מניתיות" is the bank's spelling
   'קרן נאמנות',
   'קרנות נאמנות זרות',
 ] as const;
 
-/** Only tradable securities were observed; see the message on the enum. */
-const TRADABILITY = ['סחיר'] as const;
+const TRADABILITY = ['סחיר', 'לא סחיר'] as const;
 
 const PoalimSecurityTransactionFields = z.strictObject({
   // ── identity ────────────────────────────────────────────────────────────────
-  /** Poalim's security number; joins to the reference feed's `-Key`. */
-  Security: nonEmptyString('Security', "the bank's security number").regex(/^\d{7,8}$/, {
+  /**
+   * Poalim's security number; joins to the reference feed's `-Key`. TASE-listed
+   * securities carry their TASE number, which is 6 digits for older shares.
+   */
+  Security: nonEmptyString('Security', "the bank's security number").regex(/^\d{6,8}$/, {
     error: issue =>
-      `Security: expected a 7- or 8-digit Poalim security number, got ${describeInput(issue.input)}.`,
+      `Security: expected a 6- to 8-digit Poalim security number, got ${describeInput(issue.input)}.`,
   }),
   TradeDate: poalimDateTime('TradeDate'),
   ValueDate: poalimDateTime('ValueDate').nullable(),
@@ -247,21 +261,22 @@ const PoalimSecurityTransactionFields = z.strictObject({
         `SymbolOSI: expected at most 30 characters, got ${describeInput(issue.input)}.`,
     })
     .nullable(),
-  // The bank truncates names to 30 characters and sends the same text for the
-  // Hebrew and English variants (see the cross-field check below).
+  // The bank truncates the short names to 30 characters and sends the same text
+  // for the Hebrew and English variants (see the cross-field check below). The
+  // *Full variants are not truncated: long fund names run past 30.
   EngName: nonEmptyString('EngName', 'a security name').max(30, {
     error: issue => `EngName: expected at most 30 characters, got ${describeInput(issue.input)}.`,
   }),
   HebName: nonEmptyString('HebName', 'a security name').max(30, {
     error: issue => `HebName: expected at most 30 characters, got ${describeInput(issue.input)}.`,
   }),
-  EngNameFull: nonEmptyString('EngNameFull', 'a security name').max(30, {
+  EngNameFull: nonEmptyString('EngNameFull', 'a security name').max(100, {
     error: issue =>
-      `EngNameFull: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+      `EngNameFull: expected at most 100 characters, got ${describeInput(issue.input)}.`,
   }),
-  HebNameFull: nonEmptyString('HebNameFull', 'a security name').max(30, {
+  HebNameFull: nonEmptyString('HebNameFull', 'a security name').max(100, {
     error: issue =>
-      `HebNameFull: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+      `HebNameFull: expected at most 100 characters, got ${describeInput(issue.input)}.`,
   }),
   SecurityGroup: poalimEnum('SecurityGroup', SECURITY_GROUPS, 'SECURITY_GROUPS'),
   SecuritySubGroup: alwaysNull('SecuritySubGroup'),
@@ -357,6 +372,11 @@ const PoalimSecurityTransactionFields = z.strictObject({
   ExecutedNV: nonNegativeNumber('ExecutedNV'),
   OrderedValue: nonNegativeNumber('OrderedValue'),
   ExecutionDate: poalimDateTime('ExecutionDate'),
+  /**
+   * New in December 2026, on a buy: most likely the order's good-till date. Missing from older
+   * rows, so optional. Validated but not uploaded: there is no column for it yet.
+   */
+  ValidityDate: poalimDateTime('ValidityDate').nullable().optional(),
   LastTranactionDate: poalimDateTime('LastTranactionDate').nullable(),
   IsCancelTransaction: poalimEnum('IsCancelTransaction', HEBREW_YES_NO, 'HEBREW_YES_NO'),
 });
@@ -374,9 +394,12 @@ const PoalimSecurityTransactionSchema = PoalimSecurityTransactionFields.superRef
   // same transfer TradeType under `תשלומים ואירועי חברה` on one account and under
   // `העברות` on another, so which non-trading bucket a TradeType belongs to is
   // the bank's presentation choice, not an invariant.
+  //
+  // The catch-all `אחר` ("other") is exempt: the bank files a plain buy there too.
   const isTradingTransaction = TRADING_TRADE_TYPES.has(row.TransactionType);
   const isTradingTrade = TRADING_TRADE_TYPES.has(row.TradeType);
-  if (isTradingTransaction !== isTradingTrade) {
+  const bucketSaysWhetherTrade = row.TransactionType !== OTHER_TRANSACTION_TYPE;
+  if (bucketSaysWhetherTrade && isTradingTransaction !== isTradingTrade) {
     ctx.addIssue({
       code: 'custom',
       path: ['TradeType'],

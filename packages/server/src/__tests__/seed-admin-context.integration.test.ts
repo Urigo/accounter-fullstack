@@ -96,9 +96,14 @@ describe('seedAdminCore integration', () => {
       expect(context.default_local_currency).toBe('ILS');
       expect(context.default_fiat_currency_for_crypto_conversions).toBe('USD');
 
-      // Verify business dates
-      expect(context.date_established).toBeTruthy();
+      // Verify business dates: the start date is stored on the admin business
       expect(context.initial_accounter_year).toBe(2020);
+      const adminBusinessRecord = await client.query(
+        `SELECT registration_date FROM accounter_schema.businesses_admin WHERE id = $1`,
+        [adminEntityId],
+      );
+      expect(adminBusinessRecord.rows).toHaveLength(1);
+      expect(adminBusinessRecord.rows[0].registration_date).toBeTruthy();
 
       // Verify required authority businesses exist
       const vatBusiness = await client.query(

@@ -6,11 +6,13 @@ import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import { Card } from '@/components/ui/card.js';
 import { AnnualRevenueReportScreenDocument, Currency } from '../../../../gql/graphql.js';
+import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { YearPickerInput } from '../../../common/inputs/year-picker-input.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AnnualRevenueCountry } from './country.js';
+import { AnnualRevenueUnattributed } from './unattributed.js';
 import { formatCurrency } from './utils.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -55,12 +57,37 @@ import { formatCurrency } from './utils.js';
         }
         ...AnnualRevenueReportCountry
       }
+      unattributedRevenueLocal {
+        raw
+      }
+      unattributedRevenueDefaultForeign {
+        raw
+      }
+      unattributedRecords {
+        id
+        date
+        description
+        reference
+        chargeId
+        revenueLocal {
+          raw
+        }
+        revenueDefaultForeign {
+          raw
+        }
+        ...AnnualRevenueReportRecord
+      }
     }
   }
 `;
 
+/** Quotes a text field of the CSV export: names and descriptions can hold commas, quotes or newlines */
+const csvField = (value: string | null | undefined): string =>
+  `"${(value ?? '').replaceAll('"', '""')}"`;
+
 export const AnnualRevenueReport = (): ReactElement => {
   const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
 
   const [{ data, fetching }] = useQuery({
     query: AnnualRevenueReportScreenDocument,
@@ -88,8 +115,11 @@ export const AnnualRevenueReport = (): ReactElement => {
       total.totalRevenueIls += country.revenueLocal.raw;
       total.totalRevenueUsd += country.revenueDefaultForeign.raw;
     });
+    // the total includes revenue that could not be attributed to a customer
+    total.totalRevenueIls += data?.annualRevenueReport?.unattributedRevenueLocal.raw ?? 0;
+    total.totalRevenueUsd += data?.annualRevenueReport?.unattributedRevenueDefaultForeign.raw ?? 0;
     return total;
-  }, [data?.annualRevenueReport?.countries]);
+  }, [data?.annualRevenueReport]);
 
   const downloadCSV = useCallback(() => {
     const rows: string[] = [];
@@ -105,27 +135,41 @@ export const AnnualRevenueReport = (): ReactElement => {
       .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
       .map(country => {
         rows.push(
-          `${country.name},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
+          `${csvField(country.name)},,,,TOTAL,${country.revenueLocal.raw.toFixed(2)},${country.revenueDefaultForeign.raw.toFixed(2)}`,
         );
         country.clients
           .sort((a, b) => b.revenueDefaultForeign.raw - a.revenueDefaultForeign.raw)
           .map(client => {
             if (client.records && client.records.length > 0) {
               rows.push(
-                `${country.name},${client.name},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
+                `${csvField(country.name)},${csvField(client.name)},,,TOTAL,${client.revenueLocal.raw.toFixed(2)},${client.revenueDefaultForeign.raw.toFixed(2)}`,
               );
               client.records
                 .sort((a, b) => a.date.localeCompare(b.date))
                 .map(record => {
                   rows.push(
-                    `${country.name},${client.name},${record.chargeId},${record.date},${record.description},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
+                    `${csvField(country.name)},${csvField(client.name)},${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
                   );
                 });
             } else {
-              rows.push(`${country.name},${client.name},,,,,`);
+              rows.push(`${csvField(country.name)},${csvField(client.name)},,,,,`);
             }
           });
       });
+
+    const unattributedRecords = data?.annualRevenueReport?.unattributedRecords ?? [];
+    if (unattributedRecords.length > 0) {
+      rows.push(
+        `Unattributed,,,,TOTAL,${(data?.annualRevenueReport?.unattributedRevenueLocal.raw ?? 0).toFixed(2)},${(data?.annualRevenueReport?.unattributedRevenueDefaultForeign.raw ?? 0).toFixed(2)}`,
+      );
+      [...unattributedRecords]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map(record => {
+          rows.push(
+            `Unattributed,,${record.chargeId},${record.date},${csvField(record.description)},${record.revenueLocal.raw.toFixed(2)},${record.revenueDefaultForeign.raw.toFixed(2)}`,
+          );
+        });
+    }
 
     const csvContent = rows.join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -146,8 +190,8 @@ export const AnnualRevenueReport = (): ReactElement => {
         <YearPickerInput
           value={new Date(year, 0, 1)}
           onChange={date => date && setYear(date?.getFullYear())}
-          minDate={new Date(2010, 0, 1)}
-          maxDate={new Date()}
+          minDate={minDate}
+          maxDate={maxDate}
         />
         <Button
           onClick={downloadCSV}
@@ -160,7 +204,7 @@ export const AnnualRevenueReport = (): ReactElement => {
         </Button>
       </div>,
     );
-  }, [year, fetching, setFiltersContext, downloadCSV]);
+  }, [year, fetching, setFiltersContext, downloadCSV, minDate, maxDate]);
 
   const sortedCountries = useMemo(() => {
     return data?.annualRevenueReport.countries.slice().sort((a, b) => {
@@ -223,6 +267,16 @@ export const AnnualRevenueReport = (): ReactElement => {
               {sortedCountries?.map(country => (
                 <AnnualRevenueCountry key={country.id} countryData={country} />
               ))}
+              {data && data.annualRevenueReport.unattributedRecords.length > 0 && (
+                <AnnualRevenueUnattributed
+                  revenueIls={data.annualRevenueReport.unattributedRevenueLocal.raw}
+                  revenueUsd={data.annualRevenueReport.unattributedRevenueDefaultForeign.raw}
+                  records={data.annualRevenueReport.unattributedRecords.map(record => ({
+                    id: record.id,
+                    data: record,
+                  }))}
+                />
+              )}
             </div>
           </main>
         </div>

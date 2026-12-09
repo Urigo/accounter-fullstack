@@ -224,6 +224,18 @@ describe('updateDocumentTool — result mapping', () => {
 });
 
 describe('deleteDocumentTool', () => {
+  it('passes a confirmation token on to the server as a header, never as a variable', async () => {
+    const { client, captured } = mutationClient('deleteDocument', {
+      success: true,
+      chargeId: C1,
+      deletedChargeId: null,
+    });
+    await runTool(deleteDocumentTool, { documentId: D1, confirm: 'c1.abc.def' }, client);
+
+    expect(captured[0].headers['x-agent-confirm']).toBe('c1.abc.def');
+    expect(captured[0].variables).toEqual({ documentId: D1 });
+  });
+
   it('sends the document id and reports the charge it came off', async () => {
     const { client, captured } = mutationClient('deleteDocument', {
       success: true,

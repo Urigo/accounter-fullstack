@@ -68,7 +68,6 @@ function withMainBusiness(mainBusinessId: string | null) {
     allBusinessIds: mainBusinessId ? [mainBusinessId] : [],
     mainBusinessIds: mainBusinessId ? [mainBusinessId] : [],
     offsettingBusinessIds: [],
-    spansSeveralSecurities: false,
     mainBusinessId,
   });
 }

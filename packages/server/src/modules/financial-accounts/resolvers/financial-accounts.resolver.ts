@@ -1,6 +1,8 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { formatCurrency, formatFinancialAmount } from '../../../shared/helpers/index.js';
 import type { Writeable } from '../../../shared/types/index.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { FinancialAccountsTaxCategoriesProvider } from '../providers/financial-accounts-tax-categories.provider.js';
 import { FinancialAccountsProvider } from '../providers/financial-accounts.provider.js';
 import { FinancialBankAccountsProvider } from '../providers/financial-bank-accounts.provider.js';
@@ -77,6 +79,27 @@ async function validateSettlementAccount(
   }
 }
 
+/**
+ * The sources `getLatestAccountBalances` labels its branches with. The query
+ * returns the label as text, so it is checked here rather than cast: a branch
+ * added to the query without its enum value fails loudly.
+ */
+const BALANCE_SOURCES = [
+  'POALIM_ILS',
+  'POALIM_FOREIGN',
+  'BANK_DISCOUNT',
+  'OTSAR_HAHAYAL_ILS',
+  'OTSAR_HAHAYAL_FOREIGN',
+] as const satisfies readonly FinancialAccountsModule.FinancialAccountBalanceSource[];
+
+function balanceSource(source: string): (typeof BALANCE_SOURCES)[number] {
+  const known = BALANCE_SOURCES.find(candidate => candidate === source);
+  if (!known) {
+    throw new GraphQLError(`Unknown financial account balance source: ${source}`);
+  }
+  return known;
+}
+
 export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
   Query: {
     allFinancialAccounts: async (_, __, { injector }) => {
@@ -98,6 +121,30 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
           return account;
         });
     },
+    financialAccountBalances: async (_, { accountIds, ownerIds, asOfDate }, { injector }) => {
+      return injector
+        .get(FinancialAccountsProvider)
+        .getLatestAccountBalances({ accountIds, ownerIds, asOfDate });
+    },
+  },
+  FinancialAccountBalance: {
+    id: row => `${row.account_id}:${row.currency}`,
+    account: async (row, _, { injector }) => {
+      const account = await injector
+        .get(FinancialAccountsProvider)
+        .getFinancialAccountByAccountIDLoader.load(row.account_id);
+      if (!account) {
+        throw new GraphQLError(`Financial account ${row.account_id} not found`);
+      }
+      return account;
+    },
+    currency: row => formatCurrency(row.currency),
+    balance: row => formatFinancialAmount(row.balance, row.currency),
+    source: row => balanceSource(row.source),
+    asOfDate: row => row.event_date,
+    valueDate: row => row.debit_date,
+    transactionId: row => row.transaction_id,
+    ownerId: row => row.owner_id,
   },
   Mutation: {
     deleteFinancialAccount: async (_, { id }, { injector }) => {
@@ -114,6 +161,19 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
           settlementAccountId: input.settlementAccountId,
         });
       }
+
+      // A bank account is read together with its bank details, so one saved without them
+      // cannot be listed, edited or deleted afterwards. Refuse it before anything is stored.
+      if (
+        input.type === 'BANK_ACCOUNT' &&
+        (input.bankAccountDetails?.bankNumber == null ||
+          input.bankAccountDetails?.branchNumber == null)
+      ) {
+        throw new GraphQLError('A bank account needs a bank number and a branch number', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+
       try {
         const bankAccount: IInsertFinancialAccountsParams['bankAccounts'][number] = {
           accountNumber: input.number,
@@ -122,63 +182,75 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
           ownerId: input.ownerId,
           type: input.type,
         };
-        const [account] = await injector
-          .get(FinancialAccountsProvider)
-          .insertFinancialAccounts({ bankAccounts: [bankAccount] });
+        const details = input.bankAccountDetails;
+        // One transaction: an account whose bank details or tax categories failed to save would
+        // otherwise stay behind half-made (a bank account without details cannot even be listed).
+        return await injector.get(TenantAwareDBClient).transaction(async client => {
+          const [account] = await injector
+            .get(FinancialAccountsProvider)
+            .insertFinancialAccounts({ bankAccounts: [bankAccount] }, client);
 
-        if (
-          input.bankAccountDetails &&
-          Object.values(input.bankAccountDetails).some(v => v != null)
-        ) {
-          await injector.get(FinancialBankAccountsProvider).insertBankAccounts({
-            bankAccounts: [
+          if (details && Object.values(details).some(v => v != null)) {
+            await injector.get(FinancialBankAccountsProvider).insertBankAccounts(
               {
-                id: account.id,
-                ownerId: input.ownerId,
-                bankNumber: input.bankAccountDetails.bankNumber,
-                branchNumber: input.bankAccountDetails.branchNumber,
-                iban: input.bankAccountDetails.iban,
-                swiftCode: input.bankAccountDetails.swiftCode,
-                extendedBankNumber: input.bankAccountDetails.extendedBankNumber,
-                partyPreferredIndication: input.bankAccountDetails.partyPreferredIndication,
-                partyAccountInvolvementCode: input.bankAccountDetails.partyAccountInvolvementCode,
-                accountDealDate: input.bankAccountDetails.accountDealDate,
-                accountUpdateDate: input.bankAccountDetails.accountUpdateDate,
-                metegDoarNet: input.bankAccountDetails.metegDoarNet,
-                kodHarshaatPeilut: input.bankAccountDetails.kodHarshaatPeilut,
-                accountClosingReasonCode: input.bankAccountDetails.accountClosingReasonCode,
-                accountAgreementOpeningDate: input.bankAccountDetails.accountAgreementOpeningDate,
-                serviceAuthorizationDesc: input.bankAccountDetails.serviceAuthorizationDesc,
-                branchTypeCode: input.bankAccountDetails.branchTypeCode,
-                mymailEntitlementSwitch: input.bankAccountDetails.mymailEntitlementSwitch,
-                productLabel: input.bankAccountDetails.productLabel,
+                bankAccounts: [
+                  {
+                    id: account.id,
+                    ownerId: input.ownerId,
+                    bankNumber: details.bankNumber,
+                    branchNumber: details.branchNumber,
+                    iban: details.iban,
+                    swiftCode: details.swiftCode,
+                    extendedBankNumber: details.extendedBankNumber,
+                    partyPreferredIndication: details.partyPreferredIndication,
+                    partyAccountInvolvementCode: details.partyAccountInvolvementCode,
+                    accountDealDate: details.accountDealDate,
+                    accountUpdateDate: details.accountUpdateDate,
+                    metegDoarNet: details.metegDoarNet,
+                    kodHarshaatPeilut: details.kodHarshaatPeilut,
+                    accountClosingReasonCode: details.accountClosingReasonCode,
+                    accountAgreementOpeningDate: details.accountAgreementOpeningDate,
+                    serviceAuthorizationDesc: details.serviceAuthorizationDesc,
+                    branchTypeCode: details.branchTypeCode,
+                    mymailEntitlementSwitch: details.mymailEntitlementSwitch,
+                    productLabel: details.productLabel,
+                  },
+                ],
               },
-            ],
-          });
-        }
+              client,
+            );
+          }
 
-        if (input.settlementAccountId) {
-          await injector.get(FinancialCreditCardAccountsProvider).setSettlementAccount({
-            cardAccountId: account.id,
-            ownerId: account.owner_id,
-            settlementAccountId: input.settlementAccountId,
-          });
-        }
+          if (input.settlementAccountId) {
+            await injector.get(FinancialCreditCardAccountsProvider).setSettlementAccount(
+              {
+                cardAccountId: account.id,
+                ownerId: account.owner_id,
+                settlementAccountId: input.settlementAccountId,
+              },
+              client,
+            );
+          }
 
-        if (input.currencies && input.currencies.length > 0) {
-          await injector
-            .get(FinancialAccountsTaxCategoriesProvider)
-            .insertFinancialAccountTaxCategories({
-              financialAccountsTaxCategories: input.currencies.map(c => ({
-                ownerId: input.ownerId,
-                financialAccountId: account.id,
-                currency: c.currency,
-                taxCategoryId: c.taxCategoryId,
-              })),
-            });
-        }
+          if (input.currencies && input.currencies.length > 0) {
+            await injector
+              .get(FinancialAccountsTaxCategoriesProvider)
+              .insertFinancialAccountTaxCategories(
+                {
+                  financialAccountsTaxCategories: input.currencies.map(c => ({
+                    ownerId: input.ownerId,
+                    financialAccountId: account.id,
+                    currency: c.currency,
+                    taxCategoryId: c.taxCategoryId,
+                    nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
+                  })),
+                },
+                client,
+              );
+          }
 
-        return account;
+          return account;
+        });
       } catch (error) {
         const message = 'Failed to create financial account';
         console.error(message, error);
@@ -295,6 +367,10 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                       financialAccountId: account.id,
                       currency: inputTaxCategory.currency,
                       taxCategoryId: inputTaxCategory.taxCategoryId,
+                      nonTradableTaxCategoryId:
+                        inputTaxCategory.nonTradableTaxCategoryId === undefined
+                          ? currentTaxCategory.non_tradable_tax_category_id
+                          : inputTaxCategory.nonTradableTaxCategoryId,
                     }),
                 );
               } else {
@@ -304,6 +380,7 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                   financialAccountId: account.id,
                   currency: inputTaxCategory.currency,
                   taxCategoryId: inputTaxCategory.taxCategoryId,
+                  nonTradableTaxCategoryId: inputTaxCategory.nonTradableTaxCategoryId ?? null,
                 });
               }
             });
@@ -328,6 +405,7 @@ export const financialAccountsResolvers: FinancialAccountsModule.Resolvers = {
                   financialAccountId: account.id,
                   currency: c.currency,
                   taxCategoryId: c.taxCategoryId,
+                  nonTradableTaxCategoryId: c.nonTradableTaxCategoryId ?? null,
                 })),
               });
           }

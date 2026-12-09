@@ -1,6 +1,9 @@
+import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { BusinessTripEmployeePaymentsProvider } from '../../business-trips/providers/business-trips-employee-payments.provider.js';
+import { DepreciationDisposalsProvider } from '../../depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../../depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { SecurityExecutionChargesProvider } from '../../foreign-securities/providers/security-execution-charges.provider.js';
@@ -15,10 +18,57 @@ type ByChargeIdLoader = {
   load: (chargeId: string) => Promise<readonly unknown[]>;
 };
 
+/** Records about to leave a charge, by id: what a move to another charge takes with it. */
+export interface RecordsLeavingCharge {
+  transactionIds?: ReadonlyArray<string | null | undefined>;
+  documentIds?: ReadonlyArray<string | null | undefined>;
+  miscExpenseIds?: ReadonlyArray<string | null | undefined>;
+}
+
+/**
+ * The loaders of everything that counts as the content of a charge, each with the kind of record
+ * it loads when a move can take that kind out of the charge. One list, so that "is empty" and
+ * "would be empty without these" can never disagree about what a charge holds.
+ */
+function contentLoaders(
+  injector: Injector,
+  dismissSecurityExecutions: boolean,
+): Array<{ loader: ByChargeIdLoader; leaving?: keyof RecordsLeavingCharge }> {
+  return [
+    {
+      loader: injector.get(TransactionsProvider).transactionsByChargeIDLoader,
+      leaving: 'transactionIds',
+    },
+    {
+      loader: injector.get(DocumentsProvider).getDocumentsByChargeIdLoader,
+      leaving: 'documentIds',
+    },
+    {
+      loader: injector.get(MiscExpensesProvider).getExpensesByChargeIdLoader,
+      leaving: 'miscExpenseIds',
+    },
+    { loader: injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader },
+    {
+      loader: injector.get(BusinessTripEmployeePaymentsProvider)
+        .getBusinessTripEmployeePaymentsByChargeIdLoader,
+    },
+    { loader: injector.get(DepreciationProvider).getDepreciationRecordsByChargeIdLoader },
+    { loader: injector.get(DepreciationDisposalsProvider).getDisposalsByChargeIdLoader },
+    ...(dismissSecurityExecutions
+      ? []
+      : [
+          {
+            loader: injector.get(SecurityExecutionChargesProvider)
+              .linkedExecutionIdsByChargeIdLoader,
+          },
+        ]),
+  ];
+}
+
 /**
  * Whether a charge holds nothing: no transactions, documents or misc expenses, and none of the
  * other records that hang off a charge (salary records, business trip employee payments,
- * depreciation records, securities executions it books directly). Those are content of their own,
+ * depreciation records, asset disposals, securities executions it books directly). Those are content of their own,
  * so a charge holding any of them is not empty. Records that only annotate a charge (tags, ledger
  * records, balance cancellations, …) are not counted: `deleteCharges` deletes them with the charge.
  *
@@ -36,27 +86,89 @@ export async function isChargeEmpty(
   injector: Injector,
   { dismissSecurityExecutions = false }: { dismissSecurityExecutions?: boolean } = {},
 ): Promise<boolean> {
-  const loaders: ByChargeIdLoader[] = [
-    injector.get(TransactionsProvider).transactionsByChargeIDLoader,
-    injector.get(DocumentsProvider).getDocumentsByChargeIdLoader,
-    injector.get(MiscExpensesProvider).getExpensesByChargeIdLoader,
-    injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader,
-    injector.get(BusinessTripEmployeePaymentsProvider)
-      .getBusinessTripEmployeePaymentsByChargeIdLoader,
-    injector.get(DepreciationProvider).getDepreciationRecordsByChargeIdLoader,
-    ...(dismissSecurityExecutions
-      ? []
-      : [injector.get(SecurityExecutionChargesProvider).linkedExecutionIdsByChargeIdLoader]),
-  ];
+  return wouldChargeBeEmpty(chargeId, {}, injector, dismissSecurityExecutions);
+}
 
-  const records = await Promise.all(
-    loaders.map(loader => {
+/** Whether a charge would hold nothing once the given records left it. See `isChargeEmpty`. */
+async function wouldChargeBeEmpty(
+  chargeId: string,
+  leaving: RecordsLeavingCharge,
+  injector: Injector,
+  dismissSecurityExecutions = false,
+): Promise<boolean> {
+  const remaining = await Promise.all(
+    contentLoaders(injector, dismissSecurityExecutions).map(async ({ loader, leaving: kind }) => {
       loader.clear(chargeId);
-      return loader.load(chargeId);
+      const rows = await loader.load(chargeId);
+      const gone = new Set(kind ? leaving[kind] : []);
+      return gone.size
+        ? rows.filter(row => !gone.has((row as { id?: string | null } | null)?.id))
+        : rows;
     }),
   );
 
-  return records.every(rows => rows.length === 0);
+  return remaining.every(rows => rows.length === 0);
+}
+
+/**
+ * The charges among `chargeIds` that a move would leave empty, and that `deleteChargesIfEmpty`
+ * would therefore delete after it: those that hold nothing but the records that are leaving.
+ * Ids in `keepChargeIds` (the charge the records move into) are never among them.
+ */
+export async function chargesEmptiedByMove(
+  chargeIds: ReadonlyArray<string | null | undefined>,
+  leaving: RecordsLeavingCharge,
+  injector: Injector,
+  options: { keepChargeIds?: ReadonlyArray<string | null | undefined> } = {},
+): Promise<string[]> {
+  const keepChargeIds = new Set(options.keepChargeIds ?? []);
+  const candidateIds = [
+    ...new Set(
+      chargeIds.filter(
+        (id): id is string =>
+          typeof id === 'string' && id.length > 0 && id !== EMPTY_UUID && !keepChargeIds.has(id),
+      ),
+    ),
+  ];
+  const emptied = await Promise.all(
+    candidateIds.map(async chargeId =>
+      (await wouldChargeBeEmpty(chargeId, leaving, injector)) ? chargeId : null,
+    ),
+  );
+  return emptied.filter((id): id is string => !!id);
+}
+
+/**
+ * For a request that declares an agent client: refuses a move that would leave a charge empty.
+ *
+ * An emptied charge is deleted after the move (`deleteChargesIfEmpty`), with its description,
+ * its tags and its ledger records. That is what `mergeCharges` and `deleteCharge` do, and an
+ * agent gets those only with a preview and a confirmation (`@agent(destructive: true)`). Without
+ * this check, moving the last record out of a charge would be the same deletion with neither.
+ *
+ * Call it before the move, with the charges the records are on. Other callers are not affected:
+ * for them the cleanup after the move stays as it is.
+ */
+export async function refuseAgentMoveThatEmptiesCharge(
+  context: { injector: Injector; request?: Request },
+  formerChargeIds: ReadonlyArray<string | null | undefined>,
+  leaving: RecordsLeavingCharge,
+  keepChargeIds: ReadonlyArray<string | null | undefined> = [],
+): Promise<void> {
+  if (!agentClientOf(context.request)) {
+    return;
+  }
+  const emptied = await chargesEmptiedByMove(formerChargeIds, leaving, context.injector, {
+    keepChargeIds,
+  });
+  if (emptied.length === 0) {
+    return;
+  }
+  const charges = emptied.map(id => `"${id}"`).join(', ');
+  throw new GraphQLError(
+    `Not applied: this would leave charge ${charges} with nothing in it, and an empty charge is deleted, with its description and tags. To an agent a charge is deleted only with a confirmation. Use mergeCharges to move everything the charge holds into another charge, or deleteCharge to remove it.`,
+    { extensions: { code: 'AGENT_WOULD_DELETE_CHARGE', chargeIds: emptied } },
+  );
 }
 
 /**

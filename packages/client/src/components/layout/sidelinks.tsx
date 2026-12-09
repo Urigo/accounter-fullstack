@@ -36,6 +36,8 @@ import {
   RectangleEllipsis,
   Rows4,
   Scale,
+  Send,
+  ShieldUser,
   Signature,
   SlidersHorizontal,
   Tags,
@@ -185,6 +187,18 @@ export const sidelinks: SideLink[] = [
         icon: <FileText size={18} />,
       },
       {
+        title: 'Form 1214 Report',
+        label: '',
+        href: ROUTES.REPORTS.FORM_1214(),
+        icon: <FileText size={18} />,
+      },
+      {
+        title: 'Form 901A Report',
+        label: '',
+        href: ROUTES.REPORTS.FORM_901A(),
+        icon: <FileText size={18} />,
+      },
+      {
         title: 'IRS Codes Report',
         label: '',
         href: ROUTES.REPORTS.IRS_CODES,
@@ -331,9 +345,15 @@ export const sidelinks: SideLink[] = [
         icon: <Signature size={18} />,
       },
       {
+        title: 'Transfer Beneficiaries',
+        label: '',
+        href: ROUTES.BUSINESSES.TRANSFER_BENEFICIARIES,
+        icon: <Send size={18} />,
+      },
+      {
         title: 'Tax Categories',
         label: '',
-        href: ROUTES.TAX_CATEGORIES,
+        href: ROUTES.TAX_CATEGORIES.ALL,
         icon: <ArrowDown01 size={18} />,
       },
       {
@@ -351,3 +371,19 @@ export const sidelinks: SideLink[] = [
     ],
   },
 ];
+
+/** Platform operators only: every tenant, and onboarding new ones. */
+export const superAdminSidelink: SideLink = {
+  title: 'Super Admin',
+  label: '',
+  href: ROUTES.ADMIN.DASHBOARD,
+  icon: <ShieldUser size={18} />,
+};
+
+/**
+ * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard for a
+ * super-admin. Hiding the link is cosmetic; the server refuses its data to anyone else.
+ */
+export function sidelinksFor(viewer: { isSuperAdmin?: boolean } | null | undefined): SideLink[] {
+  return viewer?.isSuperAdmin ? [...sidelinks, superAdminSidelink] : sidelinks;
+}

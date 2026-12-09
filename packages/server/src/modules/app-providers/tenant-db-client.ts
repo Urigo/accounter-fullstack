@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { Mutex } from 'async-mutex';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
@@ -9,6 +8,7 @@ import type { AuthContext } from '../../shared/types/auth.js';
 import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
 import { DBProvider } from './db.provider.js';
+import { SessionLock } from './session-lock.js';
 
 /**
  * Statements that may modify data (or session/schema state). Used to decide
@@ -22,6 +22,56 @@ const DATA_MODIFYING_SQL =
 
 export function isDataModifyingQuery(text: string): boolean {
   return DATA_MODIFYING_SQL.test(text);
+}
+
+/**
+ * How many times a read is sent again after failing only because another statement aborted the
+ * session. Each attempt runs on a newer session than the last, so this only runs out when several
+ * statements of one request fail one after another.
+ */
+const MAX_ABORTED_SESSION_RETRIES = 5;
+
+/** Postgres 25P02: a statement ran in a transaction that an earlier statement had already failed. */
+function isAbortedTransactionError(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === '25P02';
+}
+
+/**
+ * Switches pg's pipeline mode on a checked-out connection. pg reads the flag on every query, so it
+ * can change while nothing is queued on the connection: when a session takes the connection, and
+ * again before it goes back to the pool, so other borrowers get the ordinary one-at-a-time mode.
+ */
+function setPipelineMode(client: PoolClient, on: boolean): void {
+  (client as PoolClient & { pipeline: boolean }).pipeline = on;
+}
+
+/**
+ * What `transaction()` keeps for the code running inside one of its scopes.
+ *
+ * `siblings` orders the work issued directly in the scope: a nested scope holds it exclusively
+ * for as long as its savepoint is open, and a stand-alone write holds it shared. Reads do not take
+ * it. Each scope has its own, so a nested scope never waits for the scope that contains it.
+ */
+interface TransactionScope {
+  siblings: SessionLock;
+  /**
+   * The outermost scope this one is part of: its own for the outermost, shared by every scope
+   * nested in it. `ended` is set once that transaction has been committed or rolled back.
+   *
+   * Work started inside a transaction can outlive it: a call that was not awaited, or the
+   * resolvers still running when a failed operation is rolled back. It still carries the scope,
+   * so without this a write it issued afterwards would open a session of its own and be saved,
+   * outside the transaction it was written for and after that one was rolled back.
+   */
+  root: { ended: boolean };
+}
+
+/** The error for a write that belongs to a transaction which is already over. */
+function transactionEnded(): GraphQLError {
+  return new GraphQLError(
+    'This write belongs to a database transaction that has already ended, so it was not run: it could no longer be saved or undone with the rest.',
+    { extensions: { code: 'TRANSACTION_ENDED' } },
+  );
 }
 
 /**
@@ -209,8 +259,25 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
   global: true,
 })
 export class TenantAwareDBClient {
-  private mutex = new Mutex();
-  private storage = new AsyncLocalStorage<boolean>();
+  /**
+   * Reads hold it shared and run concurrently, pipelined on the one connection; everything that
+   * changes the session holds it exclusively. See {@link SessionLock}.
+   */
+  private mutex = new SessionLock();
+  /** Opening the session, shared by the reads that all need it at once. */
+  private sessionOpening: Promise<PoolClient> | null = null;
+  /** Bumped every time a session (transaction) opens, to tell one session from the next. */
+  private sessionGeneration = 0;
+  /**
+   * The newest session a failed read has left aborted, by its {@link sessionGeneration}; 0 until
+   * one has. See {@link sessionAborted}.
+   */
+  private abortedGeneration = 0;
+  /**
+   * Set while code runs inside a `transaction()` scope. Each scope carries a lock for what runs
+   * directly inside it: see {@link TransactionScope}.
+   */
+  private storage = new AsyncLocalStorage<TransactionScope>();
   private activeClient: PoolClient | null = null;
   private sessionOpen = false;
   private transactionDepth = 0;
@@ -369,11 +436,22 @@ export class TenantAwareDBClient {
     }
 
     // Inside an explicit transaction() scope — run on its client directly.
-    if (this.storage.getStore() && this.activeClient) {
-      this.markActivity(text);
-      const result = await this.activeClient.query<T>(text, params);
-      this.markActivity(text);
-      return { ...result, rowCount: result.rowCount ?? 0 };
+    const scope = this.storage.getStore();
+    if (scope?.root.ended && isDataModifyingQuery(text)) {
+      // A read is left alone: it changes nothing, and it finds a session or fails on RLS.
+      throw transactionEnded();
+    }
+    if (scope && this.activeClient) {
+      const client = this.activeClient;
+      const run = async () => {
+        this.markActivity(text);
+        const result = await client.query<T>(text, params);
+        this.markActivity(text);
+        return { ...result, rowCount: result.rowCount ?? 0 };
+      };
+      // A write waits for a nested scope that is open beside it: issued in the middle of that
+      // scope's savepoint, it would be undone with it if the nested scope rolled back.
+      return isDataModifyingQuery(text) ? scope.siblings.runShared(run) : run();
     }
 
     try {
@@ -389,6 +467,9 @@ export class TenantAwareDBClient {
     text: string,
     params?: unknown[],
   ): Promise<QueryResult<T> & { rowCount: number }> {
+    if (!this.autoRelease && !isDataModifyingQuery(text)) {
+      return this.readOnSession<T>(text, params);
+    }
     return this.mutex.runExclusive(async () => {
       this.ensureNotDisposed();
       const client = await this.ensureSession();
@@ -414,6 +495,95 @@ export class TenantAwareDBClient {
   }
 
   /**
+   * A read on the request's session, alongside any other reads in flight: the connection is in
+   * pipeline mode, so they go out without waiting for each other's results.
+   *
+   * A failed statement aborts the whole transaction, so the reads pipelined behind it fail too,
+   * with 25P02. The session is rolled back once, by whatever takes it next (see
+   * {@link sessionAborted}), and a read that failed only because of that is run again on a fresh
+   * session. The statement that failed for its own reason fails as before, so callers that expect
+   * and handle an error still see only their own. See {@link MAX_ABORTED_SESSION_RETRIES}.
+   *
+   * A write or `transaction()` that was already waiting for these reads goes first: the retry, and
+   * the failed read's own error, come after it.
+   */
+  private async readOnSession<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+    retries = 0,
+  ): Promise<QueryResult<T> & { rowCount: number }> {
+    const release = await this.mutex.acquireShared();
+    let generation: number | null = null;
+    let failure: unknown;
+    try {
+      this.ensureNotDisposed();
+      const client = await this.ensureSessionShared();
+      generation = this.sessionGeneration;
+      this.markActivity(text);
+      const result = await client.query<T>(text, params);
+      this.markActivity(text);
+      return { ...result, rowCount: result.rowCount ?? 0 };
+    } catch (error) {
+      failure = error;
+      if (generation !== null) {
+        // Recorded while this read still holds the lock: a write or transaction() that is already
+        // waiting takes the session before the rollback below gets its turn.
+        this.abortedGeneration = Math.max(this.abortedGeneration, generation);
+      }
+    } finally {
+      release();
+    }
+
+    if (generation !== null) {
+      // Readers take an open session as it is, so the retry below, or the next read to arrive,
+      // needs this rollback to have happened.
+      await this.mutex.runExclusive(async () => {
+        if (this.sessionAborted) {
+          await this.endSession('ROLLBACK');
+        }
+      });
+    }
+    if (retries < MAX_ABORTED_SESSION_RETRIES && isAbortedTransactionError(failure)) {
+      // The 25P02 stops here, so this is the only trace of it: the read runs again in full, and
+      // the statement that aborted the session is logged as its own request error.
+      log('warn', 'db-read-retried-after-aborted-session', {
+        attempt: retries + 1,
+        maxAttempts: MAX_ABORTED_SESSION_RETRIES,
+        ...this.logFields,
+      });
+      return this.readOnSession<T>(text, params, retries + 1);
+    }
+    throw failure;
+  }
+
+  /**
+   * {@link ensureSession} for a holder of the shared lock: concurrent reads that find no open
+   * session wait for one opening instead of each opening their own. Nothing can close the session
+   * meanwhile, since closing it needs the lock exclusively.
+   */
+  private ensureSessionShared(): Promise<PoolClient> {
+    if (this.activeClient && this.sessionOpen) {
+      return Promise.resolve(this.activeClient);
+    }
+    this.sessionOpening ??= this.ensureSession().finally(() => {
+      this.sessionOpening = null;
+    });
+    return this.sessionOpening;
+  }
+
+  /**
+   * Whether a read has failed on the open session, which leaves its transaction aborted: Postgres
+   * refuses every further statement on it with 25P02.
+   *
+   * The failed read asks for a rollback, but only after it lets go of the lock, so a write or
+   * `transaction()` that was already waiting is served first. That is why {@link ensureSession}
+   * rolls an aborted session back before handing it to anyone.
+   */
+  private get sessionAborted(): boolean {
+    return this.sessionOpen && this.abortedGeneration === this.sessionGeneration;
+  }
+
+  /**
    * Execute a function within a transaction block.
    * Handles nested transactions using SAVEPOINTs. The outermost scope is
    * committed immediately on success.
@@ -429,20 +599,37 @@ export class TenantAwareDBClient {
       );
     }
 
-    if (this.storage.getStore()) {
-      return this.executeTransactionInternal(fn);
+    const parent = this.storage.getStore();
+    if (parent?.root.ended) {
+      throw transactionEnded();
+    }
+    if (parent) {
+      // Nested scopes opened side by side (`Promise.all` of two transactional provider calls) run
+      // one after the other. Their savepoints live on one connection and are named by depth, so
+      // interleaved they would release or roll back each other's work.
+      return parent.siblings.runExclusive(() =>
+        this.storage.run({ siblings: new SessionLock(), root: parent.root }, () =>
+          this.executeTransactionInternal(fn),
+        ),
+      );
     }
 
+    const root = { ended: false };
     return this.mutex.runExclusive(() => {
       this.ensureNotDisposed();
-      return this.storage.run(true, () => {
-        return this.executeTransactionInternal(fn);
+      return this.storage.run({ siblings: new SessionLock(), root }, async () => {
+        try {
+          return await this.executeTransactionInternal(fn);
+        } finally {
+          root.ended = true;
+        }
       });
     });
   }
 
   private async executeTransactionInternal<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.ensureSession();
+    const generation = this.sessionGeneration;
     this.transactionDepth++;
 
     try {
@@ -468,8 +655,21 @@ export class TenantAwareDBClient {
       } else {
         result = await fn(trackedClient);
         // Outermost scope: commit promptly — explicit transactions are used by
-        // mutations whose success response must reflect durable state.
-        await this.endSession('COMMIT');
+        // mutations whose success response must reflect durable state. So a commit that did not
+        // happen is an error, never a success: the caller would report work that was not saved.
+        //
+        // The session to commit must be the one this scope opened. If the connection was lost
+        // while the callback ran, Postgres has already rolled the work back, and there is no
+        // open session left to say so: `endSession` would have nothing to do and report success.
+        const lost =
+          this.activeClient !== client ||
+          !this.sessionOpen ||
+          this.sessionGeneration !== generation;
+        if (lost || !(await this.endSession('COMMIT'))) {
+          throw new GraphQLError('The transaction could not be committed; nothing was saved.', {
+            extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+          });
+        }
       }
 
       return result;
@@ -495,9 +695,15 @@ export class TenantAwareDBClient {
   /**
    * Ensure the request-scoped session is open: one pooled connection for the
    * whole request, with an open transaction carrying the RLS variables.
-   * Always called while holding the mutex.
+   * Called holding the lock exclusively, or shared through {@link ensureSessionShared}.
    */
   private async ensureSession(): Promise<PoolClient> {
+    if (this.sessionAborted) {
+      // Only ever true for an exclusive holder: readers are handed an open session as it is, by
+      // ensureSessionShared, and never get here with one.
+      await this.endSession('ROLLBACK');
+    }
+
     if (!this.activeClient) {
       const client = await this.dbProvider.pool.connect();
 
@@ -527,6 +733,9 @@ export class TenantAwareDBClient {
       };
       client.on('error', onClientError);
       this.clientErrorListener = onClientError;
+      // A request's reads overlap on its connection. Per-query sessions (autoRelease) await each
+      // query in turn, so they keep the ordinary mode.
+      setPipelineMode(client, !this.autoRelease);
       this.activeClient = client;
       connectionHolders.add(this);
     }
@@ -537,6 +746,7 @@ export class TenantAwareDBClient {
         await client.query('BEGIN');
         await this.setRLSVariables(client);
         this.sessionOpen = true;
+        this.sessionGeneration++;
       } catch (error) {
         // A failed BEGIN/RLS setup leaves the connection in an unknown state —
         // discard it entirely rather than returning it to the pool.
@@ -558,13 +768,16 @@ export class TenantAwareDBClient {
    * for the next session unless the close itself fails, in which case the
    * connection state is unknown and it is destroyed.
    */
-  private async endSession(mode: 'COMMIT' | 'ROLLBACK'): Promise<void> {
+  private async endSession(mode: 'COMMIT' | 'ROLLBACK'): Promise<boolean> {
     if (!this.activeClient || !this.sessionOpen) {
-      return;
+      return true;
     }
     this.sessionOpen = false;
     try {
-      await this.activeClient.query(mode);
+      const result = await this.activeClient.query(mode);
+      // Postgres answers COMMIT with ROLLBACK when an earlier statement had already failed the
+      // transaction: no error is raised, and nothing is saved.
+      return !(mode === 'COMMIT' && result?.command === 'ROLLBACK');
     } catch (error) {
       log('error', 'db-end-session-failed', {
         mode,
@@ -572,6 +785,7 @@ export class TenantAwareDBClient {
         ...this.logFields,
       });
       this.releaseClient(true);
+      return false;
     }
   }
 
@@ -583,6 +797,7 @@ export class TenantAwareDBClient {
         this.clientErrorListener = null;
       }
       try {
+        setPipelineMode(this.activeClient, false);
         this.activeClient.release(destroy);
       } catch (e) {
         log('error', 'db-release-client-failed', { error: serializeError(e), ...this.logFields });

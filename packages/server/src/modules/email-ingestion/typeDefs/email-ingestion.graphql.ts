@@ -2,17 +2,28 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    businessEmailConfig(email: String!): BusinessEmailConfig
+    " The business one of whose recognition emails matches the given sender address (case-insensitive; a stored entry may be a wildcard pattern), with its email-processing settings. Null when no business matches "
+    businessEmailConfig(
+      " sender email address to recognize the business by "
+      email: String!
+    ): BusinessEmailConfig
       @deprecated(
         reason: "Legacy gmail-listener path, superseded by the v2 email-ingestion flow where requestIngestControl recognizes the business and returns businessEmailConfig. Scheduled for removal after the gmail-listener cutover."
       )
       @requiresAuth
       @requiresRole(role: "gmail_listener")
 
-    " List the email aliases routing incoming mail to a business (defaults to all businesses in scope) "
-    emailIngestionAliases(businessId: UUID): [EmailIngestionAlias!]!
-      @requiresAuth
-      @requiresRole(role: "business_owner")
+    " List the email aliases routing incoming mail to a business (defaults to all businesses in scope), active and inactive, sorted by alias "
+    emailIngestionAliases(
+      " Limit the list to one business. It must be inside the caller's authorized business scope, otherwise the request is refused "
+      businessId: UUID
+    ): [EmailIngestionAlias!]! @requiresAuth @requiresRole(role: "business_owner")
+
+    " List the rules that tag charges created from incoming mail by its sender (defaults to all businesses in scope) "
+    emailIngestionSenderTagRules(
+      " Limit the list to one business. It must be inside the caller's authorized business scope, otherwise the request is refused "
+      businessId: UUID
+    ): [EmailIngestionSenderTagRule!]! @requiresAuth @requiresRole(role: "business_owner")
   }
 
   extend type Mutation {
@@ -35,6 +46,22 @@ export default gql`
 
     " Activate or deactivate an existing email alias owned by a business in scope "
     setEmailIngestionAliasActive(id: UUID!, isActive: Boolean!): EmailIngestionAliasResult!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+
+    " Add a rule that tags charges created from mail sent by the given address "
+    createEmailIngestionSenderTagRule(
+      input: CreateEmailIngestionSenderTagRuleInput!
+    ): EmailIngestionSenderTagRuleResult! @requiresAuth @requiresRole(role: "business_owner")
+
+    " Turn a sender tag rule on or off "
+    setEmailIngestionSenderTagRuleActive(
+      id: UUID!
+      isActive: Boolean!
+    ): EmailIngestionSenderTagRuleResult! @requiresAuth @requiresRole(role: "business_owner")
+
+    " Delete a sender tag rule; returns false when no rule of the caller's business has this id "
+    deleteEmailIngestionSenderTagRule(id: UUID!): Boolean!
       @requiresAuth
       @requiresRole(role: "business_owner")
 
@@ -200,9 +227,13 @@ export default gql`
 
   " configuration for business email processing "
   type BusinessEmailConfig {
+    " id of the recognized business "
     businessId: UUID!
+    " link patterns to look for in the email body; the documents behind matching links are fetched "
     internalEmailLinks: [String!]
+    " true: the email body itself is rendered to a PDF document "
     emailBody: Boolean
+    " attachment types to keep as documents; every type is kept when unset "
     attachments: [EmailAttachmentType!]
   }
 
@@ -215,7 +246,9 @@ export default gql`
     ownerId: UUID!
     " Whether this alias currently routes mail; only one active alias may exist per address "
     isActive: Boolean!
+    " When the alias was created, as an ISO-8601 UTC timestamp "
     createdAt: String!
+    " When the alias was last changed, as an ISO-8601 UTC timestamp "
     updatedAt: String!
   }
 
@@ -229,4 +262,32 @@ export default gql`
 
   " Result of an email alias mutation: the alias or an error "
   union EmailIngestionAliasResult = EmailIngestionAlias | CommonError
+
+  " Tags every charge created from incoming mail whose From address is senderEmail "
+  type EmailIngestionSenderTagRule {
+    id: UUID!
+    " The business the rule belongs to "
+    ownerId: UUID!
+    " The sender address, normalized: lower-cased, without a +suffix "
+    senderEmail: String!
+    " The tag applied to the charge "
+    tag: Tag!
+    " Whether the rule applies to newly ingested mail "
+    isActive: Boolean!
+    createdAt: String!
+    updatedAt: String!
+  }
+
+  " Input for adding a sender tag rule "
+  input CreateEmailIngestionSenderTagRuleInput {
+    " The From address to match (whoever sent or forwarded the email to the ingest alias) "
+    senderEmail: String!
+    " The tag to apply; must belong to the business "
+    tagId: UUID!
+    " The business the rule belongs to "
+    businessId: UUID!
+  }
+
+  " Result of a sender tag rule mutation: the rule or an error "
+  union EmailIngestionSenderTagRuleResult = EmailIngestionSenderTagRule | CommonError
 `;

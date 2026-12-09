@@ -3,6 +3,7 @@ import { fetchInternalLinkDocuments } from './link-fetcher.js';
 import { log } from './logger.js';
 import type { ExtractedDocument } from './mime-extractor.js';
 import type { BusinessEmailConfig, EmailClassificationKind } from './server-client.js';
+import { fetchStripeDocuments, type StripeDocumentsResult } from './stripe-links.js';
 
 export interface TreatmentInput {
   /** Recognized business config from control; null when no business matched. */
@@ -20,9 +21,31 @@ export interface TreatmentInput {
 export interface TreatmentDeps {
   renderHtmlToPdf: (html: string) => Promise<ExtractedDocument>;
   fetchInternalLinkDocuments: (body: string, pattern: string) => Promise<ExtractedDocument[]>;
+  fetchStripeDocuments: (
+    body: string,
+    have: { hasInvoice: boolean; hasReceipt: boolean },
+  ) => Promise<StripeDocumentsResult>;
 }
 
-const defaultDeps: TreatmentDeps = { renderHtmlToPdf, fetchInternalLinkDocuments };
+const defaultDeps: TreatmentDeps = {
+  renderHtmlToPdf,
+  fetchInternalLinkDocuments,
+  fetchStripeDocuments: (body, have) => fetchStripeDocuments(body, have),
+};
+
+/** A Stripe receipt email names its attachments `Invoice-<number>.pdf` and `Receipt-<number>.pdf`. */
+function stripeFilesAttached(attachments: ExtractedDocument[]): {
+  hasInvoice: boolean;
+  hasReceipt: boolean;
+} {
+  const names = attachments
+    .filter(doc => doc.mimeType.toLowerCase() === 'application/pdf')
+    .map(doc => (doc.filename ?? '').toLowerCase());
+  return {
+    hasInvoice: names.some(name => name.startsWith('invoice')),
+    hasReceipt: names.some(name => name.startsWith('receipt')),
+  };
+}
 
 /** Map a document's MIME type to the EmailAttachmentType label used in config. */
 function attachmentType(mimeType: string): string | null {
@@ -49,7 +72,9 @@ function attachmentType(mimeType: string): string | null {
  *  2. render the body to a PDF when no business is recognized **or**
  *     `config.emailBody === true`;
  *  3. fetch documents from each configured `config.internalEmailLinks` pattern
- *     found in the body.
+ *     found in the body;
+ *  4. download the invoice and receipt of any Stripe-hosted invoice the body
+ *     links to (see `stripe-links.ts`), skipping a kind the email already attaches.
  *
  * Emptiness is decided by the caller from the returned set (with the server
  * ingest as the final NO_DOCUMENTS backstop).
@@ -99,6 +124,31 @@ export async function applyTreatment(
         { link, error: String(err) },
         correlationId,
       );
+    }
+  }
+
+  // 4. Stripe-hosted invoice: its invoice and receipt PDFs, when not already attached.
+  const have = stripeFilesAttached(attachments);
+  if (!have.hasInvoice || !have.hasReceipt) {
+    try {
+      const stripe = await deps.fetchStripeDocuments(body, have);
+      const seen = new Set(out.map(doc => doc.sha256));
+      const added = stripe.documents.filter(doc => !seen.has(doc.sha256));
+      out.push(...added);
+      if (stripe.invoicesFound > 0 || stripe.receiptLinksFound > 0) {
+        log(
+          'info',
+          'treatment: stripe documents fetched',
+          {
+            invoicesFound: stripe.invoicesFound,
+            receiptLinksFound: stripe.receiptLinksFound,
+            added: added.length,
+          },
+          correlationId,
+        );
+      }
+    } catch (err) {
+      log('warn', 'treatment: stripe fetch failed', { error: String(err) }, correlationId);
     }
   }
 

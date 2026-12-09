@@ -1,13 +1,24 @@
 # Scraper App
 
-A local web app that scrapes Israeli bank accounts and uploads transactions to your Accounter
-server.
+A local web app that scrapes Israeli bank accounts, credit cards and Payoneer, and uploads the
+transactions to your Accounter server.
 
 ## Prerequisites
 
 - **Node.js** v26 (the version in the repo's `.node-version`)
 - A running [Accounter](../../README.md) server with a scraper API key configured
 - Yarn Berry (v4) — the repo uses Yarn workspaces
+- **Playwright's Chromium**, which every scraper runs on. Install it once per machine and after
+  every Playwright upgrade:
+
+  ```bash
+  yarn workspace @accounter/modern-poalim-scraper playwright install chromium
+  ```
+
+  On Linux and in Docker use `--with-deps chromium` instead, which also installs the system
+  libraries the browser needs. The command runs through the scraper package because `scraper-app`
+  does not depend on `playwright` directly. Do not use `--only-shell`: the scrapers launch the full
+  Chromium build (`channel: 'chromium'`), not the headless shell.
 
 ## How to start
 
@@ -16,10 +27,19 @@ server.
 Run the Fastify server (serves the UI and handles scraping):
 
 ```bash
-yarn workspace @accounter/scraper-app dev:server
+yarn scraper:dev
 ```
 
 Then open [http://localhost:4001](http://localhost:4001) in your browser.
+
+`scraper:dev` builds the UI first and rebuilds it whenever its code changes, so the page always
+shows the UI of the code you have checked out: reload it to see a change. For hot reload while
+working on the UI, also run Vite's dev server, which forwards `/api` and `/ws` to the server on port
+4001:
+
+```bash
+yarn workspace @accounter/scraper-app dev:ui
+```
 
 > The default port is `4001`. Override it with the `PORT` environment variable (see below).
 
@@ -82,13 +102,44 @@ is running. Tabs keep each other up to date, so a change or save made in one sho
 3. Fill in the credentials form for your bank (username/password, OTP seed, etc.).
 4. Click **Save**. The source appears in the list.
 
+Sources: Bank Hapoalim, Discount, Isracard, Amex, Cal, Max, Otsar HaHayal, Bank Leumi and Payoneer.
+Credit cards of Otsar HaHayal and Leumi are found through the bank source, not added on their own.
+
+### Payoneer
+
+Add a **Payoneer** source with the account's sign-in email and password. Payoneer has no API for
+account holders, so a run signs in to the Payoneer web app and reads its activity the way the app
+does:
+
+- A Payoneer run always opens a browser window, even with **Show browser** off. The email and
+  password are filled in; complete the checks Payoneer asks for in that window (a code by WhatsApp
+  or SMS, a picture check, an email confirmation). The run waits up to 15 minutes for the sign-in.
+- **Browser profile folder** (optional): a folder where the run keeps its browser profile between
+  runs, so Payoneer can recognise the computer and skip most of those checks next time. It holds the
+  Payoneer session and, unlike the vault, is not encrypted, so pick a private folder. Empty means a
+  blank browser, and every check, on every run.
+  - Give a full path: one starting with `/`, or with `~/` for your home folder (for example
+    `~/.accounter/payoneer-profile`). A path without its leading `/` would be created inside the
+    folder the app runs from, so it is refused, and so is any folder inside the app's own code
+    checkout. The folder is saved as the full path, with `~` expanded.
+  - A vault saved before this check can still hold such a folder: the run then stops before opening
+    the browser and says so. Edit the source to fix it. Emptying the field removes the folder
+    setting.
+- The first run discovers the Payoneer account (by its account holder ID) for you to accept or
+  ignore in **Config → Accounts**, like the banks' accounts. In Accounter, set the account up as a
+  `BANK_ACCOUNT` financial account whose number is that ID, and set the Payoneer business in the
+  admin context (`payoneerBusinessId`).
+- Only completed activity is uploaded; an item still in progress is left for a later run. Re-running
+  a range skips the items already uploaded.
+
 ## Running a scrape
 
 1. Go to the **Run** tab.
 2. Select the sources you want to scrape (all are selected by default).
 3. Set the date range — either "Last N months" or a custom from/to range.
 4. Click **Run**. The scraper runs in the background; task rows show live status.
-5. If a Poalim account requires an OTP, a dialog will appear — enter the code and submit.
+5. If a Poalim account requires an OTP, a dialog will appear — enter the code and submit. A Payoneer
+   source opens a browser window for its verification code instead (see [Payoneer](#payoneer)).
 6. When the run completes, a summary shows total new / skipped transactions.
 
 ## Environment variables
@@ -101,10 +152,10 @@ app and kept in the encrypted vault, not in the environment.
 `VITE_`-prefixed variable to the browser bundle. The UI reads none, and `vite.config.ts` takes
 `PORT` from the shell, not from those files. Never put a secret in a `VITE_` variable.
 
-| Variable     | Default | Read by                      | Description                                                                                                                                                                                                |
-| ------------ | ------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`       | `4001`  | server, `vite.config.ts`     | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                                        |
-| `NODE_DEBUG` | unset   | puppeteer (via the scrapers) | Library debug output, e.g. `NODE_DEBUG=puppeteer:*` logs every browser protocol message (puppeteer reads `NODE_DEBUG`, not `DEBUG`). Local troubleshooting only: it can include page data and credentials. |
+| Variable | Default | Read by                       | Description                                                                                                                                                                                |
+| -------- | ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`   | `4001`  | server, `vite.config.ts`      | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                        |
+| `DEBUG`  | unset   | playwright (via the scrapers) | Library debug output: `DEBUG=pw:api` logs every Playwright call, `DEBUG=pw:protocol` every browser protocol message. Local troubleshooting only: it can include page data and credentials. |
 
 Test-only: `src/server/__tests__/graphql-client.integration.test.ts` reads `ACCOUNTER_SERVER_URL`
 (default `http://localhost:4000/graphql`) and `SCRAPER_API_KEY` from the shell, or from a `.env` it

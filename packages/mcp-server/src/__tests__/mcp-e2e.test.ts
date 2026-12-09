@@ -363,16 +363,28 @@ async function callTool(name: string, args: JsonRecord, token: string) {
 
 /** Every mutating tool: all hidden unless `MCP_ENABLE_WRITE_TOOLS=1`. */
 const WRITE_TOOLS = [
+  'accounter_mutate',
   'accounter_update_charges_tags',
+  'accounter_create_tag',
   'accounter_upload_documents',
   'accounter_update_charge',
+  'accounter_update_charges',
   'accounter_merge_charges',
   'accounter_update_transactions',
   'accounter_update_document',
   'accounter_delete_document',
   'accounter_create_business',
+  'accounter_update_business',
+  'accounter_set_transfer_beneficiary_business',
   'accounter_create_contract',
   'accounter_create_client',
+  'accounter_create_tax_category',
+  'accounter_create_financial_account',
+  'accounter_update_admin_context',
+  'accounter_create_misc_expense',
+  'accounter_update_misc_expense',
+  'accounter_delete_misc_expense',
+  'accounter_regenerate_ledger',
 ];
 
 describe('discovery and the 401 challenge', () => {
@@ -427,11 +439,20 @@ describe('authenticated tool invocation', () => {
         'accounter_vat_report',
         'accounter_list_security_holdings',
         'accounter_get_security_executions',
+        'accounter_get_account_balances',
+        'accounter_list_financial_accounts',
+        'accounter_get_business_details',
         'accounter_list_clients',
       ]),
     );
-    // Discovery leads the list, and the internal smoke tool is not advertised.
-    expect(tools[0]).toBe('accounter_list_business_memberships');
+    // The schema-native tools lead the list, the per-capability tools follow in their own
+    // order, and the internal smoke tool is not advertised.
+    expect(tools.slice(0, 4)).toEqual([
+      'accounter_search',
+      'accounter_query',
+      'accounter_feedback',
+      'accounter_list_business_memberships',
+    ]);
     expect(tools).not.toContain('accounter_smoke_ping');
     // MCP_ENABLE_WRITE_TOOLS is unset here, which is the default a deployment
     // upgrades into: the write tools must not appear.

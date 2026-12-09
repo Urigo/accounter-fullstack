@@ -218,10 +218,42 @@ import migration_2026_10_19T12_00_00_security_businesses_is_foreign_by_issuer fr
 import migration_2026_10_21T12_00_00_price_indexes from './actions/2026-10-21T12-00-00.price-indexes.js';
 import migration_2026_10_21T14_00_00_charges_securities_executions from './actions/2026-10-21T14-00-00.charges-securities-executions.js';
 import migration_2026_10_25T12_00_00_provider_credentials_business_id from './actions/2026-10-25T12-00-00.provider-credentials-business-id.js';
+import migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables from './actions/2026-11-14T12-00-00.rls-scope-otsar-hahayal-tables.js';
 import migration_2026_11_18T12_00_00_poalim_swift_document_type_code from './actions/2026-11-18T12-00-00.poalim-swift-document-type-code.js';
 import migration_2026_11_19T12_00_00_creditcard_statement_links from './actions/2026-11-19T12-00-00.creditcard-statement-links.js';
 import migration_2026_11_19T13_00_00_creditcard_legacy_links from './actions/2026-11-19T13-00-00.creditcard-legacy-links.js';
 import migration_2026_11_19T14_00_00_bank_transaction_card_hints_view from './actions/2026-11-19T14-00-00.bank-transaction-card-hints-view.js';
+import migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table from './actions/2026-11-22T12-00-00.add-poalim-deposit-tax-events-table.js';
+import migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category from './actions/2026-11-22T13-00-00.bank-deposit-withholding-tax-category.js';
+import migration_2026_11_22T14_00_00_depreciation_disposals from './actions/2026-11-22T14-00-00.depreciation-disposals.js';
+import migration_2026_11_22T14_30_00_rls_depreciation_disposals from './actions/2026-11-22T14-30-00.rls-depreciation-disposals.js';
+import migration_2026_11_24T10_00_00_depreciation_refund_mode_and_correction_category from './actions/2026-11-24T10-00-00.depreciation-refund-mode-and-correction-category.js';
+import migration_2026_11_24T10_30_00_depreciation_category_percentage_100 from './actions/2026-11-24T10-30-00.depreciation-category-percentage-100.js';
+import migration_2026_11_24T11_00_00_depreciation_local_amount from './actions/2026-11-24T11-00-00.depreciation-local-amount.js';
+import migration_2026_11_24T11_30_00_depreciation_disposal_original_amount from './actions/2026-11-24T11-30-00.depreciation-disposal-original-amount.js';
+import migration_2026_11_24T12_00_00_depreciation_asset_tax_category from './actions/2026-11-24T12-00-00.depreciation-asset-tax-category.js';
+import migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders from './actions/2026-11-25T12-00-00.report-1214-profile-and-shareholders.js';
+import migration_2026_11_26T12_00_00_add_leumi_tables from './actions/2026-11-26T12-00-00.add-leumi-tables.js';
+import migration_2026_11_29T12_00_00_admin_business_tax_representative from './actions/2026-11-29T12-00-00.admin-business-tax-representative.js';
+import migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable from './actions/2026-12-02T12-00-00.clients-green-invoice-id-nullable.js';
+import migration_2026_12_02T14_00_00_rls_scope_leumi_tables from './actions/2026-12-02T14-00-00.rls-scope-leumi-tables.js';
+import migration_2026_12_03T12_00_00_add_payoneer_transactions from './actions/2026-12-03T12-00-00.add-payoneer-transactions.js';
+import migration_2026_12_05T18_00_00_ledger_records_charge_id_index from './actions/2026-12-05T18-00-00.ledger-records-charge-id-index.js';
+import migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync from './actions/2026-12-06T12-00-00.otsar-hahayal-creditcard-restatement-sync.js';
+import migration_2026_12_07T12_00_00_tax_incentive_regimes from './actions/2026-12-07T12-00-00.tax-incentive-regimes.js';
+import migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger from './actions/2026-12-07T18-00-00.tax-incentive-regimes-overlap-trigger.js';
+import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from './actions/2026-12-07T21-00-00.provider-credentials-tax-categories.js';
+import migration_2026_12_08T09_00_00_agent_feedback from './actions/2026-12-08T09-00-00.agent-feedback.js';
+import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
+import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
+import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address from './actions/2026-12-10T12-00-00.poalim-swift-latest-beneficiary-address.js';
+import migration_2026_12_10T18_00_00_securities_tradability from './actions/2026-12-10T18-00-00.securities-tradability.js';
+import migration_2026_12_11T12_00_00_charges_missing_info_function from './actions/2026-12-11T12-00-00.charges-missing-info-function.js';
+import migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules from './actions/2026-12-12T10-00-00.add-email-ingestion-sender-tag-rules.js';
+import migration_2026_12_12T12_00_00_one_business_start_date from './actions/2026-12-12T12-00-00.one-business-start-date.js';
+import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from './actions/2026-12-12T18-00-00.business-address-suggestion-dismissals.js';
+import migration_2026_12_13T12_00_00_documents_allocation_status_function from './actions/2026-12-13T12-00-00.documents-allocation-status-function.js';
+import migration_2026_12_14T12_00_00_charges_missing_info_card_links from './actions/2026-12-14T12-00-00.charges-missing-info-card-links.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -445,8 +477,40 @@ export const MIGRATIONS = [
   migration_2026_10_21T14_00_00_charges_securities_executions,
   migration_2026_10_25T12_00_00_provider_credentials_business_id,
   migration_2026_11_18T12_00_00_poalim_swift_document_type_code,
+  migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table,
+  migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category,
+  migration_2026_11_22T14_00_00_depreciation_disposals,
+  migration_2026_11_22T14_30_00_rls_depreciation_disposals,
+  migration_2026_11_24T10_00_00_depreciation_refund_mode_and_correction_category,
+  migration_2026_11_24T10_30_00_depreciation_category_percentage_100,
+  migration_2026_11_24T11_00_00_depreciation_local_amount,
+  migration_2026_11_24T11_30_00_depreciation_disposal_original_amount,
+  migration_2026_11_24T12_00_00_depreciation_asset_tax_category,
+  migration_2026_11_25T12_00_00_report_1214_profile_and_shareholders,
+  migration_2026_11_29T12_00_00_admin_business_tax_representative,
+  migration_2026_12_02T12_00_00_clients_green_invoice_id_nullable,
+  migration_2026_11_26T12_00_00_add_leumi_tables,
+  migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables,
+  migration_2026_12_02T14_00_00_rls_scope_leumi_tables,
+  migration_2026_12_03T12_00_00_add_payoneer_transactions,
+  migration_2026_12_05T18_00_00_ledger_records_charge_id_index,
+  migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync,
+  migration_2026_12_07T12_00_00_tax_incentive_regimes,
+  migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger,
+  migration_2026_12_07T21_00_00_provider_credentials_tax_categories,
+  migration_2026_12_08T09_00_00_agent_feedback,
+  migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders,
+  migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries,
+  migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address,
+  migration_2026_12_10T18_00_00_securities_tradability,
+  migration_2026_12_11T12_00_00_charges_missing_info_function,
+  migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules,
+  migration_2026_12_12T12_00_00_one_business_start_date,
+  migration_2026_12_12T18_00_00_business_address_suggestion_dismissals,
+  migration_2026_12_13T12_00_00_documents_allocation_status_function,
   migration_2026_11_19T12_00_00_creditcard_statement_links,
   migration_2026_11_19T13_00_00_creditcard_legacy_links,
+  migration_2026_12_14T12_00_00_charges_missing_info_card_links,
   migration_2026_11_19T14_00_00_bank_transaction_card_hints_view,
 ] as const;
 

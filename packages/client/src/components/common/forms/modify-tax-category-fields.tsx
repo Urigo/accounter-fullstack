@@ -5,7 +5,7 @@ import { dirtyFieldMarker } from '../../../helpers/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { Switch } from '../../ui/switch.js';
-import { NumberInput } from '../index.js';
+import { IrsCodeSelect } from '../inputs/irs-code-select.js';
 import { SortCodeSelect } from '../inputs/sort-code-select.js';
 
 type ModalProps<T extends boolean> = {
@@ -86,12 +86,13 @@ export function ModifyTaxCategoryFields({
           <FormItem>
             <FormLabel>IRS Code</FormLabel>
             <FormControl>
-              <NumberInput
-                {...field}
-                className={isInsert ? '' : dirtyFieldMarker(fieldState)}
-                value={field.value ?? undefined}
-                hideControls
-                decimalScale={0}
+              <IrsCodeSelect
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                ref={field.ref}
+                formPart
+                triggerClassName={isInsert ? undefined : dirtyFieldMarker(fieldState)}
               />
             </FormControl>
             <FormMessage />
@@ -108,11 +109,28 @@ export function ModifyTaxCategoryFields({
               <FormLabel>Tax excluded category</FormLabel>
             </div>
             <FormControl>
-              <Switch onCheckedChange={field.onChange} checked={field.value ?? undefined} />
+              <Switch onCheckedChange={field.onChange} checked={!!field.value} />
             </FormControl>
           </FormItem>
         )}
       />
+
+      {!isInsert && (
+        <FormField
+          control={control}
+          name="isActive"
+          render={({ field }) => (
+            <FormItem className="flex flex-row items-center justify-between">
+              <div className="space-y-0.5">
+                <FormLabel>Active</FormLabel>
+              </div>
+              <FormControl>
+                <Switch onCheckedChange={field.onChange} checked={!!field.value} />
+              </FormControl>
+            </FormItem>
+          )}
+        />
+      )}
     </>
   );
 }

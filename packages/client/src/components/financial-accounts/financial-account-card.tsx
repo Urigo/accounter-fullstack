@@ -72,7 +72,7 @@ export function FinancialAccountCard({
             {account.currencies?.map(curr => (
               <Link
                 key={curr.currency}
-                to={ROUTES.TAX_CATEGORIES} // TODO: Link to specific tax category page
+                to={ROUTES.TAX_CATEGORIES.DETAIL(curr.taxCategory.id)}
                 target="_blank"
                 rel="noreferrer"
                 onClick={event => event.stopPropagation()}
@@ -82,6 +82,21 @@ export function FinancialAccountCard({
                 </Badge>
               </Link>
             ))}
+            {account.currencies?.map(curr =>
+              curr.nonTradableTaxCategory ? (
+                <Link
+                  key={`${curr.currency}-non-tradable`}
+                  to={ROUTES.TAX_CATEGORIES.DETAIL(curr.nonTradableTaxCategory.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={event => event.stopPropagation()}
+                >
+                  <Badge variant="outline" className="text-xs">
+                    {curr.currency} Long-Term Investments → {curr.nonTradableTaxCategory.name}
+                  </Badge>
+                </Link>
+              ) : null,
+            )}
           </div>
         </div>
 

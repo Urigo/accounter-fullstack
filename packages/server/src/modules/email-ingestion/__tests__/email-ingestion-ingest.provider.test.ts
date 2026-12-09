@@ -34,6 +34,7 @@ const VALID_GRANT = {
     expiresAt: FUTURE,
     businessId: null,
     classification: EmailKind.DIRECT,
+    tagIds: [] as string[],
   },
 };
 
@@ -46,6 +47,7 @@ const VALID_GRANT_WITH_BUSINESS = {
     expiresAt: FUTURE,
     businessId: BUSINESS_ID,
     classification: EmailKind.DIRECT,
+    tagIds: [] as string[],
   },
 };
 
@@ -60,6 +62,7 @@ const VALID_GRANT_SELF_ISSUED = {
     expiresAt: FUTURE,
     businessId: null,
     classification: EmailKind.SELF_ISSUED,
+    tagIds: [] as string[],
   },
 };
 
@@ -74,6 +77,7 @@ const LEGACY_GRANT_SELF_ISSUED = {
     expiresAt: FUTURE,
     businessId: TENANT_ID,
     classification: null,
+    tagIds: [] as string[],
   },
 };
 
@@ -89,6 +93,7 @@ const VALID_GRANT_FORWARDED = {
     expiresAt: FUTURE,
     businessId: null,
     classification: EmailKind.FORWARDED,
+    tagIds: [] as string[],
   },
 };
 
@@ -733,8 +738,10 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
 
     expect(result).toMatchObject({ outcome: IngestOutcome.INSERTED, ingestId: 'charge-1' });
     expect(uploadInvoiceToCloudinary).toHaveBeenCalledTimes(1);
+    // filed under the grant tenant's folder
     expect(uploadInvoiceToCloudinary).toHaveBeenCalledWith(
       expect.stringContaining('data:application/pdf;base64,'),
+      TENANT_ID,
     );
     // OCR runs at ingest (matching the legacy path) rather than landing UNPROCESSED.
     expect(extractInvoiceDetails).toHaveBeenCalled();
@@ -746,6 +753,57 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
     expect(docInsert?.values).toContain(DocumentType.Invoice);
     // and the recognized issuing business is attributed as the document creditor
     expect(docInsert?.values).toContain(BUSINESS_ID);
+  });
+
+  it('tags the new charge with the tags the sender tag rules bound to the grant', async () => {
+    const taggedGrant = {
+      ...VALID_GRANT_WITH_BUSINESS,
+      grant: { ...VALID_GRANT_WITH_BUSINESS.grant, tagIds: ['tag-person-a'] },
+    };
+    const { provider, dataCalls } = makeProvider(taggedGrant, [
+      { rows: [], rowCount: 0 }, // early idempotency miss
+      { rows: [], rowCount: 0 }, // document-by-hash miss (prepare tx, pre-upload)
+      ...prepareContextRows(),
+      { rows: [], rowCount: 0 }, // idempotency miss
+      { rows: [], rowCount: 0 }, // dedup fingerprint miss
+      { rows: [{ id: 'charge-1' }], rowCount: 1 }, // charge insert
+      { rows: [], rowCount: 1 }, // charge tags insert
+      { rows: [{ id: 'doc-1' }], rowCount: 1 }, // document insert
+      { rows: [idemRow], rowCount: 1 }, // idempotency insert
+      { rows: [dedupRow], rowCount: 1 }, // dedup insert
+    ]);
+
+    const result = await provider.performIngest(inputWithContent, ocrInjector);
+
+    expect(result).toMatchObject({ outcome: IngestOutcome.INSERTED, ingestId: 'charge-1' });
+    const tagInsert = dataCalls.find(c => c.text.includes('INTO accounter_schema.charge_tags'));
+    expect(tagInsert).toBeDefined();
+    expect(tagInsert?.values).toEqual(
+      expect.arrayContaining(['charge-1', TENANT_ID, ['tag-person-a']]),
+    );
+    // Applied in the write transaction, right after the charge it belongs to.
+    const order = dataCalls.map(c => c.text);
+    expect(order.findIndex(t => t.includes('INTO accounter_schema.charge_tags'))).toBe(
+      order.findIndex(t => t.includes('INTO accounter_schema.charges')) + 1,
+    );
+  });
+
+  it('adds no charge tags when the grant carries none', async () => {
+    const { provider, dataCalls } = makeProvider(VALID_GRANT_WITH_BUSINESS, [
+      { rows: [], rowCount: 0 }, // early idempotency miss
+      { rows: [], rowCount: 0 }, // document-by-hash miss (prepare tx, pre-upload)
+      ...prepareContextRows(),
+      { rows: [], rowCount: 0 }, // idempotency miss
+      { rows: [], rowCount: 0 }, // dedup fingerprint miss
+      { rows: [{ id: 'charge-1' }], rowCount: 1 }, // charge insert
+      { rows: [{ id: 'doc-1' }], rowCount: 1 }, // document insert
+      { rows: [idemRow], rowCount: 1 }, // idempotency insert
+      { rows: [dedupRow], rowCount: 1 }, // dedup insert
+    ]);
+
+    await provider.performIngest(inputWithContent, ocrInjector);
+
+    expect(dataCalls.some(c => c.text.includes('INTO accounter_schema.charge_tags'))).toBe(false);
   });
 
   // `insertIngestDocumentFull` binds creditor_id and debtor_id last, in that order.

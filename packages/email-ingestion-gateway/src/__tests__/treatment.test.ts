@@ -25,6 +25,9 @@ function makeDeps(over: Partial<TreatmentDeps> = {}): TreatmentDeps {
   return {
     renderHtmlToPdf: vi.fn().mockResolvedValue(doc('application/pdf', 'body.pdf')),
     fetchInternalLinkDocuments: vi.fn().mockResolvedValue([]),
+    fetchStripeDocuments: vi
+      .fn()
+      .mockResolvedValue({ documents: [], invoicesFound: 0, receiptLinksFound: 0 }),
     ...over,
   };
 }
@@ -145,5 +148,85 @@ describe('applyTreatment — internal links', () => {
       makeDeps({ fetchInternalLinkDocuments }),
     );
     expect(out).toHaveLength(1);
+  });
+});
+
+describe('applyTreatment — Stripe hosted invoices', () => {
+  const stripeResult = (documents: ExtractedDocument[]) => ({
+    documents,
+    invoicesFound: 1,
+    receiptLinksFound: 0,
+  });
+
+  it('adds the invoice and receipt Stripe hands out', async () => {
+    const fetchStripeDocuments = vi
+      .fn()
+      .mockResolvedValue(
+        stripeResult([doc('application/pdf', 'stripe-invoice.pdf'), doc('application/pdf', 'stripe-receipt.pdf')]),
+      );
+    const out = await applyTreatment(
+      { config: cfg(), body: '<a href="https://pay.stripe.com/x">x</a>', attachments: [] },
+      makeDeps({ fetchStripeDocuments }),
+    );
+    expect(out.map(d => d.filename)).toEqual(['stripe-invoice.pdf', 'stripe-receipt.pdf']);
+    expect(fetchStripeDocuments).toHaveBeenCalledWith(expect.any(String), {
+      hasInvoice: false,
+      hasReceipt: false,
+    });
+  });
+
+  it('tells the fetcher which Stripe files the email already attaches', async () => {
+    const fetchStripeDocuments = vi.fn().mockResolvedValue(stripeResult([]));
+    await applyTreatment(
+      {
+        config: cfg(),
+        body: 'b',
+        attachments: [doc('application/pdf', 'Invoice-ABC-0001.pdf')],
+      },
+      makeDeps({ fetchStripeDocuments }),
+    );
+    expect(fetchStripeDocuments).toHaveBeenCalledWith('b', { hasInvoice: true, hasReceipt: false });
+  });
+
+  it('skips Stripe entirely when both files are attached', async () => {
+    const fetchStripeDocuments = vi.fn().mockResolvedValue(stripeResult([]));
+    await applyTreatment(
+      {
+        config: cfg(),
+        body: 'b',
+        attachments: [doc('application/pdf', 'Invoice-1.pdf'), doc('application/pdf', 'Receipt-1.pdf')],
+      },
+      makeDeps({ fetchStripeDocuments }),
+    );
+    expect(fetchStripeDocuments).not.toHaveBeenCalled();
+  });
+
+  it('drops a fetched file identical to one already in the set', async () => {
+    const attached = doc('application/pdf', 'same');
+    const fetchStripeDocuments = vi
+      .fn()
+      .mockResolvedValue(stripeResult([{ ...doc('application/pdf', 'same'), filename: 'stripe-invoice.pdf' }]));
+    const out = await applyTreatment(
+      { config: cfg(), body: 'b', attachments: [attached] },
+      makeDeps({ fetchStripeDocuments }),
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it('does not fetch for a self-issued email', async () => {
+    const fetchStripeDocuments = vi.fn().mockResolvedValue(stripeResult([]));
+    await applyTreatment(
+      { config: cfg(), body: 'b', attachments: [], classification: 'SELF_ISSUED' },
+      makeDeps({ fetchStripeDocuments }),
+    );
+    expect(fetchStripeDocuments).not.toHaveBeenCalled();
+  });
+
+  it('keeps the other documents when the Stripe fetch throws', async () => {
+    const out = await applyTreatment(
+      { config: cfg(), body: 'b', attachments: [doc('application/pdf', 'a.pdf')] },
+      makeDeps({ fetchStripeDocuments: vi.fn().mockRejectedValue(new Error('boom')) }),
+    );
+    expect(out.map(d => d.filename)).toEqual(['a.pdf']);
   });
 });

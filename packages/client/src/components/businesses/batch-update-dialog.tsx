@@ -3,10 +3,15 @@ import type { BatchUpdateBusinessInput } from '../../gql/graphql.js';
 import { useBatchUpdateBusinesses } from '../../hooks/use-batch-update-businesses.js';
 import { useAllCountries } from '../../hooks/use-get-countries.js';
 import { useGetTags } from '../../hooks/use-get-tags.js';
-import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { cn } from '../../lib/utils.js';
 import { UserContext } from '../../providers/index.js';
-import { ComboBox, MultiSelect, SortCodeSelect } from '../common/index.js';
+import {
+  ComboBox,
+  IrsCodeSelect,
+  MultiSelect,
+  SortCodeSelect,
+  TaxCategorySelect,
+} from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
   Dialog,
@@ -60,19 +65,17 @@ const EMPTY_FORM: FormState = {
   exemptDealer: 'unset',
 };
 
-// `country`, `taxCategory` and `sortCode` are rendered separately as searchable selects; the rest
-// are simple inputs.
+// `country`, `taxCategory`, `sortCode` and `irsCode` are rendered separately as searchable selects;
+// the rest are simple inputs.
 // `fullWidth` fields span both columns on wider screens.
 const FIELDS: {
   key: keyof FormState;
   label: string;
   placeholder?: string;
-  numeric?: boolean;
   fullWidth?: boolean;
 }[] = [
   { key: 'city', label: 'City' },
   { key: 'zipCode', label: 'Zip code' },
-  { key: 'irsCode', label: 'IRS code', numeric: true },
   { key: 'description', label: 'Suggestion description', fullWidth: true },
 ];
 
@@ -84,9 +87,6 @@ const FLAG_FIELDS: { key: FlagKey; label: string }[] = [
   { key: 'optionalVAT', label: 'Is VAT optional' },
   { key: 'exemptDealer', label: 'Exempt dealer' },
 ];
-
-/** Whole non-negative integers only (no decimals or scientific notation). */
-const INTEGER_PATTERN = /^\d+$/;
 
 /** Build the mutation input from only the fields the user filled in. */
 function buildFields(form: FormState): BatchUpdateBusinessInput {
@@ -139,16 +139,10 @@ export function BatchUpdateBusinessesDialog({
   const { fetching, batchUpdateBusinesses } = useBatchUpdateBusinesses();
   const { countries, fetching: fetchingCountries } = useAllCountries();
   const { selectableTags, fetching: fetchingTags } = useGetTags();
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { userContext } = useContext(UserContext);
 
   const fields = buildFields(form);
   const isFormEmpty = Object.keys(fields).length === 0;
-  // irsCode maps to GraphQL Int, so only whole non-negative integers are valid — reject decimals
-  // and scientific notation that Number() would otherwise coerce. sortCode comes from a select, so
-  // it is always a valid key.
-  const hasInvalidNumericFields =
-    form.irsCode.trim() !== '' && !INTEGER_PATTERN.test(form.irsCode.trim());
 
   const onSubmit = async (): Promise<void> => {
     if (Object.keys(fields).length === 0) {
@@ -189,12 +183,10 @@ export function BatchUpdateBusinessesDialog({
           </div>
           <div className="grid gap-1 sm:col-span-2">
             <Label>Tax category</Label>
-            <ComboBox
-              data={selectableTaxCategories}
+            <TaxCategorySelect
               value={form.taxCategory || null}
               onChange={value => setForm(prev => ({ ...prev, taxCategory: value ?? '' }))}
-              disabled={fetchingTaxCategories}
-              placeholder="Select tax category"
+              placeholder="Select or create a tax category"
             />
           </div>
           <div className="grid gap-1">
@@ -209,12 +201,23 @@ export function BatchUpdateBusinessesDialog({
               triggerClassName="w-full justify-start"
             />
           </div>
+          <div className="grid gap-1">
+            <Label htmlFor="batch-irsCode">IRS code</Label>
+            {/* Clearing goes back to "no change": an empty value is left out of the update. */}
+            <IrsCodeSelect
+              id="batch-irsCode"
+              value={form.irsCode || null}
+              onChange={value =>
+                setForm(prev => ({ ...prev, irsCode: value === null ? '' : value.toString() }))
+              }
+              triggerClassName="w-full justify-start"
+            />
+          </div>
           {FIELDS.map(field => (
             <div key={field.key} className={cn('grid gap-1', field.fullWidth && 'sm:col-span-2')}>
               <Label htmlFor={`batch-${field.key}`}>{field.label}</Label>
               <Input
                 id={`batch-${field.key}`}
-                type={field.numeric ? 'number' : 'text'}
                 value={form[field.key] as string}
                 placeholder={field.placeholder}
                 onChange={event => setForm(prev => ({ ...prev, [field.key]: event.target.value }))}
@@ -257,10 +260,7 @@ export function BatchUpdateBusinessesDialog({
           <Button variant="outline" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-          <Button
-            onClick={() => void onSubmit()}
-            disabled={fetching || isFormEmpty || hasInvalidNumericFields}
-          >
+          <Button onClick={() => void onSubmit()} disabled={fetching || isFormEmpty}>
             Save
           </Button>
         </DialogFooter>

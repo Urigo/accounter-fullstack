@@ -11,7 +11,7 @@ WITH this_month_business AS (
     SELECT *
     FROM accounter_schema.all_transactions
     WHERE business_trip IS NULL
-      AND account_number in (2733, 61066, 1082, 1074, 466803)
+      AND account_number in (1001, 100002, 1002, 1003, 100001)
       AND (((financial_entity != 'Isracard' OR financial_entity IS NULL) AND
             event_date::text::date >= date_trunc('month', month_input::date) AND
             event_date::text::date <=

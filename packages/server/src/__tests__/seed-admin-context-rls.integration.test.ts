@@ -30,13 +30,16 @@ const ADMIN_BUSINESS_ID = makeUUID('business', 'Admin Business');
 /**
  * Everything seedAdminCore writes. `financial_entities` needs UPDATE as well as INSERT: its
  * upsert is `ON CONFLICT (id) DO UPDATE`, and seedAdminCore also self-owns the admin row with
- * an explicit UPDATE. The rest use `ON CONFLICT DO NOTHING` and only pre-check with a SELECT.
+ * an explicit UPDATE. `businesses_admin` is an `ON CONFLICT (id) DO UPDATE` upsert too, which
+ * reads the stored start date. The rest use `ON CONFLICT DO NOTHING` and only pre-check with a
+ * SELECT.
  * `countries` carries no RLS, but the role still needs the privilege to run the statement.
  */
 const SEED_GRANTS = [
   { table: 'countries', privileges: 'INSERT, SELECT' },
   { table: 'financial_entities', privileges: 'INSERT, UPDATE, SELECT' },
   { table: 'businesses', privileges: 'INSERT, SELECT' },
+  { table: 'businesses_admin', privileges: 'INSERT, UPDATE, SELECT' },
   { table: 'tax_categories', privileges: 'INSERT, SELECT' },
   { table: 'user_context', privileges: 'INSERT, SELECT' },
 ];
