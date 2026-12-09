@@ -116,7 +116,10 @@ export const viewerResolvers: CommonModule.Resolvers = {
         emailVerified,
         status: 'NO_WORKSPACE',
         isSuperAdmin: false,
-        hasPendingInvitation: pendingInvitations.length > 0,
+        // Asked separately when the list is empty, so a list that failed to load still sends
+        // the caller to their invitation link instead of telling them they have none.
+        hasPendingInvitation:
+          pendingInvitations.length > 0 || (await hasPendingInvitation(injector, email)),
         pendingInvitations,
       };
     },

@@ -217,12 +217,14 @@ describe('viewer resolver', () => {
     const { result } = await runResolver(
       null,
       { auth0UserId: 'auth0|invitee', email: 'invitee@example.com', emailVerified: true },
-      { pendingInvitations: new Error('db') },
+      { pendingInvitations: new Error('db'), pendingInvitation: true },
     );
 
+    // The yes/no check still answers, so the screen points at the invitation link
+    // instead of saying there is nothing waiting.
     expect(result).toMatchObject({
       status: 'NO_WORKSPACE',
-      hasPendingInvitation: false,
+      hasPendingInvitation: true,
       pendingInvitations: [],
     });
   });
