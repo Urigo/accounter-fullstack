@@ -31,6 +31,7 @@ const EXEMPT_DEALER = randomUUID(); // VAT-less
 const SETTLES_WITH_RECEIPT = randomUUID();
 const NO_INVOICES = randomUUID(); // no invoices required
 const VAT_AUTHORITY = randomUUID(); // the admin context's VAT business
+const CARD_ISSUER = randomUUID(); // the admin context's card issuer business (Isracard)
 const TAX_CATEGORY = randomUUID(); // every tax category of the admin context but one
 const GENERAL_FEES = randomUUID(); // the admin context's general fee tax category
 const ACCOUNT_A = randomUUID();
@@ -331,6 +332,21 @@ const CHARGES = {
     taxCategoryId: null,
     cardLink: true,
   }),
+  // a debit to the card issuer is a card debit without a link too, but needs a tax category
+  unlinkedIssuerCardDebit: complete({
+    expected: [TaxCategory],
+    taxCategoryId: null,
+    transactions: [{ businessId: CARD_ISSUER }],
+    documents: [],
+  }),
+  // a stored type other than card wins over the link: no waiver
+  linkedDebitOnCommonCharge: complete({
+    expected: [Documents, Vat, TaxCategory],
+    type: 'COMMON',
+    taxCategoryId: null,
+    documents: [],
+    cardLink: true,
+  }),
   // the same debit without the link is a common charge
   unlinkedCardDebit: complete({
     expected: [Documents, Vat, TaxCategory],
@@ -414,6 +430,7 @@ async function seed() {
     [SETTLES_WITH_RECEIPT, 'Receipt Settler', { can_settle_with_receipt: true }],
     [NO_INVOICES, 'No Invoices', { no_invoices_required: true }],
     [VAT_AUTHORITY, 'VAT Authority', {}],
+    [CARD_ISSUER, 'Card Issuer', {}],
   ] as const) {
     await insertEntity(id, name, 'business');
     const flags = columns as Record<string, string | boolean>;
@@ -465,10 +482,11 @@ async function seed() {
        balance_cancellation_tax_category_id, development_foreign_tax_category_id,
        development_local_tax_category_id, expenses_to_pay_tax_category_id,
        expenses_in_advance_tax_category_id, income_to_collect_tax_category_id,
-       salary_excess_expenses_tax_category_id
+       salary_excess_expenses_tax_category_id, isracard_business_id
      )
-     VALUES ($1, $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4)`,
-    [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY],
+     VALUES ($1, $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4,
+             $5)`,
+    [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY, CARD_ISSUER],
   );
   for (const [id, type] of [
     [ACCOUNT_A, 'BANK_ACCOUNT'],
@@ -736,7 +754,7 @@ describe('ChargesProvider.getChargesByFilters — missing info', () => {
   });
 
   it('keeps the charges missing any of the reasons asked for', async () => {
-    expect(await matching([Vat])).toEqual(['bare', 'unlinkedCardDebit', 'zeroVat']);
+    expect(await matching([Vat])).toEqual(['bare', 'linkedDebitOnCommonCharge', 'unlinkedCardDebit', 'zeroVat']);
     expect(await matching([Description, Tags])).toEqual(['bare', 'blankDescription', 'untagged']);
   });
 

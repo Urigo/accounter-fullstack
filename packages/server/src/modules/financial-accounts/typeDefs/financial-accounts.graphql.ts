@@ -63,7 +63,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Register a financial account (bank account, credit card, crypto wallet, deposit account or securities account) for a business, with its tax category per currency and, for a credit card, the bank account it is debited from. A BANK_ACCOUNT needs bankAccountDetails.bankNumber and branchNumber, otherwise the call fails with code BAD_USER_INPUT. The account, its bank details and its tax categories are saved in one transaction. "
+    " Register a financial account (bank account, credit card, crypto wallet, deposit account or securities account) for a business, with its tax category per currency and, for a credit card, the bank account it is debited from. A BANK_ACCOUNT needs bankAccountDetails.bankNumber and branchNumber, otherwise the call fails with code BAD_USER_INPUT. The account, its bank details, its tax categories and a card's settlement account are saved in one transaction. "
     createFinancialAccount(input: CreateFinancialAccountInput!): FinancialAccount!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

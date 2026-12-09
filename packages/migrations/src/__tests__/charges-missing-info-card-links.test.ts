@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import cardLinks from '../actions/2026-12-14T12-00-00.charges-missing-info-card-links.js';
+import { MIGRATIONS } from '../run-pg-migrations.js';
+
+/** The migration `2026-12-14T12-00-00.charges-missing-info-card-links` copies its body from. */
+const REBUILT_FROM = '2026-12-13T12-00-00.documents-allocation-status-function.sql';
+
+const definesFunction = (migrationName: string): boolean => {
+  const source = readFileSync(
+    new URL(`../actions/${migrationName.replace(/\.sql$/, '')}.ts`, import.meta.url),
+    'utf8',
+  );
+  return /create\s+or\s+replace\s+function\s+accounter_schema\.charges_missing_info\s*\(/i.test(
+    source,
+  );
+};
+
+/**
+ * The card-links migration replaces the whole `charges_missing_info` function with a copy of the
+ * definition it was rebuilt from plus the card link rules. A newer replacement of the function
+ * that runs before it would be silently undone, so this fails until the copy is rebuilt from it.
+ */
+describe('charges-missing-info-card-links', () => {
+  it('is rebuilt from the newest earlier definition of charges_missing_info', () => {
+    const definitions = MIGRATIONS.filter(migration => definesFunction(migration.name)).map(
+      migration => migration.name,
+    );
+    const index = definitions.indexOf(cardLinks.name);
+
+    expect(index).toBeGreaterThan(0);
+    expect(definitions[index - 1]).toBe(REBUILT_FROM);
+  });
+});
