@@ -22,6 +22,10 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *
  * `charges_missing_info` is recreated unchanged apart from its documents step, which now asks
  * `documents_allocation_status` instead of holding its own copy of the rule.
+ *
+ * migration-conflict-allow: accounter_schema.charges_missing_info because this migration replaces
+ * the 2026-12-11 definition on purpose, to move its allocation-number rule into
+ * documents_allocation_status
  */
 export default {
   name: '2026-12-13T12-00-00.documents-allocation-status-function.sql',
