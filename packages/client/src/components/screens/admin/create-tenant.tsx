@@ -34,9 +34,6 @@ const formSchema = z.object({
   countryCode: z.string().min(1, 'Country is required'),
   ownerEmail: z.email('Please enter a valid email address'),
   ownerRole: z.enum(['business_owner', 'accountant']),
-  dateEstablished: z
-    .string()
-    .refine(value => value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value), 'Use YYYY-MM-DD'),
   initialAccounterYear: z
     .string()
     .refine(
@@ -56,7 +53,6 @@ const DEFAULT_VALUES: FormValues = {
   countryCode: CountryCode.Israel,
   ownerEmail: '',
   ownerRole: 'business_owner',
-  dateEstablished: '',
   initialAccounterYear: '',
 };
 
@@ -106,8 +102,6 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
           countryCode: values.countryCode,
           ownerEmail,
           ownerRole: values.ownerRole,
-          // Validated as YYYY-MM-DD by the schema above.
-          dateEstablished: (values.dateEstablished || undefined) as TimelessDateString | undefined,
           initialAccounterYear: values.initialAccounterYear
             ? Number(values.initialAccounterYear)
             : null,
@@ -273,34 +267,19 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
             </FormItem>
           )}
         />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="dateEstablished"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Established (optional)</FormLabel>
-                <FormControl>
-                  <Input type="date" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="initialAccounterYear"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>First Accounter year (optional)</FormLabel>
-                <FormControl>
-                  <Input inputMode="numeric" placeholder={String(currentYear)} {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
+        <FormField
+          control={form.control}
+          name="initialAccounterYear"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>First Accounter year (optional)</FormLabel>
+              <FormControl>
+                <Input inputMode="numeric" placeholder={String(currentYear)} {...field} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
         <Button type="submit" disabled={fetching}>
           {fetching ? 'Creating…' : 'Create tenant'}
         </Button>

@@ -24,8 +24,20 @@ describe('EntityYearFilter', () => {
     vi.useRealTimers();
   });
 
-  const render = (year: number | 'all', onChange: (year: number | 'all') => void = vi.fn()): void =>
-    act(() => root.render(<EntityYearFilter year={year} onChange={onChange} />));
+  const render = (
+    year: number | 'all',
+    onChange: (year: number | 'all') => void = vi.fn(),
+    bounds: { minYear?: number; maxYear?: number } = {},
+  ): void =>
+    act(() => root.render(<EntityYearFilter year={year} onChange={onChange} {...bounds} />));
+
+  /** The year buttons of the open picker's grid, by label */
+  const gridYears = (): Map<string, HTMLButtonElement> =>
+    new Map(
+      [...document.body.querySelectorAll<HTMLButtonElement>('[data-slot="year-picker"] button')]
+        .filter(button => /^\d{4}$/.test(button.textContent ?? ''))
+        .map(button => [button.textContent!, button]),
+    );
 
   const yearInput = (): HTMLInputElement => container.querySelector('input')!;
   const allYearsToggle = (): HTMLButtonElement =>
@@ -80,5 +92,43 @@ describe('EntityYearFilter', () => {
     act(() => allYearsToggle().click());
 
     expect(onChange).toHaveBeenCalledExactlyOnceWith(2026);
+  });
+
+  it('offers only the years between minYear and maxYear', () => {
+    render(2024, vi.fn(), { minYear: 2022, maxYear: 2026 });
+
+    act(() => yearInput().click());
+    const years = gridYears();
+
+    expect(years.get('2021')?.disabled).toBe(true);
+    expect(years.get('2022')?.disabled).toBe(false);
+    expect(years.get('2026')?.disabled).toBe(false);
+    expect(years.get('2027')?.disabled).toBe(true);
+  });
+
+  it('offers future years when maxYear is widened', () => {
+    render(2026, vi.fn(), { minYear: 2022, maxYear: 2027 });
+
+    act(() => yearInput().click());
+
+    expect(gridYears().get('2027')?.disabled).toBe(false);
+  });
+
+  it('goes back to the current year clamped to maxYear when All years is released', () => {
+    const onChange = vi.fn();
+    render('all', onChange, { minYear: 2018, maxYear: 2024 });
+
+    act(() => allYearsToggle().click());
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(2024);
+  });
+
+  it('goes back to the current year clamped to minYear when All years is released', () => {
+    const onChange = vi.fn();
+    render('all', onChange, { minYear: 2028, maxYear: 2031 });
+
+    act(() => allYearsToggle().click());
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(2028);
   });
 });

@@ -143,8 +143,9 @@ scope, because it _is_ the scope.
   document/transaction/ledger date in the window), `fromMainDate`/`toMainDate` (containment on the
   charge's main date), each bounded to `MAX_DATE_RANGE_DAYS`; `tags`, `freeText`, `flow`
   (`ALL`/`INCOME`/`EXPENSE`), `byChargeTypes`, `byBusinesses` (counterparty), `byBusinessTrips`,
-  `accountantStatus`, `sortBy`, and the `without*`/`with*` document/transaction/ledger flags — with
-  bounded pagination (`pageSize` ≤ `MAX_PAGE_SIZE`). Returns normalized charges — each carrying
+  `accountantStatus`, `sortBy`, `withInvoicePaymentCurrencyDiff` (charges with the "Invoice-Payment
+  currency difference" switch on), and the `without*`/`with*` document/transaction/ledger flags —
+  with bounded pagination (`pageSize` ≤ `MAX_PAGE_SIZE`). Returns normalized charges — each carrying
   `ownerId`/`ownerName` — plus pagination metadata and the echoed `scope`. Scoping uses the
   `byOwners` predicate upstream (the owner), never `byBusinesses` (the counterparty).
   `flow`/`tags`/`fromDate`/`toDate` are the tool's historical names for
@@ -152,10 +153,11 @@ scope, because it _is_ the scope.
 - **`accounter_get_charges`** — read-only charge **detail**, by id (`chargeIds`) or by `filters`
   (the same shared `ChargeFilter` shape as `accounter_search_charges`, nested), with `page` /
   `pageSize` over filtered results. Returns each charge with owner, counterparty, amounts (total,
-  VAT, withholding), the full set of dates, tags, and `metadata` counts; linked `transactions` and
-  `documents` are opt-in via `includeTransactions` / `includeDocuments`. This is the drill-down for
-  `accounter_search_charges`. A charge whose `owner` falls outside the resolved scope is dropped as
-  defense-in-depth on top of RLS.
+  VAT, withholding), the full set of dates, tags, `isInvoicePaymentDifferentCurrency` (the
+  "Invoice-Payment currency difference" switch, false when unset), and `metadata` counts; linked
+  `transactions` and `documents` are opt-in via `includeTransactions` / `includeDocuments`. This is
+  the drill-down for `accounter_search_charges`. A charge whose `owner` falls outside the resolved
+  scope is dropped as defense-in-depth on top of RLS.
 
   Each charge is read in its owner's context. Upstream resolves one admin context per request — for
   the only business in `x-business-scope`, or the caller's primary business when the scope holds

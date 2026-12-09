@@ -24,7 +24,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `documents_allocation_status` instead of holding its own copy of the rule.
  */
 export default {
-  name: '2026-12-12T12-00-00.documents-allocation-status-function.sql',
+  name: '2026-12-13T12-00-00.documents-allocation-status-function.sql',
   run: ({ sql }) => sql`
     CREATE OR REPLACE FUNCTION accounter_schema.documents_allocation_status(document_ids UUID[])
     RETURNS TABLE (document_id UUID, status TEXT)

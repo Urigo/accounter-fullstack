@@ -3,6 +3,7 @@
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "postUpdateOptions": ["yarnDedupeHighest"],
   "automerge": false,
+  "minimumReleaseAge": "2 days",
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true

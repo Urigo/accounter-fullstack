@@ -31,6 +31,10 @@ interface Props {
   fullscreenHref: string;
   /** The year shown when the URL has no `?year=`: a calendar year, or `'all'` for the full history */
   defaultYear: EntityYear;
+  /** The first year the filter offers, instead of the year the business started using Accounter */
+  minYear?: number;
+  /** The last year the filter offers, instead of the current year */
+  maxYear?: number;
 }
 
 /**
@@ -42,10 +46,16 @@ interface Props {
  * balance. The Ledger tab matches a record by its invoice date OR its value date, while the balance
  * uses the invoice date only, so the two can differ for records at a year boundary.
  */
-export function BalanceSection({ entityId, fullscreenHref, defaultYear }: Props): ReactElement {
+export function BalanceSection({
+  entityId,
+  fullscreenHref,
+  defaultYear,
+  minYear,
+  maxYear,
+}: Props): ReactElement {
   const ownerIds = useOwnerScopeIds();
 
-  const { year, setYear, range } = useEntityYear(defaultYear);
+  const { year, setYear, range, ...bounds } = useEntityYear(defaultYear, { minYear, maxYear });
 
   const filter = useMemo(
     () => ({ ownerIds, fromDate: range?.fromDate, toDate: range?.toDate }),
@@ -64,7 +74,12 @@ export function BalanceSection({ entityId, fullscreenHref, defaultYear }: Props)
           </CardDescription>
         </div>
         <div className="flex items-end gap-2">
-          <EntityYearFilter year={year} onChange={setYear} />
+          <EntityYearFilter
+            year={year}
+            onChange={setYear}
+            minYear={bounds.minYear}
+            maxYear={bounds.maxYear}
+          />
           {/* One focusable link styled as a button: a <button> inside an <a> is invalid HTML */}
           <Button asChild variant="outline" size="icon">
             <Link

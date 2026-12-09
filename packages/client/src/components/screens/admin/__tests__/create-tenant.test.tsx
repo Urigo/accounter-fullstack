@@ -137,7 +137,6 @@ describe('CreateTenantForm', () => {
         countryCode: 'ISR',
         ownerEmail: 'owner@example.com',
         ownerRole: 'business_owner',
-        dateEstablished: undefined,
         initialAccounterYear: 2025,
       },
     });

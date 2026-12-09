@@ -253,11 +253,14 @@ describe('documents_allocation_status', () => {
 });
 
 describe('validateDocumentAllocation', () => {
-  const documentOf = (name: DocumentName) => ({
-    id: documentIds[name],
-    date: DOCUMENTS[name].date,
-    currency_code: 'currency' in DOCUMENTS[name] ? DOCUMENTS[name].currency : 'ILS',
-  });
+  const documentOf = (name: DocumentName) => {
+    const spec: DocumentSpec = DOCUMENTS[name];
+    return {
+      id: documentIds[name],
+      date: spec.date,
+      currency_code: spec.currency ?? 'ILS',
+    } as Parameters<typeof validateDocumentAllocation>[0];
+  };
 
   it('passes what needs no number or has one, and fails what lacks it', async () => {
     const injector = injectorWith(createProvider());
