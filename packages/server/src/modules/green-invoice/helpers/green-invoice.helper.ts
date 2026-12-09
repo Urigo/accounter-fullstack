@@ -1,5 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import type {
   _DOLLAR_defs_addDocumentRequest_Input,
   _DOLLAR_defs_Country,
@@ -32,13 +34,22 @@ import {
   formatCurrency,
   hashStringToInt,
 } from '../../../shared/helpers/index.js';
-import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
+import {
+  CloudinaryProvider,
+  discardUploadsOnFailure,
+  settleWithUpload,
+} from '../../app-providers/cloudinary.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { IGenerateChargeResult } from '../../charges/types.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
-import type { document_status, IInsertDocumentsParams } from '../../documents/types.js';
+import type {
+  document_status,
+  IInsertDocumentsParams,
+  IInsertDocumentsResult,
+} from '../../documents/types.js';
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 
@@ -802,12 +813,22 @@ export async function getLinkedDocuments(
   return linkedDocumentsIds;
 }
 
+/**
+ * Record a Green Invoice document: upload its file to Cloudinary, then store, in one transaction,
+ * the charge it goes on (unless there is one), the document and its issued-document record.
+ *
+ * `afterInsert` runs inside that transaction, for a caller whose own writes must commit or roll
+ * back with the document. The upload cannot be part of the transaction, so whenever the document
+ * is not stored — a failed lookup after the upload, or a transaction that rolls back — the
+ * uploaded file is deleted.
+ */
 export async function insertNewDocumentFromGreenInvoice(
   injector: Injector,
   greenInvoiceDoc: _DOLLAR_defs_Document,
   ownerId: string,
   preDictatedChargeId?: string | null,
-) {
+  afterInsert?: (newDocument: IInsertDocumentsResult, client: PoolClient) => Promise<void>,
+): Promise<IInsertDocumentsResult> {
   const documentType = normalizeGreenInvoiceDocumentType(greenInvoiceDoc.type);
   const isOwnerCreditor = greenInvoiceDoc.amount > 0 && documentType !== DocumentType.CreditInvoice;
 
@@ -819,10 +840,10 @@ export async function insertNewDocumentFromGreenInvoice(
   const fileUrl = links.en ?? links.origin;
 
   try {
+    const cloudinary = injector.get(CloudinaryProvider);
+
     // generate preview image via cloudinary
-    const imagePromise = injector
-      .get(CloudinaryProvider)
-      .uploadInvoiceToCloudinary(fileUrl, ownerId);
+    const imagePromise = cloudinary.uploadInvoiceToCloudinary(fileUrl, ownerId);
 
     // Get matching business
     const clientPromise = greenInvoiceDoc.client.id
@@ -850,38 +871,39 @@ export async function insertNewDocumentFromGreenInvoice(
       }
     };
 
-    const [{ imageUrl }, client, linkedDocumentIds, fileHash] = await Promise.all([
+    // a lookup that fails after the upload succeeded deletes the uploaded file
+    const [upload, client, linkedDocumentIds, fileHash] = await settleWithUpload(
+      cloudinary,
       imagePromise,
       clientPromise,
       linkedDocumentsPromise,
       fileHashPromise(),
-    ]);
+    );
 
-    let chargeId: string | null = preDictatedChargeId || null;
-    // if linked documents exist, use the first one to get the charge ID
-    if (!chargeId && linkedDocumentIds?.length) {
-      const linkedDocId = linkedDocumentIds[0];
-      const document = await injector
-        .get(DocumentsProvider)
-        .getDocumentsByIdLoader.load(linkedDocId);
+    return await discardUploadsOnFailure(cloudinary, [upload], async () => {
+      // Reads first: the transaction below only writes
+      let chargeId: string | null = preDictatedChargeId || null;
+      // if linked documents exist, use the first one to get the charge ID
+      if (!chargeId && linkedDocumentIds?.length) {
+        const linkedDocId = linkedDocumentIds[0];
+        const document = await injector
+          .get(DocumentsProvider)
+          .getDocumentsByIdLoader.load(linkedDocId);
 
-      if (document?.charge_id) {
-        chargeId = document.charge_id;
+        if (document?.charge_id) {
+          chargeId = document.charge_id;
+        }
       }
-    }
 
-    let charge: IGenerateChargeResult | undefined = undefined;
-
-    if (chargeId) {
-      charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId);
-      if (!charge) {
-        throw new Error(`Charge with ID ${chargeId} not found`);
+      let existingCharge: IGenerateChargeResult | undefined = undefined;
+      if (chargeId) {
+        existingCharge = await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId);
+        if (!existingCharge) {
+          throw new Error(`Charge with ID ${chargeId} not found`);
+        }
       }
-    } else {
-      // Generate new parent charge
 
       let userDescription = 'Green Invoice generated charge';
-
       const income = greenInvoiceDoc.income;
       if (income && income.length > 0 && income[0]!.description && income[0]!.description !== '') {
         userDescription = income
@@ -892,72 +914,85 @@ export async function insertNewDocumentFromGreenInvoice(
         userDescription = greenInvoiceDoc.description;
       }
 
-      charge = await injector.get(ChargesProvider).generateCharge({
-        ownerId,
-        userDescription,
-        type: 'COMMON',
+      const counterpartyId = client?.business_id ?? null;
+
+      return injector.get(TenantAwareDBClient).transaction(async dbClient => {
+        let charge = existingCharge;
+        if (!charge) {
+          // Generate new parent charge
+          charge = await injector.get(ChargesProvider).generateCharge(
+            {
+              ownerId,
+              userDescription,
+              type: 'COMMON',
+            },
+            dbClient,
+          );
+          if (!charge) {
+            throw new Error('Failed to generate charge');
+          }
+        }
+
+        // insert document
+        const rawDocument: IInsertDocumentsParams['documents']['0'] = {
+          ownerId: charge.owner_id,
+          image: upload.imageUrl,
+          file: fileUrl,
+          documentType,
+          serialNumber: greenInvoiceDoc.number,
+          date: greenInvoiceDoc.documentDate,
+          amount: greenInvoiceDoc.amount,
+          currencyCode: formatCurrency(greenInvoiceDoc.currency),
+          vat: greenInvoiceDoc.vat,
+          chargeId: charge.id,
+          vatReportDateOverride: null,
+          noVatAmount: null,
+          creditorId: isOwnerCreditor ? ownerId : counterpartyId,
+          debtorId: isOwnerCreditor ? counterpartyId : ownerId,
+          allocationNumber: null, // TODO: add allocation number from GreenInvoice API
+          exchangeRateOverride: null,
+          fileHash,
+          remarks: greenInvoiceDoc.remarks || null,
+          description: greenInvoiceDoc.description || null,
+        };
+
+        const newDocumentResponse = await injector
+          .get(DocumentsProvider)
+          .insertDocuments({ documents: [rawDocument] }, dbClient);
+        if (!newDocumentResponse || newDocumentResponse.length === 0) {
+          throw new Error('Failed to insert document');
+        }
+        const newDocument = newDocumentResponse[0];
+
+        // insert issued document
+        await injector
+          .get(IssuedDocumentsProvider)
+          .insertIssuedDocuments(
+            {
+              issuedDocuments: [
+                {
+                  ownerId: newDocument.owner_id,
+                  externalId: greenInvoiceDoc.id,
+                  id: newDocument.id,
+                  status: greenInvoiceToDocumentStatus(greenInvoiceDoc.status),
+                  linkedDocumentIds,
+                },
+              ],
+            },
+            dbClient,
+          )
+          .catch(e => {
+            console.error('Failed to insert issued document', e);
+            throw new GraphQLError(
+              `Failed to insert issued document for Green Invoice ID: ${greenInvoiceDoc.id}`,
+            );
+          });
+
+        await afterInsert?.(newDocument, dbClient);
+
+        return newDocument;
       });
-      if (!charge) {
-        throw new Error('Failed to generate charge');
-      }
-      chargeId = charge.id;
-    }
-
-    const counterpartyId = client?.business_id ?? null;
-
-    // insert document
-    const rawDocument: IInsertDocumentsParams['documents']['0'] = {
-      ownerId: charge.owner_id,
-      image: imageUrl,
-      file: fileUrl,
-      documentType,
-      serialNumber: greenInvoiceDoc.number,
-      date: greenInvoiceDoc.documentDate,
-      amount: greenInvoiceDoc.amount,
-      currencyCode: formatCurrency(greenInvoiceDoc.currency),
-      vat: greenInvoiceDoc.vat,
-      chargeId,
-      vatReportDateOverride: null,
-      noVatAmount: null,
-      creditorId: isOwnerCreditor ? ownerId : counterpartyId,
-      debtorId: isOwnerCreditor ? counterpartyId : ownerId,
-      allocationNumber: null, // TODO: add allocation number from GreenInvoice API
-      exchangeRateOverride: null,
-      fileHash,
-      remarks: greenInvoiceDoc.remarks || null,
-      description: greenInvoiceDoc.description || null,
-    };
-
-    const newDocumentResponse = await injector
-      .get(DocumentsProvider)
-      .insertDocuments({ documents: [rawDocument] });
-    if (!newDocumentResponse || newDocumentResponse.length === 0) {
-      throw new Error('Failed to insert document');
-    }
-    const newDocument = newDocumentResponse[0];
-
-    // insert issued document
-    await injector
-      .get(IssuedDocumentsProvider)
-      .insertIssuedDocuments({
-        issuedDocuments: [
-          {
-            ownerId: newDocument.owner_id,
-            externalId: greenInvoiceDoc.id,
-            id: newDocument.id,
-            status: greenInvoiceToDocumentStatus(greenInvoiceDoc.status),
-            linkedDocumentIds,
-          },
-        ],
-      })
-      .catch(e => {
-        console.error('Failed to insert issued document', e);
-        throw new GraphQLError(
-          `Failed to insert issued document for Green Invoice ID: ${greenInvoiceDoc.id}`,
-        );
-      });
-
-    return newDocument;
+    });
   } catch (e) {
     // The document itself stays out of the message: the request log records it, and the document
     // carries client details and amounts.

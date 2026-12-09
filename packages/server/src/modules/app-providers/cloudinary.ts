@@ -6,6 +6,18 @@ import type { Environment } from '../../shared/types/index.js';
 /** What Cloudinary stores an upload as (`auto` is only a request option, never a result) */
 export type CloudinaryResourceType = 'image' | 'video' | 'raw';
 
+/** What it takes to delete an uploaded file again */
+export type CloudinaryUpload = {
+  publicId: string;
+  resourceType: CloudinaryResourceType;
+};
+
+/** An uploaded document's file: its URLs, and how to delete it */
+export type CloudinaryUploadResult = CloudinaryUpload & {
+  fileUrl: string;
+  imageUrl: string;
+};
+
 @Injectable({
   scope: Scope.Singleton,
   global: true,
@@ -32,12 +44,7 @@ export class CloudinaryProvider {
   public async uploadInvoiceToCloudinary(
     base64string: string,
     ownerId: string,
-  ): Promise<{
-    fileUrl: string;
-    imageUrl: string;
-    publicId: string;
-    resourceType: CloudinaryResourceType;
-  }> {
+  ): Promise<CloudinaryUploadResult> {
     if (!ownerId) {
       throw new Error('Cannot upload a file to cloudinary without its owner ID');
     }
@@ -83,5 +90,82 @@ export class CloudinaryProvider {
       // the SDK rejects with a plain object, not an Error
       throw new Error(message, { cause: e });
     }
+  }
+
+  /**
+   * Remove uploads whose operation did not complete: the upload runs before the DB transaction
+   * that stores it, so a failure from there on would otherwise leave the file in Cloudinary with no
+   * document pointing at it.
+   *
+   * Never throws. It runs on a path that is already failing, and the error that matters there is
+   * the one that made it fail; a file that cannot be deleted is logged, by its public ID, to be
+   * removed by hand.
+   */
+  public async discardUploads(
+    uploads: ReadonlyArray<CloudinaryUpload | null | undefined>,
+  ): Promise<void> {
+    await Promise.all(
+      uploads.map(async upload => {
+        if (!upload?.publicId) {
+          return;
+        }
+        try {
+          await this.deleteUpload(upload.publicId, upload.resourceType);
+        } catch {
+          // `deleteUpload` already logged the cause
+          console.error(
+            `Orphaned cloudinary file [${upload.publicId}] (${upload.resourceType}): its operation failed and the file could not be deleted`,
+          );
+        }
+      }),
+    );
+  }
+}
+
+type UploadDiscarder = Pick<CloudinaryProvider, 'discardUploads'>;
+
+/**
+ * Await a Cloudinary upload together with the work that runs alongside it (OCR, a hash, a lookup),
+ * failing as soon as any of them fails. When the upload succeeded but something else failed, the
+ * uploaded file is deleted before the error is rethrown: an upload whose document will never be
+ * stored must not stay behind.
+ */
+export async function settleWithUpload<U extends CloudinaryUpload, R extends readonly unknown[]>(
+  cloudinary: UploadDiscarder,
+  upload: Promise<U>,
+  ...others: { [K in keyof R]: Promise<R[K]> }
+): Promise<[U, ...R]> {
+  // Settled separately, so a failure elsewhere can still wait for the upload and delete it
+  const uploadSettled = upload.then(
+    value => ({ ok: true as const, value }),
+    () => ({ ok: false as const }),
+  );
+  try {
+    return (await Promise.all([upload, ...others])) as unknown as [U, ...R];
+  } catch (error) {
+    const settled = await uploadSettled;
+    if (settled.ok) {
+      await cloudinary.discardUploads([settled.value]);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Run `work` — the DB transaction that stores what was uploaded — and delete the uploads when it
+ * fails. Cloudinary cannot take part in the transaction, so removing the files is the rollback of
+ * the upload: the transaction rolls back the rows, and this removes the files they would have
+ * pointed to.
+ */
+export async function discardUploadsOnFailure<T>(
+  cloudinary: UploadDiscarder,
+  uploads: ReadonlyArray<CloudinaryUpload | null | undefined>,
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    await cloudinary.discardUploads(uploads);
+    throw error;
   }
 }

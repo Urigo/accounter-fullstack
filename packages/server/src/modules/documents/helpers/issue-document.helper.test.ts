@@ -153,6 +153,7 @@ describe('validateDocumentLinkType', () => {
 describe('executeDocumentIssue - linked documents', () => {
   const LINKED_EXTERNAL_ID = 'gi-original-1';
   const CHARGE_ID = 'cc000000-0000-4000-8000-000000000001';
+  const TX_CLIENT = { query: vi.fn() } as never;
 
   let addDocuments: ReturnType<typeof vi.fn>;
   let closeDocument: ReturnType<typeof vi.fn>;
@@ -169,9 +170,14 @@ describe('executeDocumentIssue - linked documents', () => {
           linkedDocumentIds: [LINKED_EXTERNAL_ID],
         }) as never,
     );
-    vi.mocked(insertNewDocumentFromGreenInvoice).mockResolvedValue({
-      charge_id: CHARGE_ID,
-    } as never);
+    // runs the caller's writes as the real one does: inside the document's transaction
+    vi.mocked(insertNewDocumentFromGreenInvoice).mockImplementation(
+      async (_injector, _document, _ownerId, _chargeId, afterInsert) => {
+        const document = { charge_id: CHARGE_ID } as never;
+        await afterInsert?.(document, TX_CLIENT);
+        return document;
+      },
+    );
 
     addDocuments = vi.fn().mockResolvedValue({ id: 'gi-new-1' });
     closeDocument = vi.fn().mockResolvedValue(true);
@@ -214,20 +220,26 @@ describe('executeDocumentIssue - linked documents', () => {
 
     expect(addDocuments).toHaveBeenCalledOnce();
     expect(closeDocument).not.toHaveBeenCalled();
-    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith({
-      externalId: LINKED_EXTERNAL_ID,
-      status: 'CANCELLED_BY_OTHER_DOC',
-    });
+    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith(
+      {
+        externalId: LINKED_EXTERNAL_ID,
+        status: 'CANCELLED_BY_OTHER_DOC',
+      },
+      TX_CLIENT,
+    );
   });
 
   it('closes a plainly linked open document', async () => {
     await issue({ type: DocumentType.Receipt, linkType: 'LINK' });
 
     expect(closeDocument).toHaveBeenCalledWith(LINKED_EXTERNAL_ID);
-    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith({
-      externalId: LINKED_EXTERNAL_ID,
-      status: 'CLOSED',
-    });
+    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith(
+      {
+        externalId: LINKED_EXTERNAL_ID,
+        status: 'CLOSED',
+      },
+      TX_CLIENT,
+    );
   });
 
   it('closes a plainly linked document that has no local record', async () => {
@@ -236,10 +248,26 @@ describe('executeDocumentIssue - linked documents', () => {
     await issue({ type: DocumentType.Receipt, linkType: 'LINK' });
 
     expect(closeDocument).toHaveBeenCalledWith(LINKED_EXTERNAL_ID);
-    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith({
-      externalId: LINKED_EXTERNAL_ID,
-      status: 'CLOSED',
-    });
+    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith(
+      {
+        externalId: LINKED_EXTERNAL_ID,
+        status: 'CLOSED',
+      },
+      TX_CLIENT,
+    );
+  });
+
+  it('fails the issue, rolling the new document back with it, when a linked document fails to close', async () => {
+    updateIssuedDocumentByExternalId.mockRejectedValue(new Error('update failed'));
+
+    await expect(issue({ type: DocumentType.Receipt, linkType: 'LINK' })).rejects.toThrow(
+      'Error issuing document',
+    );
+    // the failure is thrown from inside the document's transaction
+    expect(updateIssuedDocumentByExternalId).toHaveBeenCalledWith(
+      expect.objectContaining({ externalId: LINKED_EXTERNAL_ID }),
+      TX_CLIENT,
+    );
   });
 
   it('leaves a closed document as it is when a partial credit only links to it', async () => {

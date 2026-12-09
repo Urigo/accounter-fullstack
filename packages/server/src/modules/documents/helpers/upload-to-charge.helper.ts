@@ -2,6 +2,11 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import {
+  CloudinaryProvider,
+  discardUploadsOnFailure,
+  type CloudinaryUpload,
+} from '../../app-providers/cloudinary.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
@@ -97,41 +102,62 @@ export async function validateUploadTarget(
 }
 
 /**
- * Create one charge — with its description and tags — and insert the documents into it, as a
- * single transaction: a failure part way leaves neither an empty charge nor orphaned documents.
+ * Store the processed documents as a single transaction: on an existing charge, or on one new
+ * charge created with its description and tags. The charge's accountant approval is degraded in
+ * the same transaction, so a failure anywhere leaves neither an empty charge, nor orphaned or
+ * partly stored documents.
  */
-async function createChargeWithDocuments(
+async function storeUploadedDocuments(
   injector: Injector,
   {
+    chargeId,
     newCharge,
     tagIds,
     documents,
-  }: { newCharge?: NewUploadChargeInput | null; tagIds: string[]; documents: DocumentRow[] },
+  }: {
+    chargeId?: string | null;
+    newCharge?: NewUploadChargeInput | null;
+    tagIds: string[];
+    documents: DocumentRow[];
+  },
 ) {
-  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  // read before the transaction opens, to keep it short
+  const ownerId = chargeId
+    ? null
+    : (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
   const userDescription =
     newCharge?.userDescription?.trim() || DEFAULT_NEW_UPLOAD_CHARGE_DESCRIPTION;
 
   return injector.get(TenantAwareDBClient).transaction(async client => {
-    const charge = await injector
-      .get(ChargesProvider)
-      .generateCharge({ ownerId, userDescription }, client);
-    if (!charge?.id) {
-      throw new Error('Failed to generate new charge for uploaded documents');
+    let targetChargeId = chargeId;
+    if (!targetChargeId) {
+      const charge = await injector
+        .get(ChargesProvider)
+        .generateCharge({ ownerId, userDescription }, client);
+      if (!charge?.id) {
+        throw new Error('Failed to generate new charge for uploaded documents');
+      }
+      targetChargeId = charge.id;
+
+      for (const tagId of tagIds) {
+        await injector
+          .get(ChargeTagsProvider)
+          .insertChargeTag({ chargeId: targetChargeId, tagId }, client);
+      }
     }
 
-    for (const tagId of tagIds) {
-      await injector
-        .get(ChargeTagsProvider)
-        .insertChargeTag({ chargeId: charge.id, tagId }, client);
-    }
-
-    return injector
+    const inserted = (await injector
       .get(DocumentsProvider)
       .insertDocuments(
-        { documents: documents.map(document => ({ ...document, chargeId: charge.id })) },
+        { documents: documents.map(document => ({ ...document, chargeId: targetChargeId })) },
         client,
-      );
+      )) as IGetAllDocumentsResult[];
+
+    // A new charge cannot be approved yet, so this only ever degrades an existing one; it still
+    // runs for both, per the charge-mutation rule.
+    await degradeChargesAccountantApproval(injector, [targetChargeId]);
+
+    return inserted;
   });
 }
 
@@ -189,8 +215,13 @@ export async function uploadDocumentsToCharge(
     sources.map(async (source, index) => {
       try {
         const file = await source.load();
-        const document = await getDocumentFromFile(injector, file, chargeId ?? null, isSensitive);
-        return { index, document };
+        const { document, upload } = await getDocumentFromFile(
+          injector,
+          file,
+          chargeId ?? null,
+          isSensitive,
+        );
+        return { index, document, upload };
       } catch (error) {
         const errorClass = error instanceof Error ? error.constructor.name : typeof error;
         console.error(
@@ -202,32 +233,28 @@ export async function uploadDocumentsToCharge(
   );
 
   const processed = settled.filter(
-    (entry): entry is { index: number; document: DocumentRow } => 'document' in entry,
+    (entry): entry is { index: number; document: DocumentRow; upload: CloudinaryUpload } =>
+      'document' in entry,
   );
 
   // The insert is the last step of a job that has already cost a download, an upload and an OCR
   // pass per document, so its failure is reported per position like every other one, rather than
-  // as one opaque top-level error.
+  // as one opaque top-level error. When it fails, the transaction rolls back every row and the
+  // files already uploaded for them are deleted.
   let inserted: IGetAllDocumentsResult[] = [];
   let insertError: string | undefined;
   if (processed.length > 0) {
     const documents = processed.map(entry => entry.document);
     try {
-      inserted = (
-        chargeId
-          ? await injector.get(DocumentsProvider).insertDocuments({ documents })
-          : await createChargeWithDocuments(injector, { newCharge, tagIds, documents })
-      ) as IGetAllDocumentsResult[];
+      inserted = await discardUploadsOnFailure(
+        injector.get(CloudinaryProvider),
+        processed.map(entry => entry.upload),
+        () => storeUploadedDocuments(injector, { chargeId, newCharge, tagIds, documents }),
+      );
     } catch (error) {
       insertError = `failed storing the processed document: ${describeUploadError(error)}`;
       console.error('Failed storing uploaded documents:', error);
     }
-  }
-
-  if (inserted.length > 0) {
-    // A new charge cannot be approved yet, so this only ever degrades an existing one; it still
-    // runs for both, per the charge-mutation rule.
-    await degradeChargesAccountantApproval(injector, [chargeId ?? inserted[0].charge_id]);
   }
 
   // `insertDocuments` returns rows in the order it was given them, so the Nth inserted row belongs

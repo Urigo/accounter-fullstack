@@ -603,35 +603,44 @@ export async function executeDocumentIssue(
         throw new GraphQLError('Failed to issue new document');
       }
 
-      // Insert new issued document to DB
+      // Insert the new issued document to the DB, and close (or mark as cancelled) its linked
+      // documents in the same transaction: a failure in either stores none of it, and deletes the
+      // file the insert uploaded.
       const newDocument = await insertNewDocumentFromGreenInvoice(
         injector,
         greenInvoiceDocument,
         adminBusinessId,
         chargeId,
+        async (insertedDocument, client) => {
+          if (!insertedDocument.charge_id) {
+            console.error('New document does not have a charge ID', insertedDocument);
+            throw new GraphQLError('Failed to issue new document');
+          }
+
+          // one statement at a time: they share the transaction's connection
+          for (const id of isCancellation ? linkedDocumentIds : linkedDocumentIdsToClose) {
+            await injector
+              .get(IssuedDocumentsProvider)
+              .updateIssuedDocumentByExternalId(
+                {
+                  externalId: id,
+                  status: isCancellation ? 'CANCELLED_BY_OTHER_DOC' : 'CLOSED',
+                },
+                client,
+              )
+              .catch(e => {
+                const message = `Failed to close linked document with ID ${id}`;
+                console.error(`${message}: ${e}`);
+                throw new Error(message);
+              });
+          }
+        },
       );
 
       if (!newDocument.charge_id) {
         console.error('New document does not have a charge ID', newDocument);
         throw new GraphQLError('Failed to issue new document');
       }
-
-      // Close (or mark as cancelled) linked documents
-      await Promise.all(
-        (isCancellation ? linkedDocumentIds : linkedDocumentIdsToClose).map(async id => {
-          await injector
-            .get(IssuedDocumentsProvider)
-            .updateIssuedDocumentByExternalId({
-              externalId: id,
-              status: isCancellation ? 'CANCELLED_BY_OTHER_DOC' : 'CLOSED',
-            })
-            .catch(e => {
-              const message = `Failed to close linked document with ID ${id}`;
-              console.error(`${message}: ${e}`);
-              throw new Error(message);
-            });
-        }),
-      );
 
       return injector.get(ChargesProvider).getChargeByIdLoader.load(newDocument.charge_id);
     }

@@ -61,6 +61,11 @@ in the provider when the steps belong to one provider. Do it in the resolver
 - **Roll back, don't clean up.** Throw inside the scope and the whole scope rolls back. Never delete
   what an earlier step created as a compensating step: a cleanup can fail too, and other requests
   see the half-done state until it runs.
+- **Files uploaded to Cloudinary are the exception.** An upload cannot join the transaction, so it
+  runs before the scope opens and is deleted when the operation fails after it: use
+  `settleWithUpload` for work that runs alongside the upload, and wrap the transaction in
+  `discardUploadsOnFailure` (both in `app-providers/cloudinary.ts`). The deletion never throws; a
+  file it cannot delete is logged as orphaned.
 - **Lock what you read and then act on.** Rows a statement inserts or updates stay locked until
   commit. Use `SELECT … FOR UPDATE` inside the same scope when a decision depends on existing rows
   (a balance or status). It cannot lock a missing row: absence checks need a unique constraint with

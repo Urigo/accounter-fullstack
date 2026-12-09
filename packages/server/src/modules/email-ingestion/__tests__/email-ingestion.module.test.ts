@@ -8,6 +8,13 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
+import { getDocumentFromFile } from '../../documents/helpers/upload.helper.js';
+
+vi.mock('../../documents/helpers/upload.helper.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../documents/helpers/upload.helper.js')>()),
+  getDocumentFromFile: vi.fn(),
+}));
 
 // ---------------------------------------------------------------------------
 // Mock DI helpers
@@ -19,6 +26,7 @@ type MockProviders = {
   documentsProvider?: Partial<DocumentsProvider>;
   chargesProvider?: Partial<ChargesProvider>;
   dbClient?: Partial<TenantAwareDBClient>;
+  cloudinaryProvider?: Partial<CloudinaryProvider>;
 };
 
 function createMockInjector(providers: MockProviders = {}): Injector {
@@ -45,6 +53,10 @@ function createMockInjector(providers: MockProviders = {}): Injector {
     ),
     ...providers.dbClient,
   };
+  const cloudinaryProvider = {
+    discardUploads: vi.fn().mockResolvedValue(undefined),
+    ...providers.cloudinaryProvider,
+  };
 
   return {
     get: <T>(token: unknown): T => {
@@ -53,6 +65,7 @@ function createMockInjector(providers: MockProviders = {}): Injector {
       if (token === DocumentsProvider) return documentsProvider as unknown as T;
       if (token === ChargesProvider) return chargesProvider as unknown as T;
       if (token === TenantAwareDBClient) return dbClient as unknown as T;
+      if (token === CloudinaryProvider) return cloudinaryProvider as unknown as T;
       throw new Error(`Unexpected provider: ${String(token)}`);
     },
   } as unknown as Injector;
@@ -207,5 +220,109 @@ describe('insertEmailDocuments resolver', () => {
 
     expect(result).toBe(true);
     expect(insertDocuments).not.toHaveBeenCalled();
+  });
+
+  /** A document whose text is `content`; `getDocumentFromFile` fails for one starting with `bad` */
+  function emailDocument(content: string): File {
+    return { text: vi.fn().mockResolvedValue(content), name: `${content}.pdf` } as unknown as File;
+  }
+
+  function mockGetDocumentFromFile() {
+    vi.mocked(getDocumentFromFile).mockReset();
+    vi.mocked(getDocumentFromFile).mockImplementation(async (_injector, file) => {
+      const content = await (file as File).text();
+      if (content.startsWith('bad')) {
+        throw new Error('Error extracting document data from file');
+      }
+      return {
+        document: { serialNumber: content } as never,
+        upload: { publicId: `upload-${content}`, resourceType: 'image' },
+      };
+    });
+  }
+
+  it("deletes the other documents' files, and stores none, when one document fails", async () => {
+    mockGetDocumentFromFile();
+    const discardUploads = vi.fn().mockResolvedValue(undefined);
+    const insertDocuments = vi.fn().mockResolvedValue([]);
+    const injector = createMockInjector({
+      documentsProvider: { insertDocuments },
+      cloudinaryProvider: { discardUploads },
+    });
+
+    await expect(
+      resolver(
+        {} as never,
+        {
+          documents: [emailDocument('good'), emailDocument('bad')],
+          userDescription: 'test',
+          messageId: 'msg-1',
+          businessId: null,
+        },
+        { injector } as never,
+        {} as never,
+      ),
+    ).rejects.toThrow('Failed to insert email documents');
+
+    expect(insertDocuments).not.toHaveBeenCalled();
+    expect(discardUploads).toHaveBeenCalledWith([
+      { publicId: 'upload-good', resourceType: 'image' },
+    ]);
+  });
+
+  it('deletes the uploaded files when the transaction fails', async () => {
+    mockGetDocumentFromFile();
+    const discardUploads = vi.fn().mockResolvedValue(undefined);
+    const injector = createMockInjector({
+      documentsProvider: { insertDocuments: vi.fn().mockRejectedValue(new Error('insert failed')) },
+      cloudinaryProvider: { discardUploads },
+    });
+
+    await expect(
+      resolver(
+        {} as never,
+        {
+          documents: [emailDocument('one'), emailDocument('two')],
+          userDescription: 'test',
+          messageId: 'msg-1',
+          businessId: null,
+        },
+        { injector } as never,
+        {} as never,
+      ),
+    ).rejects.toThrow('Failed to insert email documents');
+
+    expect(discardUploads).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        { publicId: 'upload-one', resourceType: 'image' },
+        { publicId: 'upload-two', resourceType: 'image' },
+      ]),
+    );
+  });
+
+  it('keeps the files of stored documents', async () => {
+    mockGetDocumentFromFile();
+    const discardUploads = vi.fn().mockResolvedValue(undefined);
+    const insertDocuments = vi.fn().mockResolvedValue([{ id: 'doc-1' }]);
+    const injector = createMockInjector({
+      documentsProvider: { insertDocuments },
+      cloudinaryProvider: { discardUploads },
+    });
+
+    const result = await resolver(
+      {} as never,
+      {
+        documents: [emailDocument('one')],
+        userDescription: 'test',
+        messageId: 'msg-1',
+        businessId: null,
+      },
+      { injector } as never,
+      {} as never,
+    );
+
+    expect(result).toBe(true);
+    expect(insertDocuments).toHaveBeenCalledTimes(1);
+    expect(discardUploads).not.toHaveBeenCalled();
   });
 });
