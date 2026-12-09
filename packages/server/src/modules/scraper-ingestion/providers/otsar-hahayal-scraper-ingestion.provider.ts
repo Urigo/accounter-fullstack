@@ -555,8 +555,9 @@ export class OtsarHahayalScraperIngestionProvider {
 
     // Read, claim and insert in one transaction, holding a lock per account of the batch, so
     // another upload of the same owner's account waits until this one commits: it then reads the
-    // rows this one claimed or inserted. Rows of other owners are not visible here (RLS); a claim
-    // that collides with one is caught below.
+    // rows this one claimed or inserted. The lookup reads only this owner's rows: it filters by
+    // owner_id, as main's dedup lookups do, on top of RLS. A claim that collides with another
+    // owner's row it cannot see is caught below.
     return this.db.transaction(async () => {
       const lockedAccounts = Array.from(new Set(accountNumbers)).sort((a, b) => a - b);
       for (const accountNumber of lockedAccounts) {
@@ -627,6 +628,7 @@ export class OtsarHahayalScraperIngestionProvider {
           continue;
         }
 
+        // already this owner's rows (the lookup filters by owner_id); kept as a second guard
         const ownStoredRows = businessId
           ? (existingByRowKey.get(rowKey) ?? []).filter(row => row.owner_id === businessId)
           : [];
