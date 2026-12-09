@@ -1,5 +1,11 @@
 import { Injectable, Scope } from 'graphql-modules';
+import { sql } from '@pgtyped/runtime';
 import { DBProvider } from '../../app-providers/db.provider.js';
+import type {
+  IGetInvitedBusinessNameQuery,
+  IGetPendingInvitationsByEmailQuery,
+  ISetInvitedBusinessContextQuery,
+} from '../types.js';
 
 export type PendingInvitation = {
   id: string;
@@ -8,6 +14,31 @@ export type PendingInvitation = {
   roleId: string;
   expiresAt: Date;
 };
+
+// `invitations` has no row-level security, so this answers without a business context. Business
+// names are not joined in here: `financial_entities` is under RLS, and with no business context its
+// policies raise instead of filtering, which would fail the whole list.
+const getPendingInvitationsByEmail = sql<IGetPendingInvitationsByEmailQuery>`
+  SELECT id, business_id, role_id, expires_at
+  FROM accounter_schema.invitations
+  WHERE lower(email) = $email!
+    AND accepted_at IS NULL
+    AND expires_at > NOW()
+  ORDER BY created_at DESC;
+`;
+
+// Transaction-local (the third argument), so the settings end with the transaction.
+const setInvitedBusinessContext = sql<ISetInvitedBusinessContextQuery>`
+  SELECT
+    set_config('app.current_business_id', $businessId!, true) AS business_id,
+    set_config('app.current_business_scope', $businessScope!, true) AS business_scope;
+`;
+
+const getInvitedBusinessName = sql<IGetInvitedBusinessNameQuery>`
+  SELECT name
+  FROM accounter_schema.financial_entities
+  WHERE id = $businessId!;
+`;
 
 /**
  * Lists the invitations waiting for a caller who has no membership yet.
@@ -33,22 +64,9 @@ export class PendingInvitationsProvider {
       return [];
     }
 
-    // `invitations` has no row-level security, so this answers without a business context.
-    // Business names are not joined in here: `financial_entities` is under RLS, and with no
-    // business context its policies raise instead of filtering, which would fail the whole list.
-    const { rows } = await this.dbProvider.query<{
-      id: string;
-      business_id: string;
-      role_id: string;
-      expires_at: Date;
-    }>(
-      `SELECT id, business_id, role_id, expires_at
-       FROM accounter_schema.invitations
-       WHERE LOWER(email) = $1
-         AND accepted_at IS NULL
-         AND expires_at > NOW()
-       ORDER BY created_at DESC`,
-      [normalizedEmail],
+    const rows = await getPendingInvitationsByEmail.run(
+      { email: normalizedEmail },
+      this.dbProvider.pool,
     );
 
     if (rows.length === 0) {
@@ -87,16 +105,12 @@ export class PendingInvitationsProvider {
       client = await this.dbProvider.pool.connect();
       await client.query('BEGIN READ ONLY');
       for (const businessId of businessIds) {
-        await client.query(
-          `SELECT set_config('app.current_business_id', $1, true),
-                  set_config('app.current_business_scope', $2, true)`,
-          [businessId, `{${businessId}}`],
+        await setInvitedBusinessContext.run(
+          { businessId, businessScope: `{${businessId}}` },
+          client,
         );
-        const { rows } = await client.query<{ name: string | null }>(
-          `SELECT name FROM accounter_schema.financial_entities WHERE id = $1`,
-          [businessId],
-        );
-        const name = rows[0]?.name;
+        const [row] = await getInvitedBusinessName.run({ businessId }, client);
+        const name = row?.name;
         if (name) {
           names.set(businessId, name);
         }
