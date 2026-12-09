@@ -44,8 +44,9 @@ send it yourself.
   Gmail address is an alias of a Google Workspace account, Google reports the Workspace address. The
   invitation is then for a different email and acceptance fails with "Invalid invitation token". Ask
   which address their Google account shows before creating the tenant.
-- A user who signs in before accepting sees "Verify your email". No email was sent; they need the
-  invitation link.
+- A user who signs in before opening the link lands on `/welcome`. If Auth0 reports their email as
+  verified (Google sign-in does), the screen lists the invitation and they can accept it there,
+  without the link. If it does not, the screen asks them to open the invitation link.
 
 ### 3. Business details
 
