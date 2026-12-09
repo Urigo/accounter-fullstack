@@ -23,8 +23,10 @@ import type { DeelInvoiceMatch } from './deel.helper.js';
  *   fees before the credits, those invoices already booked the fees, and the credits pay the Deel
  *   business for them. When the invoices are already net of the credits, the credits used are the
  *   fees, and move back to the fees account.
- * - A fee invoice Deel paid in full from prepaid credits when it issued it comes with a total of 0,
- *   and Deel reports no amount for the credits it took. It is reported, to be booked by hand.
+ * - A fee invoice Deel paid in full from prepaid credits when it issued it comes with a total of 0.
+ *   Deel puts it on a receipt paid from credits alone, which reports the credits it took: those
+ *   are the fees, booked like the credits of any receipt whose invoices are net of them. A fee
+ *   invoice of 0 whose receipt's credits the sync does not book is reported, to be booked by hand.
  *
  * Deel-granted credits are held in the same credits asset, as Deel shows them: the grant is booked
  * by hand, and their use like that of prepaid credits. Each entry is booked only when its accounts
@@ -174,11 +176,25 @@ function isSameCents(a: number, b: number): boolean {
   return Math.round(a * 100) === Math.round(b * 100);
 }
 
+/** The prepaid and Deel-granted credits a receipt used, in its payment currency */
+function getCreditsUsed(
+  receipt: Pick<PaymentReceipts, 'prepaid_billing_credits_used' | 'deel_granted_credits_used'>,
+): number {
+  return (
+    Number(receipt.prepaid_billing_credits_used?.amount ?? 0) +
+    Number(receipt.deel_granted_credits_used?.amount ?? 0)
+  );
+}
+
 /**
  * The account a receipt's credits used are debited to, told by what its invoices total: the
  * receipt's total before credits means the invoices carry the fees the credits paid, so the
- * credits pay the Deel business; its total after credits (`total_due`) means the invoices are
- * already net, so the credits used are fees. Anything else is a reason not to book.
+ * credits pay the Deel business; its total after credits means the invoices are already net, so
+ * the credits used are fees. Anything else is a reason not to book.
+ *
+ * The total after credits is `total_due`, or the total less the credits used: a receipt paid
+ * from credits alone (payment method `dbc_credits`) reports a `total_due` equal to its total,
+ * while its invoices are fee invoices of 0 that Deel paid from the credits when it issued them.
  */
 function getCreditsUsedDebtor(
   receipt: PaymentReceipts,
@@ -193,7 +209,11 @@ function getCreditsUsedDebtor(
   if (isSameCents(invoicesTotal, total)) {
     return { debtorId: deelBusinessId };
   }
-  if (isSameCents(invoicesTotal, totalDue)) {
+  const creditsUsed = getCreditsUsed(receipt);
+  if (
+    isSameCents(invoicesTotal, totalDue) ||
+    (Number.isFinite(creditsUsed) && isSameCents(invoicesTotal, total - creditsUsed))
+  ) {
     return feesTaxCategoryId
       ? { debtorId: feesTaxCategoryId }
       : { reason: 'its invoices are net of the credits, and no fees tax category is set' };
