@@ -43,4 +43,12 @@ describe('vault', () => {
     expect(v.settings).not.toHaveProperty('saveHistory');
     expect(v.settings.persistHistory).toBe(false);
   });
+
+  it('opens a vault saved with the removed fetchBankOfIsraelRates setting, dropping it', () => {
+    const v = VaultSchema.parse({
+      settings: { showBrowser: true, fetchBankOfIsraelRates: true },
+    });
+    expect(v.settings).not.toHaveProperty('fetchBankOfIsraelRates');
+    expect(v.settings.showBrowser).toBe(true);
+  });
 });

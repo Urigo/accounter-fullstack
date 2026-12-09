@@ -35,7 +35,6 @@ const vault = {
   accountRecords: [] as Record[],
   settings: {
     showBrowser: false,
-    fetchBankOfIsraelRates: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',
