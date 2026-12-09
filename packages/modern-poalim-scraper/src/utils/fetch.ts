@@ -1,14 +1,50 @@
 import type { Page } from 'puppeteer';
 import { v4 as uuidv4 } from 'uuid';
 
+/**
+ * What the in-page fetch helpers need from a page: a single-argument `evaluate`. Both Puppeteer's
+ * and Playwright's `Page` satisfy it, so scrapers on either library share these helpers. The
+ * argument must be one serializable value, because that is all Playwright's `evaluate` takes.
+ *
+ * The argument is typed `any` on purpose: the natural generic form (`evaluate<R, A>(fn: (arg: A) =>
+ * ..., arg: A)`) does not type-check against Puppeteer, whose `evaluate` maps the argument through
+ * `FlattenHandle<A>`. Callers annotate the in-page function's parameter themselves.
+ */
+export interface EvaluablePage {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  evaluate<R>(pageFunction: (arg: any) => R | Promise<R>, arg: unknown): Promise<R>;
+}
+
+/**
+ * `page.evaluate` with the argument typed against the in-page function again, which `EvaluablePage`
+ * gives up for the sake of Puppeteer: a parameter annotation that disagrees with `arg` fails to
+ * compile here.
+ */
+function evaluateWith<A, R>(
+  page: EvaluablePage,
+  fn: (arg: A) => R | Promise<R>,
+  arg: A,
+): Promise<R> {
+  return page.evaluate(fn, arg);
+}
+
 export async function fetchPostWithinPage<TResult>(
-  page: Page,
+  page: EvaluablePage,
   url: string,
   data: Record<string, unknown>,
   extraHeaders: Record<string, string> = {},
 ): Promise<TResult | null> {
-  return page.evaluate(
-    (url, data, extraHeaders) => {
+  return evaluateWith(
+    page,
+    ({
+      url,
+      data,
+      extraHeaders,
+    }: {
+      url: string;
+      data: Record<string, unknown>;
+      extraHeaders: Record<string, string>;
+    }) => {
       return new Promise<TResult | null>((resolve, reject) => {
         fetch(url, {
           method: 'POST',
@@ -36,31 +72,33 @@ export async function fetchPostWithinPage<TResult>(
           });
       });
     },
-    url,
-    data,
-    extraHeaders,
+    { url, data, extraHeaders },
   );
 }
 
 export async function fetchGetWithinPage<TResult>(
-  page: Page,
+  page: EvaluablePage,
   url: string,
 ): Promise<TResult | null> {
-  return page.evaluate(url => {
-    return new Promise<TResult | null>((resolve, reject) => {
-      fetch(url, { credentials: 'include' })
-        .then(result => {
-          if (result.status === 204) {
-            resolve(null);
-          } else {
-            resolve(result.json());
-          }
-        })
-        .catch(e => {
-          reject(e);
-        });
-    });
-  }, url);
+  return evaluateWith(
+    page,
+    (url: string) => {
+      return new Promise<TResult | null>((resolve, reject) => {
+        fetch(url, { credentials: 'include' })
+          .then(result => {
+            if (result.status === 204) {
+              resolve(null);
+            } else {
+              resolve(result.json());
+            }
+          })
+          .catch(e => {
+            reject(e);
+          });
+      });
+    },
+    url,
+  );
 }
 
 /** Matches a hostname against a cookie's domain, honouring the leading-dot wildcard form. */
