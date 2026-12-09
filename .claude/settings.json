@@ -89,21 +89,6 @@
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/deny-prod-copy-access.mjs\"",
             "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-changeset-for-pr.mjs\"",
-            "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "mcp__.*create_pull_request",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-changeset-for-pr.mjs\"",
-            "timeout": 30
           }
         ]
       }

@@ -310,11 +310,6 @@ what points a command at a deployed database, or reads production's data:
   (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. Copies hold
   real customer and bank data, and what a session reads goes into its conversation.
 
-It also stops a session from opening a pull request without a changeset
-(`.claude/hooks/require-changeset-for-pr.mjs`): when the branch changes `packages/` and adds no
-`.changeset/*.md`, `gh pr create`, `gh api …/pulls` and MCP `create_pull_request` calls are denied,
-the same rule `.github/workflows/require-changeset.yml` enforces on the PR.
-
 They load when a session starts, so a session that was already open keeps its earlier settings.
 
 ## Miscellaneous
