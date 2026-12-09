@@ -137,6 +137,7 @@ describe('AcceptInvitationsProvider', () => {
     getUserEmailById: ReturnType<typeof vi.fn>;
   };
   let provider: AcceptInvitationsProvider;
+  let auditLog: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -164,7 +165,12 @@ describe('AcceptInvitationsProvider', () => {
     isAuth0UserReferencedElsewhereRun.mockResolvedValue([{ referenced: false }]);
     deleteInvitationPlaceholderUserRun.mockResolvedValue([]);
 
-    provider = new AcceptInvitationsProvider(dbProvider as any, auth0ManagementProvider as any, {log: () => {void 0}} as any);
+    auditLog = vi.fn().mockResolvedValue(undefined);
+    provider = new AcceptInvitationsProvider(
+      dbProvider as any,
+      auth0ManagementProvider as any,
+      { log: auditLog } as any,
+    );
   });
 
   afterEach(() => {
@@ -179,6 +185,14 @@ describe('AcceptInvitationsProvider', () => {
 
     const result = await provider.acceptInvitation('token-1', 'auth0|caller', 'invitee@example.com');
 
+    // The audit entry says what proved the right to the invitation: here, the link's token.
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'INVITATION_ACCEPTED',
+        details: expect.objectContaining({ method: 'token' }),
+      }),
+      dbClient,
+    );
     expect(result).toEqual({
       success: true,
       businessId: 'business-1',
@@ -554,6 +568,15 @@ describe('AcceptInvitationsProvider', () => {
       const result = await provider.claimInvitation('inv-1', verifiedIdentity);
 
       expect(result).toEqual({ success: true, businessId: 'business-1', roleId: 'employee' });
+      // Only the verified email proved the right to this invitation, and the audit
+      // entry says so, apart from acceptances through the link.
+      expect(auditLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'INVITATION_ACCEPTED',
+          details: expect.objectContaining({ method: 'verified_email' }),
+        }),
+        dbClient,
+      );
       expect(getInvitationByIdForAcceptanceRun).toHaveBeenCalledWith({ id: 'inv-1' }, dbClient);
       // The token lookup must not be involved — tokens are hashed and unavailable here.
       expect(getInvitationForAcceptanceRun).not.toHaveBeenCalled();

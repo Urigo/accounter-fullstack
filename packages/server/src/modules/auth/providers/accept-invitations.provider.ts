@@ -102,6 +102,14 @@ const deleteInvitationPlaceholderUser = sql<IDeleteInvitationPlaceholderUserQuer
     AND auth0_user_id IS NULL;
 `;
 
+/**
+ * What proved the claimant's right to the invitation, recorded in the audit entry: possession of
+ * the invitation link's token, or (claimInvitation) only a verified email matching the invited one.
+ * If an invitation ever reaches the wrong person, for example through a typo in the invited address
+ * that is a real mailbox, this is what tells the two apart.
+ */
+type InvitationAcceptanceMethod = 'token' | 'verified_email';
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -206,7 +214,7 @@ export class AcceptInvitationsProvider {
         throw invalidTokenError();
       }
 
-      const result = await this.finalizeAcceptance(client, invitation, auth0UserId);
+      const result = await this.finalizeAcceptance(client, invitation, auth0UserId, 'token');
 
       await client.query('COMMIT');
       return result;
@@ -263,7 +271,12 @@ export class AcceptInvitationsProvider {
         throw unavailableInvitationError();
       }
 
-      const result = await this.finalizeAcceptance(client, invitation, identity.auth0UserId);
+      const result = await this.finalizeAcceptance(
+        client,
+        invitation,
+        identity.auth0UserId,
+        'verified_email',
+      );
 
       await client.query('COMMIT');
       return result;
@@ -285,6 +298,7 @@ export class AcceptInvitationsProvider {
     client: PoolClient,
     invitation: IGetInvitationForAcceptanceResult,
     auth0UserId: string,
+    method: InvitationAcceptanceMethod,
   ) {
     const assignAuth0UserToInvitedUser = async () => {
       await updateBusinessUserAuth0Id.run(
@@ -367,6 +381,7 @@ export class AcceptInvitationsProvider {
           auth0_user_id: auth0UserId,
           business_id: invitation.business_id,
           role_id: invitation.role_id,
+          method,
         },
       },
       client,
