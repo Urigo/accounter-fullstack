@@ -1,9 +1,10 @@
 import type { Browser, Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubPlatform } from '../../__tests__/helpers/platform.js';
 import {
   newScraperPage,
-  playwrightUserAgentOverride,
   openScraperTab,
+  playwrightUserAgentOverride,
 } from '../playwright-browser.js';
 import { buildUserAgentOverride } from '../user-agent-params.js';
 
@@ -13,12 +14,20 @@ const CONFIGURED_LINUX_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/100.0.0.0 Safari/537.36';
 const WINDOWS_158_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.7000.1 Safari/537.36';
+// What Chrome 158's default user agent becomes: Chrome reduces its user agent to `<major>.0.0.0`.
+const WINDOWS_158_REDUCED_UA = WINDOWS_158_UA.replace('158.0.7000.1', '158.0.0.0');
+
+// The default user agent is synthesized from the platform; keep the tests independent of the host.
+stubPlatform('linux');
 
 /** A fake Playwright browser, context and CDP sessions: no real browser, no network. */
 function fakeBrowser({ browserVersion = '158.0.7000.1' } = {}) {
   type Handler = (page: Page) => void;
   const pageHandlers: Handler[] = [];
-  const sessions = new Map<unknown, { send: ReturnType<typeof vi.fn>; detach: ReturnType<typeof vi.fn> }>();
+  const sessions = new Map<
+    unknown,
+    { send: ReturnType<typeof vi.fn>; detach: ReturnType<typeof vi.fn> }
+  >();
 
   const context = {
     browser: () => ({ version: () => browserVersion }),
@@ -66,7 +75,10 @@ describe('newScraperPage: context and page', () => {
     const result = await newScraperPage(browser);
 
     expect(newContext).toHaveBeenCalledTimes(1);
-    expect(newContext).toHaveBeenCalledWith({ acceptDownloads: true });
+    expect(newContext).toHaveBeenCalledWith({
+      acceptDownloads: true,
+      userAgent: WINDOWS_158_REDUCED_UA,
+    });
     expect(context.newPage).toHaveBeenCalledTimes(1);
     expect(result.context).toBe(context);
     expect(result.page).toBe(firstPage);
@@ -91,14 +103,22 @@ describe('newScraperPage: context and page', () => {
     expect(newContext).toHaveBeenCalledWith({ acceptDownloads: true, userAgent: 'UA/1.0' });
   });
 
-  it.each([{ settings: undefined }, { settings: {} }, { settings: { userAgent: undefined } }, { settings: { userAgent: '' } }])(
-    'leaves the user agent out of the context for $settings',
+  it.each([
+    { settings: undefined },
+    { settings: {} },
+    { settings: { userAgent: undefined } },
+    { settings: { userAgent: '' } },
+  ])(
+    "gives the context the browser's default user agent, rewritten, for $settings",
     async ({ settings }) => {
       const { browser, newContext } = fakeBrowser();
 
       await newScraperPage(browser, settings);
 
-      expect(newContext.mock.calls[0]?.[0]).toEqual({ acceptDownloads: true });
+      expect(newContext.mock.calls[0]?.[0]).toEqual({
+        acceptDownloads: true,
+        userAgent: WINDOWS_158_REDUCED_UA,
+      });
     },
   );
 
@@ -134,7 +154,10 @@ describe('newScraperPage: context and page', () => {
     await newScraperPage(browser, undefined, { acceptDownloads: false });
 
     expect(newContext).toHaveBeenNthCalledWith(1, { acceptDownloads: true, userAgent: 'UA/1.0' });
-    expect(newContext).toHaveBeenNthCalledWith(2, { acceptDownloads: false });
+    expect(newContext).toHaveBeenNthCalledWith(2, {
+      acceptDownloads: false,
+      userAgent: WINDOWS_158_REDUCED_UA,
+    });
   });
 
   it('never closes or launches the browser', async () => {
@@ -164,7 +187,7 @@ describe('newScraperPage: user-agent override on every page', () => {
     await newScraperPage(browser);
 
     expect(overrideSentTo(sessions, firstPage)).toEqual(
-      expect.objectContaining({ userAgent: WINDOWS_158_UA, platform: 'Win32' }),
+      expect.objectContaining({ userAgent: WINDOWS_158_REDUCED_UA, platform: 'Win32' }),
     );
     expect(sessions.size).toBe(1);
   });
@@ -178,9 +201,7 @@ describe('newScraperPage: user-agent override on every page', () => {
     pageHandlers[0]?.(popup);
     await vi.waitFor(() => expect(sessions.has(popup)).toBe(true));
 
-    expect(overrideSentTo(sessions, popup)).toEqual(
-      overrideSentTo(sessions, firstPage),
-    );
+    expect(overrideSentTo(sessions, popup)).toEqual(overrideSentTo(sessions, firstPage));
     expect(sessions.get(popup)?.detach).not.toHaveBeenCalled();
   });
 
@@ -200,7 +221,9 @@ describe('newScraperPage: user-agent override on every page', () => {
     context.newCDPSession.mockRejectedValueOnce(failure);
 
     pageHandlers[0]?.(makePage());
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('Failed to set user agent override:', failure));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith('Failed to set user agent override:', failure),
+    );
   });
 
   it('stays quiet about a popup that closed before it could be overridden', async () => {
@@ -301,7 +324,9 @@ describe('newScraperPage: failure and configured user agent', () => {
   });
 
   it("uses the browser's version for a configured user agent without a Chrome token", async () => {
-    const { browser, newContext, sessions, firstPage } = fakeBrowser({ browserVersion: '141.0.1.2' });
+    const { browser, newContext, sessions, firstPage } = fakeBrowser({
+      browserVersion: '141.0.1.2',
+    });
 
     await newScraperPage(browser, { userAgent: 'UA/1.0' });
 
@@ -429,7 +454,10 @@ describe('newScraperPage: the first page override failed', () => {
   });
 
   it('has no override to reuse, so later pages ask for their own user agent', async () => {
-    const { browser, context, sessions, pageHandlers, makePage } = fakeBrowser();
+    // No readable browser version, so no synthesized user agent either.
+    const { browser, context, sessions, pageHandlers, makePage } = fakeBrowser({
+      browserVersion: '',
+    });
     context.newCDPSession.mockRejectedValueOnce(new Error('first session failed'));
     await newScraperPage(browser);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -445,7 +473,7 @@ describe('newScraperPage: the first page override failed', () => {
   });
 
   it('does the same for a tab from openScraperTab', async () => {
-    const { browser, context, sessions, makePage } = fakeBrowser();
+    const { browser, context, sessions, makePage } = fakeBrowser({ browserVersion: '' });
     context.newCDPSession.mockRejectedValueOnce(new Error('first session failed'));
     const { context: scraperContext } = await newScraperPage(browser);
     const tab = makePage();
@@ -563,9 +591,9 @@ describe('playwrightUserAgentOverride', () => {
     {
       name: 'sending the override fails',
       arrange: (page: Page) =>
-        vi
-          .mocked(page.context().newCDPSession)
-          .mockResolvedValueOnce({ send: vi.fn(async () => Promise.reject(new Error('boom'))) } as never),
+        vi.mocked(page.context().newCDPSession).mockResolvedValueOnce({
+          send: vi.fn(async () => Promise.reject(new Error('boom'))),
+        } as never),
     },
   ])('warns and resolves when $name', async ({ arrange }) => {
     const { makePage } = fakeBrowser();
@@ -575,5 +603,92 @@ describe('playwrightUserAgentOverride', () => {
     await expect(playwrightUserAgentOverride(page)).resolves.toBeUndefined();
 
     expect(warn).toHaveBeenCalledWith('Failed to set user agent override:', new Error('boom'));
+  });
+});
+
+describe('newScraperPage: the default user agent of the browser', () => {
+  it('is synthesized from the browser version and the platform: nothing is opened to read it', async () => {
+    const { browser, newContext, context } = fakeBrowser();
+
+    await newScraperPage(browser);
+
+    expect(newContext).toHaveBeenCalledTimes(1);
+    expect(context.newPage).toHaveBeenCalledTimes(1);
+    expect(newContext).toHaveBeenCalledWith({
+      acceptDownloads: true,
+      userAgent: WINDOWS_158_REDUCED_UA,
+    });
+  });
+
+  it("is never the HeadlessChrome default, so not even a popup's first request carries it", async () => {
+    const { browser, newContext } = fakeBrowser();
+
+    await newScraperPage(browser);
+
+    const { userAgent } = newContext.mock.calls[0]?.[0] as { userAgent: string };
+    expect(userAgent).not.toContain('Headless');
+    expect(userAgent).not.toContain('Linux');
+  });
+
+  it('is also what the override is built from, without asking the first page', async () => {
+    const { browser, sessions, firstPage } = fakeBrowser();
+
+    await newScraperPage(browser);
+
+    expect(firstPage.evaluate).not.toHaveBeenCalled();
+    // One user agent everywhere: the context's, the CDP override's (and so `navigator.userAgent`).
+    expect(overrideSentTo(sessions, firstPage)).toEqual(
+      expect.objectContaining({
+        userAgent: WINDOWS_158_REDUCED_UA,
+        platform: 'Win32',
+        // The hints carry the browser's real build, as real Chrome's do.
+        userAgentMetadata: expect.objectContaining({ fullVersion: '158.0.7000.1' }),
+      }),
+    );
+  });
+
+  it('follows the version of the browser', async () => {
+    const { browser, newContext } = fakeBrowser({ browserVersion: '159.0.1.1' });
+
+    await newScraperPage(browser);
+
+    expect(newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ userAgent: expect.stringContaining('Chrome/159.0.0.0') }),
+    );
+  });
+
+  it.each([{ userAgent: undefined }, { userAgent: '' }])(
+    'is used when the configured user agent is $userAgent',
+    async settings => {
+      const { browser, newContext } = fakeBrowser();
+
+      await newScraperPage(browser, settings);
+
+      expect(newContext).toHaveBeenCalledWith(
+        expect.objectContaining({ userAgent: WINDOWS_158_REDUCED_UA }),
+      );
+    },
+  );
+
+  it('is skipped when a user agent is configured', async () => {
+    const { browser, newContext } = fakeBrowser();
+
+    await newScraperPage(browser, { userAgent: CONFIGURED_LINUX_UA });
+
+    expect(newContext).toHaveBeenCalledWith(
+      expect.objectContaining({ userAgent: expect.stringContaining('Chrome/100.0.0.0') }),
+    );
+  });
+
+  it('is left out, and the first page asked instead, when the browser version is unreadable', async () => {
+    const { browser, newContext, firstPage, sessions } = fakeBrowser({ browserVersion: '' });
+
+    await newScraperPage(browser);
+
+    expect(newContext).toHaveBeenCalledWith({ acceptDownloads: true });
+    expect(firstPage.evaluate).toHaveBeenCalledTimes(1);
+    expect(overrideSentTo(sessions, firstPage)).toEqual(
+      expect.objectContaining({ userAgent: WINDOWS_158_UA }),
+    );
   });
 });

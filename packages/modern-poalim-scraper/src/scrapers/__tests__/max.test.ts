@@ -1,6 +1,7 @@
 import { addMonths, format, startOfMonth } from 'date-fns';
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 import { max } from '../max.js';
 import type { MaxTransaction } from '../types/max/get-transactions-for-month.js';
 
@@ -138,7 +139,6 @@ function transactionsResponse(transactions: MaxTransaction[] | null) {
 }
 
 /** Lets the microtasks and timers queued so far run, so late rejections have a chance to surface. */
-const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 const CLOSED = 'Target page, context or browser has been closed';
 
@@ -158,9 +158,10 @@ function deferred() {
  * out). `alsoVisible` lists selectors visible besides, and `urlAfterLoad` is where the page has
  * moved to once `waitForLoadState('load')` has returned. The waiters that
  * lose reject after the winner settled (one timer tick later), as Playwright's do when the page
- * goes away, and so do all of them when the click fails (`clickError`): vitest fails the run on an
- * unhandled rejection, so a loser that nobody handles shows up as a failure. `evaluate` stands in
- * for the in-page `fetch` and answers by URL.
+ * goes away, and so do all of them when the click fails (`clickError`). The login waiters
+ * (`waitForURL` and the locators' `waitFor`) are `untrackedFn`s, not `vi.fn`s: a spy marks the
+ * promises it returns as handled, which would hide a loser that `max` drops. Assert on their
+ * `recorder`. `evaluate` stands in for the in-page `fetch` and answers by URL.
  */
 function fakePage({
   outcome = 'redirect' as Outcome | 'timeout',
@@ -220,7 +221,7 @@ function fakePage({
           }
         }
       }),
-      waitFor: vi.fn(async (): Promise<void> => {
+      waitFor: untrackedFn(async (_options?: unknown): Promise<void> => {
         if (selector === INVALID_DETAILS) {
           return loginWaiter('invalid-details');
         }
@@ -249,7 +250,7 @@ function fakePage({
       const selector = [...locators].find(([, candidate]) => candidate === locator)?.[0];
       calls.push(`addLocatorHandler ${selector}`);
     }),
-    waitForURL: vi.fn(async (matcher: (url: URL) => boolean, _options: unknown) => {
+    waitForURL: untrackedFn(async (matcher: (url: URL) => boolean, _options: unknown) => {
       urlMatcher = matcher;
       return loginWaiter('redirect');
     }),
@@ -352,23 +353,26 @@ describe('max: login flow', () => {
 
     await max(page, credentials);
 
-    expect(locator(PERSONAL_AREA).waitFor).toHaveBeenCalledWith({
+    expect(locator(PERSONAL_AREA).waitFor.recorder).toHaveBeenCalledWith({
       state: 'visible',
       timeout: 30_000,
     });
-    expect(locator(LOGIN_FORM).waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 30_000 });
+    expect(locator(LOGIN_FORM).waitFor.recorder).toHaveBeenCalledWith({
+      state: 'visible',
+      timeout: 30_000,
+    });
     for (const selector of [PERSONAL_AREA, '#private', '#login-password-link', SUBMIT]) {
       expect(locator(selector).click).toHaveBeenCalledWith({ timeout: 30_000 });
     }
     expect(locator('#user-name').fill).toHaveBeenCalledWith('user', { timeout: 30_000 });
     expect(locator('#password').fill).toHaveBeenCalledWith('secret', { timeout: 30_000 });
     // 'commit': a slow `load` must not fail a login that has reached its final URL.
-    expect(mock.waitForURL).toHaveBeenCalledWith(expect.any(Function), {
+    expect(mock.waitForURL.recorder).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 20_000,
       waitUntil: 'commit',
     });
     for (const selector of [INVALID_DETAILS, LOGIN_ERROR]) {
-      expect(locator(selector).waitFor).toHaveBeenCalledWith({
+      expect(locator(selector).waitFor.recorder).toHaveBeenCalledWith({
         state: 'visible',
         timeout: 20_000,
       });
@@ -404,7 +408,7 @@ describe('max: login flow', () => {
 
     await max(page, credentials);
 
-    const isFinal = mock.waitForURL.mock.calls[0]![0] as (url: URL) => boolean;
+    const isFinal = mock.waitForURL.recorder.mock.calls[0]![0];
     expect(isFinal(new URL(SUCCESS_URL))).toBe(true);
     expect(isFinal(new URL(PASSWORD_EXPIRED_URL))).toBe(true);
     expect(isFinal(new URL(SUCCESS_URL.toUpperCase()))).toBe(true);
@@ -573,23 +577,40 @@ describe('max: login errors', () => {
 });
 
 describe('max: losing login waiters', () => {
-  // The waiters that lose the race reject when the page goes away. Vitest fails the run on an
-  // unhandled rejection, so these pass only if every one of them is handled.
+  // The waiters that lose the race reject when the page goes away. They are `untrackedFn`s, so a
+  // loser that `max` does not handle is a real unhandled rejection, which the tracker reports.
   it.each(['redirect', 'invalid-details', 'login-error'] as const)(
     'leaves no unhandled rejection when %s wins and the others fail afterwards',
     async outcome => {
-      const { page } = fakePage({ outcome });
+      const unhandled = trackUnhandledRejections();
+      const { page, mock, locator } = fakePage({ outcome });
 
       await max(page, credentials).catch(() => {});
-      await flush();
+
+      // All three waiters started, and the losers do reject: after the winner has settled.
+      expect(mock.waitForURL.recorder).toHaveBeenCalledTimes(1);
+      expect(locator(INVALID_DETAILS).waitFor.recorder).toHaveBeenCalledTimes(1);
+      expect(locator(LOGIN_ERROR).waitFor.recorder).toHaveBeenCalledTimes(1);
+      await unhandled.expectNone();
     },
   );
 
   it('leaves no unhandled rejection when the click fails and every waiter fails after it', async () => {
+    const unhandled = trackUnhandledRejections();
     const { page } = fakePage({ clickError: new Error('Timeout 30000ms exceeded.') });
 
     await expect(max(page, credentials)).rejects.toThrow(/^Timeout 30000ms exceeded\.$/);
-    await flush();
+
+    await unhandled.expectNone();
+  });
+
+  it('leaves no unhandled rejection when every waiter times out', async () => {
+    const unhandled = trackUnhandledRejections();
+    const { page } = fakePage({ outcome: 'timeout' });
+
+    await max(page, credentials).catch(() => {});
+
+    await unhandled.expectNone();
   });
 });
 

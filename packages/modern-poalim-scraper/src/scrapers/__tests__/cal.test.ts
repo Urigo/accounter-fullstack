@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flush, trackUnhandledRejections, untrackedFn } from '../../__tests__/helpers/waiters.js';
 
 const mocks = vi.hoisted(() => ({
   sleep: vi.fn(async () => undefined),
@@ -133,8 +134,8 @@ function makeLocator(name: string, calls: string[]) {
     filter: vi.fn((_options?: unknown) => locator),
     click: vi.fn(async (_options?: unknown) => void calls.push(`click ${name}`)),
     fill: vi.fn(async (_value: string, _options?: unknown) => void calls.push(`fill ${name}`)),
-    waitFor: vi.fn(
-      async (options?: { state?: string }): Promise<void> =>
+    waitFor: untrackedFn(
+      async (options?: { state?: string; timeout?: number }): Promise<void> =>
         void calls.push(`waitFor ${name}${options?.state ? ` (${options.state})` : ''}`),
     ),
     isVisible: vi.fn(async () => false),
@@ -144,9 +145,6 @@ function makeLocator(name: string, calls: string[]) {
 
 const CLOSED = 'Target page, context or browser has been closed';
 
-/** Lets the timers queued so far run, so a waiter that rejects "later" does so after the winner. */
-const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-
 type Winner = 'url' | 'closeButton' | 'passwordForm' | 'timeout';
 
 /**
@@ -155,8 +153,10 @@ type Winner = 'url' | 'closeButton' | 'passwordForm' | 'timeout';
  * string argument) and the in-page `fetch` (an object argument).
  *
  * `winner` says which waiter of the post-login race settles (`timeout`: all of them time out). The
- * others reject one timer tick after it, as Playwright's do when the page goes away: vitest fails
- * the run on an unhandled rejection, so a loser that nobody handles shows up as a failure.
+ * others reject one timer tick after it, as Playwright's do when the page goes away. The three
+ * waiters (`waitForURL` and the two `waitFor`s) are `untrackedFn`s, not `vi.fn`s: a spy marks the
+ * promises it returns as handled, which would hide a loser that the code under test drops. Assert on
+ * their `recorder`.
  * `landing` is the URL once the race is won by `url` (the dashboard by default). `later` lists the
  * URL each further `waitForURL` call lands on (`undefined`: unchanged). `passwordFormVisible` is
  * what the password-change form's successive `isVisible()` calls answer (then `false`).
@@ -215,7 +215,7 @@ function fakePage({
     locator: vi.fn((selector: string) => locatorOf(`page:${selector}`)),
     frameLocator: vi.fn((_selector: string) => frameLocator),
     url: vi.fn(() => currentUrl),
-    waitForURL: vi.fn(async (matcher: RegExp, _options?: unknown) => {
+    waitForURL: untrackedFn(async (matcher: RegExp, _options?: unknown) => {
       calls.push(`waitForURL ${matcher.source}`);
       const nth = urlWaits++;
       if (nth === 0) {
@@ -374,11 +374,11 @@ describe('cal: login through the iframe', () => {
 
     await cal(page, credentials);
 
-    expect(mock.waitForURL).toHaveBeenCalledTimes(2);
-    expect(mock.waitForURL).toHaveBeenNthCalledWith(1, /dashboard|site-tutorial/, {
+    expect(mock.waitForURL.recorder).toHaveBeenCalledTimes(2);
+    expect(mock.waitForURL.recorder).toHaveBeenNthCalledWith(1, /dashboard|site-tutorial/, {
       timeout: 30_000,
     });
-    expect(mock.waitForURL).toHaveBeenNthCalledWith(2, /dashboard|site-tutorial/, {
+    expect(mock.waitForURL.recorder).toHaveBeenNthCalledWith(2, /dashboard|site-tutorial/, {
       timeout: 30_000,
     });
   });
@@ -476,6 +476,43 @@ describe('cal: login through the iframe', () => {
   });
 });
 
+describe('cal: losing post-login waiters', () => {
+  // The waiters that lose the post-login race reject (one tick after the winner) when the page goes
+  // away. They are `untrackedFn`s, so a loser that `cal` does not handle is a real unhandled
+  // rejection, which the tracker reports.
+  it.each(['url', 'closeButton', 'passwordForm'] as const)(
+    'leaves no unhandled rejection when %s wins and the others fail afterwards',
+    async winner => {
+      const unhandled = trackUnhandledRejections();
+      const { page, mock, locatorOf } = fakePage({
+        winner,
+        passwordFormVisible: winner === 'passwordForm' ? [true] : [],
+        landing: DASHBOARD,
+      });
+
+      await cal(page, credentials).catch(() => {});
+
+      // All three waiters started, and the losers really are still to reject.
+      expect(mock.waitForURL.recorder).toHaveBeenCalled();
+      expect(locatorOf('page:button.btn-close').waitFor.recorder).toHaveBeenCalledWith({
+        state: 'visible',
+        timeout: 30_000,
+      });
+      expect(locatorOf('page:form[name="changePasswordForm"]').waitFor.recorder).toHaveBeenCalled();
+      await unhandled.expectNone();
+    },
+  );
+
+  it('leaves no unhandled rejection when every waiter times out', async () => {
+    const unhandled = trackUnhandledRejections();
+    const { page } = fakePage({ winner: 'timeout' });
+
+    await expect(cal(page, credentials)).rejects.toThrow('Login failed');
+
+    await unhandled.expectNone();
+  });
+});
+
 describe('cal: login errors', () => {
   it('throws "Password change required" as it is, not wrapped, when the form wins the race', async () => {
     const { page, mock } = fakePage({ winner: 'passwordForm', passwordFormVisible: [true] });
@@ -538,7 +575,7 @@ describe('cal: login errors', () => {
 
     await expect(cal(page, credentials)).rejects.toBe(timeout);
     expect(locatorOf('frame:button[type="submit"]').click).not.toHaveBeenCalled();
-    expect(mock.waitForURL).not.toHaveBeenCalled();
+    expect(mock.waitForURL.recorder).not.toHaveBeenCalled();
   });
 
   it('lets the login overlay failing to open through as it is', async () => {

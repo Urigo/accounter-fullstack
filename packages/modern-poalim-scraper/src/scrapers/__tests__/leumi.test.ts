@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { trackUnhandledRejections } from '../../__tests__/helpers/waiters.js';
 import {
   callBroker,
   captureSessionId,
@@ -427,21 +428,6 @@ function fakeSignInPage({
     fields,
     listeners,
     submitted: () => calls.includes(`click ${SUBMIT}`),
-  };
-}
-
-/** Collects the rejections nobody handled; vitest also fails the run on one. */
-function trackUnhandledRejections() {
-  const unhandled: unknown[] = [];
-  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
-  process.on('unhandledRejection', onUnhandled);
-  return {
-    async expectNone() {
-      await flush();
-      await flush();
-      process.off('unhandledRejection', onUnhandled);
-      expect(unhandled).toEqual([]);
-    },
   };
 }
 

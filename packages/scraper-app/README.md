@@ -8,8 +8,8 @@ transactions to your Accounter server.
 - **Node.js** v26 (the version in the repo's `.node-version`)
 - A running [Accounter](../../README.md) server with a scraper API key configured
 - Yarn Berry (v4) — the repo uses Yarn workspaces
-- **Playwright's Chromium**, for the scrapers that run on Playwright (Isracard so far, more as they
-  migrate). Install it once per machine and after every Playwright upgrade:
+- **Playwright's Chromium**, which every scraper runs on. Install it once per machine and after
+  every Playwright upgrade:
 
   ```bash
   yarn workspace @accounter/modern-poalim-scraper playwright install chromium
@@ -152,10 +152,10 @@ app and kept in the encrypted vault, not in the environment.
 `VITE_`-prefixed variable to the browser bundle. The UI reads none, and `vite.config.ts` takes
 `PORT` from the shell, not from those files. Never put a secret in a `VITE_` variable.
 
-| Variable     | Default | Read by                                   | Description                                                                                                                                                                                                                                                                                                         |
-| ------------ | ------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PORT`       | `4001`  | server, `vite.config.ts`                  | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                                                                                                                                                 |
-| `NODE_DEBUG` | unset   | puppeteer / playwright (via the scrapers) | Library debug output, e.g. `NODE_DEBUG=puppeteer:*` logs every browser protocol message (puppeteer reads `NODE_DEBUG`, not `DEBUG`). Playwright-based scrapers log with `DEBUG=pw:api` (or `pw:protocol` for every protocol message) instead. Local troubleshooting only: it can include page data and credentials. |
+| Variable | Default | Read by                       | Description                                                                                                                                                                                |
+| -------- | ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PORT`   | `4001`  | server, `vite.config.ts`      | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                        |
+| `DEBUG`  | unset   | playwright (via the scrapers) | Library debug output: `DEBUG=pw:api` logs every Playwright call, `DEBUG=pw:protocol` every browser protocol message. Local troubleshooting only: it can include page data and credentials. |
 
 Test-only: `src/server/__tests__/graphql-client.integration.test.ts` reads `ACCOUNTER_SERVER_URL`
 (default `http://localhost:4000/graphql`) and `SCRAPER_API_KEY` from the shell, or from a `.env` it

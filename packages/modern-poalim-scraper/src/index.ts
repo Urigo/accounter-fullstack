@@ -26,7 +26,8 @@ import {
 import type { ScraperBrowserSettings } from './utils/browser-settings.js';
 import { launchScraperBrowser, newScraperPage } from './utils/playwright-browser.js';
 
-// The size Puppeteer's `newPage()` (browser-util.ts) gave every page; the scrapers keep it.
+// The 1024x768 the scrapers' pages have always had (the size the Puppeteer scrapers used); every
+// scraper but Otsar Hahayal keeps it.
 const VIEWPORT = { width: 1024, height: 768 };
 
 /** What `lazyBrowser` needs of a browser. */
@@ -70,8 +71,10 @@ function lazyBrowser<B extends LaunchedBrowser>(name: string, launch: () => Prom
     async close() {
       closed = true;
       const browser = await launching?.catch(() => undefined);
-      launching = undefined;
       await browser?.close();
+      // Only after a successful close: if it rejects, `launching` still names the browser, so a
+      // second `close()` tries again instead of leaving it running. `get()` fails either way.
+      launching = undefined;
     },
   };
 }
@@ -87,14 +90,18 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
    * Hands a scraper a page in its own context on the shared Playwright browser. Contexts
    * are not tracked: the scraper's page outlives its function (the returned getters keep using it),
    * so only `close()` ends them, by closing the browser, which closes every context in it. A scraper
-   * that throws never returns its getters, so its context is closed right away instead.
+   * that throws never returns its getters, so its context is closed right away instead. The
+   * context options default to the 1024x768 viewport every scraper but Otsar Hahayal uses.
    */
-  const withPlaywrightPage = async <T>(run: (page: PlaywrightPage) => Promise<T>): Promise<T> => {
+  const withPlaywrightPage = async <T>(
+    run: (page: PlaywrightPage) => Promise<T>,
+    contextOptions: Parameters<typeof newScraperPage>[2] = { viewport: VIEWPORT },
+  ): Promise<T> => {
     const browser = await playwrightBrowser.get();
     const { context, page } = await newScraperPage(
       browser,
       { headless, userAgent },
-      { viewport: VIEWPORT },
+      contextOptions,
     );
     try {
       return await run(page);
@@ -127,7 +134,11 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
       return withPlaywrightPage(page => leumi(page, credentials, options));
     },
     otsarHahayal: async (credentials: OtsarHahayalCredentials, options?: OtsarHahayalOptions) => {
-      return otsarHahayal(credentials, options, { headless, userAgent });
+      // Playwright's default viewport (none set here) and downloads, for its foreign-transactions
+      // export. Its own `close()` closes just its context; `init().close()` closes the browser.
+      return withPlaywrightPage(page => otsarHahayal(page, credentials, options), {
+        acceptDownloads: true,
+      });
     },
     close: () => playwrightBrowser.close(),
   };

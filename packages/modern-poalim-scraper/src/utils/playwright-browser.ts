@@ -7,7 +7,11 @@ import {
   type Page,
 } from 'playwright';
 import type { ScraperBrowserSettings } from './browser-settings.js';
-import { buildUserAgentOverride, type UserAgentOverrideParams } from './user-agent-params.js';
+import {
+  buildUserAgentOverride,
+  defaultChromeUserAgent,
+  type UserAgentOverrideParams,
+} from './user-agent-params.js';
 
 /**
  * The launch options of the one Playwright browser `init()` shares between the migrated scrapers: the
@@ -71,32 +75,32 @@ export async function openScraperTab(context: BrowserContext): Promise<Page> {
 /**
  * The standard way for a Playwright scraper to open its page: a fresh context on an
  * already-launched `browser` (it never launches or closes one), and one page in it. It is the single
- * owner of the scraper's user agent: the configured `settings.userAgent` goes to the context, and
- * every page of that context, the first one and any popup it opens later, gets the user-agent
- * override (`playwrightUserAgentOverride`). The caller owns the returned context and must close it
- * (closing the browser does too); if opening the page fails, the context is closed here before the
- * error is rethrown.
+ * owner of the scraper's user agent: the context gets the (rewritten) user agent, and every page of
+ * that context, the first one and any popup it opens later, gets the user-agent override
+ * (`playwrightUserAgentOverride`). The caller owns the returned context and must close it (closing
+ * the browser does too); if opening the page fails, the context is closed here before the error is
+ * rethrown.
  *
- * Context options: downloads are accepted unless `extraContextOptions` says otherwise. Nothing else
- * is set (Playwright's default viewport and locale stay), and `userAgent` is only taken from
- * `settings`.
+ * The user agent is the configured `settings.userAgent` or, when none is configured (the
+ * `scraper-app` default), the one this browser sends by default, synthesized from its version and
+ * the platform (`defaultChromeUserAgent`; nothing is probed). Either way the override is computed
+ * up front and its `userAgent` is the context's, so no page ever asks for its own user agent, and
+ * no request, a popup's first one included, carries the browser's `HeadlessChrome` default. If the
+ * version cannot be read, the context keeps the default and the override is built from the first
+ * page instead.
+ *
+ * Context options: downloads are accepted unless `extraContextOptions` says otherwise, and the
+ * context's `userAgent` is always the one above. Nothing else is set (Playwright's default viewport
+ * and locale stay).
  *
  * Popups: the override is a CDP command sent per page, while the context `userAgent` is applied by
  * Playwright to every page as it is created, and a popup's `'page'` event only fires after its first
- * navigation has committed. So what a popup's first request carries depends on the settings:
- * - With a configured `settings.userAgent`, the override is computed up front and its (rewritten)
- *   `userAgent` is the context's, so every request of every page already carries the final user
- *   agent. Only the client hints (`Sec-CH-UA*`) of a popup's first request still come from the
- *   browser's defaults, until the override lands a few milliseconds later (about 30 ms measured with
- *   Chrome 158). The popup needs no `evaluate`, because the same override is sent to every page.
- * - Without one, the real user agent is learned from the first page (`navigator.userAgent`) and the
- *   override computed from it is sent to every later page too, with no `evaluate` of their own:
- *   asking a page that is being navigated fails ("Execution context was destroyed"). The override
- *   still lands about 30 ms after a popup exists, so requests it makes in that window (typically
- *   its first navigation) carry the headless user agent and default client hints. That is accepted
- *   for popups, which only serve downloads and date pickers on the bank's own site. A caller that
- *   opens a tab and navigates it at once (a sibling tab) uses `openScraperTab`, which closes the
- *   window.
+ * navigation has committed. So the user agent string of every request of every page is final from
+ * the start, and only the client hints (`Sec-CH-UA*`) of a popup's first request still come from
+ * the browser's defaults, until the override lands a few milliseconds later (about 30 ms measured
+ * with Chrome 158). That is accepted for popups, which only serve downloads and date pickers on the
+ * bank's own site. A caller that opens a tab and navigates it at once (a sibling tab) uses
+ * `openScraperTab`, which closes the window.
  */
 export async function newScraperPage(
   browser: Browser,
@@ -104,8 +108,10 @@ export async function newScraperPage(
   extraContextOptions?: Omit<BrowserContextOptions, 'userAgent'>,
 ): Promise<{ context: BrowserContext; page: Page }> {
   // The rewrite is idempotent, so the context can take the already-rewritten user agent.
-  const configured = settings?.userAgent
-    ? buildUserAgentOverride(settings.userAgent, browser.version())
+  const baseUserAgent =
+    settings?.userAgent || defaultChromeUserAgent(browser.version(), process.platform);
+  const configured = baseUserAgent
+    ? buildUserAgentOverride(baseUserAgent, browser.version())
     : undefined;
   const context = await browser.newContext({
     acceptDownloads: true,
@@ -114,8 +120,8 @@ export async function newScraperPage(
   });
   try {
     const page = await context.newPage();
-    // Later pages reuse the first page's override instead of asking for their own user agent (see
-    // the popups note above). If the first page's override failed there is none, and they ask.
+    // Later pages reuse the first page's override instead of asking for their own user agent. If
+    // there is none (no readable version, and the first page's override failed), they ask.
     const override = (await playwrightUserAgentOverride(page, configured)) ?? configured;
     if (override) {
       contextOverrides.set(context, override);
@@ -130,11 +136,9 @@ export async function newScraperPage(
 }
 
 /**
- * Makes a Playwright page look like a regular desktop Chrome (see `buildUserAgentOverride`); the
- * Playwright counterpart of the Puppeteer `userAgentOverride` (no longer called, removed in the
- * cleanup PR). `newScraperPage` calls it for every
- * page it opens; call it directly only for a page created outside that helper, such as the default
- * context of a browser attached to with `connectOverCDP`.
+ * Makes a Playwright page look like a regular desktop Chrome (see `buildUserAgentOverride`).
+ * `newScraperPage` calls it for every page it opens; call it directly only for a page created
+ * outside that helper, such as the default context of a browser attached to with `connectOverCDP`.
  *
  * By default the override is built from the user agent the page really sends, so it follows a
  * context-level `userAgent` when one was configured and the browser's own user agent otherwise.
