@@ -1,19 +1,22 @@
 import { randomUUID } from 'node:crypto';
+import type { Injector } from 'graphql-modules';
 import type { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
 import { MissingChargeInfo } from '../../../../shared/enums.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { validateCharge } from '../../helpers/validate.helper.js';
 import type { ChargesAuthorizationProvider } from '../charges-authorization.provider.js';
 import { ChargesProvider } from '../charges.provider.js';
 
 /**
- * The missing-info filter of `ChargesProvider.getChargesByFilters`: the SQL copy of
- * `validateCharge` (helpers/validate.helper.ts). Each charge below isolates one of its rules and
- * states the reasons `validateCharge` gives it, in the order it gives them.
+ * What a charge is missing: `accounter_schema.charges_missing_info`, the one definition of the
+ * rule, as the charge page (`validateCharge`) and the missing-info filter of
+ * `ChargesProvider.getChargesByFilters` read it. Each charge below isolates one rule and states the
+ * reasons it is missing, in the order they are reported.
  *
  * The suite owns a fresh owner business with its own admin context (`user_context`), and every
  * query is scoped to it.
@@ -33,6 +36,8 @@ const GENERAL_FEES = randomUUID(); // the admin context's general fee tax catego
 const ACCOUNT_A = randomUUID();
 const ACCOUNT_B = randomUUID();
 const TAG = randomUUID();
+const FUND_ALPHA = randomUUID(); // a traded security
+const FUND_BETA = randomUUID(); // another one
 
 const { Counterparty, Description, Documents, Tags, TaxCategory, Transactions, Vat } =
   MissingChargeInfo;
@@ -51,12 +56,12 @@ type ChargeSpec = {
   /** What `validateCharge` reports, in its order. */
   expected: MissingChargeInfo[];
   description?: string | null;
-  type?: 'PAYROLL' | 'FINANCIAL' | 'FOREIGN_SECURITIES';
+  type?: 'COMMON' | 'PAYROLL' | 'FINANCIAL' | 'FOREIGN_SECURITIES';
   taxCategoryId?: string | null;
   tagged?: boolean;
   optionalVat?: boolean;
   documentsOptional?: boolean;
-  transactions?: { businessId: string | null; accountId?: string }[];
+  transactions?: { businessId: string | null; accountId?: string; amount?: number }[];
   documents?: DocumentSpec[];
   /** A securities execution booked by the charge directly, with no security business. */
   bookedExecution?: boolean;
@@ -249,6 +254,59 @@ const CHARGES = {
       [FOREIGN, TAX_CATEGORY, 1100],
     ],
   }),
+  // ...nor one whose ledger does not touch the counterparty
+  ledgerMissesCounterparty: complete({
+    expected: [Transactions],
+    transactions: [],
+    documents: [invoice({ vat: 0, creditorId: FOREIGN })],
+    ledger: [[TAX_CATEGORY, SUPPLIER, 1170]],
+  }),
+  // documents that all total zero still leave the transactions a charge holds to be checked
+  zeroAmountDocumentsWithIncompleteTransaction: complete({
+    expected: [Transactions],
+    transactions: [{ businessId: null }],
+    documents: [invoice({ total: 0, vat: 0, creditorId: FOREIGN })],
+  }),
+  // a switch from one fund to another: no single counterparty, and none needed
+  severalSecurities: complete({
+    taxCategoryId: null,
+    transactions: [
+      { businessId: FUND_ALPHA, amount: 1000 },
+      { businessId: FUND_BETA, amount: -1000 },
+    ],
+    documents: [],
+  }),
+  // ...but a security and a business that is not one leave the counterparty open
+  securityAndBusiness: complete({
+    expected: [Counterparty],
+    taxCategoryId: null,
+    transactions: [
+      { businessId: FUND_ALPHA, amount: 1000 },
+      { businessId: SUPPLIER, amount: -1000 },
+    ],
+    documents: [],
+  }),
+  // ...and so do several securities on a charge typed as anything but securities
+  severalSecuritiesOnCommonCharge: complete({
+    expected: [Counterparty],
+    type: 'COMMON',
+    documentsOptional: true,
+    transactions: [
+      { businessId: FUND_ALPHA, amount: 1000 },
+      { businessId: FUND_BETA, amount: -1000 },
+    ],
+    documents: [],
+  }),
+  // a buy and its reversal on one fund give way to the fund that moved money
+  offsettingSecurity: complete({
+    taxCategoryId: null,
+    transactions: [
+      { businessId: FUND_ALPHA, amount: 1000 },
+      { businessId: FUND_ALPHA, amount: -1000 },
+      { businessId: FUND_BETA, amount: -500 },
+    ],
+    documents: [],
+  }),
   // a stock distribution: an execution and nothing else
   bookedExecution: complete({
     type: 'FOREIGN_SECURITIES',
@@ -269,8 +327,8 @@ const chargeIds = Object.fromEntries(CHARGE_NAMES.map(name => [name, randomUUID(
 const chargeNamesById = new Map(CHARGE_NAMES.map(name => [chargeIds[name], name]));
 const rawTransactionIds: string[] = [];
 
-function createProvider(): ChargesProvider {
-  const authContextProvider = {
+function authContextProvider(): AuthContextProvider {
+  return {
     getAuthContext: () =>
       Promise.resolve({
         authType: 'apiKey' as const,
@@ -287,7 +345,10 @@ function createProvider(): ChargesProvider {
         },
       }),
   } as unknown as AuthContextProvider;
-  const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
+}
+
+function createProvider(): ChargesProvider {
+  const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider());
   return new ChargesProvider(db, {} as ChargesAuthorizationProvider);
 }
 
@@ -337,6 +398,20 @@ async function seed() {
         flags.can_settle_with_receipt ?? false,
         flags.no_invoices_required ?? false,
       ],
+    );
+  }
+  for (const [id, isin] of [
+    [FUND_ALPHA, `MI${OWNER.slice(0, 8)}A`],
+    [FUND_BETA, `MI${OWNER.slice(0, 8)}B`],
+  ] as const) {
+    await insertEntity(id, `Missing-info fund ${isin}`, 'business');
+    await pool.query('INSERT INTO accounter_schema.businesses (id, owner_id) VALUES ($1, $2)', [
+      id,
+      OWNER,
+    ]);
+    await pool.query(
+      'INSERT INTO accounter_schema.businesses_securities (id, owner_id, isin) VALUES ($1, $2, $3)',
+      [id, OWNER, isin],
     );
   }
   for (const [id, name] of [
@@ -414,7 +489,7 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
          currency, event_date, debit_date, amount, current_balance, business_id, is_fee,
          currency_rate, owner_id
        )
-       VALUES ($1, $2, $3, $4, $5, 'TEST', $6, 'ILS', '2024-05-01', '2024-05-02', -1170, 0, $7,
+       VALUES ($1, $2, $3, $4, $5, 'TEST', $6, 'ILS', '2024-05-01', '2024-05-02', $9, 0, $7,
                false, 1, $8)`,
       [
         randomUUID(),
@@ -425,6 +500,7 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
         originKey,
         tx.businessId,
         OWNER,
+        tx.amount ?? -1170,
       ],
     );
   }
@@ -539,17 +615,75 @@ afterAll(async () => {
   // Do NOT close the pool here — it is shared with other concurrently-running suites.
 });
 
+/** Every charge with what it is missing, as `expected` states it. */
+function expectedByName(): Record<string, MissingChargeInfo[]> {
+  return Object.fromEntries(CHARGE_NAMES.map(name => [name, CHARGES[name].expected]));
+}
+
+/** An injector that hands out one `ChargesProvider`, as a request does. */
+function injectorWith(provider: ChargesProvider): Injector {
+  return {
+    get: (token: unknown) => {
+      if (token !== ChargesProvider) {
+        throw new Error(`Unexpected provider token: ${String(token)}`);
+      }
+      return provider;
+    },
+  } as unknown as Injector;
+}
+
+describe('validateCharge — what the charge page reports', () => {
+  it('reports the reasons of every rule, in order', async () => {
+    const injector = injectorWith(createProvider());
+    const results = await Promise.all(
+      CHARGE_NAMES.map(name => validateCharge({ id: chargeIds[name] }, injector)),
+    );
+    const reported = Object.fromEntries(
+      CHARGE_NAMES.map((name, index) => [name, results[index]!.missingInfo]),
+    );
+    expect(reported).toEqual(expectedByName());
+    for (const [index, name] of CHARGE_NAMES.entries()) {
+      expect(results[index]!.isValid).toBe(CHARGES[name].expected.length === 0);
+    }
+  });
+
+  it('rejects a charge it cannot see', async () => {
+    await expect(
+      validateCharge({ id: randomUUID() }, injectorWith(createProvider())),
+    ).rejects.toThrow('not found');
+  });
+
+  it('reuses what a list filtered by missing info worked out', async () => {
+    const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider());
+    const provider = new ChargesProvider(db, {} as ChargesAuthorizationProvider);
+    await provider.getChargesByFilters({
+      ownerIds: [OWNER],
+      missingInfo: Object.values(MissingChargeInfo),
+    } as Filters);
+    const queries = vi.spyOn(db, 'query');
+    const result = await validateCharge({ id: chargeIds.bare }, injectorWith(provider));
+    expect(result.missingInfo).toEqual(CHARGES.bare.expected);
+    expect(queries).not.toHaveBeenCalled();
+  });
+
+  it('asks the database once for every charge of a request', async () => {
+    const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider());
+    const injector = injectorWith(new ChargesProvider(db, {} as ChargesAuthorizationProvider));
+    const queries = vi.spyOn(db, 'query');
+    await Promise.all(CHARGE_NAMES.map(name => validateCharge({ id: chargeIds[name] }, injector)));
+    await validateCharge({ id: chargeIds.complete }, injector);
+    expect(queries).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ChargesProvider.getChargesByFilters — missing info', () => {
-  it('reports what validateCharge reports, in its order, for every rule', async () => {
+  it('reports what the charge page reports, for every charge missing something', async () => {
     const rows = await query({ missingInfo: Object.values(MissingChargeInfo) });
     const reported = Object.fromEntries(
       rows.map(row => [chargeNamesById.get(row.id)!, row.missing_info]),
     );
     const expected = Object.fromEntries(
-      CHARGE_NAMES.filter(name => CHARGES[name].expected.length > 0).map(name => [
-        name,
-        CHARGES[name].expected,
-      ]),
+      Object.entries(expectedByName()).filter(([, reasons]) => reasons.length > 0),
     );
     expect(reported).toEqual(expected);
   });
