@@ -66,7 +66,7 @@
     "@graphql-codegen/typescript-operations": "7.0.4",
     "@graphql-mesh/compose-cli": "1.8.4",
     "@graphql-tools/utils": "13.2.2",
-    "@omnigraph/json-schema": "0.112.6",
+    "@omnigraph/json-schema": "0.113.0",
     "bob-the-bundler": "7.0.1",
     "rimraf": "6.1.4"
   },
