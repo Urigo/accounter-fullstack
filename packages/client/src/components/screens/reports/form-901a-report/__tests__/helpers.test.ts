@@ -39,10 +39,22 @@ describe('years', () => {
   const today = new Date(2026, 11, 6);
 
   it('lists the years from the current one back to 2011', () => {
-    const years = selectableForm901aYears(today);
+    const years = selectableForm901aYears(today, { firstYear: 2000 });
     expect(years[0]).toBe(2026);
     expect(years.at(-1)).toBe(2011);
     expect(years).toHaveLength(16);
+  });
+
+  it("starts at the business's first year when it is later than the form's", () => {
+    expect(selectableForm901aYears(today, { firstYear: 2023 })).toEqual([2026, 2025, 2024, 2023]);
+    // a business set up ahead of time still gets the current year
+    expect(selectableForm901aYears(today, { firstYear: 2030 })).toEqual([2026]);
+  });
+
+  it('keeps the selected year listed outside the range', () => {
+    expect(selectableForm901aYears(today, { firstYear: 2025, selectedYear: 2020 })).toEqual([
+      2026, 2025, 2024, 2023, 2022, 2021, 2020,
+    ]);
   });
 
   it('takes a covered ?year= and otherwise the previous year', () => {

@@ -16,7 +16,8 @@ const { useQueryMock, tableMock } = vi.hoisted(() => ({
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
 
 /** The business started using Accounter in 2020; the current year is 2026 */
-vi.mock('@/hooks/use-business-year-range.js', () => ({
+vi.mock('@/hooks/use-business-year-range.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/hooks/use-business-year-range.js')>()),
   useBusinessYearRange: () => ({ minYear: 2020, maxYear: 2026, fetching: false }),
 }));
 

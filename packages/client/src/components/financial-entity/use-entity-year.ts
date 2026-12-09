@@ -1,7 +1,11 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { TimelessDateString } from '@/helpers/index.js';
-import { useBusinessYearRange, type YearBounds } from '@/hooks/use-business-year-range.js';
+import {
+  resolveYearBounds,
+  useBusinessYearRange,
+  type YearBounds,
+} from '@/hooks/use-business-year-range.js';
 
 const YEAR_PARAM = 'year';
 const ALL_YEARS = 'all';
@@ -78,9 +82,7 @@ export function useEntityYear(
   const [searchParams, setSearchParams] = useSearchParams();
   const businessYears = useBusinessYearRange();
 
-  const minYear = options.minYear ?? businessYears.minYear;
-  // An override that crosses the other side must not leave an empty range
-  const maxYear = Math.max(options.maxYear ?? businessYears.maxYear, minYear);
+  const { minYear, maxYear } = resolveYearBounds(businessYears, options);
 
   const year =
     parseYear(searchParams.get(YEAR_PARAM)) ??
