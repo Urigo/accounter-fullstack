@@ -6,6 +6,33 @@ export default gql`
     exchangeRates(date: TimelessDate): ExchangeRates @requiresAuth
   }
 
+  extend type Mutation {
+    " super-admin only: pull Bank of Israel exchange rates; full re-fetches from 2010 to fill gaps "
+    syncExchangeRates(full: Boolean): ExchangeRatesSyncResult! @requiresAuth
+  }
+
+  " result of syncing fiat exchange rates from the Bank of Israel "
+  type ExchangeRatesSyncResult {
+    " first date fetched "
+    fromDate: TimelessDate!
+    " new dates stored "
+    inserted: Int!
+    " stored dates that had missing currencies filled "
+    updated: Int!
+    " stored rates that differ from the Bank of Israel's; they are kept, not overwritten "
+    conflicts: [ExchangeRateSyncConflict!]!
+    " true when another server instance was syncing "
+    skipped: Boolean!
+  }
+
+  " a stored rate that differs from the Bank of Israel's "
+  type ExchangeRateSyncConflict {
+    date: TimelessDate!
+    currency: Currency!
+    stored: Float!
+    fetched: Float!
+  }
+
   " represent a financial amount in a specific currency "
   type ExchangeRates {
     " fiat currencies "

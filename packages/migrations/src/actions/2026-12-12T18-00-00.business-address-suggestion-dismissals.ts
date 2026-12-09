@@ -12,7 +12,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * RLS follows `2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries`.
  */
 export default {
-  name: '2026-12-11T12-00-00.business-address-suggestion-dismissals.sql',
+  name: '2026-12-12T18-00-00.business-address-suggestion-dismissals.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.business_address_suggestion_dismissals (
       id            UUID        NOT NULL DEFAULT uuidv7() PRIMARY KEY,

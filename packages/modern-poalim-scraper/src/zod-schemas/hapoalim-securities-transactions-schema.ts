@@ -372,6 +372,11 @@ const PoalimSecurityTransactionFields = z.strictObject({
   ExecutedNV: nonNegativeNumber('ExecutedNV'),
   OrderedValue: nonNegativeNumber('OrderedValue'),
   ExecutionDate: poalimDateTime('ExecutionDate'),
+  /**
+   * New in December 2026, on a buy: most likely the order's good-till date. Missing from older
+   * rows, so optional. Validated but not uploaded: there is no column for it yet.
+   */
+  ValidityDate: poalimDateTime('ValidityDate').nullable().optional(),
   LastTranactionDate: poalimDateTime('LastTranactionDate').nullable(),
   IsCancelTransaction: poalimEnum('IsCancelTransaction', HEBREW_YES_NO, 'HEBREW_YES_NO'),
 });

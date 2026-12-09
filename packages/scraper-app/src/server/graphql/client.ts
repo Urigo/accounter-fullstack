@@ -16,7 +16,6 @@ import type {
   UploadPoalimIlsTransactionsMutation,
 } from '../gql/index.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
-import type { CurrencyRatesPayload } from '../payload-schemas/currency-rates.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import type { MaxPayload } from '../payload-schemas/max.schema.js';
 import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
@@ -34,7 +33,6 @@ import {
   amexVars,
   APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
   calVars,
-  currencyRatesVars,
   discountVars,
   isracardVars,
   leumiCreditCardVars,
@@ -56,7 +54,6 @@ import {
   SCRAPER_ACCOUNTS_SET_UP,
   UPLOAD_AMEX,
   UPLOAD_CAL,
-  UPLOAD_CURRENCY_RATES,
   UPLOAD_DISCOUNT,
   UPLOAD_ISRACARD,
   UPLOAD_LEUMI_CREDITCARD,
@@ -243,10 +240,6 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
 
     async uploadMax(payload: MaxPayload): Promise<ScraperUploadResult> {
       return request(UPLOAD_MAX, maxVars(payload), 'uploadMaxTransactions');
-    },
-
-    async uploadCurrencyRates(payload: CurrencyRatesPayload): Promise<ScraperUploadResult> {
-      return request(UPLOAD_CURRENCY_RATES, currencyRatesVars(payload), 'uploadCurrencyRates');
     },
 
     async uploadOtsarIls(ilsData: OtsarHahayalIlsData[]): Promise<ScraperUploadResult> {

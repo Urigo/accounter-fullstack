@@ -86,6 +86,33 @@ describe('AdminOnboardingProvider.bootstrapNewClient', () => {
     expect(adminBusinesses.insertAdminBusiness).not.toHaveBeenCalled();
   });
 
+  it('refuses a dateEstablished that differs from the registration date, before writing anything', async () => {
+    const { provider, entityEnsure, adminBusinesses } = setup();
+
+    const error = await provider
+      .bootstrapNewClient({ ...INPUT, dateEstablished: '2023-01-01' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(GraphQLError);
+    expect((error as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
+    expect((error as GraphQLError).message).toContain('registrationDate');
+    expect(entityEnsure.ensureFinancialEntity).not.toHaveBeenCalled();
+    expect(adminBusinesses.insertAdminBusiness).not.toHaveBeenCalled();
+  });
+
+  it('accepts a dateEstablished equal to the registration date, storing the one date', async () => {
+    const { provider, client, adminBusinesses } = setup();
+
+    await expect(
+      provider.bootstrapNewClient({ ...INPUT, dateEstablished: '2024-03-01' }),
+    ).rejects.toBe(STOP);
+
+    expect(adminBusinesses.updateAdminBusiness).toHaveBeenCalledWith(
+      { id: expect.any(String), registrationDate: '2024-03-01' },
+      client,
+    );
+  });
+
   it('refuses a name that already belongs to a tenant, before writing to it', async () => {
     const { provider, entityEnsure, adminBusinesses } = setup({ existingTenant: true });
 

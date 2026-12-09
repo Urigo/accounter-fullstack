@@ -224,7 +224,7 @@ export class AnnualAuditProvider {
         balanceChargeId: null,
         derivedStatus: 'BLOCKED',
         errorMessage:
-          'Business configuration is incomplete. Please set initialAccounterYear and dateEstablished in Settings > Admin Context.',
+          "Business configuration is incomplete. Set the admin context's initialAccounterYear, and the business's registration date on its Admin tab.",
       };
     }
 

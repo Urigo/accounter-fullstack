@@ -317,9 +317,11 @@ test.describe('expanding a row', () => {
       .locator('xpath=following-sibling::tr[1]');
   }
 
-  /** The last button of a row; its tooltip reads "Expand info". */
+  /** The row's chevron that opens and closes its details. */
   function expandButton(page: Page, description: string) {
-    return chargeRow(page, description).first().getByRole('button').last();
+    return chargeRow(page, description)
+      .first()
+      .getByRole('button', { name: /^(Expand|Collapse) info$/ });
   }
 
   test('shows the details under the row, with one request', async ({ page }) => {
@@ -481,8 +483,7 @@ test.describe('approaching a row', () => {
     await expectCharges(page, GLOBEX.descriptions);
     await settle(page);
 
-    // Into the row, then along it towards the button at its end, at the pace of a hand: about
-    // 25 px every 40 ms.
+    // Into the row, then along it, at the pace of a hand: about 25 px every 40 ms.
     for (const fraction of [0.5, 0.52, 0.54, 0.56, 0.58, 0.6, 0.62, 0.64]) {
       const point = await pointIn(page, target, fraction);
       await page.mouse.move(point.x, point.y);
@@ -491,7 +492,7 @@ test.describe('approaching a row', () => {
     await settle(page);
     expect(calls.map(call => call.name)).toEqual(['ChargeExpansionQuery']);
 
-    await chargeRow(page, target).first().getByRole('button').last().click();
+    await chargeRow(page, target).first().getByRole('button', { name: 'Expand info' }).click();
 
     await expect(page.getByText('Reference#')).toBeVisible();
     await settle(page);
@@ -534,7 +535,7 @@ test.describe('approaching a row', () => {
     await expectCharges(page, GLOBEX.descriptions);
     await settle(page);
 
-    await chargeRow(page, target).first().getByRole('button').last().focus();
+    await chargeRow(page, target).first().getByRole('button', { name: 'Expand info' }).focus();
 
     await settle(page);
     expect(calls.map(call => call.name)).toEqual(['ChargeExpansionQuery']);
@@ -681,7 +682,7 @@ test.describe('edits in a row', () => {
     );
     await expectCharges(page, [TAGGED]);
     const row = chargeRow(page, TAGGED).first();
-    await row.getByRole('button').last().click();
+    await row.getByRole('button', { name: 'Expand info' }).click();
     await expect(page.getByText('Reference#')).toBeVisible();
     // The suggestion arrives with the row's deferred part.
     // The status segment "Approved" carries a check mark too.

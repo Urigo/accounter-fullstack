@@ -21,6 +21,7 @@ import type {
   IGetChargesByIdsQuery,
   IGetChargesByMissingRequiredInfoQuery,
   IGetChargesByTransactionIdsQuery,
+  IGetChargesMissingInfoQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
   IUpdateAccountantApprovalParams,
@@ -74,6 +75,17 @@ const getChargesByTransactionIds = sql<IGetChargesByTransactionIdsQuery>`
     LEFT JOIN accounter_schema.charges c
       ON t.charge_id = c.id
     WHERE t.id IN $$transactionIds;`;
+
+/**
+ * What each charge is missing, from `accounter_schema.charges_missing_info`: the one definition of
+ * the rule, which the missing-info filter of the charges list reads too.
+ */
+const getChargesMissingInfo = sql<IGetChargesMissingInfoQuery>`
+    SELECT charge_id, missing_info
+    FROM accounter_schema.charges_missing_info(
+      $chargeIds!::UUID[],
+      $dividendPaymentBusinessIds!::UUID[]
+    );`;
 
 const getChargesByMissingRequiredInfo = sql<IGetChargesByMissingRequiredInfoQuery>`
     SELECT c.*
@@ -254,9 +266,9 @@ export function escapeLikePattern(text: string | null): string | null {
  * 3. `listed_charges`: one row per charge (`enriched_charges`), filtered by what needs the
  *    aggregates: counterparties, dates, income or expense, and whether its counterparty requires
  *    documents.
- * 4. `missing_info`: what `validateCharge` (helpers/validate.helper.ts) reports a charge as
- *    missing, worked out in SQL so the list can filter by it. Computed only when the `missingInfo`
- *    filter is set, and only for the listed charges.
+ * 4. `missing_info`: what each listed charge is missing, from `accounter_schema.charges_missing_info`
+ *    (the same function `validateCharge` reads). Computed only when the `missingInfo` filter is
+ *    set, and only for the listed charges.
  *
  * The `excluded*` filters drop a charge when any of its businesses, tags, accounts or texts match.
  * `excludedBusinessIds` is wrapped in COALESCE because `NULL && array` is NULL, which would also
@@ -764,336 +776,14 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   ),
 
   -- Step 4: missing info, only when the filter is set -------------------------------------------
-  -- Same reasons in the same order as validateCharge, and each CTE names the TypeScript it mirrors.
-  -- Two deliberate differences: it uses the admin context of the owner of each charge (the TypeScript
-  -- uses that of the request), and an invoice whose exchange rate is missing counts as missing its
-  -- allocation number (the TypeScript throws). The OFFSET 0 subqueries make Postgres compute each
-  -- step once, as without them the planner copies a step into every expression that reads it.
-
-  -- getAllSecurityBusinessIds
-  mi_security_businesses AS (
-    SELECT bs.id FROM accounter_schema.businesses_securities bs
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-  ),
-
-  -- linkedExecutionBusinessIds: whether a charge books securities executions directly, and the
-  -- securities of those it does when it is a securities charge (by Poalim key, else by ISIN)
-  mi_executions AS (
-    SELECT
-      cse.charge_id,
-      array_remove(
-        array_agg(DISTINCT COALESCE(by_key.business_id, by_isin.business_id)),
-        NULL
-      ) AS linked_business_ids
-    FROM accounter_schema.charges_securities_executions cse
-    JOIN listed_charges lc ON lc.id = cse.charge_id
-    LEFT JOIN accounter_schema.poalim_securities_transactions pst
-      ON pst.id = cse.execution_id
-      AND pst.owner_id = lc.owner_id
-      AND lc.type = 'FOREIGN_SECURITIES'
-    LEFT JOIN accounter_schema.security_identifiers by_key
-      ON by_key.owner_id = lc.owner_id
-      AND by_key.identifier_type = 'POALIM_SECURITY_KEY'
-      AND by_key.identifier_value = pst.security
-    LEFT JOIN accounter_schema.security_identifiers by_isin
-      ON by_key.business_id IS NULL
-      AND by_isin.owner_id = lc.owner_id
-      AND by_isin.identifier_type = 'ISIN'
-      AND by_isin.identifier_value = NULLIF(pst.isin, '')
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-    GROUP BY cse.charge_id
-  ),
-
-  -- pruneOffsettingSecurityCandidates: the securities whose trades in a charge net to zero in
-  -- every currency
-  mi_offsetting AS (
-    SELECT offsetting.charge_id, array_agg(offsetting.business_id) AS business_ids
-    FROM (
-      SELECT nets.charge_id, nets.business_id
-      FROM (
-        SELECT t.charge_id, t.business_id, round(sum(t.amount)::NUMERIC, 2) AS net
-        FROM accounter_schema.transactions t
-        JOIN listed_charges lc ON lc.id = t.charge_id
-        JOIN mi_security_businesses sb ON sb.id = t.business_id
-        WHERE t.is_fee IS NOT TRUE
-        GROUP BY t.charge_id, t.business_id, t.currency
-      ) nets
-      GROUP BY nets.charge_id, nets.business_id
-      HAVING bool_and(nets.net = 0)
-    ) offsetting
-    GROUP BY offsetting.charge_id
-  ),
-
-  -- basicDocumentValidation, and validateDocumentAllocation for the invoices it asks an
-  -- allocation number of
-  mi_documents AS (
-    SELECT
-      d.charge_id,
-      bool_or(NOT CASE
-        WHEN d.type = 'UNPROCESSED' THEN FALSE
-        WHEN d.type = 'OTHER' THEN TRUE
-        ELSE d.debtor_id IS NOT NULL
-          AND d.creditor_id IS NOT NULL
-          AND d.date IS NOT NULL
-          AND d.total_amount IS NOT NULL
-          AND d.currency_code IS NOT NULL
-          AND COALESCE(d.serial_number, '') <> ''
-          AND d.charge_id IS NOT NULL
-          AND (d.type NOT IN ('INVOICE', 'CREDIT_INVOICE', 'INVOICE_RECEIPT') OR d.vat_amount IS NOT NULL)
-      END) AS has_invalid,
-      bool_or(
-        d.type IN ('INVOICE', 'INVOICE_RECEIPT')
-        AND COALESCE(d.vat_amount, 0) <> 0
-        AND (
-          d.date IS NULL
-          OR COALESCE(d.total_amount, 0) = 0
-          OR d.currency_code IS NULL
-          OR (
-            COALESCE(d.allocation_number, '') = ''
-            AND d.date >= '2025-01-01'
-            -- the amount before VAT in the local currency of the owner, at the latest rate on or
-            -- before the date of the document, against the bar for its year
-            AND NOT COALESCE((
-              SELECT (abs(d.total_amount) - abs(d.vat_amount)) * CASE
-                  WHEN d.currency_code = uc.default_local_currency THEN 1
-                  ELSE CASE d.currency_code
-                    WHEN 'USD' THEN er.usd
-                    WHEN 'EUR' THEN er.eur
-                    WHEN 'GBP' THEN er.gbp
-                    WHEN 'CAD' THEN er.cad
-                    WHEN 'JPY' THEN er.jpy
-                    WHEN 'AUD' THEN er.aud
-                    WHEN 'SEK' THEN er.sek
-                  END::DOUBLE PRECISION
-                END < CASE
-                  WHEN EXTRACT(YEAR FROM d.date) = 2025 THEN 20000
-                  WHEN EXTRACT(YEAR FROM d.date) = 2026 AND EXTRACT(MONTH FROM d.date) < 6 THEN 10000
-                  ELSE 5000
-                END
-              FROM (SELECT 1) one
-              LEFT JOIN LATERAL (
-                SELECT * FROM accounter_schema.exchange_rates er
-                WHERE er.exchange_date <= d.date
-                ORDER BY er.exchange_date DESC
-                LIMIT 1
-              ) er ON d.currency_code <> uc.default_local_currency
-            ), FALSE)
-          )
-        )
-      ) AS missing_allocation_number,
-      -- isZeroAmountDocument: a document totalling exactly zero
-      bool_and(COALESCE(d.total_amount = 0, FALSE)) AS all_zero_amount
-    FROM accounter_schema.documents d
-    JOIN listed_charges lc ON lc.id = d.charge_id
-    JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-    GROUP BY d.charge_id
-  ),
-
-  -- One row per charge: the admin context of its owner and the facts above
-  mi_facts AS (
-    SELECT
-      lc.id AS charge_id,
-      uc.bank_deposit_business_id,
-      uc.securities_context,
-      uc.dividend_withholding_tax_business_id,
-      uc.vat_business_id,
-      uc.isracard_business_id,
-      uc.amex_business_id,
-      uc.cal_business_id,
-      uc.otsar_hahayal_credit_card_business_id,
-      uc.general_fee_tax_category_id,
-      uc.locality,
-      mx.charge_id IS NOT NULL AS has_executions,
-      COALESCE(mx.linked_business_ids, '{}'::UUID[]) AS linked_business_ids,
-      COALESCE(mo.business_ids, '{}'::UUID[]) AS offsetting_business_ids,
-      md.has_invalid AS has_invalid_documents,
-      md.missing_allocation_number,
-      md.all_zero_amount AS has_only_zero_amount_documents
-    FROM listed_charges lc
-    JOIN accounter_schema.user_context uc ON uc.owner_id = lc.owner_id
-    LEFT JOIN mi_executions mx ON mx.charge_id = lc.id
-    LEFT JOIN mi_offsetting mo ON mo.charge_id = lc.id
-    LEFT JOIN mi_documents md ON md.charge_id = lc.id
-    WHERE $missingInfo::TEXT[] IS NOT NULL
-  ),
-
+  -- accounter_schema.charges_missing_info is the one definition of what a charge is missing, which
+  -- the charge page reads too. It gets no charges when the filter is not set.
   missing_info AS (
-    SELECT
-      lc.id AS charge_id,
-      array_remove(ARRAY[
-        CASE WHEN NOT r.business_is_fine THEN 'COUNTERPARTY' END,
-        CASE WHEN NOT r.documents_are_fine THEN 'DOCUMENTS' END,
-        CASE WHEN NOT r.transactions_are_fine THEN 'TRANSACTIONS' END,
-        CASE WHEN NOT r.description_is_fine THEN 'DESCRIPTION' END,
-        CASE WHEN COALESCE(array_length(lc.tags, 1), 0) = 0 THEN 'TAGS' END,
-        CASE WHEN NOT r.vat_is_fine THEN 'VAT' END,
-        CASE WHEN NOT r.tax_category_is_fine THEN 'TAX_CATEGORY' END
-      ]::TEXT[], NULL) AS missing_info
-    FROM listed_charges lc
-    JOIN mi_facts f ON f.charge_id = lc.id
-    -- getChargeBusinesses: the candidates for main counterparty
-    CROSS JOIN LATERAL (
-      SELECT
-        COALESCE(lc.main_business_array, '{}'::UUID[]) AS sql_main,
-        COALESCE(lc.main_business_array, '{}'::UUID[]) || ARRAY(
-          SELECT unnest(f.linked_business_ids)
-          EXCEPT
-          SELECT unnest(COALESCE(lc.main_business_array, '{}'::UUID[]))
-        ) AS candidates,
-        COALESCE(lc.business_array, '{}'::UUID[]) || f.linked_business_ids AS all_business_ids,
-        (SELECT COALESCE(array_agg(sb.id), '{}'::UUID[]) FROM mi_security_businesses sb)
-          AS security_ids
-      OFFSET 0
-    ) cand
-    -- pruneOffsettingSecurityCandidates: when a security carries exposure, the securities that
-    -- net to zero give way
-    CROSS JOIN LATERAL (
-      SELECT
-        CASE WHEN cardinality(cand.candidates) > 1 AND kept && cand.security_ids
-          THEN kept ELSE cand.candidates
-        END AS main_ids
-      FROM (
-        SELECT ARRAY(
-          SELECT u FROM unnest(cand.candidates) u
-          WHERE NOT u = ANY (f.offsetting_business_ids)
-        ) AS kept
-        OFFSET 0
-      ) k
-      OFFSET 0
-    ) narrowed
-    CROSS JOIN LATERAL (
-      SELECT
-        CASE
-          WHEN cardinality(cand.candidates) > cardinality(cand.sql_main)
-            THEN CASE WHEN cardinality(narrowed.main_ids) = 1 THEN narrowed.main_ids[1] END
-          ELSE COALESCE(
-            lc.business_id,
-            CASE WHEN cardinality(cand.sql_main) > 1 AND cardinality(narrowed.main_ids) = 1
-              THEN narrowed.main_ids[1]
-            END
-          )
-        END AS main_business_id,
-        cardinality(narrowed.main_ids) > 1
-          AND narrowed.main_ids <@ cand.security_ids AS spans_several_securities
-      OFFSET 0
-    ) biz
-    -- getChargeType / deriveChargeType
-    CROSS JOIN LATERAL (
-      SELECT COALESCE(lc.type, CASE
-        WHEN lc.business_trip_id IS NOT NULL THEN 'BUSINESS_TRIP'
-        WHEN f.bank_deposit_business_id IS NOT NULL
-          AND (biz.main_business_id = f.bank_deposit_business_id
-               OR f.bank_deposit_business_id = ANY (cand.all_business_ids)) THEN 'BANK_DEPOSIT'
-        WHEN biz.main_business_id = ANY (cand.security_ids)
-          OR cand.all_business_ids && cand.security_ids
-          OR lower(f.securities_context ->> 'foreignSecuritiesBusinessId')
-            = ANY ((cand.all_business_ids || biz.main_business_id)::TEXT[])
-          THEN 'FOREIGN_SECURITIES'
-        -- account_array is already distinct
-        WHEN cardinality(array_remove(lc.account_array, NULL)) > 1 THEN 'INTERNAL'
-        WHEN cand.all_business_ids && (
-          ARRAY[f.dividend_withholding_tax_business_id] || $dividendPaymentBusinessIds::UUID[]
-        ) THEN 'DIVIDEND'
-        WHEN biz.main_business_id = f.vat_business_id THEN 'VAT'
-        WHEN biz.main_business_id = ANY (ARRAY[
-          f.isracard_business_id,
-          f.amex_business_id,
-          f.cal_business_id,
-          f.otsar_hahayal_credit_card_business_id
-        ]) THEN 'CREDITCARD_BANK'
-        ELSE 'COMMON'
-      END::accounter_schema.charge_type) AS charge_type,
-      COALESCE(lc.tax_category_id = f.general_fee_tax_category_id, FALSE) AS is_general_fees
-      OFFSET 0
-    ) ct
-    CROSS JOIN LATERAL (
-      SELECT
-        ct.charge_type = 'FOREIGN_SECURITIES' AND f.has_executions AS books_security_executions,
-        ct.charge_type = 'FOREIGN_SECURITIES' AND biz.spans_several_securities AS is_multi_security,
-        ct.charge_type IN ('INTERNAL', 'PAYROLL', 'FINANCIAL') OR ct.is_general_fees
-          AS business_not_required
-      OFFSET 0
-    ) req
-    LEFT JOIN accounter_schema.businesses b
-      ON NOT req.business_not_required AND b.id = biz.main_business_id
-    CROSS JOIN LATERAL (
-      SELECT ct.charge_type NOT IN (
-          'PAYROLL', 'INTERNAL', 'DIVIDEND', 'CONVERSION', 'VAT', 'CREDITCARD_BANK', 'FINANCIAL',
-          'BUSINESS_TRIP', 'BANK_DEPOSIT', 'FOREIGN_SECURITIES'
-        )
-        AND NOT ct.is_general_fees
-        AND b.no_invoices_required IS NOT TRUE
-        AND lc.documents_optional_flag IS NOT TRUE AS should_have_documents
-      OFFSET 0
-    ) sd
-    CROSS JOIN LATERAL (
-      SELECT
-        req.business_not_required
-          OR b.id IS NOT NULL
-          OR (req.books_security_executions AND biz.main_business_id IS NULL)
-          OR req.is_multi_security AS business_is_fine,
-        NOT sd.should_have_documents
-          OR (
-            f.has_invalid_documents IS NOT TRUE
-            AND (
-              COALESCE(lc.invoices_count, 0) > 0
-              OR (b.can_settle_with_receipt IS TRUE AND COALESCE(lc.receipts_count, 0) > 0)
-            )
-            AND f.missing_allocation_number IS NOT TRUE
-          ) AS documents_are_fine,
-        ct.charge_type = 'FINANCIAL'
-          -- documents that all total zero leave nothing to pay
-          OR (COALESCE(lc.transactions_count, 0) = 0 AND f.has_only_zero_amount_documents IS TRUE)
-          -- isSettledByMiscExpenses: misc expenses that leave the counterparty at zero in the
-          -- stored ledger, in local currency, settle the charge without a transaction
-          OR (
-            COALESCE(lc.transactions_count, 0) = 0
-            AND EXISTS (
-              SELECT 1 FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id
-            )
-            AND COALESCE((
-              SELECT abs(sum(side.amount)) < 0.005
-              FROM accounter_schema.ledger_records lr
-              CROSS JOIN LATERAL (VALUES
-                (lr.debit_entity1, lr.debit_local_amount1::NUMERIC),
-                (lr.debit_entity2, lr.debit_local_amount2::NUMERIC),
-                (lr.credit_entity1, -(lr.credit_local_amount1::NUMERIC)),
-                (lr.credit_entity2, -(lr.credit_local_amount2::NUMERIC))
-              ) side (entity_id, amount)
-              WHERE lr.charge_id = lc.id AND side.entity_id = biz.main_business_id
-            ), FALSE)
-          )
-          OR (
-            (COALESCE(lc.transactions_count, 0) >= 1 OR req.books_security_executions)
-            AND lc.invalid_transactions IS NOT TRUE
-          ) AS transactions_are_fine,
-        -- String.prototype.trim: whitespace and line terminators
-        length(btrim(
-          COALESCE(lc.user_description, ''),
-          (SELECT string_agg(chr(code), '') FROM unnest(
-            ARRAY[9, 10, 11, 12, 13, 32, 160, 5760, 8232, 8233, 8239, 8287, 12288, 65279]
-            || ARRAY(SELECT generate_series(8192, 8202))
-          ) code)
-        )) > 0 AS description_is_fine,
-        NOT sd.should_have_documents
-          OR ct.is_general_fees
-          OR (
-            COALESCE(lc.documents_invoice_vat_amount, lc.documents_receipt_vat_amount) IS NOT NULL
-            AND (
-              lc.optional_vat IS TRUE
-              OR (b.id IS NOT NULL AND (
-                b.country IS DISTINCT FROM f.locality
-                OR b.exempt_dealer IS TRUE
-                OR b.optional_vat IS TRUE
-              ))
-              OR COALESCE(lc.documents_invoice_vat_amount, lc.documents_receipt_vat_amount) <> 0
-            )
-          ) AS vat_is_fine,
-        ct.charge_type IN ('PAYROLL', 'INTERNAL', 'FOREIGN_SECURITIES')
-          OR lc.tax_category_id IS NOT NULL AS tax_category_is_fine
-      OFFSET 0
-    ) r
+    SELECT mi.charge_id, mi.missing_info
+    FROM accounter_schema.charges_missing_info(
+      ARRAY(SELECT lc.id FROM listed_charges lc WHERE $missingInfo::TEXT[] IS NOT NULL),
+      $dividendPaymentBusinessIds::UUID[]
+    ) mi
     WHERE $missingInfo::TEXT[] IS NOT NULL
   )
 
@@ -1357,6 +1047,32 @@ export class ChargesProvider {
     return transactionIds.map(id => charges.find(charge => charge.transaction_id === id));
   }
 
+  private async batchMissingInfoByChargeIds(chargeIds: readonly string[]) {
+    const rows = await getChargesMissingInfo.run(
+      {
+        chargeIds: [...chargeIds],
+        dividendPaymentBusinessIds: [...DIVIDEND_PAYMENT_BUSINESS_IDS],
+      },
+      this.db,
+    );
+    const missingInfoByChargeId = new Map(
+      rows.map(row => [row.charge_id, (row.missing_info ?? []) as MissingChargeInfo[]]),
+    );
+    return chargeIds.map(
+      chargeId =>
+        missingInfoByChargeId.get(chargeId) ?? new Error(`Charge ID="${chargeId}" not found`),
+    );
+  }
+
+  /**
+   * What a charge is missing, in a fixed order (counterparty, documents, transactions,
+   * description, tags, VAT, tax category); empty when nothing is. Rejects for a charge the request
+   * cannot see.
+   */
+  public getMissingInfoByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>
+    this.batchMissingInfoByChargeIds(chargeIds),
+  );
+
   public getChargeByTransactionIdLoader = new DataLoader(
     (transactionIds: readonly string[]) => this.batchChargesByTransactionIds(transactionIds),
     { cache: false },
@@ -1518,7 +1234,16 @@ export class ChargesProvider {
     return getChargesByFilters.run(params, this.db).then(charges => {
       // The enriched rows are supersets of the plain charge rows: prime the by-id loader so
       // field-resolver helpers don't fetch the same charges again.
-      charges.map(charge => this.getChargeByIdLoader.prime(charge.id, charge));
+      charges.map(charge => {
+        this.getChargeByIdLoader.prime(charge.id, charge);
+        // With the missing-info filter set, each row carries what the charge is missing.
+        if (charge.missing_info) {
+          this.getMissingInfoByChargeIdLoader.prime(
+            charge.id,
+            charge.missing_info as MissingChargeInfo[],
+          );
+        }
+      });
       return charges;
     }) as Promise<IGetChargesByFiltersResult[]>;
   }
@@ -1547,9 +1272,11 @@ export class ChargesProvider {
 
   public async invalidateCharge(chargeId: string) {
     this.getChargeByIdLoader.clear(chargeId);
+    this.getMissingInfoByChargeIdLoader.clear(chargeId);
   }
 
   public clearCache() {
     this.getChargeByIdLoader.clearAll();
+    this.getMissingInfoByChargeIdLoader.clearAll();
   }
 }

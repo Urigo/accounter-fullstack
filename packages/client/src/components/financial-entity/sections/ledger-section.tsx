@@ -41,6 +41,10 @@ interface Props {
   entityId: string;
   /** The year shown when the URL has no `?year=`: a calendar year, or `'all'` for the full history */
   defaultYear: EntityYear;
+  /** The first year the filter offers, instead of the year the business started using Accounter */
+  minYear?: number;
+  /** The last year the filter offers, instead of the current year */
+  maxYear?: number;
 }
 
 /**
@@ -48,10 +52,10 @@ interface Props {
  * URL, and a change of it is a search-only navigation (the screen's loader is not rerun), so the
  * section refetches itself through its own query variables.
  */
-export function LedgerSection({ entityId, defaultYear }: Props) {
+export function LedgerSection({ entityId, defaultYear, minYear, maxYear }: Props) {
   const ownerIds = useOwnerScopeIds();
 
-  const { year, setYear, range } = useEntityYear(defaultYear);
+  const { year, setYear, range, ...bounds } = useEntityYear(defaultYear, { minYear, maxYear });
 
   const variables = useMemo(
     () => ({
@@ -86,7 +90,12 @@ export function LedgerSection({ entityId, defaultYear }: Props) {
             {year === 'all' ? 'Complete ledger history' : `Ledger records of ${year}`}
           </CardDescription>
         </div>
-        <EntityYearFilter year={year} onChange={setYear} />
+        <EntityYearFilter
+          year={year}
+          onChange={setYear}
+          minYear={bounds.minYear}
+          maxYear={bounds.maxYear}
+        />
       </CardHeader>
       <CardContent>
         {fetching ? (

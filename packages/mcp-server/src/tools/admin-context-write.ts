@@ -177,7 +177,11 @@ const updateAdminContextInput = z.object({
         '(transaction, document or ledger record) is on or before it is locked: its ledger is ' +
         'no longer regenerated. Moving it later locks more of the books.',
     ),
-  dateEstablished: calendarDate.optional().describe('YYYY-MM-DD the business was established.'),
+  dateEstablished: calendarDate
+    .optional()
+    .describe(
+      'YYYY-MM-DD the business started. The same date as the admin business registration date: setting one sets the other.',
+    ),
   initialAccounterYear: z
     .number()
     .int()

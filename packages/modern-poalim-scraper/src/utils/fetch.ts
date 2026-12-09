@@ -1,5 +1,8 @@
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { v4 as uuidv4 } from 'uuid';
+
+// The in-page helpers below call `page.evaluate` with one serializable argument (an object for
+// several values), which is all Playwright's `evaluate` accepts.
 
 export async function fetchPostWithinPage<TResult>(
   page: Page,
@@ -8,7 +11,15 @@ export async function fetchPostWithinPage<TResult>(
   extraHeaders: Record<string, string> = {},
 ): Promise<TResult | null> {
   return page.evaluate(
-    (url, data, extraHeaders) => {
+    ({
+      url,
+      data,
+      extraHeaders,
+    }: {
+      url: string;
+      data: Record<string, unknown>;
+      extraHeaders: Record<string, string>;
+    }) => {
       return new Promise<TResult | null>((resolve, reject) => {
         fetch(url, {
           method: 'POST',
@@ -36,9 +47,7 @@ export async function fetchPostWithinPage<TResult>(
           });
       });
     },
-    url,
-    data,
-    extraHeaders,
+    { url, data, extraHeaders },
   );
 }
 
@@ -46,7 +55,7 @@ export async function fetchGetWithinPage<TResult>(
   page: Page,
   url: string,
 ): Promise<TResult | null> {
-  return page.evaluate(url => {
+  return page.evaluate((url: string) => {
     return new Promise<TResult | null>((resolve, reject) => {
       fetch(url, { credentials: 'include' })
         .then(result => {
@@ -72,17 +81,22 @@ function cookieDomainMatches(hostname: string, cookieDomain: string): boolean {
 /**
  * Reads the XSRF token for the page's own host.
  *
- * Cookies are read from the browser context rather than the page (the
- * page-level cookie API is deprecated), but every scraper shares the default
- * context — so the result must be filtered by domain, otherwise another bank's
- * `XSRF-TOKEN` could be picked up.
+ * Cookies are read from the page's browser context. Each scraper has a context of its own, so
+ * other banks' cookies are normally not there, but the result is still filtered by domain: the
+ * context holds every cookie of every site the scraper visited (the mytrade tab shares it), and
+ * a stray `XSRF-TOKEN` of another host must not be picked up.
  */
 export async function getXsrfToken(page: Page): Promise<string | undefined> {
   const { hostname } = new URL(page.url());
-  const cookies = await page.browserContext().cookies();
+  const cookies = await page.context().cookies();
   return cookies.find(
     cookie => cookie.name === 'XSRF-TOKEN' && cookieDomainMatches(hostname, cookie.domain),
   )?.value;
+}
+
+/** The mytrade SPA did not make an API call, the one that carries its session, in time. */
+export class MytradeSessionTimeoutError extends Error {
+  override name = 'MytradeSessionTimeoutError';
 }
 
 /** Session headers the mytrade SPA attaches to its own API calls. */
@@ -105,26 +119,40 @@ export type MytradeSession = {
  */
 export function captureMytradeSession(page: Page, timeoutMs = 30_000): Promise<MytradeSession> {
   return new Promise<MytradeSession>((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const stop = () => {
+      clearTimeout(timer);
       page.off('request', onRequest);
+      page.off('close', onClose);
+    };
+    const timer = setTimeout(() => {
+      stop();
       reject(
-        new Error(
+        new MytradeSessionTimeoutError(
           'Timed out waiting for the mytrade SPA to issue an API request; no session header captured.',
         ),
       );
     }, timeoutMs);
 
+    // A page that closes first (its navigation failed, so the caller closed it) will never issue
+    // the request: settle now instead of leaving the timer pending.
+    function onClose() {
+      stop();
+      reject(new Error('The mytrade page closed before it issued an API request.'));
+    }
+
+    // `headers()` leaves out security-related headers (cookies, for one) but has the custom
+    // `session` / `csession` headers the SPA sets itself, which is all that is read here.
     function onRequest(request: { url(): string; headers(): Record<string, string> }) {
       if (!request.url().includes('/mytrade/api/')) return;
       const headers = request.headers();
       const session = headers['session'];
       if (!session) return;
-      clearTimeout(timer);
-      page.off('request', onRequest);
+      stop();
       resolve({ session, csession: headers['csession'] });
     }
 
     page.on('request', onRequest);
+    page.on('close', onClose);
   });
 }
 
@@ -155,7 +183,15 @@ export async function fetchPoalimMytradeWithinPage<TResult>(
   headers['Content-Type'] = 'application/json; charset=utf-8';
 
   return page.evaluate(
-    (url, headers, method) => {
+    ({
+      url,
+      headers,
+      method,
+    }: {
+      url: string;
+      headers: Record<string, string>;
+      method: 'GET' | 'POST';
+    }) => {
       return new Promise<TResult | null>((resolve, reject) => {
         fetch(url, {
           method,
@@ -174,9 +210,7 @@ export async function fetchPoalimMytradeWithinPage<TResult>(
           });
       });
     },
-    url,
-    headers,
-    method,
+    { url, headers, method },
   );
 }
 
@@ -219,7 +253,7 @@ export async function fetchPoalimXSRFGetWithinPage<TResult>(
     headers['X-XSRF-TOKEN'] = xsrfToken;
   }
   return page.evaluate(
-    (url, headers) => {
+    ({ url, headers }: { url: string; headers: Record<string, string> }) => {
       return new Promise<TResult | null>((resolve, reject) => {
         fetch(url, { method: 'GET', credentials: 'include', headers })
           .then(result => {
@@ -236,7 +270,6 @@ export async function fetchPoalimXSRFGetWithinPage<TResult>(
           });
       });
     },
-    url,
-    headers,
+    { url, headers },
   );
 }
