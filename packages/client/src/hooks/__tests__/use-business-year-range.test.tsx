@@ -5,6 +5,9 @@ import { UserContext, type UserInfo } from '../../providers/user-provider.js';
 import {
   FALLBACK_MIN_YEAR,
   getBusinessYearRange,
+  includeYears,
+  listYearsLatestFirst,
+  resolveYearBounds,
   useBusinessYearRange,
 } from '../use-business-year-range.js';
 
@@ -57,6 +60,53 @@ describe('getBusinessYearRange', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('resolveYearBounds', () => {
+  const business = { minYear: 2020, maxYear: 2026 };
+
+  it("is the business's range without overrides", () => {
+    expect(resolveYearBounds(business)).toEqual(business);
+    expect(resolveYearBounds(business, { minYear: undefined, maxYear: undefined })).toEqual(
+      business,
+    );
+  });
+
+  it('replaces either side', () => {
+    expect(resolveYearBounds(business, { maxYear: 2076 })).toEqual({ minYear: 2020, maxYear: 2076 });
+    expect(resolveYearBounds(business, { minYear: 2023 })).toEqual({ minYear: 2023, maxYear: 2026 });
+  });
+
+  it('never returns an empty range when an override crosses the other side', () => {
+    expect(resolveYearBounds(business, { maxYear: 2010 })).toEqual({ minYear: 2020, maxYear: 2020 });
+    expect(resolveYearBounds(business, { minYear: 2030 })).toEqual({ minYear: 2030, maxYear: 2030 });
+  });
+});
+
+describe('includeYears', () => {
+  const bounds = { minYear: 2020, maxYear: 2026 };
+
+  it('widens the range to include each year, on either side', () => {
+    expect(includeYears(bounds, [2015, 2031])).toEqual({ minYear: 2015, maxYear: 2031 });
+  });
+
+  it('leaves the range as is for years inside it, unset years and non-years', () => {
+    expect(includeYears(bounds, [2022, null, undefined, Number.NaN, 2023.5])).toEqual(bounds);
+    expect(includeYears(bounds, [])).toEqual(bounds);
+  });
+});
+
+describe('listYearsLatestFirst', () => {
+  it('lists every year of the range, latest first', () => {
+    expect(listYearsLatestFirst({ minYear: 2023, maxYear: 2026 })).toEqual([
+      2026, 2025, 2024, 2023,
+    ]);
+    expect(listYearsLatestFirst({ minYear: 2026, maxYear: 2026 })).toEqual([2026]);
+  });
+
+  it('is empty for an inverted range', () => {
+    expect(listYearsLatestFirst({ minYear: 2027, maxYear: 2026 })).toEqual([]);
   });
 });
 

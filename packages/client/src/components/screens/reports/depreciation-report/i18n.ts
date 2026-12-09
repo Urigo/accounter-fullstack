@@ -85,7 +85,10 @@ export const LABELS = {
   // Filters
   filterYear: { en: 'Year', he: 'שנת המס' },
   filterYearRequired: { en: 'Year is required', he: 'יש להזין שנת מס' },
-  filterYearInvalid: { en: 'Invalid year', he: 'שנת מס לא תקינה' },
+  filterYearInvalid: {
+    en: 'Enter a year from {min} to {max}',
+    he: 'יש להזין שנת מס בין {min} ל-{max}',
+  },
   filterOwner: { en: 'Owner', he: 'בעלים' },
   filterOwnerPlaceholder: { en: 'Select an owner', he: 'בחירת בעלים' },
   filterSubmit: { en: 'Filter', he: 'סינון' },

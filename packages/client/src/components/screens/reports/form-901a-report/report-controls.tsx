@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { Label } from '../../../ui/label.js';
 import {
   Select,
@@ -16,6 +17,7 @@ type Props = {
 
 /** The tax year to report on. On screen only */
 export function ReportControls({ year, onYearChange }: Props): ReactElement {
+  const { minYear: firstYear } = useBusinessYearRange();
   return (
     <div
       data-testid="report-controls"
@@ -28,7 +30,7 @@ export function ReportControls({ year, onYearChange }: Props): ReactElement {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {selectableForm901aYears().map(option => (
+            {selectableForm901aYears(new Date(), { firstYear, selectedYear: year }).map(option => (
               <SelectItem key={option} value={String(option)}>
                 {option}
               </SelectItem>

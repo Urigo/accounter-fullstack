@@ -57,6 +57,42 @@ export function getBusinessYearRange(
 }
 
 /**
+ * `defaults` with either side replaced by an override. An override that crosses the other side must
+ * not leave an empty range: the maximum is raised to the minimum.
+ */
+export function resolveYearBounds(
+  defaults: YearBounds,
+  overrides: Partial<YearBounds> = {},
+): YearBounds {
+  const minYear = overrides.minYear ?? defaults.minYear;
+  return { minYear, maxYear: Math.max(overrides.maxYear ?? defaults.maxYear, minYear) };
+}
+
+/**
+ * `bounds` widened to include each of `years` (nullish entries are skipped). Years already in use,
+ * e.g. a linked `?year=` or a comparison year, stay listed even outside the business's range, so a
+ * select never renders blank and a linked view never silently changes.
+ */
+export function includeYears(
+  bounds: YearBounds,
+  years: Iterable<number | null | undefined>,
+): YearBounds {
+  let { minYear, maxYear } = bounds;
+  for (const year of years) {
+    if (year != null && Number.isInteger(year)) {
+      minYear = Math.min(minYear, year);
+      maxYear = Math.max(maxYear, year);
+    }
+  }
+  return { minYear, maxYear };
+}
+
+/** Every year of `bounds`, latest first: the options of a year select */
+export function listYearsLatestFirst({ minYear, maxYear }: YearBounds): number[] {
+  return Array.from({ length: Math.max(maxYear - minYear + 1, 0) }, (_, index) => maxYear - index);
+}
+
+/**
  * The default year range of the active business, for year pickers: see {@link getBusinessYearRange}.
  *
  * It is read only for a single-business read scope, in which the user's role admits the
