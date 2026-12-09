@@ -270,3 +270,144 @@ describe('ComboBox search', () => {
     expect(visibleLabels()).toEqual(dataOrder);
   });
 });
+
+describe('ComboBox clearing', () => {
+  function clearItem(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-combo-box-clear]');
+  }
+
+  it('offers a clear item while a value is selected, and emits null', () => {
+    const changes: Array<string | null> = [];
+    act(() => {
+      root.render(
+        <ComboBox
+          data={DATA}
+          value="marketing"
+          clearable
+          onChange={(value): void => {
+            changes.push(value);
+          }}
+        />,
+      );
+    });
+    act(() => trigger().click());
+    expect(clearItem()?.textContent).toBe('Clear selection');
+    act(() => clearItem()?.click());
+    expect(changes).toEqual([null]);
+  });
+
+  it('uses a custom clear label', () => {
+    act(() => {
+      root.render(<ComboBox data={DATA} value="marketing" clearable clearLabel="Remove" />);
+    });
+    act(() => trigger().click());
+    expect(clearItem()?.textContent).toBe('Remove');
+  });
+
+  it('offers no clear item with nothing selected, or when not clearable', () => {
+    act(() => {
+      root.render(<ComboBox data={DATA} value={null} clearable />);
+    });
+    act(() => trigger().click());
+    expect(clearItem()).toBeNull();
+
+    act(() => {
+      root.render(<ComboBox data={DATA} value="marketing" />);
+    });
+    expect(clearItem()).toBeNull();
+  });
+});
+
+describe('ComboBox creating', () => {
+  function input(): HTMLInputElement {
+    const found = document.querySelector<HTMLInputElement>('[cmdk-input]');
+    if (!found) {
+      throw new Error('no search input rendered');
+    }
+    return found;
+  }
+
+  function type(text: string): void {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    act(() => {
+      setter?.call(input(), text);
+      input().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  function createItem(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-combo-box-create]');
+  }
+
+  it('offers to create the trimmed search text, and closes the list on selecting it', () => {
+    const created: string[] = [];
+    const changes: Array<string | null> = [];
+    act(() => {
+      root.render(
+        <ComboBox
+          data={DATA}
+          value={null}
+          onChange={(value): void => {
+            changes.push(value);
+          }}
+          onCreate={(search): void => {
+            created.push(search);
+          }}
+        />,
+      );
+    });
+    act(() => trigger().click());
+    expect(createItem()).toBeNull();
+
+    type('  Office supplies ');
+    expect(createItem()?.textContent).toBe('Create "Office supplies"');
+    // the create item stands in for the empty state
+    expect(document.body.textContent).not.toContain('No results found.');
+
+    act(() => createItem()?.click());
+    expect(created).toEqual(['Office supplies']);
+    expect(changes).toEqual([]);
+    expect(document.querySelector('[cmdk-input]')).toBeNull();
+  });
+
+  it('lists the create item after partial matches', () => {
+    act(() => {
+      root.render(<ComboBox data={DATA} value={null} onCreate={(): void => {}} />);
+    });
+    act(() => trigger().click());
+    type('Market');
+    const items = [...document.querySelectorAll('[cmdk-item]')];
+    expect(items.map(item => item.textContent)).toEqual(['Marketing', 'Create "Market"']);
+  });
+
+  it('does not offer to create an exact (case-insensitive) match, or without onCreate', () => {
+    act(() => {
+      root.render(<ComboBox data={DATA} value={null} onCreate={(): void => {}} />);
+    });
+    act(() => trigger().click());
+    type('marketing');
+    expect(createItem()).toBeNull();
+
+    act(() => {
+      root.render(<ComboBox data={DATA} value={null} />);
+    });
+    type('Office supplies');
+    expect(createItem()).toBeNull();
+  });
+
+  it('uses a custom create label', () => {
+    act(() => {
+      root.render(
+        <ComboBox
+          data={DATA}
+          value={null}
+          onCreate={(): void => {}}
+          createLabel={(search): string => `New tax category "${search}"`}
+        />,
+      );
+    });
+    act(() => trigger().click());
+    type('Office');
+    expect(createItem()?.textContent).toBe('New tax category "Office"');
+  });
+});

@@ -1,7 +1,17 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { Label } from '@/components/ui/label.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
 import { BusinessSecuritySectionDocument } from '@/gql/graphql.js';
+import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
+import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
   formatSecurityDate,
@@ -10,17 +20,26 @@ import {
 } from '../securities/security-executions-table.js';
 import { SecurityHeading } from '../securities/security-heading.js';
 
+/** The two groups a security is held in, as `isTradable` true and false */
+const MARKETABLE = 'marketable';
+const LONG_TERM_INVESTMENTS = 'long-term-investments';
+
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query BusinessSecuritySection($businessId: UUID!) {
-    securityBusinessHistory(businessId: $businessId) {
+  query BusinessSecuritySection($businessId: UUID!, $financialAccountId: UUID) {
+    securityBusinessHistory(businessId: $businessId, financialAccountId: $financialAccountId) {
       id
+      accounts {
+        id
+        name
+      }
       security {
         id
         isin
         symbol
         engName
         hebName
+        isTradable
         ...SecurityDescriptorFields
         identifiers {
           id
@@ -69,12 +88,17 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
 );
 
 export function SecuritySection({ businessId }: Props): ReactElement {
-  const [{ data, fetching }] = useQuery({
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [{ data, fetching }, refetch] = useQuery({
     query: BusinessSecuritySectionDocument,
-    variables: { businessId },
+    variables: { businessId, financialAccountId: accountId },
   });
+  const { fetching: updatingTradability, updateSecurityBusinessTradability } =
+    useUpdateSecurityBusinessTradability();
 
-  if (fetching) {
+  // Only the first load replaces the section: a refetch for another account keeps the picker
+  // mounted and the previous numbers in place until the new ones land.
+  if (fetching && !data) {
     return <div>Loading security history...</div>;
   }
 
@@ -83,7 +107,8 @@ export function SecuritySection({ businessId }: Props): ReactElement {
     return <div>No security details found for this business</div>;
   }
 
-  const { security, position, executions } = history;
+  const { security, position, executions, accounts } = history;
+  const accountName = accounts.find(account => account.id === accountId)?.name;
   const poalimKeys = security.identifiers
     .filter(identifier => identifier.type === 'POALIM_SECURITY_KEY')
     .map(identifier => identifier.value);
@@ -91,7 +116,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
   return (
     <div className="flex flex-col gap-6">
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-row flex-wrap items-start justify-between gap-4 space-y-0">
           <SecurityHeading
             name={security.engName ?? security.isin}
             symbol={security.symbol}
@@ -99,6 +124,31 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           >
             <SecurityDescriptorBadges security={security} />
           </SecurityHeading>
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="security-group">Group</Label>
+              <Select
+                value={security.isTradable ? MARKETABLE : LONG_TERM_INVESTMENTS}
+                disabled={updatingTradability}
+                onValueChange={async group => {
+                  await updateSecurityBusinessTradability({
+                    businessId,
+                    isTradable: group === MARKETABLE,
+                  });
+                  refetch({ requestPolicy: 'network-only' });
+                }}
+              >
+                <SelectTrigger id="security-group" className="w-52">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={MARKETABLE}>Marketable</SelectItem>
+                  <SelectItem value={LONG_TERM_INVESTMENTS}>Long-Term Investments</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <SecurityAccountSelect accounts={accounts} value={accountId} onChange={setAccountId} />
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -109,6 +159,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             <Stat label="Total sold" value={position.totalSold?.formatted ?? '—'} />
           </div>
           <div className="text-xs text-gray-400">
+            {accountName && `In ${accountName} only. `}
             {position.historyStartDate
               ? `Added up from the scraped trades since ${formatSecurityDate(position.historyStartDate)}` +
                 (position.lastExecutionDate
@@ -124,7 +175,11 @@ export function SecuritySection({ businessId }: Props): ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Execution history</CardTitle>
-          <CardDescription>Every ingested action in this security, oldest first</CardDescription>
+          <CardDescription>
+            {accountName
+              ? `Every ingested action in this security in ${accountName}, oldest first`
+              : 'Every ingested action in this security, oldest first'}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="rounded-md border">

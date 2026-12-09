@@ -187,7 +187,12 @@ function makeTreatment(linkDocsByPattern: Record<string, ExtractedDocument[]> = 
   const fetchInternalLinkDocuments = vi.fn(async (_body: string, pattern: string) =>
     linkDocsByPattern[pattern] ?? [],
   );
-  const deps: TreatmentDeps = { renderHtmlToPdf, fetchInternalLinkDocuments };
+  const fetchStripeDocuments = vi.fn(async () => ({
+    documents: [],
+    invoicesFound: 0,
+    receiptLinksFound: 0,
+  }));
+  const deps: TreatmentDeps = { renderHtmlToPdf, fetchInternalLinkDocuments, fetchStripeDocuments };
   // Wrap the REAL applyTreatment so the webhook drives genuine treatment logic
   // while the leaf I/O stays stubbed.
   const applyTreatment: typeof realApplyTreatment = input => realApplyTreatment(input, deps);

@@ -1,9 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { Page } from 'puppeteer';
-import { captureMytradeSession, getXsrfToken } from '../fetch.js';
+import type { Page } from 'playwright';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  captureMytradeSession,
+  fetchGetWithinPage,
+  fetchPoalimMytradeWithinPage,
+  fetchPoalimXSRFGetWithinPage,
+  fetchPoalimXSRFWithinPage,
+  fetchPostWithinPage,
+  getXsrfToken,
+} from '../fetch.js';
 
-// All scrapers share the default browser context, so the context returns cookies
-// for every bank visited in the run — the lookup must be domain-scoped.
+// A scraper's context holds the cookies of every site it visited (the mytrade tab shares it), so
+// the lookup must be domain-scoped.
 const cookies = [
   { name: 'XSRF-TOKEN', value: 'isracard-token', domain: 'digital.isracard.co.il' },
   { name: 'XSRF-TOKEN', value: 'poalim-token', domain: '.bankhapoalim.co.il' },
@@ -13,12 +21,12 @@ const cookies = [
 function pageAt(url: string): Page {
   return {
     url: () => url,
-    browserContext: () => ({ cookies: () => Promise.resolve(cookies) }),
+    context: () => ({ cookies: () => Promise.resolve(cookies) }),
   } as unknown as Page;
 }
 
 describe('getXsrfToken', () => {
-  it('picks the token for the page host, not another bank in the same context', async () => {
+  it('picks the token for the page host, not another site in the same context', async () => {
     await expect(getXsrfToken(pageAt('https://biz2.bankhapoalim.co.il/mytrade/app'))).resolves.toBe(
       'poalim-token',
     );
@@ -31,55 +39,58 @@ describe('getXsrfToken', () => {
   });
 
   it('matches an exact-host cookie domain', async () => {
-    await expect(
-      getXsrfToken(pageAt('https://digital.isracard.co.il/y')),
-    ).resolves.toBe('isracard-token');
+    await expect(getXsrfToken(pageAt('https://digital.isracard.co.il/y'))).resolves.toBe(
+      'isracard-token',
+    );
   });
 
   it('does not match a host that merely shares a suffix string', async () => {
-    await expect(
-      getXsrfToken(pageAt('https://notbankhapoalim.co.il/z')),
-    ).resolves.toBeUndefined();
+    await expect(getXsrfToken(pageAt('https://notbankhapoalim.co.il/z'))).resolves.toBeUndefined();
   });
 
   it('returns undefined when no XSRF cookie exists for the host', async () => {
     await expect(getXsrfToken(pageAt('https://example.com/'))).resolves.toBeUndefined();
   });
 
-  it('reads cookies from the browser context, not the deprecated page API', async () => {
+  it('reads the cookies of the context of the page', async () => {
     const contextCookies = vi.fn().mockResolvedValue(cookies);
-    const pageCookies = vi.fn();
     const page = {
       url: () => 'https://biz2.bankhapoalim.co.il/',
-      cookies: pageCookies,
-      browserContext: () => ({ cookies: contextCookies }),
+      context: () => ({ cookies: contextCookies }),
     } as unknown as Page;
 
     await getXsrfToken(page);
     expect(contextCookies).toHaveBeenCalledOnce();
-    expect(pageCookies).not.toHaveBeenCalled();
   });
 });
 
-/** Minimal stand-in for puppeteer's request-event plumbing. */
+/** Minimal stand-in for Playwright's page event plumbing. */
 function emitterPage() {
-  const listeners = new Set<(req: unknown) => void>();
+  const listeners = { request: new Set<(req: unknown) => void>(), close: new Set<() => void>() };
   const page = {
-    on: (event: string, fn: (req: unknown) => void) => {
-      if (event === 'request') listeners.add(fn);
+    on: (event: 'request' | 'close', fn: (arg?: unknown) => void) => {
+      listeners[event].add(fn);
       return page;
     },
-    off: (event: string, fn: (req: unknown) => void) => {
-      if (event === 'request') listeners.delete(fn);
+    off: (event: 'request' | 'close', fn: (arg?: unknown) => void) => {
+      listeners[event].delete(fn);
       return page;
     },
   } as unknown as Page;
 
   const emit = (url: string, headers: Record<string, string>) => {
-    for (const fn of [...listeners]) fn({ url: () => url, headers: () => headers });
+    for (const fn of [...listeners.request]) fn({ url: () => url, headers: () => headers });
+  };
+  const close = () => {
+    for (const fn of [...listeners.close]) fn();
   };
 
-  return { page, emit, listenerCount: () => listeners.size };
+  return {
+    page,
+    emit,
+    close,
+    listenerCount: () => listeners.request.size + listeners.close.size,
+  };
 }
 
 describe('captureMytradeSession', () => {
@@ -127,17 +138,278 @@ describe('captureMytradeSession', () => {
     await expect(captured).resolves.toEqual({ session: 'key-only', csession: undefined });
   });
 
-  it('detaches its listener once resolved, and after timing out', async () => {
+  it('detaches its listeners once resolved, after timing out, and after the page closed', async () => {
     const { page, emit, listenerCount } = emitterPage();
     const captured = captureMytradeSession(page);
-    expect(listenerCount()).toBe(1);
+    expect(listenerCount()).toBe(2);
     emit('https://biz2.bankhapoalim.co.il/mytrade/api/x', { session: 'k' });
     await captured;
     expect(listenerCount()).toBe(0);
 
     const timedOut = captureMytradeSession(page, 20);
-    expect(listenerCount()).toBe(1);
+    expect(listenerCount()).toBe(2);
     await expect(timedOut).rejects.toThrow(/Timed out/);
     expect(listenerCount()).toBe(0);
+  });
+
+  it('rejects at once, not at its timeout, when the page closes first', async () => {
+    const { page, close, listenerCount } = emitterPage();
+    const captured = captureMytradeSession(page, 60_000);
+
+    close();
+
+    await expect(captured).rejects.toThrow(/closed before/);
+    expect(listenerCount()).toBe(0);
+  });
+});
+
+/**
+ * A fake page that runs the in-page function in this process, against a stubbed `fetch`, with
+ * Playwright's `evaluate(fn, arg)`: one argument.
+ */
+const page = {
+  evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg),
+} as unknown as Page;
+
+function stubFetch(response: { status?: number; json?: unknown } = {}) {
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
+    status: response.status ?? 200,
+    ok: (response.status ?? 200) < 400,
+    json: async () => response.json,
+  }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('fetchGetWithinPage', () => {
+  it('GETs with credentials and returns the parsed JSON', async () => {
+    const fetchMock = stubFetch({ json: { ok: 1 } });
+
+    await expect(fetchGetWithinPage(page, 'https://bank.test/a?x=1')).resolves.toEqual({ ok: 1 });
+
+    expect(fetchMock).toHaveBeenCalledWith('https://bank.test/a?x=1', { credentials: 'include' });
+  });
+
+  it('returns null for a 204 No Content response', async () => {
+    stubFetch({ status: 204 });
+
+    await expect(fetchGetWithinPage(page, 'https://bank.test/a')).resolves.toBeNull();
+  });
+
+  it('rejects when the in-page fetch fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Failed to fetch')));
+
+    await expect(fetchGetWithinPage(page, 'https://bank.test/a')).rejects.toThrow('Failed to fetch');
+  });
+});
+
+describe('fetchPostWithinPage', () => {
+  it('POSTs the JSON body with credentials and the default content type', async () => {
+    const fetchMock = stubFetch({ json: { status: '1' } });
+
+    await expect(
+      fetchPostWithinPage(page, 'https://bank.test/login', { user: 'u', pass: 'p' }),
+    ).resolves.toEqual({ status: '1' });
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://bank.test/login');
+    expect(init).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ user: 'u', pass: 'p' }),
+      credentials: 'include',
+    });
+    expect((init!.headers as Headers).get('Content-Type')).toBe(
+      'application/x-www-form-urlencoded; charset=UTF-8',
+    );
+  });
+
+  it('lets extra headers add to and override the defaults', async () => {
+    const fetchMock = stubFetch({ json: {} });
+
+    await fetchPostWithinPage(
+      page,
+      'https://bank.test/x',
+      {},
+      { 'Content-Type': 'application/json', 'X-Token': 't' },
+    );
+
+    const headers = fetchMock.mock.calls[0]![1]!.headers as Headers;
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(headers.get('X-Token')).toBe('t');
+  });
+
+  it('returns null for a 204 No Content response', async () => {
+    stubFetch({ status: 204 });
+
+    await expect(fetchPostWithinPage(page, 'https://bank.test/x', {})).resolves.toBeNull();
+  });
+});
+
+describe('in-page fetch helpers call evaluate with one argument', () => {
+  it('passes the POST inputs as a single object, as Playwright requires', async () => {
+    const evaluate = vi.fn(async () => null);
+
+    await fetchPostWithinPage({ evaluate } as unknown as Page, 'u', { a: 1 }, { h: 'v' });
+
+    const call = evaluate.mock.calls[0] as unknown as unknown[];
+    expect(call).toHaveLength(2);
+    expect(call[1]).toEqual({ url: 'u', data: { a: 1 }, extraHeaders: { h: 'v' } });
+  });
+});
+
+/**
+ * A logged-in Poalim page for the helpers that read the XSRF cookie and then `evaluate` once: its
+ * `evaluate` is Playwright's (one argument) and runs the in-page function here, against `fetch`.
+ */
+function poalimPage(url = 'https://biz2.bankhapoalim.co.il/mytrade/app') {
+  const evaluate = vi.fn(async (fn: (arg: unknown) => unknown, arg: unknown) => fn(arg));
+  const page = {
+    url: () => url,
+    context: () => ({ cookies: () => Promise.resolve(cookies) }),
+    evaluate,
+  } as unknown as Page;
+  return { page, evaluate };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+describe('fetchPoalimMytradeWithinPage', () => {
+  it('sends the XSRF token, the session headers and the JSON content type, with credentials', async () => {
+    const fetchMock = stubFetch({ json: { ok: 1 } });
+    const { page } = poalimPage();
+
+    await expect(
+      fetchPoalimMytradeWithinPage(page, 'https://biz2.bankhapoalim.co.il/mytrade/api/x', {
+        session: 'key',
+        csession: '0.6',
+      }),
+    ).resolves.toEqual({ ok: 1 });
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://biz2.bankhapoalim.co.il/mytrade/api/x');
+    expect(init).toMatchObject({ method: 'POST', credentials: 'include' });
+    expect(Object.fromEntries((init!.headers as Headers).entries())).toEqual({
+      'x-xsrf-token': 'poalim-token',
+      session: 'key',
+      csession: '0.6',
+      'content-type': 'application/json; charset=utf-8',
+    });
+  });
+
+  it('omits csession when the session has none, and the XSRF header when there is no cookie', async () => {
+    const fetchMock = stubFetch({ json: {} });
+    const { page } = poalimPage('https://example.com/');
+
+    await fetchPoalimMytradeWithinPage(page, 'https://example.com/api', { session: 'key' }, 'GET');
+
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(init!.method).toBe('GET');
+    expect(Object.fromEntries((init!.headers as Headers).entries())).toEqual({
+      session: 'key',
+      'content-type': 'application/json; charset=utf-8',
+    });
+  });
+
+  it('returns null for a 204 No Content response', async () => {
+    stubFetch({ status: 204 });
+    const { page } = poalimPage();
+
+    await expect(
+      fetchPoalimMytradeWithinPage(page, 'https://biz2.bankhapoalim.co.il/x', { session: 'k' }),
+    ).resolves.toBeNull();
+  });
+
+  it('calls evaluate with a single object argument, as Playwright requires', async () => {
+    stubFetch({ json: {} });
+    const { page, evaluate } = poalimPage();
+
+    await fetchPoalimMytradeWithinPage(page, 'u', { session: 'k' }, 'GET');
+
+    const call = evaluate.mock.calls[0] as unknown as unknown[];
+    expect(call).toHaveLength(2);
+    expect(call[1]).toEqual({
+      url: 'u',
+      headers: {
+        'X-XSRF-TOKEN': 'poalim-token',
+        session: 'k',
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      method: 'GET',
+    });
+  });
+});
+
+describe('fetchPoalimXSRFWithinPage', () => {
+  it('POSTs an empty JSON object with the XSRF token, the pageUuid and a fresh uuid', async () => {
+    const fetchMock = stubFetch({ json: { ok: 1 } });
+    const { page, evaluate } = poalimPage();
+
+    await expect(
+      fetchPoalimXSRFWithinPage(page, 'https://biz2.bankhapoalim.co.il/x', 'page-uuid'),
+    ).resolves.toEqual({ ok: 1 });
+
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(init).toMatchObject({ method: 'POST', body: '{}', credentials: 'include' });
+    const headers = Object.fromEntries((init!.headers as Headers).entries());
+    expect(headers).toMatchObject({
+      'x-xsrf-token': 'poalim-token',
+      pageuuid: 'page-uuid',
+      'content-type': 'application/json;charset=UTF-8',
+    });
+    expect(headers['uuid']).toMatch(UUID);
+    expect((evaluate.mock.calls[0] as unknown as unknown[]).length).toBe(2);
+  });
+});
+
+describe('fetchPoalimXSRFGetWithinPage', () => {
+  const url = 'https://biz2.bankhapoalim.co.il/deposits';
+
+  it('GETs with the XSRF token, the pageUuid, a fresh uuid and a JSON accept header', async () => {
+    const fetchMock = stubFetch({ json: { ok: 1 } });
+    const { page } = poalimPage();
+
+    await expect(fetchPoalimXSRFGetWithinPage(page, url, 'page-uuid')).resolves.toEqual({ ok: 1 });
+
+    const [calledUrl, init] = fetchMock.mock.calls[0]!;
+    expect(calledUrl).toBe(url);
+    expect(init).toMatchObject({ method: 'GET', credentials: 'include' });
+    const headers = init!.headers as Record<string, string>;
+    expect(headers).toMatchObject({
+      'X-XSRF-TOKEN': 'poalim-token',
+      pageUuid: 'page-uuid',
+      Accept: 'application/json, text/plain, */*',
+    });
+    expect(headers['uuid']).toMatch(UUID);
+  });
+
+  it('calls evaluate with a single object argument, as Playwright requires', async () => {
+    stubFetch({ json: {} });
+    const { page, evaluate } = poalimPage();
+
+    await fetchPoalimXSRFGetWithinPage(page, url, 'page-uuid');
+
+    const call = evaluate.mock.calls[0] as unknown as unknown[];
+    expect(call).toHaveLength(2);
+    expect(call[1]).toEqual({ url, headers: expect.objectContaining({ pageUuid: 'page-uuid' }) });
+  });
+
+  it('returns null for a 204 and rejects on any other failed status', async () => {
+    const { page } = poalimPage();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ status: 204, ok: true })),
+    );
+    await expect(fetchPoalimXSRFGetWithinPage(page, url, 'p')).resolves.toBeNull();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ status: 500, ok: false })),
+    );
+    await expect(fetchPoalimXSRFGetWithinPage(page, url, 'p')).rejects.toThrow(/status 500/);
   });
 });

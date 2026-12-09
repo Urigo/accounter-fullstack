@@ -28,8 +28,11 @@ export async function buildAdminContextFromDb(
   businessName: string = 'Admin Business'
 ): Promise<AdminContext> {
   const contextResult = await client.query(
-    `SELECT uc.* FROM ${qualifyTable('user_context')} uc
+    // The start date is the admin business's, as in AdminContextProvider
+    `SELECT uc.*, ba.registration_date AS date_established
+     FROM ${qualifyTable('user_context')} uc
      JOIN ${qualifyTable('financial_entities')} fe ON fe.id = uc.owner_id
+     LEFT JOIN ${qualifyTable('businesses_admin')} ba ON ba.id = uc.owner_id
      WHERE fe.name = $1 AND fe.type = $2
      LIMIT 1`,
     [businessName, 'business']
@@ -96,6 +99,7 @@ export async function buildAdminContextFromDb(
       calBusinessId: null,
       otsarHahayalCreditCardBusinessId: null,
       etanaBusinessId: null,
+      payoneerBusinessId: null,
       krakenBusinessId: null,
       etherScanBusinessId: null,
       foreignSecuritiesBusinessId: null,
@@ -105,7 +109,8 @@ export async function buildAdminContextFromDb(
     },
     bankDeposits: { 
       bankDepositBusinessId: null, 
-      bankDepositInterestIncomeTaxCategoryId: null 
+      bankDepositInterestIncomeTaxCategoryId: null,
+      bankDepositWithholdingTaxCategoryId: null,
     },
     foreignSecurities: { 
       foreignSecuritiesBusinessId: null, 
@@ -145,6 +150,9 @@ export async function buildAdminContextFromDb(
       rndDepreciationExpensesTaxCategoryId: null,
       gnmDepreciationExpensesTaxCategoryId: null,
       marketingDepreciationExpensesTaxCategoryId: null,
+      disposalGainTaxCategoryId: null,
+      disposalLossTaxCategoryId: null,
+      correctionTaxCategoryId: null,
     },
   };
 }

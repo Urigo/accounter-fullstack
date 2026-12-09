@@ -5,26 +5,44 @@ import type {
   ManualAutomationStepState,
   ManualAutomationStepStatus,
   MergedChargeSnapshot,
+  TransferOrderMatchReason,
 } from '../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
+import { countryCodeFromName } from '../../../shared/helpers/country-codes.js';
 import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { syncDeelDocuments } from '../../deel/helpers/sync-deel-documents.helper.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
+import {
+  matchBusinessByBeneficiary,
+  withBusiness,
+} from '../../transactions/helpers/beneficiary-matching.helper.js';
 import { autoLinkCreditCardStatements } from '../../transactions/helpers/link-creditcard-statements.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
+import { TransferOrdersProvider } from '../../transactions/providers/transfer-orders.provider.js';
 import type { ResolvedCreditCardStatement } from '../../transactions/types.js';
 import { ManualAutomationsProvider } from '../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../types.js';
 import {
+  addressFingerprint,
+  planBusinessDetailsFromTransferOrder,
+  type BusinessAddressDetails,
+} from './business-details-from-transfer-order.helper.js';
+import { loadDeelPaymentMergeCandidates } from './load-deel-payment-candidates.helper.js';
+import {
   buildMergeChargesByTransactionReferencePlan,
   type MergeChargePlan,
 } from './merge-charges-by-reference.helper.js';
+import { buildDeelPaymentMergePlans } from './merge-deel-payments.helper.js';
+import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
+import { buildTransferOrderDocumentMergePlans } from './merge-transfer-order-documents.helper.js';
 
 export type ManualAutomationEventProto =
   | ({ __typename: 'ManualAutomationStepStatus' } & ManualAutomationStepStatus)
@@ -47,7 +65,35 @@ export type ManualAutomationEventProto =
       charge: IGetChargesByIdsResult;
       isNew: boolean;
       invoiceCount: number;
+    }
+  | {
+      __typename: 'TransferOrderCounterpartyAssigned';
+      transaction: string;
+      counterparty: string;
+      beneficiaryName: string;
+      reason: TransferOrderMatchReason;
+    }
+  | {
+      __typename: 'BusinessDetailsFilledFromTransferOrder';
+      business: string;
+      address: string | null;
+      city: string | null;
+      zipCode: string | null;
+      country: string | null;
+    }
+  | {
+      __typename: 'BusinessDetailsOverrideProposed';
+      business: string;
+      ownerId: string;
+      current: BusinessAddressDetails;
+      proposed: BusinessAddressDetails;
     };
+
+/** The fields of a merged charge's transactions that its snapshot is built from. */
+type SnapshotTransaction = Pick<
+  IGetReferenceMergeCandidatesResult,
+  'charge_id' | 'event_date' | 'currency' | 'amount' | 'source_description'
+>;
 
 type StepOutcome = {
   affectedCount: number;
@@ -117,11 +163,20 @@ export async function* runManualAutomations(
   const steps: [ManualAutomationStep, StepRunner][] = [
     ['FLAG_FOREIGN_FEES', flagForeignFees],
     ['MERGE_CHARGES_BY_REFERENCE', mergeChargesByReference],
+    ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
+    ['ASSIGN_TRANSFER_ORDER_COUNTERPARTIES', assignTransferOrderCounterparties],
+    // after the assignment, so the invoices are checked against the counterparty it set
+    ['MERGE_TRANSFER_ORDER_DOCUMENTS', mergeTransferOrderDocuments],
+    // after the assignment, so the businesses it just matched get their details too
+    ['FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS', fillBusinessDetailsFromTransferOrders],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
     // after the debit dates are filled, so card statements are complete
     ['LINK_CREDITCARD_STATEMENTS', linkCreditcardStatements],
-    // last, so a Deel failure (API, credentials, unknown contract) never blocks the fix-ups
+    // the Deel steps come after the fix-ups, so a Deel failure (API, credentials, unknown
+    // contract) never blocks them
     ['FETCH_DEEL_DOCUMENTS', fetchDeelDocuments],
+    // after the pull, so the receipts it files are matched in the same run. A failed pull skips it
+    ['MERGE_DEEL_PAYMENT_CHARGES', mergeDeelPaymentCharges],
   ];
 
   let failed = false;
@@ -170,15 +225,139 @@ async function* mergeChargesByReference(
     injector,
     ownerId,
   );
+  return yield* executeMergePlans(injector, plans, candidates, chargeById, errors);
+}
+
+/** Merges each charge that holds only a SWIFT fee into the charge of its transfer. */
+async function* mergeSwiftCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const candidates = await injector.get(ManualAutomationsProvider).getSwiftMergeCandidates({
+    ownerId,
+  });
+  const plans = buildSwiftMergePlans(candidates);
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  // One row per fee and candidate transfer: keep each fee once for the snapshots
+  const fees = [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
+  return yield* executeMergePlans(injector, plans, fees, chargeById, []);
+}
+
+/**
+ * Merges each charge that holds a Deel payment receipt with the charge of the bank transfer that
+ * paid it, keeping the receipt's charge. Only one-to-one matches are merged; the ambiguous ones are
+ * reported as errors (see `buildDeelPaymentMergePlans`).
+ */
+async function* mergeDeelPaymentCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const credentials = await injector.get(ProviderCredentialsProvider).getDeelCredentials();
+  if (!credentials?.apiToken) {
+    return { affectedCount: 0, errors: [], state: 'NOT_CONFIGURED' };
+  }
+
+  const { receipts, transfers, transferTransactions } = await loadDeelPaymentMergeCandidates(
+    injector,
+    ownerId,
+  );
+  const { plans, skipped } = buildDeelPaymentMergePlans(receipts, transfers);
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  return yield* executeMergePlans(
+    injector,
+    plans,
+    transferTransactions,
+    chargeById,
+    skipped,
+    executeMergePlanInTransaction,
+  );
+}
+
+/**
+ * Merges the charges of the invoices a bank transfer names (by serial number, in its reference or
+ * payment details) into the charge of the transfer, when they add up to the amount sent. See
+ * `buildTransferOrderDocumentMergePlans` for when a transfer is left alone.
+ */
+async function* mergeTransferOrderDocuments(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const provider = injector.get(ManualAutomationsProvider);
+  const orders = await provider.getTransferOrdersForDocumentMatch({ ownerId });
+  if (orders.length === 0) {
+    return { affectedCount: 0, errors: [] };
+  }
+  const documents = await provider.getUnpaidDocumentsForTransferMatch({ ownerId });
+  const { plans, skipped } = buildTransferOrderDocumentMergePlans(
+    orders,
+    documents.flatMap(document =>
+      document.charge_id && document.serial_number
+        ? [
+            {
+              ...document,
+              charge_id: document.charge_id,
+              serial_number: document.serial_number,
+              currency_code: document.currency_code ?? null,
+            },
+          ]
+        : [],
+    ),
+  );
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  // The merged charges hold documents only: describe them by their documents
+  const documentRows: SnapshotTransaction[] = documents.flatMap(document =>
+    document.charge_id && document.document_date && document.currency_code
+      ? [
+          {
+            charge_id: document.charge_id,
+            event_date: document.document_date as TimelessDateString,
+            currency: document.currency_code,
+            amount: String(-(document.total_amount ?? 0)),
+            source_description: `Document ${document.serial_number}`,
+          },
+        ]
+      : [],
+  );
+  return yield* executeMergePlans(injector, plans, documentRows, chargeById, skipped);
+}
+
+type MergePlanExecutor = (
+  injector: Injector,
+  plan: MergeChargePlan,
+  chargeById: Map<string, IGetChargesByIdsResult>,
+) => Promise<{ baseCharge: IGetChargesByIdsResult | undefined; approvalError?: string }>;
+
+/** Runs merge plans one by one, yielding each merge; a failed plan is reported, not thrown. */
+async function* executeMergePlans(
+  injector: Injector,
+  plans: readonly MergeChargePlan[],
+  transactions: readonly SnapshotTransaction[],
+  chargeById: Map<string, IGetChargesByIdsResult>,
+  errors: readonly string[],
+  executePlan: MergePlanExecutor = executeReferenceMergePlan,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
   const stepErrors = [...errors];
   let mergedCount = 0;
 
   for (const plan of plans) {
     // Snapshot before merging: the merged charges are deleted by the merge
-    const mergedCharges = buildMergedChargeSnapshots(plan.chargeIdsToMerge, candidates, chargeById);
-    let merge: Awaited<ReturnType<typeof executeReferenceMergePlan>>;
+    const mergedCharges = buildMergedChargeSnapshots(
+      plan.chargeIdsToMerge,
+      transactions,
+      chargeById,
+    );
+    let merge: Awaited<ReturnType<MergePlanExecutor>>;
     try {
-      merge = await executeReferenceMergePlan(injector, plan, chargeById);
+      merge = await executePlan(injector, plan, chargeById);
     } catch (error) {
       stepErrors.push(
         `Failed to merge reference "${plan.reference}" into charge ID=${plan.baseChargeId}: ${errorMessage(error)}`,
@@ -205,6 +384,175 @@ async function* mergeChargesByReference(
   }
 
   return { affectedCount: mergedCount, errors: stepErrors };
+}
+
+/**
+ * Links the bank transfer orders to the transactions of their statement rows (for statement rows
+ * that arrived after their orders), then gives each linked transaction without a counterparty the
+ * business its beneficiary is, when exactly one fits (see `matchBusinessByBeneficiary`).
+ */
+async function* assignTransferOrderCounterparties(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const transferOrders = injector.get(TransferOrdersProvider);
+  await transferOrders.linkTransferOrdersToTransactions(ownerId);
+  // Saved beneficiaries learn their business from the transfers already assigned, so that later
+  // transfers to them (even a first one under a new name) follow
+  await transferOrders.fillSavedBeneficiaryBusinessesFromHistory(ownerId);
+  const orders = await transferOrders.getUnassignedLinkedTransferOrders(ownerId);
+  if (orders.length === 0) {
+    return { affectedCount: 0, errors: [] };
+  }
+
+  const [history, businesses, savedBeneficiaries] = await Promise.all([
+    transferOrders.getBeneficiaryHistory(ownerId),
+    injector.get(BusinessesProvider).getAllBusinesses(),
+    transferOrders.getSavedBeneficiaryBusinesses(ownerId),
+  ]);
+  const transactionsProvider = injector.get(TransactionsProvider);
+  const errors: string[] = [];
+  let assignedCount = 0;
+
+  for (const order of orders) {
+    const transactionId = order.transaction_id;
+    if (!transactionId) {
+      continue;
+    }
+    const match = matchBusinessByBeneficiary(
+      {
+        name: order.beneficiary_name,
+        account: order.beneficiary_account,
+        beneficiaryId: order.beneficiary_id,
+      },
+      history,
+      businesses,
+      withBusiness(savedBeneficiaries),
+    );
+    if (!match) {
+      continue;
+    }
+
+    try {
+      await transactionsProvider.updateTransactions({
+        transactionIds: [transactionId],
+        businessId: match.businessId,
+        accountId: null,
+        chargeId: null,
+        debitDate: null,
+        isFee: null,
+      });
+    } catch (error) {
+      errors.push(
+        `Failed to set the counterparty of transaction ID=${transactionId} (transfer order ${order.order_number} to "${order.beneficiary_name}"): ${errorMessage(error)}`,
+      );
+      continue;
+    }
+    assignedCount++;
+    try {
+      await degradeChargesAccountantApproval(injector, [order.charge_id]);
+    } catch (error) {
+      errors.push(
+        `Set the counterparty of transaction ID=${transactionId}, but failed to flag its charge for accountant review: ${errorMessage(error)}`,
+      );
+    }
+    yield {
+      __typename: 'TransferOrderCounterpartyAssigned',
+      transaction: transactionId,
+      counterparty: match.businessId,
+      beneficiaryName: order.beneficiary_name,
+      reason: match.reason,
+    };
+  }
+
+  transferOrders.clearBeneficiaryHistory(ownerId);
+  if (assignedCount > 0) {
+    await transferOrders.fillSavedBeneficiaryBusinessesFromHistory(ownerId);
+  }
+  return { affectedCount: assignedCount, errors };
+}
+
+/**
+ * Fills the details of each counterparty business from the latest transfer order that paid it: an
+ * empty address is filled, and the placeholder country replaced, on the spot. A typed address or a
+ * real country that differs from the bank's is never replaced here: the step proposes the bank's
+ * details instead, for a person to confirm, since the person who typed them may know better.
+ */
+async function* fillBusinessDetailsFromTransferOrders(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const transferOrders = injector.get(TransferOrdersProvider);
+  const [candidates, ignored] = await Promise.all([
+    transferOrders.getBusinessEnrichmentCandidates(ownerId),
+    injector.get(ManualAutomationsProvider).getAddressSuggestionDismissals(ownerId),
+  ]);
+  const businessesProvider = injector.get(BusinessesProvider);
+  const errors: string[] = [];
+  let filledCount = 0;
+
+  for (const candidate of candidates) {
+    const { fill, override, paddedAddress } = planBusinessDetailsFromTransferOrder(
+      {
+        address: candidate.business_address,
+        city: candidate.business_city,
+        zipCode: candidate.business_zip_code,
+        country: candidate.business_country,
+      },
+      {
+        street: candidate.beneficiary_street,
+        buildingNumber: candidate.beneficiary_building_number,
+        city: candidate.beneficiary_city,
+        zipCode: candidate.beneficiary_zip_code,
+        // the countries table holds ISO names; banks write "UNITED STATES" or "U.S.A."
+        countryCode:
+          candidate.beneficiary_country_code ?? countryCodeFromName(candidate.beneficiary_country),
+      },
+    );
+    try {
+      if (fill) {
+        const updated = await transferOrders.fillBusinessDetailsFromTransferOrder({
+          businessId: candidate.business_id,
+          paddedAddress,
+          address: fill.address ?? null,
+          city: fill.city ?? null,
+          zipCode: fill.zipCode ?? null,
+          country: fill.country ?? null,
+        });
+        if (updated) {
+          await businessesProvider.invalidateBusinessById(candidate.business_id);
+          filledCount++;
+          yield {
+            __typename: 'BusinessDetailsFilledFromTransferOrder',
+            business: candidate.business_id,
+            address: updated.address,
+            city: updated.city,
+            zipCode: updated.zip_code,
+            country: updated.country,
+          };
+        }
+      }
+      // a bank address a person chose to ignore for this business is not offered again
+      if (
+        override &&
+        !ignored.get(candidate.business_id)?.has(addressFingerprint(override.proposed))
+      ) {
+        yield {
+          __typename: 'BusinessDetailsOverrideProposed',
+          business: candidate.business_id,
+          ownerId: candidate.owner_id,
+          current: override.current,
+          proposed: override.proposed,
+        };
+      }
+    } catch (error) {
+      errors.push(
+        `Failed to fill the details of business ID=${candidate.business_id} from transfer order ${candidate.order_id}: ${errorMessage(error)}`,
+      );
+    }
+  }
+
+  return { affectedCount: filledCount, errors };
 }
 
 async function* fillCreditcardDebitDates(
@@ -272,11 +620,12 @@ async function* fetchDeelDocuments(
 
   // The sync only knows which charges are left once it cleans up empty ones at the end, so its
   // changes are reported together, after it is done
-  const { charges } = await syncDeelDocuments(injector);
+  const { charges, bookingIssues } = await syncDeelDocuments(injector);
   for (const { charge, isNew, invoiceCount } of charges) {
     yield { __typename: 'DeelChargeSynced', charge, isNew, invoiceCount };
   }
-  return { affectedCount: charges.length, errors: [] };
+  // credits the tenant's settings ask to book but the sync could not are left for a person to book
+  return { affectedCount: charges.length, errors: bookingIssues };
 }
 
 async function loadReferenceMergePlans(injector: Injector, ownerId: string) {
@@ -284,21 +633,29 @@ async function loadReferenceMergePlans(injector: Injector, ownerId: string) {
     ownerId,
   });
 
-  const chargeIds = new Set<string>(candidates.map(candidate => candidate.charge_id));
-  const charges = await injector
-    .get(ChargesProvider)
-    .getChargeByIdLoader.loadMany(Array.from(chargeIds))
-    .then(
-      res => res.filter(charge => charge && !(charge instanceof Error)) as IGetChargesByIdsResult[],
-    );
-
-  const chargeById = new Map(charges.map(charge => [charge.id, charge]));
+  const chargeById = await loadCharges(
+    injector,
+    candidates.map(candidate => candidate.charge_id),
+  );
   const { plans, errors } = buildMergeChargesByTransactionReferencePlan({
     candidates,
     chargeById,
   });
 
   return { candidates, chargeById, plans, errors };
+}
+
+async function loadCharges(
+  injector: Injector,
+  chargeIds: readonly string[],
+): Promise<Map<string, IGetChargesByIdsResult>> {
+  const charges = await injector
+    .get(ChargesProvider)
+    .getChargeByIdLoader.loadMany([...new Set(chargeIds)])
+    .then(
+      res => res.filter(charge => charge && !(charge instanceof Error)) as IGetChargesByIdsResult[],
+    );
+  return new Map(charges.map(charge => [charge.id, charge]));
 }
 
 /**
@@ -329,11 +686,34 @@ async function executeReferenceMergePlan(
 }
 
 /**
+ * Merges the plan's charges into its base charge and re-flags the charges for accountant review in
+ * one transaction: if either fails, neither is kept, and the plan is reported as not merged.
+ */
+async function executeMergePlanInTransaction(
+  injector: Injector,
+  { baseChargeId, chargeIdsToMerge }: MergeChargePlan,
+  chargeById: Map<string, IGetChargesByIdsResult>,
+): Promise<{ baseCharge: IGetChargesByIdsResult | undefined }> {
+  const degradedCharges = await injector.get(TenantAwareDBClient).transaction(async () => {
+    await mergeChargesExecutor(chargeIdsToMerge, baseChargeId, injector);
+    // the merged charges are deleted by now, so only the base charge can be degraded; they are
+    // passed too, as records moved out of them
+    return degradeChargesAccountantApproval(injector, [baseChargeId, ...chargeIdsToMerge]);
+  });
+  const degradedBaseCharge = degradedCharges.get(baseChargeId);
+  if (degradedBaseCharge) {
+    // keep the cached charge in sync with its fresh (PENDING) state
+    chargeById.set(baseChargeId, degradedBaseCharge);
+  }
+  return { baseCharge: chargeById.get(baseChargeId) };
+}
+
+/**
  * Describes charges that are about to be merged (and deleted), from their matched transactions.
  */
 export function buildMergedChargeSnapshots(
   chargeIds: readonly string[],
-  candidates: readonly IGetReferenceMergeCandidatesResult[],
+  candidates: readonly SnapshotTransaction[],
   chargeById: ReadonlyMap<string, IGetChargesByIdsResult>,
 ): MergedChargeSnapshot[] {
   return chargeIds.map(id => {

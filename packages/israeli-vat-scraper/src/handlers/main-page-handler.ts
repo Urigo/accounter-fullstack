@@ -1,5 +1,5 @@
-import type { Page } from 'puppeteer';
-import { newHomePage } from '../utils/browser-util.js';
+import type { Page } from 'playwright';
+import { closePageBrowser, newHomePage } from '../utils/browser-util.js';
 import { parseDate } from '../utils/dates.js';
 import { getSelectOptions } from '../utils/evaluation-functions.js';
 import { waitForSelectorPlus } from '../utils/page-util.js';
@@ -52,7 +52,7 @@ export const homePageHandler = async (config: Config): Promise<Report[]> => {
       }
     });
 
-    page.browser().close();
+    await closePageBrowser(page);
 
     reports.sort(
       (a, b) =>
@@ -67,7 +67,7 @@ export const homePageHandler = async (config: Config): Promise<Report[]> => {
 
     return reports;
   } catch (e) {
-    page?.browser().close();
+    await closePageBrowser(page);
     throw new Error(`reportsHandler - ${(e as Error)?.message || e}`, { cause: e });
   }
 };

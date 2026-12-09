@@ -56,6 +56,7 @@ export type AdminContext = {
     calBusinessId: string | null;
     otsarHahayalCreditCardBusinessId: string | null;
     etanaBusinessId: string | null;
+    payoneerBusinessId: string | null;
     krakenBusinessId: string | null;
     etherScanBusinessId: string | null;
     foreignSecuritiesBusinessId: string | null;
@@ -66,6 +67,8 @@ export type AdminContext = {
   bankDeposits: {
     bankDepositBusinessId: string | null;
     bankDepositInterestIncomeTaxCategoryId: string | null;
+    /** Withholding tax receivable (ניכוי במקור) for tax the bank withholds on deposit interest */
+    bankDepositWithholdingTaxCategoryId: string | null;
   };
 
   foreignSecurities: {
@@ -113,6 +116,15 @@ export type AdminContext = {
     rndDepreciationExpensesTaxCategoryId: string | null;
     gnmDepreciationExpensesTaxCategoryId: string | null;
     marketingDepreciationExpensesTaxCategoryId: string | null;
+    /** Gain on disposal of fixed assets (map to sort code 991 / IRS code 5210) */
+    disposalGainTaxCategoryId: string | null;
+    /** Loss on disposal of fixed assets (IRS code 5310) */
+    disposalLossTaxCategoryId: string | null;
+    /**
+     * Depreciation correction: ordinary income from cost refunds (the recapture, or the excess of a
+     * refund over book value). Sort and IRS codes to be confirmed with the accountant.
+     */
+    correctionTaxCategoryId: string | null;
   };
 };
 

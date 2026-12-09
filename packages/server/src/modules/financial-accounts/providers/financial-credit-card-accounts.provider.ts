@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -62,12 +64,16 @@ export class FinancialCreditCardAccountsProvider {
     return getFinancialAccountsOwnership.run({ accountIds }, this.db);
   }
 
-  public async setSettlementAccount(params: {
-    cardAccountId: string;
-    ownerId: string;
-    settlementAccountId: string | null;
-  }) {
-    const [row] = await upsertCreditCardSettlementAccount.run(params, this.db);
+  public async setSettlementAccount(
+    params: {
+      cardAccountId: string;
+      ownerId: string;
+      settlementAccountId: string | null;
+    },
+    /** Runs the write inside the caller's transaction */
+    client?: PoolClient,
+  ) {
+    const [row] = await upsertCreditCardSettlementAccount.run(params, client ?? this.db);
     this.getCreditCardAccountByIdLoader.clear(params.cardAccountId);
     return row;
   }

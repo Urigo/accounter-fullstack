@@ -13,6 +13,16 @@ import { ProviderCredentialsDocument, type ProviderCredentialsQuery } from '../g
         id
         name
       }
+      prepaidCreditsTaxCategoryId
+      prepaidCreditsTaxCategory {
+        id
+        name
+      }
+      feesTaxCategoryId
+      feesTaxCategory {
+        id
+        name
+      }
     }
   }
 `;

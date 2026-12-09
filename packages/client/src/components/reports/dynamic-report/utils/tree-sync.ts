@@ -1,3 +1,4 @@
+import type { FinancialEntityTypename } from '../../../../router/routes.js';
 import type { CustomData, FlatNode } from './types.js';
 
 /**
@@ -34,13 +35,14 @@ export function isBuiltFrom(built: TreeBuildInputs | null, current: TreeBuildInp
 
 /** The slice of a business sum the value patch reads. */
 export type LeafSum = {
-  business: { id: string; name: string };
+  business: { id: string; name: string; __typename?: FinancialEntityTypename };
   total: { raw: number };
   ledgerFingerprint: string;
 };
 
 /**
- * Effect 2's value patch: refreshes each report leaf's value, name and fingerprint from the new
+ * Effect 2's value patch: refreshes each report leaf's value, name, fingerprint and entity type
+ * from the new
  * figures while preserving the tree's structure, so a user's drags and renames survive a filter
  * change. A leaf whose entity has no sum is hidden rather than dropped, and one whose sum reappears
  * is un-hidden — mirroring buildReportTree, so widening the date range brings a leaf back instead
@@ -58,17 +60,20 @@ export function patchLeafValues(
     const value = sum ? sum.total.raw * -1 : 0;
     const isHidden = sum === undefined;
     const fingerprint = sum?.ledgerFingerprint;
-    // Keep the last known name while hidden — there is no sum to read one from.
+    // Keep the last known name and type while hidden — there is no sum to read them from.
     const text = sum ? sum.business.name : node.text;
+    const entityTypename = sum?.business.__typename ?? node.data.entityTypename;
     if (
       node.data.value === value &&
       (node.data.isHidden ?? false) === isHidden &&
       node.data.fingerprint === fingerprint &&
+      node.data.entityTypename === entityTypename &&
       node.text === text
     ) {
       return node;
     }
     const data: CustomData = { ...node.data, value };
+    if (entityTypename) data.entityTypename = entityTypename;
     if (isHidden) {
       data.isHidden = true;
       delete data.fingerprint;

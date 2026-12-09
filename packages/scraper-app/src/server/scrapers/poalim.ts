@@ -3,6 +3,9 @@ import {
   HapoalimAccountData,
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransferBeneficiaries,
+  HapoalimForeignTransferOrder,
+  HapoalimForeignTransferOrderSummary,
   HapoalimILSTransactions,
   init,
   SwiftTransaction,
@@ -12,20 +15,36 @@ import {
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { registerDiscoveredAccounts } from '../account-discovery.js';
 import { checkAccounts } from '../check-accounts.js';
-import { effectiveSet } from '../filter-payload.js';
 import type { OtpManager } from '../otp-manager.js';
+import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
 import { BlockedError } from '../scrape-runner.js';
+import type { SourceGate } from '../source-gate.js';
 import { validatePayload } from '../validate-payload.js';
 import { getVault } from '../vault-store.js';
 import type { PoalimAccountSchema } from '../vault.js';
+import { summarizeForeignStatement } from './poalim-foreign-summary.js';
+
+/** The months a "last 12 months" run asks for: the bank's whole foreign statement history */
+const FOREIGN_STATEMENT_ROUTINE_MONTHS = 13;
 
 export type PoalimCreds = z.infer<typeof PoalimAccountSchema>;
 
 export type DecoratedSwiftTransactions = Omit<SwiftTransactions, 'swiftsList'> & {
   swiftsList: (SwiftTransactions['swiftsList'][number] & { details: SwiftTransaction })[];
 };
+
+/** An outgoing transfer order: the list row, and the order in full when it was fetched. */
+export type DecoratedTransferOrders = {
+  orders: {
+    summary: HapoalimForeignTransferOrderSummary;
+    details: HapoalimForeignTransferOrder | null;
+  }[];
+};
+
+/** The bank's status code of an executed transfer order: only those have a statement row. */
+const EXECUTED_TRANSFER_ORDER_STATUS = '06';
 
 const OTP_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -67,6 +86,11 @@ function describeValidationError(errors: unknown): string {
   }
 }
 
+/** Local-calendar YYYYMMDD as a number, comparable with the bank's `executingDate`. */
+function toYyyymmdd(date: Date): number {
+  return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
+
 export async function scrapePoalim(
   creds: PoalimCreds,
   dateFrom: Date,
@@ -74,14 +98,22 @@ export async function scrapePoalim(
   headless: boolean,
   otpManager: OtpManager,
   emit: (msg: ServerMessage) => void,
+  /** Holds the scrape while accounts need approving; without one, unknown accounts block it. */
+  gate?: SourceGate,
 ): Promise<
   {
     ils: HapoalimILSTransactions | null;
     foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+    foreignWarning?: string;
     swift: DecoratedSwiftTransactions | null;
+    transferOrders: DecoratedTransferOrders | null;
+    transferOrdersWarning?: string;
+    transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
     securitiesInfo: PoalimSecuritiesInfoPayload | null;
     securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
     securitiesTransactionsWarning?: string;
+    depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
+    depositTaxEventsWarning?: string;
     bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
   }[]
 > {
@@ -138,79 +170,83 @@ export async function scrapePoalim(
       })),
     });
 
-    const opts = creds.options;
-    const filteredAccounts: HapoalimAccountData = [];
-    for (const account of accounts) {
-      const { accountNumber, branchNumber } = account;
-      const allAccounts = [String(accountNumber)];
-      const allBranches = [String(branchNumber)];
-      const allowedAccounts = effectiveSet(
-        opts?.acceptedAccountNumbers,
-        opts?.ignoredAccountNumbers,
-        allAccounts,
+    const accountId = (account: HapoalimAccountData[number]) =>
+      `${account.branchNumber}-${account.accountNumber}`;
+    let ignored: ReadonlySet<string>;
+    if (gate) {
+      // Waits, with the bank session open, until the user has approved every account.
+      ignored = await gate(
+        accounts.map(account => ({ sourceType: 'poalim' as const, payload: account })),
       );
-      const allowedBranches = effectiveSet(
-        opts?.acceptedBranchNumbers,
-        opts?.ignoredBranchNumbers,
-        allBranches,
-      );
-      if (
-        !allowedAccounts.has(String(accountNumber)) ||
-        !allowedBranches.has(String(branchNumber))
-      ) {
-        continue;
+    } else {
+      // Register any newly discovered accounts as pending, then re-read to avoid stale closure
+      await registerDiscoveredAccounts('poalim', creds.id, accounts);
+      const currentAccountRecords = getVault().accountRecords;
+
+      // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
+      const allUnknown: string[] = [];
+      const allIgnored: string[] = [];
+      for (const account of accounts) {
+        const check = checkAccounts('poalim', account, currentAccountRecords);
+        allUnknown.push(...check.unknown);
+        allIgnored.push(...check.ignored);
       }
-      filteredAccounts.push(account);
+      if (allUnknown.length > 0) {
+        emit({
+          type: 'task-blocked',
+          sourceId: creds.id,
+          sourceType: 'poalim',
+          unknownAccounts: [...new Set(allUnknown)],
+        });
+        throw new BlockedError([...new Set(allUnknown)]);
+      }
+      ignored = new Set(allIgnored);
     }
-
-    // Register any newly discovered accounts as pending, then re-read to avoid stale closure
-    await registerDiscoveredAccounts('poalim', creds.id, filteredAccounts);
-    const currentAccountRecords = getVault().accountRecords;
-
-    // Check for unknown accounts across all ILS payloads (ILS carries account identifiers)
-    const allUnknown: string[] = [];
-    for (const account of filteredAccounts) {
-      const check = checkAccounts('poalim', account, currentAccountRecords);
-      allUnknown.push(...check.unknown);
-
-      // Emit vault-checked status based on whether account was excluded
+    // An account ignored in the Accounts tab is not read at all.
+    const acceptedAccounts: HapoalimAccountData = [];
+    for (const account of accounts) {
+      const isIgnored = ignored.has(accountId(account));
       emit({
         type: 'task-account-vault-checked',
         sourceId: creds.id,
-        accountId: `${account.branchNumber}-${account.accountNumber}`,
-        status: 'accepted',
+        accountId: accountId(account),
+        status: isIgnored ? 'ignored' : 'accepted',
       });
-    }
-    if (allUnknown.length > 0) {
-      emit({
-        type: 'task-blocked',
-        sourceId: creds.id,
-        sourceType: 'poalim',
-        unknownAccounts: [...new Set(allUnknown)],
-      });
-      throw new BlockedError([...new Set(allUnknown)]);
+      if (!isIgnored) acceptedAccounts.push(account);
     }
 
     const accountsData: {
       ils: HapoalimILSTransactions | null;
       foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+      foreignWarning?: string;
       swift: DecoratedSwiftTransactions | null;
+      transferOrders: DecoratedTransferOrders | null;
+      transferOrdersWarning?: string;
+      transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
       securitiesInfo: PoalimSecuritiesInfoPayload | null;
       securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
       securitiesTransactionsWarning?: string;
+      depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
+      depositTaxEventsWarning?: string;
       bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
     }[] = [];
     const isBusiness = creds.options?.isBusinessAccount ?? false;
     const fetchSecurities = creds.options?.fetchSecurities ?? false;
+    const fetchDepositsTaxEvents = creds.options?.fetchDepositsTaxEvents ?? false;
 
-    for (const account of filteredAccounts) {
+    for (const account of acceptedAccounts) {
       let ils: HapoalimILSTransactions | null = null;
       let foreign:
         HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null = null;
       let swift: DecoratedSwiftTransactions | null = null;
+      let transferOrders: DecoratedTransferOrders | null = null;
+      let transferOrdersWarning: string | undefined;
+      let transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null = null;
       let securitiesInfo: PoalimSecuritiesInfoPayload | null = null;
       let securitiesTransactions: PoalimSecuritiesTransactionsPayload | null = null;
       let securitiesTransactionsWarning: string | undefined;
+      let depositTaxEvents: PoalimDepositsTaxEventsPayload | null = null;
+      let depositTaxEventsWarning: string | undefined;
       const accountId = `${account.branchNumber}-${account.accountNumber}`;
       const accountRef = {
         bankNumber: account.bankNumber,
@@ -243,6 +279,7 @@ export async function scrapePoalim(
         data: foreignData,
         isValid: foreignValid,
         errors: foreignErrors,
+        historyNote: foreignHistoryNote,
       } = await scraper.getForeignTransactions(accountRef, isBusiness);
       if (foreignValid === false) {
         throw new Error(
@@ -252,6 +289,22 @@ export async function scrapePoalim(
       if (foreignData) {
         foreign = validatePayload('poalim-foreign', foreignData);
       }
+      const foreignSummary = summarizeForeignStatement(foreign, {
+        accountId,
+        range: `last ${months} months`,
+      });
+      console.info(
+        `[poalim] foreign statement for account ${accountId} (${isBusiness ? 'business' : 'personal'}, last ${months} months): ${foreignSummary.description}${foreignHistoryNote ? ` (${foreignHistoryNote})` : ''}`,
+      );
+      // A "last 12 months" run asks for 13 calendar months, so the bank's limit cuts a few weeks
+      // off every routine run: only a longer run is told what it missed
+      const foreignWarning =
+        [
+          foreignSummary.warning,
+          months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
+        ]
+          .filter(Boolean)
+          .join('; ') || undefined;
 
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'swift' });
       const {
@@ -281,6 +334,89 @@ export async function scrapePoalim(
           decoratedSwiftsList.push({ ...transaction, details: extendedTransaction.data });
         }
         swift = { ...validated, swiftsList: decoratedSwiftsList };
+      }
+
+      // Outgoing transfer orders name who each foreign transfer paid. They only enrich
+      // transactions the statement already brings in, so a failure here is reported and the
+      // rest of the scrape goes on.
+      emit({
+        type: 'task-account-txns-fetching',
+        sourceId: creds.id,
+        accountId,
+        txnType: 'transferOrders',
+      });
+      try {
+        const {
+          data: ordersData,
+          isValid: ordersValid,
+          errors: ordersErrors,
+          truncated: ordersTruncated,
+        } = await scraper.getForeignTransferOrders(accountRef, {
+          fromDate: dateFrom,
+          toDate: dateTo,
+        });
+        if (ordersValid === false) {
+          transferOrdersWarning = `Transfer orders could not be read for account ${accountId}: ${describeValidationError(ordersErrors)}`;
+        } else if (ordersData) {
+          const validated = validatePayload('poalim-transfer-orders', ordersData);
+          const orders: DecoratedTransferOrders['orders'] = [];
+          const failedDetails: number[] = [];
+          for (const summary of validated.transfersStatus) {
+            let details: HapoalimForeignTransferOrder | null = null;
+            if (summary.foreignTradeEventStatusCode === EXECUTED_TRANSFER_ORDER_STATUS) {
+              const order = await scraper.getForeignTransferOrder(accountRef, summary.orderNumber);
+              if (order.isValid === false || !order.data) {
+                failedDetails.push(summary.orderNumber);
+              } else {
+                details = order.data;
+              }
+            }
+            orders.push({ summary, details });
+          }
+          transferOrders = { orders };
+          const warnings = [
+            ordersTruncated,
+            failedDetails.length > 0
+              ? `the details of ${failedDetails.length} transfer order(s) could not be read (${failedDetails.join(', ')}); they upload without beneficiary address and account`
+              : undefined,
+          ].filter(Boolean);
+          if (warnings.length > 0) {
+            transferOrdersWarning = warnings.join('; ');
+          }
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        transferOrdersWarning = `Transfer orders could not be fetched for account ${accountId}: ${message}`;
+      }
+
+      // The saved beneficiaries say which payee each transfer went to: best effort, like the orders
+      try {
+        const {
+          data: beneficiariesData,
+          isValid: beneficiariesValid,
+          errors: beneficiariesErrors,
+        } = await scraper.getForeignTransferBeneficiaries(accountRef);
+        if (beneficiariesValid === false) {
+          transferOrdersWarning = [
+            transferOrdersWarning,
+            `saved beneficiaries could not be read for account ${accountId}: ${describeValidationError(beneficiariesErrors)}`,
+          ]
+            .filter(Boolean)
+            .join('; ');
+        } else if (beneficiariesData) {
+          transferBeneficiaries = validatePayload(
+            'poalim-transfer-beneficiaries',
+            beneficiariesData,
+          );
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        transferOrdersWarning = [
+          transferOrdersWarning,
+          `saved beneficiaries could not be fetched for account ${accountId}: ${message}`,
+        ]
+          .filter(Boolean)
+          .join('; ');
       }
 
       if (fetchSecurities) {
@@ -335,13 +471,63 @@ export async function scrapePoalim(
         securitiesTransactionsWarning = securitiesTransactionsTruncated;
       }
 
+      if (fetchDepositsTaxEvents) {
+        emit({
+          type: 'task-account-txns-fetching',
+          sourceId: creds.id,
+          accountId,
+          txnType: 'depositTaxEvents',
+        });
+        // A failed fetch (e.g. a non-OK status for an account with no deposits product)
+        // must not cost the rest of the scrape its uploads: report it and move on.
+        let depositTaxEventsResult:
+          Awaited<ReturnType<typeof scraper.getDepositsTaxCollection>> | undefined;
+        try {
+          depositTaxEventsResult = await scraper.getDepositsTaxCollection(accountRef, {
+            fromDate: dateFrom,
+            toDate: dateTo,
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          depositTaxEventsWarning = `Deposits tax events could not be fetched for account ${accountId}: ${message}`;
+        }
+        const depositTaxEventsData = depositTaxEventsResult?.data;
+        const depositTaxEventsValid = depositTaxEventsResult?.isValid;
+        const depositTaxEventsErrors = depositTaxEventsResult?.errors;
+        if (depositTaxEventsValid === false) {
+          throw new Error(
+            `Poalim deposits tax events failed schema validation for account ${accountId}: ${describeValidationError(depositTaxEventsErrors)}`,
+          );
+        }
+        if (depositTaxEventsData) {
+          const validated = validatePayload('poalim-deposits-tax-events', depositTaxEventsData);
+          // Today's events are still open: the bank may add more and renumber the daily
+          // serial (part of the dedup key), so only settled days are uploaded.
+          const today = toYyyymmdd(new Date());
+          const settled = validated.savingsAndCurrentProductsTaxEvents.filter(
+            e => e.executingDate < today,
+          );
+          const pending = validated.savingsAndCurrentProductsTaxEvents.length - settled.length;
+          if (pending > 0) {
+            depositTaxEventsWarning = `${pending} deposit tax event(s) dated today or later were skipped; they upload on the next scrape`;
+          }
+          depositTaxEvents = { ...validated, savingsAndCurrentProductsTaxEvents: settled };
+        }
+      }
+
       accountsData.push({
         ils,
         foreign,
+        ...(foreignWarning ? { foreignWarning } : {}),
         swift,
+        transferOrders,
+        ...(transferOrdersWarning ? { transferOrdersWarning } : {}),
+        transferBeneficiaries,
         securitiesInfo,
         securitiesTransactions,
         ...(securitiesTransactionsWarning ? { securitiesTransactionsWarning } : {}),
+        depositTaxEvents,
+        ...(depositTaxEventsWarning ? { depositTaxEventsWarning } : {}),
         bankAccount: accountRef,
       });
     }

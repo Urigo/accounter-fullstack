@@ -11,6 +11,8 @@ const config: CodegenConfig = {
     './packages/client/src/hooks/**/*.ts',
     './packages/client/src/providers/**/*.tsx',
     './packages/client/**/*.graphql.ts',
+    // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
+    '!./packages/client/src/relay/**',
     './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',
@@ -78,9 +80,17 @@ const config: CodegenConfig = {
         mappers: {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
+          AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
+          BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
+          BankTransferOrder:
+            '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
+          BusinessDetailsFilledFromTransferOrder:
+            '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
+          BusinessDetailsOverrideProposed:
+            '../modules/manual-automations/types.js#BusinessDetailsOverrideProposedProto',
           BankDepositCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           BankFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
@@ -133,6 +143,9 @@ const config: CodegenConfig = {
           DepreciationCategory:
             '../modules/depreciation/types.js#IGetAllDepreciationCategoriesResult',
           DepreciationRecord: '../modules/depreciation/types.js#IGetDepreciationRecordsByIdsResult',
+          DepreciationDisposal:
+            '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',
+          DepreciationReportResult: '../modules/reports/types.js#DepreciationReportResultProto',
           DividendCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           DocumentSuggestions: '../shared/types#DocumentSuggestionsProto',
           DynamicReportComment: '../modules/reports/types.js#IGetCommentsByThreadIdsResult',
@@ -141,10 +154,15 @@ const config: CodegenConfig = {
           DynamicReportSnapshotMeta:
             '../modules/reports/types.js#IGetSnapshotsMetaByOwnerIdsResult',
           DynamicReportThread: '../modules/reports/types.js#IGetThreadsByTemplateResult',
+          EmailIngestionSenderTagRule:
+            '../modules/email-ingestion/types.js#IGetSenderTagRulesResult',
+          ExchangeRateGap: '../modules/ledger/types.js#ExchangeRateGapProto',
           ExchangeRates: 'TimelessDateString',
           FinancialEntity:
             '../modules/financial-entities/types.js#IGetFinancialEntitiesByIdsResult',
           ForeignSecuritiesCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          FinancialAccountBalance:
+            '../modules/financial-accounts/types.js#IGetLatestAccountBalancesResult',
           ForeignSecuritiesFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           GreenInvoiceClient: 'string',
@@ -155,7 +173,8 @@ const config: CodegenConfig = {
           IssuedDocumentInfo: '../modules/documents/types.js#IssuedDocumentInfoProto',
           LedgerBalanceUnbalancedEntity: '../shared/types#LedgerBalanceUnbalancedEntityProto',
           LedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
-          Ledger: '../shared/types#LedgerRecordsProto',
+          ProposedLedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
+          Ledger: '../shared/types#LedgerParentProto',
           LtdFinancialEntity: '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
           MiscExpense: '../modules/misc-expenses/types.js#IGetExpensesByChargeIdsResult',
           MonthlyVatCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -165,6 +184,8 @@ const config: CodegenConfig = {
           ProfitAndLossReportYear: '../modules/reports/types.js#ProfitAndLossReportYearProto',
           Proforma: '../modules/documents/types.js#IGetAllDocumentsResult',
           Receipt: '../modules/documents/types.js#IGetAllDocumentsResult',
+          Report1214: '../modules/report-1214/types.js#Report1214Proto',
+          Report1214Profile: '../modules/report-1214/types.js#Report1214ProfileProto',
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -189,10 +210,15 @@ const config: CodegenConfig = {
             '../modules/foreign-securities/types.js#PaginatedSecurityExecutionsProto',
           SecurityIdentifier: '../modules/foreign-securities/types.js#SecurityIdentifierRow',
           Shaam6111Report: '../modules/reports/types.js#Shaam6111ReportProto',
+          Shareholder: '../modules/report-1214/types.js#ShareholderProto',
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
+          TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
+          TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          TransferOrderCounterpartyAssigned:
+            '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
           VatReportRecord: '../modules/reports/helpers/vat-report.helper.js#RawVatReportRecord',
           VatReportResult: '../modules/reports/types.js#VatReportResultProto',

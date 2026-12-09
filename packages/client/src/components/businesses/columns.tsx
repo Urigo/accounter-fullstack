@@ -10,6 +10,7 @@ import {
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { ROUTES } from '../../router/routes.js';
 import { DataTableColumnHeader } from '../common/data-table-column-header.js';
+import { IrsCodeLabel } from '../common/irs-code-label.js';
 import { Badge } from '../ui/badge.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { BusinessRowActions } from './business-row-actions.js';
@@ -132,7 +133,8 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
     id: 'irsCode',
     accessorFn: row => row.irsCode,
     header: ({ column }) => <DataTableColumnHeader column={column} title="IRS code" />,
-    cell: ({ row }) => row.original.irsCode ?? '—',
+    cell: ({ row }) =>
+      row.original.irsCode == null ? '—' : <IrsCodeLabel code={row.original.irsCode} />,
   },
   {
     id: 'pcn874RecordType',

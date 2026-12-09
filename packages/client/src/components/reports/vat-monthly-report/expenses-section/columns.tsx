@@ -1,12 +1,11 @@
-import { Link } from 'react-router-dom';
 import { createColumnHelper } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
-import { ROUTES } from '@/router/routes.js';
 import { VatReportExpensesRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
 import {
   ChargeNavigateButton,
+  FinancialEntityLink,
   ToggleExpansionButton,
   ToggleMergeSelected,
 } from '../../../common/index.js';
@@ -18,6 +17,7 @@ import { getRecordTypeName } from '../utils.js';
   fragment VatReportExpensesRowFields on VatReportRecord {
     ...VatReportAccountantApprovalFields
     business {
+      __typename
       id
       name
     }
@@ -102,15 +102,7 @@ export const columns = columnHelper.columns([
         return (
           <div className="flex flex-col gap-1">
             {expense.business?.id ? (
-              <Link
-                to={ROUTES.BUSINESSES.DETAIL(expense.business.id)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={event => event.stopPropagation()}
-                className="inline-flex items-center font-semibold"
-              >
-                {expense.business.name}
-              </Link>
+              <FinancialEntityLink entity={expense.business} />
             ) : (
               <span>{expense.business?.name}</span>
             )}

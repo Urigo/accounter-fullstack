@@ -127,6 +127,25 @@ describe('groupAutomationEvents', () => {
     );
   });
 
+  it('keeps the SWIFT merges apart from the merges by reference', () => {
+    const swiftMerge: ManualAutomationsRunEvent = { ...merge, reference: 'SWIFT-REF' };
+    const view = groupAutomationEvents([
+      status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Running),
+      merge,
+      status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+      status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Running),
+      swiftMerge,
+      status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ]);
+
+    expect(view.mergedCharges).toEqual([merge]);
+    expect(view.swiftMerges).toEqual([swiftMerge]);
+    expect(summarizeAutomationEvents([
+      status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Running),
+      swiftMerge,
+    ]).description).toMatch(/^2 charges merged/);
+  });
+
   it('collects the charges the Deel step pulled', () => {
     const view = groupAutomationEvents([
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Running),
@@ -136,6 +155,29 @@ describe('groupAutomationEvents', () => {
 
     expect(view.deelCharges).toEqual([deelCharge]);
     expect(view.steps[ManualAutomationStep.FetchDeelDocuments].state).toBe(ManualAutomationStepState.Succeeded);
+  });
+
+  it('keeps the Deel payment merges apart from the other merges, and counts them', () => {
+    const deelPaymentMerge: ManualAutomationsRunEvent = {
+      ...merge,
+      reference: 'payment-1',
+      mergedCharges: [{ id: 'charge-transfer', description: null, date: null, amount: null }],
+    };
+    const events = [
+      status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Running),
+      merge,
+      status(ManualAutomationStep.MergeChargesByReference, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+      status(ManualAutomationStep.MergeDeelPaymentCharges, ManualAutomationStepState.Running),
+      deelPaymentMerge,
+      status(ManualAutomationStep.MergeDeelPaymentCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ];
+
+    const view = groupAutomationEvents(events);
+
+    expect(view.mergedCharges).toEqual([merge]);
+    expect(view.deelPaymentMerges).toEqual([deelPaymentMerge]);
+    expect(view.swiftMerges).toEqual([]);
+    expect(summarizeAutomationEvents(events).description).toMatch(/^3 charges merged/);
   });
 });
 

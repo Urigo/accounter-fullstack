@@ -13,6 +13,7 @@ import {
 } from '../../../gql/graphql.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination, EditSortCode, InsertSortCode } from '../../common/index.js';
+import { IrsCodeLabel } from '../../common/irs-code-label.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
@@ -73,11 +74,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
     accessorKey: 'defaultIrsCode',
     cell: ({ row }) => (
       <TableCell className="flex flex-wrap gap-1 p-1">
-        {row.original.defaultIrsCode && (
-          <Button variant="outline" disabled className="p-1 w-15">
-            {row.original.defaultIrsCode}
-          </Button>
-        )}
+        {row.original.defaultIrsCode != null && <IrsCodeLabel code={row.original.defaultIrsCode} />}
       </TableCell>
     ),
     header: 'Default IRS Code',

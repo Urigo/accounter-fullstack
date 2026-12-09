@@ -1,6 +1,7 @@
 # Client Package
 
-React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
+React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. One screen, All Charges,
+reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) below.
 
 ## Directory Structure
 
@@ -9,21 +10,53 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
 - `src/providers/` — React context providers
 - `src/router/` — routing configuration
 - `src/gql/` — generated GraphQL types (git-ignored)
+- `src/relay/` — everything that uses Relay, with its compiled artifacts in `__generated__/`
+  (git-ignored)
 - `src/helpers/` — utility functions
 - `src/lib/` — shared library code
 
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
+- Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
+  build rewrites those imports so each document ships with the screen that uses it
+  (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
+  not rewritten and would put every document back in the entry chunk.
 - Queries: use `useQuery` from urql directly in components.
 - Mutations: wrap in a custom hook under `src/hooks/` that handles `useMutation`, error handling via
   `handleCommonErrors`, and toast notifications. Components consume the simplified return value.
+- Client cache: urql has none. A query always goes to the network, and a screen refetches after its
+  own mutations. Charge mutations return `ChargeMutationResultFields`, the fields of a charges-table
+  row, but no urql screen reads them; the row is refetched by id. (All Charges, on Relay, has a
+  normalized store of its own: see below.)
 - Mutation dedupe: a mutation that creates records, reaches an external service (Green Invoice,
   Auth0, Cloudinary) or costs money (OCR) passes `dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS }`
   to `useApiMutation` (constant from `src/helpers/mutation-dedupe.ts`), so an accidental repeat with
   identical variables is blocked. Leave it off for updates, toggles and deletes: they are safe to
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
+
+## Relay (the All Charges screen)
+
+- All Charges (`src/relay/all-charges`) reads the server through Relay. Every other screen uses urql
+  as described above. `src/relay/README.md` has the rules; read it before touching that folder.
+- A Relay document is a `graphql` tag from `react-relay`, and it must live under `src/relay`:
+  `graphql-codegen` skips that folder and the Relay compiler reads nothing else.
+- `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
+  source files, so without them `tsc`, the tests and the build all fail to resolve
+  `__generated__/*.graphql.js`.
+- The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
+  connection). There is no page number, in the screen or in the URL.
+- The expanded details of a charge are fetched through Relay too and shown by the shared section
+  components. Their Relay fragments (`charge-expansion.ts`) are a generated copy of the urql
+  fragment `ChargeExpansionFields`: after changing the fields of a section, run
+  `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
+  `charge-expansion.test.ts` fails.
+- The cells and their mutation hooks are the shared urql ones. An edit whose mutation hands back the
+  row (tags) or the new accountant status is written into Relay's store (`writeSavedCharge`,
+  `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row reads its charge
+  again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should pass the charge it
+  gets back to `onSaved`.
 
 ## Tables (TanStack Table v9)
 
@@ -68,13 +101,16 @@ React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS.
 - Uses the happy-dom environment (the vitest `client` project sets it, so the per-file
   `// @vitest-environment happy-dom` pragmas are redundant).
 - There is no `@testing-library` in this package — tests render by hand with `createRoot` + `act`.
-- Run `yarn generate` first. `src/gql/` is git-ignored, and every test that imports a generated
-  document fails to resolve without it.
+- Run `yarn generate` first. `src/gql/` and `src/relay/__generated__/` are git-ignored, and every
+  test that imports a generated document or a Relay artifact fails to resolve without them.
 - **A green `yarn test:client` does not mean the package builds.** `build` is `tsc && vite build`,
   and `tsc` type-checks tests that vitest runs happily — an untyped `vi.fn()` factory makes
   `.mock.calls[0][0]` an empty tuple, which vitest ignores and `tsc` rejects. A failing `tsc` also
   skips `vite build` silently, leaving a stale `dist` behind for anything that inspects the bundle.
   Run `tsc --noEmit` alongside the suite.
+- Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
+  real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
+  and ports 4000 and 4183 free. See `e2e/README.md`.
 - **A green run does not prove a test still exists.** When rebasing or restacking, check that the
   test count did not drop: a dropped commit takes its tests with it and the suite still reports
   success.

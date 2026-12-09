@@ -38,8 +38,8 @@ export default gql`
   }
 
   " financial charge "
-  type FinancialCharge implements Charge {
-    id: UUID!
+  type FinancialCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     type: ChargeType!
     vat: FinancialAmount

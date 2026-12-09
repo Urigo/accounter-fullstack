@@ -23,6 +23,7 @@ export type {
   IInsertSecurityIdentifierQuery,
   IGetAllSecurityBusinessesQuery,
   IUpdateSecurityBusinessesIsForeignQuery,
+  IUpdateSecurityBusinessIsTradableQuery,
 } from './__generated__/security-businesses.types.js';
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.
@@ -123,6 +124,8 @@ export type SecurityBusinessHistoryProto = {
   security: SecurityBusinessRow;
   position: SecurityPositionWithIdProto;
   executions: SecurityHistoryExecutionProto[];
+  /** Every execution of the security, before any account filter — what `accounts` lists from. */
+  allExecutions: readonly SecurityExecutionRow[];
 };
 
 export type ChargeSecurityProto = {

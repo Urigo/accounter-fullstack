@@ -4,6 +4,7 @@ import type { Resolvers } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { ChargeSortByField, ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
+import { isUUID } from '../../../shared/helpers/misc.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
@@ -27,7 +28,10 @@ import { getChargeType } from '../helpers/charge-type.js';
 import { getChargeBusinesses, isEnrichedFilteredCharge } from '../helpers/common.helper.js';
 import { deleteCharges } from '../helpers/delete-charges.helper.js';
 import { isChargeEmpty } from '../helpers/delete-empty-charges.helper.js';
-import { fetchFilteredCharges } from '../helpers/filtered-charges.helper.js';
+import {
+  fetchChargesConnection,
+  fetchFilteredCharges,
+} from '../helpers/filtered-charges.helper.js';
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
@@ -38,6 +42,9 @@ import type {
   IUpdateChargeParams,
 } from '../types.js';
 import { commonChargeFields, commonDocumentsFields } from './common.js';
+
+/** Most charges `updateChargesFields` takes in one call. */
+export const MAX_CHARGES_FIELDS_UPDATES = 500;
 
 async function chargeTypeChecker(
   chargeType: ChargeTypeEnum,
@@ -171,6 +178,32 @@ export const chargesResolvers: ChargesModule.Resolvers &
     },
     allCharges: async (_, { filters, page, limit }, { injector }) => {
       return fetchFilteredCharges(injector, { filters, page, limit });
+    },
+    charges: async (_, { filters, first, after }, { injector }) => {
+      return fetchChargesConnection(injector, { filters, first, after });
+    },
+    // Charges are the only nodes so far, so an id is looked up as a charge. A second kind of node
+    // needs a way to tell which kind an id belongs to before it can be added here.
+    node: async (_, { id }, { injector }) => {
+      // Anything but a UUID is a query error in the loader, and no charge either way.
+      if (!isUUID(id)) {
+        return null;
+      }
+      try {
+        return (await injector.get(ChargesProvider).getChargeByIdLoader.load(id)) ?? null;
+      } catch (error) {
+        throw errorSimplifier('Failed to fetch node by ID', error);
+      }
+    },
+    nodes: async (_, { ids }, { injector }) => {
+      const loader = injector.get(ChargesProvider).getChargeByIdLoader;
+      try {
+        return await Promise.all(
+          ids.map(async id => (isUUID(id) ? ((await loader.load(id)) ?? null) : null)),
+        );
+      } catch (error) {
+        throw errorSimplifier('Failed to fetch nodes by ID', error);
+      }
     },
     chargesWithMissingRequiredInfo: async (_, { filters, page, limit }, { injector }) => {
       try {
@@ -467,6 +500,86 @@ export const chargesResolvers: ChargesModule.Resolvers &
         }
 
         return { charges };
+      } catch (e) {
+        let message = 'Error updating charges';
+        if (e instanceof GraphQLError) {
+          message = e.message;
+        } else {
+          console.error(e);
+        }
+        return {
+          __typename: 'CommonError',
+          message,
+        };
+      }
+    },
+    updateChargesFields: async (_, { updates }, { injector }) => {
+      try {
+        if (updates.length === 0) {
+          throw new GraphQLError('No charges provided for update');
+        }
+        if (updates.length > MAX_CHARGES_FIELDS_UPDATES) {
+          throw new GraphQLError(
+            `Too many charges in one update (${updates.length}); the limit is ${MAX_CHARGES_FIELDS_UPDATES}`,
+          );
+        }
+        const chargeIds = updates.map(update => update.chargeId);
+        const duplicates = chargeIds.filter((id, index) => chargeIds.indexOf(id) !== index);
+        if (duplicates.length > 0) {
+          throw new GraphQLError(
+            `Charges listed more than once: "${Array.from(new Set(duplicates)).join('", "')}"`,
+          );
+        }
+        const empty = updates.filter(
+          update => update.userDescription == null && update.type == null,
+        );
+        if (empty.length > 0) {
+          throw new GraphQLError(
+            `No userDescription or type given for charges "${empty.map(update => update.chargeId).join('", "')}"`,
+          );
+        }
+
+        // Refuse the whole list before writing anything if a charge is missing (or not visible
+        // to the caller), so a typo in one id does not leave the rest half-applied.
+        const existing = await injector
+          .get(ChargesProvider)
+          .getChargeByIdLoader.loadMany(chargeIds);
+        const missing = chargeIds.filter(
+          (_id, index) => !existing[index] || existing[index] instanceof Error,
+        );
+        if (missing.length > 0) {
+          throw new GraphQLError(`Charges not found: "${missing.join('", "')}"`);
+        }
+
+        const updated = await injector
+          .get(ChargesProvider)
+          .updateChargesDescriptionAndType({
+            chargeIds,
+            userDescriptions: updates.map(update => update.userDescription ?? null),
+            types: updates.map(update => update.type ?? null),
+          })
+          .catch(e => {
+            console.error(e);
+            throw new GraphQLError('Error updating charges');
+          });
+        const updatedById = new Map<string, IGetChargesByIdsResult>(
+          updated.map(charge => [charge.id, charge as IGetChargesByIdsResult]),
+        );
+
+        // A type change is accountant-relevant (as in updateCharge); a description is not.
+        const retypedIds = updates.filter(update => update.type != null).map(u => u.chargeId);
+        if (retypedIds.length > 0) {
+          const degraded = await degradeChargesAccountantApproval(injector, retypedIds);
+          for (const [id, charge] of degraded) {
+            updatedById.set(id, charge);
+          }
+        }
+
+        const charges = chargeIds.map(id => updatedById.get(id));
+        if (charges.some(charge => !charge)) {
+          throw new GraphQLError('Some updated charges could not be read back');
+        }
+        return { charges: charges as IGetChargesByIdsResult[] };
       } catch (e) {
         let message = 'Error updating charges';
         if (e instanceof GraphQLError) {

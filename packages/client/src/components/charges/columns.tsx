@@ -1,14 +1,16 @@
 // import { Check, Clock, X } from 'lucide-react';
-import { PanelTopClose, PanelTopOpen } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { ChargeType } from '@/helpers/index.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { cn } from '@/lib/utils.js';
 import { DataTableColumnHeader, Tooltip, UpdateAccountantStatus } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import type { DateProps } from './cells/date.js';
 import {
   Amount,
+  BankDeposit,
   BusinessTrip,
   Counterparty,
   DateCell,
@@ -29,6 +31,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     header: ({ table }) => (
       <div className="flex flex-row gap-1 items-center">
         <Checkbox
+          className="border-gray-400"
           checked={
             table.getIsAllPageRowsSelected() ||
             (table.getIsSomePageRowsSelected() && 'indeterminate')
@@ -39,23 +42,60 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
         <ChargesBatchActionsMenu table={table} />
       </div>
     ),
-    cell: ({ row }) => (
-      <div className="flex flex-col gap-2 items-center">
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={value => row.toggleSelected(!!value)}
-          aria-label="Select row"
-        />
-        <UpdateAccountantStatus
-          chargeId={row.original.id}
-          value={row.original.accountantApproval}
-          onChange={row.original.onChange}
-          // Once the accountant status is set, the charge is handled — collapse its detail panel so
-          // the table returns to the next charge that still needs attention.
-          onStatusChange={() => row.toggleExpanded(false)}
-        />
-      </div>
-    ),
+    // Every control of the row lives here, in one cluster at its leading edge, so working down the
+    // list (select, open, approve, act) never sends the pointer across the table. The rest of the
+    // row is data; clicking it also opens or closes the details (`isRowToggleClick`).
+    cell: ({ row }) => {
+      const isExpanded = row.getIsExpanded();
+      return (
+        <div className="flex items-center gap-1.5 border-r pr-3">
+          <Checkbox
+            className="border-gray-400"
+            checked={row.getIsSelected()}
+            onCheckedChange={value => row.toggleSelected(!!value)}
+            aria-label="Select row"
+          />
+          <Tooltip asChild content={isExpanded ? 'Collapse info' : 'Expand info'}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={isExpanded ? 'Collapse info' : 'Expand info'}
+              aria-expanded={isExpanded}
+              onClick={event => {
+                event.stopPropagation();
+                row.toggleExpanded();
+              }}
+              className="size-7"
+            >
+              <ChevronRight
+                className={cn('size-4 transition-transform', isExpanded && 'rotate-90')}
+              />
+            </Button>
+          </Tooltip>
+          <UpdateAccountantStatus
+            chargeId={row.original.id}
+            value={row.original.accountantApproval}
+            variant="segmented"
+            // Approving changes the status alone. A table that keeps its rows in a store takes the
+            // new status from `onStatusChange` below; any other loads the row again.
+            onChange={row.original.onApprovalSaved ? undefined : () => row.original.onSaved()}
+            onStatusChange={status => {
+              row.original.onApprovalSaved?.(status);
+              // Once the accountant status is set, the charge is handled — collapse its detail
+              // panel so the table returns to the next charge that still needs attention.
+              row.toggleExpanded(false);
+            }}
+          />
+          <ChargeActionsMenu
+            chargeId={row.original.id}
+            chargeType={row.original.type}
+            onChange={() => row.original.onChangeWithExpansion(row.getIsExpanded())}
+            onDelete={row.original.onDelete}
+            isIncome={(row.original.amount?.value ?? 0) > 0}
+          />
+        </div>
+      );
+    },
     enableSorting: false,
     enableHiding: false,
   },
@@ -71,8 +111,17 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   },
   {
     accessorKey: 'amount.value',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
-    cell: ({ row }) => <Amount amount={row.original.amount} />,
+    // Right-aligned like the amounts under it; the negative margin cancels the button's padding.
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title="Amount" className="-mr-3 justify-end" />
+    ),
+    // The VAT is a line under the amount, not a column of its own.
+    cell: ({ row }) => (
+      <div className="flex flex-col items-end gap-1">
+        <Amount amount={row.original.amount} />
+        {row.original.vat && <Vat {...row.original.vat} />}
+      </div>
+    ),
     // Sort by absolute amount so charges are ordered by magnitude regardless of income/expense sign.
     sortFn: (rowA, rowB) => {
       const a = Math.abs(rowA.original.amount?.value ?? 0);
@@ -81,15 +130,16 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     },
   },
   {
-    accessorKey: 'vat.value',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="VAT" />,
-    cell: ({ row }) => <Vat {...row.original.vat} />,
-  },
-  {
     accessorKey: 'counterparty.counterparty.name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Counterparty" />,
     cell: ({ row }) =>
-      row.original.counterparty ? <Counterparty {...row.original.counterparty} /> : null,
+      row.original.counterparty ? (
+        <Counterparty
+          {...row.original.counterparty}
+          chargeId={row.original.id}
+          onChange={() => row.original.onChangeWithExpansion(row.getIsExpanded())}
+        />
+      ) : null,
   },
   {
     accessorKey: 'description.value',
@@ -101,60 +151,33 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
   {
     accessorKey: 'tags',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Tags" />,
-    cell: ({ row }) => <Tags {...row.original.tags} onChange={row.original.onChange} />,
+    // The save's result carries the row, and tags do not feed the deferred ledger validation.
+    cell: ({ row }) => <Tags {...row.original.tags} onChange={row.original.onSaved} />,
     enableSorting: false,
   },
   {
     accessorKey: 'taxCategory.taxCategory.name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Tax Category" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Classification" />,
+    // The business trip, when the charge belongs to one, is a line under the tax category; so is
+    // a bank deposit charge's deposit, or a warning when it is not assigned to one yet.
     cell: ({ row }) =>
-      row.original.taxCategory ? <TaxCategory {...row.original.taxCategory} /> : null,
-  },
-  {
-    accessorKey: 'businessTrip.name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Business Trip" />,
-    cell: ({ row }) =>
-      row.original.businessTrip ? <BusinessTrip {...row.original.businessTrip} /> : null,
+      row.original.taxCategory || row.original.businessTrip || row.original.bankDeposit ? (
+        <div className="flex flex-col gap-1">
+          {row.original.taxCategory && <TaxCategory {...row.original.taxCategory} />}
+          {row.original.businessTrip && (
+            <span className="text-xs text-muted-foreground">
+              Trip: <BusinessTrip {...row.original.businessTrip} />
+            </span>
+          )}
+          {row.original.bankDeposit && <BankDeposit {...row.original.bankDeposit} />}
+        </div>
+      ) : null,
   },
   {
     accessorKey: 'moreInfo',
     header: ({ column }) => <DataTableColumnHeader column={column} title="More Info" />,
+    // Files dropped anywhere on the row upload to the charge: see `useChargeFileDrop`.
     cell: ({ row }) => <MoreInfo {...row.original.moreInfo} />,
-    enableSorting: false,
-  },
-  {
-    accessorKey: 'extension',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="" />,
-    cell: ({ row }) => {
-      const isExpanded = row.getIsExpanded();
-      return (
-        <div className="flex flex-col gap-2 items-center">
-          <ChargeActionsMenu
-            chargeId={row.original.id}
-            chargeType={row.original.type}
-            onChange={row.original.onChange}
-            onDelete={row.original.onDelete}
-            isIncome={(row.original.amount?.value ?? 0) > 0}
-          />
-          <Tooltip content="Expand info">
-            <Button
-              variant={isExpanded ? 'default' : 'outline'}
-              onClick={event => {
-                event.stopPropagation();
-                row.toggleExpanded();
-              }}
-              className="size-7.5"
-            >
-              {isExpanded ? (
-                <PanelTopClose className="size-5" />
-              ) : (
-                <PanelTopOpen className="size-5" />
-              )}
-            </Button>
-          </Tooltip>
-        </div>
-      );
-    },
     enableSorting: false,
   },
 ];

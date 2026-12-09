@@ -9,6 +9,9 @@ import { BusinessTripsProvider } from '../modules/business-trips/providers/busin
 import { ChargeSpreadProvider } from '../modules/charges/providers/charge-spread.provider.js';
 import { ChargesAuthorizationProvider } from '../modules/charges/providers/charges-authorization.provider.js';
 import { ChargesProvider } from '../modules/charges/providers/charges.provider.js';
+import { DepreciationCategoriesProvider } from '../modules/depreciation/providers/depreciation-categories.provider.js';
+import { DepreciationDisposalsProvider } from '../modules/depreciation/providers/depreciation-disposals.provider.js';
+import { DepreciationProvider } from '../modules/depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../modules/documents/providers/documents.provider.js';
 import { CryptoExchangeProvider } from '../modules/exchange-rates/providers/crypto-exchange.provider.js';
 import { ExchangeProvider } from '../modules/exchange-rates/providers/exchange.provider.js';
@@ -23,6 +26,7 @@ import { BalanceCancellationProvider } from '../modules/ledger/providers/balance
 import { LedgerProvider } from '../modules/ledger/providers/ledger.provider.js';
 import { UnbalancedBusinessesProvider } from '../modules/ledger/providers/unbalanced-businesses.provider.js';
 import { MiscExpensesProvider } from '../modules/misc-expenses/providers/misc-expenses.provider.js';
+import { ProviderCredentialsProvider } from '../modules/provider-credentials/providers/provider-credentials.provider.js';
 import { TransactionsProvider } from '../modules/transactions/providers/transactions.provider.js';
 import { VatProvider } from '../modules/vat/providers/vat.provider.js';
 
@@ -130,6 +134,12 @@ export function createLedgerTestContext(options: {
         return new BalanceCancellationProvider(tenantAwareDB);
       case MiscExpensesProvider:
         return new MiscExpensesProvider(tenantAwareDB, adminContextProvider);
+      case DepreciationDisposalsProvider:
+        return new DepreciationDisposalsProvider(tenantAwareDB, adminContextProvider);
+      case DepreciationProvider:
+        return new DepreciationProvider(tenantAwareDB, adminContextProvider);
+      case DepreciationCategoriesProvider:
+        return new DepreciationCategoriesProvider(dbProvider);
       case DocumentsProvider:
         return new DocumentsProvider(tenantAwareDB, adminContextProvider);
       case TransactionsProvider:
@@ -191,6 +201,14 @@ export function createLedgerTestContext(options: {
       }
       case ChargeSpreadProvider:
         return new ChargeSpreadProvider(tenantAwareDB, adminContextProvider);
+      case ProviderCredentialsProvider: {
+        // Ledger generation only reads which business represents an integrated provider (Deel).
+        // The ledger tests set up no integrations, so the default Deel business applies.
+        const providerCredentialsStub: Pick<ProviderCredentialsProvider, 'getProviderStatuses'> = {
+          getProviderStatuses: async () => [],
+        };
+        return providerCredentialsStub as unknown as ProviderCredentialsProvider;
+      }
       default:
         throw new Error(
           `Unsupported provider requested by injector: ${

@@ -6,6 +6,12 @@ export default gql`
     chargesByIDs(chargeIDs: [UUID!]!): [Charge!]! @requiresAuth
     allCharges(filters: ChargeFilter, page: Int = 0, limit: Int = 999999): PaginatedCharges!
       @requiresAuth
+    " the charges that match the filters, as a cursor connection: ask for the first rows, then for the rows after the last cursor received (at most 500 rows per request) "
+    charges(filters: ChargeFilter, first: Int = 30, after: String): ChargeConnection! @requiresAuth
+    " one object by its id, whatever its type; charges are the only objects that can be fetched this way today, and any other id, or a charge outside the read scope, gives null "
+    node(id: ID!): Node @requiresAuth
+    " several objects by id, in the order asked; null where node would give null "
+    nodes(ids: [ID!]!): [Node]! @requiresAuth
     chargesWithMissingRequiredInfo(
       filters: ChargeFilter
       page: Int = 0
@@ -20,6 +26,10 @@ export default gql`
     batchUpdateCharges(chargeIds: [UUID!]!, fields: UpdateChargeInput!): BatchUpdateChargesResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " set each listed charge's own description and/or type in one call (up to 500 charges) "
+    updateChargesFields(updates: [ChargeFieldsUpdateInput!]!): BatchUpdateChargesResult!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
     mergeCharges(
       baseChargeID: UUID!
       chargeIdsToMerge: [UUID!]!
@@ -31,8 +41,8 @@ export default gql`
   }
 
   " represent a complex type for grouped charge with ledger info, bank/card transactions and documents "
-  interface Charge {
-    id: UUID!
+  interface Charge implements Node {
+    id: ID!
     " owning business (financial entity) of this charge "
     ownerId: UUID!
     " calculated field based on the actual ledger records, optional because not all charges has VAT "
@@ -72,8 +82,8 @@ export default gql`
   }
 
   " common charge "
-  type CommonCharge implements Charge {
-    id: UUID!
+  type CommonCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -95,8 +105,8 @@ export default gql`
   }
 
   " charge with conversion transactions "
-  type ConversionCharge implements Charge {
-    id: UUID!
+  type ConversionCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -118,8 +128,8 @@ export default gql`
   }
 
   " charge with conversion transactions "
-  type SalaryCharge implements Charge {
-    id: UUID!
+  type SalaryCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -141,8 +151,8 @@ export default gql`
   }
 
   " charge of internal transfer "
-  type InternalTransferCharge implements Charge {
-    id: UUID!
+  type InternalTransferCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -164,8 +174,8 @@ export default gql`
   }
 
   " charge of dividends "
-  type DividendCharge implements Charge {
-    id: UUID!
+  type DividendCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -187,8 +197,8 @@ export default gql`
   }
 
   " charge of dividends "
-  type BusinessTripCharge implements Charge {
-    id: UUID!
+  type BusinessTripCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -210,8 +220,8 @@ export default gql`
   }
 
   " charge of monthly VAT payment "
-  type MonthlyVatCharge implements Charge {
-    id: UUID!
+  type MonthlyVatCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -233,8 +243,8 @@ export default gql`
   }
 
   " charge of bank deposits "
-  type BankDepositCharge implements Charge {
-    id: UUID!
+  type BankDepositCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -256,8 +266,8 @@ export default gql`
   }
 
   " charge of foreign securities "
-  type ForeignSecuritiesCharge implements Charge {
-    id: UUID!
+  type ForeignSecuritiesCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -279,8 +289,8 @@ export default gql`
   }
 
   " charge of creditcard over bank account "
-  type CreditcardBankCharge implements Charge {
-    id: UUID!
+  type CreditcardBankCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -332,7 +342,7 @@ export default gql`
     byFinancialAccounts: [UUID!]
     " Exclude charges related to any of these financial accounts "
     excludedFinancialAccounts: [UUID!]
-    " Include only charges including specific business "
+    " Include only charges that reference any of these financial entities (a business or a tax category), whether through its transactions, documents, ledger records or misc expenses. It does not match the charge's owner, nor the charge's own assigned tax category (charges.tax_category_id) "
     byBusinesses: [UUID!]
     " Exclude charges including any of these businesses "
     excludedBusinesses: [UUID!]
@@ -352,6 +362,8 @@ export default gql`
     byBusinessTrips: [UUID!]
     " Include only charges with a missing counterparty: a transaction without a business, or a document without a creditor / debtor "
     withMissingCounterparty: Boolean
+    " Include only charges with the 'Invoice-Payment currency difference' switch on: main documents in one currency, paid by main transactions in another "
+    withInvoicePaymentCurrencyDiff: Boolean
     accountantStatus: [AccountantStatus!]
   }
 
@@ -381,6 +393,21 @@ export default gql`
     pageInfo: PageInfo!
   }
 
+  " a window on the charges that match a filter, in the order the filter sorts them "
+  type ChargeConnection {
+    edges: [ChargeEdge!]!
+    pageInfo: ConnectionPageInfo!
+    " how many charges match the filter, in this window or not "
+    totalCount: Int!
+  }
+
+  " a charge and its place in a ChargeConnection "
+  type ChargeEdge {
+    " pass as after to get the charges that follow this one "
+    cursor: String!
+    node: Charge!
+  }
+
   " input variables for updateCharge "
   input UpdateChargeInput {
     type: ChargeType
@@ -393,6 +420,14 @@ export default gql`
     yearsOfRelevance: [YearOfRelevanceInput!]
     optionalVAT: Boolean
     optionalDocuments: Boolean
+  }
+
+  " one charge's new values for updateChargesFields; an omitted or null field is left as it is "
+  input ChargeFieldsUpdateInput {
+    chargeId: UUID!
+    " user custom description "
+    userDescription: String
+    type: ChargeType
   }
 
   " input variables for charge spread "

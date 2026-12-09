@@ -2,11 +2,13 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { mergeChargesExecutor } from '../../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { syncDeelDocuments } from '../../../deel/helpers/sync-deel-documents.helper.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   autoLinkCreditCardStatements,
@@ -14,8 +16,11 @@ import {
   type AutoLinkOutcome,
 } from '../../../transactions/helpers/link-creditcard-statements.helper.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
+import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../../providers/manual-automations.provider.js';
 import type { IGetReferenceMergeCandidatesResult } from '../../types.js';
+import { addressFingerprint } from '../business-details-from-transfer-order.helper.js';
+import { loadDeelPaymentMergeCandidates } from '../load-deel-payment-candidates.helper.js';
 import {
   buildMergedChargeSnapshots,
   runManualAutomations,
@@ -44,6 +49,21 @@ function linkingRun(
     return { linkedCount: linked.length, errors: [], ...outcome };
   })();
 }
+
+vi.mock('../load-deel-payment-candidates.helper.js', () => ({
+  loadDeelPaymentMergeCandidates: vi.fn(),
+}));
+
+/** Whether the code runs inside the mocked transaction scope, to check what runs in it */
+let inTransaction = false;
+const transaction = vi.fn(async <T>(fn: (client: unknown) => Promise<T>): Promise<T> => {
+  inTransaction = true;
+  try {
+    return await fn({});
+  } finally {
+    inTransaction = false;
+  }
+});
 
 function buildCharge(
   id: string,
@@ -102,17 +122,40 @@ function buildCandidate(
 type ManualAutomationsProviderMock = {
   flagForeignFeeTransactions: ReturnType<typeof vi.fn>;
   getReferenceMergeCandidates: ReturnType<typeof vi.fn>;
+  /** No SWIFT charges to merge when left out */
+  getSwiftMergeCandidates?: ReturnType<typeof vi.fn>;
+  /** No transfers naming invoices when left out */
+  getTransferOrdersForDocumentMatch?: ReturnType<typeof vi.fn>;
+  getUnpaidDocumentsForTransferMatch?: ReturnType<typeof vi.fn>;
   calculateCreditcardDebitDate: ReturnType<typeof vi.fn>;
+  /** No ignored bank addresses when left out */
+  getAddressSuggestionDismissals?: ReturnType<typeof vi.fn>;
 };
 
 function buildInjector(
   manualAutomationsProvider: ManualAutomationsProviderMock,
   charges: IGetChargesByIdsResult[],
-  { deelCredentials = null }: { deelCredentials?: { apiToken: string } | null } = {},
+  {
+    deelCredentials = null,
+    transferOrders = {},
+  }: {
+    deelCredentials?: { apiToken: string } | null;
+    /** Replaces methods of the transfer orders provider, which otherwise has nothing to work on */
+    transferOrders?: Record<string, unknown>;
+  } = {},
 ) {
   const providers = new Map<unknown, unknown>([
     [ProviderCredentialsProvider, { getDeelCredentials: async () => deelCredentials }],
-    [ManualAutomationsProvider, manualAutomationsProvider],
+    [
+      ManualAutomationsProvider,
+      {
+        getSwiftMergeCandidates: vi.fn().mockResolvedValue([]),
+        getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([]),
+        getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([]),
+        getAddressSuggestionDismissals: vi.fn().mockResolvedValue(new Map()),
+        ...manualAutomationsProvider,
+      },
+    ],
     [
       AdminContextProvider,
       {
@@ -132,6 +175,19 @@ function buildInjector(
       },
     ],
     [TransactionsProvider, { transactionByIdLoader: { clear: vi.fn() } }],
+    // No transfer orders to work on: the two transfer order steps succeed without changes
+    [
+      TransferOrdersProvider,
+      {
+        linkTransferOrdersToTransactions: vi.fn().mockResolvedValue([]),
+        fillSavedBeneficiaryBusinessesFromHistory: vi.fn().mockResolvedValue([]),
+        getUnassignedLinkedTransferOrders: vi.fn().mockResolvedValue([]),
+        getBusinessEnrichmentCandidates: vi.fn().mockResolvedValue([]),
+        ...transferOrders,
+      },
+    ],
+    [BusinessesProvider, { invalidateBusinessById: vi.fn() }],
+    [TenantAwareDBClient, { transaction }],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
@@ -192,10 +248,14 @@ describe('runManualAutomations', () => {
   beforeEach(() => {
     vi.mocked(mergeChargesExecutor).mockReset().mockResolvedValue(undefined);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
-    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [] });
+    vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [] });
+    vi.mocked(loadDeelPaymentMergeCandidates)
+      .mockReset()
+      .mockResolvedValue({ receipts: [], transfers: [], transferTransactions: [] });
     vi.mocked(autoLinkCreditCardStatements)
       .mockReset()
       .mockImplementation(() => linkingRun([]));
+    transaction.mockClear();
   });
 
   it('streams every change and a status per step', async () => {
@@ -219,6 +279,7 @@ describe('runManualAutomations', () => {
     const deelCharge = buildCharge('deel-charge');
     vi.mocked(syncDeelDocuments).mockResolvedValue({
       charges: [{ charge: deelCharge, isNew: true, invoiceCount: 2 }],
+      bookingIssues: [],
     });
     const linkedStatement = {
       cardAccountId: 'card-1',
@@ -241,12 +302,22 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:SUCCEEDED',
       'MERGE_CHARGES_BY_REFERENCE:RUNNING',
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
+      'MERGE_SWIFT_CHARGES:RUNNING',
+      'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SUCCEEDED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'LINK_CREDITCARD_STATEMENTS:RUNNING',
       'LINK_CREDITCARD_STATEMENTS:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:SUCCEEDED',
+      'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
+      'MERGE_DEEL_PAYMENT_CHARGES:SUCCEEDED',
     ]);
     expect(events.filter(event => event.__typename !== 'ManualAutomationStepStatus')).toEqual([
       { __typename: 'ForeignFeeTransactionFlagged', transaction: 'fee-1' },
@@ -272,13 +343,16 @@ describe('runManualAutomations', () => {
       ownerId: 'owner-1',
       creditCardBusinessIds: ['issuer-1'],
     });
-    // linking step status, then the Deel step's RUNNING, synced charge and SUCCEEDED
-    expect(events.at(-4)).toMatchObject({
+    // linking step status, then the Deel step's RUNNING, synced charge and SUCCEEDED, then the
+    // Deel payments step's RUNNING and SUCCEEDED
+    expect(events.at(-6)).toMatchObject({
       step: 'LINK_CREDITCARD_STATEMENTS',
       affectedCount: 1,
       errors: null,
     });
-    expect(events.at(-1)).toMatchObject({ affectedCount: 1, errors: null });
+    expect(events.at(-3)).toMatchObject({ affectedCount: 1, errors: null });
+    expect(events.at(-1)).toMatchObject({ affectedCount: 0, errors: null });
+    expect(loadDeelPaymentMergeCandidates).toHaveBeenCalledWith(injector, 'owner-1');
   });
 
   it('skips the remaining steps once a step fails', async () => {
@@ -297,9 +371,14 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:RUNNING',
       'FLAG_FOREIGN_FEES:FAILED',
       'MERGE_CHARGES_BY_REFERENCE:SKIPPED',
+      'MERGE_SWIFT_CHARGES:SKIPPED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SKIPPED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SKIPPED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SKIPPED',
       'FILL_CREDITCARD_DEBIT_DATES:SKIPPED',
       'LINK_CREDITCARD_STATEMENTS:SKIPPED',
       'FETCH_DEEL_DOCUMENTS:SKIPPED',
+      'MERGE_DEEL_PAYMENT_CHARGES:SKIPPED',
     ]);
     expect(events[1]).toMatchObject({ errors: ['DB is down'] });
     expect(syncDeelDocuments).not.toHaveBeenCalled();
@@ -317,12 +396,53 @@ describe('runManualAutomations', () => {
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
 
-    expect(statuses(events).slice(-2)).toEqual([
+    expect(statuses(events).slice(-4)).toEqual([
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:NOT_CONFIGURED',
+      'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
+      'MERGE_DEEL_PAYMENT_CHARGES:NOT_CONFIGURED',
     ]);
+    expect(events.at(-3)).toMatchObject({ affectedCount: 0, errors: null });
     expect(events.at(-1)).toMatchObject({ affectedCount: 0, errors: null });
     expect(syncDeelDocuments).not.toHaveBeenCalled();
+    expect(loadDeelPaymentMergeCandidates).not.toHaveBeenCalled();
+  });
+
+  it('completes the Deel step with errors for the credits it could not book', async () => {
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      [],
+      { deelCredentials: { apiToken: 'token' } },
+    );
+    const deelCharge = buildCharge('deel-charge');
+    const issue =
+      'REC-0001: prepaid credits used not booked: they were held in EUR, but the receipt is paid in USD';
+    vi.mocked(syncDeelDocuments).mockResolvedValue({
+      charges: [{ charge: deelCharge, isNew: true, invoiceCount: 1 }],
+      bookingIssues: [issue],
+    });
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(statuses(events).slice(-4)).toEqual([
+      'FETCH_DEEL_DOCUMENTS:RUNNING',
+      'FETCH_DEEL_DOCUMENTS:COMPLETED_WITH_ERRORS',
+      // credits left to book by hand do not fail the pull, so its receipts are still matched
+      'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
+      'MERGE_DEEL_PAYMENT_CHARGES:SUCCEEDED',
+    ]);
+    expect(
+      events.find(
+        event =>
+          event.__typename === 'ManualAutomationStepStatus' &&
+          event.step === 'FETCH_DEEL_DOCUMENTS' &&
+          event.state === 'COMPLETED_WITH_ERRORS',
+      ),
+    ).toMatchObject({ affectedCount: 1, errors: [issue] });
   });
 
   it('reports the underlying cause when the Deel step fails', async () => {
@@ -348,14 +468,23 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:SUCCEEDED',
       'MERGE_CHARGES_BY_REFERENCE:RUNNING',
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
+      'MERGE_SWIFT_CHARGES:RUNNING',
+      'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SUCCEEDED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'LINK_CREDITCARD_STATEMENTS:RUNNING',
       'LINK_CREDITCARD_STATEMENTS:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:FAILED',
+      'MERGE_DEEL_PAYMENT_CHARGES:SKIPPED',
     ]);
-    expect(events.at(-1)).toMatchObject({
+    expect(events.at(-2)).toMatchObject({
       errors: ['Error fetching Deel invoices: Deel contract ID [c-1] not found in DB'],
     });
   });
@@ -396,7 +525,7 @@ describe('runManualAutomations', () => {
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
 
-    expect(events.at(-1)).toMatchObject({ state: 'FAILED', errors: [expected] });
+    expect(events.at(-2)).toMatchObject({ state: 'FAILED', errors: [expected] });
   });
 
   it('still reports a merge whose accountant-review flagging failed', async () => {
@@ -464,17 +593,466 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:SUCCEEDED',
       'MERGE_CHARGES_BY_REFERENCE:RUNNING',
       'MERGE_CHARGES_BY_REFERENCE:COMPLETED_WITH_ERRORS',
+      'MERGE_SWIFT_CHARGES:RUNNING',
+      'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
+      'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
+      'MERGE_TRANSFER_ORDER_DOCUMENTS:SUCCEEDED',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:RUNNING',
+      'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
       'LINK_CREDITCARD_STATEMENTS:RUNNING',
       'LINK_CREDITCARD_STATEMENTS:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:NOT_CONFIGURED',
+      'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
+      'MERGE_DEEL_PAYMENT_CHARGES:NOT_CONFIGURED',
     ]);
     expect(events[3]).toMatchObject({
       affectedCount: 0,
       errors: ['Failed to merge reference "REF-1" into charge ID=charge-a: locked'],
     });
+  });
+
+  it('merges a SWIFT fee charge into its transfer charge', async () => {
+    const charges = [buildCharge('transfer'), buildCharge('swift')];
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        getSwiftMergeCandidates: vi.fn().mockResolvedValue([
+          {
+            id: 'fee',
+            charge_id: 'swift',
+            amount: '-7.50',
+            currency: 'USD',
+            event_date: '2026-11-16',
+            source_description: 'Swift Fee: ACME',
+            swift_reference: 'SWIFT-REF',
+            transfer_charge_id: 'transfer',
+            amount_match: true,
+            name_match: true,
+          },
+        ]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      charges,
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(mergeChargesExecutor).toHaveBeenCalledWith(['swift'], 'transfer', injector);
+    expect(events).toContainEqual({
+      __typename: 'ChargesMergedByReference',
+      reference: 'SWIFT-REF',
+      baseCharge: charges[0],
+      mergedCharges: [
+        {
+          id: 'swift',
+          description: 'Swift Fee: ACME',
+          date: '2026-11-16',
+          amount: expect.objectContaining({ raw: -7.5, currency: 'USD' }),
+        },
+      ],
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ step: 'MERGE_SWIFT_CHARGES', state: 'SUCCEEDED', affectedCount: 1 }),
+    );
+  });
+
+  it('merges the invoice a bank transfer names into the transfer charge', async () => {
+    const charges = [buildCharge('transfer'), buildCharge('invoice')];
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+        getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([
+          {
+            order_id: 'order',
+            charge_id: 'transfer',
+            business_id: 'supplier',
+            amount: '1500.00',
+            currency: 'EUR',
+            reference: 'Invoice EX-100',
+            payment_details: null,
+          },
+        ]),
+        getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([
+          {
+            id: 'document',
+            charge_id: 'invoice',
+            serial_number: 'EX-100',
+            creditor_id: 'supplier',
+            total_amount: 1500,
+            currency_code: 'EUR',
+            document_date: '2026-11-01',
+          },
+        ]),
+      },
+      charges,
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(mergeChargesExecutor).toHaveBeenCalledWith(['invoice'], 'transfer', injector);
+    expect(events).toContainEqual({
+      __typename: 'ChargesMergedByReference',
+      reference: 'EX-100',
+      baseCharge: charges[0],
+      mergedCharges: [
+        {
+          id: 'invoice',
+          description: 'Document EX-100',
+          date: '2026-11-01',
+          amount: expect.objectContaining({ raw: -1500, currency: 'EUR' }),
+        },
+      ],
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        step: 'MERGE_TRANSFER_ORDER_DOCUMENTS',
+        state: 'SUCCEEDED',
+        affectedCount: 1,
+      }),
+    );
+  });
+
+  describe('Deel payment charges', () => {
+    const deelReceipt = {
+      chargeId: 'receipt-charge',
+      paymentId: 'payment-1',
+      currency: 'USD',
+      totalCents: 250_000,
+      date: '2026-04-01' as const,
+    };
+    const deelTransfer = {
+      chargeId: 'transfer-charge',
+      transactionId: 'transfer',
+      currency: 'USD',
+      amountCents: -250_000,
+      date: '2026-04-03' as const,
+    };
+    const transferTransactions = [
+      buildCandidate('transfer', 'transfer-charge', {
+        amount: '-2500.00',
+        currency: 'USD',
+        event_date: '2026-04-03',
+        source_description: 'Transfer to payroll provider',
+      }),
+    ];
+
+    function buildDeelInjector(charges: IGetChargesByIdsResult[]) {
+      return buildInjector(
+        {
+          flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+          getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+          calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+        },
+        charges,
+        { deelCredentials: { apiToken: 'token' } },
+      );
+    }
+
+    function deelStepStatus(events: ManualAutomationEventProto[]) {
+      return events.findLast(
+        event =>
+          event.__typename === 'ManualAutomationStepStatus' &&
+          event.step === 'MERGE_DEEL_PAYMENT_CHARGES',
+      );
+    }
+
+    it('merges the bank transfer charge into the Deel payment charge, in one transaction', async () => {
+      const charges = [
+        buildCharge('receipt-charge', { accountant_status: 'APPROVED' }),
+        buildCharge('transfer-charge'),
+      ];
+      const degradedReceiptCharge = { ...charges[0], accountant_status: 'PENDING' as const };
+      const injector = buildDeelInjector(charges);
+      vi.mocked(loadDeelPaymentMergeCandidates).mockResolvedValue({
+        receipts: [deelReceipt],
+        transfers: [deelTransfer],
+        transferTransactions,
+      });
+      const ranInTransaction: string[] = [];
+      vi.mocked(mergeChargesExecutor).mockImplementation(async () => {
+        if (inTransaction) ranInTransaction.push('merge');
+      });
+      vi.mocked(degradeChargesAccountantApproval).mockImplementation(async () => {
+        if (inTransaction) ranInTransaction.push('degrade');
+        return new Map([['receipt-charge', degradedReceiptCharge]]);
+      });
+
+      const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(ranInTransaction).toEqual(['merge', 'degrade']);
+      expect(mergeChargesExecutor).toHaveBeenCalledWith(
+        ['transfer-charge'],
+        'receipt-charge',
+        injector,
+      );
+      expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [
+        'receipt-charge',
+        'transfer-charge',
+      ]);
+      expect(events).toContainEqual({
+        __typename: 'ChargesMergedByReference',
+        reference: 'payment-1',
+        baseCharge: degradedReceiptCharge,
+        mergedCharges: [
+          {
+            id: 'transfer-charge',
+            description: 'Transfer to payroll provider',
+            date: '2026-04-03',
+            amount: expect.objectContaining({ raw: -2500, currency: 'USD' }),
+          },
+        ],
+      });
+      expect(deelStepStatus(events)).toMatchObject({
+        state: 'SUCCEEDED',
+        affectedCount: 1,
+        errors: null,
+      });
+    });
+
+    it('reports an ambiguous Deel payment and merges nothing', async () => {
+      const injector = buildDeelInjector([]);
+      vi.mocked(loadDeelPaymentMergeCandidates).mockResolvedValue({
+        receipts: [deelReceipt],
+        transfers: [deelTransfer, { ...deelTransfer, chargeId: 'other-transfer-charge' }],
+        transferTransactions,
+      });
+
+      const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(mergeChargesExecutor).not.toHaveBeenCalled();
+      expect(deelStepStatus(events)).toMatchObject({
+        state: 'COMPLETED_WITH_ERRORS',
+        affectedCount: 0,
+        errors: [
+          'Skipping Deel payment "payment-1" (charge ID=receipt-charge): 2 bank transfers match it (charge IDs transfer-charge, other-transfer-charge); merge the right one by hand',
+        ],
+      });
+    });
+
+    it('reports a Deel payment merge as failed when its re-flagging fails, as both roll back', async () => {
+      vi.mocked(degradeChargesAccountantApproval).mockRejectedValue(new Error('no permission'));
+      const injector = buildDeelInjector([
+        buildCharge('receipt-charge'),
+        buildCharge('transfer-charge'),
+      ]);
+      vi.mocked(loadDeelPaymentMergeCandidates).mockResolvedValue({
+        receipts: [deelReceipt],
+        transfers: [deelTransfer],
+        transferTransactions,
+      });
+
+      const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(events.some(event => event.__typename === 'ChargesMergedByReference')).toBe(false);
+      expect(deelStepStatus(events)).toMatchObject({
+        state: 'COMPLETED_WITH_ERRORS',
+        affectedCount: 0,
+        errors: [
+          'Failed to merge reference "payment-1" into charge ID=receipt-charge: no permission',
+        ],
+      });
+    });
+  });
+
+  it('fills empty addresses and placeholder countries, and only proposes the rest', async () => {
+    const order = {
+      beneficiary_street: 'MARKET ST',
+      beneficiary_building_number: '00575',
+      beneficiary_city: 'SAN FRANCISCO',
+      beneficiary_zip_code: '94105',
+      beneficiary_country: 'UNITED STATES',
+      beneficiary_country_code: 'USA',
+    };
+    const candidates = [
+      // nothing typed yet: filled, country included, read from the bank's name for it
+      {
+        business_id: 'empty',
+        order_id: 'order-1',
+        owner_id: 'owner-1',
+        ...order,
+        beneficiary_country_code: null,
+        business_address: null,
+        business_city: null,
+        business_zip_code: null,
+        business_country: 'GAB',
+      },
+      // a typed address that differs: the placeholder country is replaced, the address proposed
+      {
+        business_id: 'typed',
+        order_id: 'order-2',
+        owner_id: 'owner-1',
+        ...order,
+        business_address: '1 Other Rd',
+        business_city: 'Oakland',
+        business_zip_code: null,
+        business_country: 'GAB',
+      },
+      // the same address in other words, but a real country that differs: only proposed
+      {
+        business_id: 'country',
+        order_id: 'order-3',
+        owner_id: 'owner-1',
+        ...order,
+        business_address: '575 Market St.',
+        business_city: 'San Francisco',
+        business_zip_code: '94105',
+        business_country: 'ISR',
+      },
+      // already the bank's details: nothing at all
+      {
+        business_id: 'same',
+        order_id: 'order-4',
+        owner_id: 'owner-1',
+        ...order,
+        business_address: 'Market St 575',
+        business_city: 'San Francisco',
+        business_zip_code: '94105',
+        business_country: 'USA',
+      },
+    ];
+    const fillBusinessDetailsFromTransferOrder = vi.fn(
+      async (params: { businessId: string; address: string | null; city: string | null; zipCode: string | null; country: string | null }) => {
+        const candidate = candidates.find(c => c.business_id === params.businessId)!;
+        return {
+          id: params.businessId,
+          address: candidate.business_address ?? params.address,
+          city: candidate.business_city ?? params.city,
+          zip_code: candidate.business_zip_code ?? params.zipCode,
+          country: candidate.business_country === 'GAB' ? (params.country ?? 'GAB') : candidate.business_country,
+        };
+      },
+    );
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      [],
+      {
+        transferOrders: {
+          getBusinessEnrichmentCandidates: vi.fn().mockResolvedValue(candidates),
+          fillBusinessDetailsFromTransferOrder,
+        },
+      },
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(fillBusinessDetailsFromTransferOrder.mock.calls.map(([params]) => params)).toEqual([
+      {
+        businessId: 'empty',
+        paddedAddress: null,
+        address: 'MARKET ST 575',
+        city: 'SAN FRANCISCO',
+        zipCode: '94105',
+        country: 'USA',
+      },
+      {
+        businessId: 'typed',
+        paddedAddress: null,
+        address: null,
+        city: null,
+        zipCode: null,
+        country: 'USA',
+      },
+    ]);
+    expect(events.filter(event => event.__typename === 'BusinessDetailsOverrideProposed')).toEqual([
+      {
+        __typename: 'BusinessDetailsOverrideProposed',
+        business: 'typed',
+        ownerId: 'owner-1',
+        current: { address: '1 Other Rd', city: 'Oakland', zipCode: null, country: 'USA' },
+        proposed: {
+          address: 'MARKET ST 575',
+          city: 'SAN FRANCISCO',
+          zipCode: '94105',
+          country: 'USA',
+        },
+      },
+      {
+        __typename: 'BusinessDetailsOverrideProposed',
+        business: 'country',
+        ownerId: 'owner-1',
+        current: {
+          address: '575 Market St.',
+          city: 'San Francisco',
+          zipCode: '94105',
+          country: 'ISR',
+        },
+        proposed: {
+          address: 'MARKET ST 575',
+          city: 'SAN FRANCISCO',
+          zipCode: '94105',
+          country: 'USA',
+        },
+      },
+    ]);
+    // proposals change nothing, so only the two fills count
+    expect(
+      events.find(
+        event =>
+          event.__typename === 'ManualAutomationStepStatus' &&
+          event.step === 'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS' &&
+          event.state === 'SUCCEEDED',
+      ),
+    ).toMatchObject({ affectedCount: 2 });
+  });
+
+  it('does not offer a bank address a person ignored for the business', async () => {
+    const candidate = {
+      business_id: 'typed',
+      order_id: 'order-1',
+      owner_id: 'owner-1',
+      beneficiary_street: 'MARKET ST',
+      beneficiary_building_number: '00575',
+      beneficiary_city: 'SAN FRANCISCO',
+      beneficiary_zip_code: '94105',
+      beneficiary_country: 'UNITED STATES',
+      beneficiary_country_code: 'USA',
+      business_address: '1 Other Rd',
+      business_city: 'Oakland',
+      business_zip_code: null,
+      business_country: 'USA',
+    };
+    const ignoredFingerprint = addressFingerprint({
+      address: 'Market St 575',
+      city: 'San Francisco',
+      zipCode: '94105',
+      country: 'USA',
+    });
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+        getAddressSuggestionDismissals: vi
+          .fn()
+          .mockResolvedValue(new Map([['typed', new Set([ignoredFingerprint])]])),
+      },
+      [],
+      {
+        transferOrders: {
+          getBusinessEnrichmentCandidates: vi.fn().mockResolvedValue([candidate]),
+          fillBusinessDetailsFromTransferOrder: vi.fn(),
+        },
+      },
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(events.some(event => event.__typename === 'BusinessDetailsOverrideProposed')).toBe(
+      false,
+    );
   });
 
   it('reports item-level linking errors without failing the step', async () => {
@@ -493,6 +1071,6 @@ describe('runManualAutomations', () => {
     const events = await collect(runManualAutomations(injector, 'owner-1'));
 
     expect(statuses(events)).toContain('LINK_CREDITCARD_STATEMENTS:COMPLETED_WITH_ERRORS');
-    expect(statuses(events).at(-1)).toBe('FETCH_DEEL_DOCUMENTS:NOT_CONFIGURED');
+    expect(statuses(events).at(-1)).toBe('MERGE_DEEL_PAYMENT_CHARGES:NOT_CONFIGURED');
   });
 });

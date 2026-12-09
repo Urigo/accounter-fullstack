@@ -14,23 +14,50 @@ import {
 import { Form } from '../../ui/form.js';
 import { ModifyTaxCategoryFields } from '../forms/modify-tax-category-fields.js';
 
+export type CreatedTaxCategory = { id: string; name: string };
+
+type InsertTaxCategoryProps = {
+  onAdd?: (taxCategoryId: string, taxCategory: CreatedTaxCategory) => void;
+  /** Pre-fills the name field, e.g. with the search text of a tax category select */
+  defaultName?: string;
+  /** Controls the dialog from outside. Without it the dialog keeps its own state. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Renders the "Add Tax Category" trigger button. Defaults to true. */
+  showTrigger?: boolean;
+};
+
 export function InsertTaxCategory({
   onAdd,
-}: {
-  onAdd?: (taxCategoryId: string) => void;
-}): ReactElement {
-  const [open, setOpen] = useState(false);
+  defaultName,
+  open: controlledOpen,
+  onOpenChange,
+  showTrigger = true,
+}: InsertTaxCategoryProps): ReactElement {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>Add Tax Category</Button>
-      </DialogTrigger>
-      <DialogContent className="w-[90vw] max-w-screen-md">
+      {showTrigger && (
+        <DialogTrigger asChild>
+          <Button>Add Tax Category</Button>
+        </DialogTrigger>
+      )}
+      {/* The dialog may be opened from inside other clickable rows or forms: keep its events in. */}
+      <DialogContent className="w-[90vw] max-w-screen-md" onClick={e => e.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>Add New Tax Category</DialogTitle>
         </DialogHeader>
-        <CreateTaxCategoryForm close={() => setOpen(false)} onAdd={onAdd} />
+        <CreateTaxCategoryForm
+          close={() => setOpen(false)}
+          onAdd={onAdd}
+          defaultName={defaultName}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -38,11 +65,19 @@ export function InsertTaxCategory({
 
 type CreateTaxCategoryFormProps = {
   close: () => void;
-  onAdd?: (taxCategoryId: string) => void;
+  onAdd?: (taxCategoryId: string, taxCategory: CreatedTaxCategory) => void;
+  defaultName?: string;
 };
 
-function CreateTaxCategoryForm({ close, onAdd }: CreateTaxCategoryFormProps): ReactElement {
-  const formManager = useForm<InsertTaxCategoryInput>({});
+function CreateTaxCategoryForm({
+  close,
+  onAdd,
+  defaultName,
+}: CreateTaxCategoryFormProps): ReactElement {
+  // The dialog content unmounts on close, so the default name is read afresh on every open.
+  const formManager = useForm<InsertTaxCategoryInput>({
+    defaultValues: defaultName ? { name: defaultName } : {},
+  });
   const { handleSubmit } = formManager;
   const [fetching, setFetching] = useState(false);
 
@@ -54,7 +89,7 @@ function CreateTaxCategoryForm({ close, onAdd }: CreateTaxCategoryFormProps): Re
     data.sortCode &&= parseInt(data.sortCode.toString());
     insertTaxCategory({ fields: data }).then(res => {
       if (res?.id) {
-        onAdd?.(res.id);
+        onAdd?.(res.id, res);
         close();
       }
     });
@@ -62,7 +97,14 @@ function CreateTaxCategoryForm({ close, onAdd }: CreateTaxCategoryFormProps): Re
 
   return (
     <Form {...formManager}>
-      <form onSubmit={handleSubmit(onSubmit)}>
+      <form
+        onSubmit={event => {
+          // The dialog is portaled out of the DOM, but React still bubbles its submit event up the
+          // component tree, into any form the select that opened it sits in.
+          event.stopPropagation();
+          return handleSubmit(onSubmit)(event);
+        }}
+      >
         <div className="flex flex-col gap-4 my-4">
           <ModifyTaxCategoryFields
             isInsert

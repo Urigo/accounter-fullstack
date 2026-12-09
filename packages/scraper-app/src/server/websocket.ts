@@ -7,9 +7,9 @@ import {
 } from '@accounter/modern-poalim-scraper';
 import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
-import { registerDiscoveredAccounts } from './account-discovery.js';
-import { checkAccounts, type ValidatedPayload } from './check-accounts.js';
-import { filterPayload, type FilterableCreds } from './filter-payload.js';
+import { AccountsGate } from './accounts-gate.js';
+import type { ValidatedPayload } from './check-accounts.js';
+import { dropIgnored } from './filter-payload.js';
 import {
   createUploadClient,
   type ChangedTransaction,
@@ -17,24 +17,35 @@ import {
   type ScraperUploadResult,
   type UploadClient,
 } from './graphql/client.js';
+import { isAccountNotSetUp, UploadError } from './graphql/upload-error.js';
 import { appendRun, recordSessionRun } from './history.js';
+import {
+  accountsNotSetUpError,
+  combineMissingAccounts,
+  leumiAccounterCandidates,
+  refusedUploadWarning,
+  withLeumiDetails,
+} from './missing-accounts.js';
 import { OtpManager } from './otp-manager.js';
 import type { CalPayload } from './payload-schemas/cal.schema.js';
 import type { DiscountPayload } from './payload-schemas/discount.schema.js';
 import type { MaxPayload } from './payload-schemas/max.schema.js';
-import { BlockedError, ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
+import { RestatementsGate } from './restatements-gate.js';
+import { ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
 import { scrapeAmex, type MonthlyIsracardPayload as MonthlyAmexPayload } from './scrapers/amex.js';
 import { scrapeCal } from './scrapers/cal.js';
-import { scrapeCurrencyRates } from './scrapers/currency-rates.js';
 import { scrapeDiscount } from './scrapers/discount.js';
 import {
   countIsracardTransactions,
   scrapeIsracard,
   type MonthlyIsracardPayload,
 } from './scrapers/isracard.js';
+import { leumiProgressId, scrapeLeumi, type LeumiFound } from './scrapers/leumi.js';
 import { scrapeMax } from './scrapers/max.js';
 import { scrapeOtsarHahayal } from './scrapers/otsar-hahayal.js';
+import { PAYONEER_PROGRESS_KEY, scrapePayoneer } from './scrapers/payoneer.js';
 import { scrapePoalim } from './scrapers/poalim.js';
+import { createSourceGate, type FoundAccounts } from './source-gate.js';
 import { getVault, isLocked } from './vault-store.js';
 import type { Vault } from './vault.js';
 
@@ -56,6 +67,26 @@ function collectSourceRefs(vault: Vault): SourceRef[] {
     ...vault.calAccounts.map(a => ({ id: a.id, type: 'cal' as const })),
     ...vault.maxAccounts.map(a => ({ id: a.id, type: 'max' as const })),
     ...vault.otsarHahayalAccounts.map(a => ({ id: a.id, type: 'otsar-hahayal' as const })),
+    ...vault.leumiAccounts.map(a => ({ id: a.id, type: 'leumi' as const })),
+    ...vault.payoneerAccounts.map(a => ({ id: a.id, type: 'payoneer' as const })),
+  ];
+}
+
+/** A Leumi scrape's accounts and cards, as the Accounts tab lists them. */
+function leumiFoundAccounts(found: LeumiFound): FoundAccounts {
+  return [
+    {
+      sourceType: 'leumi',
+      payload: found.accounts.map(a => ({ accountNumber: a.accountNumber })),
+    },
+    ...(found.cards.length > 0
+      ? [
+          {
+            sourceType: 'leumi-credit-card' as const,
+            payload: found.cards.map(c => ({ cardLast4: c.cardLast4 })),
+          },
+        ]
+      : []),
   ];
 }
 
@@ -64,6 +95,8 @@ function buildTask(
   vault: Vault,
   emit: (msg: ServerMessage) => void,
   otpManager: OtpManager,
+  accountsGate: AccountsGate,
+  restatementsGate: RestatementsGate,
   uploadClient: UploadClient | null,
   dateFrom: Date,
   dateTo: Date,
@@ -74,6 +107,16 @@ function buildTask(
     type: src.type,
     run: async () => {
       const headless = !vault.settings.showBrowser;
+      // Checks the accounts a scrape found and holds the task while any need the user, instead
+      // of failing it. A scraper that checks before reading keeps its browser session open
+      // meanwhile, so it carries on where it stopped once they are dealt with.
+      const gate = createSourceGate({
+        gate: accountsGate,
+        sourceId: src.id,
+        sourceType: src.type,
+        emit,
+        uploadClient,
+      });
       if (src.type === 'otsar-hahayal') {
         try {
           const creds = vault.otsarHahayalAccounts.find(a => a.id === src.id);
@@ -85,10 +128,12 @@ function buildTask(
             dateTo,
             headless,
             emit,
+            gate,
           );
 
-          // Register discovered accounts and check they're approved
-          // Merge ILS and foreign accounts — both are identified by account-branch
+          // The scraper already held for these as it found them; this only catches an account
+          // that shows up in the data but was not listed. ILS and foreign accounts are both
+          // identified by account-branch.
           const foreignAccountEntries = foreignData.map(d => ({
             account: `${String(d.metadata.account)}-${d.metadata.subAccount}`,
             branch: String(d.metadata.branch),
@@ -97,57 +142,21 @@ function buildTask(
             ...ilsData.map(d => ({ account: d.account.account, branch: d.account.branch })),
             ...foreignAccountEntries,
           ];
-          await registerDiscoveredAccounts('otsar-hahayal', creds.id, [accountPayload]);
-          const check = checkAccounts('otsar-hahayal', accountPayload, getVault().accountRecords);
-          if (check.unknown.length > 0) {
-            emit({
-              type: 'task-blocked',
-              sourceId: src.id,
-              sourceType: 'otsar-hahayal',
-              unknownAccounts: check.unknown,
-            });
-            throw new BlockedError(check.unknown);
-          }
-
-          // Filter out ignored bank accounts before uploading
-          const ignoredAccountIds = new Set(check.ignored);
+          const creditCardPayload = creditCardData.map(d => ({ card: d.card }));
+          const ignored = await gate([
+            { sourceType: 'otsar-hahayal', payload: accountPayload },
+            ...(creditCardPayload.length > 0
+              ? [{ sourceType: 'otsar-hahayal-credit-card' as const, payload: creditCardPayload }]
+              : []),
+          ]);
           const acceptedIlsData = ilsData.filter(
-            d => !ignoredAccountIds.has(`${d.account.branch}-${d.account.account}`),
+            d => !ignored.has(`${d.account.branch}-${d.account.account}`),
           );
           const acceptedForeignData = foreignData.filter(
             d =>
-              !ignoredAccountIds.has(
-                `${d.metadata.branch}-${d.metadata.account}-${d.metadata.subAccount}`,
-              ),
+              !ignored.has(`${d.metadata.branch}-${d.metadata.account}-${d.metadata.subAccount}`),
           );
-
-          // Register and validate credit cards separately
-          const creditCardPayload = creditCardData.map(d => ({ card: d.card }));
-          let acceptedCreditCardData = creditCardData;
-          if (creditCardPayload.length > 0) {
-            await registerDiscoveredAccounts('otsar-hahayal-credit-card', creds.id, [
-              creditCardPayload,
-            ]);
-            const ccCheck = checkAccounts(
-              'otsar-hahayal-credit-card',
-              creditCardPayload,
-              getVault().accountRecords,
-            );
-            if (ccCheck.unknown.length > 0) {
-              emit({
-                type: 'task-blocked',
-                sourceId: src.id,
-                sourceType: 'otsar-hahayal',
-                unknownAccounts: ccCheck.unknown,
-              });
-              throw new BlockedError(ccCheck.unknown);
-            }
-            // Filter out ignored credit cards before uploading
-            const ignoredCards = new Set(ccCheck.ignored);
-            acceptedCreditCardData = creditCardData.filter(
-              d => !ignoredCards.has(d.card.maskedPan),
-            );
-          }
+          const acceptedCreditCardData = creditCardData.filter(d => !ignored.has(d.card.maskedPan));
 
           if (!uploadClient)
             return {
@@ -235,6 +244,29 @@ function buildTask(
             allIds.push(...rc.insertedIds);
             insertedTransactions.push(...(rc.insertedTransactions ?? []));
             changedTransactions.push(...(rc.changedTransactions ?? []));
+
+            // Deals the bank restated were held back (and counted as skipped): the user decides
+            // which stored transactions to rewrite. The rest stay as they are, and come back on
+            // the next scrape.
+            if (rc.pendingRestatements.length > 0) {
+              const updateIds = new Set(
+                await restatementsGate.ask({
+                  sourceId: src.id,
+                  emit,
+                  restatements: rc.pendingRestatements.map(({ id, changedFields }) => ({
+                    id,
+                    changedFields,
+                  })),
+                }),
+              );
+              const approved = rc.pendingRestatements
+                .filter(p => updateIds.has(p.id))
+                .map(p => p.restatement);
+              if (approved.length > 0) {
+                const ra = await uploadClient.applyOtsarCreditCardRestatements(approved);
+                changedTransactions.push(...(ra.changedTransactions ?? []));
+              }
+            }
           }
 
           return {
@@ -250,6 +282,249 @@ function buildTask(
         }
       }
 
+      if (src.type === 'payoneer') {
+        try {
+          const creds = vault.payoneerAccounts.find(a => a.id === src.id);
+          if (!creds) throw new Error(`Payoneer account ${src.id} not found in vault`);
+
+          // Opens a visible browser whatever `headless` says: the person signing in enters the
+          // verification code Payoneer asks for there.
+          // The account is checked right after signing in, before any activity is read.
+          const data = await scrapePayoneer(creds, dateFrom, dateTo, emit, gate);
+          const ignored = await gate([
+            { sourceType: 'payoneer', payload: [{ accountId: data.accountId }] },
+          ]);
+
+          const emptyResult = {
+            inserted: 0,
+            skipped: 0,
+            insertedIds: [],
+            insertedTransactions: [],
+            changedTransactions: [],
+          };
+          if (ignored.has(data.accountId) || !uploadClient) return emptyResult;
+
+          emit({
+            type: 'task-month-uploading',
+            sourceId: src.id,
+            month: PAYONEER_PROGRESS_KEY,
+            transactionCount: data.items.length,
+          });
+          const result =
+            data.items.length > 0 ? await uploadClient.uploadPayoneer(data) : emptyResult;
+          emit({
+            type: 'task-month-uploaded',
+            sourceId: src.id,
+            month: PAYONEER_PROGRESS_KEY,
+            inserted: result.inserted,
+            skipped: result.skipped,
+          });
+          return result;
+        } catch (err) {
+          console.error({ err }, '[task] Payoneer scrape error');
+          throw err;
+        }
+      }
+
+      if (src.type === 'leumi') {
+        try {
+          const creds = vault.leumiAccounts.find(a => a.id === src.id);
+          if (!creds) throw new Error(`Leumi account ${src.id} not found in vault`);
+
+          // Leumi lists the accounts and cards first: they are checked, here and in Accounter,
+          // before any transactions are read.
+          const { ilsData, foreignData, creditCardData } = await scrapeLeumi(
+            creds,
+            dateFrom,
+            dateTo,
+            headless,
+            emit,
+            found => gate(leumiFoundAccounts(found), leumiAccounterCandidates(found)),
+          );
+
+          // The scraper skipped what the user ignores; this catches only what it could not
+          // check before reading. The shekel account and every foreign-currency account are
+          // separate accounts at Leumi.
+          const ignored = await gate(
+            leumiFoundAccounts({
+              accounts: [
+                ...ilsData.map(d => ({
+                  accountNumber: d.accountNumber,
+                  branchNumber: d.branchNumber,
+                  kind: 'ils' as const,
+                  currency: 'ILS',
+                })),
+                ...foreignData.map(d => ({
+                  accountNumber: d.accountNumber,
+                  branchNumber: d.branchNumber,
+                  kind: 'foreign' as const,
+                  currency: null,
+                })),
+              ],
+              cards: creditCardData.map(d => ({
+                cardLast4: d.cardLast4,
+                relatedAccountNumber: d.relatedAccountNumber,
+              })),
+            }),
+          );
+          const acceptedIlsData = ilsData.filter(d => !ignored.has(d.accountNumber));
+          const acceptedForeignData = foreignData.filter(d => !ignored.has(d.accountNumber));
+          const acceptedCreditCardData = creditCardData.filter(d => !ignored.has(d.cardLast4));
+
+          if (!uploadClient)
+            return {
+              inserted: 0,
+              skipped: 0,
+              insertedIds: [],
+              insertedTransactions: [],
+              changedTransactions: [],
+            };
+
+          let totalInserted = 0;
+          let totalSkipped = 0;
+          const allIds: string[] = [];
+          const insertedTransactions: InsertedTransactionSummary[] = [];
+          const changedTransactions: ChangedTransaction[] = [];
+          const add = (r: Awaited<ReturnType<UploadClient['uploadLeumiIls']>>) => {
+            totalInserted += r.inserted;
+            totalSkipped += r.skipped;
+            allIds.push(...r.insertedIds);
+            insertedTransactions.push(...(r.insertedTransactions ?? []));
+            changedTransactions.push(...(r.changedTransactions ?? []));
+          };
+
+          // An account that isn't set up in Accounter doesn't stop the others: they are still
+          // uploaded, and the task then fails once, listing every account to fix.
+          const notSetUp: UploadError[] = [];
+          const uploadOrRefused = async <T>(upload: () => Promise<T>): Promise<T | UploadError> => {
+            try {
+              return await upload();
+            } catch (error) {
+              if (!isAccountNotSetUp(error)) throw error;
+              notSetUp.push(error);
+              return error;
+            }
+          };
+
+          for (const d of acceptedIlsData) {
+            const accountId = leumiProgressId(d.branchNumber, d.accountNumber);
+            emit({
+              type: 'task-account-txns-uploading',
+              sourceId: src.id,
+              accountId,
+              txnType: 'ils',
+              count: d.transactions.length,
+            });
+            const r = await uploadOrRefused(() => uploadClient.uploadLeumiIls([d]));
+            const refused = r instanceof UploadError;
+            emit({
+              type: 'task-account-txns-done',
+              sourceId: src.id,
+              accountId,
+              txnType: 'ils',
+              inserted: refused ? 0 : r.inserted,
+              skipped: refused ? 0 : r.skipped,
+            });
+            if (refused) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'ils',
+                message: refusedUploadWarning(r),
+              });
+            } else {
+              add(r);
+            }
+          }
+
+          for (const d of acceptedForeignData) {
+            const accountId = leumiProgressId(d.branchNumber, d.accountNumber);
+            emit({
+              type: 'task-account-txns-uploading',
+              sourceId: src.id,
+              accountId,
+              txnType: 'foreign',
+              count: d.activity.transactions.length,
+            });
+            const r = await uploadOrRefused(() => uploadClient.uploadLeumiForeign([d]));
+            const refused = r instanceof UploadError;
+            emit({
+              type: 'task-account-txns-done',
+              sourceId: src.id,
+              accountId,
+              txnType: 'foreign',
+              inserted: refused ? 0 : r.inserted,
+              skipped: refused ? 0 : r.skipped,
+            });
+            if (refused) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'foreign',
+                message: refusedUploadWarning(r),
+              });
+            } else {
+              add(r);
+            }
+          }
+
+          if (acceptedCreditCardData.length > 0) {
+            const count = acceptedCreditCardData.reduce((sum, d) => sum + d.transactions.length, 0);
+            emit({
+              type: 'task-month-uploading',
+              sourceId: src.id,
+              month: 'credit-cards',
+              transactionCount: count,
+            });
+            // One call for every card: the server refuses all of them if one isn't set up.
+            const r = await uploadOrRefused(() =>
+              uploadClient.uploadLeumiCreditCard(acceptedCreditCardData),
+            );
+            if (r instanceof UploadError) {
+              emit({
+                type: 'task-month-error',
+                sourceId: src.id,
+                month: 'credit-cards',
+                error: 'Not uploaded: a card is not set up in Accounter',
+              });
+            } else {
+              emit({
+                type: 'task-month-uploaded',
+                sourceId: src.id,
+                month: 'credit-cards',
+                inserted: r.inserted,
+                skipped: r.skipped,
+              });
+              add(r);
+            }
+          }
+
+          const result = {
+            inserted: totalInserted,
+            skipped: totalSkipped,
+            insertedIds: allIds,
+            insertedTransactions,
+            changedTransactions,
+          };
+          const missing = combineMissingAccounts(notSetUp);
+          if (missing) {
+            const error = accountsNotSetUpError(
+              withLeumiDetails(missing, { ilsData, foreignData, creditCardData }),
+            );
+            // The accounts that are set up were stored before the refused ones failed the task.
+            error.partialResult = result;
+            throw error;
+          }
+
+          return result;
+        } catch (err) {
+          console.error({ err }, '[task] Leumi scrape error');
+          throw err;
+        }
+      }
+
       if (src.type === 'poalim') {
         try {
           const creds = vault.poalimAccounts.find(a => a.id === src.id);
@@ -261,6 +536,7 @@ function buildTask(
             headless,
             otpManager,
             emit,
+            gate,
           );
 
           if (!uploadClient)
@@ -323,6 +599,15 @@ function buildTask(
               changedTransactions.push(...(r.changedTransactions ?? []));
             }
 
+            if (accountData.foreignWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'foreign',
+                message: accountData.foreignWarning,
+              });
+            }
             const foreignPayload = accountData.foreign;
             if (foreignPayload) {
               let foreignPendingCount = 0;
@@ -406,6 +691,72 @@ function buildTask(
               changedTransactions.push(...(rs.changedTransactions ?? []));
             }
 
+            // After the foreign statement upload, so each order finds its statement row and links
+            // to its transaction in the same scrape. Orders only describe those transactions: they
+            // are counted on their own and not added to the transaction totals.
+            if (accountData.transferOrdersWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                message: accountData.transferOrdersWarning,
+              });
+            }
+            // The saved beneficiaries go first and on their own: they change no transaction, and
+            // a failure to store them must not hold back the orders
+            const beneficiariesPayload = accountData.transferBeneficiaries;
+            if (beneficiariesPayload && beneficiariesPayload.beneficiariesData.length > 0) {
+              try {
+                await uploadClient.uploadPoalimTransferBeneficiaries(
+                  beneficiariesPayload,
+                  accountData.bankAccount,
+                );
+              } catch (error) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'transferOrders',
+                  message: `Saved beneficiaries could not be uploaded: ${error instanceof Error ? error.message : String(error)}`,
+                });
+              }
+            }
+            const transferOrdersPayload = accountData.transferOrders;
+            if (transferOrdersPayload && transferOrdersPayload.orders.length > 0) {
+              emit({
+                type: 'task-account-txns-uploading',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                count: transferOrdersPayload.orders.length,
+              });
+              const rto = await uploadClient.uploadPoalimTransferOrders(
+                transferOrdersPayload,
+                accountData.bankAccount,
+              );
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                inserted: rto.inserted,
+                skipped: rto.skipped,
+              });
+              changedTransactions.push(...(rto.changedTransactions ?? []));
+            } else {
+              // An account that sent no transfer abroad has nothing to upload, but its step still
+              // has to end: without a done event the cell keeps showing it as in progress
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'transferOrders',
+                inserted: 0,
+                skipped: 0,
+              });
+            }
+
             const securitiesInfoPayload = accountData.securitiesInfo;
             if (securitiesInfoPayload) {
               // Static reference rows — no TODAY/FUTURE pending filter applies.
@@ -474,6 +825,45 @@ function buildTask(
               insertedTransactions.push(...(rsectxn.insertedTransactions ?? []));
               changedTransactions.push(...(rsectxn.changedTransactions ?? []));
             }
+
+            // Emitted whether or not anything uploads: a failed fetch leaves no payload
+            // but still has to be reported.
+            if (accountData.depositTaxEventsWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'depositTaxEvents',
+                message: accountData.depositTaxEventsWarning,
+              });
+            }
+            const depositTaxEventsPayload = accountData.depositTaxEvents;
+            if (depositTaxEventsPayload) {
+              emit({
+                type: 'task-account-txns-uploading',
+                sourceId: src.id,
+                accountId,
+                txnType: 'depositTaxEvents',
+                count: depositTaxEventsPayload.savingsAndCurrentProductsTaxEvents.length,
+              });
+              const rdep = await uploadClient.uploadPoalimDepositTaxEvents(
+                depositTaxEventsPayload,
+                accountData.bankAccount,
+              );
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'depositTaxEvents',
+                inserted: rdep.inserted,
+                skipped: rdep.skipped,
+              });
+              totalInserted += rdep.inserted;
+              totalSkipped += rdep.skipped;
+              allIds.push(...rdep.insertedIds);
+              insertedTransactions.push(...(rdep.insertedTransactions ?? []));
+              changedTransactions.push(...(rdep.changedTransactions ?? []));
+            }
           }
           return {
             inserted: totalInserted,
@@ -488,6 +878,10 @@ function buildTask(
         }
       }
 
+      // Checks what each month read as soon as it is read, so an account that needs the user
+      // holds the scrape after the first month rather than failing it after the last.
+      const monthGate = (payload: ValidatedPayload) => gate([{ sourceType: src.type, payload }]);
+
       // isracard/amex return one payload per month; other scrapers return a single payload
       let isracardPayloads: (MonthlyIsracardPayload | MonthlyAmexPayload)[] | null = null;
       let payloads: ValidatedPayload[];
@@ -496,27 +890,51 @@ function buildTask(
         case 'isracard': {
           const creds = vault.isracardAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Isracard account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeIsracard(creds, dateFrom, dateTo, emit, headless);
+          isracardPayloads = await scrapeIsracard(
+            creds,
+            dateFrom,
+            dateTo,
+            emit,
+            headless,
+            monthGate,
+          );
           payloads = isracardPayloads.map(p => p.data);
           break;
         }
         case 'amex': {
           const creds = vault.amexAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Amex account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeAmex(creds, dateFrom, dateTo, emit, headless);
+          isracardPayloads = await scrapeAmex(creds, dateFrom, dateTo, emit, headless, monthGate);
           payloads = isracardPayloads.map(p => p.data);
           break;
         }
         case 'cal': {
           const creds = vault.calAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Cal account ${src.id} not found in vault`);
+          // A Cal source reads the one card its settings name, so it is checked before signing in,
+          // and an ignored card isn't read at all.
+          const calIgnored = creds.last4Digits
+            ? await monthGate([
+                { card: creds.last4Digits, month: '', transactions: [] },
+              ] satisfies CalPayload)
+            : new Set<string>();
+          if (calIgnored.has(creds.last4Digits)) {
+            emit({
+              type: 'task-account-vault-checked',
+              sourceId: src.id,
+              accountId: creds.last4Digits,
+              status: 'ignored',
+            });
+            payloads = [];
+            break;
+          }
           payloads = [await scrapeCal(creds, dateFrom, dateTo, emit, headless)];
           break;
         }
         case 'discount': {
           const creds = vault.discountAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Discount account ${src.id} not found in vault`);
-          payloads = [await scrapeDiscount(creds, dateFrom, dateTo, emit, headless)];
+          payloads = [await scrapeDiscount(creds, dateFrom, dateTo, emit, headless, monthGate)];
           break;
         }
         case 'max': {
@@ -541,46 +959,15 @@ function buildTask(
           changedTransactions: [],
         };
 
-      // Apply per-source accepted/ignored filter after validation, before account check
-      let creds: FilterableCreds | undefined;
-      switch (src.type) {
-        case 'isracard':
-          creds = vault.isracardAccounts.find(a => a.id === src.id);
-          break;
-        case 'amex':
-          creds = vault.amexAccounts.find(a => a.id === src.id);
-          break;
-        case 'cal':
-          creds = vault.calAccounts.find(a => a.id === src.id);
-          break;
-        case 'max':
-          creds = vault.maxAccounts.find(a => a.id === src.id);
-          break;
-        case 'discount':
-          creds = vault.discountAccounts.find(a => a.id === src.id);
-          break;
-      }
-
-      if (creds) {
-        payloads = payloads.map(p => filterPayload(src.type, p, creds!) as ValidatedPayload);
-        isracardPayloads &&= isracardPayloads.map((p, i) => ({
-          ...p,
-          data: payloads[i] as (typeof p)['data'],
-        }));
-      }
-
-      // Register any newly discovered accounts as pending, then re-read to avoid stale closure
-      await registerDiscoveredAccounts(src.type, src.id, payloads);
-      const check = checkAccounts(src.type, payloads[0]!, getVault().accountRecords);
-      if (check.unknown.length > 0) {
-        emit({
-          type: 'task-blocked',
-          sourceId: src.id,
-          sourceType: src.type,
-          unknownAccounts: check.unknown,
-        });
-        throw new BlockedError(check.unknown);
-      }
+      // Every month's accounts, not only the first's. Most were checked as they were read; Max
+      // reads everything in one call, so this is where it holds.
+      const ignored = await gate(payloads.map(payload => ({ sourceType: src.type, payload })));
+      // Also run with nothing ignored: Isracard and Amex drop card indexes with no card number.
+      payloads = payloads.map(p => dropIgnored(src.type, p, ignored));
+      isracardPayloads &&= isracardPayloads.map((p, i) => ({
+        ...p,
+        data: payloads[i] as (typeof p)['data'],
+      }));
 
       if (!uploadClient)
         return {
@@ -768,6 +1155,8 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
 
       const emit = (msg: ServerMessage) => send(socket, msg);
       let activeOtpManager: OtpManager | null = null;
+      let activeAccountsGate: AccountsGate | null = null;
+      let activeRestatementsGate: RestatementsGate | null = null;
 
       socket.on('message', (raw: RawData) => {
         let parsed: unknown;
@@ -803,7 +1192,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
             const sourceIds = msg.sourceIds;
             const sources = sourceIds ? allRefs.filter(s => sourceIds.includes(s.id)) : allRefs;
 
-            if (sources.length === 0 && !vault.settings.fetchBankOfIsraelRates) {
+            if (sources.length === 0) {
               send(socket, { type: 'run-error', message: 'No matching sources found' });
               break;
             }
@@ -825,48 +1214,25 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
                 );
 
             activeOtpManager = new OtpManager();
+            activeAccountsGate = new AccountsGate();
+            activeRestatementsGate = new RestatementsGate();
             const uploadClient =
               vault.settings.serverUrl && vault.settings.apiKey
                 ? createUploadClient(vault.settings.serverUrl, vault.settings.apiKey)
                 : null;
             const tasks: ScrapeTask[] = sources.map(src =>
-              buildTask(src, vault, emit, activeOtpManager!, uploadClient, runDateFrom, runDateTo),
+              buildTask(
+                src,
+                vault,
+                emit,
+                activeOtpManager!,
+                activeAccountsGate!,
+                activeRestatementsGate!,
+                uploadClient,
+                runDateFrom,
+                runDateTo,
+              ),
             );
-
-            // Append currency-rates task if enabled
-            if (vault.settings.fetchBankOfIsraelRates) {
-              tasks.push({
-                sourceId: 'currency-rates',
-                nickname: 'Currency Rates (Bank of Israel)',
-                type: 'currency-rates',
-                run: async () => {
-                  const payload = await scrapeCurrencyRates(emit, runDateFrom, runDateTo);
-                  if (!uploadClient)
-                    return {
-                      inserted: 0,
-                      skipped: 0,
-                      insertedIds: [],
-                      changedTransactions: [],
-                      insertedTransactions: [],
-                    };
-                  emit({
-                    type: 'task-month-uploading',
-                    sourceId: 'currency-rates',
-                    month: 'rates',
-                    transactionCount: payload.length,
-                  });
-                  const result = await uploadClient.uploadCurrencyRates(payload);
-                  emit({
-                    type: 'task-month-uploaded',
-                    sourceId: 'currency-rates',
-                    month: 'rates',
-                    inserted: result.inserted,
-                    skipped: result.skipped,
-                  });
-                  return result;
-                },
-              });
-            }
 
             void startRun(tasks, vault.settings.concurrentScraping, emit)
               .then(async runRecord => {
@@ -898,6 +1264,8 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
               })
               .finally(() => {
                 activeOtpManager = null;
+                activeAccountsGate = null;
+                activeRestatementsGate = null;
               });
             break;
           }
@@ -908,10 +1276,23 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
             activeOtpManager?.submitOtp(msg.sourceId, msg.otp);
             app.log.info({ sourceId: msg.sourceId }, '[ws] otp-submit received');
             break;
+          case 'accounts-recheck':
+            activeAccountsGate?.recheck(msg.sourceId);
+            break;
+          case 'accounts-cancel':
+            activeAccountsGate?.cancel(msg.sourceId);
+            break;
+          case 'restatements-submit':
+            activeRestatementsGate?.submit(msg.sourceId, msg.updateIds);
+            break;
         }
       });
 
       socket.on('close', () => {
+        // Nobody is left to answer a paused task: end it rather than hold the bank session.
+        activeAccountsGate?.cancelAll();
+        // Restatements wait on the user too; with nobody to ask, skip them (they come back).
+        activeRestatementsGate?.cancelAll();
         app.log.info('[ws] client disconnected');
       });
     },

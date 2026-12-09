@@ -94,6 +94,78 @@ describe('SourcesTab', () => {
     });
   });
 
+  it('adds a payoneer source, explaining the verification step', async () => {
+    const fetchMock = mockFetch([]);
+    render(<SourcesTab />);
+    await waitFor(() => screen.getByText(/no sources/i));
+
+    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'payoneer');
+    await userEvent.click(screen.getByRole('button', { name: /add source/i }));
+
+    expect(screen.getByText(/verification code/i)).toBeTruthy();
+    await userEvent.type(screen.getByLabelText(/email/i), 'someone@example.com');
+    await userEvent.type(screen.getByLabelText(/^password/i), 'pass456');
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /^save$/i })).toBeNull();
+    });
+    const post = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
+    expect(JSON.parse(post![1]!.body as string)).toMatchObject({
+      type: 'payoneer',
+      username: 'someone@example.com',
+      password: 'pass456',
+    });
+  });
+
+  it('flags a browser profile folder that is not a full path and does not save it', async () => {
+    const fetchMock = mockFetch([]);
+    render(<SourcesTab />);
+    await waitFor(() => screen.getByText(/no sources/i));
+
+    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'payoneer');
+    await userEvent.click(screen.getByRole('button', { name: /add source/i }));
+    await userEvent.type(screen.getByLabelText(/email/i), 'someone@example.com');
+    await userEvent.type(screen.getByLabelText(/^password/i), 'pass456');
+    await userEvent.type(screen.getByLabelText(/browser profile folder/i), 'Users/me/profile');
+
+    expect(screen.getByRole('alert').textContent).toMatch(/not a full path/);
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+
+    await userEvent.clear(screen.getByLabelText(/browser profile folder/i));
+    await userEvent.type(screen.getByLabelText(/browser profile folder/i), '~/.accounter/p');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it("shows the server's reason when it refuses a source", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, options?: RequestInit) =>
+        (options?.method ?? 'GET') === 'GET'
+          ? ({ ok: true, json: async () => [] } as Response)
+          : ({
+              ok: false,
+              status: 400,
+              json: async () => ({ error: 'Browser profile folder is inside the checkout.' }),
+            } as Response),
+      ),
+    );
+    render(<SourcesTab />);
+    await waitFor(() => screen.getByText(/no sources/i));
+
+    await userEvent.selectOptions(screen.getByLabelText('Source type'), 'payoneer');
+    await userEvent.click(screen.getByRole('button', { name: /add source/i }));
+    await userEvent.type(screen.getByLabelText(/email/i), 'someone@example.com');
+    await userEvent.type(screen.getByLabelText(/^password/i), 'pass456');
+    await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Browser profile folder is inside the checkout.')).toBeTruthy();
+    });
+  });
+
   it('opens edit form with existing values', async () => {
     const sources: SourceConfig[] = [
       { id: 's1', type: 'max', username: 'maxuser', password: 'pw', nickname: 'Max Account' },

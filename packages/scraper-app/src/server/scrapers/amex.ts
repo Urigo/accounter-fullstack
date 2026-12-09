@@ -32,6 +32,11 @@ export async function scrapeAmex(
   dateTo: Date,
   emit: Emitter,
   headless = true,
+  /**
+   * Called after each month with what it read, so accounts the user hasn't approved stop the
+   * scrape early. It may hold the scrape open until the user deals with them.
+   */
+  gate?: (payload: IsracardCardsTransactionsList) => Promise<unknown>,
 ): Promise<MonthlyIsracardPayload[]> {
   const { amex: amexFn, close } = await init({ headless });
 
@@ -50,13 +55,20 @@ export async function scrapeAmex(
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
+      let fetched: IsracardCardsTransactionsList | null = null;
       try {
-        const { data, isValid } = await scraper.getMonthTransactions(month);
+        const { data, isValid, errors } = await scraper.getMonthTransactions(month);
 
-        if (!data) continue;
+        if (isValid === false) {
+          const issues = (errors ?? [])
+            .slice(0, 5)
+            .map(issue => `${issue.path.join('.')}: ${issue.message}`)
+            .join('; ');
+          throw new Error(`Invalid Amex data for ${monthStr}: ${issues}`);
+        }
 
-        if (!isValid) {
-          throw new Error(`Invalid Amex data for ${monthStr}`);
+        if (!data) {
+          throw new Error(`Amex returned no data for ${monthStr}`);
         }
 
         if (data.Header?.Status !== '1') {
@@ -74,6 +86,7 @@ export async function scrapeAmex(
           transactionCount: txnCount,
         });
         results.push({ month: monthStr, data: validated });
+        fetched = validated;
       } catch (err) {
         emit({
           type: 'task-month-error',
@@ -82,6 +95,8 @@ export async function scrapeAmex(
           error: err instanceof Error ? err.message : String(err),
         });
       }
+      // Outside the try: a stop from the gate ends the scrape, not just this month.
+      if (fetched && gate) await gate(fetched);
     }
 
     if (results.length === 0) throw new Error('All months failed to scrape');

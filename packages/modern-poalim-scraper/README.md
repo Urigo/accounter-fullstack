@@ -15,12 +15,27 @@ scrapers but needed to get:
 I believe this project could be integrated into the original bank scrapers. Or as a dependency (all
 the additions above are optional with a config) or directly integrating the code.
 
-Currently this library supports Bank Hapoalim, Bank Hapoalim business (with SMS login) and Isracard.
+Currently this library supports Bank Hapoalim, Bank Hapoalim business (with SMS login), Bank Leumi
+(personal accounts), Discount, Otsar Hahayal, Isracard, Amex, CAL, Max and Payoneer. Payoneer is
+read through its web app's own API from a signed-in browser (Payoneer has no API for account
+holders), and the person signing in enters the verification code Payoneer asks for.
 
 Should be easy to migrate more scrapers from
 [israeli-bank-scrapers](https://github.com/eshaham/israeli-bank-scrapers) into this new form.
 
 ## Trying a scraper locally
+
+Every scraper runs on Playwright and needs its Chromium, installed once per machine and after every
+Playwright upgrade:
+
+```bash
+yarn workspace @accounter/modern-poalim-scraper playwright install chromium
+```
+
+On Linux and in Docker use `--with-deps chromium`, which also installs the system libraries. Don't
+use `--only-shell`: `init()` launches the full Chromium build (`channel: 'chromium'`), not the
+headless shell. Callers that don't depend on `playwright` themselves, such as `scraper-app`, run the
+same command through this package.
 
 `src/test/scrape-*.ts` run one scraper against the real site with your own credentials (e.g.
 `yarn workspace @accounter/modern-poalim-scraper test:hapoalim`). Copy

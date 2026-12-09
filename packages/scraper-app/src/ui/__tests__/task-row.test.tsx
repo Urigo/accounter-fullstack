@@ -48,3 +48,343 @@ describe('TaskRow — completed run details', () => {
     expect(screen.queryByText('Coffee')).toBeNull();
   });
 });
+
+describe('TaskRow — accounts not set up in Accounter', () => {
+  const missingState = {
+    status: 'error',
+    error: '2 accounts are not set up in Accounter for this business.',
+    details: 'Code: ACCOUNT_NOT_SET_UP',
+    missingAccounts: {
+      businessId: 'biz-1',
+      accounts: [
+        {
+          type: 'BANK_ACCOUNT',
+          number: '12345',
+          bankNumber: 10,
+          branchNumber: 800,
+          currencies: ['ILS'],
+          suggestedName: 'Leumi 12345',
+          reason: 'NOT_SET_UP',
+        },
+        {
+          type: 'CREDIT_CARD',
+          number: '1234',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: ['ILS', 'USD'],
+          suggestedName: 'Leumi card 1234',
+          reason: 'NOT_SET_UP',
+        },
+      ],
+    },
+  } as TaskState;
+
+  it('lists each missing account with a link that creates it in Accounter', () => {
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={missingState}
+        accounterWebUrl="http://localhost:3001"
+      />,
+    );
+
+    expect(screen.getByText('Bank account 12345, bank 10, branch 800')).toBeTruthy();
+    expect(screen.getByText('Card ending 1234')).toBeTruthy();
+    const links = screen.getAllByRole('link', { name: /create in accounter/i });
+    expect(links).toHaveLength(2);
+    expect(links[1]!.getAttribute('href')).toBe(
+      'http://localhost:3001/businesses/biz-1?tab=accounts&newAccount=1&type=CREDIT_CARD&number=1234&name=Leumi+card+1234&currencies=ILS%2CUSD',
+    );
+    expect(links[1]!.getAttribute('target')).toBe('_blank');
+    expect(links[1]!.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.getByText(/the ledger needs one/i)).toBeTruthy();
+  });
+
+  it('points to Settings when the Accounter address is not set', async () => {
+    let navigated = false;
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={missingState}
+        onNavigateSettings={() => {
+          navigated = true;
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: /create in accounter/i })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(navigated).toBe(true);
+  });
+
+  it('runs the source again', async () => {
+    let reruns = 0;
+    const { rerender } = render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={missingState}
+        onRerun={() => {
+          reruns += 1;
+        }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /run this source again/i }));
+    expect(reruns).toBe(1);
+
+    rerender(
+      <TaskRow sourceId="leumi-1" nickname="Leumi" state={missingState} onRerun={() => {}} rerunDisabled />,
+    );
+    expect(
+      (screen.getByRole('button', { name: /run this source again/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('sends an account set up with other bank details to correct them, not to create it', () => {
+    const account = {
+      type: 'BANK_ACCOUNT' as const,
+      bankNumber: 12,
+      branchNumber: 600,
+      currencies: [],
+    };
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={
+          {
+            status: 'error',
+            error: '2 accounts are set up in Accounter without matching bank details.',
+            missingAccounts: {
+              businessId: 'biz-1',
+              accounts: [
+                {
+                  ...account,
+                  number: '111',
+                  suggestedName: 'Account 111',
+                  reason: 'NO_BANK_DETAILS',
+                },
+                {
+                  ...account,
+                  number: '222',
+                  suggestedName: 'Account 222',
+                  reason: 'BANK_BRANCH_MISMATCH',
+                  setUpAs: [{ bankNumber: 12, branchNumber: 532 }],
+                },
+              ],
+            },
+          } as TaskState
+        }
+        accounterWebUrl="http://localhost:3001"
+      />,
+    );
+
+    expect(screen.queryByRole('link', { name: /create in accounter/i })).toBeNull();
+    const links = screen.getAllByRole('link', { name: /open in accounter/i });
+    expect(links.map(l => l.getAttribute('href'))).toEqual([
+      'http://localhost:3001/businesses/biz-1?tab=accounts',
+      'http://localhost:3001/businesses/biz-1?tab=accounts',
+    ]);
+    expect(screen.getByText(/without bank details: add its bank and branch/i)).toBeTruthy();
+    expect(screen.getByText(/under bank-branch 12-532: correct its bank details/i)).toBeTruthy();
+    expect(screen.queryByText(/the ledger needs one/i)).toBeNull();
+  });
+
+  it('shows the message of any error at once, and points to the console for the full one', () => {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={{ status: 'error', error: 'Could not sign in.', technical: 'Error: x\n  at y' }}
+      />,
+    );
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toContain('Could not sign in.');
+    expect(alert).toContain('developer console');
+    expect(alert).not.toContain('at y');
+  });
+
+  it('does not point to the console when there is nothing more there', () => {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={{ status: 'error', error: 'server down', details: 'Code: X' }}
+      />,
+    );
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toContain('Code: X');
+    expect(alert).not.toContain('developer console');
+  });
+
+  it('shows no panel for any other error', () => {
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={{ status: 'error', error: 'boom' } as TaskState}
+        onRerun={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/not set up in accounter/i)).toBeNull();
+  });
+});
+
+describe('TaskRow — paused for accounts', () => {
+  const pausedState = {
+    status: 'accounts-pending',
+    pendingAccounts: [],
+    missingAccounts: {
+      businessId: 'biz-1',
+      accounts: [
+        {
+          type: 'CREDIT_CARD',
+          number: '1111',
+          bankNumber: null,
+          branchNumber: null,
+          currencies: ['ILS'],
+          suggestedName: 'Leumi card 1111',
+          reason: 'NOT_SET_UP',
+        },
+      ],
+    },
+  } as TaskState;
+
+  it('says the scrape carries on after a check, and offers no re-run', () => {
+    render(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={pausedState}
+        accounterWebUrl="http://localhost:3001"
+        onRerun={() => {}}
+        onRecheck={() => {}}
+        onCancelPending={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(/click check again: the scrape carries on/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /run this source again/i })).toBeNull();
+    expect(screen.queryByText(/not approved yet/i)).toBeNull();
+  });
+
+  it('lets one check run at a time, until the server answers', async () => {
+    let checks = 0;
+    const onRecheck = () => {
+      checks += 1;
+    };
+    const { rerender } = render(
+      <TaskRow sourceId="leumi-1" nickname="Leumi" state={pausedState} onRecheck={onRecheck} />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /check again/i }));
+    const checking = screen.getByRole('button', { name: /checking/i }) as HTMLButtonElement;
+    expect(checking.disabled).toBe(true);
+    expect(checks).toBe(1);
+
+    // The server answers with the same accounts still missing.
+    rerender(
+      <TaskRow
+        sourceId="leumi-1"
+        nickname="Leumi"
+        state={{ ...pausedState }}
+        onRecheck={onRecheck}
+      />,
+    );
+    expect(
+      (screen.getByRole('button', { name: /check again/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+});
+
+describe('TaskRow — restated transactions to review', () => {
+  const reviewState = {
+    status: 'restatements-pending',
+    pendingRestatements: [
+      { id: 'r1', changedFields: [{ field: 'date', oldValue: '2026-01-02', newValue: '2026-01-01' }] },
+      { id: 'r2', changedFields: [{ field: 'name', oldValue: 'SHOP', newValue: 'SHOP LTD' }] },
+    ],
+  } as TaskState;
+
+  it('shows each change, set to update, and says skipped ones come back', () => {
+    render(<TaskRow sourceId="otsar-1" nickname="Otsar" state={reviewState} />);
+
+    expect(screen.getByText('Needs review')).toBeTruthy();
+    expect(screen.getByText(/offered again on the next scrape/i)).toBeTruthy();
+    expect(screen.getByText('SHOP LTD')).toBeTruthy();
+    const updates = screen.getAllByRole('radio', { name: /update/i }) as HTMLInputElement[];
+    expect(updates.map(r => r.checked)).toEqual([true, true]);
+  });
+
+  it('applies only the changes left on update, once', async () => {
+    const sent: string[][] = [];
+    render(
+      <TaskRow
+        sourceId="otsar-1"
+        nickname="Otsar"
+        state={reviewState}
+        onSubmitRestatements={ids => sent.push(ids)}
+      />,
+    );
+
+    await userEvent.click(screen.getAllByRole('radio', { name: /skip/i })[0]!);
+    await userEvent.click(screen.getByRole('button', { name: /apply \(1 to update\)/i }));
+    expect(sent).toEqual([['r2']]);
+
+    const applying = screen.getByRole('button', { name: /applying/i }) as HTMLButtonElement;
+    expect(applying.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /skip all/i }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it('skips them all', async () => {
+    const sent: string[][] = [];
+    render(
+      <TaskRow
+        sourceId="otsar-1"
+        nickname="Otsar"
+        state={reviewState}
+        onSubmitRestatements={ids => sent.push(ids)}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: /skip all/i }));
+    expect(sent).toEqual([[]]);
+  });
+});
+
+describe('TaskRow — account warnings', () => {
+  const warnedState = {
+    status: 'done',
+    inserted: 0,
+    skipped: 0,
+    accountSteps: [
+      {
+        accountId: '600-100000',
+        transferOrders: {
+          phase: 'done',
+          inserted: 3,
+          skipped: 0,
+          warning: 'saved beneficiaries could not be read for account 600-100000',
+        },
+      },
+      { accountId: '600-200000', transferOrders: { phase: 'done', inserted: 0, skipped: 0 } },
+    ],
+  } as TaskState;
+
+  // The accounts table collapses once the run is done, so the warnings stay outside it
+  it('spells out each warning, not only in a tooltip, with the accounts table collapsed', () => {
+    render(<TaskRow sourceId="poalim-1" nickname="Poalim" state={warnedState} />);
+    expect(screen.getByRole('button', { name: /accounts \(2\)/i }).textContent).toContain('▸');
+    expect(
+      screen.getByText(
+        '⚠ 600-100000 · Transfers: saved beneficiaries could not be read for account 600-100000',
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+});

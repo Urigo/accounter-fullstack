@@ -6,6 +6,7 @@ import { formatCurrency, resolveWriteTargetBusinessId } from '../../../shared/he
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../helpers/dividend-payment-businesses.js';
 import {
   mergeSecuritiesContext,
   parseStoredSecuritiesContext,
@@ -23,10 +24,17 @@ import type {
   IUpdateSecuritiesContextQuery,
 } from '../types.js';
 
+/**
+ * The business start date is the admin business's `registration_date`, the one date
+ * `AdminBusiness.registrationDate` shows too. Every query that returns a context row reads it
+ * under the name `date_established`, so `normalizeContext` takes one row shape.
+ */
 const getAdminContexts = sql<IGetAdminContextsQuery>`
-  SELECT *
-  FROM accounter_schema.user_context
-  WHERE owner_id IN $$ownerIds;
+  SELECT uc.*, ba.registration_date AS date_established
+  FROM accounter_schema.user_context uc
+  LEFT JOIN accounter_schema.businesses_admin ba
+    ON ba.id = uc.owner_id
+  WHERE uc.owner_id IN $$ownerIds;
 `;
 
 /**
@@ -39,7 +47,15 @@ const getSecurityBusinessIds = sql<IGetSecurityBusinessIdsQuery>`
   WHERE owner_id IN $$ownerIds;
 `;
 
+/** Writes the start date to the admin business, which is where it is stored (see above) */
 const updateAdminContext = sql<IUpdateAdminContextQuery>`
+  WITH updated_admin_business AS (
+    UPDATE accounter_schema.businesses_admin
+    SET registration_date = $dateEstablished::DATE
+    WHERE id = $ownerId
+      AND $dateEstablished::DATE IS NOT NULL
+    RETURNING registration_date
+  )
   UPDATE accounter_schema.user_context
   SET
     default_local_currency = COALESCE(
@@ -138,9 +154,25 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $marketingDepreciationExpensesTaxCategoryId,
       marketing_depreciation_expenses_tax_category_id
     ),
+    depreciation_disposal_gain_tax_category_id = COALESCE(
+      $depreciationDisposalGainTaxCategoryId,
+      depreciation_disposal_gain_tax_category_id
+    ),
+    depreciation_disposal_loss_tax_category_id = COALESCE(
+      $depreciationDisposalLossTaxCategoryId,
+      depreciation_disposal_loss_tax_category_id
+    ),
+    depreciation_correction_tax_category_id = COALESCE(
+      $depreciationCorrectionTaxCategoryId,
+      depreciation_correction_tax_category_id
+    ),
     bank_deposit_interest_income_tax_category_id = COALESCE(
       $bankDepositInterestIncomeTaxCategoryId,
       bank_deposit_interest_income_tax_category_id
+    ),
+    bank_deposit_withholding_tax_category_id = COALESCE(
+      $bankDepositWithholdingTaxCategoryId,
+      bank_deposit_withholding_tax_category_id
     ),
     business_trip_tax_category_id = COALESCE(
       $businessTripTaxCategoryId,
@@ -254,6 +286,10 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $etanaBusinessId,
       etana_business_id
     ),
+    payoneer_business_id = COALESCE(
+      $payoneerBusinessId,
+      payoneer_business_id
+    ),
     kraken_business_id = COALESCE(
       $krakenBusinessId,
       kraken_business_id
@@ -288,10 +324,6 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
     ),
     -- foreign_securities_business_id and foreign_securities_fees_category_id are deprecated:
     -- superseded by securities_context, where updateAdminContext writes them instead
-    date_established = COALESCE(
-      $dateEstablished,
-      date_established
-    ),
     initial_accounter_year = COALESCE(
       $initialAccounterYear,
       initial_accounter_year
@@ -301,7 +333,11 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       locality
     )
   WHERE owner_id = $ownerId
-  RETURNING *;
+  RETURNING *,
+    COALESCE(
+      (SELECT registration_date FROM updated_admin_business),
+      (SELECT registration_date FROM accounter_schema.businesses_admin WHERE id = $ownerId)
+    ) AS date_established;
 `;
 
 /** Locks the row, so concurrent patches of the jsonb document apply one after the other */
@@ -320,7 +356,9 @@ const updateSecuritiesContext = sql<IUpdateSecuritiesContextQuery>`
   UPDATE accounter_schema.user_context
   SET securities_context = $securitiesContext!
   WHERE owner_id = $ownerId!
-  RETURNING *;
+  RETURNING *,
+    (SELECT registration_date FROM accounter_schema.businesses_admin WHERE id = $ownerId!)
+      AS date_established;
 `;
 
 @Injectable({
@@ -342,11 +380,7 @@ export class AdminContextProvider {
     // The foreign-securities business and fees category come from `securities_context` alone: the
     // `foreign_securities_*` columns it superseded are deprecated and no longer read.
     const securities = parseStoredSecuritiesContext(rawContext.securities_context);
-    const dividendPaymentBusinessIds = [
-      '4bcca705-5b47-41c5-ba26-1e42c69cbf0d', // Uri Dividend
-      '909fbe3c-0419-44ed-817d-ab774e93748a', // Dotan Dividend
-      // TODO: fetch those IDs from DB somehow
-    ];
+    const dividendPaymentBusinessIds = [...DIVIDEND_PAYMENT_BUSINESS_IDS];
     const bankAccountIds = [
       rawContext.poalim_business_id,
       rawContext.discount_business_id,
@@ -395,11 +429,15 @@ export class AdminContextProvider {
         gnmDepreciationExpensesTaxCategoryId: rawContext.gnm_depreciation_expenses_tax_category_id,
         marketingDepreciationExpensesTaxCategoryId:
           rawContext.marketing_depreciation_expenses_tax_category_id,
+        disposalGainTaxCategoryId: rawContext.depreciation_disposal_gain_tax_category_id,
+        disposalLossTaxCategoryId: rawContext.depreciation_disposal_loss_tax_category_id,
+        correctionTaxCategoryId: rawContext.depreciation_correction_tax_category_id,
       },
       bankDeposits: {
         bankDepositBusinessId: rawContext.bank_deposit_business_id,
         bankDepositInterestIncomeTaxCategoryId:
           rawContext.bank_deposit_interest_income_tax_category_id,
+        bankDepositWithholdingTaxCategoryId: rawContext.bank_deposit_withholding_tax_category_id,
       },
       foreignSecurities: {
         foreignSecuritiesBusinessId: securities.foreignSecuritiesBusinessId,
@@ -432,6 +470,7 @@ export class AdminContextProvider {
         calBusinessId: rawContext.cal_business_id,
         otsarHahayalCreditCardBusinessId: rawContext.otsar_hahayal_credit_card_business_id,
         etanaBusinessId: rawContext.etana_business_id,
+        payoneerBusinessId: rawContext.payoneer_business_id,
         krakenBusinessId: rawContext.kraken_business_id,
         etherScanBusinessId: rawContext.etherscan_business_id,
         foreignSecuritiesBusinessId: securities.foreignSecuritiesBusinessId,
@@ -441,6 +480,7 @@ export class AdminContextProvider {
           ...bankAccountIds,
           ...creditCardIds,
           rawContext.etana_business_id,
+          rawContext.payoneer_business_id,
           rawContext.kraken_business_id,
           rawContext.etherscan_business_id,
           securities.foreignSecuritiesBusinessId,

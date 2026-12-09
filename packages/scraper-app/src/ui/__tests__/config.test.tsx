@@ -17,7 +17,6 @@ function mockFetchEmpty() {
           ok: true,
           json: async () => ({
             showBrowser: false,
-            fetchBankOfIsraelRates: true,
             concurrentScraping: true,
           }),
         } as Response;

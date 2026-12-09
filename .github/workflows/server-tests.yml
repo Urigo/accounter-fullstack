@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: '.node-version'
           cache: 'yarn'
@@ -97,6 +97,7 @@ jobs:
             packages/server/src/__generated__
             packages/server/src/modules/**/__generated__
             packages/client/src/gql
+            packages/client/src/relay/__generated__
             packages/gmail-listener/src/gql
             packages/email-ingestion-gateway/src/gql
             packages/mcp-server/src/gql
@@ -117,7 +118,8 @@ jobs:
             'yarn.lock', 'packages/server/src/modules/*/typeDefs/*.graphql.ts',
             'packages/client/src/components/**/*.tsx', 'packages/client/src/hooks/**/*.ts',
             'packages/client/src/providers/**/*.tsx', 'packages/client/src/**/*.graphql.ts',
-            'packages/gmail-listener/src/server-requests.ts',
+            'packages/client/relay.config.json', 'packages/client/src/relay/**/*.ts',
+            'packages/client/src/relay/**/*.tsx', 'packages/gmail-listener/src/server-requests.ts',
             'packages/scraper-app/src/server/graphql/mutations.ts',
             'packages/email-ingestion-gateway/src/graphql/mutations.ts',
             'packages/mcp-server/src/tools/*.ts', 'packages/mcp-server/src/tools/reports/*.ts',
@@ -173,14 +175,15 @@ jobs:
         shell: bash
         run: yarn generate:sql
 
-      # The server resolves these four sibling packages through their `dist`, so `tsc` can't
+      # The server resolves these five sibling packages through their `dist`, so `tsc` can't
       # type-resolve it until they are built (see packages/server/README.md). Same list as
       # the server's `server:build:prod`.
       - name: Build Server Workspace Generators
         run:
           yarn workspaces foreach --all --parallel --include @accounter/green-invoice-graphql
-          --include @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator
-          --include @accounter/shaam6111-generator run build
+          --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include
+          @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator run
+          build
 
       # The server's `yarn build` compiles through `tsconfig.build.json`, which leaves tests out,
       # and lint and vitest both skip type checking, so nothing else in CI typechecks the

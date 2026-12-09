@@ -31,8 +31,8 @@ import {
  *
  * Cost is kept in the currency the units were paid in (the cash leg's currency), not converted to
  * shekels. Each lot names the acquisition it came from, so the caller prices it at the rate it
- * needs: the ledger at the rate the securities account carries it at, a tax computation at the
- * rate of its acquisition date.
+ * needs: the ledger at the rate it was booked into the securities account at, a tax computation at
+ * the rate of its acquisition date.
  *
  * A cancelled execution never happened: the bank reports the cancellation as a row of its own and
  * leaves the original as it was, so both are dropped from the replay (`pairCancellations`).

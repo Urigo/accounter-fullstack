@@ -1,10 +1,11 @@
 import { useMemo, type ReactElement } from 'react';
 import { Minus, X } from 'lucide-react';
-import { useFormContext, useWatch, type UseFormSetValue } from 'react-hook-form';
+import { useFormContext, useWatch } from 'react-hook-form';
 import { ChargeFilterType } from '../../../gql/graphql.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
+import { missingInfoOptions } from './constants.js';
 import { COMPLETENESS_KEYS } from './counts.js';
 import type { ChargeFilterFormValues } from './schema.js';
 
@@ -13,7 +14,13 @@ const MAX_VISIBLE_CHIPS = 8;
 
 type Option = { value: string; label: string };
 
-type Chip = {
+/** Sets one field of the filter, to remove a chip's value from it. */
+export type SetChipValue = <K extends keyof ChargeFilterFormValues>(
+  field: K,
+  value: ChargeFilterFormValues[K],
+) => void;
+
+export type Chip = {
   key: string;
   label: string;
   excluded?: boolean;
@@ -48,13 +55,12 @@ const COMPLETENESS_LABELS: Record<(typeof COMPLETENESS_KEYS)[number], string> = 
  * bookmarked URL can hold a value that is no longer offered by its picker, and without
  * the fallback it would be invisible and unremovable.
  */
-function buildChips(
+export function buildChips(
   values: ChargeFilterFormValues,
   sources: ChipLabelSources,
-  setValue: UseFormSetValue<ChargeFilterFormValues>,
+  setValue: SetChipValue,
 ): Chip[] {
   const chips: Chip[] = [];
-  const opts = { shouldDirty: true, shouldValidate: true } as const;
   const labelOf = (options: Option[], value: string): string =>
     options.find(option => option.value === value)?.label ?? value;
 
@@ -69,7 +75,8 @@ function buildChips(
       | 'excludedTags'
       | 'byBusinessTrips'
       | 'byChargeTypes'
-      | 'accountantStatus',
+      | 'accountantStatus'
+      | 'missingInfo',
     options: Option[],
     excluded = false,
   ): void => {
@@ -80,7 +87,7 @@ function buildChips(
         excluded,
         onRemove: (): void => {
           const next = (values[field] as string[]).filter(item => item !== value);
-          setValue(field, next.length > 0 ? (next as never) : undefined, opts);
+          setValue(field, next.length > 0 ? (next as never) : undefined);
         },
       });
     }
@@ -90,7 +97,7 @@ function buildChips(
     chips.push({
       key: 'freeText',
       label: `"${values.freeText}"`,
-      onRemove: (): void => setValue('freeText', undefined, opts),
+      onRemove: (): void => setValue('freeText', undefined),
     });
   }
   if (values.excludedFreeText) {
@@ -98,21 +105,21 @@ function buildChips(
       key: 'excludedFreeText',
       label: `"${values.excludedFreeText}"`,
       excluded: true,
-      onRemove: (): void => setValue('excludedFreeText', undefined, opts),
+      onRemove: (): void => setValue('excludedFreeText', undefined),
     });
   }
   if (values.fromAnyDate) {
     chips.push({
       key: 'fromAnyDate',
       label: `From ${values.fromAnyDate}`,
-      onRemove: (): void => setValue('fromAnyDate', undefined, opts),
+      onRemove: (): void => setValue('fromAnyDate', undefined),
     });
   }
   if (values.toAnyDate) {
     chips.push({
       key: 'toAnyDate',
       label: `To ${values.toAnyDate}`,
-      onRemove: (): void => setValue('toAnyDate', undefined, opts),
+      onRemove: (): void => setValue('toAnyDate', undefined),
     });
   }
 
@@ -129,7 +136,7 @@ function buildChips(
     chips.push({
       key: 'chargesType',
       label: values.chargesType === ChargeFilterType.Income ? 'Income' : 'Expense',
-      onRemove: (): void => setValue('chargesType', ChargeFilterType.All, opts),
+      onRemove: (): void => setValue('chargesType', ChargeFilterType.All),
     });
   }
 
@@ -141,10 +148,14 @@ function buildChips(
       chips.push({
         key,
         label: COMPLETENESS_LABELS[key],
-        onRemove: (): void => setValue(key, undefined, opts),
+        onRemove: (): void => setValue(key, undefined),
       });
     }
   }
+  addList(
+    'missingInfo',
+    missingInfoOptions.map(option => ({ ...option, label: `Missing ${option.label}` })),
+  );
 
   return chips;
 }
@@ -159,8 +170,27 @@ export function ActiveFilterChips({
   const { setValue } = useFormContext<ChargeFilterFormValues>();
   const values = useWatch<ChargeFilterFormValues>() as ChargeFilterFormValues;
 
-  const chips = useMemo(() => buildChips(values, sources, setValue), [values, sources, setValue]);
+  const chips = useMemo(
+    () =>
+      buildChips(values, sources, (field, value) =>
+        setValue(field, value as never, { shouldDirty: true, shouldValidate: true }),
+      ),
+    [values, sources, setValue],
+  );
 
+  return <FilterChipList chips={chips} onClearAll={onClearAll} clearLabel="Clear all" />;
+}
+
+/** The chips, one per filter value, and a button that clears them all. */
+export function FilterChipList({
+  chips,
+  onClearAll,
+  clearLabel,
+}: {
+  chips: Chip[];
+  onClearAll: () => void;
+  clearLabel: string;
+}): ReactElement | null {
   if (chips.length === 0) return null;
 
   // The header is shrink-0 and sits outside the scrollable body, so an unbounded chip
@@ -208,7 +238,7 @@ export function ActiveFilterChips({
         onClick={onClearAll}
         className="h-6 px-2 text-xs text-muted-foreground"
       >
-        Clear all
+        {clearLabel}
       </Button>
     </div>
   );

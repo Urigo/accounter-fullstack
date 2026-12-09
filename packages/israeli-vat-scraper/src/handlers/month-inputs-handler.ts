@@ -1,5 +1,5 @@
-import type { Page } from 'puppeteer';
-import { newPageByMonth } from '../utils/browser-util.js';
+import type { Page } from 'playwright';
+import { closePageBrowser, newPageByMonth } from '../utils/browser-util.js';
 import { getReportExpansionInputs } from '../utils/evaluation-functions.js';
 import { waitAndClick, waitForSelectorPlus } from '../utils/page-util.js';
 import type { Config, Logger, ReportInputs } from '../utils/types.js';
@@ -36,7 +36,7 @@ export class MonthInputsHandler {
       await waitAndClick(this.page, INPUTS_BUTTON_SELECTOR, logger);
 
       const inputsTable = await waitForSelectorPlus(this.page, '#tblSikum', logger);
-      const inputsData = await inputsTable?.evaluate(getReportExpansionInputs);
+      const inputsData = await inputsTable.evaluate(getReportExpansionInputs);
 
       // gt income records
       for (const key in inputsData) {
@@ -114,12 +114,12 @@ export class MonthInputsHandler {
         }
       }
 
-      this.page.browser().close();
+      await closePageBrowser(this.page);
       this.prompt.update(this.location, 'Done', logger);
       return inputsData;
     } catch (e) {
       this.prompt.addError(this.location, (e as Error)?.message || e, logger);
-      this.page?.browser().close();
+      await closePageBrowser(this.page);
       return undefined;
     }
   };

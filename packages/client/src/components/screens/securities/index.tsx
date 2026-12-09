@@ -3,10 +3,11 @@ import { CandlestickChart, Search } from 'lucide-react';
 import { useQuery } from 'urql';
 import { flexRender, useTable } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import { SecurityHoldingsScreenDocument } from '../../../gql/graphql.js';
+import { SecurityAccountsDocument, SecurityHoldingsScreenDocument } from '../../../gql/graphql.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination, TableSkeleton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
+import { SecurityAccountSelect } from '../../securities/security-account-select.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from '../../ui/empty.js';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../../ui/input-group.js';
@@ -18,8 +19,8 @@ import { columns, holdingSearchFields } from './columns.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query SecurityHoldingsScreen($includeClosed: Boolean!) {
-    securityHoldings(includeClosed: $includeClosed) {
+  query SecurityHoldingsScreen($includeClosed: Boolean!, $financialAccountId: UUID) {
+    securityHoldings(includeClosed: $includeClosed, financialAccountId: $financialAccountId) {
       id
       security {
         id
@@ -58,13 +59,59 @@ import { columns, holdingSearchFields } from './columns.js';
   }
 `;
 
+// A query of its own so the account picker stays put while the holdings refetch for a new
+// selection.
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query SecurityAccounts {
+    securityAccounts {
+      id
+      name
+    }
+  }
+`;
+
+/** What an empty list says, which depends on what narrowed it. */
+function describeEmpty(
+  includeClosed: boolean,
+  accountName: string | undefined,
+): { title: string; description: string } {
+  if (accountName) {
+    return includeClosed
+      ? {
+          title: `No securities in ${accountName}`,
+          description:
+            'No trades in this account have been ingested. Choose "All accounts" to see the others.',
+        }
+      : {
+          title: 'No open positions',
+          description: `${accountName} holds nothing right now. Turn on "Show closed positions" to see what it sold out of, or choose "All accounts".`,
+        };
+  }
+  return includeClosed
+    ? {
+        title: 'No securities yet',
+        description: 'Securities appear here once trades naming them have been ingested.',
+      }
+    : {
+        title: 'No open positions',
+        description:
+          'Nothing is currently held. Turn on "Show closed positions" to see securities that were sold out.',
+      };
+}
+
 export const Securities = (): ReactElement => {
   const [includeClosed, setIncludeClosed] = useState(false);
   const [search, setSearch] = useState('');
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [{ data: accountsData }] = useQuery({ query: SecurityAccountsDocument });
   const [{ data, fetching, error }] = useQuery({
     query: SecurityHoldingsScreenDocument,
-    variables: { includeClosed },
+    variables: { includeClosed, financialAccountId: accountId },
   });
+  const accounts = useMemo(() => accountsData?.securityAccounts ?? [], [accountsData]);
+  const accountName = accounts.find(account => account.id === accountId)?.name;
+  const emptyState = describeEmpty(includeClosed, accountName);
   const { setFiltersContext } = useContext(FiltersContext);
 
   const holdings = useMemo(() => data?.securityHoldings ?? [], [data?.securityHoldings]);
@@ -109,7 +156,11 @@ export const Securities = (): ReactElement => {
   return (
     <PageLayout
       title={`Securities (${filtered.length})`}
-      description="What you hold, added up from the scraped executions"
+      description={
+        accountName
+          ? `What ${accountName} holds, added up from its scraped executions`
+          : 'What you hold, added up from the scraped executions'
+      }
       headerActions={
         <div className="flex flex-row flex-wrap items-center gap-4">
           {fetching && <Spinner />}
@@ -129,6 +180,14 @@ export const Securities = (): ReactElement => {
               <Search />
             </InputGroupAddon>
           </InputGroup>
+          <SecurityAccountSelect
+            accounts={accounts}
+            value={accountId}
+            onChange={selected => {
+              setAccountId(selected);
+              table.setPageIndex(0);
+            }}
+          />
           <div className="flex flex-row items-center gap-2">
             <Switch
               id="include-closed"
@@ -159,12 +218,8 @@ export const Securities = (): ReactElement => {
           <EmptyMedia>
             <CandlestickChart className="size-8 sm:size-10 text-muted-foreground" />
           </EmptyMedia>
-          <EmptyTitle>{includeClosed ? 'No securities yet' : 'No open positions'}</EmptyTitle>
-          <EmptyDescription>
-            {includeClosed
-              ? 'Securities appear here once trades naming them have been ingested.'
-              : 'Nothing is currently held. Turn on "Show closed positions" to see securities that were sold out.'}
-          </EmptyDescription>
+          <EmptyTitle>{emptyState.title}</EmptyTitle>
+          <EmptyDescription>{emptyState.description}</EmptyDescription>
         </Empty>
       ) : (
         <div className="flex flex-col gap-4">

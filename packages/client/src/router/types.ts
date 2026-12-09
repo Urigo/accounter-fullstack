@@ -12,6 +12,10 @@ export interface BusinessParams extends Params {
   businessId: string;
 }
 
+export interface TaxCategoryParams extends Params {
+  taxCategoryId: string;
+}
+
 export interface BusinessTripParams extends Params {
   businessTripId: string;
 }
@@ -45,6 +49,13 @@ export function validateBusinessParams(params: Params): BusinessParams {
   return { businessId: params.businessId };
 }
 
+export function validateTaxCategoryParams(params: Params): TaxCategoryParams {
+  if (!params.taxCategoryId) {
+    throw new Response('Tax category ID is required', { status: 400 });
+  }
+  return { taxCategoryId: params.taxCategoryId };
+}
+
 export function validateBusinessTripParams(params: Params): BusinessTripParams {
   if (!params.businessTripId) {
     throw new Response('Business Trip ID is required', { status: 400 });
@@ -61,8 +72,16 @@ export function parseYearParam(params: Params): number | undefined {
   return year;
 }
 
+/** What a breadcrumb function gets besides the route's params */
+export interface BreadcrumbContext {
+  /** The route's loader data. Undefined when the loader threw: the failed match is still listed. */
+  data: unknown;
+  /** The search params of the current location, e.g. a detail page's `?tab=` */
+  searchParams: URLSearchParams;
+}
+
 export interface RouteHandle {
-  breadcrumb?: string | ((data?: unknown) => string);
+  breadcrumb?: string | ((params: Params, context: BreadcrumbContext) => string);
   title?: string | ((data?: unknown) => string);
   [key: string]: unknown;
 }
