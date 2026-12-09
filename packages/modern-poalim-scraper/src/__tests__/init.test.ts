@@ -384,6 +384,17 @@ describe('init: max', () => {
     expect(mocks.max).toHaveBeenCalledWith(playwright.page, maxCredentials, {
       startDate,
       futureMonthsToScrape: 1,
+      headless: true,
+    });
+  });
+
+  it('tells the scraper whether the browser has a window, over what the options say', async () => {
+    const { max } = await init({ headless: false });
+
+    await max({ username: 'u', password: 'p' }, { headless: true });
+
+    expect(mocks.max).toHaveBeenCalledWith(playwright.page, expect.anything(), {
+      headless: false,
     });
   });
 

@@ -131,6 +131,13 @@ export interface MaxOptions {
    * scrape transactions to be processed X months in the future
    */
   futureMonthsToScrape?: number;
+
+  /**
+   * Whether the browser has no window. `init()` sets it from its own `headless`. With a window, a
+   * bot-protection CAPTCHA on the way to the login form is left for a person to solve (see
+   * `BOT_CHALLENGE_TIMEOUT_MS`); without one, it fails the login at once.
+   */
+  headless?: boolean;
 }
 
 const BASE_API_ACTIONS_URL = 'https://onlinelcapi.max.co.il';
@@ -153,6 +160,59 @@ const STEP_TIMEOUT_MS = 30_000;
 
 /** How long the login may take to reach a final URL or to show one of the two error popups. */
 const LOGIN_TIMEOUT_MS = 20_000;
+
+/** How long a person has to solve the bot-protection CAPTCHA, in a browser with a window. */
+const BOT_CHALLENGE_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Max's bot protection (Radware Bot Manager) sends a browser it suspects to a CAPTCHA page
+ * ("Radware Captcha Page", an hCaptcha) on the site's own origin, under a random path, with its
+ * state in `ss*` query parameters; `ssk` names Radware's support address. Since December 2026 a
+ * fresh headless browser gets it on the welcome page every time.
+ */
+function isBotChallengeUrl(href: string): boolean {
+  try {
+    const params = new URL(href).searchParams;
+    return (
+      (params.get('ssk') ?? '').includes('botmanager') || (params.has('ssa') && params.has('ssi'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The site's error page. The bot protection sends a browser here (`reason=http_error`) on its way
+ * to the CAPTCHA, so landing here is treated as the start of a challenge.
+ */
+function isErrorPageUrl(href: string): boolean {
+  try {
+    return new URL(href).pathname.replace(/\/+$/, '') === '/errornew';
+  } catch {
+    return false;
+  }
+}
+
+/** How long a CAPTCHA page that is already on its way may take to arrive. */
+const BOT_CHALLENGE_ARRIVAL_MS = 10_000;
+
+/**
+ * Whether the bot protection has taken over the page. A step that timed out may have done so while
+ * the CAPTCHA was still loading (from the error page, say), so a page on its way there is given
+ * `BOT_CHALLENGE_ARRIVAL_MS` to arrive; the site's error page counts even if it does not.
+ */
+async function isBlockedByBotProtection(page: Page): Promise<boolean> {
+  if (isBotChallengeUrl(page.url())) return true;
+  if (!isErrorPageUrl(page.url())) return false;
+  await page
+    .waitForURL(url => isBotChallengeUrl(url.href), { timeout: BOT_CHALLENGE_ARRIVAL_MS })
+    .catch(() => {});
+  return true;
+}
+
+export class MaxBotChallengeError extends Error {
+  override name = 'MaxBotChallengeError';
+}
 
 const categories = new Map<number, string>();
 
@@ -342,20 +402,86 @@ async function assertLoggedIn(page: Page): Promise<void> {
   throw new Error('Login failed with UNKNOWN_ERROR error');
 }
 
+/**
+ * Clicks a link of the login menu with `element.click()`, as the Puppeteer scraper did, rather than
+ * with the mouse: the homepage's `.buttons-area` can lie over the menu's links and take a mouse
+ * click aimed at them (seen in December 2026 on `#private`). It waits for the element to be visible
+ * first, as the Puppeteer scraper's `waitForSelector` did.
+ */
+async function domClick(page: Page, selector: string): Promise<void> {
+  const element = first(page, selector);
+  await element.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+  await element.evaluate(el => (el as HTMLElement).click(), undefined, {
+    timeout: STEP_TIMEOUT_MS,
+  });
+}
+
 /** Opens the personal-area login form. */
 async function openLoginForm(page: Page) {
-  // `click` waits for the element to be visible, enabled and stable, which is what the
-  // `waitForSelector` before each click used to do.
-  await first(page, PERSONAL_AREA_SELECTOR).click({ timeout: STEP_TIMEOUT_MS });
-  await first(page, '#private').click({ timeout: STEP_TIMEOUT_MS });
-  await first(page, '#login-password-link').click({ timeout: STEP_TIMEOUT_MS });
+  await domClick(page, PERSONAL_AREA_SELECTOR);
+  await domClick(page, '#private');
+  await domClick(page, '#login-password-link');
   await first(page, '#login-password.tab-pane.active app-user-login-form').waitFor({
     state: 'visible',
     timeout: STEP_TIMEOUT_MS,
   });
 }
 
-async function login(page: Page, credentials: MaxCredentials): Promise<void> {
+/**
+ * Waits for the welcome page's personal-area link. When the bot protection's CAPTCHA shows
+ * instead, a browser with a window waits for a person to solve it and then opens the welcome page
+ * again; a headless one fails with `MaxBotChallengeError`. Solving the CAPTCHA by any other means
+ * is out of scope on purpose.
+ */
+async function waitForWelcomePage(
+  page: Page,
+  headless: boolean,
+  solvedOnce = false,
+): Promise<void> {
+  try {
+    await first(page, PERSONAL_AREA_SELECTOR).waitFor({
+      state: 'visible',
+      timeout: STEP_TIMEOUT_MS,
+    });
+    return;
+  } catch (error) {
+    if (!(await isBlockedByBotProtection(page))) throw error;
+  }
+
+  if (headless) {
+    throw new MaxBotChallengeError(
+      'Max\'s bot protection is blocking the login page (a CAPTCHA, or the site\'s error page on the way to one). Turn on "Show browser" in the settings and solve the CAPTCHA in the browser window, or try again later.',
+    );
+  }
+  if (solvedOnce) {
+    throw new MaxBotChallengeError(
+      "Max's bot protection showed its CAPTCHA again after it was solved. Try again later.",
+    );
+  }
+
+  if (!isBotChallengeUrl(page.url())) {
+    // Still on the error page: there is no CAPTCHA for a person to solve.
+    throw new MaxBotChallengeError(
+      "Max's bot protection sent the browser to the site's error page instead of the login page. Try again later.",
+    );
+  }
+  console.info(
+    `Max's bot protection is showing a CAPTCHA: solve it in the browser window within ${BOT_CHALLENGE_TIMEOUT_MS / 60_000} minutes.`,
+  );
+  await page
+    .waitForURL(url => !isBotChallengeUrl(url.href), { timeout: BOT_CHALLENGE_TIMEOUT_MS })
+    .catch((cause: unknown) => {
+      throw new MaxBotChallengeError(
+        `Max's CAPTCHA was not solved within ${BOT_CHALLENGE_TIMEOUT_MS / 60_000} minutes.`,
+        { cause },
+      );
+    });
+  // Solving it returns to the site root, not to the welcome page.
+  await page.goto(LOGIN_URL, { waitUntil: 'domcontentloaded' });
+  await waitForWelcomePage(page, headless, true);
+}
+
+async function login(page: Page, credentials: MaxCredentials, headless: boolean): Promise<void> {
   if (!credentials || !page) {
     throw new Error('missing credentials or page');
   }
@@ -374,10 +500,7 @@ async function login(page: Page, credentials: MaxCredentials): Promise<void> {
     popup.click({ timeout: STEP_TIMEOUT_MS }),
   );
 
-  await first(page, PERSONAL_AREA_SELECTOR).waitFor({
-    state: 'visible',
-    timeout: STEP_TIMEOUT_MS,
-  });
+  await waitForWelcomePage(page, headless);
   await openLoginForm(page);
 
   console.debug('fill login components input with relevant values');
@@ -417,8 +540,18 @@ async function login(page: Page, credentials: MaxCredentials): Promise<void> {
 
 export async function max(page: Page, credentials: MaxCredentials, options: MaxOptions = {}) {
   try {
-    await login(page, credentials);
+    await login(page, credentials, options.headless ?? true);
   } catch (e) {
+    // The CAPTCHA can also show part-way through the login, under whichever step then times out:
+    // name it, not the step.
+    if (!(e instanceof MaxBotChallengeError) && (await isBlockedByBotProtection(page))) {
+      const blocked = new MaxBotChallengeError(
+        "Max's bot protection showed a CAPTCHA part-way through the login. Try again later.",
+        { cause: e },
+      );
+      console.error(blocked);
+      throw blocked;
+    }
     console.error(e);
     throw new Error((e as Error).message, { cause: e });
   }

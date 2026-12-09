@@ -15,6 +15,11 @@ const PERSONAL_AREA = '.personal-area > a.go-to-personal-area';
 const SUBMIT = '#login-password > app-user-login-form > form > div.button-wrapper > button';
 const LOGIN_FORM = '#login-password.tab-pane.active app-user-login-form';
 const credentials = { username: 'user', password: 'secret' };
+/** Shaped like the bot protection's CAPTCHA page: a random path, its state in `ss*` parameters. */
+const CHALLENGE_URL =
+  'https://www.max.co.il/0123456789abcdef/?ssa=a&ssb=b&ssc=https%3A%2F%2Fwww.max.co.il%2F&ssi=c&ssk=botmanager_support@radware.com';
+const SITE_ROOT = 'https://www.max.co.il/';
+const ERROR_PAGE_URL = 'https://www.max.co.il/errornew?reason=http_error';
 
 type Outcome = 'redirect' | 'invalid-details' | 'login-error';
 
@@ -172,6 +177,19 @@ function fakePage({
   gotoStatus = 200 as number | null,
   transactionsByMonth = (_month: string): MaxTransaction[] | null => [],
   categoriesResponse = CATEGORIES_RESPONSE as unknown,
+  /**
+   * The bot protection's CAPTCHA shows instead of the welcome page: it is then `solved` (the page
+   * moves to the site root), never solved (`unsolved`: the wait times out), or shows `again` on
+   * the next visit after being solved.
+   */
+  challenge = undefined as 'solved' | 'unsolved' | 'again' | undefined,
+  /** The CAPTCHA shows part-way through the login, while the menu is being opened. */
+  challengeOnPrivate = false,
+  /**
+   * The challenge starts on the site's error page, on the way to the CAPTCHA (`leads-to-captcha`),
+   * or stays there (`stays`).
+   */
+  viaErrorPage = undefined as 'leads-to-captcha' | 'stays' | undefined,
 } = {}) {
   const calls: string[] = [];
   const clicked = deferred();
@@ -180,6 +198,7 @@ function fakePage({
   const visible = new Set(alsoVisible);
   // What `waitForURL` was given: like Playwright, the fake times out when it does not match.
   let urlMatcher: (url: URL) => boolean = () => true;
+  let challengesLeft = challenge === undefined ? 0 : challenge === 'again' ? 2 : 1;
 
   /** A login waiter: it starts when called and settles after the click (see `fakePage`). */
   const loginWaiter = (name: Outcome) => {
@@ -212,6 +231,15 @@ function fakePage({
         return visible.has(selector);
       }),
       fill: vi.fn(async (value: string) => void calls.push(`fill ${selector}=${value}`)),
+      // `element.click()` run in the page: no mouse, so nothing on top of the element can take it.
+      evaluate: vi.fn(async (fn: (element: unknown) => unknown) => {
+        calls.push(`domClick ${selector}`);
+        if (selector === '#private' && challengeOnPrivate) {
+          currentUrl = CHALLENGE_URL;
+          throw new Error('Timeout 30000ms exceeded.');
+        }
+        fn({ click: () => {} });
+      }),
       click: vi.fn(async () => {
         calls.push(`click ${selector}`);
         if (selector === SUBMIT) {
@@ -229,6 +257,11 @@ function fakePage({
           return loginWaiter('login-error');
         }
         calls.push(`waitFor ${selector}`);
+        if (selector === PERSONAL_AREA && challengesLeft > 0) {
+          challengesLeft--;
+          currentUrl = viaErrorPage ? ERROR_PAGE_URL : CHALLENGE_URL;
+          throw new Error('Timeout 30000ms exceeded.');
+        }
       }),
     };
     return locator;
@@ -237,6 +270,7 @@ function fakePage({
   const page = {
     goto: vi.fn(async (url: string, _options: unknown) => {
       calls.push(`goto ${url}`);
+      currentUrl = url;
       return gotoStatus === null ? null : { status: () => gotoStatus };
     }),
     url: vi.fn(() => currentUrl),
@@ -251,6 +285,26 @@ function fakePage({
       calls.push(`addLocatorHandler ${selector}`);
     }),
     waitForURL: untrackedFn(async (matcher: (url: URL) => boolean, _options: unknown) => {
+      if (currentUrl === ERROR_PAGE_URL) {
+        // Waiting for a CAPTCHA already on its way from the error page.
+        calls.push('wait for the CAPTCHA to arrive');
+        if (!matcher(new URL(CHALLENGE_URL)) || matcher(new URL(ERROR_PAGE_URL))) {
+          throw new Error('the matcher does not tell the CAPTCHA page from the error page');
+        }
+        if (viaErrorPage === 'stays') throw new Error('Timeout 10000ms exceeded.');
+        currentUrl = CHALLENGE_URL;
+        return;
+      }
+      if (currentUrl === CHALLENGE_URL) {
+        // Waiting for the person: the matcher must tell the CAPTCHA page from the site root.
+        calls.push('wait for the CAPTCHA to be solved');
+        if (matcher(new URL(CHALLENGE_URL)) || !matcher(new URL(SITE_ROOT))) {
+          throw new Error('the matcher does not tell the CAPTCHA page from the site');
+        }
+        if (challenge === 'unsolved') throw new Error('Timeout 300000ms exceeded.');
+        currentUrl = SITE_ROOT;
+        return;
+      }
       urlMatcher = matcher;
       return loginWaiter('redirect');
     }),
@@ -299,9 +353,13 @@ describe('max: login flow', () => {
       `goto ${LOGIN_URL}`,
       'addLocatorHandler #closePopup',
       `waitFor ${PERSONAL_AREA}`,
-      `click ${PERSONAL_AREA}`,
-      'click #private',
-      'click #login-password-link',
+      // The menu is opened with DOM clicks, each once its link is visible.
+      `waitFor ${PERSONAL_AREA}`,
+      `domClick ${PERSONAL_AREA}`,
+      'waitFor #private',
+      'domClick #private',
+      'waitFor #login-password-link',
+      'domClick #login-password-link',
       `waitFor ${LOGIN_FORM}`,
       'fill #user-name=user',
       'fill #password=secret',
@@ -312,6 +370,19 @@ describe('max: login flow', () => {
       `click ${SUBMIT}`,
       'waitForLoadState load',
     ]);
+  });
+
+  it('opens the login menu with element.click(), never the mouse, which what lies on top could take', async () => {
+    const { page, locator } = fakePage();
+
+    await max(page, credentials);
+
+    for (const selector of [PERSONAL_AREA, '#private', '#login-password-link']) {
+      expect(locator(selector).click).not.toHaveBeenCalled();
+      expect(locator(selector).evaluate).toHaveBeenCalledWith(expect.any(Function), undefined, {
+        timeout: 30_000,
+      });
+    }
   });
 
   it('navigates until domcontentloaded', async () => {
@@ -329,7 +400,7 @@ describe('max: login flow', () => {
 
     expect(mock.addLocatorHandler).toHaveBeenCalledTimes(1);
     expect(calls.indexOf('addLocatorHandler #closePopup')).toBeLessThan(
-      calls.indexOf(`click ${PERSONAL_AREA}`),
+      calls.indexOf(`domClick ${PERSONAL_AREA}`),
     );
     const [popup, handler] = mock.addLocatorHandler.mock.calls[0]!;
     expect(popup).toBe(locator('#closePopup'));
@@ -361,9 +432,16 @@ describe('max: login flow', () => {
       state: 'visible',
       timeout: 30_000,
     });
-    for (const selector of [PERSONAL_AREA, '#private', '#login-password-link', SUBMIT]) {
-      expect(locator(selector).click).toHaveBeenCalledWith({ timeout: 30_000 });
+    for (const selector of [PERSONAL_AREA, '#private', '#login-password-link']) {
+      expect(locator(selector).waitFor.recorder).toHaveBeenCalledWith({
+        state: 'visible',
+        timeout: 30_000,
+      });
+      expect(locator(selector).evaluate).toHaveBeenCalledWith(expect.any(Function), undefined, {
+        timeout: 30_000,
+      });
     }
+    expect(locator(SUBMIT).click).toHaveBeenCalledWith({ timeout: 30_000 });
     expect(locator('#user-name').fill).toHaveBeenCalledWith('user', { timeout: 30_000 });
     expect(locator('#password').fill).toHaveBeenCalledWith('secret', { timeout: 30_000 });
     // 'commit': a slow `load` must not fail a login that has reached its final URL.
@@ -455,7 +533,7 @@ describe('max: login flow', () => {
 
   it('lets a missing element through as the raw timeout, before anything is filled', async () => {
     const { page, locator } = fakePage();
-    locator('#private').click.mockRejectedValueOnce(new Error('Timeout 30000ms exceeded.'));
+    locator('#private').evaluate.mockRejectedValueOnce(new Error('Timeout 30000ms exceeded.'));
 
     await expect(max(page, credentials)).rejects.toThrow(/^Timeout 30000ms exceeded\.$/);
     expect(locator('#user-name').fill).not.toHaveBeenCalled();
@@ -573,6 +651,107 @@ describe('max: login errors', () => {
     expect(loginError.message).toBe(`waiting for redirect from ${LOGIN_URL}`);
     expect((loginError.cause as Error).message).toBe('Timeout 20000ms exceeded.');
     expect(mock.evaluate).not.toHaveBeenCalled();
+  });
+});
+
+describe('max: bot-protection CAPTCHA', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+  });
+
+  it('fails at once, saying what to do, in a headless browser', async () => {
+    const { page, mock, calls } = fakePage({ challenge: 'solved' });
+
+    await expect(max(page, credentials)).rejects.toThrow(
+      /bot protection is blocking the login page.*"Show browser"/,
+    );
+
+    expect(mock.waitForURL.recorder).not.toHaveBeenCalled();
+    expect(calls.some(call => call.startsWith('fill'))).toBe(false);
+  });
+
+  it('waits for a person to solve it in a browser with a window, then reopens the welcome page and logs in', async () => {
+    const { page, mock, calls } = fakePage({ challenge: 'solved' });
+
+    await max(page, credentials, { headless: false });
+
+    expect(calls.slice(0, 6)).toEqual([
+      `goto ${LOGIN_URL}`,
+      'addLocatorHandler #closePopup',
+      `waitFor ${PERSONAL_AREA}`,
+      'wait for the CAPTCHA to be solved',
+      `goto ${LOGIN_URL}`,
+      `waitFor ${PERSONAL_AREA}`,
+    ]);
+    expect(mock.waitForURL.recorder.mock.calls[0]![1]).toEqual({ timeout: 5 * 60_000 });
+    expect(calls).toContain(`click ${SUBMIT}`);
+    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('solve it in the browser'));
+  });
+
+  it('names the CAPTCHA, not the step it interrupted, when it shows part-way through the login', async () => {
+    const { page } = fakePage({ challengeOnPrivate: true });
+
+    await expect(max(page, credentials)).rejects.toThrow(
+      "Max's bot protection showed a CAPTCHA part-way through the login. Try again later.",
+    );
+  });
+
+  it('recognises the CAPTCHA still on its way from the error page, in a headless browser', async () => {
+    const { page, calls } = fakePage({ challenge: 'solved', viaErrorPage: 'leads-to-captcha' });
+
+    await expect(max(page, credentials)).rejects.toThrow(
+      /bot protection is blocking the login page.*"Show browser"/,
+    );
+    expect(calls).toContain('wait for the CAPTCHA to arrive');
+  });
+
+  it('counts the error page as blocked even when no CAPTCHA follows, in a headless browser', async () => {
+    const { page } = fakePage({ challenge: 'solved', viaErrorPage: 'stays' });
+
+    await expect(max(page, credentials)).rejects.toThrow(/bot protection is blocking the login page/);
+  });
+
+  it('waits for the CAPTCHA to arrive from the error page, then for a person, with a window', async () => {
+    const { page, calls } = fakePage({ challenge: 'solved', viaErrorPage: 'leads-to-captcha' });
+
+    await max(page, credentials, { headless: false });
+
+    expect(calls.slice(2, 7)).toEqual([
+      `waitFor ${PERSONAL_AREA}`,
+      'wait for the CAPTCHA to arrive',
+      'wait for the CAPTCHA to be solved',
+      `goto ${LOGIN_URL}`,
+      `waitFor ${PERSONAL_AREA}`,
+    ]);
+    expect(calls).toContain(`click ${SUBMIT}`);
+  });
+
+  it('says so when the error page leads to no CAPTCHA, with a window', async () => {
+    const { page } = fakePage({ challenge: 'solved', viaErrorPage: 'stays' });
+
+    await expect(max(page, credentials, { headless: false })).rejects.toThrow(
+      "Max's bot protection sent the browser to the site's error page instead of the login page. Try again later.",
+    );
+  });
+
+  it('fails when nobody solves it in time', async () => {
+    const { page, calls } = fakePage({ challenge: 'unsolved' });
+
+    await expect(max(page, credentials, { headless: false })).rejects.toThrow(
+      "Max's CAPTCHA was not solved within 5 minutes.",
+    );
+
+    expect(calls.some(call => call.startsWith('fill'))).toBe(false);
+  });
+
+  it('gives up when the CAPTCHA shows again after it was solved', async () => {
+    const { page, calls } = fakePage({ challenge: 'again' });
+
+    await expect(max(page, credentials, { headless: false })).rejects.toThrow(
+      /showed its CAPTCHA again after it was solved/,
+    );
+
+    expect(calls.filter(call => call === 'wait for the CAPTCHA to be solved')).toHaveLength(1);
   });
 });
 

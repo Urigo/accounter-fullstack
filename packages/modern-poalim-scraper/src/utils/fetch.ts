@@ -94,6 +94,11 @@ export async function getXsrfToken(page: Page): Promise<string | undefined> {
   )?.value;
 }
 
+/** The mytrade SPA did not make an API call, the one that carries its session, in time. */
+export class MytradeSessionTimeoutError extends Error {
+  override name = 'MytradeSessionTimeoutError';
+}
+
 /** Session headers the mytrade SPA attaches to its own API calls. */
 export type MytradeSession = {
   /** Server-issued session key. Generating one yields `InvalidSessionException`. */
@@ -122,7 +127,7 @@ export function captureMytradeSession(page: Page, timeoutMs = 30_000): Promise<M
     const timer = setTimeout(() => {
       stop();
       reject(
-        new Error(
+        new MytradeSessionTimeoutError(
           'Timed out waiting for the mytrade SPA to issue an API request; no session header captured.',
         ),
       );
