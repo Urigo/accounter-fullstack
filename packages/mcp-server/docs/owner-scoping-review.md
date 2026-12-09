@@ -74,7 +74,8 @@ explicitly that the cap is an input guard, not a scope guard.
 
 Auth0 DCR interop (Auth0 returns `201`, Claude rejects the registration) still gates any published
 connector and is not fixable in this repository. Gap 6 also stands: `submission-checklist.md` omits
-client registration entirely, so it reads as complete while gap 1 is open.
+client registration entirely, so it reads as complete while gap 1 is open. (Later moot: the
+checklist was removed in #4109; see gap 6.)
 
 ## What the review confirms is sound
 
