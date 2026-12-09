@@ -55,43 +55,6 @@ function countIsracardTransactions(data: IsracardCardsTransactionsList): number 
   }, 0);
 }
 
-type MonthResult = {
-  data: IsracardCardsTransactionsList | null;
-  isValid: boolean | null;
-  errors?: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }> | null;
-};
-
-/**
- * Checks one month's result from the Isracard platform (Isracard and Amex). Returns the month's
- * data, `null` when the site had nothing for the month, and throws when the month failed.
- *
- * The scraper returns `data: null` in two cases: the site answered 204 (nothing for that month,
- * usually the newest one), or the response failed the schema. Validity is checked first, so a
- * schema failure is reported as an error and not mistaken for an empty month. The caller must
- * still report an empty month to the UI: one left unreported stays on "Fetching".
- */
-function checkMonthResult(
-  site: 'Isracard' | 'Amex',
-  monthStr: string,
-  result: MonthResult,
-): IsracardCardsTransactionsList | null {
-  if (result.isValid === false) {
-    const issues = (result.errors ?? [])
-      .slice(0, 3)
-      .map(issue => `${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid ${site} data for ${monthStr}${issues ? ` (${issues})` : ''}`);
-  }
-  const { data } = result;
-  if (!data) return null;
-  if (data.Header?.Status !== '1') {
-    throw new Error(
-      `${site} login/password issue (Header.Status=${data.Header?.Status}) for ${monthStr}`,
-    );
-  }
-  return data;
-}
-
 export async function scrapeIsracard(
   creds: IsracardCreds,
   dateFrom: Date,
@@ -123,19 +86,24 @@ export async function scrapeIsracard(
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
       let fetched: IsracardCardsTransactionsList | null = null;
       try {
-        const data = checkMonthResult(
-          'Isracard',
-          monthStr,
-          await scraper.getMonthTransactions(month),
-        );
+        const { data, isValid, errors } = await scraper.getMonthTransactions(month);
+
+        if (isValid === false) {
+          const issues = (errors ?? [])
+            .slice(0, 5)
+            .map(issue => `${issue.path.join('.')}: ${issue.message}`)
+            .join('; ');
+          throw new Error(`Invalid Isracard data for ${monthStr}: ${issues}`);
+        }
+
         if (!data) {
-          emit({
-            type: 'task-month-fetched',
-            sourceId: creds.id,
-            month: monthStr,
-            transactionCount: 0,
-          });
-          continue;
+          throw new Error(`Isracard returned no data for ${monthStr}`);
+        }
+
+        if (data.Header?.Status !== '1') {
+          throw new Error(
+            `Isracard login/password issue (Header.Status=${data.Header?.Status}) for ${monthStr}`,
+          );
         }
 
         const validated = validatePayload('isracard', data);
@@ -167,4 +135,4 @@ export async function scrapeIsracard(
   }
 }
 
-export { checkMonthResult, countIsracardTransactions };
+export { countIsracardTransactions };

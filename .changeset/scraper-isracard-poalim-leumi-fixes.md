@@ -5,9 +5,8 @@
 
 Scraper fixes for Isracard, Amex, Poalim, Leumi and Max:
 
-- Isracard and Amex: a month the site had nothing for is reported as fetched with 0 transactions
-  instead of staying on "Fetching" in the UI, and a month whose response fails validation is
-  reported as a month error naming the first failing fields.
+- Isracard and Amex: tests pin that no month is left on "Fetching" in the UI (the fix itself
+  shipped separately).
 - Poalim securities transactions: the new optional `ValidityDate` field on executions is accepted
   (it is validated but not stored), so it no longer fails the whole Poalim scrape.
 - Poalim: when the mytrade app does not issue its session request in time, the call is retried once

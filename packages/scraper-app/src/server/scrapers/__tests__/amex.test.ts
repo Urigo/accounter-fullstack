@@ -155,7 +155,7 @@ describe('scrapeAmex — invalid payload', () => {
 });
 
 describe('scrapeAmex — month with no data', () => {
-  it('reports a month the site has nothing for as fetched with no transactions', async () => {
+  it('ends a month the site has nothing for as an error, never left on fetching', async () => {
     const initMock = await getInitMock();
     initMock.mockResolvedValue({
       amex: vi.fn().mockResolvedValue({
@@ -167,15 +167,16 @@ describe('scrapeAmex — month with no data', () => {
       close: vi.fn().mockResolvedValue(undefined),
     });
 
-    const emitted: Array<{ type: string; month?: string; transactionCount?: number }> = [];
+    const emitted: Array<{ type: string; month?: string; error?: string }> = [];
     const result = await scrapeAmex(CREDS, DATE_FROM, new Date('2024-02-15'), msg => emitted.push(msg));
     const months = [...new Set(emitted.map(m => m.month))];
 
     expect(result).toHaveLength(1);
     for (const month of months) {
-      expect(emitted.filter(m => m.month === month).at(-1)!.type).toBe('task-month-fetched');
+      expect(emitted.filter(m => m.month === month).at(-1)!.type).not.toBe('task-month-fetching');
     }
-    expect(emitted.at(-1)).toMatchObject({ type: 'task-month-fetched', transactionCount: 0 });
+    expect(emitted.at(-1)).toMatchObject({ type: 'task-month-error' });
+    expect(emitted.at(-1)!.error).toContain('Amex returned no data');
   });
 
   it('reports a schema failure as an error, not as an empty month', async () => {
