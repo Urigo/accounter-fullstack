@@ -18,6 +18,8 @@ const PERSONAL_LOGIN_URL = `${PERSONAL}/ng-portals/auth/he/`;
 const BIZ_HOME_URL = `${BIZ}/portalserver/HomePage`;
 const EXPIRING_URL = `${BIZ}/ABOUTTOEXPIRE/START?flow=ABOUTTOEXPIRE&state=START&expiredDate=11122020`;
 const OTP_INPUT = 'input[formcontrolname="code"]';
+/** The OTP dialog's button, while the code field is there: the fallback when it does not submit itself. */
+const OTP_SUBMIT = `:has(${OTP_INPUT}) button.next`;
 const credentials = { userCode: 'USER1', password: 'secret' };
 const account = { bankNumber: 12, branchNumber: 345, accountNumber: 678901 };
 
@@ -33,7 +35,7 @@ function deferred<T = void>() {
 }
 
 /** The selectors whose click or key press submits a form, so the page navigates. */
-const SUBMITTING = new Set(['button.next', '.login-btn', '#linkToHomePage']);
+const SUBMITTING = new Set([OTP_SUBMIT, '.login-btn', '#linkToHomePage']);
 
 const cookies = [{ name: 'XSRF-TOKEN', value: 'poalim-token', domain: '.bankhapoalim.co.il' }];
 
@@ -98,6 +100,12 @@ function fakeTab({
  * wait rejects after the click did (one timer tick later), as Playwright's does when the page goes
  * away. `navigation: 'timeout'` makes the URL wait time out instead.
  *
+ * The OTP form submits itself as the bank's does: typing the code settles the pending URL wait,
+ * with no click. `otpAutoSubmit: false` turns that off, so only a click on its button does it, or
+ * Enter in the code field with `otpEnterSubmits: true`.
+ * `typeError` makes typing into a field fail; for the code field the URL wait then rejects after
+ * it, like after a failed click.
+ *
  * `#linkToHomePage` is waited for as the outcome of Enter on the replace-password form, and
  * rejects after a failed key press the same way. `evaluate` runs the in-page function against a
  * stubbed `window` when it takes no argument (the REST context lookup) and otherwise stands in for
@@ -111,6 +119,9 @@ function fakePage({
   nextUrls = [BIZ_HOME_URL] as string[],
   navigation = 'ok' as 'ok' | 'timeout',
   clickError = undefined as { selector: string; error: Error } | undefined,
+  otpAutoSubmit = true,
+  otpEnterSubmits = false,
+  typeError = undefined as { selector: string; error: Error } | undefined,
   pressError = undefined as Error | undefined,
   tabs = [fakeTab()] as ReturnType<typeof fakeTab>[],
   dataResponse = { accounts: [] } as unknown,
@@ -171,6 +182,13 @@ function fakePage({
       isVisible: vi.fn(async () => false),
       pressSequentially: vi.fn(async (value: string, _options: unknown) => {
         calls.push(`type ${selector}=${value}`);
+        const failure = typeError?.selector === selector ? typeError.error : undefined;
+        if (selector === OTP_INPUT && (otpAutoSubmit || failure)) {
+          navs.pop()?.resolve(failure ? false : navigation === 'timeout' ? 'timeout' : true);
+        }
+        if (failure) {
+          throw failure;
+        }
       }),
       click: vi.fn(async (_options: unknown) => {
         calls.push(`click ${selector}`);
@@ -184,6 +202,12 @@ function fakePage({
       }),
       press: vi.fn(async (key: string, _options: unknown) => {
         calls.push(`press ${selector} ${key}`);
+        if (selector === OTP_INPUT) {
+          if (otpEnterSubmits) {
+            navs.pop()?.resolve(navigation === 'timeout' ? 'timeout' : true);
+          }
+          return;
+        }
         linkPressed.resolve(!pressError);
         if (pressError) {
           throw pressError;
@@ -292,10 +316,9 @@ describe('hapoalim: business login', () => {
       'click .submit-btn',
       `waitFor ${OTP_INPUT}`,
       'otpCallback',
-      `type ${OTP_INPUT}=123456`,
-      // The URL wait starts before the click, so a fast response cannot be missed.
+      // The URL wait starts before the first digit: the form submits itself on the last one.
       'start waitForURL',
-      'click button.next',
+      `type ${OTP_INPUT}=123456`,
       'waitForLoadState load',
       'waitForFunction restContext',
       'evaluate restContext',
@@ -304,13 +327,104 @@ describe('hapoalim: business login', () => {
     expect(pendingDuringCallback).toBe(0);
   });
 
-  it('submits once, with the button, and does not press Enter', async () => {
-    const { page, locator } = fakePage();
+  it('lets the form submit itself: no click and no Enter', async () => {
+    const { page, mock, locator } = fakePage();
 
     await hapoalim(page, credentials, { ...business, otpCallback: async () => '1' });
 
-    expect(locator('button.next').click).toHaveBeenCalledTimes(1);
+    // The button is disabled while the form submits and then gone, so a click would only hang.
+    expect(mock.locator).not.toHaveBeenCalledWith(OTP_SUBMIT);
+    expect(mock.locator).not.toHaveBeenCalledWith('button.next');
     expect(locator(OTP_INPUT).press).not.toHaveBeenCalled();
+  });
+
+  it('presses Enter in the code field when the form has not submitted itself after 5s', async () => {
+    vi.useFakeTimers();
+    const { page, calls, locator } = fakePage({ otpAutoSubmit: false, otpEnterSubmits: true });
+
+    const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '123456' });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(locator(OTP_INPUT).press).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(locator(OTP_INPUT).press).toHaveBeenCalledWith('Enter', { timeout: 30_000 });
+    expect(locator(OTP_INPUT).first).toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    await expect(login).resolves.not.toBe('Unknown Error');
+
+    // Enter was enough: the button is never clicked.
+    expect(calls).not.toContain(`click ${OTP_SUBMIT}`);
+    const at = (entry: string) => calls.indexOf(entry);
+    expect(at('start waitForURL')).toBeLessThan(at(`type ${OTP_INPUT}=123456`));
+    expect(at(`press ${OTP_INPUT} Enter`)).toBeLessThan(at('waitForLoadState load'));
+    // The grace timers are cleared, not left behind.
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clicks the dialog\'s button when the form is still there 5s after Enter', async () => {
+    vi.useFakeTimers();
+    const { page, calls, locator } = fakePage({ otpAutoSubmit: false });
+
+    const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '123456' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(locator(OTP_INPUT).press).toHaveBeenCalledWith('Enter', { timeout: 30_000 });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(locator(OTP_SUBMIT).click).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(locator(OTP_SUBMIT).click).toHaveBeenCalledWith({ timeout: 30_000 });
+    expect(locator(OTP_SUBMIT).first).toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+    await expect(login).resolves.not.toBe('Unknown Error');
+
+    const at = (entry: string) => calls.indexOf(entry);
+    expect(at(`press ${OTP_INPUT} Enter`)).toBeLessThan(at(`click ${OTP_SUBMIT}`));
+    expect(at(`click ${OTP_SUBMIT}`)).toBeLessThan(at('waitForLoadState load'));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('carries on when the form submits itself while Enter still waits for the field', async () => {
+    vi.useFakeTimers();
+    const unhandled = trackUnhandledRejections();
+    const fake = fakePage({ otpAutoSubmit: false });
+    // The late auto-submit: the page moves on, then the key press, which never found the field
+    // again, times out. An `untrackedFn`, so a rejection nobody handles is reported.
+    const field = fake.locator(OTP_INPUT) as unknown as { press: unknown };
+    field.press = untrackedFn(async (_key: string, _options: unknown) => {
+      await fake.locator('.login-btn').click({}); // settles the pending URL wait
+      await flush();
+      throw new Error('Timeout 30000ms exceeded.');
+    });
+
+    const login = hapoalim(fake.page, credentials, { ...business, otpCallback: async () => '1' });
+    await vi.runAllTimersAsync();
+
+    await expect(login).resolves.not.toBe('Unknown Error');
+    expect(fake.locator(OTP_SUBMIT).click).not.toHaveBeenCalled();
+    vi.useRealTimers();
+    await unhandled.expectNone();
+  });
+
+  it('carries on when the form submits itself while the fallback click still waits for the button', async () => {
+    vi.useFakeTimers();
+    const unhandled = trackUnhandledRejections();
+    const fake = fakePage({ otpAutoSubmit: false });
+    // The late auto-submit: the page moves on, then the click, which never found an enabled
+    // button, times out. An `untrackedFn`, so a click rejection nobody handles is reported.
+    const button = fake.locator(OTP_SUBMIT) as unknown as { click: unknown };
+    button.click = untrackedFn(async (_options: unknown) => {
+      fake.calls.push(`click ${OTP_SUBMIT}`);
+      await fake.locator('.login-btn').click({}); // settles the pending URL wait
+      await flush();
+      throw new Error('Timeout 30000ms exceeded.');
+    });
+
+    const login = hapoalim(fake.page, credentials, { ...business, otpCallback: async () => '1' });
+    await vi.runAllTimersAsync();
+
+    await expect(login).resolves.not.toBe('Unknown Error');
+    vi.useRealTimers();
+    await unhandled.expectNone();
   });
 
   it('prompts on the terminal when there is no callback, and types the trimmed answer', async () => {
@@ -352,7 +466,6 @@ describe('hapoalim: business login', () => {
     expect(locator('#password').pressSequentially).toHaveBeenCalledWith('secret', { timeout: 30_000 });
     expect(locator(OTP_INPUT).pressSequentially).toHaveBeenCalledWith('1', { timeout: 30_000 });
     expect(locator('.submit-btn').click).toHaveBeenCalledWith({ timeout: 30_000 });
-    expect(locator('button.next').click).toHaveBeenCalledWith({ timeout: 30_000 });
     // 'commit': a slow `load` must not fail a navigation that has reached its URL.
     expect(mock.waitForURL.recorder).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 30_000,
@@ -382,7 +495,6 @@ describe('hapoalim: business login', () => {
       '#user-code',
       '#password',
       OTP_INPUT,
-      'button.next',
     ]) {
       expect(locator(selector).first).toHaveBeenCalled();
     }
@@ -429,7 +541,7 @@ describe('hapoalim: business login', () => {
       'OTP timed out',
     );
     expect(locator(OTP_INPUT).pressSequentially).not.toHaveBeenCalled();
-    expect(locator('button.next').click).not.toHaveBeenCalled();
+    expect(locator(OTP_SUBMIT).click).not.toHaveBeenCalled();
   });
 
   it('fails with the raw timeout when the code does not lead anywhere', async () => {
@@ -507,10 +619,26 @@ describe('hapoalim: personal login', () => {
 describe('hapoalim: losing waiters', () => {
   // The URL wait that loses to a failing click rejects when the page goes away. The waits are
   // `untrackedFn`s, so a rejection `hapoalim` does not handle is reported by the tracker.
-  it('leaves no unhandled rejection when the business submit click fails', async () => {
+  it('leaves no unhandled rejection when the fallback OTP click fails', async () => {
+    vi.useFakeTimers();
     const unhandled = trackUnhandledRejections();
     const { page } = fakePage({
-      clickError: { selector: 'button.next', error: new Error('Timeout 30000ms exceeded.') },
+      otpAutoSubmit: false,
+      clickError: { selector: OTP_SUBMIT, error: new Error('Timeout 30000ms exceeded.') },
+    });
+
+    const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '1' });
+    const outcome = expect(login).rejects.toThrow(/^Timeout 30000ms exceeded\.$/);
+    await vi.runAllTimersAsync();
+    await outcome;
+    vi.useRealTimers();
+    await unhandled.expectNone();
+  });
+
+  it('leaves no unhandled rejection when typing the code fails', async () => {
+    const unhandled = trackUnhandledRejections();
+    const { page } = fakePage({
+      typeError: { selector: OTP_INPUT, error: new Error('Timeout 30000ms exceeded.') },
     });
 
     await expect(
