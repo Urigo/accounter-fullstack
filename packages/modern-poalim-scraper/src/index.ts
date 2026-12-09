@@ -135,8 +135,7 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
       return withPlaywrightPage(page => discount(page, credentials, options));
     },
     max: async (credentials: MaxCredentials, options?: MaxOptions) => {
-      const page = await newPuppeteerPage();
-      return max(page, credentials, options);
+      return withPlaywrightPage(page => max(page, credentials, options));
     },
     leumi: async (credentials: LeumiCredentials | undefined, options?: LeumiOptions) => {
       const page = await newPuppeteerPage();
