@@ -5,6 +5,9 @@ import { buildUserAgentOverride } from './user-agent-params.js';
  * Makes a Puppeteer page look like a regular desktop Chrome (see `buildUserAgentOverride`).
  * Playwright pages use `playwrightUserAgentOverride` in `playwright-browser.ts`.
  *
+ * No scraper calls this any more (the stealth plugin covers the Puppeteer ones); it is removed in
+ * the cleanup PR.
+ *
  * Never throws: on failure it warns and the page keeps the browser's own user agent.
  */
 export async function userAgentOverride(page: Page) {

@@ -6,7 +6,7 @@ export interface ScraperBrowserSettings {
    * override rewrites it (`HeadlessChrome` becomes `Chrome`, and a desktop Linux user agent becomes
    * Windows) and derives the client hints (`Sec-CH-UA*`, `navigator.userAgentData`) from the result.
    * That matches the Puppeteer scrapers, where the `--user-agent` launch argument is read back and
-   * rewritten the same way (by `userAgentOverride` and the stealth plugin).
+   * rewritten the same way (by the stealth plugin).
    */
   userAgent?: string | undefined;
 }
