@@ -14,6 +14,7 @@ import type {
   IGetAllDocumentsParams,
   IGetAllDocumentsQuery,
   IGetAllDocumentsResult,
+  IGetDocumentsAllocationStatusQuery,
   IGetDocumentsByBusinessIdsQuery,
   IGetDocumentsByChargeIdQuery,
   IGetDocumentsByExtendedFiltersParams,
@@ -36,6 +37,18 @@ const getAllDocuments = sql<IGetAllDocumentsQuery>`
   FROM accounter_schema.documents
   ORDER BY created_at DESC;
 `;
+
+const getDocumentsAllocationStatus = sql<IGetDocumentsAllocationStatusQuery>`
+  SELECT document_id, status
+  FROM accounter_schema.documents_allocation_status($documentIds!::UUID[]);
+`;
+
+/**
+ * Whether an invoice needs an allocation number and has one, as
+ * `accounter_schema.documents_allocation_status` decides: the one definition of the rule.
+ */
+export type DocumentAllocationStatus =
+  'NOT_REQUIRED' | 'PRESENT' | 'MISSING' | 'INCOMPLETE' | 'NO_RATE';
 
 const getDocumentsByChargeId = sql<IGetDocumentsByChargeIdQuery>`
   SELECT *
@@ -486,6 +499,26 @@ export class DocumentsProvider {
     this.batchDocumentsByIds(keys),
   );
 
+  private async batchAllocationStatusByDocumentIds(
+    documentIds: readonly string[],
+  ): Promise<(DocumentAllocationStatus | Error)[]> {
+    const rows = await getDocumentsAllocationStatus.run(
+      { documentIds: [...new Set(documentIds)] },
+      this.db,
+    );
+    const statuses = new Map(rows.map(row => [row.document_id, row.status]));
+    return documentIds.map(
+      id =>
+        (statuses.get(id) as DocumentAllocationStatus | null | undefined) ??
+        new Error(`Document ID="${id}" not found`),
+    );
+  }
+
+  /** The allocation-number status of a stored document; see {@link DocumentAllocationStatus} */
+  public getAllocationStatusByDocumentIdLoader = new DataLoader((documentIds: readonly string[]) =>
+    this.batchAllocationStatusByDocumentIds(documentIds),
+  );
+
   private async batchDocumentsByBusinessIds(businessIds: readonly string[]) {
     const uniqueIDs = [...new Set(businessIds)];
     try {
@@ -571,6 +604,7 @@ export class DocumentsProvider {
     // between re-cached the pre-write row. Clear again rather than leave the stale copy behind.
     if (params.documentId) {
       this.getDocumentsByIdLoader.clear(params.documentId);
+      this.getAllocationStatusByDocumentIdLoader.clear(params.documentId);
     }
     return result;
   }
@@ -621,6 +655,7 @@ export class DocumentsProvider {
       if (document.creditor_id) this.getDocumentsByBusinessIdLoader.clear(document.creditor_id);
     }
     this.getDocumentsByIdLoader.clear(id);
+    this.getAllocationStatusByDocumentIdLoader.clear(id);
     this.allDocumentsCache = null;
   }
 
@@ -628,6 +663,7 @@ export class DocumentsProvider {
     const documents = await this.getDocumentsByChargeIdLoader.load(chargeId);
     documents.map(doc => {
       this.getDocumentsByIdLoader.clear(doc.id);
+      this.getAllocationStatusByDocumentIdLoader.clear(doc.id);
       if (doc.debtor_id) this.getDocumentsByBusinessIdLoader.clear(doc.debtor_id);
       if (doc.creditor_id) this.getDocumentsByBusinessIdLoader.clear(doc.creditor_id);
     });
@@ -640,6 +676,7 @@ export class DocumentsProvider {
     this.getDocumentsByChargeIdLoader.clearAll();
     this.getDocumentsByBusinessIdLoader.clearAll();
     this.getDocumentByHash.clearAll();
+    this.getAllocationStatusByDocumentIdLoader.clearAll();
     this.allDocumentsCache = null;
   }
 }
