@@ -2,7 +2,7 @@ import { closeSync, openSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import type { Readable, Writable } from 'node:stream';
 import { ReadStream, WriteStream } from 'node:tty';
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import {
   captureMytradeSession,
   fetchGetWithinPage,
@@ -10,6 +10,7 @@ import {
   fetchPoalimXSRFGetWithinPage,
   fetchPoalimXSRFWithinPage,
 } from '../utils/fetch.js';
+import { openScraperTab } from '../utils/playwright-browser.js';
 import {
   HapoalimAccountDataSchema,
   type HapoalimAccountData,
@@ -132,25 +133,99 @@ async function promptInput(message: string): Promise<string> {
   }
 }
 
+/** How long the first `goto` of a login may take. */
+const GOTO_TIMEOUT_MS = 60_000;
+/** How long each step of a login (an element to appear, a click, a navigation) may take. */
+const STEP_TIMEOUT_MS = 30_000;
+/** How long the best-effort settling after a navigation may take. */
+const SETTLE_TIMEOUT_MS = 15_000;
+
+/** The first match, as Puppeteer's `$`/`click`/`type` took it. */
+const first = (page: Page, selector: string) => page.locator(selector).first();
+
+const waitVisible = (page: Page, selector: string) =>
+  first(page, selector).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+
+/**
+ * Types like Puppeteer's `type` (no delay) rather than `fill`: `pressSequentially` fires the
+ * key events (`keydown`/`keypress`/`input`/`keyup`) that the login form and the code field may
+ * depend on to enable their button, which `fill` (a single `input` event) does not.
+ */
+const fillField = (page: Page, selector: string, value: string) =>
+  first(page, selector).pressSequentially(value, { timeout: STEP_TIMEOUT_MS });
+
+const clickElement = (page: Page, selector: string) =>
+  first(page, selector).click({ timeout: STEP_TIMEOUT_MS });
+
+/**
+ * Best effort: lets the page finish loading before it is read. A slow load must not fail the
+ * scrape (the Puppeteer version resolved as soon as its navigation had loaded). There is no
+ * network-idle wait: a dashboard that keeps polling would cost its full timeout on every
+ * navigation, and `readRestContext` waits for the one thing the scraper needs.
+ */
+async function settle(page: Page) {
+  await page.waitForLoadState('load', { timeout: SETTLE_TIMEOUT_MS }).catch(() => {
+    console.debug('Hapoalim page did not finish loading within 15s, carrying on');
+  });
+}
+
+/**
+ * The REST context path the bank's app publishes (`window.bnhpApp.restContext`), or 'nothing' when
+ * it never shows up. The app sets it after the page's `load`, so it is waited for (best effort,
+ * up to the settle timeout) before it is read.
+ */
+async function readRestContext(page: Page): Promise<string[] | string> {
+  await page
+    .waitForFunction(() => window.bnhpApp?.restContext, undefined, { timeout: SETTLE_TIMEOUT_MS })
+    .catch(() => {
+      console.debug('Hapoalim REST context did not show up within 15s, carrying on');
+    });
+  return page.evaluate(() => {
+    if (window?.bnhpApp?.restContext) {
+      return window.bnhpApp.restContext;
+    }
+
+    return 'nothing';
+  });
+}
+
+/**
+ * Runs `action`, which is expected to move the page to another URL (a click that submits a form,
+ * as `Promise.all([waitForNavigation(), ...])` did), and waits for that. The URL wait starts
+ * before the action, so a fast response cannot be missed, and 'commit' means a slow `load` does
+ * not fail a navigation that has already happened; `settle` does the best-effort settling. If the
+ * action fails, the URL wait is still pending (it ends at its own timeout) and its late rejection
+ * is handled by `Promise.all`.
+ */
+async function navigateBy(page: Page, action: () => Promise<unknown>) {
+  const from = new URL(page.url()).href;
+  await Promise.all([
+    page.waitForURL(url => url.href !== from, { timeout: STEP_TIMEOUT_MS, waitUntil: 'commit' }),
+    action(),
+  ]);
+  await settle(page);
+}
+
 async function businessLogin(
   credentials: HapoalimCredentials,
   page: Page,
   otpCallback?: () => Promise<string>,
 ) {
   const BASE_URL = 'https://biz2.bankhapoalim.co.il/ng-portals/auth/he/biz-login/authenticate';
-  await page.goto(BASE_URL);
+  await page.goto(BASE_URL, { timeout: GOTO_TIMEOUT_MS });
 
-  await page.waitForSelector('.submit-btn');
+  await waitVisible(page, '.submit-btn');
 
-  await page.type('#user-code', credentials.userCode);
-  await page.type('#password', credentials.password);
+  await fillField(page, '#user-code', credentials.userCode);
+  await fillField(page, '#password', credentials.password);
 
-  await page.click('.submit-btn');
+  await clickElement(page, '.submit-btn');
 
   // wait for the OTP screen before asking for the code, so the input is there
   // by the time we type it in
-  await page.waitForSelector('input[formcontrolname="code"]', { timeout: 30_000 });
+  await waitVisible(page, 'input[formcontrolname="code"]');
 
+  // No Playwright wait is pending here: the user may take minutes to answer.
   let otp: string;
   if (otpCallback) {
     otp = await otpCallback();
@@ -158,30 +233,25 @@ async function businessLogin(
     otp = await promptInput('Enter the code you got in SMS:');
   }
 
-  await page.type('input[formcontrolname="code"]', otp);
+  await fillField(page, 'input[formcontrolname="code"]', otp);
 
-  await Promise.all([
-    page.waitForNavigation(),
-    page.keyboard.press('Enter'),
-    page.click('button.next'),
-  ]);
+  // The Puppeteer version pressed Enter and clicked the button; one submit is enough.
+  await navigateBy(page, () => clickElement(page, 'button.next'));
 }
 
 async function personalLogin(credentials: HapoalimCredentials, page: Page) {
   const BASE_URL = 'https://login.bankhapoalim.co.il/ng-portals/auth/he/';
-  await page.goto(BASE_URL);
+  await page.goto(BASE_URL, { timeout: GOTO_TIMEOUT_MS });
 
   const userCode: string = credentials.userCode;
   const password: string = credentials.password;
 
-  await page.waitForSelector('.login-btn');
+  await waitVisible(page, '.login-btn');
 
-  await page.type('#userCode', userCode);
-  await page.type('#password', password);
+  await fillField(page, '#userCode', userCode);
+  await fillField(page, '#password', password);
 
-  await page.click('.login-btn');
-
-  await page.waitForNavigation();
+  await navigateBy(page, () => clickElement(page, '.login-btn'));
   return 0;
 }
 
@@ -190,8 +260,9 @@ async function replacePassword(
   page: Page,
   otpCallback?: () => Promise<string>,
 ) {
-  await page.waitForSelector('#buttonAction');
+  await waitVisible(page, '#buttonAction');
 
+  // No Playwright wait is pending here: the user may take minutes to answer.
   let newPassword: string;
   if (otpCallback) {
     newPassword = await otpCallback();
@@ -199,18 +270,18 @@ async function replacePassword(
     newPassword = await promptInput('Enter your new wanted password:');
   }
 
-  await page.type('[name="oldpassword"]', previousCredentials.password);
-  await page.type('[name="newpassword"]', newPassword);
-  await page.type('[name="newpassword2"]', newPassword);
+  await fillField(page, '[name="oldpassword"]', previousCredentials.password);
+  await fillField(page, '[name="newpassword"]', newPassword);
+  await fillField(page, '[name="newpassword2"]', newPassword);
 
-  await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
-
-  await page.waitForSelector('#linkToHomePage');
+  // The page that follows is the one with the link to the home page, whichever URL it has, so the
+  // link is the outcome (started before Enter is pressed). `fill` left the focus on the last field.
   await Promise.all([
-    page.waitForNavigation(),
-    page.keyboard.press('Enter'),
-    page.click('#linkToHomePage'),
+    waitVisible(page, '#linkToHomePage'),
+    first(page, '[name="newpassword2"]').press('Enter', { timeout: STEP_TIMEOUT_MS }),
   ]);
+
+  await navigateBy(page, () => clickElement(page, '#linkToHomePage'));
 
   return 0;
 }
@@ -226,13 +297,7 @@ export async function hapoalim(
     await personalLogin(credentials, page);
   }
 
-  const result = await page.evaluate(() => {
-    if (window?.bnhpApp?.restContext) {
-      return window.bnhpApp.restContext;
-    }
-
-    return 'nothing';
-  });
+  let result = await readRestContext(page);
 
   // Example replace password url:
   // https://biz2.bankhapoalim.co.il/ABOUTTOEXPIRE/START?flow=ABOUTTOEXPIRE&state=START&expiredDate=11122020
@@ -242,6 +307,13 @@ export async function hapoalim(
     }
 
     await replacePassword(credentials, page, options?.otpCallback);
+
+    // The context read above was 'nothing'; the page the password change leads to publishes the
+    // real one.
+    result = await readRestContext(page);
+    if (result === 'nothing') {
+      return 'Unknown Error';
+    }
   }
   const apiSiteUrl = `https://${
     options?.isBusiness ? 'biz2' : 'login'
@@ -272,15 +344,22 @@ export async function hapoalim(
     url: string,
     method: 'GET' | 'POST',
   ): Promise<TResult | null> {
-    const tradePage = await page.browser().newPage();
+    // A tab of the logged-in context, so it shares the session cookies. `openScraperTab` returns it
+    // with its user-agent override sent, so the SPA's first request is not headless.
+    const tradePage = await openScraperTab(page.context());
     try {
-      const sessionPromise = captureMytradeSession(tradePage);
-      // Same origin as every other call; only the REST context is dropped, since the
-      // SPA is served from the site root rather than under it.
-      await tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
-        waitUntil: 'networkidle2',
-      });
-      const mytradeSession = await sessionPromise;
+      // The listener is attached before navigating. The real signal that the SPA is up is the
+      // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
+      // Both start together, so neither can reject unobserved if the other fails first.
+      const [mytradeSession] = await Promise.all([
+        captureMytradeSession(tradePage),
+        // Same origin as every other call; only the REST context is dropped, since the
+        // SPA is served from the site root rather than under it.
+        tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
+          waitUntil: 'domcontentloaded',
+          timeout: GOTO_TIMEOUT_MS,
+        }),
+      ]);
       return await fetchPoalimMytradeWithinPage<TResult>(tradePage, url, mytradeSession, method);
     } finally {
       await tradePage.close();

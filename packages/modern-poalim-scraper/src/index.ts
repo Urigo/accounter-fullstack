@@ -118,9 +118,7 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
 
   return {
     hapoalim: async (credentials: HapoalimCredentials, options?: HapoalimOptions) => {
-      //return hapoalim.init
-      const page = await newPuppeteerPage();
-      return hapoalim(page, credentials, options);
+      return withPlaywrightPage(page => hapoalim(page, credentials, options));
     },
     isracard: async (credentials: IsracardCredentials, options?: IsracardOptions) => {
       return withPlaywrightPage(page => isracard(page, credentials, options));

@@ -26,20 +26,21 @@ The package is moving from Puppeteer to Playwright, one scraper at a time.
 - **Viewport parity.** Puppeteer's `newPage()` in `browser-util.ts` sets a 1024x768 viewport. A
   scraper that migrates passes `extraContextOptions: { viewport: { width: 1024, height: 768 } }` so
   its pages keep that size. It is not the helper's default: Otsar Hahayal keeps Playwright's.
-- **Migrated:** `isracard`, `amex`, `discount`, `cal` and `max` (shared browser), `otsar-hahayal`
-  (own browser, see above) and `payoneer` (own browser, not an `init()` scraper). `isracard` and
-  `amex` run on the same platform, so both are thin wrappers over
+- **Migrated:** `isracard`, `amex`, `discount`, `cal`, `max` and `hapoalim` (shared browser),
+  `otsar-hahayal` (own browser, see above) and `payoneer` (own browser, not an `init()` scraper).
+  `isracard` and `amex` run on the same platform, so both are thin wrappers over
   `src/scrapers/isracard-platform.ts` (login, endpoints, month getters), each adding its site, error
   label, options and credentials; a platform change goes there, and `isracard.test.ts` covers it
   once.
-- **Still on Puppeteer:** `hapoalim` and `leumi/` (added in Urigo/accounter-fullstack#5205), plus
-  the helpers they share: the `puppeteer-extra` browser with the stealth plugin in `src/index.ts`,
-  and `src/utils/browser-util.ts`. `user-agent-override.ts` (the Puppeteer `userAgentOverride`) has
-  no callers left: Amex and Isracard were its only users, and the other Puppeteer scrapers rely on
-  the stealth plugin's own user-agent evasion. It stays until the cleanup PR removes it; its
-  computation lives in the library-free `user-agent-params.ts`, shared with the Playwright version.
-  `fetch.ts` is shared: its in-page `fetchGetWithinPage` / `fetchPostWithinPage` work with either
-  library (below); the rest of it (XSRF and mytrade helpers) is still Puppeteer-typed.
+- **Still on Puppeteer:** `leumi/` (added in Urigo/accounter-fullstack#5205), plus the helpers it
+  shares: the `puppeteer-extra` browser with the stealth plugin in `src/index.ts`, and
+  `src/utils/browser-util.ts`. `user-agent-override.ts` (the Puppeteer `userAgentOverride`) has no
+  callers left: Amex and Isracard were its only users, and the other Puppeteer scrapers rely on the
+  stealth plugin's own user-agent evasion. It stays until the cleanup PR removes it; its computation
+  lives in the library-free `user-agent-params.ts`, shared with the Playwright version. `fetch.ts`
+  is shared: its in-page `fetchGetWithinPage` / `fetchPostWithinPage` work with either library
+  (below); the rest of it (the Poalim XSRF and mytrade helpers, used only by `hapoalim`) takes a
+  Playwright `Page`.
 - Don't add Puppeteer code: no new Puppeteer scraper and no new Puppeteer-only helper in
   `src/utils/`. A helper a Playwright scraper needs works with both libraries if it can (as the
   fetch helpers do), otherwise gets a Playwright version.
@@ -69,6 +70,13 @@ Puppeteer's Chrome.
   `newScraperPage(sharedBrowser, { headless, userAgent }, { viewport: { width: 1024, height: 768 } })`,
   i.e. a fresh context per call, Puppeteer's viewport (`VIEWPORT`) and the user-agent handling of
   `newScraperPage`. The scraper must not call `userAgentOverride` itself or launch a browser.
+- **Sibling tabs.** A scraper that needs a second tab opens it with `openScraperTab(page.context())`
+  (`playwright-browser.ts`), so it shares the logged-in session (never `page.browser().newPage()`)
+  and comes back with its user-agent override already sent. `context.newPage()` alone is not enough:
+  the context's `page` listener overrides the tab a few milliseconds after it exists, so a tab
+  navigated at once makes its first request with the headless user agent (measured). The same window
+  exists for popups the site opens itself, which cannot be awaited; that is accepted (see
+  `newScraperPage`). `hapoalim`'s mytrade tab uses it.
 - **Context ownership.** Contexts are not tracked. A scraper's page must outlive its function (the
   getters it returns keep using it), so only `close()` ends them, by closing the browser, which
   closes every context in it. The one exception is a scraper that throws: it returns no getters, so
