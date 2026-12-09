@@ -42,6 +42,16 @@ describe('years', () => {
     expect(years).toHaveLength(9);
   });
 
+  it("starts at the business's first year, never before the form's", () => {
+    expect(selectableForm973Years(TODAY, { firstYear: 2021 })).toEqual([2025, 2024, 2023, 2022, 2021]);
+    expect(selectableForm973Years(TODAY, { firstYear: 2012 }).at(-1)).toBe(2017);
+    expect(selectableForm973Years(TODAY, { firstYear: 2030 })).toEqual([2025]);
+  });
+
+  it('keeps the selected year listed', () => {
+    expect(selectableForm973Years(TODAY, { firstYear: 2023, selectedYear: 2019 })).toContain(2019);
+  });
+
   it('takes the year of the URL when the form covers it, otherwise the previous year', () => {
     expect(resolveForm973Year('2022', TODAY)).toBe(2022);
     expect(resolveForm973Year('2017', TODAY)).toBe(2017);
