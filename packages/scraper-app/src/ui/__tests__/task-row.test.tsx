@@ -193,6 +193,33 @@ describe('TaskRow — accounts not set up in Accounter', () => {
     expect(screen.queryByText(/the ledger needs one/i)).toBeNull();
   });
 
+  it('shows the message of any error at once, and points to the console for the full one', () => {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={{ status: 'error', error: 'Could not sign in.', technical: 'Error: x\n  at y' }}
+      />,
+    );
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toContain('Could not sign in.');
+    expect(alert).toContain('developer console');
+    expect(alert).not.toContain('at y');
+  });
+
+  it('does not point to the console when there is nothing more there', () => {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={{ status: 'error', error: 'server down', details: 'Code: X' }}
+      />,
+    );
+    const alert = screen.getByRole('alert').textContent ?? '';
+    expect(alert).toContain('Code: X');
+    expect(alert).not.toContain('developer console');
+  });
+
   it('shows no panel for any other error', () => {
     render(
       <TaskRow

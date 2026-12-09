@@ -185,9 +185,11 @@ export type MissingAccounts = z.infer<typeof MissingAccountsSchema>;
 export const TaskErrorSchema = z.object({
   type: z.literal('task-error'),
   sourceId: z.string(),
+  /** What went wrong, in one plain sentence (or the server's own answer, for an upload error). */
   message: z.string(),
-  stack: z.string().optional(),
-  /** Human-readable supporting lines (error code, server hint), shown instead of the stack. */
+  /** The original error in full (message, call log, stack), for the developer console only. */
+  technical: z.string().optional(),
+  /** Human-readable supporting lines (error code, server hint), shown with the message. */
   details: z.string().optional(),
   /** Set when the upload was refused for accounts that aren't set up in Accounter. */
   missingAccounts: MissingAccountsSchema.optional(),

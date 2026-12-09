@@ -206,6 +206,75 @@ async function navigateBy(page: Page, action: () => Promise<unknown>) {
   await settle(page);
 }
 
+const OTP_INPUT = 'input[formcontrolname="code"]';
+/**
+ * The OTP dialog's submit button, matched only while the page still shows the code field (any
+ * element that holds the field, the document included). The button sits in the dialog's footer,
+ * not necessarily inside the field's `<form>`, so it is not scoped to the form; and a click still
+ * retrying when the page moves on can never land on a `button.next` of the page that follows.
+ */
+const OTP_SUBMIT = `:has(${OTP_INPUT}) button.next`;
+/** How long the OTP form gets to submit itself before its button is clicked. */
+const OTP_AUTO_SUBMIT_GRACE_MS = 5000;
+
+/** Whether `promise` settles (either way) within `ms`. Clears its timer whatever happens. */
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const elapsed = new Promise<false>(resolve => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => true,
+      ),
+      elapsed,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Types the code and waits for the page to leave the OTP screen. The form submits itself once the
+ * code is complete: its button turns disabled and the page moves on to the landing page, so
+ * clicking the button would wait for an enabled button that never comes (and, retrying, for one on
+ * the next page). Only when the page has not moved within the grace period is the code submitted
+ * by hand: Enter in the field, then, after another grace period, the button. The URL wait, started
+ * before the first digit, decides the outcome either way.
+ */
+async function submitOtp(page: Page, otp: string) {
+  const from = new URL(page.url()).href;
+  const left = page.waitForURL(url => url.href !== from, {
+    timeout: STEP_TIMEOUT_MS,
+    waitUntil: 'commit',
+  });
+  // If typing fails, `left` runs on to its own timeout; this handles that late rejection. Awaiting
+  // `left` below still sees it.
+  left.catch(() => {});
+
+  await fillField(page, OTP_INPUT, otp);
+
+  if (await settlesWithin(left, OTP_AUTO_SUBMIT_GRACE_MS)) {
+    console.debug('Hapoalim OTP form submitted itself');
+  } else {
+    // Enter in the code field first, as the Puppeteer version did (its click, by position, did
+    // nothing on a disabled button). The field is gone from the page that follows, so a press
+    // still retrying when the page moves on presses nothing there. A late auto-submit can win
+    // while the press or the click below waits; then their rejection reaches `Promise.race`,
+    // which handles it.
+    console.debug('Hapoalim OTP form did not submit itself within 5s, pressing Enter');
+    await Promise.race([left, first(page, OTP_INPUT).press('Enter', { timeout: STEP_TIMEOUT_MS })]);
+    if (!(await settlesWithin(left, OTP_AUTO_SUBMIT_GRACE_MS))) {
+      console.debug('Hapoalim OTP form still there 5s after Enter, clicking its button');
+      await Promise.race([left, clickElement(page, OTP_SUBMIT).then(() => left)]);
+    }
+  }
+  await left;
+  await settle(page);
+}
+
 async function businessLogin(
   credentials: HapoalimCredentials,
   page: Page,
@@ -223,7 +292,7 @@ async function businessLogin(
 
   // wait for the OTP screen before asking for the code, so the input is there
   // by the time we type it in
-  await waitVisible(page, 'input[formcontrolname="code"]');
+  await waitVisible(page, OTP_INPUT);
 
   // No Playwright wait is pending here: the user may take minutes to answer.
   let otp: string;
@@ -233,10 +302,7 @@ async function businessLogin(
     otp = await promptInput('Enter the code you got in SMS:');
   }
 
-  await fillField(page, 'input[formcontrolname="code"]', otp);
-
-  // The Puppeteer version pressed Enter and clicked the button; one submit is enough.
-  await navigateBy(page, () => clickElement(page, 'button.next'));
+  await submitOtp(page, otp);
 }
 
 async function personalLogin(credentials: HapoalimCredentials, page: Page) {
