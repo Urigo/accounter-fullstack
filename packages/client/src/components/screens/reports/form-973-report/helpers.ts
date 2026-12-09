@@ -4,6 +4,11 @@ import {
   type Report973CellOverrideInput,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import {
+  FALLBACK_MIN_YEAR,
+  includeYears,
+  listYearsLatestFirst,
+} from '../../../../hooks/use-business-year-range.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
 import { formatFormAmount, formatFormPercent } from '../tax-form-print-kit/index.js';
 
@@ -17,10 +22,21 @@ import { formatFormAmount, formatFormPercent } from '../tax-form-print-kit/index
 /** The first tax year form 973 (and the server's report) covers */
 export const MIN_FORM_973_YEAR = 2017;
 
-/** Latest first, from the current year back to the first year of the form */
-export function selectableForm973Years(today: Date = new Date()): number[] {
+/**
+ * Latest first, from the current year back to the business's first year (`useBusinessYearRange`),
+ * but never before the first year of the form. The selected year stays listed even outside that
+ * range, so the select never renders blank.
+ */
+export function selectableForm973Years(
+  today: Date = new Date(),
+  {
+    firstYear = FALLBACK_MIN_YEAR,
+    selectedYear,
+  }: { firstYear?: number; selectedYear?: number } = {},
+): number[] {
   const current = today.getFullYear();
-  return Array.from({ length: current - MIN_FORM_973_YEAR + 1 }, (_, index) => current - index);
+  const minYear = Math.min(Math.max(firstYear, MIN_FORM_973_YEAR), current);
+  return listYearsLatestFirst(includeYears({ minYear, maxYear: current }, [selectedYear]));
 }
 
 /**

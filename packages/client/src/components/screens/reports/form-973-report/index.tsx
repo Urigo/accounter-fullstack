@@ -6,6 +6,7 @@ import {
   Form973ReportScreenDocument,
   type Report973ProfileInput,
 } from '../../../../gql/graphql.js';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { useUpdateReport973Profile } from '../../../../hooks/use-update-report-973-profile.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -112,6 +113,7 @@ export function Form973Report(): ReactElement {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const yearParam = searchParams.get('year');
+  const { minYear: firstYear } = useBusinessYearRange();
   const year = resolveForm973Year(yearParam);
 
   // A missing or invalid `?year=` falls back to a year: show it in the URL
@@ -219,7 +221,11 @@ export function Form973Report(): ReactElement {
       printNotice={manualParts.length > 0 ? manualPartsPrintNotice(manualParts) : undefined}
       printDisabled={noLayout}
       controls={
-        <ReportControls year={year} onYearChange={selectYear} years={selectableForm973Years()}>
+        <ReportControls
+          year={year}
+          onYearChange={selectYear}
+          years={selectableForm973Years(new Date(), { firstYear, selectedYear: year })}
+        >
           <ProfileEditorDialog
             year={year}
             profile={profile}

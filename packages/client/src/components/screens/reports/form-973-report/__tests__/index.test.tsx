@@ -27,6 +27,10 @@ vi.mock('../../../../../hooks/use-update-report-973-profile.js', () => ({
   useUpdateReport973Profile: () => ({ fetching: false, updateReport973Profile: updateMock }),
 }));
 
+vi.mock('../../../../../hooks/use-business-year-range.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../hooks/use-business-year-range.js')>()),
+  useBusinessYearRange: () => ({ minYear: 2017, maxYear: 2025, fetching: false }),
+}));
 vi.mock('../../../../ui/select.js', () => ({
   Select: ({ children }: { children: React.ReactNode }) =>
     React.createElement('div', null, children),
