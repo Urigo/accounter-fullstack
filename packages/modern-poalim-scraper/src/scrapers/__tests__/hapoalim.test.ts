@@ -977,19 +977,57 @@ describe('hapoalim: mytrade securities', () => {
     expect(tab.off).toHaveBeenCalledWith('request', expect.any(Function));
   });
 
-  it('closes the tab, and fails, when the SPA never makes an API call', async () => {
-    const tab = fakeTab({ emitSession: false });
-    const fake = fakePage({ tabs: [tab] });
+  it('retries in a fresh tab when the SPA makes no API call in time, and uses the second', async () => {
+    const silent = fakeTab({ emitSession: false });
+    const working = fakeTab({ response: { Account: {} } });
+    const fake = fakePage({ tabs: [silent, working] });
     const scraper = await login(fake);
     // After the login, whose fake waits use real timers.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = scraper.getSecuritiesInfo(account);
-    const failure = expect(result).rejects.toThrow(/Timed out waiting for the mytrade SPA/);
     await vi.advanceTimersByTimeAsync(30_000);
+
+    await expect(result).resolves.toEqual({ data: { Account: {} }, isValid: null });
+    expect(silent.close).toHaveBeenCalledTimes(1);
+    expect(silent.evaluate).not.toHaveBeenCalled();
+    expect(working.close).toHaveBeenCalledTimes(1);
+    expect(working.evaluate).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`tab at ${BIZ}/mytrade/app`));
+    warn.mockRestore();
+  });
+
+  it('closes both tabs, and fails saying where the last one was, when the SPA never makes an API call', async () => {
+    const tabs = [fakeTab({ emitSession: false }), fakeTab({ emitSession: false })];
+    const fake = fakePage({ tabs: [...tabs] });
+    const scraper = await login(fake);
+    // After the login, whose fake waits use real timers.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = scraper.getSecuritiesInfo(account);
+    const failure = expect(result).rejects.toThrow(
+      new RegExp(
+        `Timed out waiting for the mytrade SPA.*Tried 2 tabs; the last one was at ${BIZ}/mytrade/app\\.`,
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
     await failure;
 
-    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(fake.context.newPage).toHaveBeenCalledTimes(2);
+    for (const tab of tabs) expect(tab.close).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('does not retry a page load that fails', async () => {
+    const tab = fakeTab({ gotoError: new Error('net::ERR_CONNECTION_RESET'), emitSession: false });
+    const fake = fakePage({ tabs: [tab] });
+    const scraper = await login(fake);
+
+    await expect(scraper.getSecuritiesInfo(account)).rejects.toThrow('net::ERR_CONNECTION_RESET');
+
+    expect(fake.context.newPage).toHaveBeenCalledTimes(1);
   });
 
   it('closes the tab, and rethrows, when the in-page fetch fails', async () => {

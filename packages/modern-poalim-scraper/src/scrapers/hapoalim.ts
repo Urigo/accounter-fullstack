@@ -9,6 +9,7 @@ import {
   fetchPoalimMytradeWithinPage,
   fetchPoalimXSRFGetWithinPage,
   fetchPoalimXSRFWithinPage,
+  MytradeSessionTimeoutError,
 } from '../utils/fetch.js';
 import { openScraperTab } from '../utils/playwright-browser.js';
 import {
@@ -135,6 +136,23 @@ async function promptInput(message: string): Promise<string> {
 
 /** How long the first `goto` of a login may take. */
 const GOTO_TIMEOUT_MS = 60_000;
+
+/**
+ * How many tabs a mytrade call boots the SPA in before it gives up. Now and then the SPA loads but
+ * makes no API call within the capture's wait, in a run whose earlier boots worked, so a boot
+ * that timed out gets one more try in a fresh tab. Other failures are not retried.
+ */
+const MYTRADE_BOOT_ATTEMPTS = 2;
+
+/** Where a tab is, without the query string or fragment, for an error message. */
+function describeTabLocation(tab: Page): string {
+  try {
+    const url = new URL(tab.url());
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return 'an unknown address';
+  }
+}
 /** How long each step of a login (an element to appear, a click, a navigation) may take. */
 const STEP_TIMEOUT_MS = 30_000;
 /** How long the best-effort settling after a navigation may take. */
@@ -410,25 +428,40 @@ export async function hapoalim(
     url: string,
     method: 'GET' | 'POST',
   ): Promise<TResult | null> {
-    // A tab of the logged-in context, so it shares the session cookies. `openScraperTab` returns it
-    // with its user-agent override sent, so the SPA's first request is not headless.
-    const tradePage = await openScraperTab(page.context());
-    try {
-      // The listener is attached before navigating. The real signal that the SPA is up is the
-      // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
-      // Both start together, so neither can reject unobserved if the other fails first.
-      const [mytradeSession] = await Promise.all([
-        captureMytradeSession(tradePage),
-        // Same origin as every other call; only the REST context is dropped, since the
-        // SPA is served from the site root rather than under it.
-        tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
-          waitUntil: 'domcontentloaded',
-          timeout: GOTO_TIMEOUT_MS,
-        }),
-      ]);
-      return await fetchPoalimMytradeWithinPage<TResult>(tradePage, url, mytradeSession, method);
-    } finally {
-      await tradePage.close();
+    for (let attempt = 1; ; attempt++) {
+      // A tab of the logged-in context, so it shares the session cookies. `openScraperTab` returns
+      // it with its user-agent override sent, so the SPA's first request is not headless.
+      const tradePage = await openScraperTab(page.context());
+      try {
+        // The listener is attached before navigating. The real signal that the SPA is up is the
+        // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
+        // Both start together, so neither can reject unobserved if the other fails first.
+        const [mytradeSession] = await Promise.all([
+          captureMytradeSession(tradePage),
+          // Same origin as every other call; only the REST context is dropped, since the
+          // SPA is served from the site root rather than under it.
+          tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
+            waitUntil: 'domcontentloaded',
+            timeout: GOTO_TIMEOUT_MS,
+          }),
+        ]);
+        return await fetchPoalimMytradeWithinPage<TResult>(tradePage, url, mytradeSession, method);
+      } catch (error) {
+        if (!(error instanceof MytradeSessionTimeoutError)) throw error;
+        // Where the tab ended up tells a slow SPA from a redirect (to a login page, say).
+        const location = describeTabLocation(tradePage);
+        if (attempt >= MYTRADE_BOOT_ATTEMPTS) {
+          throw new MytradeSessionTimeoutError(
+            `${error.message} Tried ${attempt} tabs; the last one was at ${location}.`,
+            { cause: error },
+          );
+        }
+        console.warn(
+          `The mytrade SPA made no API call in time (tab at ${location}); trying a fresh tab.`,
+        );
+      } finally {
+        await tradePage.close();
+      }
     }
   }
 
