@@ -385,9 +385,9 @@ For a source that also has accounts, the table is labelled "Steps" rather than "
 
 ### Poalim securities
 
-With **Fetch securities portfolio** on, a Poalim scrape keeps the bank session open after reading its accounts
-(`scrapePoalimSession`). It uploads the accounts as before, then runs these steps, and closes the
-browser on every path:
+With **Fetch securities portfolio** on, a Poalim scrape keeps the bank session open after reading
+its accounts (`scrapePoalimSession`). It uploads the accounts as before, then runs these steps, and
+closes the browser on every path:
 
 1. **Holdings** (`txnType: 'securityBalances'`, one cell per account): the bank's holdings from the
    securities info (`View.Account`), uploaded with `uploadPoalimSecurityBalances`.

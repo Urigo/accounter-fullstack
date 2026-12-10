@@ -150,8 +150,8 @@ does:
 
 ### Poalim securities
 
-Turn on **Fetch securities portfolio** for a Poalim source to also read its securities. Each account then gets
-these extra cells:
+Turn on **Fetch securities portfolio** for a Poalim source to also read its securities. Each account
+then gets these extra cells:
 
 - **Securities**: the bank's reference data;
 - **Sec. txns**: executions;
