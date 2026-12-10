@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Pool, PoolClient } from 'pg';
 import {
   isConnectionLevelError,
+  isUnknownCommitOutcome,
+  UnknownCommitOutcomeError,
   withPoolReadRetry,
   withTenantContext,
 } from '../helpers/email-ingestion-tenant-context.helper.js';
@@ -93,6 +95,28 @@ describe('isConnectionLevelError', () => {
 
   it('does not treat a non-Error as connection-level', () => {
     expect(isConnectionLevelError('Connection terminated')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isUnknownCommitOutcome
+// ---------------------------------------------------------------------------
+
+describe('isUnknownCommitOutcome', () => {
+  it('is true for a connection lost while COMMIT was in flight', () => {
+    expect(isUnknownCommitOutcome(new UnknownCommitOutcomeError('outcome unknown'))).toBe(true);
+  });
+
+  it('is true for Postgres answering 08007 (transaction resolution unknown)', () => {
+    expect(
+      isUnknownCommitOutcome(Object.assign(new Error('resolution unknown'), { code: '08007' })),
+    ).toBe(true);
+  });
+
+  it('is false for a failure that rolled the transaction back', () => {
+    expect(isUnknownCommitOutcome(new Error('duplicate key value'))).toBe(false);
+    expect(isUnknownCommitOutcome(new Error('Connection terminated unexpectedly'))).toBe(false);
+    expect(isUnknownCommitOutcome('08007')).toBe(false);
   });
 });
 
