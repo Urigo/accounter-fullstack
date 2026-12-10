@@ -1,4 +1,4 @@
-import type { ChangedTransaction, ServerMessage } from '../shared/ws-protocol.js';
+import type { RestatementEntry, RestatementKind, ServerMessage } from '../shared/ws-protocol.js';
 
 /** How long a paused task waits for the user before it skips every restatement. */
 export const RESTATEMENTS_GATE_TIMEOUT_MS = 15 * 60_000;
@@ -6,8 +6,13 @@ export const RESTATEMENTS_GATE_TIMEOUT_MS = 15 * 60_000;
 export type RestatementsAsk = {
   sourceId: string;
   emit: (msg: ServerMessage) => void;
-  /** Each is a stored transaction the bank restated, with the fields the update would change. */
-  restatements: ChangedTransaction[];
+  /**
+   * Each is a stored transaction the bank restated, with the fields the update would change, or
+   * (`kind: 'security-prices'`) a security whose price history the bank rewrote.
+   */
+  restatements: RestatementEntry[];
+  /** `transactions` when absent. */
+  kind?: RestatementKind;
   timeoutMs?: number;
 };
 
@@ -29,6 +34,7 @@ export class RestatementsGate {
     sourceId,
     emit,
     restatements,
+    kind,
     timeoutMs = RESTATEMENTS_GATE_TIMEOUT_MS,
   }: RestatementsAsk): Promise<string[]> {
     if (restatements.length === 0) return Promise.resolve([]);
@@ -44,7 +50,12 @@ export class RestatementsGate {
       };
       const timer = setTimeout(() => settle([]), timeoutMs);
       this.pending.set(sourceId, settle);
-      emit({ type: 'task-restatements-pending', sourceId, restatements });
+      emit({
+        type: 'task-restatements-pending',
+        sourceId,
+        ...(kind ? { kind } : {}),
+        restatements,
+      });
     });
   }
 
