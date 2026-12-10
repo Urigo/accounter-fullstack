@@ -55,5 +55,7 @@ export type {
 } from './hapoalim-foreign-transfer-order-schema.js';
 export type {
   HapoalimForeignTransferBeneficiaries,
+  HapoalimForeignTransferBeneficiariesStrict,
   HapoalimForeignTransferBeneficiary,
+  HapoalimForeignTransferBeneficiaryStrict,
 } from './hapoalim-foreign-transfer-beneficiaries-schema.js';

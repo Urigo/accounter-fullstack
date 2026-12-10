@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { HapoalimForeignTransferBeneficiariesSchema } from '../hapoalim-foreign-transfer-beneficiaries-schema.js';
+import {
+  HapoalimForeignTransferBeneficiariesCoreSchema,
+  HapoalimForeignTransferBeneficiariesStrictSchema,
+} from '../hapoalim-foreign-transfer-beneficiaries-schema.js';
+import { validateTwoTier } from '../two-tier.js';
 
 // Synthetic fixture only — never lifted from a real bank capture.
 const beneficiary = {
@@ -34,9 +38,9 @@ const list = {
   states: [],
 };
 
-describe('HapoalimForeignTransferBeneficiariesSchema', () => {
+describe('HapoalimForeignTransferBeneficiariesStrictSchema', () => {
   it('accepts a saved beneficiaries list', () => {
-    expect(HapoalimForeignTransferBeneficiariesSchema.safeParse(list).success).toBe(true);
+    expect(HapoalimForeignTransferBeneficiariesStrictSchema.safeParse(list).success).toBe(true);
   });
 
   it('accepts a beneficiary without bank details', () => {
@@ -48,7 +52,7 @@ describe('HapoalimForeignTransferBeneficiariesSchema', () => {
       foreignTradeBeneficiaryExtensionId: null,
     };
     expect(
-      HapoalimForeignTransferBeneficiariesSchema.safeParse({ ...list, beneficiariesData: [sparse] })
+      HapoalimForeignTransferBeneficiariesStrictSchema.safeParse({ ...list, beneficiariesData: [sparse] })
         .success,
     ).toBe(true);
   });
@@ -56,7 +60,7 @@ describe('HapoalimForeignTransferBeneficiariesSchema', () => {
   it('rejects a beneficiary without an id', () => {
     const { foreignTradeBeneficiaryId: _id, ...withoutId } = beneficiary;
     expect(
-      HapoalimForeignTransferBeneficiariesSchema.safeParse({
+      HapoalimForeignTransferBeneficiariesStrictSchema.safeParse({
         ...list,
         beneficiariesData: [withoutId],
       }).success,
@@ -65,10 +69,51 @@ describe('HapoalimForeignTransferBeneficiariesSchema', () => {
 
   it('rejects a field it does not know, so a changed response is noticed', () => {
     expect(
-      HapoalimForeignTransferBeneficiariesSchema.safeParse({
+      HapoalimForeignTransferBeneficiariesStrictSchema.safeParse({
         ...list,
         beneficiariesData: [{ ...beneficiary, newField: 'x' }],
       }).success,
     ).toBe(false);
+  });
+});
+
+const validate = (raw: unknown) =>
+  validateTwoTier(
+    raw,
+    HapoalimForeignTransferBeneficiariesStrictSchema,
+    HapoalimForeignTransferBeneficiariesCoreSchema,
+  );
+
+describe('saved beneficiaries: two tiers', () => {
+  it('is valid when the list matches the strict schema', () => {
+    expect(validate(list)).toEqual({ data: list, isValid: true, errors: null });
+  });
+
+  it('keeps the list and names the change when a beneficiary gains a field', () => {
+    const raw = { ...list, beneficiariesData: [{ ...beneficiary, newField: 'x' }] };
+    const result = validate(raw);
+    expect(result.data).toEqual(raw);
+    expect(result.isValid).toBe(false);
+    expect(result.errors).toEqual(['beneficiariesData[0].newField: unrecognized key']);
+  });
+
+  it('keeps the list when a field it does not upload changes type', () => {
+    const raw = { ...list, beneficiariesData: [{ ...beneficiary, bankCountryCode: '49' }] };
+    const result = validate(raw);
+    expect(result.data).toEqual(raw);
+    expect(result.isValid).toBe(false);
+  });
+
+  it('keeps the list when an optional uploaded field is missing', () => {
+    const { accountNumber: _account, ...withoutAccount } = beneficiary;
+    const result = validate({ ...list, beneficiariesData: [withoutAccount] });
+    expect(result.data?.beneficiariesData[0]?.foreignTradeBeneficiaryId).toBe('000123');
+    expect(result.isValid).toBe(false);
+  });
+
+  it('returns no data when a beneficiary has no id', () => {
+    const { foreignTradeBeneficiaryId: _id, ...withoutId } = beneficiary;
+    const result = validate({ ...list, beneficiariesData: [withoutId] });
+    expect(result).toMatchObject({ data: null, isValid: false });
   });
 });

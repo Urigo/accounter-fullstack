@@ -37,7 +37,8 @@ import {
   type HapoalimForeignTransactions,
 } from '../zod-schemas/hapoalim-foreign-transactions-schema.js';
 import {
-  HapoalimForeignTransferBeneficiariesSchema,
+  HapoalimForeignTransferBeneficiariesCoreSchema,
+  HapoalimForeignTransferBeneficiariesStrictSchema,
   type HapoalimForeignTransferBeneficiaries,
 } from '../zod-schemas/hapoalim-foreign-transfer-beneficiaries-schema.js';
 import {
@@ -837,17 +838,14 @@ export async function hapoalim(
     },
     /**
      * The account's saved foreign-transfer beneficiaries (`foreign-trade/beneficiaries`). The list
-     * is not paged and has no date window. No content means no beneficiaries are saved.
+     * is not paged and has no date window. No content means no beneficiaries are saved. Validated
+     * in two tiers (see `HapoalimResult`).
      */
     getForeignTransferBeneficiaries: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimForeignTransferBeneficiaries | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimForeignTransferBeneficiaries>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const url = `${apiSiteUrl}/foreign-trade/beneficiaries?accountId=${fullAccountNumber}&lang=he`;
       const data = await fetchGetWithinPage<HapoalimForeignTransferBeneficiaries>(page, url);
@@ -855,12 +853,14 @@ export async function hapoalim(
         if (!data) {
           return { data: null, isValid: true };
         }
-        const validation = HapoalimForeignTransferBeneficiariesSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+        }
+        return validateTwoTier(
+          data,
+          HapoalimForeignTransferBeneficiariesStrictSchema,
+          HapoalimForeignTransferBeneficiariesCoreSchema,
+        );
       }
       return { data, isValid: null };
     },
