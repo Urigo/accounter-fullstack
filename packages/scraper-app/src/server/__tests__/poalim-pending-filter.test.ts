@@ -48,8 +48,14 @@ vi.mock('../graphql/client.js', () => ({
 // scrapePoalim mock: default returns an empty array; overridden per test via scrapePoalimImpl
 let scrapePoalimImpl: () => Promise<unknown[]> = async () => [];
 
+const closeSession = vi.fn(async () => undefined);
+
 vi.mock('../scrapers/poalim.js', () => ({
-  scrapePoalim: (...args: unknown[]) => scrapePoalimImpl(),
+  scrapePoalimSession: async () => ({
+    accounts: await scrapePoalimImpl(),
+    getSecurityPrices: null,
+    close: closeSession,
+  }),
 }));
 
 vi.mock('../account-discovery.js', () => ({

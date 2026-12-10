@@ -1,0 +1,528 @@
+import type {
+  HapoalimSecurityPricesResult,
+  SecurityPriceTarget,
+} from '@accounter/modern-poalim-scraper';
+import type { RestatementEntry, ServerMessage } from '../shared/ws-protocol.js';
+import type { PoalimSecurityPriceInput } from './gql/index.js';
+import type {
+  PoalimSecurityPriceRestatement,
+  PoalimSecurityPriceTarget,
+  UploadClient,
+} from './graphql/client.js';
+import type { RestatementsGate } from './restatements-gate.js';
+
+/** The source-level step of the routine price fetch and upload, as the task row names it. */
+export const SECURITY_PRICES_STEP = 'security prices';
+/** The source-level step of applying the rewritten histories the user approved. */
+export const SECURITY_PRICE_RESTATEMENTS_STEP = 'security price restatements';
+
+/** How many issue lines of the bank's responses one run reports before it summarises the rest. */
+const MAX_ISSUE_LINES = 30;
+/** How many changed dates a security's review entry lists. */
+const MAX_REVIEW_DATES = 10;
+
+/** `yyyy-mm-dd` of a local calendar day, the way `getSecurityPrices` sends and checks ranges. */
+export function isoDay(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** A server `TimelessDate` (`yyyy-mm-dd`) as the local midnight the scraper takes as `fromDate`. */
+export function fromTimelessDate(value: string): Date {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) throw new RangeError(`Not a date: "${value}"`);
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+/** How the histories' first entries sat against the ranges asked for: counts only. */
+export type HistoryRangeStats = {
+  /** First entry on the `fromDate` asked for. */
+  startOnFromDate: number;
+  /** First entry later than `fromDate` (a non-trading day, or a late start). */
+  startLater: number;
+  /** Entries before `fromDate` came back: dropped, see the TODO in `planSecurityPriceUpload`. */
+  startEarlier: number;
+  /** Entries after `toDate` came back: dropped. */
+  endLater: number;
+  /** Readable, with no entry in the range. */
+  empty: number;
+  /** No usable data. */
+  unreadable: number;
+};
+
+export type SecurityPriceUploadPlan = {
+  prices: PoalimSecurityPriceInput[];
+  /** For the user: what changed in the bank's responses, and what was NOT uploaded. No prices. */
+  warnings: string[];
+  rangeStats: HistoryRangeStats;
+};
+
+type TableInfo = {
+  currencyCode: string | null;
+  currencyDivider: number | null;
+  lastKnownRate: number | null;
+  lastKnownDate: string | null;
+};
+
+const isPrice = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+/** Issue lines, each once, cut at `MAX_ISSUE_LINES` with how many more there were. */
+function issueWarnings(lines: string[]): string[] {
+  const unique = [...new Set(lines)];
+  if (unique.length <= MAX_ISSUE_LINES) return unique;
+  return [
+    ...unique.slice(0, MAX_ISSUE_LINES),
+    `… and ${unique.length - MAX_ISSUE_LINES} more issue lines of the bank's price responses`,
+  ];
+}
+
+/**
+ * Turns `getSecurityPrices`' results into the rows of `uploadPoalimSecurityPrices`, following the
+ * scraper's contract (see `HapoalimSecurityPricesResult`) and the server's checks, which refuse the
+ * whole upload for one bad row:
+ *
+ * - every `isValid: false` response reports its issue lines; its `data` is still used when present;
+ * - a history uses only its entries inside the range asked for, skips an entry whose close
+ *   (`OrgLockRate`) is null or not positive, and keeps one close per (key, date): identical closes
+ *   collapse, and a date with two different closes is dropped;
+ * - a table batch uses only rows of keys it asked for, and skips a key with more than one row;
+ * - a key's prices go up only with its currency divider from the table, 1 or 100. A missing
+ *   divider reads as 1 on the server, which would store a price quoted in agorot or cents 100 times
+ *   too high, so such a key is not uploaded at all;
+ * - `LAST_KNOWN` (with `includeLastKnown`): for a key whose history was readable and had no entry
+ *   in the range, the table's last known price, dated by its `LastKnownRateDate`. Bonds and
+ *   non-traded funds never have a history. A traded security bought today (an empty range) gets
+ *   one too; its close replaces it on a later scrape, never the other way round.
+ *
+ * The warnings give counts, never keys or prices; the issue lines are the scraper's own.
+ */
+export function planSecurityPriceUpload(
+  result: HapoalimSecurityPricesResult,
+  options: { includeLastKnown: boolean },
+): SecurityPriceUploadPlan {
+  const warnings: string[] = [];
+  const issueLines: string[] = [];
+  const rangeStats: HistoryRangeStats = {
+    startOnFromDate: 0,
+    startLater: 0,
+    startEarlier: 0,
+    endLater: 0,
+    empty: 0,
+    unreadable: 0,
+  };
+
+  // ── Latest prices, currency and divider, from the table batches ──
+  const tableRows = new Map<string, TableInfo[]>();
+  let unreadableBatches = 0;
+  for (const batch of result.table) {
+    if (batch.isValid === false && batch.errors?.length) {
+      issueLines.push(...batch.errors.map(line => `Latest prices: ${line}`));
+    }
+    if (!batch.data) {
+      unreadableBatches++;
+      continue;
+    }
+    const asked = new Set(batch.keys);
+    for (const row of batch.data.Table.Security) {
+      const key = row['-Key'];
+      if (!asked.has(key)) continue;
+      const rows = tableRows.get(key) ?? [];
+      rows.push({
+        currencyCode: row.CurrencyCode ?? null,
+        currencyDivider: row.CurrencyDivider ?? null,
+        lastKnownRate: row.LastKnownRate ?? null,
+        lastKnownDate: row.LastKnownRateDate ? row.LastKnownRateDate.slice(0, 10) : null,
+      });
+      tableRows.set(key, rows);
+    }
+  }
+  const table = new Map<string, TableInfo>();
+  let repeatedTableKeys = 0;
+  for (const [key, rows] of tableRows) {
+    if (rows.length > 1) {
+      repeatedTableKeys++;
+    } else {
+      table.set(key, rows[0]!);
+    }
+  }
+
+  // ── Daily closes, one history per key ──
+  const prices: PoalimSecurityPriceInput[] = [];
+  let unreadableHistories = 0;
+  let noDivider = 0;
+  let conflictingDates = 0;
+  for (const history of result.history) {
+    if (history.isValid === false && history.errors?.length) {
+      issueLines.push(...history.errors.map(line => `Price history: ${line}`));
+    }
+    if (!history.data) {
+      rangeStats.unreadable++;
+      unreadableHistories++;
+      continue;
+    }
+    const from = isoDay(history.fromDate);
+    const to = isoDay(history.toDate);
+    const closes = new Map<string, number | null>(); // null: two different closes, dropped
+    let inRange = 0;
+    let first: string | undefined;
+    for (const entry of history.data.History.Entry) {
+      const date = entry.Date.slice(0, 10);
+      if (date < from) {
+        rangeStats.startEarlier++;
+        continue;
+      }
+      if (date > to) {
+        rangeStats.endLater++;
+        continue;
+      }
+      inRange++;
+      if (first === undefined || date < first) first = date;
+      const close = entry.OrgLockRate;
+      if (!isPrice(close)) continue;
+      if (!closes.has(date)) {
+        closes.set(date, close);
+      } else if (closes.get(date) !== close) {
+        closes.set(date, null);
+      }
+    }
+    // TODO(first live run): check whether the bank's `fromDate` is inclusive, and whether a
+    // history ever starts the day before it. Such entries are dropped above and counted in
+    // `startEarlier`, which the run logs; nothing is padded until a live run says so.
+    if (first === undefined) rangeStats.empty++;
+    else if (first === from) rangeStats.startOnFromDate++;
+    else rangeStats.startLater++;
+
+    const info = table.get(history.key);
+    const divider = info?.currencyDivider;
+    const usableDivider = divider === 1 || divider === 100;
+    const rows: PoalimSecurityPriceInput[] = [];
+    for (const [date, close] of closes) {
+      if (close === null) {
+        conflictingDates++;
+        continue;
+      }
+      rows.push({
+        securityKey: history.key,
+        date,
+        closePrice: close,
+        currencyCode: info?.currencyCode ?? null,
+        currencyDivider: divider ?? null,
+        source: 'HISTORY',
+      });
+    }
+    if (
+      options.includeLastKnown &&
+      inRange === 0 &&
+      info &&
+      isPrice(info.lastKnownRate) &&
+      info.lastKnownDate
+    ) {
+      rows.push({
+        securityKey: history.key,
+        date: info.lastKnownDate,
+        closePrice: info.lastKnownRate,
+        currencyCode: info.currencyCode,
+        currencyDivider: divider ?? null,
+        source: 'LAST_KNOWN',
+      });
+    }
+    if (rows.length === 0) continue;
+    if (!usableDivider) {
+      noDivider++;
+      continue;
+    }
+    prices.push(...rows);
+  }
+
+  warnings.push(...issueWarnings(issueLines));
+  if (unreadableHistories > 0) {
+    warnings.push(
+      `${unreadableHistories} ${plural(unreadableHistories, "security's price history", "securities' price histories")} could not be read and ${plural(unreadableHistories, 'was', 'were')} NOT uploaded.`,
+    );
+  }
+  if (unreadableBatches > 0) {
+    warnings.push(
+      `${unreadableBatches} ${plural(unreadableBatches, 'batch', 'batches')} of latest prices could not be read; the securities in ${plural(unreadableBatches, 'it', 'them')} have no currency divider and were NOT uploaded.`,
+    );
+  }
+  if (repeatedTableKeys > 0) {
+    warnings.push(
+      `The bank listed ${repeatedTableKeys} ${plural(repeatedTableKeys, 'security', 'securities')} more than once in its latest prices; ${plural(repeatedTableKeys, 'its', 'their')} prices were NOT uploaded.`,
+    );
+  }
+  if (noDivider > 0) {
+    warnings.push(
+      `${noDivider} ${plural(noDivider, 'security has', 'securities have')} no currency divider of 1 or 100 from the bank, so ${plural(noDivider, 'its', 'their')} prices were NOT uploaded.`,
+    );
+  }
+  if (conflictingDates > 0) {
+    warnings.push(
+      `${conflictingDates} ${plural(conflictingDates, 'date', 'dates')} came back with two different closes for one security; ${plural(conflictingDates, 'it was', 'they were')} NOT uploaded.`,
+    );
+  }
+  return { prices, warnings, rangeStats };
+}
+
+/**
+ * One review entry per security, from every open restatement of the business: the user approves a
+ * security's rewritten history as a whole. `basedOnRestatementId` is the security's newest open
+ * restatement, the last of its in the server's order (detection time, then id), which is the one
+ * the apply checks against. The full history is fetched from the earliest `fetchFrom`.
+ */
+export type SecurityRestatementReview = {
+  securityKey: string;
+  basedOnRestatementId: string;
+  fetchFrom: string;
+  entry: RestatementEntry;
+};
+
+/** `new ÷ stored` in words, and whether it reads as a forward split (2-for-1 shows as 0.5). */
+function describeRatio(ratio: number | null): string {
+  if (ratio === null || !Number.isFinite(ratio) || ratio <= 0) return 'no ratio';
+  const rounded = Number(ratio.toPrecision(6));
+  const inverse = 1 / ratio;
+  const whole = Math.round(inverse);
+  const split =
+    whole >= 2 && Math.abs(inverse - whole) <= whole * 0.02
+      ? ` (looks like a ${whole}-for-1 split)`
+      : '';
+  return `new ÷ stored ≈ ${rounded}${split}`;
+}
+
+export function reviewSecurityRestatements(
+  pending: readonly PoalimSecurityPriceRestatement[],
+): SecurityRestatementReview[] {
+  const byKey = new Map<string, PoalimSecurityPriceRestatement[]>();
+  for (const restatement of pending) {
+    const list = byKey.get(restatement.securityKey) ?? [];
+    list.push(restatement);
+    byKey.set(restatement.securityKey, list);
+  }
+  return [...byKey].map(([securityKey, restatements]) => {
+    const newest = restatements.at(-1)!;
+    const fetchFrom = restatements.map(r => String(r.fetchFrom)).reduce((a, b) => (b < a ? b : a));
+    const changes = restatements.flatMap(r => r.changes);
+    const changedCount = restatements.reduce((sum, r) => sum + r.changedCount, 0);
+    const listed = changes.slice(0, MAX_REVIEW_DATES);
+    const notes = restatements.map(
+      r =>
+        `${r.changedCount} ${plural(r.changedCount, 'date', 'dates')} up to ${String(r.lastChangedDate)}, ${describeRatio(r.impliedRatio)}`,
+    );
+    const more = changedCount - listed.length;
+    return {
+      securityKey,
+      basedOnRestatementId: newest.id,
+      fetchFrom,
+      entry: {
+        id: securityKey,
+        title: `Security ${securityKey}`,
+        note: [
+          ...notes,
+          ...(more > 0 ? [`${more} more changed ${plural(more, 'date', 'dates')} not listed`] : []),
+        ].join('; '),
+        changedFields: listed.map(change => ({
+          field: String(change.date),
+          oldValue: String(change.storedPrice),
+          newValue: String(change.newPrice),
+        })),
+      },
+    };
+  });
+}
+
+export type SecurityPricesDeps = {
+  sourceId: string;
+  emit: (msg: ServerMessage) => void;
+  uploadClient: Pick<
+    UploadClient,
+    | 'poalimSecurityPriceTargets'
+    | 'uploadPoalimSecurityPrices'
+    | 'applyPoalimSecurityPriceRestatements'
+  >;
+  restatementsGate: Pick<RestatementsGate, 'ask'>;
+  getSecurityPrices: (
+    targets: ReadonlyArray<SecurityPriceTarget>,
+    options: { toDate: Date },
+  ) => Promise<HapoalimSecurityPricesResult>;
+  now?: () => Date;
+};
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * The price step of a Poalim scrape, run once per source after its accounts uploaded, on the
+ * scrape's open bank session: asks Accounter what to fetch, fetches it on one mytrade session,
+ * uploads it, and asks the user about any history the bank rewrote.
+ *
+ * It never throws: securities are opt-in, so a failure here (Accounter, the bank, a schema change)
+ * is a warning that says what was NOT uploaded, and the step still ends as done. The rest of the
+ * scrape is uploaded by then.
+ */
+export async function runPoalimSecurityPrices(deps: SecurityPricesDeps): Promise<void> {
+  const { sourceId, emit, uploadClient } = deps;
+  const now = deps.now ?? (() => new Date());
+  const warn = (step: string, message: string) =>
+    emit({ type: 'task-step-warning', sourceId, step, message });
+  const done = (step: string, inserted: number, skipped: number) =>
+    emit({ type: 'task-month-uploaded', sourceId, month: step, inserted, skipped });
+
+  const step = SECURITY_PRICES_STEP;
+  emit({ type: 'task-month-fetching', sourceId, month: step });
+
+  let targets: PoalimSecurityPriceTarget[];
+  try {
+    targets = await uploadClient.poalimSecurityPriceTargets();
+  } catch (error) {
+    warn(
+      step,
+      `Security prices were NOT fetched or uploaded: Accounter did not say which securities to fetch (${errorMessage(error)}).`,
+    );
+    done(step, 0, 0);
+    return;
+  }
+  if (targets.length === 0) {
+    emit({ type: 'task-month-fetched', sourceId, month: step, transactionCount: 0 });
+    done(step, 0, 0);
+    return;
+  }
+
+  let result: HapoalimSecurityPricesResult;
+  try {
+    result = await deps.getSecurityPrices(
+      targets.map(target => ({
+        key: target.securityKey,
+        fromDate: fromTimelessDate(String(target.fetchFrom)),
+      })),
+      { toDate: now() },
+    );
+  } catch (error) {
+    warn(
+      step,
+      `Security prices were NOT uploaded: fetching them from the bank failed (${errorMessage(error)}).`,
+    );
+    done(step, 0, 0);
+    return;
+  }
+
+  const plan = planSecurityPriceUpload(result, { includeLastKnown: true });
+  const stats = plan.rangeStats;
+  console.info(
+    `[poalim] security prices: ${targets.length} securities, ${plan.prices.length} prices to upload; histories starting on their fromDate ${stats.startOnFromDate}, later ${stats.startLater}, empty ${stats.empty}, unreadable ${stats.unreadable}; entries dropped before fromDate ${stats.startEarlier}, after toDate ${stats.endLater}`,
+  );
+  for (const message of plan.warnings) warn(step, message);
+  emit({ type: 'task-month-fetched', sourceId, month: step, transactionCount: plan.prices.length });
+
+  if (plan.prices.length === 0) {
+    done(step, 0, 0);
+    return;
+  }
+  emit({
+    type: 'task-month-uploading',
+    sourceId,
+    month: step,
+    transactionCount: plan.prices.length,
+  });
+  let pending: PoalimSecurityPriceRestatement[];
+  try {
+    const uploaded = await uploadClient.uploadPoalimSecurityPrices(plan.prices);
+    done(step, uploaded.inserted + uploaded.updated, uploaded.unchanged);
+    pending = uploaded.pendingRestatements;
+  } catch (error) {
+    warn(step, `Security prices were NOT uploaded: ${errorMessage(error)}`);
+    done(step, 0, 0);
+    return;
+  }
+
+  if (pending.length > 0) {
+    await applyApprovedRestatements(deps, pending, now);
+  }
+}
+
+/**
+ * Asks the user about every open restatement, then for the approved securities fetches the full
+ * history and applies it, one security per call so that a refusal stays with its security.
+ */
+async function applyApprovedRestatements(
+  deps: SecurityPricesDeps,
+  pending: readonly PoalimSecurityPriceRestatement[],
+  now: () => Date,
+): Promise<void> {
+  const { sourceId, emit, uploadClient } = deps;
+  const step = SECURITY_PRICE_RESTATEMENTS_STEP;
+  const warn = (message: string) => emit({ type: 'task-step-warning', sourceId, step, message });
+  const done = (inserted: number, skipped: number) =>
+    emit({ type: 'task-month-uploaded', sourceId, month: step, inserted, skipped });
+  const offeredAgain = 'It is offered again on the next scrape.';
+
+  const reviews = reviewSecurityRestatements(pending);
+  const approvedKeys = new Set(
+    await deps.restatementsGate.ask({
+      sourceId,
+      emit,
+      kind: 'security-prices',
+      restatements: reviews.map(review => review.entry),
+    }),
+  );
+  const approved = reviews.filter(review => approvedKeys.has(review.securityKey));
+  if (approved.length === 0) return;
+
+  emit({ type: 'task-month-fetching', sourceId, month: step });
+  let result: HapoalimSecurityPricesResult;
+  try {
+    result = await deps.getSecurityPrices(
+      approved.map(review => ({
+        key: review.securityKey,
+        fromDate: fromTimelessDate(review.fetchFrom),
+      })),
+      { toDate: now() },
+    );
+  } catch (error) {
+    warn(
+      `The rewritten price histories were NOT applied: fetching them from the bank failed (${errorMessage(error)}). ${offeredAgain}`,
+    );
+    done(0, 0);
+    return;
+  }
+
+  const plan = planSecurityPriceUpload(result, { includeLastKnown: false });
+  for (const message of plan.warnings) warn(message);
+  emit({ type: 'task-month-fetched', sourceId, month: step, transactionCount: plan.prices.length });
+  emit({
+    type: 'task-month-uploading',
+    sourceId,
+    month: step,
+    transactionCount: plan.prices.length,
+  });
+
+  let written = 0;
+  let unchanged = 0;
+  for (const review of approved) {
+    const prices = plan.prices.filter(
+      price => price.securityKey === review.securityKey && price.source === 'HISTORY',
+    );
+    if (prices.length === 0) {
+      warn(
+        `The rewritten price history of security ${review.securityKey} was NOT applied: the bank's full history could not be used. ${offeredAgain}`,
+      );
+      continue;
+    }
+    try {
+      const applied = await uploadClient.applyPoalimSecurityPriceRestatements([
+        {
+          securityKey: review.securityKey,
+          basedOnRestatementId: review.basedOnRestatementId,
+          prices,
+        },
+      ]);
+      written += applied.inserted + applied.updated;
+      unchanged += applied.unchanged;
+    } catch (error) {
+      warn(
+        `The rewritten price history of security ${review.securityKey} was NOT applied: ${errorMessage(error)} ${offeredAgain}`,
+      );
+    }
+  }
+  done(written, unchanged);
+}

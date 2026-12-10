@@ -27,6 +27,7 @@ import { OtpManager } from './otp-manager.js';
 import type { CalPayload } from './payload-schemas/cal.schema.js';
 import type { DiscountPayload } from './payload-schemas/discount.schema.js';
 import type { MaxPayload } from './payload-schemas/max.schema.js';
+import { runPoalimSecurityPrices } from './poalim-security-prices.js';
 import { RestatementsGate } from './restatements-gate.js';
 import { ERR_RUN_IN_PROGRESS, startRun, type ScrapeTask } from './scrape-runner.js';
 import { scrapeAmex, type MonthlyIsracardPayload as MonthlyAmexPayload } from './scrapers/amex.js';
@@ -41,7 +42,7 @@ import { leumiProgressId, scrapeLeumi, type LeumiFound } from './scrapers/leumi.
 import { scrapeMax } from './scrapers/max.js';
 import { scrapeOtsarHahayal } from './scrapers/otsar-hahayal.js';
 import { PAYONEER_PROGRESS_KEY, scrapePayoneer } from './scrapers/payoneer.js';
-import { scrapePoalim } from './scrapers/poalim.js';
+import { scrapePoalimSession } from './scrapers/poalim.js';
 import { createSourceGate, type FoundAccounts } from './source-gate.js';
 import { getVault, isLocked } from './vault-store.js';
 import type { Vault } from './vault.js';
@@ -523,7 +524,9 @@ function buildTask(
         try {
           const creds = vault.poalimAccounts.find(a => a.id === src.id);
           if (!creds) throw new Error(`Poalim account ${src.id} not found in vault`);
-          const accountsData = await scrapePoalim(
+          // The bank session stays open until the price step at the end has run: it fetches on
+          // the same login. Closed on every path, a thrown error included.
+          const session = await scrapePoalimSession(
             creds,
             dateFrom,
             dateTo,
@@ -532,421 +535,490 @@ function buildTask(
             emit,
             gate,
           );
+          try {
+            const accountsData = session.accounts;
 
-          if (!uploadClient)
-            return {
-              inserted: 0,
-              skipped: 0,
-              insertedIds: [],
-              insertedTransactions: [],
-              changedTransactions: [],
-            };
-
-          let totalInserted = 0;
-          let totalSkipped = 0;
-          const allIds: string[] = [];
-          const insertedTransactions: InsertedTransactionSummary[] = [];
-          const changedTransactions: ChangedTransaction[] = [];
-
-          /**
-           * Ends a step that has nothing to upload, so its cell does not keep showing it as in
-           * progress. Its warning (emitted before) says whether that is because the response
-           * could not be read.
-           */
-          const endSkippedStep = (accountId: string, txnType: TxnType) =>
-            emit({
-              type: 'task-account-txns-done',
-              sourceId: src.id,
-              accountId,
-              txnType,
-              inserted: 0,
-              skipped: 0,
-            });
-
-          for (const accountData of accountsData) {
-            const accountId = `${accountData.bankAccount.branchNumber}-${accountData.bankAccount.accountNumber}`;
-
-            // Before the upload, and whether or not anything uploads: a statement that could not
-            // be read leaves no payload but still has to be reported.
-            if (accountData.ilsWarning) {
-              emit({
-                type: 'task-account-warning',
-                sourceId: src.id,
-                accountId,
-                txnType: 'ils',
-                message: accountData.ilsWarning,
-              });
-            }
-            const ilsPayload = accountData.ils;
-            if (ilsPayload) {
-              const pendingIlsTxns =
-                ilsPayload.transactions?.filter(
-                  t => t.transactionType === 'TODAY' || t.transactionType === 'FUTURE',
-                ) ?? [];
-              for (const t of pendingIlsTxns) {
-                console.info(
-                  `[poalim] Skipping ${t.transactionType} ILS transaction: ${t.activityDescription}, ILS ${t.eventAmount}, account ${ilsPayload.retrievalTransactionData.accountNumber}`,
-                );
-              }
-              const filteredIlsPayload = {
-                ...ilsPayload,
-                transactions:
-                  ilsPayload.transactions?.filter(
-                    t => t.transactionType !== 'TODAY' && t.transactionType !== 'FUTURE',
-                  ) ?? [],
+            if (!uploadClient)
+              return {
+                inserted: 0,
+                skipped: 0,
+                insertedIds: [],
+                insertedTransactions: [],
+                changedTransactions: [],
               };
-              const ilsCount = filteredIlsPayload.transactions.length;
-              emit({
-                type: 'task-account-txns-uploading',
-                sourceId: src.id,
-                accountId,
-                txnType: 'ils',
-                count: ilsCount,
-              });
-              const r = await uploadClient.uploadPoalimIls(filteredIlsPayload);
+
+            let totalInserted = 0;
+            let totalSkipped = 0;
+            const allIds: string[] = [];
+            const insertedTransactions: InsertedTransactionSummary[] = [];
+            const changedTransactions: ChangedTransaction[] = [];
+
+            /**
+             * Ends a step that has nothing to upload, so its cell does not keep showing it as in
+             * progress. Its warning (emitted before) says whether that is because the response
+             * could not be read.
+             */
+            const endSkippedStep = (accountId: string, txnType: TxnType) =>
               emit({
                 type: 'task-account-txns-done',
                 sourceId: src.id,
                 accountId,
-                txnType: 'ils',
-                inserted: r.inserted,
-                skipped: r.skipped + pendingIlsTxns.length,
+                txnType,
+                inserted: 0,
+                skipped: 0,
               });
-              totalInserted += r.inserted;
-              totalSkipped += r.skipped + pendingIlsTxns.length;
-              allIds.push(...r.insertedIds);
-              insertedTransactions.push(...(r.insertedTransactions ?? []));
-              changedTransactions.push(...(r.changedTransactions ?? []));
-            } else {
-              // Nothing to upload (a statement that could not be read, with the warning saying
-              // why, or no statement at all): the step still has to end.
-              endSkippedStep(accountId, 'ils');
-            }
 
-            if (accountData.foreignWarning) {
-              emit({
-                type: 'task-account-warning',
-                sourceId: src.id,
-                accountId,
-                txnType: 'foreign',
-                message: accountData.foreignWarning,
-              });
-            }
-            const foreignPayload = accountData.foreign;
-            if (foreignPayload) {
-              let foreignPendingCount = 0;
-              const filteredForeignPayload = {
-                ...foreignPayload,
-                balancesAndLimitsDataList: foreignPayload.balancesAndLimitsDataList.map(entry => {
-                  const pending = entry.transactions.filter(
+            for (const accountData of accountsData) {
+              const accountId = `${accountData.bankAccount.branchNumber}-${accountData.bankAccount.accountNumber}`;
+
+              // Before the upload, and whether or not anything uploads: a statement that could not
+              // be read leaves no payload but still has to be reported.
+              if (accountData.ilsWarning) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'ils',
+                  message: accountData.ilsWarning,
+                });
+              }
+              const ilsPayload = accountData.ils;
+              if (ilsPayload) {
+                const pendingIlsTxns =
+                  ilsPayload.transactions?.filter(
                     t => t.transactionType === 'TODAY' || t.transactionType === 'FUTURE',
+                  ) ?? [];
+                for (const t of pendingIlsTxns) {
+                  console.info(
+                    `[poalim] Skipping ${t.transactionType} ILS transaction: ${t.activityDescription}, ILS ${t.eventAmount}, account ${ilsPayload.retrievalTransactionData.accountNumber}`,
                   );
-                  for (const t of pending) {
-                    console.info(
-                      `[poalim] Skipping ${t.transactionType} foreign transaction: ${t.activityDescription}, account ${accountData.bankAccount.accountNumber}`,
-                    );
-                  }
-                  foreignPendingCount += pending.length;
-                  return {
-                    ...entry,
-                    transactions: entry.transactions.filter(
+                }
+                const filteredIlsPayload = {
+                  ...ilsPayload,
+                  transactions:
+                    ilsPayload.transactions?.filter(
                       t => t.transactionType !== 'TODAY' && t.transactionType !== 'FUTURE',
-                    ),
-                  };
-                }),
-              } as HapoalimForeignTransactions;
-              const foreignCount = filteredForeignPayload.balancesAndLimitsDataList.reduce(
-                (sum, e) => sum + e.transactions.length,
-                0,
-              );
-              emit({
-                type: 'task-account-txns-uploading',
-                sourceId: src.id,
-                accountId,
-                txnType: 'foreign',
-                count: foreignCount,
-              });
-              const rf = await uploadClient.uploadPoalimForeign(
-                filteredForeignPayload,
-                accountData.bankAccount,
-              );
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'foreign',
-                inserted: rf.inserted,
-                skipped: rf.skipped + foreignPendingCount,
-              });
-              totalInserted += rf.inserted;
-              totalSkipped += rf.skipped + foreignPendingCount;
-              allIds.push(...rf.insertedIds);
-              insertedTransactions.push(...(rf.insertedTransactions ?? []));
-              changedTransactions.push(...(rf.changedTransactions ?? []));
-            } else {
-              endSkippedStep(accountId, 'foreign');
-            }
+                    ) ?? [],
+                };
+                const ilsCount = filteredIlsPayload.transactions.length;
+                emit({
+                  type: 'task-account-txns-uploading',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'ils',
+                  count: ilsCount,
+                });
+                const r = await uploadClient.uploadPoalimIls(filteredIlsPayload);
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'ils',
+                  inserted: r.inserted,
+                  skipped: r.skipped + pendingIlsTxns.length,
+                });
+                totalInserted += r.inserted;
+                totalSkipped += r.skipped + pendingIlsTxns.length;
+                allIds.push(...r.insertedIds);
+                insertedTransactions.push(...(r.insertedTransactions ?? []));
+                changedTransactions.push(...(r.changedTransactions ?? []));
+              } else {
+                // Nothing to upload (a statement that could not be read, with the warning saying
+                // why, or no statement at all): the step still has to end.
+                endSkippedStep(accountId, 'ils');
+              }
 
-            if (accountData.swiftWarning) {
-              emit({
-                type: 'task-account-warning',
-                sourceId: src.id,
-                accountId,
-                txnType: 'swift',
-                message: accountData.swiftWarning,
-              });
-            }
-            const swiftPayload = accountData.swift;
-            if (swiftPayload) {
-              const swiftCount =
-                (swiftPayload as { swiftsList?: unknown[] }).swiftsList?.length ?? 0;
-              emit({
-                type: 'task-account-txns-uploading',
-                sourceId: src.id,
-                accountId,
-                txnType: 'swift',
-                count: swiftCount,
-              });
-              const rs = await uploadClient.uploadPoalimSwift(
-                swiftPayload,
-                accountData.bankAccount,
-              );
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'swift',
-                inserted: rs.inserted,
-                skipped: rs.skipped,
-              });
-              totalInserted += rs.inserted;
-              totalSkipped += rs.skipped;
-              allIds.push(...rs.insertedIds);
-              insertedTransactions.push(...(rs.insertedTransactions ?? []));
-              changedTransactions.push(...(rs.changedTransactions ?? []));
-            } else {
-              endSkippedStep(accountId, 'swift');
-            }
-
-            // After the foreign statement upload, so each order finds its statement row and links
-            // to its transaction in the same scrape. Orders only describe those transactions: they
-            // are counted on their own and not added to the transaction totals.
-            if (accountData.transferOrdersWarning) {
-              emit({
-                type: 'task-account-warning',
-                sourceId: src.id,
-                accountId,
-                txnType: 'transferOrders',
-                message: accountData.transferOrdersWarning,
-              });
-            }
-            // The saved beneficiaries go first and on their own: they change no transaction, and
-            // a failure to store them must not hold back the orders
-            const beneficiariesPayload = accountData.transferBeneficiaries;
-            if (beneficiariesPayload && beneficiariesPayload.beneficiariesData.length > 0) {
-              try {
-                await uploadClient.uploadPoalimTransferBeneficiaries(
-                  beneficiariesPayload,
+              if (accountData.foreignWarning) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'foreign',
+                  message: accountData.foreignWarning,
+                });
+              }
+              const foreignPayload = accountData.foreign;
+              if (foreignPayload) {
+                let foreignPendingCount = 0;
+                const filteredForeignPayload = {
+                  ...foreignPayload,
+                  balancesAndLimitsDataList: foreignPayload.balancesAndLimitsDataList.map(entry => {
+                    const pending = entry.transactions.filter(
+                      t => t.transactionType === 'TODAY' || t.transactionType === 'FUTURE',
+                    );
+                    for (const t of pending) {
+                      console.info(
+                        `[poalim] Skipping ${t.transactionType} foreign transaction: ${t.activityDescription}, account ${accountData.bankAccount.accountNumber}`,
+                      );
+                    }
+                    foreignPendingCount += pending.length;
+                    return {
+                      ...entry,
+                      transactions: entry.transactions.filter(
+                        t => t.transactionType !== 'TODAY' && t.transactionType !== 'FUTURE',
+                      ),
+                    };
+                  }),
+                } as HapoalimForeignTransactions;
+                const foreignCount = filteredForeignPayload.balancesAndLimitsDataList.reduce(
+                  (sum, e) => sum + e.transactions.length,
+                  0,
+                );
+                emit({
+                  type: 'task-account-txns-uploading',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'foreign',
+                  count: foreignCount,
+                });
+                const rf = await uploadClient.uploadPoalimForeign(
+                  filteredForeignPayload,
                   accountData.bankAccount,
                 );
-              } catch (error) {
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'foreign',
+                  inserted: rf.inserted,
+                  skipped: rf.skipped + foreignPendingCount,
+                });
+                totalInserted += rf.inserted;
+                totalSkipped += rf.skipped + foreignPendingCount;
+                allIds.push(...rf.insertedIds);
+                insertedTransactions.push(...(rf.insertedTransactions ?? []));
+                changedTransactions.push(...(rf.changedTransactions ?? []));
+              } else {
+                endSkippedStep(accountId, 'foreign');
+              }
+
+              if (accountData.swiftWarning) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'swift',
+                  message: accountData.swiftWarning,
+                });
+              }
+              const swiftPayload = accountData.swift;
+              if (swiftPayload) {
+                const swiftCount =
+                  (swiftPayload as { swiftsList?: unknown[] }).swiftsList?.length ?? 0;
+                emit({
+                  type: 'task-account-txns-uploading',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'swift',
+                  count: swiftCount,
+                });
+                const rs = await uploadClient.uploadPoalimSwift(
+                  swiftPayload,
+                  accountData.bankAccount,
+                );
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'swift',
+                  inserted: rs.inserted,
+                  skipped: rs.skipped,
+                });
+                totalInserted += rs.inserted;
+                totalSkipped += rs.skipped;
+                allIds.push(...rs.insertedIds);
+                insertedTransactions.push(...(rs.insertedTransactions ?? []));
+                changedTransactions.push(...(rs.changedTransactions ?? []));
+              } else {
+                endSkippedStep(accountId, 'swift');
+              }
+
+              // After the foreign statement upload, so each order finds its statement row and links
+              // to its transaction in the same scrape. Orders only describe those transactions: they
+              // are counted on their own and not added to the transaction totals.
+              if (accountData.transferOrdersWarning) {
                 emit({
                   type: 'task-account-warning',
                   sourceId: src.id,
                   accountId,
                   txnType: 'transferOrders',
-                  message: `Saved beneficiaries could not be uploaded: ${error instanceof Error ? error.message : String(error)}`,
+                  message: accountData.transferOrdersWarning,
                 });
               }
+              // The saved beneficiaries go first and on their own: they change no transaction, and
+              // a failure to store them must not hold back the orders
+              const beneficiariesPayload = accountData.transferBeneficiaries;
+              if (beneficiariesPayload && beneficiariesPayload.beneficiariesData.length > 0) {
+                try {
+                  await uploadClient.uploadPoalimTransferBeneficiaries(
+                    beneficiariesPayload,
+                    accountData.bankAccount,
+                  );
+                } catch (error) {
+                  emit({
+                    type: 'task-account-warning',
+                    sourceId: src.id,
+                    accountId,
+                    txnType: 'transferOrders',
+                    message: `Saved beneficiaries could not be uploaded: ${error instanceof Error ? error.message : String(error)}`,
+                  });
+                }
+              }
+              const transferOrdersPayload = accountData.transferOrders;
+              if (transferOrdersPayload && transferOrdersPayload.orders.length > 0) {
+                emit({
+                  type: 'task-account-txns-uploading',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'transferOrders',
+                  count: transferOrdersPayload.orders.length,
+                });
+                const rto = await uploadClient.uploadPoalimTransferOrders(
+                  transferOrdersPayload,
+                  accountData.bankAccount,
+                );
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'transferOrders',
+                  inserted: rto.inserted,
+                  skipped: rto.skipped,
+                });
+                changedTransactions.push(...(rto.changedTransactions ?? []));
+              } else {
+                // An account that sent no transfer abroad has nothing to upload, but its step still
+                // has to end: without a done event the cell keeps showing it as in progress
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'transferOrders',
+                  inserted: 0,
+                  skipped: 0,
+                });
+              }
+
+              const securitiesInfoPayload = accountData.securitiesInfo;
+              if (accountData.securitiesInfoWarning) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesInfo',
+                  message: accountData.securitiesInfoWarning,
+                });
+              }
+              if (securitiesInfoPayload) {
+                // Static reference rows — no TODAY/FUTURE pending filter applies.
+                const securitiesCount = securitiesInfoPayload.View.Meta.Security.length;
+                emit({
+                  type: 'task-account-txns-uploading',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesInfo',
+                  count: securitiesCount,
+                });
+                const rsec = await uploadClient.uploadPoalimSecuritiesInfo(
+                  securitiesInfoPayload,
+                  accountData.bankAccount,
+                );
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesInfo',
+                  inserted: rsec.inserted,
+                  skipped: rsec.skipped,
+                });
+                totalInserted += rsec.inserted;
+                totalSkipped += rsec.skipped;
+                allIds.push(...rsec.insertedIds);
+                insertedTransactions.push(...(rsec.insertedTransactions ?? []));
+                changedTransactions.push(...(rsec.changedTransactions ?? []));
+              } else if (creds.options?.fetchSecurities) {
+                // Fetched, but nothing to upload (an empty response, or one skipped because it could
+                // not be read or fetched): the step still has to end, or its cell keeps showing it as
+                // in progress. An account that does not fetch securities has no such step.
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesInfo',
+                  inserted: 0,
+                  skipped: 0,
+                });
+              }
+
+              // The bank's own holdings: the account's full list, or nothing at all when it could
+              // not be read (an empty list would zero every holding). Like the prices, a failure is
+              // reported and the scrape goes on.
+              const securityBalances = accountData.securityBalances;
+              if (securityBalances) {
+                if (securityBalances.warning) {
+                  emit({
+                    type: 'task-account-warning',
+                    sourceId: src.id,
+                    accountId,
+                    txnType: 'securityBalances',
+                    message: securityBalances.warning,
+                  });
+                }
+                let balancesInserted = 0;
+                let balancesSkipped = 0;
+                if (securityBalances.snapshot) {
+                  emit({
+                    type: 'task-account-txns-uploading',
+                    sourceId: src.id,
+                    accountId,
+                    txnType: 'securityBalances',
+                    count: securityBalances.snapshot.balances.length,
+                  });
+                  try {
+                    const rbal = await uploadClient.uploadPoalimSecurityBalances([
+                      securityBalances.snapshot,
+                    ]);
+                    balancesInserted = rbal.inserted + rbal.updated;
+                    balancesSkipped = rbal.unchanged;
+                  } catch (error) {
+                    emit({
+                      type: 'task-account-warning',
+                      sourceId: src.id,
+                      accountId,
+                      txnType: 'securityBalances',
+                      message: `Holdings snapshot NOT uploaded: ${error instanceof Error ? error.message : String(error)}`,
+                    });
+                  }
+                }
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securityBalances',
+                  inserted: balancesInserted,
+                  skipped: balancesSkipped,
+                });
+              }
+
+              const securitiesTransactionsPayload = accountData.securitiesTransactions;
+              // Emitted whether or not anything uploads: a skipped fetch leaves no payload but still
+              // has to be reported.
+              if (accountData.securitiesTransactionsWarning) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesTransactions',
+                  message: accountData.securitiesTransactionsWarning,
+                });
+              }
+              if (securitiesTransactionsPayload) {
+                // Executions are settled by definition — nothing pending to filter out.
+                const executionsCount = securitiesTransactionsPayload.Account.Execution.length;
+                emit({
+                  type: 'task-account-txns-uploading',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesTransactions',
+                  count: executionsCount,
+                });
+                const rsectxn = await uploadClient.uploadPoalimSecuritiesTransactions(
+                  securitiesTransactionsPayload,
+                  accountData.bankAccount,
+                );
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesTransactions',
+                  inserted: rsectxn.inserted,
+                  skipped: rsectxn.skipped,
+                });
+                totalInserted += rsectxn.inserted;
+                totalSkipped += rsectxn.skipped;
+                allIds.push(...rsectxn.insertedIds);
+                insertedTransactions.push(...(rsectxn.insertedTransactions ?? []));
+                changedTransactions.push(...(rsectxn.changedTransactions ?? []));
+              } else if (creds.options?.fetchSecurities) {
+                // Fetched, but nothing to upload (no executions in the range, or skipped with a
+                // warning): the step still has to end, as the securities info's does.
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'securitiesTransactions',
+                  inserted: 0,
+                  skipped: 0,
+                });
+              }
+
+              // Emitted whether or not anything uploads: a failed fetch leaves no payload
+              // but still has to be reported.
+              if (accountData.depositTaxEventsWarning) {
+                emit({
+                  type: 'task-account-warning',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'depositTaxEvents',
+                  message: accountData.depositTaxEventsWarning,
+                });
+              }
+              const depositTaxEventsPayload = accountData.depositTaxEvents;
+              if (depositTaxEventsPayload) {
+                emit({
+                  type: 'task-account-txns-uploading',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'depositTaxEvents',
+                  count: depositTaxEventsPayload.savingsAndCurrentProductsTaxEvents.length,
+                });
+                const rdep = await uploadClient.uploadPoalimDepositTaxEvents(
+                  depositTaxEventsPayload,
+                  accountData.bankAccount,
+                );
+                emit({
+                  type: 'task-account-txns-done',
+                  sourceId: src.id,
+                  accountId,
+                  txnType: 'depositTaxEvents',
+                  inserted: rdep.inserted,
+                  skipped: rdep.skipped,
+                });
+                totalInserted += rdep.inserted;
+                totalSkipped += rdep.skipped;
+                allIds.push(...rdep.insertedIds);
+                insertedTransactions.push(...(rdep.insertedTransactions ?? []));
+                changedTransactions.push(...(rdep.changedTransactions ?? []));
+              } else if (creds.options?.fetchDepositsTaxEvents) {
+                // Fetched, but nothing to upload (no events in the range, or skipped with a
+                // warning): the step still has to end.
+                endSkippedStep(accountId, 'depositTaxEvents');
+              }
             }
-            const transferOrdersPayload = accountData.transferOrders;
-            if (transferOrdersPayload && transferOrdersPayload.orders.length > 0) {
-              emit({
-                type: 'task-account-txns-uploading',
+
+            // Prices are the business's, not an account's: one step for the source, after every
+            // account uploaded, so the targets include this scrape's executions. Null unless the
+            // source fetches securities.
+            if (session.getSecurityPrices && accountsData.length > 0) {
+              await runPoalimSecurityPrices({
                 sourceId: src.id,
-                accountId,
-                txnType: 'transferOrders',
-                count: transferOrdersPayload.orders.length,
-              });
-              const rto = await uploadClient.uploadPoalimTransferOrders(
-                transferOrdersPayload,
-                accountData.bankAccount,
-              );
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'transferOrders',
-                inserted: rto.inserted,
-                skipped: rto.skipped,
-              });
-              changedTransactions.push(...(rto.changedTransactions ?? []));
-            } else {
-              // An account that sent no transfer abroad has nothing to upload, but its step still
-              // has to end: without a done event the cell keeps showing it as in progress
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'transferOrders',
-                inserted: 0,
-                skipped: 0,
+                emit,
+                uploadClient,
+                restatementsGate,
+                getSecurityPrices: session.getSecurityPrices,
               });
             }
 
-            const securitiesInfoPayload = accountData.securitiesInfo;
-            if (accountData.securitiesInfoWarning) {
-              emit({
-                type: 'task-account-warning',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesInfo',
-                message: accountData.securitiesInfoWarning,
-              });
-            }
-            if (securitiesInfoPayload) {
-              // Static reference rows — no TODAY/FUTURE pending filter applies.
-              const securitiesCount = securitiesInfoPayload.View.Meta.Security.length;
-              emit({
-                type: 'task-account-txns-uploading',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesInfo',
-                count: securitiesCount,
-              });
-              const rsec = await uploadClient.uploadPoalimSecuritiesInfo(
-                securitiesInfoPayload,
-                accountData.bankAccount,
-              );
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesInfo',
-                inserted: rsec.inserted,
-                skipped: rsec.skipped,
-              });
-              totalInserted += rsec.inserted;
-              totalSkipped += rsec.skipped;
-              allIds.push(...rsec.insertedIds);
-              insertedTransactions.push(...(rsec.insertedTransactions ?? []));
-              changedTransactions.push(...(rsec.changedTransactions ?? []));
-            } else if (creds.options?.fetchSecurities) {
-              // Fetched, but nothing to upload (an empty response, or one skipped because it could
-              // not be read or fetched): the step still has to end, or its cell keeps showing it as
-              // in progress. An account that does not fetch securities has no such step.
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesInfo',
-                inserted: 0,
-                skipped: 0,
-              });
-            }
-
-            const securitiesTransactionsPayload = accountData.securitiesTransactions;
-            // Emitted whether or not anything uploads: a skipped fetch leaves no payload but still
-            // has to be reported.
-            if (accountData.securitiesTransactionsWarning) {
-              emit({
-                type: 'task-account-warning',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesTransactions',
-                message: accountData.securitiesTransactionsWarning,
-              });
-            }
-            if (securitiesTransactionsPayload) {
-              // Executions are settled by definition — nothing pending to filter out.
-              const executionsCount = securitiesTransactionsPayload.Account.Execution.length;
-              emit({
-                type: 'task-account-txns-uploading',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesTransactions',
-                count: executionsCount,
-              });
-              const rsectxn = await uploadClient.uploadPoalimSecuritiesTransactions(
-                securitiesTransactionsPayload,
-                accountData.bankAccount,
-              );
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesTransactions',
-                inserted: rsectxn.inserted,
-                skipped: rsectxn.skipped,
-              });
-              totalInserted += rsectxn.inserted;
-              totalSkipped += rsectxn.skipped;
-              allIds.push(...rsectxn.insertedIds);
-              insertedTransactions.push(...(rsectxn.insertedTransactions ?? []));
-              changedTransactions.push(...(rsectxn.changedTransactions ?? []));
-            } else if (creds.options?.fetchSecurities) {
-              // Fetched, but nothing to upload (no executions in the range, or skipped with a
-              // warning): the step still has to end, as the securities info's does.
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'securitiesTransactions',
-                inserted: 0,
-                skipped: 0,
-              });
-            }
-
-            // Emitted whether or not anything uploads: a failed fetch leaves no payload
-            // but still has to be reported.
-            if (accountData.depositTaxEventsWarning) {
-              emit({
-                type: 'task-account-warning',
-                sourceId: src.id,
-                accountId,
-                txnType: 'depositTaxEvents',
-                message: accountData.depositTaxEventsWarning,
-              });
-            }
-            const depositTaxEventsPayload = accountData.depositTaxEvents;
-            if (depositTaxEventsPayload) {
-              emit({
-                type: 'task-account-txns-uploading',
-                sourceId: src.id,
-                accountId,
-                txnType: 'depositTaxEvents',
-                count: depositTaxEventsPayload.savingsAndCurrentProductsTaxEvents.length,
-              });
-              const rdep = await uploadClient.uploadPoalimDepositTaxEvents(
-                depositTaxEventsPayload,
-                accountData.bankAccount,
-              );
-              emit({
-                type: 'task-account-txns-done',
-                sourceId: src.id,
-                accountId,
-                txnType: 'depositTaxEvents',
-                inserted: rdep.inserted,
-                skipped: rdep.skipped,
-              });
-              totalInserted += rdep.inserted;
-              totalSkipped += rdep.skipped;
-              allIds.push(...rdep.insertedIds);
-              insertedTransactions.push(...(rdep.insertedTransactions ?? []));
-              changedTransactions.push(...(rdep.changedTransactions ?? []));
-            } else if (creds.options?.fetchDepositsTaxEvents) {
-              // Fetched, but nothing to upload (no events in the range, or skipped with a
-              // warning): the step still has to end.
-              endSkippedStep(accountId, 'depositTaxEvents');
-            }
+            return {
+              inserted: totalInserted,
+              skipped: totalSkipped,
+              insertedIds: allIds,
+              insertedTransactions,
+              changedTransactions,
+            };
+          } finally {
+            await session.close();
           }
-          return {
-            inserted: totalInserted,
-            skipped: totalSkipped,
-            insertedIds: allIds,
-            insertedTransactions,
-            changedTransactions,
-          };
         } catch (err) {
           console.error({ err }, '[task] Poalim scrape error');
           throw err;
