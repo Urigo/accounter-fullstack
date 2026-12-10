@@ -66,7 +66,7 @@ beforeAll(async () => {
   const authContextProvider = createMockAuthContextProvider();
   const dbClient = new TenantAwareDBClient(dbProvider, authContextProvider);
   // The securities upload creates a business per ingested ISIN. The tenant here has no
-  // user_context row, so the admin context is stubbed with the little of it that path reads.
+  // admin context, so it is stubbed with the little of it that path reads.
   const adminContextProvider = {
     getVerifiedAdminContext: () =>
       Promise.resolve({

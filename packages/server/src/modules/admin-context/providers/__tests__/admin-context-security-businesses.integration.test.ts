@@ -44,17 +44,18 @@ function createProvider() {
 beforeAll(async () => {
   pool = await connectTestDb();
   await runMigrationsIfNeeded(pool);
-  // The seeded admin business is the one with a user_context row to normalize.
+  // The seeded admin business is the one with an admin context to normalize.
   await seedAdminOnce(pool);
 
   const { rows } = await pool.query(
-    `SELECT uc.owner_id
-     FROM accounter_schema.user_context uc
-     INNER JOIN accounter_schema.financial_entities fe ON fe.id = uc.owner_id
+    `SELECT ba.id
+     FROM accounter_schema.businesses_admin ba
+     INNER JOIN accounter_schema.financial_entities fe ON fe.id = ba.id
      WHERE fe.name = 'Admin Business' AND fe.type = 'business'
+       AND ba.default_tax_category_id IS NOT NULL
      LIMIT 1`,
   );
-  ownerId = rows[0].owner_id;
+  ownerId = rows[0].id;
 
   await pool.query(
     `INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id)
