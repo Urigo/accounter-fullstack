@@ -11,10 +11,7 @@ import type {
 } from './__generated__/security-businesses.types.js';
 import type { AccountTuple } from './helpers/match-security-executions.helper.js';
 import type { ReconciledBankBalance } from './helpers/security-bank-balance.helper.js';
-import type {
-  MarketPrice,
-  MarketValueShare,
-} from './helpers/security-market-price.helper.js';
+import type { MarketPrice, MarketValueShare } from './helpers/security-market-price.helper.js';
 import type { SecurityPositionProto } from './helpers/security-position.helper.js';
 
 export type * from './__generated__/types.js';
@@ -37,6 +34,7 @@ export type {
   IGetLatestSecurityHistoryWritesQuery,
   IGetLatestSecurityMarketPricesQuery,
   IGetSecurityMarketPriceHistoriesQuery,
+  IGetSecurityPriceRestatementsQuery,
 } from './__generated__/security-market-prices.types.js';
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.

@@ -71,7 +71,7 @@ function createProvider() {
           isForeignByKey.has(securityKey) ? { is_foreign: isForeignByKey.get(securityKey) } : null,
         ),
     },
-    getSecurityOwnerHistory: () => Promise.resolve(ownerExecutions),
+    executionsBySecurityBusinessIdLoader: { load: () => Promise.resolve(ownerExecutions) },
   } as unknown as ForeignSecuritiesProvider;
   return new SecurityMarketPricesProvider(
     dbClient,
@@ -121,6 +121,10 @@ beforeEach(async () => {
     'DELETE FROM accounter_schema.poalim_security_prices WHERE owner_id = ANY($1::uuid[])',
     [[TEST_OWNER_ID, OTHER_OWNER_ID]],
   );
+  await pool.query(
+    'DELETE FROM accounter_schema.poalim_security_price_restatements WHERE owner_id = ANY($1::uuid[])',
+    [[TEST_OWNER_ID, OTHER_OWNER_ID]],
+  );
   isForeignByKey = new Map();
   ownerExecutions = [];
 });
@@ -134,12 +138,13 @@ async function storePrice(row: {
   currencyCode?: string | null;
   currencyDivider?: number | null;
   fetchedAt?: string;
+  basisRestatementId?: string;
 }) {
   await pool.query(
     `INSERT INTO accounter_schema.poalim_security_prices
        (owner_id, security_key, price_date, close_price, currency_code, currency_divider, source,
-        fetched_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        fetched_at, basis_restatement_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       row.ownerId ?? TEST_OWNER_ID,
       row.securityKey ?? KEY_A,
@@ -149,8 +154,35 @@ async function storePrice(row: {
       row.currencyDivider === undefined ? 1 : row.currencyDivider,
       row.source ?? 'HISTORY',
       row.fetchedAt ?? '2026-11-01T00:00:00Z',
+      row.basisRestatementId ?? null,
     ],
   );
+}
+
+/** A detected rewrite of the history of KEY_A; returns its id */
+async function storeRestatement(row: {
+  firstDetectedAt: string;
+  lastChangedDate: TimelessDateString;
+  impliedRatio: number | null;
+  appliedAt?: string;
+  ownerId?: string;
+}): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO accounter_schema.poalim_security_price_restatements
+       (owner_id, security_key, first_detected_at, last_detected_at, first_changed_date,
+        last_changed_date, changed_count, changes, implied_ratio, applied_at)
+     VALUES ($1, $2, $3, $3, $4, $4, 1, '[]'::jsonb, $5, $6)
+     RETURNING id`,
+    [
+      row.ownerId ?? TEST_OWNER_ID,
+      KEY_A,
+      row.firstDetectedAt,
+      row.lastChangedDate,
+      row.impliedRatio,
+      row.appliedAt ?? null,
+    ],
+  );
+  return rows[0].id;
 }
 
 describe('latestPriceLoader', () => {
@@ -317,6 +349,73 @@ describe('getMarketPrice', () => {
     ]);
   });
 
+  it('multiplies the prices written under the matching restatement, not the ones kept', async () => {
+    const rewrite = await storeRestatement({
+      firstDetectedAt: '2026-06-12T00:00:00Z',
+      lastChangedDate: '2026-06-04',
+      impliedRatio: 0.5,
+      appliedAt: '2026-06-13T00:00:00Z',
+    });
+    await storePrice({
+      date: '2026-05-01',
+      closePrice: 50,
+      fetchedAt: '2026-06-13T00:00:00Z',
+      basisRestatementId: rewrite,
+    });
+    // kept from before the rewrite: the real price
+    await storePrice({ date: '2026-05-04', closePrice: 101, fetchedAt: '2026-05-05T00:00:00Z' });
+    isForeignByKey.set(KEY_A, true);
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    const history = await provider.getMarketPriceHistory(
+      SECURITY_BUSINESS,
+      '2026-05-01',
+      '2026-05-31',
+    );
+    expect(
+      history.map(price => [
+        price.date,
+        price.basisRestatementId,
+        price.splitFactor,
+        price.splitAdjustmentConfirmed,
+      ]),
+    ).toEqual([
+      ['2026-05-01', rewrite, 2, true],
+      ['2026-05-04', null, 1, true],
+    ]);
+  });
+
+  it('a rewrite after the booking settles only the rows written under it', async () => {
+    const late = await storeRestatement({
+      firstDetectedAt: '2026-06-20T00:00:00Z',
+      lastChangedDate: '2026-06-12',
+      impliedRatio: 0.5,
+    });
+    await storePrice({
+      date: '2026-05-01',
+      closePrice: 50,
+      fetchedAt: '2026-06-20T00:00:00Z',
+      basisRestatementId: late,
+    });
+    await storePrice({ date: '2026-05-04', closePrice: 101, fetchedAt: '2026-05-05T00:00:00Z' });
+    isForeignByKey.set(KEY_A, true);
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    const history = await provider.getMarketPriceHistory(
+      SECURITY_BUSINESS,
+      '2026-05-01',
+      '2026-05-31',
+    );
+    expect(
+      history.map(price => [price.date, price.splitFactor, price.splitAdjustmentConfirmed]),
+    ).toEqual([
+      ['2026-05-01', 2, true],
+      ['2026-05-04', 1, false],
+    ]);
+  });
+
   it('leaves a Tel Aviv security, and one with no reference row, unadjusted', async () => {
     await storePrice({ date: '2026-06-01', closePrice: 50 });
     ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
@@ -355,6 +454,54 @@ describe('getMarketPriceHistory', () => {
       ['2026-06-01', KEY_B, 1],
       ['2026-06-15', KEY_A, 1],
     ]);
+  });
+});
+
+describe('restatementsLoader', () => {
+  it("reads each key's restatements, the owner's own, in detection order", async () => {
+    const second = await storeRestatement({
+      firstDetectedAt: '2026-09-12T00:00:00Z',
+      lastChangedDate: '2026-09-04',
+      impliedRatio: null,
+    });
+    const first = await storeRestatement({
+      firstDetectedAt: '2026-03-12T00:00:00Z',
+      lastChangedDate: '2026-03-04',
+      impliedRatio: 0.5,
+      appliedAt: '2026-03-13T00:00:00Z',
+    });
+    await storeRestatement({
+      ownerId: OTHER_OWNER_ID,
+      firstDetectedAt: '2026-01-12T00:00:00Z',
+      lastChangedDate: '2026-01-04',
+      impliedRatio: 0.5,
+    });
+    const provider = createProvider();
+
+    const [restatements, none] = await Promise.all([
+      provider.restatementsLoader.load({ ownerId: TEST_OWNER_ID, securityKey: KEY_A }),
+      provider.restatementsLoader.load({ ownerId: TEST_OWNER_ID, securityKey: KEY_B }),
+    ]);
+
+    expect(restatements).toEqual([
+      {
+        id: first,
+        securityKey: KEY_A,
+        firstDetectedAt: new Date('2026-03-12T00:00:00Z'),
+        lastChangedDate: '2026-03-04',
+        impliedRatio: 0.5,
+        appliedAt: new Date('2026-03-13T00:00:00Z'),
+      },
+      {
+        id: second,
+        securityKey: KEY_A,
+        firstDetectedAt: new Date('2026-09-12T00:00:00Z'),
+        lastChangedDate: '2026-09-04',
+        impliedRatio: null,
+        appliedAt: null,
+      },
+    ]);
+    expect(none).toEqual([]);
   });
 });
 

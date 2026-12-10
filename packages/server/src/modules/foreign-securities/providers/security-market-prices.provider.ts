@@ -25,6 +25,7 @@ import type {
   IGetLatestSecurityHistoryWritesQuery,
   IGetLatestSecurityMarketPricesQuery,
   IGetSecurityMarketPriceHistoriesQuery,
+  IGetSecurityPriceRestatementsQuery,
   SecurityBusinessRow,
   SecurityExecutionRow,
 } from '../types.js';
@@ -53,7 +54,8 @@ const getLatestSecurityMarketPrices = sql<IGetLatestSecurityMarketPricesQuery>`
     p.currency_code,
     p.currency_divider::text AS currency_divider,
     p.source,
-    p.fetched_at
+    p.fetched_at,
+    p.basis_restatement_id
   FROM unnest($ownerIds::uuid[], $securityKeys::text[], $dates::date[])
     AS u(owner_id, security_key, asked_date)
   CROSS JOIN LATERAL (
@@ -82,7 +84,8 @@ const getSecurityMarketPriceHistories = sql<IGetSecurityMarketPriceHistoriesQuer
     p.currency_code,
     p.currency_divider::text AS currency_divider,
     p.source,
-    p.fetched_at
+    p.fetched_at,
+    p.basis_restatement_id
   FROM unnest($ownerIds::uuid[], $securityKeys::text[], $fromDates::date[], $toDates::date[])
     AS u(owner_id, security_key, from_date, to_date)
   INNER JOIN accounter_schema.poalim_security_prices p
@@ -109,6 +112,26 @@ const getLatestSecurityHistoryWrites = sql<IGetLatestSecurityHistoryWritesQuery>
   GROUP BY u.owner_id, u.security_key;
 `;
 
+/**
+ * The detected rewrites of each key's stored history, open or applied, in the order they are
+ * matched to splits in: first detection, then id
+ */
+const getSecurityPriceRestatements = sql<IGetSecurityPriceRestatementsQuery>`
+  SELECT
+    u.owner_id AS asked_owner_id,
+    u.security_key AS asked_security_key,
+    r.id,
+    r.first_detected_at,
+    to_char(r.last_changed_date, 'YYYY-MM-DD') AS last_changed_date,
+    r.implied_ratio::text AS implied_ratio,
+    r.applied_at
+  FROM unnest($ownerIds::uuid[], $securityKeys::text[]) AS u(owner_id, security_key)
+  INNER JOIN accounter_schema.poalim_security_price_restatements r
+    ON r.owner_id = u.owner_id
+    AND r.security_key = u.security_key
+  ORDER BY r.first_detected_at, r.id;
+`;
+
 export type LatestPriceKey = { ownerId: string; securityKey: string; date: TimelessDateString };
 
 export type PriceHistoryKey = {
@@ -128,6 +151,7 @@ type StoredPriceRow = {
   currency_divider: string | null;
   source: string | null;
   fetched_at: Date | null;
+  basis_restatement_id: string | null;
 };
 
 const latestPriceCacheKey = (key: LatestPriceKey) =>
@@ -149,8 +173,7 @@ function toStoredMarketPrice(row: StoredPriceRow): StoredMarketPrice {
     currencyDivider: toCurrencyDivider(row.currency_divider),
     currencyCode: row.currency_code,
     fetchedAt: row.fetched_at as Date,
-    // TODO: read poalim_security_prices.basis_restatement_id once #5542 adds it
-    basisRestatementId: null,
+    basisRestatementId: row.basis_restatement_id,
   };
 }
 
@@ -277,19 +300,42 @@ export class SecurityMarketPricesProvider {
       .map(identifier => identifier.identifier_value);
   }
 
-  /**
-   * The bank's detected rewrites of a key's stored history, open or applied.
-   *
-   * TODO: read `poalim_security_price_restatements` once #5542 adds it. Until then no rewrite is
-   * known, and a split is adjusted for once a HISTORY price was written since its booking (see
-   * `planSplitAdjustments`).
-   */
-  private async getRestatements(
-    _ownerId: string,
-    _securityKey: string,
-  ): Promise<PriceRestatement[]> {
-    return [];
+  private async batchRestatements(
+    keys: readonly OwnedSecurityKey[],
+  ): Promise<PriceRestatement[][]> {
+    const rows = await getSecurityPriceRestatements.run(
+      {
+        ownerIds: keys.map(key => key.ownerId),
+        securityKeys: keys.map(key => key.securityKey),
+      },
+      this.db,
+    );
+    const byKey = new Map<string, PriceRestatement[]>();
+    for (const row of rows) {
+      const cacheKey = ownedKey(row.asked_owner_id as string, row.asked_security_key as string);
+      const restatement: PriceRestatement = {
+        id: row.id,
+        securityKey: row.asked_security_key as string,
+        firstDetectedAt: row.first_detected_at,
+        lastChangedDate: row.last_changed_date as TimelessDateString | null,
+        impliedRatio: row.implied_ratio == null ? null : Number(row.implied_ratio),
+        appliedAt: row.applied_at,
+      };
+      const group = byKey.get(cacheKey);
+      if (group) {
+        group.push(restatement);
+      } else {
+        byKey.set(cacheKey, [restatement]);
+      }
+    }
+    return keys.map(key => byKey.get(ownedKey(key.ownerId, key.securityKey)) ?? []);
   }
+
+  /** The bank's detected rewrites of a Poalim key's stored history, open or applied */
+  public restatementsLoader = new DataLoader(
+    (keys: readonly OwnedSecurityKey[]) => this.batchRestatements(keys),
+    { cacheKeyFn: key => ownedKey(key.ownerId, key.securityKey) },
+  );
 
   /** Memo for {@link getSplitAdjustment}; the provider lives for one operation */
   private splitAdjustmentCache = new Map<string, Promise<KeySplitAdjustments | null>>();
@@ -307,12 +353,17 @@ export class SecurityMarketPricesProvider {
    *
    * TODO: once the bank's holdings snapshot (`poalim_security_balances`) is stored, its `Source`
    * (TA for Tel Aviv, FN for foreign) is the direct signal; prefer it to `is_foreign`.
+   *
+   * Every read is a batched loader, so a list of positions costs one query of each kind, not one
+   * per key. The splits are read off the security business's executions of the key's owner, every
+   * account: a split's bookings, and the transfers that rule one out, span the owner's accounts.
    */
   private getSplitAdjustment(
-    ownerId: string,
+    securityBusiness: SecurityBusinessRow,
     securityKey: string,
   ): Promise<KeySplitAdjustments | null> {
-    const cacheKey = ownedKey(ownerId, securityKey);
+    const ownerId = securityBusiness.owner_id;
+    const cacheKey = `${securityBusiness.id}|${ownedKey(ownerId, securityKey)}`;
     let cached = this.splitAdjustmentCache.get(cacheKey);
     if (!cached) {
       cached = (async () => {
@@ -324,16 +375,15 @@ export class SecurityMarketPricesProvider {
           return null;
         }
         const [executions, restatements, latestHistoryWrittenAt] = await Promise.all([
-          this.foreignSecuritiesProvider.getSecurityOwnerHistory(
-            { security: securityKey },
-            ownerId,
+          this.foreignSecuritiesProvider.executionsBySecurityBusinessIdLoader.load(
+            securityBusiness.id,
           ),
-          this.getRestatements(ownerId, securityKey),
+          this.restatementsLoader.load({ ownerId, securityKey }),
           this.latestHistoryWriteLoader.load({ ownerId, securityKey }),
         ]);
         return planSplitAdjustments({
           securityKey,
-          splits: detectSecuritySplits(executions),
+          splits: detectSecuritySplits(executions.filter(row => row.owner_id === ownerId)),
           restatements,
           latestHistoryWrittenAt,
         });
@@ -343,10 +393,13 @@ export class SecurityMarketPricesProvider {
     return cached;
   }
 
-  private async withSplitFactors(prices: readonly StoredMarketPrice[]): Promise<MarketPrice[]> {
+  private async withSplitFactors(
+    securityBusiness: SecurityBusinessRow,
+    prices: readonly StoredMarketPrice[],
+  ): Promise<MarketPrice[]> {
     return Promise.all(
       prices.map(async price => {
-        const plan = await this.getSplitAdjustment(price.ownerId, price.securityKey);
+        const plan = await this.getSplitAdjustment(securityBusiness, price.securityKey);
         const { splitFactor, confirmed } = plan
           ? adjustStoredPrice(plan, price)
           : { splitFactor: 1, confirmed: true };
@@ -376,7 +429,7 @@ export class SecurityMarketPricesProvider {
         shares: [...quantities.values()].map(quantity => ({ quantity, splitFactor: 1 })),
       };
     }
-    const plan = await this.getSplitAdjustment(price.ownerId, price.securityKey);
+    const plan = await this.getSplitAdjustment(securityBusiness, price.securityKey);
     return {
       price,
       shares: [...quantities].map(([accountKey, quantity]) => ({
@@ -411,7 +464,7 @@ export class SecurityMarketPricesProvider {
     if (!picked) {
       return null;
     }
-    const [adjusted] = await this.withSplitFactors([picked]);
+    const [adjusted] = await this.withSplitFactors(securityBusiness, [picked]);
     return adjusted;
   }
 
@@ -429,6 +482,7 @@ export class SecurityMarketPricesProvider {
       keys.map(securityKey => ({ ownerId: securityBusiness.owner_id, securityKey, from, to })),
     );
     return this.withSplitFactors(
+      securityBusiness,
       mergeMarketPriceHistories(
         histories.map(history => {
           if (history instanceof Error) {

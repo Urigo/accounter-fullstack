@@ -163,7 +163,8 @@ export function marketValueOf(
     return null;
   }
   const amount = shares.reduce(
-    (sum, share) => sum + share.quantity * marketUnitPrice({ ...price, splitFactor: share.splitFactor }),
+    (sum, share) =>
+      sum + share.quantity * marketUnitPrice({ ...price, splitFactor: share.splitFactor }),
     0,
   );
   return { amount, currency };
