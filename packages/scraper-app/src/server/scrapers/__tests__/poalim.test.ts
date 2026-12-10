@@ -1,24 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OtpManager } from '../../otp-manager.js';
+import { makePoalimIlsPayload } from '../../__tests__/fixtures/poalim.js';
 import { scrapePoalim } from '../poalim.js';
 
 const VALID_ACCOUNTS = [{ bankNumber: 12, branchNumber: 600, accountNumber: 100_000 }];
 
-const VALID_ILS_DATA = {
-  transactions: [
-    {
-      activityDescription: 'Credit',
-      activityTypeCode: 1,
-      eventAmount: 1000,
-      eventDate: 20_240_101,
-      serialNumber: 1,
-      transactionType: 'REGULAR',
-      currentBalance: 5000,
-      referenceNumber: 12_345,
-    },
-  ],
-  retrievalTransactionData: { accountNumber: 100_000, branchNumber: 600, bankNumber: 12 },
-};
+const VALID_ILS_DATA = makePoalimIlsPayload(100_000, 600);
 
 const VALID_FOREIGN_DATA = {
   balancesAndLimitsDataList: [
@@ -165,25 +152,6 @@ describe('scrapePoalim — schema validation failures are surfaced', () => {
     await expect(
       scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
     ).rejects.toThrow('accounts data failed schema validation');
-  });
-
-  it('throws when ILS data fails schema validation', async () => {
-    const scraper = makeScraper({
-      getILSTransactions: vi.fn().mockResolvedValue({
-        data: null,
-        isValid: false,
-        errors: [{ message: 'transactions: expected array' }],
-      }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
-
-    await expect(
-      scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('ILS transactions failed schema validation');
   });
 
   it('throws when foreign data is unreachable / fails schema validation', async () => {
@@ -465,6 +433,78 @@ describe('scrapePoalim — account list', () => {
     const result = await scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
 
     expect(result[0]).not.toHaveProperty('ilsWarning');
+  });
+});
+
+/** Runs a scrape of one account with the getters given, the rest valid. */
+async function runWith(overrides: Record<string, unknown>, creds: typeof CREDS = CREDS) {
+  const initMock = await getInitMock();
+  initMock.mockResolvedValue({
+    hapoalim: vi.fn().mockResolvedValue(makeScraper(overrides)),
+    close: vi.fn().mockResolvedValue(undefined),
+  });
+  return scrapePoalim(creds, new Date(), new Date(), true, new OtpManager(), noop);
+}
+
+describe('scrapePoalim — ILS statement', () => {
+  it('uploads a statement whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith({
+      getILSTransactions: vi.fn().mockResolvedValue({
+        data: VALID_ILS_DATA,
+        isValid: false,
+        errors: ['transactions[0].newField: unrecognized key'],
+      }),
+    });
+
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.ilsWarning).toBe(
+      'Poalim ILS transactions changed shape for account 600-100000; the data still uploads: transactions[0].newField: unrecognized key',
+    );
+  });
+
+  it('skips a statement that could not be read, says it was not uploaded, and goes on', async () => {
+    const result = await runWith({
+      getILSTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['transactions[0].textCode: Invalid input: expected number, received undefined'],
+      }),
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].ils).toBeNull();
+    expect(result[0].foreign).toEqual(VALID_FOREIGN_DATA);
+    expect(result[0].ilsWarning).toBe(
+      "Poalim ILS transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (transactions[0].textCode: Invalid input: expected number, received undefined). The next scrape fetches them again.",
+    );
+  });
+
+  it('joins the account list warning and the statement warning', async () => {
+    const [result] = await runWith({
+      getAccountsData: vi.fn().mockResolvedValue({
+        data: VALID_ACCOUNTS,
+        isValid: false,
+        errors: ['[0].newField: unrecognized key'],
+      }),
+      getILSTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['transactions: Invalid input'],
+      }),
+    });
+
+    expect(result.ilsWarning).toMatch(
+      /^Poalim account list changed shape; the accounts were still read: \[0\]\.newField: unrecognized key; Poalim ILS transactions for account 600-100000 were NOT uploaded: /,
+    );
+  });
+
+  it('has no warning and no statement for an account with no ILS statement (no content)', async () => {
+    const [result] = await runWith({
+      getILSTransactions: vi.fn().mockResolvedValue({ data: null, isValid: true }),
+    });
+
+    expect(result.ils).toBeNull();
+    expect(result).not.toHaveProperty('ilsWarning');
   });
 });
 

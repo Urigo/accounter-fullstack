@@ -102,6 +102,43 @@ function isBrowserGone(error: unknown): boolean {
   );
 }
 
+/**
+ * A warning for a response the bank changed but whose data is still usable: the data uploads, and
+ * the user is told what changed. Worded like the securities info warning.
+ */
+function shapeChangedWarning(what: string, accountId: string, errors: unknown): string {
+  return `Poalim ${what} changed shape for account ${accountId}; the data still uploads: ${describeValidationError(errors)}`;
+}
+
+/**
+ * A warning for a response that could not be read at all: none of it uploads. It says so plainly,
+ * so an empty step is not read as "no transactions", and that the next scrape asks for the same
+ * range again (nothing records how far a scrape got).
+ */
+function notUploadedWarning(what: string, accountId: string, errors: unknown): string {
+  return `Poalim ${what} for account ${accountId} were NOT uploaded: the bank's response could not be read (${describeValidationError(errors)}). The next scrape fetches them again.`;
+}
+
+/**
+ * The warning for a two-tier result that failed the strict schema: the data uploads when there is
+ * any, and nothing does when there is none. Undefined for a valid result.
+ */
+function validationWarning(
+  what: string,
+  accountId: string,
+  result: { data: unknown; isValid: boolean | null; errors?: unknown },
+): string | undefined {
+  if (result.isValid !== false) return undefined;
+  return result.data
+    ? shapeChangedWarning(what, accountId, result.errors)
+    : notUploadedWarning(what, accountId, result.errors);
+}
+
+/** Joins the warnings that are set, or undefined when none is. */
+function joinWarnings(...warnings: (string | undefined)[]): string | undefined {
+  return warnings.filter(Boolean).join('; ') || undefined;
+}
+
 /** What one Poalim account brings back: a payload per statement, null when there is nothing to upload. */
 export type PoalimAccountScrape = {
   ils: HapoalimILSTransactions | null;
@@ -247,8 +284,6 @@ export async function scrapePoalim(
 
     for (const account of acceptedAccounts) {
       let ils: HapoalimILSTransactions | null = null;
-      // The account list has no step of its own: its warning goes with every account's first one.
-      const ilsWarning = accountsWarning;
       let foreign:
         HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null = null;
       let swift: DecoratedSwiftTransactions | null = null;
@@ -269,19 +304,17 @@ export async function scrapePoalim(
       };
 
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'ils' });
-      const {
-        data: ilsData,
-        isValid: ilsValid,
-        errors: ilsErrors,
-      } = await scraper.getILSTransactions(accountRef);
-      if (ilsValid === false) {
-        throw new Error(
-          `Poalim ILS transactions failed schema validation for account ${accountId}: ${describeValidationError(ilsErrors)}`,
-        );
+      // A statement whose shape changed still uploads; one that could not be read is skipped,
+      // and the scrape goes on with the rest. Either way the step says so.
+      const ilsResult = await scraper.getILSTransactions(accountRef);
+      if (ilsResult.data) {
+        ils = validatePayload('poalim-ils', ilsResult.data);
       }
-      if (ilsData) {
-        ils = validatePayload('poalim-ils', ilsData);
-      }
+      // The account list has no step of its own: its warning goes with every account's first one.
+      const ilsWarning = joinWarnings(
+        accountsWarning,
+        validationWarning('ILS transactions', accountId, ilsResult),
+      );
 
       emit({
         type: 'task-account-txns-fetching',

@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { PayloadValidationError, validatePayload } from '../validate-payload.js';
+import { makePoalimIlsPayload, makePoalimIlsTransaction } from './fixtures/poalim.js';
 import { _resetRunState, startRun, type ScrapeTask } from '../scrape-runner.js';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 
@@ -94,23 +95,28 @@ const MINIMAL_EXECUTION: Record<string, unknown> = {
 };
 
 describe('validatePayload — valid fixtures', () => {
-  it('accepts a minimal poalim-ils payload', () => {
+  it('accepts a full poalim-ils payload', () => {
+    const result = validatePayload('poalim-ils', makePoalimIlsPayload(100000, 600));
+    expect(result.transactions).toHaveLength(1);
+  });
+
+  it('accepts a poalim-ils row without the optional uploaded fields', () => {
+    const { formattedValueDate: _a, comment: _b, pfmDetails: _c, ...row } = makePoalimIlsTransaction();
     const result = validatePayload('poalim-ils', {
-      transactions: [
-        {
-          activityDescription: 'Credit',
-          activityTypeCode: 1,
-          eventAmount: 100,
-          eventDate: 20240101,
-          serialNumber: 1,
-          transactionType: 'REGULAR',
-          currentBalance: 5000,
-          referenceNumber: 12345,
-        },
-      ],
+      transactions: [row],
       retrievalTransactionData: { accountNumber: 100000, branchNumber: 600, bankNumber: 12 },
     });
     expect(result.transactions).toHaveLength(1);
+  });
+
+  it('rejects a poalim-ils row without a field the server requires', () => {
+    const { textCode: _omitted, ...row } = makePoalimIlsTransaction();
+    expect(() =>
+      validatePayload('poalim-ils', {
+        transactions: [row],
+        retrievalTransactionData: { accountNumber: 100000, branchNumber: 600, bankNumber: 12 },
+      }),
+    ).toThrow(PayloadValidationError);
   });
 
   it('accepts a poalim-ils payload with extra fields (passthrough)', () => {
