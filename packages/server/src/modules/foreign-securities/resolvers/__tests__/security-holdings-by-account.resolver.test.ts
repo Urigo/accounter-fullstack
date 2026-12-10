@@ -20,11 +20,13 @@ const OWNER = 'owner';
 const BUY = 'קניה';
 const SELL = 'מכירה';
 
-const tuples: Record<string, { bankNumber: number; branchNumber: number; accountNumber: number }> =
-  {
-    [MAIN]: { bankNumber: 12, branchNumber: 615, accountNumber: 100_000 },
-    [KIDS]: { bankNumber: 12, branchNumber: 615, accountNumber: 200_000 },
-  };
+const tuples: Record<
+  string,
+  { ownerId: string; bankNumber: number; branchNumber: number; accountNumber: number }
+> = {
+  [MAIN]: { ownerId: OWNER, bankNumber: 12, branchNumber: 615, accountNumber: 100_000 },
+  [KIDS]: { ownerId: OWNER, bankNumber: 12, branchNumber: 615, accountNumber: 200_000 },
+};
 
 const execution = (id: string, accountNumber: number, tradeType: string, nv: string) => ({
   id,
@@ -253,15 +255,38 @@ describe('accounts across owners in one read scope', () => {
     { id: ACCOUNT_A, account_name: 'Owner A brokerage', account_number: '100000' },
     { id: ACCOUNT_B, account_name: 'Owner B brokerage', account_number: '100000' },
   ];
+  const accountTuples: Record<
+    string,
+    { ownerId: string; bankNumber: number; branchNumber: number; accountNumber: number }
+  > = {
+    [ACCOUNT_A]: { ownerId: OWNER_A, bankNumber: 12, branchNumber: 615, accountNumber: 100_000 },
+    [ACCOUNT_B]: { ownerId: OWNER_B, bankNumber: 12, branchNumber: 615, accountNumber: 100_000 },
+  };
+  /** The owner each getSecurityBusinessHistory call was made for, in order. */
+  const historyOwners: string[] = [];
 
   const crossOwnerInjector = {
     get: (token: unknown) => {
       if (token === SecurityBusinessesProvider) {
-        return { getAllSecurityBusinesses: async () => securityBusinesses };
+        return {
+          getAllSecurityBusinesses: async () => securityBusinesses,
+          getSecurityBusinessByIdLoader: {
+            load: async (id: string) => securityBusinesses.find(business => business.id === id),
+          },
+        };
       }
       if (token === ForeignSecuritiesProvider) {
         return {
           getExecutionsBySecurityBusiness: async () => executionsByBusinessId,
+          getSecurityBusinessHistory: async (businessId: string, ownerId: string) => {
+            historyOwners.push(ownerId);
+            return {
+              executions: executionsByBusinessId.get(businessId) ?? [],
+              transactionByExecutionId: new Map(),
+            };
+          },
+          getAccountTuples: async (ids: string[]) =>
+            new Map(ids.filter(id => accountTuples[id]).map(id => [id, accountTuples[id]])),
           getFinancialAccountIdsByOwnedTuple: async () =>
             new Map([
               [`${OWNER_A}:12-615-100000`, ACCOUNT_A],
@@ -304,5 +329,41 @@ describe('accounts across owners in one read scope', () => {
     const listed = await query.securityAccounts(null, {}, { injector: crossOwnerInjector });
 
     expect(listed.map(account => account.id)).toEqual([ACCOUNT_A, ACCOUNT_B]);
+  });
+
+  it("counts only the picked account's own owner's securities", async () => {
+    const holdings = await query.securityHoldings(
+      null,
+      { includeClosed: true, financialAccountId: ACCOUNT_A },
+      { injector: crossOwnerInjector },
+    );
+
+    // Security B was traded in owner B's account, which only shares owner A's numbers.
+    expect(holdings.map(holding => [holding.id, holding.position.quantity])).toEqual([
+      [SECURITY_A, 1],
+    ]);
+  });
+
+  it("narrows another owner's security to nothing in the picked account", async () => {
+    const history = await query.securityBusinessHistory(
+      null,
+      { businessId: SECURITY_B, financialAccountId: ACCOUNT_A },
+      { injector: crossOwnerInjector },
+    );
+
+    expect(history.executions).toEqual([]);
+    expect(history.position.quantity).toBe(0);
+  });
+
+  it("reads a security's history in its own owner's books", async () => {
+    historyOwners.length = 0;
+    const history = await query.securityBusinessHistory(
+      null,
+      { businessId: SECURITY_B, financialAccountId: ACCOUNT_B },
+      { injector: crossOwnerInjector },
+    );
+
+    expect(historyOwners).toEqual([OWNER_B]);
+    expect(history.executions.map(row => row.id)).toEqual(['b-buy']);
   });
 });

@@ -11,6 +11,31 @@ export type AccountedExecution = {
 export const accountTupleKey = (tuple: AccountTuple): string =>
   `${tuple.bankNumber}-${tuple.branchNumber}-${tuple.accountNumber}`;
 
+/** An account's Poalim identity together with the owner it belongs to */
+export type OwnedAccountTuple = AccountTuple & { ownerId: string };
+
+/**
+ * The Poalim identity of a bank account row: its bank, branch and number. Null when the account
+ * number is not numeric, since such an account can never stand for an execution's account.
+ */
+export function bankAccountTuple(account: {
+  owner_id: string;
+  account_number: string;
+  bank_number: number;
+  branch_number: number;
+}): OwnedAccountTuple | null {
+  const accountNumber = Number(account.account_number);
+  if (!Number.isInteger(accountNumber)) {
+    return null;
+  }
+  return {
+    ownerId: account.owner_id,
+    bankNumber: account.bank_number,
+    branchNumber: account.branch_number,
+    accountNumber,
+  };
+}
+
 /**
  * Keys an account by tenant too: a bank/branch/account triple only identifies an account within
  * one owner, and a read scope that spans several businesses can hold the same triple under each.

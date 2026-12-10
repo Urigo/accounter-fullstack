@@ -31,15 +31,25 @@ const DEFAULT_SECURITY_EXECUTIONS_LIMIT = 100;
 const positionAmount = (value: number | null, currency: string | null) =>
   value == null || currency == null ? null : formatFinancialAmount(value, currency);
 
+/** Narrows one security's executions to the picked account, if any. */
+type ExecutionAccountFilter = <T extends AccountedExecution>(
+  executions: readonly T[],
+  securityOwnerId: string,
+) => readonly T[];
+
 /**
  * Narrows executions to one financial account, or leaves them be when none is asked for. An
  * account that cannot stand for an execution's account (unknown, not a bank account, a
  * non-numeric number) narrows to nothing rather than erroring — it simply holds nothing here.
+ *
+ * Only a security of the account's own owner can have been traded in it. An execution carries a
+ * bare bank/branch/account triple, and in a read scope that spans several businesses another
+ * business can have an account with the same triple: its securities narrow to nothing.
  */
 async function executionAccountFilter(
   injector: Injector,
   financialAccountId: string | null | undefined,
-): Promise<<T extends AccountedExecution>(executions: readonly T[]) => readonly T[]> {
+): Promise<ExecutionAccountFilter> {
   if (!financialAccountId) {
     return executions => executions;
   }
@@ -49,7 +59,8 @@ async function executionAccountFilter(
   if (!tuple) {
     return () => [];
   }
-  return executions => filterExecutionsByAccount(executions, tuple);
+  return (executions, securityOwnerId) =>
+    securityOwnerId === tuple.ownerId ? filterExecutionsByAccount(executions, tuple) : [];
 }
 
 /** Executions of one owner's securities, to resolve against that owner's accounts. */
@@ -116,7 +127,10 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
 
       const holdings: SecurityHoldingProto[] = [];
       for (const securityBusiness of securityBusinesses) {
-        const executions = byAccount(executionsByBusinessId.get(securityBusiness.id) ?? []);
+        const executions = byAccount(
+          executionsByBusinessId.get(securityBusiness.id) ?? [],
+          securityBusiness.owner_id,
+        );
         const position = { id: securityBusiness.id, ...calculateSecurityPosition(executions) };
 
         // Closed positions are the bulk of a long-lived portfolio, so the screen asks for them
@@ -159,7 +173,9 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         throw new GraphQLError(`Business ID="${businessId}" is not a security`);
       }
 
-      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      // The security's own owner, not the request's write target: in a read scope that spans
+      // several businesses those can differ, and the security's cash moved in its owner's books.
+      const ownerId = securityBusiness.owner_id;
       const [{ executions: allExecutions, transactionByExecutionId }, byAccount] =
         await Promise.all([
           injector.get(ForeignSecuritiesProvider).getSecurityBusinessHistory(businessId, ownerId),
@@ -167,7 +183,7 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         ]);
       // Narrowed only after the pairing: the match is greedy over the security's whole history,
       // so an account's executions keep exactly the charges the unfiltered view gives them.
-      const executions = byAccount(allExecutions);
+      const executions = byAccount(allExecutions, ownerId);
 
       return {
         id: businessId,

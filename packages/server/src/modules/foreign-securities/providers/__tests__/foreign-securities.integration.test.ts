@@ -6,7 +6,6 @@ import { dropRlsRole, ensureRlsRole, runAsRlsRole } from '../../../../__tests__/
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
-import type { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
 import type { FinancialBankAccountsProvider } from '../../../financial-accounts/providers/financial-bank-accounts.provider.js';
 import type { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { SecurityTradeType } from '../../../../shared/enums.js';
@@ -127,23 +126,22 @@ function withDefaults(chargeId: string, transaction: StubTransaction) {
  * suite off the financial_accounts fixtures while still exercising the tuple resolution
  * (text account_number → integer) the provider does.
  */
-function createStubFinancialAccountsProvider(accountNumber = String(ACCOUNT_NUMBER)) {
+function createStubFinancialBankAccountsProvider(accountNumber = String(ACCOUNT_NUMBER)) {
   return {
-    getFinancialAccountByAccountIDLoader: {
-      load: (id: string) =>
-        Promise.resolve(id === ACCOUNT_ID ? { id, account_number: accountNumber } : undefined),
-    },
-  } as unknown as FinancialAccountsProvider;
-}
-
-function createStubFinancialBankAccountsProvider() {
-  return {
-    getFinancialBankAccountByIdLoader: {
-      load: (id: string) =>
+    getOwnedBankAccountByIdLoader: {
+      loadMany: (ids: readonly string[]) =>
         Promise.resolve(
-          id === ACCOUNT_ID
-            ? { id, bank_number: BANK_NUMBER, branch_number: BRANCH_NUMBER }
-            : undefined,
+          ids.map(id =>
+            id === ACCOUNT_ID
+              ? {
+                  id,
+                  owner_id: TEST_OWNER_ID,
+                  account_number: accountNumber,
+                  bank_number: BANK_NUMBER,
+                  branch_number: BRANCH_NUMBER,
+                }
+              : undefined,
+          ),
         ),
     },
   } as unknown as FinancialBankAccountsProvider;
@@ -159,8 +157,7 @@ function createProvider(
   return new ForeignSecuritiesProvider(
     dbClient,
     createStubTransactionsProvider(transactions),
-    createStubFinancialAccountsProvider(accountNumber),
-    createStubFinancialBankAccountsProvider(),
+    createStubFinancialBankAccountsProvider(accountNumber),
     // The holdings path reads security businesses and their identifiers, so this one has to be
     // real. Only `db` is exercised: the four remaining constructor deps drive the create path,
     // which these cases seed around by inserting the rows directly.

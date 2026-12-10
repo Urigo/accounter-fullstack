@@ -11,7 +11,6 @@ import {
 } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { FinancialBankAccountsProvider } from '../../financial-accounts/providers/financial-bank-accounts.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
@@ -22,7 +21,11 @@ import {
   type AccountTuple,
   type MatchableTransaction,
 } from '../helpers/match-security-executions.helper.js';
-import { ownedAccountKey } from '../helpers/security-account.helper.js';
+import {
+  bankAccountTuple,
+  ownedAccountKey,
+  type OwnedAccountTuple,
+} from '../helpers/security-account.helper.js';
 import { tradeTypeToRaw } from '../helpers/security-execution-enums.helper.js';
 import { extractTransactionSecurityKeys } from '../helpers/security-key.helper.js';
 import type {
@@ -411,7 +414,6 @@ export class ForeignSecuritiesProvider {
   constructor(
     private db: TenantAwareDBClient,
     private transactionsProvider: TransactionsProvider,
-    private financialAccountsProvider: FinancialAccountsProvider,
     private financialBankAccountsProvider: FinancialBankAccountsProvider,
     private securityBusinessesProvider: SecurityBusinessesProvider,
   ) {}
@@ -452,37 +454,28 @@ export class ForeignSecuritiesProvider {
   );
 
   /**
-   * The Poalim identity (bank/branch/account) of each account the given transactions touch.
+   * The Poalim identity (bank/branch/account) of each account the given transactions touch, with
+   * the owner it belongs to.
    * `financial_accounts.account_number` is text while the poalim_* tables store it as an
    * integer, so non-numeric account numbers (and non-bank accounts, which have no
    * financial_bank_accounts row) simply drop out — they can never match an execution.
    */
-  public async getAccountTuples(accountIds: readonly string[]): Promise<Map<string, AccountTuple>> {
-    const tuples = new Map<string, AccountTuple>();
+  public async getAccountTuples(
+    accountIds: readonly string[],
+  ): Promise<Map<string, OwnedAccountTuple>> {
+    const accounts =
+      await this.financialBankAccountsProvider.getOwnedBankAccountByIdLoader.loadMany(accountIds);
 
-    await Promise.all(
-      accountIds.map(async accountId => {
-        const [account, bankAccount] = await Promise.all([
-          this.financialAccountsProvider.getFinancialAccountByAccountIDLoader.load(accountId),
-          this.financialBankAccountsProvider.getFinancialBankAccountByIdLoader.load(accountId),
-        ]);
-        if (!account || !bankAccount) {
-          return;
-        }
-
-        const accountNumber = Number(account.account_number);
-        if (!Number.isInteger(accountNumber)) {
-          return;
-        }
-
-        tuples.set(accountId, {
-          bankNumber: bankAccount.bank_number,
-          branchNumber: bankAccount.branch_number,
-          accountNumber,
-        });
-      }),
-    );
-
+    const tuples = new Map<string, OwnedAccountTuple>();
+    for (const account of accounts) {
+      if (!account || account instanceof Error) {
+        continue;
+      }
+      const tuple = bankAccountTuple(account);
+      if (tuple) {
+        tuples.set(account.id, tuple);
+      }
+    }
     return tuples;
   }
 
@@ -498,32 +491,15 @@ export class ForeignSecuritiesProvider {
    * earlier, and a security's account could resolve to another business's account.
    */
   public async getFinancialAccountIdsByOwnedTuple(): Promise<Map<string, string>> {
-    const [accounts, bankAccounts] = await Promise.all([
-      this.financialAccountsProvider.getAllFinancialAccounts(),
-      this.financialBankAccountsProvider.getAllFinancialBankAccounts(),
-    ]);
-    const accountById = new Map(accounts.map(account => [account.id, account]));
+    const accounts = await this.financialBankAccountsProvider.getAllOwnedBankAccounts();
 
     const accountIdByOwnedTuple = new Map<string, string>();
-    for (const bankAccount of bankAccounts) {
-      const account = accountById.get(bankAccount.id);
-      if (!account) {
-        continue;
+    for (const account of accounts) {
+      const tuple = bankAccountTuple(account);
+      if (tuple) {
+        accountIdByOwnedTuple.set(ownedAccountKey(tuple.ownerId, tuple), account.id);
       }
-      const accountNumber = Number(account.account_number);
-      if (!Number.isInteger(accountNumber)) {
-        continue;
-      }
-      accountIdByOwnedTuple.set(
-        ownedAccountKey(account.owner_id, {
-          bankNumber: bankAccount.bank_number,
-          branchNumber: bankAccount.branch_number,
-          accountNumber,
-        }),
-        account.id,
-      );
     }
-
     return accountIdByOwnedTuple;
   }
 

@@ -2,8 +2,17 @@
 '@accounter/server': patch
 ---
 
-Security accounts resolve against the security's own owner. `securityAccounts` and a security's
-history `accounts` mapped an execution's bank, branch and account number to a financial account
-through one map of every account in the read scope, so when two businesses in the scope each had a
-bank account with the same bank, branch and number, the later overwrote the earlier and a security
-could list another business's account. The lookup is now keyed by owner as well.
+Securities resolve accounts within their own owner when the read scope spans several businesses.
+Two businesses in one scope can each have a bank account with the same bank, branch and number, and
+the lookups matched by those three alone:
+
+- `securityAccounts` and a security's history `accounts` could list another business's account. The
+  reverse lookup is now keyed by owner as well.
+- Narrowing `securityHoldings` or `securityBusinessHistory` to one account counted another
+  business's securities traded under the same numbers. Only the account's own owner's securities
+  are counted now.
+- `securityBusinessHistory` paired the executions with the transactions of the request's write
+  target instead of the security's owner. It reads the security owner's transactions now.
+
+Bank accounts with their owner come from `FinancialBankAccountsProvider.getAllOwnedBankAccounts`
+and `getOwnedBankAccountByIdLoader`.

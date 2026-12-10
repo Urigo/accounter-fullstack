@@ -38,7 +38,7 @@ FROM accounter_schema.financial_accounts
 WHERE id IN $$accountIDs;`;
 
 const getAllFinancialAccounts = sql<IGetAllFinancialAccountsQuery>`
-    SELECT id, account_number, account_name, private_business, owner, type, owner_id
+    SELECT id, account_number, account_name, private_business, owner, type
     FROM accounter_schema.financial_accounts;`;
 
 const updateFinancialAccount = sql<IUpdateFinancialAccountQuery>`
