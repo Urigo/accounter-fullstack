@@ -72,47 +72,81 @@ below depends on, is in [mytrade-api.md](./mytrade-api.md).
 
 ### 5. When the bank rewrites a history, the user decides
 
-- **Nothing is overwritten on its own.** A `HISTORY` price that differs from the stored one for the
-  same security and date means the bank re-based that security's past, as it does after a foreign
-  split. The upload stores new dates and leaves every stored price as it is. Each security with
-  differing prices comes back as a pending restatement, with:
-  - the dates that differ, each with the stored and the new price;
+A **restatement** is a stored `HISTORY` price that the bank now reports differently for the same
+security and date. After a foreign split the bank does this to the whole past of the security, by
+the split's ratio. A one-off correction looks the same, so every restatement is offered, whatever
+its ratio; the implied ratio shows the user whether it looks like a split.
+
+- **Nothing is overwritten on its own.** The upload stores new dates, writes nothing over a
+  differing `HISTORY` price, and records the restatement instead.
+  - `fetched_at` changes only when a price is written. An equal price uploaded again, or a differing
+    one held back, leaves it as it is.
+  - The new prices and the restatement record are written in one transaction, with the same `now()`.
+    So a price written by the upload that detected a restatement is never earlier than the
+    restatement's detection time.
+- **The server keeps every restatement:** `poalim_security_price_restatements`. Each record holds:
+  - the security;
+  - when it was first and last detected;
+  - the dates that differed on first detection, each with the stored and the new price;
   - the implied ratio (the median of new ÷ stored);
-  - the date to fetch its full history from.
-- **The server keeps a record of each open restatement:** `poalim_security_price_restatements`,
-  holding the security, when the rewrite was first detected, the dates that differ, the implied ratio
-  and whether it was applied.
-  - While a restatement is open, each scrape reports it again, and the first detection time is kept.
-- **The scraper app asks the user,** with the same prompt it uses for bank-restated card deals
+  - when it was applied, if it was.
+  - Closed restatements are kept, because decision 6 reads their detection times.
+- **Several open restatements for one security:**
+  - Detecting again with an implied ratio within 1% of an open record's ratio updates that record's
+    last detection time and nothing else.
+  - Any other ratio is a new rewrite, such as a second split while the first is still open, and gets
+    its own record.
+- **The upload reports every open restatement of the owner,** from the table, with what was found on
+  its first detection and the date to fetch the security's full history from. This matters because
+  after a skip, later scrapes compare only prices written after the rewrite, so they don't find the
+  differences again.
+- **The scraper app asks the user,** with the same prompt it uses for card deals the bank restates
   (Otsar Hahayal): one entry per security.
-  - **Approved:** the scraper fetches that security's full history, then calls
-    `applyPoalimSecurityPriceRestatements`. In one transaction, that replaces the security's stored
-    `HISTORY` rows and closes the restatement. `LAST_KNOWN` rows are kept.
-  - **Skipped:** this also covers no answer before the timeout, or the window closing. Nothing
+  - **Approved:**
+    1. The scraper fetches that security's full history.
+    2. It calls `applyPoalimSecurityPriceRestatements`.
+    3. In one transaction, that replaces the security's stored `HISTORY` rows and closes all of its
+       open restatements.
+    - `LAST_KNOWN` rows are kept, except where a replacing `HISTORY` row has the same date (decision
+      3).
+  - **Skipped:** this also covers no answer before the timeout, and the window closing. Nothing
     changes, and the restatement is offered again on the next scrape.
-- **What the apply refuses:** a security with no open restatement, or a payload with no `HISTORY`
-  rows for it. So it can't be used to overwrite prices in general, or to wipe a history by mistake.
+- **What the apply refuses:**
+  - a security with no open restatement, which stops it from overwriting prices in general;
+  - a payload with no `HISTORY` rows for it, which stops it from wiping a history by mistake.
 - **Not restatements:**
-  - a `HISTORY` row replacing a `LAST_KNOWN` row (decision 3);
-  - a `LAST_KNOWN` price that differs from the one stored for its date.
+  - a `HISTORY` price replacing a `LAST_KNOWN` one (decision 3);
+  - a `LAST_KNOWN` price that differs from the one stored for its date: it replaces the stored one,
+    as before.
 - **Why:** a rewritten history changes figures the books may already rely on, such as a year-end
-  valuation. Bank-restated transactions follow the same rule.
+  valuation. Card deals the bank restates are handled the same way in the scraper app: the user
+  approves before anything is replaced.
 
 ### 6. Splits: from the execution records, effective on the booking date
 
 - **Tel Aviv:** nothing to do. The stored price is the real price on both sides of a split.
-- **Foreign:** once the bank rewrites a history, a price for a date before the split is the real
-  price divided by the ratio. Whether a stored price has been rewritten depends on when it was
-  written, because the user may keep the old prices (decision 5).
-  - **When a price counts as rewritten:** it was written at or after the bank's rewrite became known
-    for that split. That moment is the first detection of a matching restatement of the security: an
-    implied ratio of about 1 ÷ the split's ratio, detected within 30 days of the booking. Without
-    one, it is the booking date.
-  - **On read,** the real price on a date is the stored price multiplied by the ratios of every
-    split booked after that date that the price counts as rewritten for.
-  - A user who keeps the old prices keeps real prices, and those are not multiplied.
-  - **Edge case:** when no restatement was detected (nothing was stored to compare with), a price
-    written between the split taking effect and its booking counts as not rewritten.
+- **Foreign:** after a split, a stored price is on the bank's **split-adjusted basis** (the real
+  price divided by the ratio) or not, depending on its date and on when it was written:
+  - **Dated on or after the split took effect:** the price is post-split either way. It is on the
+    adjusted basis.
+  - **Dated before the split:** the price is on the adjusted basis only if it was written once the
+    bank had already rewritten the history. A price the user kept by skipping the restatement is the
+    real pre-split price.
+- **Matching a split to its restatement.** A restatement belongs to a split when both hold:
+  - its implied ratio is within 1% of 1 ÷ the split's ratio;
+  - it was first detected from 30 days before to 30 days after the booking.
+
+  Each split takes at most one restatement, the one detected closest to its booking.
+
+- **The rule, for a split booked on day B with ratio r and its matching restatement R:** a stored
+  price dated before B is on the adjusted basis, and is multiplied by r on read, when either holds:
+  - it is dated after R's last differing date, so after the split took effect;
+  - it was written at or after R's first detection.
+- **With no matching restatement,** nothing was stored from before the rewrite. Otherwise the 7-day
+  overlap of decision 4 would have caught it. So every stored price dated before B is on the
+  adjusted basis.
+- **The real price on a date** is the stored price multiplied by the ratio of every split booked
+  after that date for which the price is on the adjusted basis.
 - **Where a split is known from:** the bank's own execution record of it, an unpaired transfer into
   the account at price 0 under corporate events, whose units are a whole multiple of the units held.
   The ratio is (held + new) ÷ held.
@@ -186,5 +220,9 @@ AI agents.
 - **Narrowing the fetch targets** to the bank's holdings snapshot, once both tables exist (decision
   4).
 - **Cost basis across splits** (decision 6), as its own change.
+- **A foreign split the bank does not rewrite.** Decision 6 assumes the bank rewrites the history of
+  every foreign split. With no matching restatement, every price before the booking is multiplied,
+  so a split whose history the bank left alone would be valued wrong before its booking. A live run
+  over a real split will show whether that ever happens.
 - **Deciding outside the scraper app.** Restatements are offered only while a scrape runs, as
   restated transactions are. An open restatement could also be shown in the web app.
