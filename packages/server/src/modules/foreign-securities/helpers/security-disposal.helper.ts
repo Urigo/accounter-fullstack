@@ -158,8 +158,9 @@ export type BankProfitLossMismatch = {
 /**
  * Where a disposal's PnL, worked out at the bank's own rates, disagrees with the bank's report:
  * - its nominal PnL in shekels is the local PnL;
- * - its linkage is the rate PnL, sign included: what the exchange rate's move added to the lots'
- *   cost, C × (R_s − R_lot) — the inflationary amount its real PnL takes off its nominal one;
+ * - its linkage is the size of the rate PnL, C × (R_s − R_lot): the bank reports it without a sign,
+ *   positive whether the rate rose or fell, so only the magnitudes are compared (its real PnL is
+ *   its nominal one less the rate PnL either way);
  * - its real PnL is the individual's under s.88 (`lowerOfTwo`).
  *
  * Whether the bank deducts the trade's commissions is not known, so a figure that matches with them
@@ -195,7 +196,7 @@ export function compareWithBankProfitLoss(params: {
   if (nominal != null && !matches(deduction => pnl.localPnL - deduction, nominal)) {
     mismatches.push({ field: 'NOMINAL', ours: pnl.localPnL, bank: nominal });
   }
-  if (isForeign && linkage != null && !matches(() => pnl.ratePnL, linkage)) {
+  if (isForeign && linkage != null && !matches(() => Math.abs(pnl.ratePnL), Math.abs(linkage))) {
     mismatches.push({ field: 'RATE', ours: pnl.ratePnL, bank: linkage });
   }
   if (
