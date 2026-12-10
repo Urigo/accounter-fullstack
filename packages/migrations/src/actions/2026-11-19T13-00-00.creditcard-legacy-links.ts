@@ -9,7 +9,7 @@ export const CREDITCARD_LEGACY_LINKS_TABLES = [
   'transactions',
   'financial_accounts',
   'documents',
-  'user_context',
+  'businesses_admin',
   'businesses_securities',
   'creditcard_statement_links',
 ] as const;
@@ -28,9 +28,11 @@ export const CREDITCARD_LEGACY_LINKS_TABLES = [
  * - the row's charge has no relevant document;
  * - the row's own `business_id` is one of the owner's wallet businesses. This stands in for the
  *   charge's main business, which SQL can't derive. The wallets are built as
- *   `AdminContextProvider` builds `internalWalletsIds`: the bank, card issuer, Etana, Kraken and
- *   Etherscan businesses of `user_context`, the foreign-securities business of its
- *   `securities_context`, and every per-security business of the owner;
+ *   `AdminContextProvider` builds `internalWalletsIds`: the bank, card issuer, Etana, Payoneer,
+ *   Kraken and Etherscan businesses of the owner's admin context (`businesses_admin`, for a
+ *   business that has one), the foreign-securities business of its `securities_context`, and
+ *   every per-security business of the owner. It reads `businesses_admin`, not the deprecated
+ *   `user_context`, so it runs after `2026-12-14T12-00-00.admin-context-on-businesses-admin`;
  * - the target card account exists, as a CREDIT_CARD account of the row's owner (so every other
  *   database is a no-op);
  * - the row is on a non-card account and is not a fee;
@@ -77,29 +79,31 @@ export default {
               (5, '11200', 'כ.א.ל', '6fed9073-f571-402e-9da0-ac0669f658d2'::uuid)
           ),
           wallet AS (
-            SELECT uc.owner_id, w.business_id
-            FROM accounter_schema.user_context uc
+            SELECT ba.id AS owner_id, w.business_id
+            FROM accounter_schema.businesses_admin ba
               CROSS JOIN LATERAL (
                 VALUES
-                  (uc.poalim_business_id),
-                  (uc.discount_business_id),
-                  (uc.otsar_hahayal_business_id),
-                  (uc.isracard_business_id),
-                  (uc.amex_business_id),
-                  (uc.cal_business_id),
-                  (uc.otsar_hahayal_credit_card_business_id),
-                  (uc.etana_business_id),
-                  (uc.kraken_business_id),
-                  (uc.etherscan_business_id),
+                  (ba.poalim_business_id),
+                  (ba.discount_business_id),
+                  (ba.otsar_hahayal_business_id),
+                  (ba.isracard_business_id),
+                  (ba.amex_business_id),
+                  (ba.cal_business_id),
+                  (ba.otsar_hahayal_credit_card_business_id),
+                  (ba.etana_business_id),
+                  (ba.payoneer_business_id),
+                  (ba.kraken_business_id),
+                  (ba.etherscan_business_id),
                   (
                     CASE
-                      WHEN uc.securities_context ->> 'foreignSecuritiesBusinessId'
+                      WHEN ba.securities_context ->> 'foreignSecuritiesBusinessId'
                         ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                      THEN (uc.securities_context ->> 'foreignSecuritiesBusinessId')::uuid
+                      THEN (ba.securities_context ->> 'foreignSecuritiesBusinessId')::uuid
                     END
                   )
               ) AS w (business_id)
-            WHERE w.business_id IS NOT NULL
+            WHERE ba.default_tax_category_id IS NOT NULL
+              AND w.business_id IS NOT NULL
             UNION
             SELECT bs.owner_id, bs.id
             FROM accounter_schema.businesses_securities bs
