@@ -65,6 +65,9 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
             previousRate: Number(revision.previousRate),
             rate: Number(revision.rate),
           })),
+          // deprecated fields of the earlier per-column sync
+          updated: 0,
+          conflicts: [],
         };
       } catch (error) {
         console.error('Error syncing exchange rates', error);
