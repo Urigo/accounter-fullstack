@@ -9,6 +9,7 @@ import {
   buildBankBalanceSnapshots,
   ownedAccountKey,
   reconcileBankBalance,
+  type TradedAccount,
 } from '../helpers/security-bank-balance.helper.js';
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBankBalancesProvider } from '../providers/security-bank-balances.provider.js';
@@ -40,19 +41,26 @@ export function bankBalancesOf(
   return balances;
 }
 
-/** The accounts the position's executions were traded in, one entry per account. */
-function tradedAccounts(position: SecurityPositionWithIdProto) {
-  const accounts = new Map<string, { ownerId: string; account: AccountTuple }>();
+/** The accounts the position's executions were traded in, each with its first execution's day. */
+function tradedAccounts(position: SecurityPositionWithIdProto): TradedAccount[] {
+  const accounts = new Map<string, TradedAccount>();
   for (const execution of position.executions) {
     const account: AccountTuple = {
       bankNumber: execution.bank_number,
       branchNumber: execution.branch_number,
       accountNumber: execution.account_number,
     };
-    accounts.set(ownedAccountKey(execution.owner_id, account), {
-      ownerId: execution.owner_id,
-      account,
-    });
+    const key = ownedAccountKey(execution.owner_id, account);
+    const traded = accounts.get(key);
+    if (!traded) {
+      accounts.set(key, {
+        ownerId: execution.owner_id,
+        account,
+        firstTradeDate: execution.trade_date,
+      });
+    } else if (execution.trade_date < traded.firstTradeDate) {
+      traded.firstTradeDate = execution.trade_date;
+    }
   }
   return [...accounts.values()];
 }
@@ -62,8 +70,12 @@ async function computeBankBalances(
   injector: Injector,
 ): Promise<SecurityBankBalanceProto[]> {
   const bankBalancesProvider = injector.get(SecurityBankBalancesProvider);
-  const rows = await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(position.id);
-  if (rows.length === 0 && position.executions.length === 0) {
+  const { rows, hasPoalimKey } = await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(
+    position.id,
+  );
+  // Without a Poalim key the bank's rows cannot be found, so no account can be judged unlisted.
+  const traded = hasPoalimKey ? tradedAccounts(position) : [];
+  if (rows.length === 0 && traded.length === 0) {
     return [];
   }
 
@@ -72,7 +84,7 @@ async function computeBankBalances(
     injector.get(ForeignSecuritiesProvider).getFinancialAccountIdsByTuple(),
   ]);
 
-  return buildBankBalanceSnapshots(rows, accountLatestDates, tradedAccounts(position))
+  return buildBankBalanceSnapshots(rows, accountLatestDates, traded)
     .filter(snapshot => position.includesAccount(snapshot.account))
     .map(snapshot => {
       const accountKey = accountTupleKey(snapshot.account);

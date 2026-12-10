@@ -68,6 +68,13 @@ export type ReconciledBankBalance = BankBalanceSnapshot & {
   unitsMatch: boolean;
 };
 
+/** An account a security was traded in, and the day of its first execution there */
+export type TradedAccount = {
+  ownerId: string;
+  account: AccountTuple;
+  firstTradeDate: TimelessDateString;
+};
+
 /** Keys an account by tenant too: account numbers only identify an account within one tenant. */
 export const ownedAccountKey = (ownerId: string, account: AccountTuple): string =>
   `${ownerId}:${accountTupleKey(account)}`;
@@ -124,13 +131,16 @@ function commonCurrency(rows: readonly BankBalanceRow[]): string | null {
  *
  * Every upload carries an account's full list, so a holding is reported as held at zero on its
  * account's latest scraped day when that scrape did not list it: when its latest row is older,
- * and when it has no row in an account it was traded in (`tradedAccounts`) that was scraped. An
- * account that was never scraped is left out: the bank said nothing about it.
+ * and when it has no row in an account it was traded in (`tradedAccounts`) that was scraped on or
+ * after the account's first execution of it. An account never scraped since that first execution
+ * is left out: the bank has said nothing about the holding there. Pass no `tradedAccounts` for a
+ * security the bank's rows cannot be found for (one without a Poalim key): its missing rows say
+ * nothing about what the bank holds.
  */
 export function buildBankBalanceSnapshots(
   rows: readonly BankBalanceRow[],
   accountLatestDates: ReadonlyMap<string, TimelessDateString>,
-  tradedAccounts: readonly { ownerId: string; account: AccountTuple }[] = [],
+  tradedAccounts: readonly TradedAccount[] = [],
 ): BankBalanceSnapshot[] {
   const byAccount = new Map<string, BankBalanceRow[]>();
   for (const row of rows) {
@@ -168,10 +178,10 @@ export function buildBankBalanceSnapshots(
   });
 
   const snapshots: BankBalanceSnapshot[] = [];
-  for (const { ownerId, account } of tradedAccounts) {
+  for (const { ownerId, account, firstTradeDate } of tradedAccounts) {
     const key = ownedAccountKey(ownerId, account);
     const accountLatestDate = accountLatestDates.get(key);
-    if (byAccount.has(key) || !accountLatestDate) {
+    if (byAccount.has(key) || !accountLatestDate || accountLatestDate < firstTradeDate) {
       continue;
     }
     // Several executions name the same account: one snapshot for it.
@@ -274,34 +284,47 @@ const unitsAgree = (bankUnits: number, derived: number) =>
  * that day, or not ingested yet, cannot make them differ. A split booked as a transfer dated on
  * the day itself may already be in the bank's morning units, though, so the morning units also
  * match when they equal the executions before the day plus that day's transfers and stock
- * distributions. `derivedQuantity` is the cut that matched, or the plain start of day when
- * neither did.
+ * distributions. Without morning units, the current units are compared with every execution
+ * through the day.
  *
- * Without morning units, the current units are compared with every execution through the day.
+ * A holding the day's scrape no longer lists has no morning units of its own: its zero matches
+ * any of the three cuts, since the scrape may have come before a buy that day (the start-of-day
+ * cuts are zero) or after a sale that day (the end-of-day cut is zero).
+ *
+ * `derivedQuantity` is the cut that matched, or the plain start of day (end of day without
+ * morning units) when none did.
  */
 export function reconcileBankBalance(
   snapshot: BankBalanceSnapshot,
   accountExecutions: readonly PositionExecution[],
 ): ReconciledBankBalance {
-  const { asOfDate, morningUnits } = snapshot;
-  if (morningUnits == null) {
-    const derivedQuantity = derivedQuantityAsOf(accountExecutions, asOfDate, false);
-    return {
-      ...snapshot,
-      derivedQuantity,
-      unitsMatch: unitsAgree(snapshot.units, derivedQuantity),
-    };
+  const { asOfDate } = snapshot;
+  const startOfDay = () => derivedQuantityAsOf(accountExecutions, asOfDate, true);
+  const withDayAdjustments = () => derivedQuantityAsOf(accountExecutions, asOfDate, true, true);
+  const endOfDay = () => derivedQuantityAsOf(accountExecutions, asOfDate, false);
+
+  let bankUnits: number;
+  let cuts: Array<() => number>;
+  if (!snapshot.listed) {
+    bankUnits = 0;
+    cuts = [startOfDay, withDayAdjustments, endOfDay];
+  } else if (snapshot.morningUnits == null) {
+    bankUnits = snapshot.units;
+    cuts = [endOfDay];
+  } else {
+    bankUnits = snapshot.morningUnits;
+    cuts = [startOfDay, withDayAdjustments];
   }
 
-  const startOfDay = derivedQuantityAsOf(accountExecutions, asOfDate, true);
-  if (unitsAgree(morningUnits, startOfDay)) {
-    return { ...snapshot, derivedQuantity: startOfDay, unitsMatch: true };
+  let fallback: number | null = null;
+  for (const cut of cuts) {
+    const derivedQuantity = cut();
+    fallback ??= derivedQuantity;
+    if (unitsAgree(bankUnits, derivedQuantity)) {
+      return { ...snapshot, derivedQuantity, unitsMatch: true };
+    }
   }
-  const withDayAdjustments = derivedQuantityAsOf(accountExecutions, asOfDate, true, true);
-  if (unitsAgree(morningUnits, withDayAdjustments)) {
-    return { ...snapshot, derivedQuantity: withDayAdjustments, unitsMatch: true };
-  }
-  return { ...snapshot, derivedQuantity: startOfDay, unitsMatch: false };
+  return { ...snapshot, derivedQuantity: fallback ?? 0, unitsMatch: false };
 }
 
 /** Whether every account agrees; null when the bank reported nothing to compare with. */

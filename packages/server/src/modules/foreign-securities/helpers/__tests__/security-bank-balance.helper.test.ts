@@ -182,10 +182,11 @@ describe('buildBankBalanceSnapshots', () => {
 
   it('reports a scraped account the holding was traded in but never listed in as held at zero', () => {
     const latestDates = new Map([[ownedAccountKey(OWNER_ID, OTHER_ACCOUNT), date('2026-03-12')]]);
+    const firstTradeDate = date('2026-01-05');
     const snapshots = buildBankBalanceSnapshots([row()], latestDates, [
-      { ownerId: OWNER_ID, account: ACCOUNT },
-      { ownerId: OWNER_ID, account: OTHER_ACCOUNT },
-      { ownerId: OWNER_ID, account: OTHER_ACCOUNT },
+      { ownerId: OWNER_ID, account: ACCOUNT, firstTradeDate },
+      { ownerId: OWNER_ID, account: OTHER_ACCOUNT, firstTradeDate },
+      { ownerId: OWNER_ID, account: OTHER_ACCOUNT, firstTradeDate },
     ]);
 
     expect(snapshots.map(s => [s.account.accountNumber, s.listed, s.units, s.asOfDate])).toEqual([
@@ -196,8 +197,27 @@ describe('buildBankBalanceSnapshots', () => {
 
   it('leaves out an account the holding was traded in that was never scraped', () => {
     expect(
-      buildBankBalanceSnapshots([], noLatestDates, [{ ownerId: OWNER_ID, account: ACCOUNT }]),
+      buildBankBalanceSnapshots([], noLatestDates, [
+        { ownerId: OWNER_ID, account: ACCOUNT, firstTradeDate: date('2026-01-05') },
+      ]),
     ).toEqual([]);
+  });
+
+  it('leaves out an account not scraped since the holding was first traded in it', () => {
+    const latestDates = new Map([[ownedAccountKey(OWNER_ID, ACCOUNT), date('2026-03-01')]]);
+    expect(
+      buildBankBalanceSnapshots([], latestDates, [
+        { ownerId: OWNER_ID, account: ACCOUNT, firstTradeDate: date('2026-03-05') },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('reports an account scraped on the day of the first execution', () => {
+    const latestDates = new Map([[ownedAccountKey(OWNER_ID, ACCOUNT), date('2026-03-05')]]);
+    const [unlisted] = buildBankBalanceSnapshots([], latestDates, [
+      { ownerId: OWNER_ID, account: ACCOUNT, firstTradeDate: date('2026-03-05') },
+    ]);
+    expect(unlisted).toMatchObject({ listed: false, asOfDate: '2026-03-05' });
   });
 });
 
@@ -294,6 +314,36 @@ describe('reconcileBankBalance', () => {
         fractional,
       ).unitsMatch,
     ).toBe(false);
+  });
+
+  it('matches an unlisted holding bought later on the day of the scrape', () => {
+    const reconciled = reconcileBankBalance(
+      snapshot({ listed: false, units: 0, morningUnits: null, asOfDate: date('2026-03-12') }),
+      [execution({ trade_date: date('2026-03-12') })],
+    );
+
+    expect(reconciled.derivedQuantity).toBe(0);
+    expect(reconciled.unitsMatch).toBe(true);
+  });
+
+  it('matches an unlisted holding sold earlier on the day of the scrape', () => {
+    const reconciled = reconcileBankBalance(
+      snapshot({ listed: false, units: 0, morningUnits: null, asOfDate: date('2026-03-12') }),
+      [execution(), execution({ trade_date: date('2026-03-12'), trade_type: 'מכירה', nv: '10' })],
+    );
+
+    expect(reconciled.derivedQuantity).toBe(0);
+    expect(reconciled.unitsMatch).toBe(true);
+  });
+
+  it('flags an unlisted holding the executions still hold', () => {
+    const reconciled = reconcileBankBalance(
+      snapshot({ listed: false, units: 0, morningUnits: null, asOfDate: date('2026-03-12') }),
+      [execution()],
+    );
+
+    expect(reconciled.derivedQuantity).toBe(10);
+    expect(reconciled.unitsMatch).toBe(false);
   });
 
   it('matches a holding the bank no longer lists when the executions sold it all', () => {
