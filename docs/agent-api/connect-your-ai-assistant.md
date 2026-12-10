@@ -161,6 +161,32 @@ Ask in your own words. A few to start with:
 - _How much did we pay each supplier this quarter?_
 - _Tag every charge from this supplier as software, and show me the list before you save._
 
+## Skills for recurring work
+
+Accounter also publishes agent skills: written procedures your assistant follows step by step. They
+work with or without Accounter connected; when it is connected, the assistant reads what it needs
+(registration ids, for example) from your books instead of asking you.
+
+| Skill             | What it does                                                                                                                                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `israeli-payroll` | After the payroll accountant's monthly report: reconcile it, prepare the salary and pension batches at the bank, pay Bituach Leumi and the income-tax withholding, and report back. |
+
+In Claude Code:
+
+```text
+/plugin install israeli-payroll --marketplace Urigo/accounter-fullstack
+```
+
+On Claude Code older than 2.1.275, run `/plugin marketplace add Urigo/accounter-fullstack` first,
+then `/plugin install israeli-payroll@accounter`.
+
+In claude.ai, the Claude desktop app and other assistants that read `SKILL.md` skills, zip the
+skill's folder from [`plugins/israeli-payroll/skills`](../../plugins/israeli-payroll/skills) and
+upload it, or copy it into the assistant's skills folder.
+
+A skill prepares; you decide. In the payroll skill you log in, type every one-time code and press
+every send, sign and pay button yourself.
+
 ## What keeps your books safe
 
 - **The assistant is you, and no more.** It signs in with your account and sees the businesses you

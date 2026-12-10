@@ -1,0 +1,13 @@
+{
+  "name": "israeli-payroll",
+  "version": "0.1.0",
+  "description": "Pay an Israeli small business's monthly payroll after the payroll accountant's report: reconcile the payslips, pension report and Form 102, prepare the salary and pension batches at the bank, pay Bituach Leumi, and report back. The human signs every payment.",
+  "author": {
+    "name": "Accounter",
+    "url": "https://github.com/Urigo/accounter-fullstack"
+  },
+  "homepage": "https://github.com/Urigo/accounter-fullstack/tree/main/plugins/israeli-payroll",
+  "repository": "https://github.com/Urigo/accounter-fullstack",
+  "license": "MIT",
+  "keywords": ["israel", "payroll", "salaries", "bituach-leumi", "pension", "form-102"]
+}

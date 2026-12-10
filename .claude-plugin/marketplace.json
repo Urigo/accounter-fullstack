@@ -1,0 +1,18 @@
+{
+  "name": "accounter",
+  "owner": {
+    "name": "Accounter",
+    "url": "https://github.com/Urigo/accounter-fullstack"
+  },
+  "metadata": {
+    "description": "Agent skills from Accounter for running an Israeli business's books and payments."
+  },
+  "plugins": [
+    {
+      "name": "israeli-payroll",
+      "source": "./plugins/israeli-payroll",
+      "description": "Pay an Israeli small business's monthly payroll after the payroll accountant's report: reconcile the payslips, pension report and Form 102, prepare the salary and pension batches at the bank, pay Bituach Leumi, and report back. The human signs every payment.",
+      "category": "productivity"
+    }
+  ]
+}
