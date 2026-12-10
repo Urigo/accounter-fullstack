@@ -1320,6 +1320,47 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     expect(unrejected.splits[0].restatement?.id).toBe('r1');
   });
 
+  it('a correction detected first does not leave the rejected split its rewrite to give away', () => {
+    const s0 = split('2025-06-10', 2);
+    const rejected: RejectedSplit = {
+      securityKey: KEY,
+      date: '2026-01-10',
+      bookings: [
+        { accountKey: 'account-a', date: '2026-01-10', unitsUncertainFrom: null },
+        { accountKey: 'account-b', date: '2026-01-10', unitsUncertainFrom: null },
+      ],
+      reason: 'RATIOS_DISAGREE',
+      executionIds: ['split-rejected-a', 'split-rejected-b'],
+    };
+    const february = split('2026-02-15', 2);
+    const correction = restatement('r0', '2026-01-05T00:00:00Z', 0.99, '2025-12-20');
+    const rejectedRewrite = restatement('r1', '2026-02-05T00:00:00Z', 0.5, '2026-01-07');
+    const februaryRewrite = restatement('r2', '2026-03-07T00:00:00Z', 0.5, '2026-02-11');
+    const keyPlan = planSplitAdjustments({
+      securityKey: KEY,
+      splits: [s0, february],
+      rejected: [rejected],
+      restatements: [correction, rejectedRewrite, februaryRewrite],
+      latestHistoryWrittenAt: new Date('2026-03-07T00:00:00Z'),
+      timeZone: ZONE,
+    });
+
+    expect(keyPlan.splits.map(({ date, restatement }) => [date, restatement?.id ?? null])).toEqual([
+      ['2025-06-10', null],
+      ['2026-02-15', 'r2'],
+    ]);
+    expect(keyPlan.unexplainedRestatements.map(({ id }) => id)).toEqual(['r1']);
+    // written under r1, before the February split took effect: the price before it
+    expect(
+      adjustPriceForHolding(
+        keyPlan,
+        history('2026-02-04', 'r1', '2026-02-05T00:00:00Z'),
+        '2026-02-04',
+        'account-a',
+      ),
+    ).toEqual({ splitFactor: 1, confirmed: true });
+  });
+
   describe('a dual listing: the same split booked under another key', () => {
     const otherKeySplit = (date: TimelessDateString, ratio: number): SecuritySplit => ({
       ...split(date, ratio, [{ accountKey: 'account-b', date }]),
