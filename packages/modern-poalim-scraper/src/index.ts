@@ -146,6 +146,7 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
 
 export * from './zod-schemas/types.js';
 export { HapoalimOptions } from './scrapers/hapoalim.js';
+export type { HapoalimResult } from './scrapers/hapoalim.js';
 export type {
   HapoalimSecurityPricesResult,
   SecurityHistoryResult,

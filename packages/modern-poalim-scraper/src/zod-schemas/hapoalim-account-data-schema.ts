@@ -59,6 +59,26 @@ export const AccountDataItemSchema = z
   })
   .strict();
 
-export const HapoalimAccountDataSchema = z.array(AccountDataItemSchema).min(1);
+/**
+ * The `general/accounts` response: the strict schema (see `two-tier.ts`), every field the bank
+ * sends with its exact type.
+ */
+export const HapoalimAccountDataStrictSchema = z.array(AccountDataItemSchema).min(1);
 
-export type HapoalimAccountData = z.infer<typeof HapoalimAccountDataSchema>;
+/**
+ * The fields of an account that callers use (they address every later call), checked; everything
+ * else is passed through as sent. An empty list is still an error: there is nothing to scrape.
+ */
+const AccountDataItemCoreSchema = z.looseObject({
+  bankNumber: z.number().int(),
+  branchNumber: z.number().int(),
+  accountNumber: z.number().int(),
+});
+
+/** The core schema of the `general/accounts` response (see `two-tier.ts`). */
+export const HapoalimAccountDataCoreSchema = z.array(AccountDataItemCoreSchema).min(1);
+
+/** The account list as `getAccountsData` returns it: core fields typed, the rest as sent. */
+export type HapoalimAccountData = z.infer<typeof HapoalimAccountDataCoreSchema>;
+/** The account list when it passed the strict schema (`isValid: true`). */
+export type HapoalimAccountDataStrict = z.infer<typeof HapoalimAccountDataStrictSchema>;

@@ -14,7 +14,8 @@ import {
 } from '../utils/fetch.js';
 import { openScraperTab } from '../utils/playwright-browser.js';
 import {
-  HapoalimAccountDataSchema,
+  HapoalimAccountDataCoreSchema,
+  HapoalimAccountDataStrictSchema,
   type HapoalimAccountData,
 } from '../zod-schemas/hapoalim-account-data-schema.js';
 import {
@@ -71,6 +72,7 @@ import {
   SwiftTransactionsSchema,
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
+import { validateTwoTier } from '../zod-schemas/two-tier.js';
 import {
   clampForeignTransactionsStart,
   FOREIGN_TRANSACTIONS_HISTORY_MONTHS,
@@ -92,6 +94,26 @@ type ForeignTransactionsSchema<T extends boolean> = T extends true
   : T extends false
     ? HapoalimForeignTransactionsPersonal
     : never;
+
+/**
+ * What a getter returns. With `validateSchema` the response is validated in two tiers (see
+ * `two-tier.ts`):
+ *
+ * - `isValid` is the strict verdict: false for any difference from the strict schema (a new field,
+ *   a missing one, a changed type), for a core failure, and for an error body.
+ * - `data` is the core-parsed response whenever the core schema passes, even when the strict one
+ *   failed, so a change elsewhere in the response does not cost its data. It is null when the core
+ *   failed or the body is an error. A response is one unit: a list is never returned with rows
+ *   dropped.
+ * - `errors` lists every issue as a readable line, or null when valid.
+ *
+ * Without `validateSchema`, `data` is the response as sent and `isValid` is null.
+ */
+export type HapoalimResult<T> = {
+  data: T | null;
+  isValid: boolean | null;
+  errors?: string[] | null;
+};
 
 /** One call on a mytrade session, from the tab that holds it. */
 type MytradeCall = <TResult>(url: string, method: 'GET' | 'POST') => Promise<TResult | null>;
@@ -522,24 +544,14 @@ export async function hapoalim(
   }
 
   return {
-    getAccountsData: async (): Promise<{
-      data: HapoalimAccountData | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    /** The accounts of the login. Validated in two tiers (see `HapoalimResult`). */
+    getAccountsData: async (): Promise<HapoalimResult<HapoalimAccountData>> => {
       const accountDataUrl = `${apiSiteUrl}/general/accounts`;
-      const getAccountsFunction = fetchGetWithinPage<HapoalimAccountData>(page, accountDataUrl);
-      if (options?.validateSchema) {
-        const data = await getAccountsFunction;
-        const validation = HapoalimAccountDataSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
-        };
+      const data = await fetchGetWithinPage<HapoalimAccountData>(page, accountDataUrl);
+      if (!options?.validateSchema) {
+        return { data, isValid: null };
       }
-
-      return { data: await getAccountsFunction, isValid: null };
+      return validateTwoTier(data, HapoalimAccountDataStrictSchema, HapoalimAccountDataCoreSchema);
     },
     getILSTransactions: async (account: {
       bankNumber: number;
