@@ -1,15 +1,26 @@
 import {
   DevelopmentArea,
   Report901aForm908Status,
-  Report901aIssueSeverity,
   Report901aRowKind,
 } from '../../../../gql/graphql.js';
-import { formatStringifyAmount } from '../../../../helpers/index.js';
 import {
   FALLBACK_MIN_YEAR,
   includeYears,
   listYearsLatestFirst,
 } from '../../../../hooks/use-business-year-range.js';
+import type { FormIssue, FormIssueGroup } from '../tax-form-print-kit/index.js';
+
+// These moved to the shared print kit (form 973 prints with them too); re-exported here so the
+// 901א code and its tests keep their imports.
+export {
+  checkbox,
+  countErrors,
+  formatFormAmount,
+  formatFormDate,
+  formatFormPercent,
+  groupIssues,
+  SEVERITY_LABELS,
+} from '../tax-form-print-kit/index.js';
 
 /** The first tax year the form (and the server's report) covers */
 export const MIN_FORM_901A_YEAR = 2011;
@@ -52,32 +63,6 @@ export function resolveForm901aYear(yearParam: string | null, today: Date = new 
 /** The PDF's default name: the browser names a printed page after its title */
 export function form901aFileName(year: number): string {
   return `form-901a-${year}`;
-}
-
-/** Whole shekels with thousands separators, no currency sign (the column header says ש״ח) */
-export function formatFormAmount(amount: number): string {
-  const rounded = Math.round(amount);
-  const formatted = formatStringifyAmount(Math.abs(rounded), 0);
-  return rounded < 0 ? `−${formatted}` : formatted;
-}
-
-/** A share in percent with 2 decimals */
-export function formatFormPercent(percent: number): string {
-  return `${formatStringifyAmount(percent, 2)}%`;
-}
-
-/** `YYYY-MM-DD` as `D/M/YYYY`; anything else is returned as it came */
-export function formatFormDate(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  if (!year || !month || !day) {
-    return date;
-  }
-  return `${day}/${month}/${year}`;
-}
-
-/** A tick box as the printed form shows it */
-export function checkbox(checked: boolean | null | undefined): '☑' | '☐' {
-  return checked ? '☑' : '☐';
 }
 
 export type FormRowInput = {
@@ -221,38 +206,6 @@ export function headerBoxes(header: {
   };
 }
 
-export type IssueInput = {
-  id: string;
-  code: string;
-  severity: Report901aIssueSeverity;
-  message: string;
-};
+export type IssueInput = FormIssue;
 
-export type IssueGroup<T extends IssueInput = IssueInput> = {
-  severity: Report901aIssueSeverity;
-  issues: T[];
-};
-
-const SEVERITY_ORDER = [
-  Report901aIssueSeverity.Error,
-  Report901aIssueSeverity.Warning,
-  Report901aIssueSeverity.Info,
-];
-
-export const SEVERITY_LABELS: Record<Report901aIssueSeverity, string> = {
-  [Report901aIssueSeverity.Error]: 'Errors',
-  [Report901aIssueSeverity.Warning]: 'Warnings',
-  [Report901aIssueSeverity.Info]: 'For information',
-};
-
-/** The issues grouped by severity, errors first; empty groups are left out */
-export function groupIssues<T extends IssueInput>(issues: readonly T[]): IssueGroup<T>[] {
-  return SEVERITY_ORDER.map(severity => ({
-    severity,
-    issues: issues.filter(issue => issue.severity === severity),
-  })).filter(group => group.issues.length > 0);
-}
-
-export function countErrors(issues: readonly IssueInput[]): number {
-  return issues.filter(issue => issue.severity === Report901aIssueSeverity.Error).length;
-}
+export type IssueGroup<T extends IssueInput = IssueInput> = FormIssueGroup<T>;

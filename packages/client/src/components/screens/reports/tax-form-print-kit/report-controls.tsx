@@ -1,5 +1,4 @@
-import type { ReactElement } from 'react';
-import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
+import type { ReactElement, ReactNode } from 'react';
 import { Label } from '../../../ui/label.js';
 import {
   Select,
@@ -8,16 +7,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { selectableForm901aYears } from './helpers.js';
 
 type Props = {
   year: number;
   onYearChange: (year: number) => void;
+  /** The years to pick from, latest first (each form has its own first year) */
+  years: readonly number[];
+  /** Further controls of the report, after the year */
+  children?: ReactNode;
 };
 
-/** The tax year to report on. On screen only */
-export function ReportControls({ year, onYearChange }: Props): ReactElement {
-  const { minYear: firstYear } = useBusinessYearRange();
+/**
+ * The tax year to report on, and any further controls of the report. On screen only. The forms of
+ * the kit run on the active business, so there is no company picker.
+ */
+export function ReportControls({ year, onYearChange, years, children }: Props): ReactElement {
   return (
     <div
       data-testid="report-controls"
@@ -30,7 +34,7 @@ export function ReportControls({ year, onYearChange }: Props): ReactElement {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {selectableForm901aYears(new Date(), { firstYear, selectedYear: year }).map(option => (
+            {years.map(option => (
               <SelectItem key={option} value={String(option)}>
                 {option}
               </SelectItem>
@@ -38,6 +42,8 @@ export function ReportControls({ year, onYearChange }: Props): ReactElement {
           </SelectContent>
         </Select>
       </div>
+
+      {children}
     </div>
   );
 }
