@@ -37,6 +37,12 @@ export default gql`
     FOREIGN_SECURITIES_SALE_LOSS
     FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN
     FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS
+    " the balance sheet side of the year-end fair value charge of Marketable securities; the charge is tagged with it "
+    FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT
+    " unrealized gain of the year-end fair value charge; left out of taxable income "
+    FOREIGN_SECURITIES_FAIR_VALUE_GAIN
+    " unrealized loss of the year-end fair value charge; left out of taxable income "
+    FOREIGN_SECURITIES_FAIR_VALUE_LOSS
     " investment advice and portfolio management; counted with the fees as securities expenses "
     FINANCIAL_CONSULTANCY
   }

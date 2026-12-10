@@ -1,5 +1,6 @@
 import type { Currency } from '../../shared/enums.js';
 import type { TimelessDateString } from '../../shared/types/index.js';
+import type { YearEndHolding } from '../ledger/helpers/securities-fair-value-ledger.helper.js';
 import type {
   IGetSecuritiesByKeysResult,
   IGetSecurityExecutionsResult,
@@ -25,6 +26,15 @@ export type {
   IUpdateSecurityBusinessesIsForeignQuery,
   IUpdateSecurityBusinessIsTradableQuery,
 } from './__generated__/security-businesses.types.js';
+
+// Named rather than `export type *`: the generated module declares `stringArray` too.
+export type {
+  IDeleteSecurityPriceQuery,
+  IGetSecurityPricesByBusinessIdsQuery,
+  IGetSecurityPricesByBusinessIdsResult,
+  IGetSecurityPricesByOwnerAndDateQuery,
+  IUpsertSecurityPriceQuery,
+} from './__generated__/security-prices.types.js';
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.
 export type {
@@ -117,6 +127,14 @@ export type SecurityHoldingProto = {
   id: string;
   security: SecurityBusinessRow;
   position: SecurityPositionWithIdProto;
+};
+
+/** The Marketable securities held at the end of a year, for the year-end prices screen */
+export type SecuritiesYearEndPricesProto = {
+  year: number;
+  /** 31/12 of the year: the date the prices are for */
+  date: TimelessDateString;
+  holdings: YearEndHolding[];
 };
 
 export type SecurityBusinessHistoryProto = {

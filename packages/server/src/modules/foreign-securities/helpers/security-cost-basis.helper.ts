@@ -262,11 +262,21 @@ function takeUnits(lots: Lot[], units: number): Lot[] {
   return taken;
 }
 
-export function calculateFifoCostBasis(
+type ReplayState = {
+  lotsByAccount: Map<AccountKey, Lot[]>;
+  /** Accounts whose history starts mid-position, by their own shortfall or lots moved in from one */
+  openingUnknownAccounts: Set<AccountKey>;
+};
+
+/**
+ * Replays the live (uncancelled) executions `include` keeps, in FIFO order, into the lots each of
+ * the owner's accounts holds after them
+ */
+function replayLots(
   history: readonly CostBasisExecution[],
-  redemption: CostBasisExecution,
+  include: (execution: CostBasisExecution) => boolean,
   currency: Currency,
-): FifoCostBasis {
+): ReplayState {
   // a cancellation and the execution it cancels both drop out
   const { live } = pairCancellations(history);
 
@@ -280,16 +290,11 @@ export function calculateFifoCostBasis(
     }
     return lots;
   };
-  // accounts whose history starts mid-position, by their own shortfall or lots moved in from one
   const openingUnknownAccounts = new Set<AccountKey>();
   const pendingTransfers: PendingTransfer[] = [];
 
-  const earlier = live
-    .filter(
-      execution => execution.id !== redemption.id && compareExecutions(execution, redemption) < 0,
-    )
-    .sort(compareExecutions);
-  for (const [order, execution] of earlier.entries()) {
+  const replayed = live.filter(include).sort(compareExecutions);
+  for (const [order, execution] of replayed.entries()) {
     const tradeType = tryToSecurityTradeType(execution.trade_type);
     const units = toUnits(execution.nv);
     if (!tradeType || units === 0) {
@@ -367,6 +372,23 @@ export function calculateFifoCostBasis(
     }
   }
 
+  return { lotsByAccount, openingUnknownAccounts };
+}
+
+export function calculateFifoCostBasis(
+  history: readonly CostBasisExecution[],
+  redemption: CostBasisExecution,
+  currency: Currency,
+): FifoCostBasis {
+  const { lotsByAccount, openingUnknownAccounts } = replayLots(
+    history,
+    execution => execution.id !== redemption.id && compareExecutions(execution, redemption) < 0,
+    currency,
+  );
+  const lotsOf = (execution: CostBasisExecution): Lot[] =>
+    lotsByAccount.get(accountKeyOf(execution)) ?? [];
+  const { live } = pairCancellations(history);
+
   // a cancelled execution takes nothing out
   const redeemedUnits = isCancelledExecution(redemption) ? 0 : toUnits(redemption.nv);
   let costForeign = 0;
@@ -404,4 +426,75 @@ export function calculateFifoCostBasis(
     openingPositionUnknown: openingUnknownAccounts.has(accountKeyOf(redemption)),
     lots: costedLots,
   };
+}
+
+/** What the owner holds of one security at the end of a day, across their accounts */
+export type FifoHolding = {
+  /** Units held, by the ingested history */
+  units: number;
+  /** Units with a known cost */
+  coveredUnits: number;
+  /** What the units with a known cost were paid, in the requested currency */
+  costForeign: number;
+  /** Units held with no known cost: transfers in from outside, distributions, other currencies */
+  unknownCostUnits: number;
+  /**
+   * An account that still holds units has a history that starts mid-position, so the units it
+   * really holds, and their cost, are not known
+   */
+  openingPositionUnknown: boolean;
+  /** The lots with a known cost still held, oldest first; they add up to `costForeign` */
+  lots: FifoLot[];
+};
+
+/**
+ * The lots the owner still holds of one security at the end of `date` (every execution traded on
+ * or before it), first in, first out — the cost of what a year-end valuation measures. A transfer
+ * out that no transfer in of the owner's took in by then has left the holding.
+ */
+export function calculateFifoHolding(
+  history: readonly CostBasisExecution[],
+  date: TimelessDateString,
+  currency: Currency,
+): FifoHolding {
+  const { lotsByAccount, openingUnknownAccounts } = replayLots(
+    history,
+    execution => compareTimelessDates(execution.trade_date, date) <= 0,
+    currency,
+  );
+
+  const holding: FifoHolding = {
+    units: 0,
+    coveredUnits: 0,
+    costForeign: 0,
+    unknownCostUnits: 0,
+    openingPositionUnknown: false,
+    lots: [],
+  };
+  const heldLots: Lot[] = [];
+  for (const [account, lots] of lotsByAccount) {
+    const accountUnits = sumUnits(lots);
+    if (accountUnits <= UNITS_EPSILON) {
+      continue;
+    }
+    if (openingUnknownAccounts.has(account)) {
+      holding.openingPositionUnknown = true;
+    }
+    heldLots.push(...lots);
+  }
+  heldLots.sort((a, b) => a.order - b.order);
+  for (const lot of heldLots) {
+    if (lot.units <= UNITS_EPSILON) {
+      continue;
+    }
+    holding.units += lot.units;
+    if (lot.unitCost == null || !lot.source) {
+      holding.unknownCostUnits += lot.units;
+    } else {
+      holding.coveredUnits += lot.units;
+      holding.costForeign += lot.units * lot.unitCost;
+      holding.lots.push({ ...lot.source, units: lot.units, costForeign: lot.units * lot.unitCost });
+    }
+  }
+  return holding;
 }

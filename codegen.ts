@@ -191,11 +191,17 @@ const config: CodegenConfig = {
           SecuritiesTaxCategoryAssignment:
             '../modules/admin-context/types.js#SecuritiesTaxCategoryAssignmentProto',
           SecurityBusiness: '../modules/foreign-securities/types.js#SecurityBusinessRow',
+          SecurityPrice:
+            '../modules/foreign-securities/types.js#IGetSecurityPricesByBusinessIdsResult',
           SecurityBusinessHistory:
             '../modules/foreign-securities/types.js#SecurityBusinessHistoryProto',
           SecurityHistoryExecution:
             '../modules/foreign-securities/types.js#SecurityHistoryExecutionProto',
           SecurityHolding: '../modules/foreign-securities/types.js#SecurityHoldingProto',
+          SecuritiesYearEndPrices:
+            '../modules/foreign-securities/types.js#SecuritiesYearEndPricesProto',
+          SecurityYearEndHolding:
+            '../modules/ledger/helpers/securities-fair-value-ledger.helper.js#YearEndHolding',
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
           SecurityCapitalGain: '../modules/foreign-securities/types.js#SecurityCapitalGainProto',
           SecurityCapitalGainLot:

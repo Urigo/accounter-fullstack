@@ -1,19 +1,22 @@
 /* eslint-disable @typescript-eslint/no-unused-expressions -- used by codegen */
 import { useCallback } from 'react';
 import { toast } from 'sonner';
-import { useMutation } from 'urql';
+import { useMutation, type OperationResult } from 'urql';
 import { ChargeLink } from '@/components/common/buttons/charge-link.js';
+import { ROUTES } from '@/router/routes.js';
 import {
   GenerateBankDepositsRevaluationChargeDocument,
   GenerateDepreciationChargeDocument,
   GenerateRecoveryReserveChargeDocument,
   GenerateRevaluationChargeDocument,
+  GenerateSecuritiesFairValueChargeDocument,
   GenerateTaxExpensesChargeDocument,
   GenerateVacationReserveChargeDocument,
   type GenerateBankDepositsRevaluationChargeMutationVariables,
   type GenerateDepreciationChargeMutationVariables,
   type GenerateRecoveryReserveChargeMutationVariables,
   type GenerateRevaluationChargeMutationVariables,
+  type GenerateSecuritiesFairValueChargeMutationVariables,
   type GenerateTaxExpensesChargeMutationVariables,
   type GenerateVacationReserveChargeMutationVariables,
 } from '../gql/graphql.js';
@@ -72,6 +75,14 @@ import {
   }
 `;
 
+/* GraphQL */ `
+  mutation GenerateSecuritiesFairValueCharge($ownerId: UUID!, $date: TimelessDate!) {
+    generateSecuritiesFairValueCharge(ownerId: $ownerId, year: $date) {
+      id
+    }
+  }
+`;
+
 export enum FinancialChargeEnum {
   Revaluation = 'Revaluation',
   BankDeposits = 'BankDeposits',
@@ -79,6 +90,7 @@ export enum FinancialChargeEnum {
   Depreciation = 'Depreciation',
   RecoveryReserve = 'RecoveryReserve',
   VacationReserve = 'VacationReserve',
+  SecuritiesFairValue = 'SecuritiesFairValue',
 }
 
 type Variables<T extends FinancialChargeEnum> = {
@@ -95,7 +107,9 @@ type Variables<T extends FinancialChargeEnum> = {
           ? GenerateRecoveryReserveChargeMutationVariables
           : T extends FinancialChargeEnum.VacationReserve
             ? GenerateVacationReserveChargeMutationVariables
-            : never);
+            : T extends FinancialChargeEnum.SecuritiesFairValue
+              ? GenerateSecuritiesFairValueChargeMutationVariables
+              : never);
 
 type UseGenerateFinancialCharge = {
   fetching: boolean;
@@ -112,7 +126,31 @@ const FINANCIAL_CHARGE_DOCUMENTS: Record<FinancialChargeEnum, object> = {
   [FinancialChargeEnum.Depreciation]: GenerateDepreciationChargeDocument,
   [FinancialChargeEnum.RecoveryReserve]: GenerateRecoveryReserveChargeDocument,
   [FinancialChargeEnum.VacationReserve]: GenerateVacationReserveChargeDocument,
+  [FinancialChargeEnum.SecuritiesFairValue]: GenerateSecuritiesFairValueChargeDocument,
 };
+
+/**
+ * The server's `extensions.code` when a charge needs securities tax categories the business has not
+ * chosen (`SECURITIES_SETTINGS_MISSING_CODE` in the server's fair value ledger helper)
+ */
+const SECURITIES_SETTINGS_MISSING_CODE = 'SECURITIES_SETTINGS_MISSING';
+
+/**
+ * The explanation and owner of a "securities settings missing" rejection, or `null` for any other
+ * result. The server throws it before creating anything, so the call can be retried at once.
+ */
+export function getSecuritiesSettingsMissing(
+  res: Pick<OperationResult, 'error'>,
+): { message: string; ownerId: string } | null {
+  const graphqlError = res.error?.graphQLErrors?.find(
+    error => error.extensions?.code === SECURITIES_SETTINGS_MISSING_CODE,
+  );
+  const ownerId = graphqlError?.extensions?.ownerId;
+  if (!graphqlError || typeof ownerId !== 'string') {
+    return null;
+  }
+  return { message: graphqlError.message, ownerId };
+}
 
 export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
   // TODO: add authentication
@@ -135,7 +173,10 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
   const [{ fetching: fetchingVacationReserveCharge }, mutateVacationReserveCharge] = useMutation(
     GenerateVacationReserveChargeDocument,
   );
+  const [{ fetching: fetchingSecuritiesFairValueCharge }, mutateSecuritiesFairValueCharge] =
+    useMutation(GenerateSecuritiesFairValueChargeDocument);
   const fetching =
+    fetchingSecuritiesFairValueCharge ||
     fetchingRevaluationCharge ||
     fetchingBankDepositsRevaluationCharge ||
     fetchingTaxExpensesCharge ||
@@ -167,6 +208,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
       });
 
       let charge: { id: string } | undefined;
+      let keepDedupeWindow = true;
       try {
         switch (type) {
           case FinancialChargeEnum.Revaluation:
@@ -205,6 +247,35 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
               return data?.generateVacationReserveCharge;
             });
             break;
+          case FinancialChargeEnum.SecuritiesFairValue: {
+            const res = await mutateSecuritiesFairValueCharge(variables);
+            const settingsMissing = getSecuritiesSettingsMissing(res);
+            if (settingsMissing) {
+              toast.error('Securities settings needed', {
+                id: notificationId,
+                description: settingsMissing.message,
+                // a new tab, so the screen that asked stays as it was and the charge can be
+                // generated again from it once the settings are saved
+                action: {
+                  label: 'Open settings',
+                  onClick: () =>
+                    window.open(
+                      ROUTES.BUSINESSES.DETAIL_TAB(settingsMissing.ownerId, 'admin'),
+                      '_blank',
+                      'noopener',
+                    ),
+                },
+                duration: 100_000,
+                closeButton: true,
+              });
+              // rejected before anything was created: let the user retry once the settings are saved
+              keepDedupeWindow = false;
+              return false;
+            }
+            const data = handleCommonErrors(res, message, notificationId);
+            charge = data?.generateSecuritiesFairValueCharge;
+            break;
+          }
           default:
             throw new Error(`Unknown financial charge type: ${type}`);
         }
@@ -225,7 +296,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
         });
         return false;
       } finally {
-        release(true);
+        release(keepDedupeWindow);
       }
       return false;
     },
@@ -234,6 +305,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
       mutateDepreciationCharge,
       mutateRecoveryReserveCharge,
       mutateRevaluationCharge,
+      mutateSecuritiesFairValueCharge,
       mutateTaxExpensesCharge,
       mutateVacationReserveCharge,
     ],

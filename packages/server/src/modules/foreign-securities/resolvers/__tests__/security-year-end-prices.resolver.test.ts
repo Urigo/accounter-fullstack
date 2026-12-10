@@ -1,0 +1,162 @@
+import type { Injector } from 'graphql-modules';
+import { describe, expect, it, vi } from 'vitest';
+import { Currency } from '../../../../shared/enums.js';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
+import { SecurityBusinessesProvider } from '../../providers/security-businesses.provider.js';
+import { SecurityPricesProvider } from '../../providers/security-prices.provider.js';
+import type { SecuritiesYearEndPricesProto } from '../../types.js';
+import { securityYearEndPricesResolvers } from '../security-year-end-prices.resolver.js';
+
+/* The year-end prices screen's query and mutation, over mocked providers. Made-up values. */
+
+const OWNER = 'owner';
+const USD_LABEL = 'דולר ארה"ב';
+
+const securityRow = (id: string, ownerId: string, isTradable = true) => ({
+  id,
+  owner_id: ownerId,
+  isin: `ISIN-${id}`,
+  eng_name: `Security ${id}`,
+  symbol: id.toUpperCase(),
+  currency_code: 'USD',
+  is_tradable: isTradable,
+});
+
+const buy = (id: string, units: number, cost: number) => ({
+  id,
+  owner_id: OWNER,
+  trade_date: '2024-03-01',
+  trade_type: 'קניה',
+  security: id,
+  nv: String(units),
+  trade_currency: USD_LABEL,
+  settlement_currency: USD_LABEL,
+  net_value_trade_currency: String(-cost),
+  net_value_settlement_currency: String(-cost),
+  net_value_nis: null,
+  is_cancel_transaction: 'לא',
+  payment_type: null,
+  trade_gross_value_trade_currency: null,
+  bank_number: 12,
+  branch_number: 600,
+  account_number: 111_111,
+});
+
+function mockInjector() {
+  const securities = [
+    securityRow('held', OWNER),
+    securityRow('long-term', OWNER, false),
+    securityRow('foreign', 'other-owner'),
+  ];
+  const setPrices = vi.fn(async () => undefined);
+  const getPricesByOwnerAndDate = vi.fn(
+    async () =>
+      new Map([['held', { security_business_id: 'held', price: '120', currency: 'USD' }]]),
+  );
+  const providers = new Map<unknown, unknown>([
+    [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) }],
+    [
+      SecurityBusinessesProvider,
+      {
+        getAllSecurityBusinesses: async () => securities,
+        getSecurityBusinessByIdLoader: {
+          load: async (id: string) => securities.find(row => row.id === id),
+        },
+      },
+    ],
+    [
+      ForeignSecuritiesProvider,
+      {
+        getExecutionsBySecurityBusiness: async () =>
+          new Map([
+            ['held', [buy('held', 10, 1000)]],
+            ['long-term', [buy('long-term', 10, 1000)]],
+          ]),
+      },
+    ],
+    [SecurityPricesProvider, { getPricesByOwnerAndDate, setPrices }],
+  ]);
+  const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+  return { injector, setPrices, getPricesByOwnerAndDate };
+}
+
+type Resolver = (parent: unknown, args: unknown, context: unknown, info: unknown) => unknown;
+const query = securityYearEndPricesResolvers.Query!.securitiesYearEndPrices as Resolver;
+const mutation = securityYearEndPricesResolvers.Mutation!.setSecuritiesYearEndPrices as Resolver;
+
+describe('securitiesYearEndPrices', () => {
+  it("lists the active business's Marketable holdings at 31/12, with their prices", async () => {
+    const { injector, getPricesByOwnerAndDate } = mockInjector();
+
+    const result = (await query({}, { year: 2024 }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    expect(getPricesByOwnerAndDate).toHaveBeenCalledWith(OWNER, '2024-12-31');
+    expect(result.date).toBe('2024-12-31');
+    expect(result.holdings).toHaveLength(1);
+    expect(result.holdings[0]).toMatchObject({
+      input: { securityBusinessId: 'held', price: { price: 120, currency: Currency.Usd } },
+      units: 10,
+      costForeign: 1000,
+      issue: null,
+    });
+  });
+
+  it('rejects a year that is not one', async () => {
+    const { injector } = mockInjector();
+    await expect(query({}, { year: 24 }, { injector }, {})).rejects.toThrow('not a valid year');
+  });
+});
+
+describe('setSecuritiesYearEndPrices', () => {
+  it('sets and removes prices on 31/12 of the year, then lists the holdings again', async () => {
+    const { injector, setPrices } = mockInjector();
+
+    const result = (await mutation(
+      {},
+      {
+        year: 2024,
+        prices: [
+          { securityId: 'held', price: 130, currency: Currency.Usd },
+          { securityId: 'long-term', price: null, currency: Currency.Usd },
+        ],
+      },
+      { injector },
+      {},
+    )) as SecuritiesYearEndPricesProto;
+
+    expect(setPrices).toHaveBeenCalledWith('2024-12-31', [
+      { securityBusinessId: 'held', price: 130, currency: Currency.Usd },
+      { securityBusinessId: 'long-term', price: null, currency: Currency.Usd },
+    ]);
+    expect(result.year).toBe(2024);
+  });
+
+  it("refuses another business's security, and writes nothing", async () => {
+    const { injector, setPrices } = mockInjector();
+
+    await expect(
+      mutation(
+        {},
+        { year: 2024, prices: [{ securityId: 'foreign', price: 1, currency: Currency.Usd }] },
+        { injector },
+        {},
+      ),
+    ).rejects.toThrow('is not a security of this business');
+    expect(setPrices).not.toHaveBeenCalled();
+  });
+
+  it('refuses a negative price, and writes nothing', async () => {
+    const { injector, setPrices } = mockInjector();
+
+    await expect(
+      mutation(
+        {},
+        { year: 2024, prices: [{ securityId: 'held', price: -1, currency: Currency.Usd }] },
+        { injector },
+        {},
+      ),
+    ).rejects.toThrow('non-negative');
+    expect(setPrices).not.toHaveBeenCalled();
+  });
+});
