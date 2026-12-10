@@ -2,7 +2,10 @@ import { GraphQLError } from 'graphql';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { compareTimelessDates } from '../../../shared/helpers/timeless-date.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { ExchangeRateNotAvailableError } from '../../exchange-rates/helpers/exchange.helper.js';
+import {
+  ExchangeRateNotAvailableError,
+  UnsupportedCurrencyError,
+} from '../../exchange-rates/helpers/exchange.helper.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import {
   marketPriceCurrency,
@@ -49,10 +52,6 @@ export const securityMarketPricesResolvers: ForeignSecuritiesModule.Resolvers = 
     },
   },
   SecurityMarketValue: {
-    id: marketValue => marketValue.id,
-    date: marketValue => marketValue.date,
-    quantity: marketValue => marketValue.quantity,
-    price: marketValue => marketValue.price,
     value: marketValue => {
       const value = marketValueOf(marketValue.shares, marketValue.price);
       return value ? formatFinancialAmount(value.amount, value.currency) : null;
@@ -71,7 +70,11 @@ export const securityMarketPricesResolvers: ForeignSecuritiesModule.Resolvers = 
           .getExchangeRates(value.currency, defaultLocalCurrency, marketValue.date);
         return formatFinancialAmount(value.amount * rate, defaultLocalCurrency);
       } catch (error) {
-        if (error instanceof ExchangeRateNotAvailableError) {
+        // no rate stored by then, or a currency the stored rates have no column for
+        if (
+          error instanceof ExchangeRateNotAvailableError ||
+          error instanceof UnsupportedCurrencyError
+        ) {
           return null;
         }
         throw error;
@@ -79,16 +82,8 @@ export const securityMarketPricesResolvers: ForeignSecuritiesModule.Resolvers = 
     },
   },
   SecurityMarketPrice: {
-    id: price => price.id,
-    securityKey: price => price.securityKey,
-    date: price => price.date,
-    source: price => price.source,
-    closePrice: price => price.closePrice,
     // The table only holds 1 or 100 (a check constraint); null was read as 1
     currencyDivider: price => Math.round(price.currencyDivider),
-    currencyCode: price => price.currencyCode,
-    splitFactor: price => price.splitFactor,
-    splitAdjustmentConfirmed: price => price.splitAdjustmentConfirmed,
     unitPrice: price => {
       const currency = marketPriceCurrency(price.currencyCode);
       return currency ? formatFinancialAmount(marketUnitPrice(price), currency) : null;

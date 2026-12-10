@@ -155,7 +155,7 @@ export default gql`
     splitFactor: Float!
     " False while a split booked after the price's date is not settled: the bank rewrites a foreign security's past prices after a split, and it is not known yet whether this stored price was rewritten (no scrape since the split's booking, or the bank rewrote only after the booking). Such a split is left out of splitFactor, and the next scrape usually settles it. Always true for a Tel Aviv security and for a last known price, which are real prices "
     splitAdjustmentConfirmed: Boolean!
-    " The real price of one unit on the date: closePrice × splitFactor ÷ currencyDivider. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
+    " The real price of one unit on the date: closePrice × splitFactor ÷ currencyDivider. Its raw amount is exact; its formatted amount is rounded for display. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
     unitPrice: FinancialAmount
   }
 
