@@ -85,7 +85,10 @@ const splitIn = (date: TimelessDateString, units: number, extra: Partial<SplitEx
     ...extra,
   });
 
-/** The mirror image, taken for a reverse split */
+/**
+ * The mirror image: a corporate-event transfer out at price 0. Never read as a split; on the same
+ * day as a transfer in it marks an exchange of units.
+ */
 const splitOut = (date: TimelessDateString, units: number, extra: Partial<SplitExecution> = {}) =>
   splitIn(date, units, { trade_type: TRANSFER_OUT, ...extra });
 
@@ -574,6 +577,18 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
       'r1',
       undefined,
     ]);
+    // the scrape after the second booking saw a split-like rewrite that fits no split: it does not
+    // confirm the second split either
+    expect(keyPlan.splits.map(adjustment => adjustment.confirmed)).toEqual([false, false]);
+  });
+
+  it('a split-like rewrite detected before the booking leaves the later scrape to confirm it', () => {
+    const notRewritten = split('2026-03-10', 2);
+    const rewritten = split('2026-05-10', 3);
+    // detected on 2026-04-01, before the second booking
+    const thirds = restatement('r1', '2026-04-01T00:00:00Z', 1 / 3, '2026-03-04');
+    const keyPlan = plan([notRewritten, rewritten], [thirds], LATER_SCRAPE);
+
     expect(keyPlan.splits.map(adjustment => adjustment.confirmed)).toEqual([false, true]);
   });
 
@@ -642,7 +657,8 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
       plan([first, second], [r2, r1], LATER_SCRAPE).splits.map(adjustment => adjustment.restatement?.id),
     ).toEqual(['r1', 'r2']);
 
-    const sameInstant = '2026-03-12T00:00:00Z';
+    // detected after both bookings, so either could be the rewrite of either split
+    const sameInstant = '2026-09-12T00:00:00Z';
     const b = restatement('b', sameInstant, 0.5, null);
     const a = restatement('a', sameInstant, 0.5, null);
     const keyPlan = plan([first, second], [b, a], LATER_SCRAPE);
@@ -682,7 +698,201 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     expect(adjustStoredPrice(unconfirmed, lastKnown)).toEqual({ splitFactor: 1, confirmed: true });
   });
 
+  it('a late rewrite is anchored at the latest split it covers, not an old one before it', () => {
+    // an old 4-for-1 split, rewritten and confirmed long ago, then a 2-for-1 one the bank rewrote
+    // only after booking it
+    const old = split('2020-06-10', 4);
+    const late = restatement('r1', '2026-06-20T00:00:00Z', 0.5, '2026-06-12');
+    const keyPlan = plan([old, SPLIT], [late], LATER_SCRAPE);
+
+    expect(
+      keyPlan.splits.map(adjustment => [adjustment.lateRewrite?.id, adjustment.confirmed]),
+    ).toEqual([
+      [undefined, true],
+      ['r1', false],
+    ]);
+    // kept from before the rewrite: not known to be on either basis
+    expect(adjustStoredPrice(keyPlan, history('2026-05-01'))).toEqual({
+      splitFactor: 1,
+      confirmed: false,
+    });
+    expect(adjustStoredPrice(keyPlan, history('2026-05-01', 'r1', LATER_SCRAPE))).toEqual({
+      splitFactor: 2,
+      confirmed: true,
+    });
+    expect(adjustStoredPrice(keyPlan, history('2019-05-01', 'r1', LATER_SCRAPE))).toEqual({
+      splitFactor: 8,
+      confirmed: true,
+    });
+  });
+
+  describe('a restatement detected long before a split is not its rewrite', () => {
+    /** A rewrite in 2024 by half, a year before any split */
+    const CORRECTION = restatement('r0', '2024-03-01T00:00:00Z', 0.5, '2024-02-28');
+    const SCRAPE_2025 = '2025-06-20T00:00:00Z';
+
+    it('does not match a 2-for-1 split a year later: its own rewrite does', () => {
+      const split2025 = split('2025-06-10', 2);
+      const own = restatement('r1', '2025-06-12T00:00:00Z', 0.5, '2025-06-04');
+      const keyPlan = plan([split2025], [CORRECTION, own], SCRAPE_2025);
+
+      expect(keyPlan.splits[0]).toMatchObject({ restatement: { id: 'r1' }, confirmed: true });
+      expect(factorOf(keyPlan, history('2025-05-01', 'r1'))).toBe(2);
+      expect(adjustStoredPrice(keyPlan, history('2025-05-01', 'r0'))).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+    });
+
+    it('does not contradict a 3-for-1 split a year later', () => {
+      const split2025 = split('2025-06-10', 3);
+      const keyPlan = plan([split2025], [CORRECTION], SCRAPE_2025);
+
+      expect(keyPlan.splits[0]).toMatchObject({
+        restatement: null,
+        conflictingRestatement: null,
+        confirmed: true,
+      });
+      expect(adjustStoredPrice(keyPlan, history('2025-05-01'))).toEqual({
+        splitFactor: 3,
+        confirmed: true,
+      });
+    });
+
+    it('still leaves the prices it rewrote unconfirmed: it matched nothing', () => {
+      const keyPlan = plan([split('2025-06-10', 3)], [CORRECTION], SCRAPE_2025);
+
+      expect(adjustStoredPrice(keyPlan, history('2024-01-05'))).toEqual({
+        splitFactor: 3,
+        confirmed: false,
+      });
+    });
+
+    it('a restatement detected 14 days before the booking can still be its rewrite', () => {
+      const early = (detectedAt: string) =>
+        plan([SPLIT], [restatement('r1', detectedAt, 0.5, '2026-05-20')], LATER_SCRAPE).splits[0]
+          .restatement?.id;
+
+      expect(early('2026-05-27T00:00:00Z')).toBe('r1');
+      expect(early('2026-05-26T23:59:59Z')).toBeUndefined();
+    });
+  });
+
+  describe('a rewrite that matches no split and is not a correction', () => {
+    /** A 3-for-2 split: split detection reads none, the bank rewrites prices by 2/3 */
+    const THREE_FOR_TWO = restatement('r1', '2026-06-12T00:00:00Z', 2 / 3, '2026-06-04');
+
+    it('leaves the HISTORY prices it changed unconfirmed, whatever their tag', () => {
+      const keyPlan = plan([], [THREE_FOR_TWO], LATER_SCRAPE);
+
+      expect(keyPlan.unexplainedRestatements.map(({ id }) => id)).toEqual(['r1']);
+      for (const tag of [null, 'r1']) {
+        expect(adjustStoredPrice(keyPlan, history('2026-06-04', tag))).toEqual({
+          splitFactor: 1,
+          confirmed: false,
+        });
+      }
+      // after its last changed date, or a last known price: settled
+      expect(adjustStoredPrice(keyPlan, history('2026-06-05'))).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+      const lastKnown: AdjustablePrice = { ...history('2026-05-01'), source: 'LAST_KNOWN' };
+      expect(adjustStoredPrice(keyPlan, lastKnown)).toEqual({ splitFactor: 1, confirmed: true });
+    });
+
+    it('a correction within 10% plays no part', () => {
+      for (const impliedRatio of [0.92, 1.08]) {
+        const correction = restatement('fix', '2026-06-12T00:00:00Z', impliedRatio, '2026-06-04');
+        const keyPlan = plan([], [correction], LATER_SCRAPE);
+
+        expect(keyPlan.unexplainedRestatements).toEqual([]);
+        expect(adjustStoredPrice(keyPlan, history('2026-05-01'))).toEqual({
+          splitFactor: 1,
+          confirmed: true,
+        });
+      }
+    });
+  });
+
+  it('a last known price after the rewrite and before the booking is post-split, never multiplied', () => {
+    const keyPlan = plan([SPLIT], [REWRITE], LATER_SCRAPE);
+    const lastKnown = (date: TimelessDateString): AdjustablePrice => ({
+      ...history(date),
+      source: 'LAST_KNOWN',
+    });
+
+    // after the last changed date: the split had taken effect, so valued after the booking as is
+    expect(adjustPriceForHolding(keyPlan, lastKnown('2026-06-06'), '2026-06-30')).toEqual({
+      splitFactor: 1,
+      confirmed: true,
+    });
+    // and not multiplied up on its own date
+    expect(adjustStoredPrice(keyPlan, lastKnown('2026-06-06'))).toEqual({
+      splitFactor: 1,
+      confirmed: true,
+    });
+    // on or before the last changed date: from before the split
+    expect(adjustPriceForHolding(keyPlan, lastKnown('2026-06-04'), '2026-06-30')).toEqual({
+      splitFactor: 0.5,
+      confirmed: true,
+    });
+    // with a late rewrite, it is not known when the split took effect: from before it
+    const latePlan = plan(
+      [SPLIT],
+      [restatement('r1', '2026-06-20T00:00:00Z', 0.5, '2026-06-12')],
+      LATER_SCRAPE,
+    );
+    expect(adjustPriceForHolding(latePlan, lastKnown('2026-06-06'), '2026-06-30')).toEqual({
+      splitFactor: 0.5,
+      confirmed: true,
+    });
+  });
+
+  it('an applied 2-for-1 rewrite, then an open 3-for-1 one: each tag on its own basis', () => {
+    const first = split('2026-03-10', 2);
+    const second = split('2026-06-10', 3);
+    const applied = restatement('r1', '2026-03-12T00:00:00Z', 0.5, '2026-03-04', '2026-03-13T00:00:00Z');
+    const open = restatement('r2', '2026-06-12T00:00:00Z', 1 / 3, '2026-06-04');
+    const keyPlan = plan([first, second], [applied, open], LATER_SCRAPE);
+
+    expect(keyPlan.splits.map(adjustment => adjustment.restatement?.id)).toEqual(['r1', 'r2']);
+    const factorsOn = (date: TimelessDateString) =>
+      [null, 'r1', 'r2'].map(tag => adjustStoredPrice(keyPlan, history(date, tag)));
+    // before both splits
+    expect(factorsOn('2026-02-01')).toEqual([
+      { splitFactor: 1, confirmed: true },
+      { splitFactor: 2, confirmed: true },
+      { splitFactor: 6, confirmed: true },
+    ]);
+    // between them
+    expect(factorsOn('2026-04-01')).toEqual([
+      { splitFactor: 1, confirmed: true },
+      { splitFactor: 1, confirmed: true },
+      { splitFactor: 3, confirmed: true },
+    ]);
+  });
+
   describe('adjustPriceForHolding', () => {
+    it('a price from between the split taking effect and its booking, valued after the booking', () => {
+      const gap = history('2026-06-07', null, '2026-06-08T00:00:00Z');
+
+      const matched = plan([SPLIT], [REWRITE], LATER_SCRAPE);
+      expect(adjustPriceForHolding(matched, gap, '2026-06-30')).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+      // on its own date the account still held the units from before the split
+      expect(adjustStoredPrice(matched, gap)).toEqual({ splitFactor: 2, confirmed: true });
+
+      // no restatement, confirmed by a scrape after the booking: the same
+      const confirmedByScrape = plan([SPLIT], [], LATER_SCRAPE);
+      expect(adjustPriceForHolding(confirmedByScrape, gap, '2026-06-30')).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+    });
+
     /** Account A books the split on 10/06, account B on 12/06 */
     const TWO_BOOKINGS = split('2026-06-10', 2, [
       { accountKey: 'account-a', date: '2026-06-10' },

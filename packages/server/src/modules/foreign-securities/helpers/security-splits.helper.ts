@@ -374,6 +374,7 @@ export type SplitAdjustment = SecuritySplit & {
   /**
    * Whether it is known, for every stored price before it, whether the bank rewrote it for this
    * split: true with a restatement, and without any when a HISTORY price of the key was written on
+   * or after the booking and no split-like restatement that matched nothing was first detected on
    * or after the booking. False with a late rewrite (some rows may still be known, see
    * `lateRewrite`) and with a conflicting restatement.
    */
@@ -386,6 +387,13 @@ export type KeySplitAdjustments = {
   splits: SplitAdjustment[];
   /** Each restatement's place in detection order, by id: what "detected after" compares */
   restatementOrder: Map<string, number>;
+  /**
+   * Restatements that matched no split, neither on time nor late, and moved prices by more than
+   * `UNEXPLAINED_REWRITE_THRESHOLD`: the bank rewrote the history for an event split detection
+   * does not read (a 3-for-2 split, say). Every stored HISTORY price dated on or before the last
+   * changed date of one is unconfirmed.
+   */
+  unexplainedRestatements: PriceRestatement[];
   /** The zone a write's instant is read as a date in */
   timeZone?: string;
 };
@@ -395,6 +403,20 @@ export type KeySplitAdjustments = {
  * enough for a low-priced security, whose adjusted prices the bank rounds.
  */
 export const RESTATEMENT_RATIO_TOLERANCE = 0.02;
+
+/**
+ * A split takes effect on the market at most this many days before the bank books it. A
+ * restatement first detected earlier than that before a split's booking was a rewrite of
+ * something else: it can neither match the split nor contradict it.
+ */
+export const SPLIT_EFFECTIVE_WINDOW_DAYS = 14;
+
+/**
+ * A restatement that matched no split and moved prices by more than this share (|1 ÷ implied ratio
+ * − 1|) rewrote the history for an event split detection does not read. A one-off correction by
+ * the bank moves them by less.
+ */
+export const UNEXPLAINED_REWRITE_THRESHOLD = 0.1;
 
 /** The order restatements are taken in, as the database orders them: detection, then id */
 const compareRestatements = (a: PriceRestatement, b: PriceRestatement) =>
@@ -432,26 +454,37 @@ function isSplitLike(restatement: PriceRestatement): boolean {
   return whole >= 2 && withinTolerance(target, whole);
 }
 
+/** Whether a restatement moved prices by more than a one-off correction would */
+function isUnexplainedRewrite(restatement: PriceRestatement): boolean {
+  const target = restatedRatio(restatement);
+  return target != null && Math.abs(target - 1) > UNEXPLAINED_REWRITE_THRESHOLD;
+}
+
 /**
- * A contiguous run of the key's splits that no restatement was assigned yet, from `start` on and
- * while `inRun` holds, whose ratios multiply to the restatement's inverse ratio: the shortest such
- * run. Empty when there is none: a split in the run that the bank did not rewrite blocks it.
+ * A contiguous run of the key's splits that no restatement was assigned yet, from `start` on in
+ * the direction of `step` (1 toward later splits, -1 toward earlier ones) and while `inRun` holds,
+ * whose ratios multiply to the restatement's inverse ratio: the shortest such run. Empty when
+ * there is none: a split in the run that the bank did not rewrite blocks it.
  */
 function fittingRun(
   splits: readonly SecuritySplit[],
   assigned: readonly boolean[],
   restatement: PriceRestatement,
   start: number,
+  step: 1 | -1,
   inRun: (split: SecuritySplit) => boolean,
 ): number[] {
-  if (start === -1) {
-    return [];
-  }
+  const run: number[] = [];
   let product = 1;
-  for (let end = start; end < splits.length && !assigned[end] && inRun(splits[end]); end++) {
-    product *= splits[end].ratio;
+  for (
+    let index = start;
+    index >= 0 && index < splits.length && !assigned[index] && inRun(splits[index]);
+    index += step
+  ) {
+    product *= splits[index].ratio;
+    run.push(index);
     if (fitsRatio(restatement, product)) {
-      return Array.from({ length: end - start + 1 }, (_, offset) => start + offset);
+      return run;
     }
   }
   return [];
@@ -460,32 +493,65 @@ function fittingRun(
 const bookedAfter = (split: SecuritySplit, date: TimelessDateString | null) =>
   date == null || compareTimelessDates(split.date, date) > 0;
 
+const bookedOnOrBefore = (split: SecuritySplit, date: TimelessDateString | null) =>
+  date != null && compareTimelessDates(split.date, date) <= 0;
+
+/** The date a restatement was first detected on, in the tenant's zone */
+const detectedOn = (restatement: PriceRestatement, timeZone: string | undefined) =>
+  instantToTimelessDate(restatement.firstDetectedAt, timeZone);
+
+/**
+ * Whether a restatement can be a split's rewrite, by time: it was first detected no earlier than
+ * `SPLIT_EFFECTIVE_WINDOW_DAYS` before the split's booking. A rewrite detected earlier rewrote
+ * something else, such as a correction a year before the split.
+ */
+const canRelate = (
+  restatement: PriceRestatement,
+  split: SecuritySplit,
+  timeZone: string | undefined,
+) =>
+  compareTimelessDates(
+    detectedOn(restatement, timeZone),
+    addDaysToTimelessDate(split.date, -SPLIT_EFFECTIVE_WINDOW_DAYS),
+  ) >= 0;
+
 /**
  * How one Poalim key's stored prices relate to its splits (`docs/security-prices/plan.md`,
  * decision 6). The restatements are taken in detection order (`firstDetectedAt`, then id), in
- * three passes; a split is assigned at most one restatement.
+ * three passes; a split is assigned at most one restatement. In every pass a restatement only
+ * relates to splits it can be the rewrite of by time (`canRelate`): first detected no earlier than
+ * `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking.
  *
  * 1. **Matching.** Each restatement matches a contiguous run of the earliest unassigned splits,
  *    all booked after its `lastChangedDate`, whose ratios multiply to within
  *    `RESTATEMENT_RATIO_TOLERANCE` of 1 ÷ its implied ratio (the bank divides the earlier prices by
  *    the ratio). That is one split, or several when one gap between scrapes spans them. There is no
- *    time window, so a long gap still matches.
+ *    upper time window, so a long gap still matches.
  * 2. **A late rewrite.** A restatement left over whose `lastChangedDate` is on or after a split's
- *    booking means the bank rewrote after the booking. It is matched the same way, by the product
- *    of a run, starting from the earliest unassigned split booked on or before its last changed
- *    date and staying within those. Those splits are unconfirmed, except for the rows written under
- *    it or a later restatement, whether it is open or applied.
+ *    booking means the bank rewrote after the booking. It is matched by the product of a run too,
+ *    anchored at the latest unassigned split booked on or before its last changed date (the split
+ *    the rewrite was for) and extended backwards over the unassigned splits before it, never past
+ *    an assigned one. An old split the bank rewrote long ago so stays out of the run. Those splits
+ *    are unconfirmed, except for the rows written under it or a later restatement, whether it is
+ *    open or applied.
  * 3. **A contradiction.** A restatement still left over that reads as a split's rewrite
  *    (`isSplitLike`) contradicts the split it would have matched by its place, the earliest
  *    unassigned one booked after its last changed date: their ratios disagree, as when a sale
  *    between the split taking effect and its booking skews the ratio read off the executions. That
- *    split is unconfirmed. Any other restatement left over, such as a one-off correction by the
- *    bank, plays no part in valuation.
+ *    split is unconfirmed.
  *
  * A split with no restatement is confirmed when a HISTORY price of the key was written on or after
  * its booking date (`fetched_at` as a date in the tenant's zone; an upload re-stamps it on
  * confirming an unchanged price): that scrape saw the bank's history and restated nothing, so the
- * bank had rewritten before it. Otherwise it is unconfirmed.
+ * bank had rewritten before it. Not when a split-like restatement that matched nothing (in pass 1
+ * or 2) was first detected on or after the booking: a scrape since then did see a rewrite, one
+ * that fits no split. Otherwise it is unconfirmed.
+ *
+ * Split detection only reads whole multiples. As a safety net for what it misses, a restatement
+ * that matched nothing and moved prices by more than `UNEXPLAINED_REWRITE_THRESHOLD` (a 3-for-2
+ * split, say) leaves every stored HISTORY price dated on or before its last changed date
+ * unconfirmed (`unexplainedRestatements`). A one-off correction by the bank, which moves prices by
+ * less, plays no part in valuation.
  */
 export function planSplitAdjustments(params: {
   securityKey: string;
@@ -514,11 +580,16 @@ export function planSplitAdjustments(params: {
     const taken = assigned();
     return splits.findIndex((split, index) => !taken[index] && predicate(split));
   };
+  const lastUnassigned = (predicate: (split: SecuritySplit) => boolean) => {
+    const taken = assigned();
+    return splits.findLastIndex((split, index) => !taken[index] && predicate(split));
+  };
 
   const leftAfterMatching: PriceRestatement[] = [];
   for (const restatement of restatements) {
-    const after = (split: SecuritySplit) => bookedAfter(split, restatement.lastChangedDate);
-    const run = fittingRun(splits, assigned(), restatement, firstUnassigned(after), after);
+    const after = (split: SecuritySplit) =>
+      bookedAfter(split, restatement.lastChangedDate) && canRelate(restatement, split, timeZone);
+    const run = fittingRun(splits, assigned(), restatement, firstUnassigned(after), 1, after);
     for (const index of run) {
       matched[index] = restatement;
     }
@@ -529,14 +600,15 @@ export function planSplitAdjustments(params: {
 
   const leftAfterLate: PriceRestatement[] = [];
   for (const restatement of leftAfterMatching) {
-    const { lastChangedDate } = restatement;
     const onOrBefore = (split: SecuritySplit) =>
-      lastChangedDate != null && compareTimelessDates(split.date, lastChangedDate) <= 0;
+      bookedOnOrBefore(split, restatement.lastChangedDate) &&
+      canRelate(restatement, split, timeZone);
     const run = fittingRun(
       splits,
       assigned(),
       restatement,
-      firstUnassigned(onOrBefore),
+      lastUnassigned(onOrBefore),
+      -1,
       onOrBefore,
     );
     for (const index of run) {
@@ -551,7 +623,10 @@ export function planSplitAdjustments(params: {
     if (!isSplitLike(restatement)) {
       continue;
     }
-    const index = firstUnassigned(split => bookedAfter(split, restatement.lastChangedDate));
+    const index = firstUnassigned(
+      split =>
+        bookedAfter(split, restatement.lastChangedDate) && canRelate(restatement, split, timeZone),
+    );
     if (index !== -1) {
       conflicting[index] = restatement;
     }
@@ -560,6 +635,11 @@ export function planSplitAdjustments(params: {
   const latestHistoryWrittenOn = latestHistoryWrittenAt
     ? instantToTimelessDate(latestHistoryWrittenAt, timeZone)
     : null;
+  // When an unexplained split-like rewrite was first detected: a scrape on or after a booking that
+  // saw one does not confirm the split
+  const unmatchedSplitLikeDetections = leftAfterLate
+    .filter(isSplitLike)
+    .map(restatement => detectedOn(restatement, timeZone));
 
   return {
     securityKey,
@@ -570,6 +650,9 @@ export function planSplitAdjustments(params: {
       const scrapedSince =
         latestHistoryWrittenOn != null &&
         compareTimelessDates(latestHistoryWrittenOn, split.date) >= 0;
+      const unmatchedRewriteSince = unmatchedSplitLikeDetections.some(
+        detected => compareTimelessDates(detected, split.date) >= 0,
+      );
       return {
         ...split,
         restatement,
@@ -577,10 +660,14 @@ export function planSplitAdjustments(params: {
         conflictingRestatement,
         confirmed:
           restatement != null ||
-          (lateRewrite == null && conflictingRestatement == null && scrapedSince),
+          (lateRewrite == null &&
+            conflictingRestatement == null &&
+            scrapedSince &&
+            !unmatchedRewriteSince),
       };
     }),
     restatementOrder: new Map(restatements.map((restatement, index) => [restatement.id, index])),
+    unexplainedRestatements: leftAfterLate.filter(isUnexplainedRewrite),
     timeZone,
   };
 }
@@ -652,7 +739,12 @@ function bookingDateOf(split: SecuritySplit, accountKey: string | undefined): Ti
 /**
  * Whether a stored price is on the basis after a split (its units are the units after it), or null
  * when that is not known. A price dated on or after the split's booking is after the split took
- * effect. A LAST_KNOWN price is real, so before the booking it is from before the split.
+ * effect.
+ *
+ * A LAST_KNOWN price is real: the bank never rewrites it, so its tag and write time say nothing.
+ * Before the booking it is from after the split only when dated after the last changed date of the
+ * restatement the split matched, which is when the split had taken effect on the market; otherwise
+ * it is from before the split.
  */
 function isAfterSplit(
   plan: KeySplitAdjustments,
@@ -662,8 +754,20 @@ function isAfterSplit(
   if (compareTimelessDates(price.date, split.date) >= 0) {
     return true;
   }
-  return price.source === 'HISTORY' ? isAdjustedFor(plan, split, price) : false;
+  if (price.source === 'LAST_KNOWN') {
+    const effectiveBy = split.restatement?.lastChangedDate;
+    return effectiveBy != null && compareTimelessDates(price.date, effectiveBy) > 0;
+  }
+  return isAdjustedFor(plan, split, price);
 }
+
+/** Whether a HISTORY price is dated within what an unexplained rewrite changed */
+const withinUnexplainedRewrite = (plan: KeySplitAdjustments, price: AdjustablePrice) =>
+  price.source === 'HISTORY' &&
+  plan.unexplainedRestatements.some(
+    ({ lastChangedDate }) =>
+      lastChangedDate != null && compareTimelessDates(price.date, lastChangedDate) <= 0,
+  );
 
 /** What a price-to-units conversion multiplies a stored price by, and whether that is settled */
 export type SplitAdjustmentResult = { splitFactor: number; confirmed: boolean };
@@ -680,6 +784,10 @@ export type SplitAdjustmentResult = { splitFactor: number; confirmed: boolean };
  * when the account still holds the units from before, divided by it when the price is from before
  * a split the account has booked by the valuation date (a price older than the split). When it is
  * not known whether the bank rewrote the price, the split is left out and the result unconfirmed.
+ *
+ * A LAST_KNOWN price dated before a split's booking is never multiplied up for it; it is only
+ * divided, when it is from before the split and valued after the booking. A HISTORY price dated
+ * within what an unexplained rewrite changed (see `unexplainedRestatements`) is unconfirmed.
  */
 export function adjustPriceForHolding(
   plan: KeySplitAdjustments,
@@ -691,7 +799,7 @@ export function adjustPriceForHolding(
     return { splitFactor: 1, confirmed: true };
   }
   let splitFactor = 1;
-  let confirmed = true;
+  let confirmed = !withinUnexplainedRewrite(plan, price);
   for (const split of plan.splits) {
     const priceAfter = isAfterSplit(plan, split, price);
     if (priceAfter == null) {
@@ -699,8 +807,12 @@ export function adjustPriceForHolding(
       continue;
     }
     const holdingAfter = compareTimelessDates(bookingDateOf(split, accountKey), valuationDate) <= 0;
+    const lastKnownBeforeBooking =
+      price.source === 'LAST_KNOWN' && compareTimelessDates(price.date, split.date) < 0;
     if (priceAfter && !holdingAfter) {
-      splitFactor *= split.ratio;
+      if (!lastKnownBeforeBooking) {
+        splitFactor *= split.ratio;
+      }
     } else if (!priceAfter && holdingAfter) {
       splitFactor /= split.ratio;
     }
@@ -716,8 +828,8 @@ export function adjustPriceForHolding(
  * which the price is on the adjusted basis. It is not confirmed while that is not known for a
  * split booked after the date (see `isAdjustedFor`); such a split is left out of the factor.
  *
- * A LAST_KNOWN price is always real. So is every price of a security whose history the bank does
- * not rewrite (a Tel Aviv one), which should not reach here.
+ * A LAST_KNOWN price is always real, so it is never multiplied. So is every price of a security
+ * whose history the bank does not rewrite (a Tel Aviv one), which should not reach here.
  */
 export function adjustStoredPrice(
   plan: KeySplitAdjustments,
