@@ -17,7 +17,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * read side adjusts for splits.
  *
  * The unique constraint also serves the read the table exists for, the last price of a security
- * on or before a date (an index scan on owner, key and date, backwards).
+ * on or before a date (an index scan on owner, key and date, backwards). It leads with owner_id,
+ * so it covers the owner lookups too and the table has no separate owner index.
  *
  * RLS follows `2026-08-23T10-00-00.rls-scope-securities-tables`.
  */
@@ -68,11 +69,11 @@ export default {
     COMMENT ON COLUMN accounter_schema.poalim_security_prices.currency_divider IS
       '1 or 100. 100 means the price is in minor units (cents, pence, agorot), or percent of face value for a bond. NULL reads as 1';
 
+    COMMENT ON COLUMN accounter_schema.poalim_security_prices.fetched_at IS
+      'When the stored price was first fetched or last changed. An upload that brings the same price again leaves it as it is';
+
     COMMENT ON COLUMN accounter_schema.poalim_security_prices.source IS
       'HISTORY: a daily close from the market history. LAST_KNOWN: the bank''s last known price, for securities with no history';
-
-    CREATE INDEX IF NOT EXISTS poalim_security_prices_owner_id_idx
-      ON accounter_schema.poalim_security_prices (owner_id);
 
     ALTER TABLE accounter_schema.poalim_security_prices ENABLE ROW LEVEL SECURITY;
     ALTER TABLE accounter_schema.poalim_security_prices FORCE ROW LEVEL SECURITY;
