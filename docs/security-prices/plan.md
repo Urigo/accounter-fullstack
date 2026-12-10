@@ -70,21 +70,49 @@ below depends on, is in [mytrade-api.md](./mytrade-api.md).
     before the execution records start: from the date the owner's execution records start.
 - The server computes this (`poalimSecurityPriceTargets`); the scraper only executes it.
 
-### 5. When the bank rewrites a history
+### 5. When the bank rewrites a history, the user decides
 
-- A `HISTORY` price that differs from the stored one for the same security and date means the bank
-  re-based that security's past, which it does after a foreign split. The upload still applies the
-  new value and reports the security as rewritten.
-- The scraper then fetches that security's full range and uploads it in replace mode: the stored
-  `HISTORY` rows for it are deleted and re-inserted in one transaction. `LAST_KNOWN` rows are kept.
-- A security uploaded in replace mode is never reported as rewritten, so the two steps can't loop.
+- **Nothing is overwritten on its own.** A `HISTORY` price that differs from the stored one for the
+  same security and date means the bank re-based that security's past, as it does after a foreign
+  split. The upload stores new dates and leaves every stored price as it is. Each security with
+  differing prices comes back as a pending restatement, with:
+  - the dates that differ, each with the stored and the new price;
+  - the implied ratio (the median of new ÷ stored);
+  - the date to fetch its full history from.
+- **The server keeps a record of each open restatement:** `poalim_security_price_restatements`,
+  holding the security, when the rewrite was first detected, the dates that differ, the implied ratio
+  and whether it was applied.
+  - While a restatement is open, each scrape reports it again, and the first detection time is kept.
+- **The scraper app asks the user,** with the same prompt it uses for bank-restated card deals
+  (Otsar Hahayal): one entry per security.
+  - **Approved:** the scraper fetches that security's full history, then calls
+    `applyPoalimSecurityPriceRestatements`. In one transaction, that replaces the security's stored
+    `HISTORY` rows and closes the restatement. `LAST_KNOWN` rows are kept.
+  - **Skipped:** this also covers no answer before the timeout, or the window closing. Nothing
+    changes, and the restatement is offered again on the next scrape.
+- **What the apply refuses:** a security with no open restatement, or a payload with no `HISTORY`
+  rows for it. So it can't be used to overwrite prices in general, or to wipe a history by mistake.
+- **Not restatements:**
+  - a `HISTORY` row replacing a `LAST_KNOWN` row (decision 3);
+  - a `LAST_KNOWN` price that differs from the one stored for its date.
+- **Why:** a rewritten history changes figures the books may already rely on, such as a year-end
+  valuation. Bank-restated transactions follow the same rule.
 
 ### 6. Splits: from the execution records, effective on the booking date
 
 - **Tel Aviv:** nothing to do. The stored price is the real price on both sides of a split.
-- **Foreign:** the stored history is split-adjusted, so a price stored for a date before the split
-  is the real price divided by the ratio. On read, the real price on a date is the stored price
-  multiplied by the ratios of every split booked after that date.
+- **Foreign:** once the bank rewrites a history, a price for a date before the split is the real
+  price divided by the ratio. Whether a stored price has been rewritten depends on when it was
+  written, because the user may keep the old prices (decision 5).
+  - **When a price counts as rewritten:** it was written at or after the bank's rewrite became known
+    for that split. That moment is the first detection of a matching restatement of the security: an
+    implied ratio of about 1 ÷ the split's ratio, detected within 30 days of the booking. Without
+    one, it is the booking date.
+  - **On read,** the real price on a date is the stored price multiplied by the ratios of every
+    split booked after that date that the price counts as rewritten for.
+  - A user who keeps the old prices keeps real prices, and those are not multiplied.
+  - **Edge case:** when no restatement was detected (nothing was stored to compare with), a price
+    written between the split taking effect and its booking counts as not rewritten.
 - **Where a split is known from:** the bank's own execution record of it, an unpaired transfer into
   the account at price 0 under corporate events, whose units are a whole multiple of the units held.
   The ratio is (held + new) ÷ held.
@@ -139,10 +167,10 @@ price, value, value in shekels and average cost.
 | PR  | Scope                                                                                   | Depends on |
 | --- | --------------------------------------------------------------------------------------- | ---------- |
 | 1   | Scraper: `getSecurityPrices`, the market schemas, typing of the account view's holdings | —          |
-| 2   | Server: `poalim_security_prices`, the upload mutation, the fetch-targets query          | —          |
+| 2   | Server: `poalim_security_prices` and its restatements, upload and apply, fetch targets  | —          |
 | 5   | Server: `poalim_security_balances`, its upload mutation, reconciliation fields          | —          |
 | 4   | Server: price lookups, split adjustment, holding value in GraphQL                       | 2          |
-| 3   | scraper-app: fetch targets, scrape, upload prices and balances                          | 1, 2 and 5 |
+| 3   | scraper-app: fetch, upload, ask the user about restatements, upload balances            | 1, 2 and 5 |
 
 PRs 1, 2 and 5 are independent and go in parallel. Uploads are open to the scraper role only, not to
 AI agents.
@@ -158,3 +186,5 @@ AI agents.
 - **Narrowing the fetch targets** to the bank's holdings snapshot, once both tables exist (decision
   4).
 - **Cost basis across splits** (decision 6), as its own change.
+- **Deciding outside the scraper app.** Restatements are offered only while a scrape runs, as
+  restated transactions are. An open restatement could also be shown in the web app.
