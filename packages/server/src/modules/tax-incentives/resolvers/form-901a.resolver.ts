@@ -1,9 +1,8 @@
 import { GraphQLError } from 'graphql';
-import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { formatFinancialIntAmount } from '../../../shared/helpers/amount.js';
 import { currentTenantYear } from '../../../shared/helpers/tenant-timezone.js';
-import { isActiveReportOwner, resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { CountriesProvider } from '../../countries/providers/countries.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
@@ -12,7 +11,7 @@ import { composeAddress } from '../../report-1214/helpers/report-1214-input.help
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import { getAnnualRevenueRecords } from '../../reports/helpers/annual-revenue-data.helper.js';
-import { getShaam6111Data } from '../../reports/helpers/shaam6111.helper.js';
+import { form6111DomesticRevenue } from '../helpers/form-901a-6111-cross-check.helper.js';
 import {
   FIRST_FORM_901A_YEAR,
   hebrewMarketName,
@@ -23,55 +22,19 @@ import {
   buildForm901aMarketsTable,
   compareIsraelRowTo6111,
   findLikelyMisclassifiedIsraeliCustomers,
-  FORM_6111_DOMESTIC_REVENUE_CODES,
   form901aDevelopmentAreaOf,
   form901aGateIssues,
   form901aHeaderIssues,
   form908FiledOnOf,
   form908StatusOf,
-  form6111UnavailableIssue,
   sortIssuesBySeverity,
   type Form901aHeader,
-  type Form901aIssue,
 } from '../helpers/form-901a.helper.js';
 import { TAX_INCENTIVES_ROLES } from '../helpers/owner.helper.js';
 import { mapTaxIncentiveRegimeRow } from '../helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../helpers/tax-incentives.helper.js';
 import { TaxIncentivesProvider } from '../providers/tax-incentives.provider.js';
 import type { TaxIncentivesModule } from '../types.js';
-
-/** The 6111 domestic revenue (`FORM_6111_DOMESTIC_REVENUE_CODES`) of the active owner, or an issue saying why not. */
-async function form6111DomesticRevenue(
-  injector: Injector,
-  ownerId: string,
-  year: number,
-): Promise<{ amount: number; lineCount: number } | { issue: Form901aIssue }> {
-  // the 6111 computation reads the session's admin context: only right for the active business
-  if (!(await isActiveReportOwner(injector, ownerId))) {
-    return {
-      issue: {
-        code: 'FORM_6111_CROSS_CHECK_SKIPPED',
-        severity: 'INFO',
-        message:
-          'The Israel row was not compared with form 6111: the report is for a business other than the active one, and the 6111 figures can only be computed for the active business.',
-      },
-    };
-  }
-  try {
-    const { reportData } = await getShaam6111Data(injector, ownerId, year);
-    const lines = reportData.profitAndLoss.filter(entry =>
-      (FORM_6111_DOMESTIC_REVENUE_CODES as readonly number[]).includes(entry.code),
-    );
-    return {
-      amount: lines.reduce((sum, entry) => sum + entry.amount, 0),
-      // the non-zero lines were each rounded on their own
-      lineCount: lines.filter(entry => entry.amount !== 0).length,
-    };
-  } catch (error) {
-    console.error(`The 6111 cross-check of the form 901a of ${year} failed:`, error);
-    return { issue: form6111UnavailableIssue(error) };
-  }
-}
 
 export const form901aResolvers: TaxIncentivesModule.Resolvers = {
   Query: {
