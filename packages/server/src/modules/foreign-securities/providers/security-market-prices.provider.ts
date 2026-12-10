@@ -98,6 +98,11 @@ const getSecurityMarketPriceHistories = sql<IGetSecurityMarketPriceHistoriesQuer
 /**
  * When each key's latest HISTORY price was written: whether a scrape since a split's booking can
  * confirm the bank's rewrite of the history for it.
+ *
+ * MAX(fetched_at) reads every HISTORY row of a key: no index orders them by write time. That is
+ * deliberate. The unique constraint's index (owner_id, security_key, price_date) narrows the read
+ * to the key's own rows, one per trading day, a few thousand at most, and it runs once per key and
+ * request. An index on fetched_at would cost every upload a write for that.
  */
 const getLatestSecurityHistoryWrites = sql<IGetLatestSecurityHistoryWritesQuery>`
   SELECT
@@ -432,6 +437,10 @@ export class SecurityMarketPricesProvider {
     const plan = await this.getSplitAdjustment(securityBusiness, price.securityKey);
     return {
       price,
+      // Only the factor is kept. Whether it is settled does not depend on the account or the
+      // valuation date: it is whether the price's basis is known for every split, and whether an
+      // unexplained rewrite covers its date, both read off the price alone. So it is the same as
+      // `price.splitAdjustmentConfirmed`.
       shares: [...quantities].map(([accountKey, quantity]) => ({
         quantity,
         splitFactor: plan
