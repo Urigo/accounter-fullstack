@@ -386,6 +386,55 @@ describe('getMarketPrice', () => {
     ]);
   });
 
+  it('treats a close an apply kept after its history like the applied ones', async () => {
+    // The bank restated on 2026-06-05 and the account booked the split on 2026-06-10.
+    const rewrite = await storeRestatement({
+      firstDetectedAt: '2026-06-05T00:00:00Z',
+      lastChangedDate: '2026-06-04',
+      impliedRatio: 0.5,
+      appliedAt: '2026-06-09T00:00:00Z',
+    });
+    // the applied history ends on 2026-06-06
+    for (const [date, closePrice] of [
+      ['2026-06-01', 50],
+      ['2026-06-06', 51],
+    ] as const) {
+      await storePrice({
+        date,
+        closePrice,
+        fetchedAt: '2026-06-09T00:00:00Z',
+        basisRestatementId: rewrite,
+      });
+    }
+    // an upload stored this close while the history was being fetched, and the apply kept it
+    await storePrice({
+      date: '2026-06-08',
+      closePrice: 52,
+      fetchedAt: '2026-06-08T12:00:00Z',
+      basisRestatementId: rewrite,
+    });
+    isForeignByKey.set(KEY_A, true);
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    const history = await provider.getMarketPriceHistory(
+      SECURITY_BUSINESS,
+      '2026-06-01',
+      '2026-06-30',
+    );
+    expect(
+      history.map(price => [price.date, price.splitFactor, price.splitAdjustmentConfirmed]),
+    ).toEqual([
+      ['2026-06-01', 2, true],
+      ['2026-06-06', 2, true],
+      ['2026-06-08', 2, true],
+    ]);
+    // valued after the booking, the kept close is the real price of the 20 post-split units
+    const after = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, '2026-06-30');
+    expect(after.price).toMatchObject({ date: '2026-06-08', closePrice: 52 });
+    expect(marketValueOf(after.shares, after.price)?.amount).toBe(20 * 52);
+  });
+
   it('a rewrite after the booking settles only the rows written under it', async () => {
     const late = await storeRestatement({
       firstDetectedAt: '2026-06-20T00:00:00Z',
