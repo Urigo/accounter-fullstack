@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   accountTupleKey,
-  distinctExecutionAccountKeys,
   executionAccountKey,
   filterExecutionsByAccount,
+  ownedAccountKey,
+  ownedExecutionAccountKey,
 } from '../security-account.helper.js';
 
 const execution = (id: string, branch: number, account: number) => ({
@@ -55,14 +56,16 @@ describe('filterExecutionsByAccount', () => {
   });
 });
 
-describe('distinctExecutionAccountKeys', () => {
-  it('lists each account once', () => {
-    const keys = distinctExecutionAccountKeys([
-      execution('a', 615, 100_000),
-      execution('b', 615, 100_000),
-      execution('c', 615, 200_000),
-    ]);
+describe('owned account keys', () => {
+  const tuple = { bankNumber: 12, branchNumber: 615, accountNumber: 100_000 };
 
-    expect([...keys].sort()).toEqual(['12-615-100000', '12-615-200000']);
+  it('keys a tuple and an execution of the same owner and account alike', () => {
+    expect(ownedExecutionAccountKey('owner-a', execution('a', 615, 100_000))).toBe(
+      ownedAccountKey('owner-a', tuple),
+    );
+  });
+
+  it('tells apart the same account under another owner', () => {
+    expect(ownedAccountKey('owner-a', tuple)).not.toBe(ownedAccountKey('owner-b', tuple));
   });
 });

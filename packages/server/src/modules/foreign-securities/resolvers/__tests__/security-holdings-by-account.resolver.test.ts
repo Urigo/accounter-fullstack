@@ -16,6 +16,7 @@ const NEVER_TRADED = 'business-never-traded';
 const MAIN = 'account-main';
 const KIDS = 'account-kids';
 const CARD = 'account-card';
+const OWNER = 'owner';
 const BUY = 'קניה';
 const SELL = 'מכירה';
 
@@ -56,11 +57,13 @@ const injector = {
     if (token === SecurityBusinessesProvider) {
       return {
         getAllSecurityBusinesses: async () => [
-          { id: FUND, isin: 'ZZ0000000001', eng_name: 'Fund' },
-          { id: MAIN_ONLY, isin: 'ZZ0000000002', eng_name: 'Main only' },
-          { id: NEVER_TRADED, isin: 'ZZ0000000003', eng_name: 'Never traded' },
+          { id: FUND, owner_id: OWNER, isin: 'ZZ0000000001', eng_name: 'Fund' },
+          { id: MAIN_ONLY, owner_id: OWNER, isin: 'ZZ0000000002', eng_name: 'Main only' },
+          { id: NEVER_TRADED, owner_id: OWNER, isin: 'ZZ0000000003', eng_name: 'Never traded' },
         ],
-        getSecurityBusinessByIdLoader: { load: async () => ({ id: FUND, isin: 'ZZ0000000001' }) },
+        getSecurityBusinessByIdLoader: {
+          load: async () => ({ id: FUND, owner_id: OWNER, isin: 'ZZ0000000001' }),
+        },
       };
     }
     if (token === ForeignSecuritiesProvider) {
@@ -79,10 +82,10 @@ const injector = {
         }),
         getAccountTuples: async (ids: string[]) =>
           new Map(ids.filter(id => tuples[id]).map(id => [id, tuples[id]])),
-        getFinancialAccountIdsByTuple: async () =>
+        getFinancialAccountIdsByOwnedTuple: async () =>
           new Map([
-            ['12-615-100000', MAIN],
-            ['12-615-200000', KIDS],
+            [`${OWNER}:12-615-100000`, MAIN],
+            [`${OWNER}:12-615-200000`, KIDS],
           ]),
       };
     }
@@ -95,7 +98,7 @@ const injector = {
       };
     }
     if (token === AdminContextProvider) {
-      return { getVerifiedAdminContext: async () => ({ ownerId: 'owner' }) };
+      return { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) };
     }
     throw new Error(`Unexpected provider token: ${String(token)}`);
   },
@@ -225,5 +228,81 @@ describe('securityBusinessHistory by account', () => {
 
     const accounts = await historyAccounts(history, {}, { injector });
     expect(accounts.map(account => account.id)).toEqual([KIDS, MAIN]);
+  });
+});
+
+describe('accounts across owners in one read scope', () => {
+  // Two businesses the user can read, each with a bank account of the very same bank, branch and
+  // number. Synthetic values only.
+  const OWNER_A = 'owner-a';
+  const OWNER_B = 'owner-b';
+  const SECURITY_A = 'business-security-a';
+  const SECURITY_B = 'business-security-b';
+  const ACCOUNT_A = 'account-owner-a';
+  const ACCOUNT_B = 'account-owner-b';
+
+  const securityBusinesses = [
+    { id: SECURITY_A, owner_id: OWNER_A, isin: 'ZZ0000000011', eng_name: 'Security A' },
+    { id: SECURITY_B, owner_id: OWNER_B, isin: 'ZZ0000000012', eng_name: 'Security B' },
+  ];
+  const executionsByBusinessId = new Map([
+    [SECURITY_A, [execution('a-buy', 100_000, BUY, '1')]],
+    [SECURITY_B, [execution('b-buy', 100_000, BUY, '2')]],
+  ]);
+  const accounts = [
+    { id: ACCOUNT_A, account_name: 'Owner A brokerage', account_number: '100000' },
+    { id: ACCOUNT_B, account_name: 'Owner B brokerage', account_number: '100000' },
+  ];
+
+  const crossOwnerInjector = {
+    get: (token: unknown) => {
+      if (token === SecurityBusinessesProvider) {
+        return { getAllSecurityBusinesses: async () => securityBusinesses };
+      }
+      if (token === ForeignSecuritiesProvider) {
+        return {
+          getExecutionsBySecurityBusiness: async () => executionsByBusinessId,
+          getFinancialAccountIdsByOwnedTuple: async () =>
+            new Map([
+              [`${OWNER_A}:12-615-100000`, ACCOUNT_A],
+              [`${OWNER_B}:12-615-100000`, ACCOUNT_B],
+            ]),
+        };
+      }
+      if (token === FinancialAccountsProvider) {
+        return {
+          getFinancialAccountByAccountIDLoader: {
+            loadMany: async (ids: string[]) =>
+              ids.map(id => accounts.find(account => account.id === id)),
+          },
+        };
+      }
+      throw new Error(`Unexpected provider token: ${String(token)}`);
+    },
+  } as unknown as Injector;
+
+  const historyOf = (securityId: string) => {
+    const security = securityBusinesses.find(business => business.id === securityId)!;
+    return {
+      id: securityId,
+      security,
+      allExecutions: executionsByBusinessId.get(securityId)!,
+    } as unknown as SecurityBusinessHistoryProto;
+  };
+
+  it("links each security's account to its own owner's account", async () => {
+    const [historyA, historyB] = await Promise.all([
+      historyAccounts(historyOf(SECURITY_A), {}, { injector: crossOwnerInjector }),
+      historyAccounts(historyOf(SECURITY_B), {}, { injector: crossOwnerInjector }),
+    ]);
+
+    expect(historyA.map(account => account.id)).toEqual([ACCOUNT_A]);
+    expect(historyB.map(account => account.id)).toEqual([ACCOUNT_B]);
+  });
+
+  it("lists both owners' accounts, neither shadowing the other", async () => {
+    const listed = await query.securityAccounts(null, {}, { injector: crossOwnerInjector });
+
+    expect(listed.map(account => account.id)).toEqual([ACCOUNT_A, ACCOUNT_B]);
   });
 });

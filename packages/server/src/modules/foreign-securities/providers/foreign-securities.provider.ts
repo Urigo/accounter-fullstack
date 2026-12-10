@@ -22,7 +22,7 @@ import {
   type AccountTuple,
   type MatchableTransaction,
 } from '../helpers/match-security-executions.helper.js';
-import { accountTupleKey } from '../helpers/security-account.helper.js';
+import { ownedAccountKey } from '../helpers/security-account.helper.js';
 import { tradeTypeToRaw } from '../helpers/security-execution-enums.helper.js';
 import { extractTransactionSecurityKeys } from '../helpers/security-key.helper.js';
 import type {
@@ -487,19 +487,24 @@ export class ForeignSecuritiesProvider {
   }
 
   /**
-   * The reverse of {@link getAccountTuples}: which financial account each Poalim
-   * bank/branch/account triple belongs to, keyed by `accountTupleKey`. Built from every account
-   * the tenant can see, with the same rule — only bank accounts with a numeric account number can
+   * The reverse of {@link getAccountTuples}: which financial account each owner's Poalim
+   * bank/branch/account triple belongs to, keyed by `ownedAccountKey`. Built from every account
+   * the request can see, with the same rule — only bank accounts with a numeric account number can
    * stand for an execution's account.
+   *
+   * Keyed by owner as well because a read scope can span several businesses (a user with access
+   * to more than one, or an "all businesses" read), and two of them can each have an account with
+   * the same bank, branch and number. Keyed by the triple alone, the later would overwrite the
+   * earlier, and a security's account could resolve to another business's account.
    */
-  public async getFinancialAccountIdsByTuple(): Promise<Map<string, string>> {
+  public async getFinancialAccountIdsByOwnedTuple(): Promise<Map<string, string>> {
     const [accounts, bankAccounts] = await Promise.all([
       this.financialAccountsProvider.getAllFinancialAccounts(),
       this.financialBankAccountsProvider.getAllFinancialBankAccounts(),
     ]);
     const accountById = new Map(accounts.map(account => [account.id, account]));
 
-    const accountIdByTuple = new Map<string, string>();
+    const accountIdByOwnedTuple = new Map<string, string>();
     for (const bankAccount of bankAccounts) {
       const account = accountById.get(bankAccount.id);
       if (!account) {
@@ -509,8 +514,8 @@ export class ForeignSecuritiesProvider {
       if (!Number.isInteger(accountNumber)) {
         continue;
       }
-      accountIdByTuple.set(
-        accountTupleKey({
+      accountIdByOwnedTuple.set(
+        ownedAccountKey(account.owner_id, {
           bankNumber: bankAccount.bank_number,
           branchNumber: bankAccount.branch_number,
           accountNumber,
@@ -519,7 +524,7 @@ export class ForeignSecuritiesProvider {
       );
     }
 
-    return accountIdByTuple;
+    return accountIdByOwnedTuple;
   }
 
   /**

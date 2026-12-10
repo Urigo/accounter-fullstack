@@ -11,6 +11,13 @@ export type AccountedExecution = {
 export const accountTupleKey = (tuple: AccountTuple): string =>
   `${tuple.bankNumber}-${tuple.branchNumber}-${tuple.accountNumber}`;
 
+/**
+ * Keys an account by tenant too: a bank/branch/account triple only identifies an account within
+ * one owner, and a read scope that spans several businesses can hold the same triple under each.
+ */
+export const ownedAccountKey = (ownerId: string, tuple: AccountTuple): string =>
+  `${ownerId}:${accountTupleKey(tuple)}`;
+
 export const executionAccountKey = (execution: AccountedExecution): string =>
   accountTupleKey({
     bankNumber: execution.bank_number,
@@ -30,13 +37,10 @@ export function filterExecutionsByAccount<T extends AccountedExecution>(
   return executions.filter(execution => executionAccountKey(execution) === key);
 }
 
-/** The distinct account keys the executions were traded in */
-export function distinctExecutionAccountKeys(
-  executions: Iterable<AccountedExecution>,
-): Set<string> {
-  const keys = new Set<string>();
-  for (const execution of executions) {
-    keys.add(executionAccountKey(execution));
-  }
-  return keys;
-}
+/** The account an execution was traded in, keyed by `ownedAccountKey` under the given owner */
+export const ownedExecutionAccountKey = (ownerId: string, execution: AccountedExecution): string =>
+  ownedAccountKey(ownerId, {
+    bankNumber: execution.bank_number,
+    branchNumber: execution.branch_number,
+    accountNumber: execution.account_number,
+  });

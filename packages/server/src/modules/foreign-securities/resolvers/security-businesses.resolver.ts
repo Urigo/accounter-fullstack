@@ -7,8 +7,8 @@ import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import {
-  distinctExecutionAccountKeys,
   filterExecutionsByAccount,
+  ownedExecutionAccountKey,
   type AccountedExecution,
 } from '../helpers/security-account.helper.js';
 import {
@@ -52,16 +52,28 @@ async function executionAccountFilter(
   return executions => filterExecutionsByAccount(executions, tuple);
 }
 
-/** The financial accounts the executions were traded in, by name */
-async function accountsOfExecutions(injector: Injector, executions: Iterable<AccountedExecution>) {
-  const accountIdByTuple = await injector
+/** Executions of one owner's securities, to resolve against that owner's accounts. */
+type OwnedExecutions = {
+  ownerId: string;
+  executions: Iterable<AccountedExecution>;
+};
+
+/**
+ * The financial accounts the executions were traded in, by name. Each group resolves against its
+ * own owner's accounts only: an execution carries a bare bank/branch/account triple, and in a read
+ * scope that spans several businesses another owner can have an account with the same triple.
+ */
+async function accountsOfExecutions(injector: Injector, groups: Iterable<OwnedExecutions>) {
+  const accountIdByOwnedTuple = await injector
     .get(ForeignSecuritiesProvider)
-    .getFinancialAccountIdsByTuple();
+    .getFinancialAccountIdsByOwnedTuple();
   const accountIds = new Set<string>();
-  for (const key of distinctExecutionAccountKeys(executions)) {
-    const accountId = accountIdByTuple.get(key);
-    if (accountId) {
-      accountIds.add(accountId);
+  for (const { ownerId, executions } of groups) {
+    for (const execution of executions) {
+      const accountId = accountIdByOwnedTuple.get(ownedExecutionAccountKey(ownerId, execution));
+      if (accountId) {
+        accountIds.add(accountId);
+      }
     }
   }
 
@@ -127,10 +139,17 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
       );
     },
     securityAccounts: async (_, __, { injector }) => {
-      const executionsByBusinessId = await injector
-        .get(ForeignSecuritiesProvider)
-        .getExecutionsBySecurityBusiness();
-      return accountsOfExecutions(injector, [...executionsByBusinessId.values()].flat());
+      const [securityBusinesses, executionsByBusinessId] = await Promise.all([
+        injector.get(SecurityBusinessesProvider).getAllSecurityBusinesses(),
+        injector.get(ForeignSecuritiesProvider).getExecutionsBySecurityBusiness(),
+      ]);
+      return accountsOfExecutions(
+        injector,
+        securityBusinesses.map(securityBusiness => ({
+          ownerId: securityBusiness.owner_id,
+          executions: executionsByBusinessId.get(securityBusiness.id) ?? [],
+        })),
+      );
     },
     securityBusinessHistory: async (_, { businessId, financialAccountId }, { injector }) => {
       const securityBusiness = await injector
@@ -238,7 +257,10 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     },
   },
   SecurityBusinessHistory: {
-    accounts: (history, _, { injector }) => accountsOfExecutions(injector, history.allExecutions),
+    accounts: (history, _, { injector }) =>
+      accountsOfExecutions(injector, [
+        { ownerId: history.security.owner_id, executions: history.allExecutions },
+      ]),
   },
   SecurityPosition: {
     id: position => position.id,
