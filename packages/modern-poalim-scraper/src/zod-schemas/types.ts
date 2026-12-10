@@ -6,6 +6,7 @@ export type {
   HapoalimAccountData,
   HapoalimAccountDataStrict,
 } from './hapoalim-account-data-schema.js';
+export type { HapoalimForeignTransactions } from './hapoalim-foreign-transactions-schema.js';
 export type { HapoalimForeignTransactionsBusiness } from './hapoalim-foreign-transactions-business-schema.js';
 export type { HapoalimForeignTransactionsPersonal } from './hapoalim-foreign-transactions-personal-schema.js';
 export type { HapoalimDeposits } from './hapoalim-deposits-schema.js';

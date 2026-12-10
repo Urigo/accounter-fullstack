@@ -30,14 +30,12 @@ import {
   HapoalimForeignDepositsSchema,
   type HapoalimForeignDeposits,
 } from '../zod-schemas/hapoalim-foreign-deposits-schema.js';
+import { HapoalimForeignTransactionsBusinessStrictSchema } from '../zod-schemas/hapoalim-foreign-transactions-business-schema.js';
+import { HapoalimForeignTransactionsPersonalStrictSchema } from '../zod-schemas/hapoalim-foreign-transactions-personal-schema.js';
 import {
-  HapoalimForeignTransactionsBusinessSchema,
-  type HapoalimForeignTransactionsBusiness,
-} from '../zod-schemas/hapoalim-foreign-transactions-business-schema.js';
-import {
-  HapoalimForeignTransactionsPersonalSchema,
-  type HapoalimForeignTransactionsPersonal,
-} from '../zod-schemas/hapoalim-foreign-transactions-personal-schema.js';
+  HapoalimForeignTransactionsCoreSchema,
+  type HapoalimForeignTransactions,
+} from '../zod-schemas/hapoalim-foreign-transactions-schema.js';
 import {
   HapoalimForeignTransferBeneficiariesSchema,
   type HapoalimForeignTransferBeneficiaries,
@@ -89,12 +87,6 @@ import {
   fetchAllTransferOrders,
   TRANSFER_ORDERS_HISTORY_YEARS,
 } from './hapoalim-transfer-orders-paging.js';
-
-type ForeignTransactionsSchema<T extends boolean> = T extends true
-  ? HapoalimForeignTransactionsBusiness
-  : T extends false
-    ? HapoalimForeignTransactionsPersonal
-    : never;
 
 /**
  * What a getter returns. With `validateSchema` the response is validated in two tiers (see
@@ -626,20 +618,24 @@ export async function hapoalim(
 
       return { data: await getIlsTransactionsFunction, isValid: null };
     },
-    getForeignTransactions: async <T extends boolean>(
+    /**
+     * The foreign currency statement, in the business or the personal view. Validated in two
+     * tiers (see `HapoalimResult`) against that view's strict schema and one core schema for
+     * both: the whole statement, every currency of it, is one unit.
+     */
+    getForeignTransactions: async (
       account: {
         bankNumber: number;
         branchNumber: number;
         accountNumber: number;
       },
-      isBusiness: T = true as T,
-    ): Promise<{
-      data: HapoalimForeignTransactionsBusiness | HapoalimForeignTransactionsPersonal | null;
-      isValid: boolean | null;
-      errors?: unknown;
-      /** Set when the window was cut to what the bank serves, saying what was not read */
-      historyNote?: string;
-    }> => {
+      isBusiness: boolean = true,
+    ): Promise<
+      HapoalimResult<HapoalimForeignTransactions> & {
+        /** Set when the window was cut to what the bank serves, saying what was not read */
+        historyNote?: string;
+      }
+    > => {
       /**
        * The URL includes optional "type" query param.
        * Setting it to "business" changes the response type.
@@ -659,40 +655,23 @@ export async function hapoalim(
         isBusiness ? '&type=business' : ''
       }&view=details&retrievalEndDate=${endDateString}&retrievalStartDate=${foreignStartString}&currencyCodeList=19,27,51,100,140,248&detailedAccountTypeCodeList=142&lang=he`;
       const note = historyNote ? { historyNote } : {};
-      const getForeignTransactionsFunction = fetchGetWithinPage<ForeignTransactionsSchema<T>>(
+      const getForeignTransactionsFunction = fetchGetWithinPage<HapoalimForeignTransactions>(
         page,
         foreignTransactionsUrl,
       );
       if (options?.validateSchema) {
         const data = await getForeignTransactionsFunction;
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-            ...note,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE], ...note };
         }
-        if (isBusiness) {
-          const validation = HapoalimForeignTransactionsBusinessSchema.safeParse(data);
-          return {
-            data: validation.data ?? null,
-            isValid: validation.success,
-            errors: validation.success ? null : validation.error.issues,
-            ...note,
-          };
-        }
-        const validation = HapoalimForeignTransactionsPersonalSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
-          ...note,
-        };
+        const validation = validateTwoTier(
+          data,
+          isBusiness
+            ? HapoalimForeignTransactionsBusinessStrictSchema
+            : HapoalimForeignTransactionsPersonalStrictSchema,
+          HapoalimForeignTransactionsCoreSchema,
+        );
+        return { ...validation, ...note };
       }
 
       return { data: await getForeignTransactionsFunction, isValid: null, ...note };

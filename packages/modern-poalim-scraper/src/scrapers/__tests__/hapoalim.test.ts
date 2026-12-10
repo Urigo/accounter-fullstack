@@ -911,6 +911,18 @@ describe('hapoalim: two-tier REST getters', () => {
     });
   });
 
+  it('returns no data for the unreachable error body of the foreign statement, keeping its history note', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
   it('returns no data and readable lines for an ILS statement the core cannot read', async () => {
     const scraper = await login({ transactions: 'none' });
 
