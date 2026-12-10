@@ -83,7 +83,11 @@ read back from the grant.
   sender-controlled `Message-ID`.
 - Internal-link fetching keeps the SSRF guard stack in `link-fetcher.ts` (host/path allowlist,
   private-IP + resolved-IP block, http(s)-only, `redirect: 'error'`, content-type allowlist,
-  streamed size cap). Don't loosen any of these without review.
+  streamed size cap). Don't loosen any of these without review. The one redirect it reads is that of
+  an invoice platform's click-tracking link on the fixed `DOCUMENT_TRACKER_LINKS` list (Morning's
+  `api.morning.co/communication/t/`), when no link in the body matches directly: it takes the
+  `Location` header only, and uses the target only if it matches the business's configured link,
+  which is then fetched with all the guards above.
 - Stripe fetching (`stripe-links.ts`) needs no per-business config, so its host list is fixed in
   code: `*.stripe.com` and Stripe's `stripe-upload-api` S3 bucket, https only. It follows redirects
   by hand (`redirect: 'manual'`, at most 4 hops), re-checking every hop against that list and the

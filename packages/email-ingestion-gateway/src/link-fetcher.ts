@@ -7,6 +7,41 @@ const MAX_FETCH_BYTES = 20 * 1024 * 1024; // align with MAX_EXTRACTED_BYTES
 const FETCH_TIMEOUT_MS = 15_000;
 const ALLOWED_CONTENT_TYPES = ['application/pdf', 'text/html'];
 
+// Match href values in double quotes, single quotes, or unquoted — HTML emails use all three.
+const HREF_RE = /<a\s+(?:[^>]*?\s+)?href=(?:"([^"]*)"|'([^']*)'|([^"'\s>]+))/gi;
+
+/** Every `<a href>` value in the body, in document order. */
+function hrefsInBody(body: string): string[] {
+  const hrefs: string[] = [];
+  for (const match of body.matchAll(HREF_RE)) {
+    const urlString = match[1] ?? match[2] ?? match[3];
+    if (urlString) {
+      hrefs.push(urlString);
+    }
+  }
+  return hrefs;
+}
+
+/**
+ * Whether `urlString` is on the configured `internalLink`: the same host, and the same path or
+ * one under it (`/invoices` matches `/invoices/123`, not `/invoices-evil/1`).
+ */
+export function matchesInternalLink(urlString: string, internalLink: string): boolean {
+  let partial: URL;
+  let full: URL;
+  try {
+    partial = new URL(internalLink);
+    full = new URL(urlString);
+  } catch {
+    return false;
+  }
+  const prefix = partial.pathname.endsWith('/') ? partial.pathname : `${partial.pathname}/`;
+  return (
+    full.hostname === partial.hostname &&
+    (full.pathname === partial.pathname || full.pathname.startsWith(prefix))
+  );
+}
+
 /**
  * Find the first `<a href>` in the body whose URL matches the configured
  * `internalLink` host + path prefix (ported from legacy `getLinkFromBody`).
@@ -14,35 +49,30 @@ const ALLOWED_CONTENT_TYPES = ['application/pdf', 'text/html'];
  * configured vendor host/path are eligible to be fetched.
  */
 export function getLinkFromBody(body: string, partialUrl: string): string | null {
-  let partial: URL;
   try {
-    partial = new URL(partialUrl);
+    new URL(partialUrl);
   } catch {
     return null;
   }
-  // Match href values in double quotes, single quotes, or unquoted — HTML emails
-  // use all three. The host/path allowlist below remains the SSRF control, so a
-  // broader match only improves coverage of legitimate link formats.
-  const re = /<a\s+(?:[^>]*?\s+)?href=(?:"([^"]*)"|'([^']*)'|([^"'\s>]+))/gi;
-  for (const match of body.matchAll(re)) {
-    const urlString = match[1] ?? match[2] ?? match[3];
-    if (!urlString) {
-      continue;
-    }
-    try {
-      const full = new URL(urlString);
-      const prefix = partial.pathname.endsWith('/') ? partial.pathname : `${partial.pathname}/`;
-      if (
-        full.hostname === partial.hostname &&
-        (full.pathname === partial.pathname || full.pathname.startsWith(prefix))
-      ) {
-        return urlString;
-      }
-    } catch {
-      // ignore invalid href URLs
-    }
-  }
-  return null;
+  return hrefsInBody(body).find(href => matchesInternalLink(href, partialUrl)) ?? null;
+}
+
+/**
+ * Click-tracking links of invoice platforms that stand in for the document link: the platform
+ * answers them with a single redirect to the document. Morning (Green Invoice) sends
+ * `https://api.morning.co/communication/t/...`, which redirects to
+ * `https://www.greeninvoice.co.il/api/v1/documents/download?d=...`.
+ *
+ * A fixed list, not configuration: these are the only hosts the gateway asks for a redirect
+ * without a business having configured them, and it never reads what they return.
+ */
+export const DOCUMENT_TRACKER_LINKS: readonly string[] = [
+  'https://api.morning.co/communication/t/',
+];
+
+/** Whether `urlString` is a click-tracking link on {@link DOCUMENT_TRACKER_LINKS}. */
+export function isDocumentTrackerLink(urlString: string): boolean {
+  return DOCUMENT_TRACKER_LINKS.some(tracker => matchesInternalLink(urlString, tracker));
 }
 
 /** Block loopback / private / link-local IP literals (v4, v6, IPv4-mapped v6). */
@@ -144,10 +174,97 @@ export async function readCappedBody(response: Response, maxBytes: number): Prom
   return Buffer.concat(chunks);
 }
 
+/** Where a click-tracking link redirects to, or null when it does not answer with a redirect. */
+export type ResolveRedirect = (url: URL) => Promise<string | null>;
+
+/** The network steps of finding a document link, injectable so tests stay off the network. */
+export interface InternalLinkDeps {
+  resolveRedirect?: ResolveRedirect;
+  /** Whether a URL may be requested at all (scheme, private hosts, resolved addresses). */
+  isFetchable?: (url: URL) => Promise<boolean>;
+}
+
+/**
+ * Ask a tracking link where it leads: one request with redirects off, reading only the
+ * `Location` of a 3xx answer. Nothing it returns is kept.
+ */
+export async function resolveTrackerRedirect(url: URL): Promise<string | null> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch {
+    return null;
+  }
+  await response.body?.cancel().catch(() => {});
+  if (response.status < 300 || response.status >= 400) {
+    return null;
+  }
+  const location = response.headers.get('location');
+  if (!location) {
+    return null;
+  }
+  try {
+    return new URL(location, url).toString();
+  } catch {
+    return null;
+  }
+}
+
+/** A link is safe to request: http(s), not a private host, and not resolving to one. */
+export async function isFetchableUrl(url: URL): Promise<boolean> {
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return false;
+  }
+  if (isBlockedHost(url.hostname)) {
+    return false;
+  }
+  return !(await resolvesToBlockedAddress(url.hostname));
+}
+
+/**
+ * The link in the body to fetch the document from for `internalLink`: one that matches it
+ * directly, else where a known invoice-platform tracking link ({@link DOCUMENT_TRACKER_LINKS})
+ * redirects, when that target matches it. The configured link stays the allowlist: a tracker
+ * whose target is anywhere else is ignored.
+ */
+export async function findDocumentLink(
+  body: string,
+  internalLink: string,
+  deps: InternalLinkDeps = {},
+): Promise<string | null> {
+  const resolveRedirect = deps.resolveRedirect ?? resolveTrackerRedirect;
+  const isFetchable = deps.isFetchable ?? isFetchableUrl;
+  const direct = getLinkFromBody(body, internalLink);
+  if (direct) {
+    return direct;
+  }
+  try {
+    new URL(internalLink);
+  } catch {
+    return null;
+  }
+  const trackers = [...new Set(hrefsInBody(body).filter(isDocumentTrackerLink))];
+  for (const tracker of trackers) {
+    const url = new URL(tracker);
+    if (!(await isFetchable(url))) {
+      continue;
+    }
+    const target = await resolveRedirect(url);
+    if (target && matchesInternalLink(target, internalLink)) {
+      return target;
+    }
+  }
+  return null;
+}
+
 /**
  * Fetch a document referenced by a configured internal link in the email body
  * (ported from legacy `innerLinkDocumentFetcher`). Some provider emails carry
- * the document only as a URL — a post-recognition treatment artifact.
+ * the document only as a URL — a post-recognition treatment artifact. The URL
+ * may sit behind a known invoice-platform tracking link (see {@link findDocumentLink}).
  *
  * SSRF hardening: the host/path allowlist (via {@link getLinkFromBody}), a
  * private/loopback host block plus a resolved-IP check, http(s)-only, redirects
@@ -156,8 +273,9 @@ export async function readCappedBody(response: Response, maxBytes: number): Prom
 export async function fetchInternalLinkDocuments(
   body: string,
   internalLink: string,
+  deps: InternalLinkDeps = {},
 ): Promise<ExtractedDocument[]> {
-  const link = getLinkFromBody(body, internalLink);
+  const link = await findDocumentLink(body, internalLink, deps);
   if (!link) {
     return [];
   }
@@ -168,13 +286,7 @@ export async function fetchInternalLinkDocuments(
   } catch {
     return [];
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    return [];
-  }
-  if (isBlockedHost(url.hostname)) {
-    return [];
-  }
-  if (await resolvesToBlockedAddress(url.hostname)) {
+  if (!(await (deps.isFetchable ?? isFetchableUrl)(url))) {
     return [];
   }
 
