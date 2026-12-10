@@ -106,6 +106,55 @@ export default gql`
     historyStartDate: TimelessDate
     " Trade date of the latest ingested execution "
     lastExecutionDate: TimelessDate
+    " What the position was worth on a date: the units held at the end of that day, from the executions traded on or before it, times the bank's market price on or before it (see SecurityBusiness.marketPrice). Of one account only when the position was narrowed to it "
+    marketValue(
+      " The valuation date (YYYY-MM-DD), e.g. a balance sheet or report date "
+      date: TimelessDate!
+    ): SecurityMarketValue!
+  }
+
+  " A position's market value on a date "
+  type SecurityMarketValue {
+    " The position's id and the date "
+    id: ID!
+    " The valuation date asked for "
+    date: TimelessDate!
+    " Units held at the end of the date, from the executions traded on or before it "
+    quantity: Float!
+    " The price the value is taken at: the last one on or before the date, whose own date may be earlier. Null when no price is stored by then "
+    price: SecurityMarketPrice
+    " quantity × price.unitPrice, in the price's currency. Null without a price, or when its currency is not one we know "
+    value: FinancialAmount
+    " The value in the local currency at the exchange rate of the date. Null without a value, or when no exchange rate is stored by then "
+    localValue: FinancialAmount
+  }
+
+  " Where a stored market price comes from "
+  enum SecurityMarketPriceSource {
+    " A daily close from the bank's market history, for exchange-traded securities "
+    HISTORY
+    " The bank's last known price and its date, for securities with no market history (bonds, non-traded funds); can be weeks old "
+    LAST_KNOWN
+  }
+
+  " A security's market price on a date, scraped from Bank Hapoalim. Prices are per Poalim key, as the bank quotes them "
+  type SecurityMarketPrice {
+    id: UUID!
+    " The Poalim key the price is quoted for "
+    securityKey: String!
+    " The trading day of the close, or the date of a last known price: how fresh the price is "
+    date: TimelessDate!
+    source: SecurityMarketPriceSource!
+    " The close exactly as the bank stores it: in the price units of currencyDivider, and for a foreign security adjusted by the bank for every later split "
+    closePrice: Float!
+    " 1 when closePrice is in the currency's main unit; 100 when it is in agorot, cents or pence, or percent of face value for a bond "
+    currencyDivider: Int!
+    " The bank's currency code for the price, as it sends it "
+    currencyCode: String
+    " What closePrice is multiplied by to undo the bank's split adjustment: the product of the ratios of the splits booked in the owner's executions after the date. Always 1 for a Tel Aviv security, whose prices are real, and when the bank does not say whether the security is foreign "
+    splitFactor: Float!
+    " The real price of one unit on the date: closePrice × splitFactor ÷ currencyDivider. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
+    unitPrice: FinancialAmount
   }
 
   " An execution with the cash movement behind it "
@@ -158,6 +207,18 @@ export default gql`
     issuerCountryCode: String
     " Marketable (true) or Long-Term Investments (false): picks which of its securities account's tax categories its holding is booked to "
     isTradable: Boolean!
+    " The bank's market price of the security on a date: the last price stored on or before it, since every security has its own trading calendar (check its date for how fresh it is). When the security has several Poalim keys, the newest price of any of them; for a security listed both in Tel Aviv and abroad that is one listing's price. Null when none is stored by then "
+    marketPrice(
+      " The date (YYYY-MM-DD) to price the security on "
+      date: TimelessDate!
+    ): SecurityMarketPrice
+    " The bank's stored market prices of the security from one date to another, both included, oldest first: one per trading day, of every Poalim key the security has "
+    marketPriceHistory(
+      " First date (YYYY-MM-DD), inclusive "
+      from: TimelessDate!
+      " Last date (YYYY-MM-DD), inclusive "
+      to: TimelessDate!
+    ): [SecurityMarketPrice!]!
   }
 
   " One source's name for a security "

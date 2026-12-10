@@ -1,0 +1,356 @@
+import DataLoader from 'dataloader';
+import { Injectable, Scope } from 'graphql-modules';
+import { sql } from '@pgtyped/runtime';
+import type { TimelessDateString } from '../../../shared/types/index.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import {
+  mergeMarketPriceHistories,
+  pickMarketPrice,
+  toCurrencyDivider,
+  type MarketPrice,
+  type SecurityMarketPriceSource,
+  type StoredMarketPrice,
+} from '../helpers/security-market-price.helper.js';
+import {
+  detectSecuritySplits,
+  matchSplitRestatements,
+  splitFactorOf,
+  type PriceRestatement,
+  type SplitRewrite,
+} from '../helpers/security-splits.helper.js';
+import type {
+  IGetLatestSecurityMarketPricesQuery,
+  IGetSecurityMarketPriceHistoriesQuery,
+  SecurityBusinessRow,
+} from '../types.js';
+import { ForeignSecuritiesProvider } from './foreign-securities.provider.js';
+import { SecurityBusinessesProvider } from './security-businesses.provider.js';
+
+/**
+ * The last price of each security on or before each date asked for. Every security has its own
+ * trading calendar, so a price is never looked up on a date, only on or before it. The unique key
+ * on owner, key and date serves the backwards scan.
+ *
+ * Owner explicit, like the other per-key reads of this module: RLS narrows to the request's whole
+ * business scope, and a key is only unique within one owner. Dates go out as text so no time zone
+ * touches them.
+ */
+const getLatestSecurityMarketPrices = sql<IGetLatestSecurityMarketPricesQuery>`
+  SELECT
+    u.owner_id AS asked_owner_id,
+    u.security_key AS asked_security_key,
+    to_char(u.asked_date, 'YYYY-MM-DD') AS asked_date,
+    p.id,
+    p.owner_id,
+    p.security_key,
+    to_char(p.price_date, 'YYYY-MM-DD') AS price_date,
+    p.close_price::text AS close_price,
+    p.currency_code,
+    p.currency_divider::text AS currency_divider,
+    p.source,
+    p.fetched_at
+  FROM unnest($ownerIds::uuid[], $securityKeys::text[], $dates::date[])
+    AS u(owner_id, security_key, asked_date)
+  CROSS JOIN LATERAL (
+    SELECT *
+    FROM accounter_schema.poalim_security_prices latest
+    WHERE latest.owner_id = u.owner_id
+      AND latest.security_key = u.security_key
+      AND latest.price_date <= u.asked_date
+    ORDER BY latest.price_date DESC
+    LIMIT 1
+  ) p;
+`;
+
+/** Every stored price of each security within each date range asked for, both ends included */
+const getSecurityMarketPriceHistories = sql<IGetSecurityMarketPriceHistoriesQuery>`
+  SELECT
+    u.owner_id AS asked_owner_id,
+    u.security_key AS asked_security_key,
+    to_char(u.from_date, 'YYYY-MM-DD') AS asked_from_date,
+    to_char(u.to_date, 'YYYY-MM-DD') AS asked_to_date,
+    p.id,
+    p.owner_id,
+    p.security_key,
+    to_char(p.price_date, 'YYYY-MM-DD') AS price_date,
+    p.close_price::text AS close_price,
+    p.currency_code,
+    p.currency_divider::text AS currency_divider,
+    p.source,
+    p.fetched_at
+  FROM unnest($ownerIds::uuid[], $securityKeys::text[], $fromDates::date[], $toDates::date[])
+    AS u(owner_id, security_key, from_date, to_date)
+  INNER JOIN accounter_schema.poalim_security_prices p
+    ON p.owner_id = u.owner_id
+    AND p.security_key = u.security_key
+    AND p.price_date BETWEEN u.from_date AND u.to_date
+  ORDER BY p.price_date, p.security_key;
+`;
+
+export type LatestPriceKey = { ownerId: string; securityKey: string; date: TimelessDateString };
+
+export type PriceHistoryKey = {
+  ownerId: string;
+  securityKey: string;
+  from: TimelessDateString;
+  to: TimelessDateString;
+};
+
+type StoredPriceRow = {
+  id: string | null;
+  owner_id: string | null;
+  security_key: string | null;
+  price_date: string | null;
+  close_price: string | null;
+  currency_code: string | null;
+  currency_divider: string | null;
+  source: string | null;
+  fetched_at: Date | null;
+};
+
+const latestPriceCacheKey = (key: LatestPriceKey) =>
+  `${key.ownerId}|${key.securityKey}|${key.date}`;
+
+const priceHistoryCacheKey = (key: PriceHistoryKey) =>
+  `${key.ownerId}|${key.securityKey}|${key.from}|${key.to}`;
+
+const ownedKey = (ownerId: string, securityKey: string) => `${ownerId}|${securityKey}`;
+
+function toStoredMarketPrice(row: StoredPriceRow): StoredMarketPrice {
+  return {
+    id: row.id as string,
+    ownerId: row.owner_id as string,
+    securityKey: row.security_key as string,
+    date: row.price_date as TimelessDateString,
+    source: row.source as SecurityMarketPriceSource,
+    closePrice: Number(row.close_price),
+    currencyDivider: toCurrencyDivider(row.currency_divider),
+    currencyCode: row.currency_code,
+    fetchedAt: row.fetched_at as Date,
+  };
+}
+
+/**
+ * Reads the market prices of securities that the scraper stores in `poalim_security_prices`
+ * (written by `PoalimSecurityPricesProvider` in the scraper-ingestion module), per Poalim key and
+ * for a security business, with the split adjustment applied.
+ *
+ * Unrelated to the prices entered by hand for a year-end valuation.
+ */
+@Injectable({
+  scope: Scope.Operation,
+  global: true,
+})
+export class SecurityMarketPricesProvider {
+  constructor(
+    private db: TenantAwareDBClient,
+    private securityBusinessesProvider: SecurityBusinessesProvider,
+    private foreignSecuritiesProvider: ForeignSecuritiesProvider,
+  ) {}
+
+  private async batchLatestPrices(
+    keys: readonly LatestPriceKey[],
+  ): Promise<(StoredMarketPrice | null)[]> {
+    const rows = await getLatestSecurityMarketPrices.run(
+      {
+        ownerIds: keys.map(key => key.ownerId),
+        securityKeys: keys.map(key => key.securityKey),
+        dates: keys.map(key => key.date),
+      },
+      this.db,
+    );
+    const byKey = new Map(
+      rows.map(row => [
+        latestPriceCacheKey({
+          ownerId: row.asked_owner_id as string,
+          securityKey: row.asked_security_key as string,
+          date: row.asked_date as TimelessDateString,
+        }),
+        toStoredMarketPrice(row),
+      ]),
+    );
+    return keys.map(key => byKey.get(latestPriceCacheKey(key)) ?? null);
+  }
+
+  /** The last stored price of a Poalim key on or before a date, null when there is none */
+  public latestPriceLoader = new DataLoader(
+    (keys: readonly LatestPriceKey[]) => this.batchLatestPrices(keys),
+    { cacheKeyFn: latestPriceCacheKey },
+  );
+
+  private async batchPriceHistories(
+    keys: readonly PriceHistoryKey[],
+  ): Promise<StoredMarketPrice[][]> {
+    const rows = await getSecurityMarketPriceHistories.run(
+      {
+        ownerIds: keys.map(key => key.ownerId),
+        securityKeys: keys.map(key => key.securityKey),
+        fromDates: keys.map(key => key.from),
+        toDates: keys.map(key => key.to),
+      },
+      this.db,
+    );
+    const byKey = new Map<string, StoredMarketPrice[]>();
+    for (const row of rows) {
+      const cacheKey = priceHistoryCacheKey({
+        ownerId: row.asked_owner_id as string,
+        securityKey: row.asked_security_key as string,
+        from: row.asked_from_date as TimelessDateString,
+        to: row.asked_to_date as TimelessDateString,
+      });
+      const group = byKey.get(cacheKey);
+      if (group) {
+        group.push(toStoredMarketPrice(row));
+      } else {
+        byKey.set(cacheKey, [toStoredMarketPrice(row)]);
+      }
+    }
+    return keys.map(key => byKey.get(priceHistoryCacheKey(key)) ?? []);
+  }
+
+  /** The stored prices of a Poalim key from one date to another, both included, oldest first */
+  public priceHistoryLoader = new DataLoader(
+    (keys: readonly PriceHistoryKey[]) => this.batchPriceHistories(keys),
+    { cacheKeyFn: priceHistoryCacheKey },
+  );
+
+  /** The Poalim keys a security business is known by, within its own owner */
+  private async getPoalimKeys(securityBusiness: SecurityBusinessRow): Promise<string[]> {
+    const identifiers = await this.securityBusinessesProvider.getIdentifiersByBusinessIdLoader.load(
+      securityBusiness.id,
+    );
+    return identifiers
+      .filter(
+        identifier =>
+          identifier.identifier_type === 'POALIM_SECURITY_KEY' &&
+          identifier.owner_id === securityBusiness.owner_id,
+      )
+      .map(identifier => identifier.identifier_value);
+  }
+
+  /**
+   * The bank's detected rewrites of a key's stored history, open or applied.
+   *
+   * TODO: read `poalim_security_price_restatements` once PR 2 adds it. Until then no rewrite is
+   * known, and every price before a split's booking counts as adjusted (see `splitFactorOf`).
+   */
+  private async getRestatements(
+    _ownerId: string,
+    _securityKey: string,
+  ): Promise<PriceRestatement[]> {
+    return [];
+  }
+
+  /** Memo for {@link getSplitAdjustment}; the provider lives for one operation */
+  private splitAdjustmentCache = new Map<string, Promise<readonly SplitRewrite[] | null>>();
+
+  /**
+   * The splits to undo in a Poalim key's stored prices, each with the moment from which a stored
+   * price counts as rewritten for it, or null when its prices are real.
+   *
+   * Only a foreign security's history is rewritten by the bank after a split; a Tel Aviv price is
+   * real on both sides of it. Foreign is the bank's `IsForeign` flag of the key, from its newest
+   * reference row (`poalim_securities.is_foreign`), not `SecurityBusiness.isForeign`, which is the
+   * issuer's country against the tenant's and so is wrong for a dual listing or a local company
+   * listed only abroad. That the bank's flag means where the security trades, not where its issuer
+   * is, is inferred and not confirmed. A key with no reference row is unknown and not adjusted.
+   *
+   * TODO: once the bank's holdings snapshot (`poalim_security_balances`) is stored, its `Source`
+   * (TA for Tel Aviv, FN for foreign) is the direct signal; prefer it to `is_foreign`.
+   */
+  private getSplitAdjustment(
+    ownerId: string,
+    securityKey: string,
+  ): Promise<readonly SplitRewrite[] | null> {
+    const cacheKey = ownedKey(ownerId, securityKey);
+    let cached = this.splitAdjustmentCache.get(cacheKey);
+    if (!cached) {
+      cached = (async () => {
+        const reference = await this.foreignSecuritiesProvider.securityByKeyLoader.load({
+          ownerId,
+          securityKey,
+        });
+        if (reference?.is_foreign !== true) {
+          return null;
+        }
+        const [executions, restatements] = await Promise.all([
+          this.foreignSecuritiesProvider.getSecurityOwnerHistory(
+            { security: securityKey },
+            ownerId,
+          ),
+          this.getRestatements(ownerId, securityKey),
+        ]);
+        return matchSplitRestatements(
+          detectSecuritySplits(executions).filter(split => split.securityKey === securityKey),
+          restatements,
+        );
+      })();
+      this.splitAdjustmentCache.set(cacheKey, cached);
+    }
+    return cached;
+  }
+
+  private async withSplitFactors(prices: readonly StoredMarketPrice[]): Promise<MarketPrice[]> {
+    return Promise.all(
+      prices.map(async price => {
+        const splits = await this.getSplitAdjustment(price.ownerId, price.securityKey);
+        return {
+          ...price,
+          splitFactor: splits ? splitFactorOf(splits, price) : 1,
+        };
+      }),
+    );
+  }
+
+  /**
+   * A security business's market price on a date: the last price on or before it, of whichever
+   * of its Poalim keys has the newest (see `pickMarketPrice`). Null when none is stored.
+   */
+  public async getMarketPrice(
+    securityBusiness: SecurityBusinessRow,
+    date: TimelessDateString,
+  ): Promise<MarketPrice | null> {
+    const keys = await this.getPoalimKeys(securityBusiness);
+    const latest = await this.latestPriceLoader.loadMany(
+      keys.map(securityKey => ({ ownerId: securityBusiness.owner_id, securityKey, date })),
+    );
+    const picked = pickMarketPrice(
+      latest.map(price => {
+        if (price instanceof Error) {
+          throw price;
+        }
+        return price;
+      }),
+    );
+    if (!picked) {
+      return null;
+    }
+    const [adjusted] = await this.withSplitFactors([picked]);
+    return adjusted;
+  }
+
+  /**
+   * A security business's stored prices from one date to another, both included, of every one of
+   * its Poalim keys: oldest first, then by key.
+   */
+  public async getMarketPriceHistory(
+    securityBusiness: SecurityBusinessRow,
+    from: TimelessDateString,
+    to: TimelessDateString,
+  ): Promise<MarketPrice[]> {
+    const keys = await this.getPoalimKeys(securityBusiness);
+    const histories = await this.priceHistoryLoader.loadMany(
+      keys.map(securityKey => ({ ownerId: securityBusiness.owner_id, securityKey, from, to })),
+    );
+    return this.withSplitFactors(
+      mergeMarketPriceHistories(
+        histories.map(history => {
+          if (history instanceof Error) {
+            throw history;
+          }
+          return history;
+        }),
+      ),
+    );
+  }
+}
