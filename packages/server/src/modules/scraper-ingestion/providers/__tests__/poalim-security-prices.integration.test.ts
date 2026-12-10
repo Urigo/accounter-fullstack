@@ -738,7 +738,7 @@ describe('restatements', () => {
       });
     });
 
-    it('refuses no prices, a last known price, a key listed twice and a history starting late, and changes nothing', async () => {
+    it('refuses no prices, a last known price, a key listed twice and a history starting late or ending short, and changes nothing', async () => {
       const { restatement } = await firstRewrite();
 
       await expect(apply(restatement.id, [])).rejects.toMatchObject({
@@ -763,6 +763,14 @@ describe('restatements', () => {
       // Starts after the oldest stored close: it would drop that date.
       await expect(
         apply(restatement.id, [price({ date: '2026-01-06', closePrice: 50 })]),
+      ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } });
+      // Ends on 2026-01-06, before the close of 2026-01-07 stored before the rewrite: it would
+      // stay on the old basis with no open restatement left to report it.
+      await expect(
+        apply(restatement.id, [
+          price({ date: '2026-01-05', closePrice: 50 }),
+          price({ date: '2026-01-06', closePrice: 50 }),
+        ]),
       ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } });
 
       expect(await storedPrices()).toMatchObject([

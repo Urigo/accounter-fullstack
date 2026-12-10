@@ -11,6 +11,7 @@ records a restatement in the new `poalim_security_price_restatements` table and 
 restatement of the business in `pendingRestatements`. Each stored price records the restatement it
 was written under. Once the user approves, `applyPoalimSecurityPriceRestatements` (scraper role)
 replaces the security's history with a full one fetched again and closes its open restatements; it
-refuses a stale fetch, a history that starts late, and a security with no open restatement.
+refuses a stale fetch, a history that starts late or stops short of a close stored before the
+rewrite, and a security with no open restatement.
 `poalimSecurityPriceTargets` (scraper role) lists the securities to fetch prices for, each with the
 day to fetch from.

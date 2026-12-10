@@ -508,6 +508,41 @@ describe('planSecurityPriceApply', () => {
       ),
     ).toMatchObject({ unchanged: 1, removed: 0 });
   });
+
+  it('refuses a history ending before a close stored before the rewrite', () => {
+    // 2026-01-07 was stored under no basis, before the rewrite: the history stops short of it.
+    badInput(() =>
+      plan(
+        [row({ priceDate: '2026-01-05', closePrice: 50 }), row({ priceDate: '2026-01-06', closePrice: 50 })],
+        [
+          stored(),
+          stored({ priceDate: '2026-01-06' }),
+          stored({ priceDate: '2026-01-07' }),
+          stored({ priceDate: '2026-01-08', closePrice: '51', basisRestatementId: RESTATEMENT_2 }),
+        ],
+      ),
+    );
+    // A later last known price is not a history close, so it does not count.
+    expect(
+      plan(
+        [row({ closePrice: 50 })],
+        [stored(), stored({ priceDate: '2026-01-07', source: 'LAST_KNOWN' })],
+      ),
+    ).toMatchObject({ updated: 1, removed: 0 });
+  });
+
+  it('refuses a history ending before a close stored under an older restatement', () => {
+    // 2026-01-08 was written under the first rewrite; the second one is being applied.
+    badInput(() =>
+      plan(
+        [row({ closePrice: 50 })],
+        [
+          stored(),
+          stored({ priceDate: '2026-01-08', closePrice: '51', basisRestatementId: RESTATEMENT_1 }),
+        ],
+      ),
+    );
+  });
 });
 
 describe('restatementFetchFromOf', () => {

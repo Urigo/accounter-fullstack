@@ -357,13 +357,18 @@ export type SecurityPriceApplyPlan = {
  * Stored HISTORY closes dated after the applied history are kept as they are, with their basis:
  * an upload stored them while the history was being fetched. They are on the bank's newest basis,
  * since the stale check below guarantees no newer restatement exists, so deleting them would only
- * lose prices. They count as neither removed nor updated.
+ * lose prices. They count as neither removed nor updated. Only closes written under the
+ * restatement the apply is based on can be such closes; any other one after the applied history
+ * means the history stops short, and is refused (below).
  *
  * Refused, for each security:
  * - the restatement it is based on is not an open restatement of the security;
  * - the security has a newer restatement than that one: the bank rewrote again after the history
  *   was fetched, so the fetch may be stale;
- * - its first HISTORY close is later than its oldest stored one: the apply would drop history.
+ * - its first HISTORY close is later than its oldest stored one: the apply would drop history;
+ * - a stored HISTORY close dated after its last one was written under another basis than that
+ *   restatement: the history stops short, and keeping that close would leave it on the old basis
+ *   with no open restatement left to report it.
  *
  * `recorded` is every restatement of the keys, open or applied, in detection order; `stored` is
  * every stored price of the keys. The open restatements closed are those of the key up to and
@@ -423,6 +428,21 @@ export function planSecurityPriceApply(params: {
     if (oldestStored && oldestApplied && compareTimelessDates(oldestApplied, oldestStored) > 0) {
       throw badInput(
         `The history applied to security ${securityKey} starts on ${oldestApplied}, after its oldest stored close on ${oldestStored}: applying it would drop history`,
+      );
+    }
+    // Closes after the applied history are kept only if an upload wrote them after the rewrite,
+    // under the restatement the apply is based on. One from before the rewrite means the history
+    // stops short: keeping it would leave a close on the old basis with no open restatement.
+    const keptOnOldBasis = params.stored.find(
+      stored =>
+        stored.securityKey === securityKey &&
+        stored.source === 'HISTORY' &&
+        compareTimelessDates(stored.priceDate, lastApplied) > 0 &&
+        stored.basisRestatementId !== basedOnRestatementId,
+    );
+    if (keptOnOldBasis) {
+      throw badInput(
+        `The history applied to security ${securityKey} ends on ${lastApplied}, before its close on ${keptOnOldBasis.priceDate} stored before the rewrite: applying it would keep that close on the old basis`,
       );
     }
 

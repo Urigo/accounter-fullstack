@@ -253,7 +253,7 @@ export default gql`
     securityKey: String!
     " The newest restatement of the security the user was offered, which must be open. Refused if the security has a newer one by now: the bank rewrote its history again, so fetch it again "
     basedOnRestatementId: UUID!
-    " The security's full history: history closes only (a last known price is refused), at least one, starting no later than its oldest stored close. Every price must be of this security "
+    " The security's full history: history closes only (a last known price is refused), at least one, starting no later than its oldest stored close, and reaching every stored close written before the rewrite. Every price must be of this security "
     prices: [PoalimSecurityPriceInput!]!
   }
 
