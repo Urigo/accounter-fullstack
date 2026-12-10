@@ -208,14 +208,65 @@ export default gql`
   type PoalimSecurityPriceUploadResult {
     " Prices for a key and date that had none "
     inserted: Int!
-    " Prices that changed a stored price "
+    " Prices that changed a stored price: a history close over a last known price, or a last known price that moved "
     updated: Int!
     " Prices equal to the stored one, and last known prices for a date that has a history close "
     unchanged: Int!
-    " History closes deleted by replaceSecurityKeys whose date the upload did not bring back "
+    " Every open restatement of the business, found by this upload or an earlier one: rewrites of a security's history by the bank, held back until the user applies them. Differing history closes are not counted above "
+    pendingRestatements: [PoalimSecurityPriceRestatement!]!
+  }
+
+  " A rewrite of a security's price history by the bank, held back until the user applies it. A security can have several: the bank can rewrite again before the user decides "
+  type PoalimSecurityPriceRestatement {
+    " The open restatement "
+    id: UUID!
+    " The bank's own security number "
+    securityKey: String!
+    " When the rewrite was first detected "
+    firstDetectedAt: DateTime!
+    " When an upload last found differing prices of the security while this restatement was open "
+    lastDetectedAt: DateTime!
+    " The newest date that differed on first detection "
+    lastChangedDate: TimelessDate!
+    " The first day of the security's full history, never later than its oldest stored history close: fetch from here before applying "
+    fetchFrom: TimelessDate!
+    " The median of new price divided by stored price over the differing dates: a split shows as its ratio "
+    impliedRatio: Float
+    " How many dates differed on first detection "
+    changedCount: Int!
+    " The dates that differed on first detection, oldest first, at most 50 "
+    changes: [PoalimSecurityPriceChange!]!
+  }
+
+  " A date whose new history close differs from the stored one "
+  type PoalimSecurityPriceChange {
+    date: TimelessDate!
+    " The stored close, as the bank sent it "
+    storedPrice: Float!
+    " The new close, as the bank sends it now "
+    newPrice: Float!
+  }
+
+  " A restatement the user approved: the security's full history, to replace the stored one "
+  input PoalimSecurityPriceRestatementInput {
+    " The bank's own security number "
+    securityKey: String!
+    " The newest restatement of the security the user was offered, which must be open. Refused if the security has a newer one by now: the bank rewrote its history again, so fetch it again "
+    basedOnRestatementId: UUID!
+    " The security's full history, with at least one history close and none starting after its oldest stored close. Every price must be of this security "
+    prices: [PoalimSecurityPriceInput!]!
+  }
+
+  " What applying restatements did, each price counted against what was stored before. Every applied price is written again, under the security's newest restatement, whatever its count "
+  type PoalimSecurityPricesApplyResult {
+    " Prices for a key and date that had none "
+    inserted: Int!
+    " Prices that changed a stored price "
+    updated: Int!
+    " Prices equal to the stored one; written again all the same "
+    unchanged: Int!
+    " Stored history closes deleted because the applied history does not have their date "
     removed: Int!
-    " Keys whose stored history close differed from an uploaded one: the bank rewrote their history, so the scraper should upload it again in full with replaceSecurityKeys "
-    rewrittenSecurityKeys: [String!]!
   }
 
   " A security the scraper should fetch prices for "
@@ -1078,12 +1129,15 @@ export default gql`
       transactions: [PoalimSecurityTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
 
-    " Stores market prices of securities by date. A history close overwrites a last known price for the same date, never the other way round "
+    " Stores market prices of securities by date. A history close overwrites a last known price for the same date, never the other way round. A history close that differs from the stored one is never written: it is reported in pendingRestatements for the user to decide "
     uploadPoalimSecurityPrices(
       prices: [PoalimSecurityPriceInput!]!
-      " Keys whose stored history closes are deleted before the upload, to upload a rewritten history in full. Last known prices are kept "
-      replaceSecurityKeys: [String!]
     ): PoalimSecurityPriceUploadResult! @requiresRole(role: "scraper")
+
+    " Applies restatements the user approved from an upload's pendingRestatements: deletes each security's stored history closes and writes the given prices, keeps its last known prices where no new history close has their date, and closes its open restatements up to the one the apply is based on "
+    applyPoalimSecurityPriceRestatements(
+      restatements: [PoalimSecurityPriceRestatementInput!]!
+    ): PoalimSecurityPricesApplyResult! @requiresRole(role: "scraper")
 
     uploadPoalimDepositTaxEvents(events: [PoalimDepositTaxEventInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")

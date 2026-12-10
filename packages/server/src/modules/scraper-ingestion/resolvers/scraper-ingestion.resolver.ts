@@ -58,11 +58,16 @@ export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
           .uploadPoalimSecuritiesTransactions(transactions),
       ),
 
-    uploadPoalimSecurityPrices: (_, { prices, replaceSecurityKeys }, { injector }) =>
+    uploadPoalimSecurityPrices: (_, { prices }, { injector }) =>
       withScraperUploadErrors('uploadPoalimSecurityPrices', () =>
+        injector.get(PoalimSecurityPricesProvider).uploadPoalimSecurityPrices(prices),
+      ),
+
+    applyPoalimSecurityPriceRestatements: (_, { restatements }, { injector }) =>
+      withScraperUploadErrors('applyPoalimSecurityPriceRestatements', () =>
         injector
           .get(PoalimSecurityPricesProvider)
-          .uploadPoalimSecurityPrices(prices, replaceSecurityKeys),
+          .applyPoalimSecurityPriceRestatements(restatements),
       ),
 
     uploadPoalimDepositTaxEvents: (_, { events }, { injector }) =>

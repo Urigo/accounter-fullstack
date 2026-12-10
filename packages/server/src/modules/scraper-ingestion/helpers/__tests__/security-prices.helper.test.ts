@@ -1,12 +1,20 @@
 import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
-import type { PoalimSecurityPriceInput } from '../../../../__generated__/types.js';
+import type {
+  PoalimSecurityPriceInput,
+  PoalimSecurityPriceRestatementInput,
+} from '../../../../__generated__/types.js';
+import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
   chunk,
-  normaliseReplaceSecurityKeys,
+  median,
   opensHolding,
+  planSecurityPriceApply,
   planSecurityPriceTargets,
   planSecurityPriceUpload,
+  RESTATEMENT_CHANGES_CAP,
+  restatementFetchFromOf,
+  validatePoalimSecurityPriceRestatements,
   validatePoalimSecurityPrices,
   type SecurityPriceRow,
   type SecurityPriceTargetFacts,
@@ -16,6 +24,10 @@ import {
 // Synthetic values only: made-up keys and round prices.
 const KEY_A = '99000001';
 const KEY_B = '99000002';
+const RESTATEMENT_1 = '00000000-0000-7000-8000-000000000001';
+const RESTATEMENT_2 = '00000000-0000-7000-8000-000000000002';
+const RESTATEMENT_3 = '00000000-0000-7000-8000-000000000003';
+const RESTATEMENT_4 = '00000000-0000-7000-8000-000000000004';
 
 const input = (overrides: Partial<PoalimSecurityPriceInput> = {}): PoalimSecurityPriceInput => ({
   securityKey: KEY_A,
@@ -44,6 +56,7 @@ const stored = (overrides: Partial<StoredSecurityPrice> = {}): StoredSecurityPri
   currencyCode: 'USD',
   currencyDivider: '1',
   source: 'HISTORY',
+  basisRestatementId: null,
   ...overrides,
 });
 
@@ -101,6 +114,30 @@ describe('validatePoalimSecurityPrices', () => {
 
   it('refuses two different prices from the same source for the same date', () => {
     badInput(() => validatePoalimSecurityPrices([input(), input({ closePrice: 101 })]));
+    badInput(() =>
+      validatePoalimSecurityPrices([
+        input({ source: 'LAST_KNOWN' }),
+        input({ source: 'LAST_KNOWN', closePrice: 101 }),
+      ]),
+    );
+  });
+
+  it('ignores disagreeing last known prices when a history close is there, in any order', () => {
+    const lastKnown1 = input({ source: 'LAST_KNOWN', closePrice: 90 });
+    const lastKnown2 = input({ source: 'LAST_KNOWN', closePrice: 91 });
+    expect(validatePoalimSecurityPrices([lastKnown1, lastKnown2, input()])).toEqual([row()]);
+    expect(validatePoalimSecurityPrices([input(), lastKnown1, lastKnown2])).toEqual([row()]);
+    expect(validatePoalimSecurityPrices([lastKnown1, input(), lastKnown2])).toEqual([row()]);
+  });
+
+  it('refuses disagreeing history closes, whatever surrounds them', () => {
+    const lastKnown = input({ source: 'LAST_KNOWN', closePrice: 90 });
+    badInput(() =>
+      validatePoalimSecurityPrices([lastKnown, input(), input({ closePrice: 101 })]),
+    );
+    badInput(() =>
+      validatePoalimSecurityPrices([input(), lastKnown, input({ closePrice: 101 })]),
+    );
   });
 
   it('keeps different dates and keys apart', () => {
@@ -114,158 +151,387 @@ describe('validatePoalimSecurityPrices', () => {
   });
 });
 
-describe('normaliseReplaceSecurityKeys', () => {
-  it('trims and de-duplicates', () => {
-    expect(normaliseReplaceSecurityKeys([KEY_A, ` ${KEY_A}`, KEY_B])).toEqual([KEY_A, KEY_B]);
+describe('validatePoalimSecurityPriceRestatements', () => {
+  const restatement = (
+    securityKey: string,
+    prices: PoalimSecurityPriceInput[] = [input({ securityKey })],
+  ): PoalimSecurityPriceRestatementInput => ({
+    securityKey,
+    basedOnRestatementId: RESTATEMENT_1,
+    prices,
   });
 
-  it('treats a missing list as empty', () => {
-    expect(normaliseReplaceSecurityKeys(null)).toEqual([]);
-    expect(normaliseReplaceSecurityKeys(undefined)).toEqual([]);
+  it('returns a request per key and the checked prices of every restatement', () => {
+    expect(
+      validatePoalimSecurityPriceRestatements([
+        restatement(KEY_A, [input(), input({ date: '2026-01-06', source: 'LAST_KNOWN' })]),
+        restatement(` ${KEY_B} `, [input({ securityKey: KEY_B })]),
+      ]),
+    ).toEqual({
+      requests: [
+        { securityKey: KEY_A, basedOnRestatementId: RESTATEMENT_1 },
+        { securityKey: KEY_B, basedOnRestatementId: RESTATEMENT_1 },
+      ],
+      rows: [
+        row(),
+        row({ priceDate: '2026-01-06', source: 'LAST_KNOWN' }),
+        row({ securityKey: KEY_B }),
+      ],
+    });
+  });
+
+  it('refuses a key listed twice', () => {
+    badInput(() =>
+      validatePoalimSecurityPriceRestatements([restatement(KEY_A), restatement(` ${KEY_A}`)]),
+    );
+  });
+
+  it('refuses a price of another key', () => {
+    badInput(() =>
+      validatePoalimSecurityPriceRestatements([
+        restatement(KEY_A, [input(), input({ securityKey: KEY_B })]),
+      ]),
+    );
+  });
+
+  it('refuses a restatement with no history close', () => {
+    badInput(() => validatePoalimSecurityPriceRestatements([restatement(KEY_A, [])]));
+    badInput(() =>
+      validatePoalimSecurityPriceRestatements([
+        restatement(KEY_A, [input({ source: 'LAST_KNOWN' })]),
+      ]),
+    );
   });
 
   it('refuses an empty key', () => {
-    badInput(() => normaliseReplaceSecurityKeys(['']));
+    badInput(() => validatePoalimSecurityPriceRestatements([restatement(' ')]));
+  });
+});
+
+describe('median', () => {
+  it('is the middle value, or the mean of the two middle ones', () => {
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+    expect(median([0.25])).toBe(0.25);
+    expect(median([])).toBeNull();
   });
 });
 
 describe('planSecurityPriceUpload', () => {
-  const plan = (params: {
-    rows: SecurityPriceRow[];
-    current?: StoredSecurityPrice[];
-    deleted?: StoredSecurityPrice[];
-    replaceSecurityKeys?: string[];
-  }) => {
-    const current = params.current ?? [];
-    const deleted = params.deleted ?? [];
-    return planSecurityPriceUpload({
-      rows: params.rows,
-      before: [...deleted, ...current],
-      current,
-      deleted,
-      replaceSecurityKeys: params.replaceSecurityKeys ?? [],
+  const plan = (
+    rows: SecurityPriceRow[],
+    storedRows: StoredSecurityPrice[],
+    newest: Record<string, string> = {},
+  ) =>
+    planSecurityPriceUpload({
+      rows,
+      stored: storedRows,
+      newestRestatementIds: new Map(Object.entries(newest)),
     });
-  };
+  const nothingRestated = { newRestatements: [], redetectedSecurityKeys: [] };
 
   it('inserts a price for a date with none', () => {
-    const result = plan({ rows: [row()] });
-    expect(result).toMatchObject({ inserted: 1, updated: 0, unchanged: 0, removed: 0 });
+    const result = plan([row()], []);
+    expect(result).toMatchObject({
+      inserted: 1,
+      updated: 0,
+      unchanged: 0,
+      confirmed: [],
+      ...nothingRestated,
+    });
     expect(result.writes).toEqual([row()]);
   });
 
-  it('leaves an equal price alone, however the numeric is written', () => {
-    const result = plan({
-      rows: [row({ closePrice: 100.5 })],
-      current: [stored({ closePrice: '100.50' })],
-    });
-    expect(result).toMatchObject({ inserted: 0, updated: 0, unchanged: 1 });
+  it('confirms an equal price without writing it, however the numeric is written', () => {
+    const result = plan([row({ closePrice: 100.5 })], [stored({ closePrice: '100.50' })]);
+    expect(result).toMatchObject({ inserted: 0, updated: 0, unchanged: 1, ...nothingRestated });
     expect(result.writes).toEqual([]);
-    expect(result.rewrittenSecurityKeys).toEqual([]);
+    expect(result.confirmed).toEqual([{ securityKey: KEY_A, priceDate: '2026-01-05' }]);
   });
 
-  it('lets a history close overwrite a last known price', () => {
-    const result = plan({
-      rows: [row()],
-      current: [stored({ source: 'LAST_KNOWN', closePrice: '95' })],
-    });
-    expect(result).toMatchObject({ updated: 1 });
+  it('lets a history close overwrite a last known price, without a restatement', () => {
+    const result = plan([row()], [stored({ source: 'LAST_KNOWN', closePrice: '95' })]);
+    expect(result).toMatchObject({ updated: 1, ...nothingRestated });
     expect(result.writes).toEqual([row()]);
-    expect(result.rewrittenSecurityKeys).toEqual([]);
   });
 
-  it('upgrades a last known price to a history close of the same value', () => {
-    const result = plan({ rows: [row()], current: [stored({ source: 'LAST_KNOWN' })] });
-    expect(result).toMatchObject({ updated: 1 });
+  it('never lets a last known price overwrite a history close, nor confirm it', () => {
+    const result = plan([row({ source: 'LAST_KNOWN', closePrice: 95 })], [stored()]);
+    expect(result).toMatchObject({ unchanged: 1, updated: 0, confirmed: [], ...nothingRestated });
+    expect(result.writes).toEqual([]);
+  });
+
+  it('updates a last known price that moved, without a restatement', () => {
+    const result = plan(
+      [row({ source: 'LAST_KNOWN', closePrice: 95 })],
+      [stored({ source: 'LAST_KNOWN' })],
+    );
+    expect(result).toMatchObject({ updated: 1, ...nothingRestated });
     expect(result.writes).toHaveLength(1);
   });
 
-  it('never lets a last known price overwrite a history close', () => {
-    const result = plan({
-      rows: [row({ source: 'LAST_KNOWN', closePrice: 95 })],
-      current: [stored()],
-    });
-    expect(result).toMatchObject({ unchanged: 1, updated: 0 });
-    expect(result.writes).toEqual([]);
+  it('updates the currency details of an unchanged history close, without a restatement', () => {
+    const result = plan([row({ currencyDivider: 100 })], [stored()]);
+    expect(result).toMatchObject({ updated: 1, ...nothingRestated });
   });
 
-  it('updates a last known price that moved', () => {
-    const result = plan({
-      rows: [row({ source: 'LAST_KNOWN', closePrice: 95 })],
-      current: [stored({ source: 'LAST_KNOWN' })],
-    });
-    expect(result).toMatchObject({ updated: 1 });
-  });
-
-  it('updates, without reporting a rewrite, when only the currency details change', () => {
-    const result = plan({ rows: [row({ currencyDivider: 100 })], current: [stored()] });
-    expect(result).toMatchObject({ updated: 1 });
-    expect(result.rewrittenSecurityKeys).toEqual([]);
-  });
-
-  it('reports a rewritten history and still applies the new close', () => {
-    const result = plan({
-      rows: [row({ closePrice: 50 }), row({ securityKey: KEY_B })],
-      current: [stored({ closePrice: '100' }), stored({ securityKey: KEY_B })],
-    });
-    expect(result.rewrittenSecurityKeys).toEqual([KEY_A]);
-    expect(result.writes).toEqual([row({ closePrice: 50 })]);
-    expect(result).toMatchObject({ updated: 1, unchanged: 1 });
-  });
-
-  it('reports each rewritten key once, sorted', () => {
-    const result = plan({
-      rows: [
-        row({ securityKey: KEY_B, closePrice: 1 }),
-        row({ closePrice: 1 }),
-        row({ priceDate: '2026-01-06', closePrice: 1 }),
+  it('holds back a differing history close and counts it in a new restatement only', () => {
+    const result = plan(
+      [
+        row({ priceDate: '2026-01-06', closePrice: 50 }),
+        row({ closePrice: 52 }),
+        row({ priceDate: '2026-01-07' }),
+        row({ securityKey: KEY_B }),
       ],
-      current: [
-        stored({ securityKey: KEY_B }),
-        stored(),
+      [stored({ priceDate: '2026-01-06' }), stored(), stored({ securityKey: KEY_B })],
+    );
+
+    expect(result).toMatchObject({ inserted: 1, updated: 0, unchanged: 1 });
+    expect(result.writes).toEqual([row({ priceDate: '2026-01-07' })]);
+    expect(result.confirmed).toEqual([{ securityKey: KEY_B, priceDate: '2026-01-05' }]);
+    expect(result.redetectedSecurityKeys).toEqual([]);
+    expect(result.newRestatements).toEqual([
+      {
+        securityKey: KEY_A,
+        firstChangedDate: '2026-01-05',
+        lastChangedDate: '2026-01-06',
+        changedCount: 2,
+        impliedRatio: 0.51,
+        changes: [
+          { date: '2026-01-05', storedPrice: 100, newPrice: 52 },
+          { date: '2026-01-06', storedPrice: 100, newPrice: 50 },
+        ],
+      },
+    ]);
+  });
+
+  it('gives the median of new / stored as the implied ratio', () => {
+    const result = plan(
+      [
+        row({ priceDate: '2026-01-05', closePrice: 50 }),
+        row({ priceDate: '2026-01-06', closePrice: 25 }),
+        row({ priceDate: '2026-01-07', closePrice: 90 }),
+      ],
+      [
+        stored({ priceDate: '2026-01-05' }),
         stored({ priceDate: '2026-01-06' }),
+        stored({ priceDate: '2026-01-07' }),
       ],
-    });
-    expect(result.rewrittenSecurityKeys).toEqual([KEY_A, KEY_B]);
+    );
+    expect(result.newRestatements[0].impliedRatio).toBe(0.5);
   });
 
-  describe('replace mode', () => {
-    it('counts against what was stored before the delete, and writes everything back', () => {
-      const result = plan({
-        rows: [row(), row({ priceDate: '2026-01-06', closePrice: 50 }), row({ priceDate: '2026-01-07' })],
-        deleted: [stored(), stored({ priceDate: '2026-01-06' })],
-        replaceSecurityKeys: [KEY_A],
-      });
-      expect(result).toMatchObject({ inserted: 1, updated: 1, unchanged: 1, removed: 0 });
-      expect(result.writes).toHaveLength(3);
-    });
+  it('gives one restatement per security, sorted by key', () => {
+    const result = plan(
+      [row({ securityKey: KEY_B, closePrice: 1 }), row({ closePrice: 1 })],
+      [stored({ securityKey: KEY_B }), stored()],
+    );
+    expect(result.newRestatements.map(r => r.securityKey)).toEqual([KEY_A, KEY_B]);
+  });
 
-    it('never reports a replaced key as rewritten', () => {
-      const result = plan({
-        rows: [row({ closePrice: 50 })],
-        deleted: [stored()],
-        replaceSecurityKeys: [KEY_A],
-      });
-      expect(result.rewrittenSecurityKeys).toEqual([]);
-    });
+  it('keeps at most 50 changes, oldest first, and the exact count', () => {
+    const dates = Array.from(
+      { length: 60 },
+      (_, i) =>
+        `2026-${String(Math.floor(i / 28) + 1).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}` as TimelessDateString,
+    );
+    const result = plan(
+      [...dates].reverse().map(priceDate => row({ priceDate, closePrice: 50 })),
+      dates.map(priceDate => stored({ priceDate })),
+    );
+    const [restatement] = result.newRestatements;
+    expect(restatement.changedCount).toBe(60);
+    expect(restatement.changes).toHaveLength(RESTATEMENT_CHANGES_CAP);
+    expect(restatement.changes[0].date).toBe(dates[0]);
+    expect(restatement.firstChangedDate).toBe(dates[0]);
+    expect(restatement.lastChangedDate).toBe(dates[59]);
+  });
 
-    it('counts deleted closes the upload does not bring back as removed', () => {
-      const result = plan({
-        rows: [row()],
-        deleted: [stored(), stored({ priceDate: '2026-01-02' }), stored({ priceDate: '2026-01-01' })],
-        replaceSecurityKeys: [KEY_A],
-      });
-      expect(result).toMatchObject({ unchanged: 1, removed: 2 });
-    });
+  it('makes a new restatement from closes stored under the newest one, with their ratio alone', () => {
+    const result = plan(
+      [
+        // Kept by the user under no basis: the first rewrite again.
+        row({ priceDate: '2026-01-05', closePrice: 50 }),
+        // Written under the first rewrite: the bank rewrote again.
+        row({ priceDate: '2026-01-06', closePrice: 25 }),
+        row({ priceDate: '2026-01-07', closePrice: 25 }),
+      ],
+      [
+        stored({ priceDate: '2026-01-05' }),
+        stored({ priceDate: '2026-01-06', closePrice: '50', basisRestatementId: RESTATEMENT_1 }),
+        stored({ priceDate: '2026-01-07', closePrice: '50', basisRestatementId: RESTATEMENT_1 }),
+      ],
+      { [KEY_A]: RESTATEMENT_1 },
+    );
+    expect(result.redetectedSecurityKeys).toEqual([KEY_A]);
+    expect(result.newRestatements).toEqual([
+      {
+        securityKey: KEY_A,
+        firstChangedDate: '2026-01-06',
+        lastChangedDate: '2026-01-07',
+        changedCount: 2,
+        impliedRatio: 0.5,
+        changes: [
+          { date: '2026-01-06', storedPrice: 50, newPrice: 25 },
+          { date: '2026-01-07', storedPrice: 50, newPrice: 25 },
+        ],
+      },
+    ]);
+  });
 
-    it('stores a last known price where a deleted close was, and counts it as updated', () => {
-      const result = plan({
-        rows: [row({ source: 'LAST_KNOWN' })],
-        deleted: [stored()],
-        replaceSecurityKeys: [KEY_A],
-      });
-      expect(result).toMatchObject({ updated: 1, removed: 0 });
-      expect(result.writes).toHaveLength(1);
+  it('only detects the open restatements again for closes stored under an older basis', () => {
+    const result = plan(
+      [
+        row({ priceDate: '2026-01-05', closePrice: 25 }),
+        row({ priceDate: '2026-01-06', closePrice: 25 }),
+      ],
+      [
+        stored({ priceDate: '2026-01-05' }),
+        stored({ priceDate: '2026-01-06', closePrice: '50', basisRestatementId: RESTATEMENT_1 }),
+      ],
+      { [KEY_A]: RESTATEMENT_2 },
+    );
+    expect(result).toMatchObject({
+      newRestatements: [],
+      redetectedSecurityKeys: [KEY_A],
+      writes: [],
+      unchanged: 0,
     });
+  });
+});
+
+describe('planSecurityPriceApply', () => {
+  const request = { securityKey: KEY_A, basedOnRestatementId: RESTATEMENT_2 };
+  const recorded = [
+    { id: RESTATEMENT_1, securityKey: KEY_A, open: false },
+    { id: RESTATEMENT_2, securityKey: KEY_A, open: true },
+    { id: RESTATEMENT_3, securityKey: KEY_B, open: true },
+  ];
+  const plan = (
+    rows: SecurityPriceRow[],
+    storedRows: StoredSecurityPrice[],
+    overrides: Partial<Parameters<typeof planSecurityPriceApply>[0]> = {},
+  ) =>
+    planSecurityPriceApply({ requests: [request], rows, recorded, stored: storedRows, ...overrides });
+
+  it('writes every price under the restatement it is based on, and counts against before', () => {
+    const result = plan(
+      [row({ closePrice: 50 }), row({ priceDate: '2026-01-06' }), row({ priceDate: '2026-01-07' })],
+      [stored(), stored({ priceDate: '2026-01-06' })],
+    );
+
+    expect(result.writes).toHaveLength(3);
+    expect(result.basisRestatementIds).toEqual(new Map([[KEY_A, RESTATEMENT_2]]));
+    expect(result).toMatchObject({ inserted: 1, updated: 1, unchanged: 1, removed: 0 });
+  });
+
+  it('counts stored history closes the apply does not bring back as removed', () => {
+    const result = plan(
+      [row({ priceDate: '2026-01-01' })],
+      [stored({ priceDate: '2026-01-01' }), stored({ priceDate: '2026-01-02' }), stored()],
+    );
+    expect(result).toMatchObject({ unchanged: 1, removed: 2 });
+  });
+
+  it('counts a history close over a last known price as updated, and keeps other ones', () => {
+    const result = plan(
+      [row({ priceDate: '2026-02-27' })],
+      [
+        stored({ priceDate: '2026-02-27', source: 'LAST_KNOWN', closePrice: '95' }),
+        stored({ priceDate: '2026-03-31', source: 'LAST_KNOWN' }),
+      ],
+    );
+    expect(result).toMatchObject({ updated: 1, removed: 0 });
+  });
+
+  it('closes the open restatements of the key up to the one it is based on', () => {
+    const result = plan([row()], [], {
+      recorded: [
+        { id: RESTATEMENT_1, securityKey: KEY_A, open: true },
+        { id: RESTATEMENT_2, securityKey: KEY_A, open: true },
+        { id: RESTATEMENT_3, securityKey: KEY_B, open: true },
+      ],
+    });
+    expect(result.closeRestatementIds).toEqual([RESTATEMENT_1, RESTATEMENT_2]);
+  });
+
+  it('refuses a restatement that is not an open one of the key', () => {
+    badInput(() => plan([row()], [], { requests: [{ ...request, basedOnRestatementId: RESTATEMENT_1 }] }));
+    badInput(() => plan([row()], [], { requests: [{ ...request, basedOnRestatementId: RESTATEMENT_3 }] }));
+    badInput(() => plan([row()], [], { recorded: [] }));
+  });
+
+  it('refuses a stale fetch: the key has a newer restatement than the one it is based on', () => {
+    badInput(() =>
+      plan([row()], [], {
+        recorded: [...recorded, { id: RESTATEMENT_4, securityKey: KEY_A, open: true }],
+      }),
+    );
+  });
+
+  it('refuses a history starting after the oldest stored close', () => {
+    badInput(() =>
+      plan(
+        [row({ priceDate: '2026-01-06' }), row({ source: 'LAST_KNOWN' })],
+        [stored(), stored({ priceDate: '2026-01-06' })],
+      ),
+    );
+    // A stored last known price earlier than the history does not count.
+    expect(
+      plan(
+        [row({ priceDate: '2026-01-06' })],
+        [stored({ source: 'LAST_KNOWN' }), stored({ priceDate: '2026-01-06' })],
+      ),
+    ).toMatchObject({ unchanged: 1, removed: 0 });
+  });
+});
+
+describe('restatementFetchFromOf', () => {
+  const fact = (overrides: Partial<SecurityPriceTargetFacts> = {}): SecurityPriceTargetFacts => ({
+    securityKey: KEY_A,
+    firstTradeDate: '2024-03-10',
+    firstDayTradeTypes: ['קניה'],
+    firstSeenDate: null,
+    earliestHistoryDate: '2024-03-11',
+    latestHistoryDate: '2026-01-05',
+    ...overrides,
+  });
+
+  it('is the full history start of the key', () => {
+    expect(
+      restatementFetchFromOf({
+        fact: fact(),
+        ownerHistoryStart: '2020-01-01',
+        firstChangedDate: '2025-01-01',
+      }),
+    ).toBe('2024-03-10');
+  });
+
+  it('is never later than the oldest stored history close', () => {
+    expect(
+      restatementFetchFromOf({
+        fact: fact({ earliestHistoryDate: '2024-01-02' }),
+        ownerHistoryStart: '2020-01-01',
+        firstChangedDate: '2025-01-01',
+      }),
+    ).toBe('2024-01-02');
+  });
+
+  it('falls back to the owner history start, then to the first changed date, for an unknown key', () => {
+    expect(
+      restatementFetchFromOf({
+        fact: undefined,
+        ownerHistoryStart: '2020-01-01',
+        firstChangedDate: '2025-01-01',
+      }),
+    ).toBe('2020-01-01');
+    expect(
+      restatementFetchFromOf({
+        fact: undefined,
+        ownerHistoryStart: null,
+        firstChangedDate: '2025-01-01',
+      }),
+    ).toBe('2025-01-01');
   });
 });
 
@@ -309,6 +575,7 @@ describe('planSecurityPriceTargets', () => {
     firstTradeDate: null,
     firstDayTradeTypes: null,
     firstSeenDate: null,
+    earliestHistoryDate: null,
     latestHistoryDate: null,
     ...overrides,
   });
