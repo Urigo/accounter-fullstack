@@ -681,3 +681,13 @@ describe('init: close', () => {
     expect(mocks.playwrightLaunch).not.toHaveBeenCalled();
   });
 });
+
+describe('package entry', () => {
+  it('exports the mytrade session errors, for callers to catch', async () => {
+    const entry = await import('../index.js');
+    expect(entry).toMatchObject({
+      MytradeSessionEndedError: expect.any(Function),
+      MytradeSessionTimeoutError: expect.any(Function),
+    });
+  });
+});

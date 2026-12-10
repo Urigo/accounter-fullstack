@@ -289,3 +289,224 @@ describe('scrapePoalim — deposits tax events', () => {
     ).rejects.toThrow('failed schema validation');
   });
 });
+
+describe('scrapePoalim — securities info', () => {
+  const SECURITIES_CREDS = { ...CREDS, options: { fetchSecurities: true } };
+  const SECURITIES_INFO = {
+    View: {
+      Meta: { '-AsOfDate': '2026-01-08T18:00:00+02:00', Security: [] },
+      Account: { AccountPosition: { Balance: [{ EquityNumber: '99000001', NewField: 1 }] } },
+    },
+  };
+
+  async function run(securitiesInfoResult: unknown) {
+    const scraper = makeScraper({
+      // An Error is thrown by the fetch rather than returned.
+      getSecuritiesInfo:
+        securitiesInfoResult instanceof Error
+          ? vi.fn().mockRejectedValue(securitiesInfoResult)
+          : vi.fn().mockResolvedValue(securitiesInfoResult),
+      getSecuritiesTransactions: vi.fn().mockResolvedValue({ data: null, isValid: true }),
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(scraper),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    return scrapePoalim(SECURITIES_CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+  }
+
+  it('keeps the data of a response whose shape changed, and warns with the issues', async () => {
+    const result = await run({
+      data: SECURITIES_INFO,
+      isValid: false,
+      errors: ['View.Account.AccountPosition.Balance[0].NewField: unrecognized key'],
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].securitiesInfo).toEqual(SECURITIES_INFO);
+    expect(result[0].securitiesInfoWarning).toBe(
+      'Poalim securities info changed shape for account 600-100000; the data still uploads: View.Account.AccountPosition.Balance[0].NewField: unrecognized key',
+    );
+  });
+
+  it('still only warns when the holdings could not be read and View.Account is null', async () => {
+    const data = { View: { Meta: SECURITIES_INFO.View.Meta, Account: null } };
+    const result = await run({
+      data,
+      isValid: false,
+      errors: [
+        'View.Account: the holdings could not be read, so View.Account is null and this response carries no holdings.',
+        'View.Account.AccountPosition.Balance[0].EquityNumber: Invalid input: expected string, received number',
+      ],
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].securitiesInfo).toEqual(data);
+    expect(result[0].securitiesInfoWarning).toMatch(
+      /^Poalim securities info changed shape for account 600-100000; the data still uploads: View\.Account: the holdings could not be read/,
+    );
+  });
+
+  it('has no warning when the response is valid', async () => {
+    const result = await run({ data: SECURITIES_INFO, isValid: true, errors: null });
+
+    expect(result[0].securitiesInfo).toEqual(SECURITIES_INFO);
+    expect(result[0]).not.toHaveProperty('securitiesInfoWarning');
+  });
+
+  it('skips a response with no usable data, warning, and keeps the rest of the scrape', async () => {
+    const result = await run({ data: null, isValid: false, errors: ['View.Meta: Invalid input'] });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].securitiesInfo).toBeNull();
+    expect(result[0].securitiesInfoWarning).toBe(
+      'Poalim securities info could not be read for account 600-100000 and was skipped: View.Meta: Invalid input',
+    );
+    expect(result[0].ils).not.toBeNull();
+  });
+
+  it('skips, warning, a response the upload schema rejects', async () => {
+    const result = await run({
+      data: { View: { Meta: { '-AsOfDate': '2026-01-08T18:00:00+02:00', Security: [{ '-Key': 5 }] } } },
+      isValid: false,
+      errors: ['x'],
+    });
+
+    expect(result[0].securitiesInfo).toBeNull();
+    expect(result[0].securitiesInfoWarning).toMatch(
+      /^Poalim securities info could not be read for account 600-100000 and was skipped: /,
+    );
+  });
+
+  it.each([
+    ['a network failure', new Error('net::ERR_CONNECTION_RESET')],
+    [
+      'a mytrade session that would not start',
+      Object.assign(new Error('The mytrade SPA made no API call'), {
+        name: 'MytradeSessionTimeoutError',
+      }),
+    ],
+  ])('skips, warning that nothing was uploaded, when the fetch throws %s', async (_label, error) => {
+    const result = await run(error);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].securitiesInfo).toBeNull();
+    expect(result[0].securitiesInfoWarning).toBe(
+      `Poalim securities info could not be fetched for account 600-100000 and was not uploaded: ${error.message}`,
+    );
+    expect(result[0].ils).not.toBeNull();
+  });
+
+  it.each([
+    [
+      'TargetClosedError',
+      Object.assign(new Error('page.evaluate: Target page, context or browser has been closed'), {
+        name: 'TargetClosedError',
+      }),
+    ],
+    ['a plain error with its message', new Error('Target page, context or browser has been closed')],
+    ['the browser closed by close()', new Error('The shared browser was closed by close()')],
+  ])('still fails the scrape when the browser is gone (%s)', async (_label, error) => {
+    await expect(run(error)).rejects.toThrow(error.message);
+  });
+
+  it('has no warning when the response was empty', async () => {
+    const result = await run({ data: null, isValid: true, errors: null });
+
+    expect(result[0].securitiesInfo).toBeNull();
+    expect(result[0]).not.toHaveProperty('securitiesInfoWarning');
+  });
+});
+
+describe('scrapePoalim — securities transactions', () => {
+  const SECURITIES_CREDS = { ...CREDS, options: { fetchSecurities: true } };
+  const EXECUTIONS = { Account: { Execution: [], PageState: null } };
+  const sessionTimeout = () =>
+    Object.assign(new Error('The mytrade SPA made no API call'), {
+      name: 'MytradeSessionTimeoutError',
+    });
+
+  async function run(
+    transactionsResult: unknown,
+    securitiesInfoResult: unknown = { data: null, isValid: true, errors: null },
+  ) {
+    // An Error is thrown by the fetch rather than returned.
+    const mock = (result: unknown) =>
+      result instanceof Error ? vi.fn().mockRejectedValue(result) : vi.fn().mockResolvedValue(result);
+    const scraper = makeScraper({
+      getSecuritiesInfo: mock(securitiesInfoResult),
+      getSecuritiesTransactions: mock(transactionsResult),
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(scraper),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    return scrapePoalim(SECURITIES_CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+  }
+
+  it.each([
+    ['a network failure', new Error('net::ERR_CONNECTION_RESET')],
+    ['a mytrade session that would not start', sessionTimeout()],
+  ])('skips, warning that nothing was uploaded, when the fetch throws %s', async (_label, error) => {
+    const result = await run(error);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesTransactionsWarning).toBe(
+      `Poalim securities transactions could not be fetched for account 600-100000 and were not uploaded: ${error.message}`,
+    );
+    expect(result[0].ils).not.toBeNull();
+  });
+
+  it('keeps the bank transactions when both securities calls fail to start a session', async () => {
+    const result = await run(sessionTimeout(), sessionTimeout());
+
+    expect(result).toHaveLength(1);
+    expect(result[0].ils).not.toBeNull();
+    expect(result[0].securitiesInfo).toBeNull();
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesInfoWarning).toMatch(/^Poalim securities info could not be fetched/);
+    expect(result[0].securitiesTransactionsWarning).toMatch(
+      /^Poalim securities transactions could not be fetched/,
+    );
+  });
+
+  it('still fails the scrape when the browser is gone', async () => {
+    const gone = Object.assign(new Error('Target page, context or browser has been closed'), {
+      name: 'TargetClosedError',
+    });
+    await expect(run(gone)).rejects.toThrow('has been closed');
+  });
+
+  it('skips a response that failed validation, uploading none of it, and goes on', async () => {
+    // An error body comes back as the data, flagged invalid: it must not upload.
+    const result = await run({
+      data: { Exception: { '-ExceptionType': 'SomeException' } },
+      isValid: false,
+      errors: 'Poalim mytrade error (SomeException): demo',
+    });
+
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesTransactionsWarning).toBe(
+      'Poalim securities transactions could not be read for account 600-100000 and were not uploaded: Poalim mytrade error (SomeException): demo',
+    );
+    expect(result[0].ils).not.toBeNull();
+  });
+
+  it('uploads a truncated window, saying so', async () => {
+    const truncated = 'Paging stopped early; a later run fetches the rest.';
+    const result = await run({ data: EXECUTIONS, isValid: true, truncated });
+
+    expect(result[0].securitiesTransactions).toEqual(EXECUTIONS);
+    expect(result[0].securitiesTransactionsWarning).toBe(truncated);
+  });
+
+  it('has no warning when the range had no executions', async () => {
+    const result = await run({ data: null, isValid: true });
+
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0]).not.toHaveProperty('securitiesTransactionsWarning');
+  });
+});

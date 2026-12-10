@@ -72,9 +72,10 @@ const toNumber = (value: string | null): number => {
 /**
  * The holding a security's ingested executions add up to, plus what was paid for it.
  *
- * Derived, not reported: the bank's own balances are not ingested. Corporate actions that
- * change the unit count without an execution row (a split, say) are therefore invisible, and a
- * history that starts mid-life starts from zero — hence `historyStartDate`.
+ * Derived, not reported: the bank's own balances are not ingested. A corporate action counts only
+ * as far as the bank books it as an execution row — Poalim books a split as a deposit transfer of
+ * the new units, so the quantity follows it, while `averageCost` stays per unit bought. A history
+ * that starts mid-life starts from zero — hence `historyStartDate`.
  */
 export function calculateSecurityPosition(
   executions: readonly PositionExecution[],
