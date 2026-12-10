@@ -250,6 +250,7 @@ import migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules from '
 import migration_2026_12_12T12_00_00_one_business_start_date from './actions/2026-12-12T12-00-00.one-business-start-date.js';
 import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from './actions/2026-12-12T18-00-00.business-address-suggestion-dismissals.js';
 import migration_2026_12_13T10_00_00_tax_incentive_regimes_form_973 from './actions/2026-12-13T10-00-00.tax-incentive-regimes-form-973.js';
+import migration_2026_12_13T11_00_00_report_973_profiles from './actions/2026-12-13T11-00-00.report-973-profiles.js';
 import migration_2026_12_13T12_00_00_documents_allocation_status_function from './actions/2026-12-13T12-00-00.documents-allocation-status-function.js';
 import { runMigrations } from './pg-migrator.js';
 
@@ -506,6 +507,7 @@ export const MIGRATIONS = [
   migration_2026_12_12T18_00_00_business_address_suggestion_dismissals,
   migration_2026_12_13T12_00_00_documents_allocation_status_function,
   migration_2026_12_13T10_00_00_tax_incentive_regimes_form_973,
+  migration_2026_12_13T11_00_00_report_973_profiles,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

@@ -263,8 +263,10 @@ and below), and on `main` once the stack is merged.
 19. Optional: split annual-audit step 15 into two gated steps.
 20. Optional: a shared `ReportIssue` interface.
 
-The `packages/server/CLAUDE.md` module list now includes `tax-incentives`. Add `report-973` in PR 7.
-`report-1214`, `annual-audit`, `onboarding` and `foreign-securities` are still missing from it.
+PR 7 updates the `packages/server/CLAUDE.md` module list: it adds `report-973`, together with the
+modules that were missing from it (`report-1214`, `annual-audit`, `onboarding`,
+`foreign-securities`, `price-indexes`, `provider-credentials`, `scraper-ingestion`). The heading
+carries no count any more, so it cannot drift again.
 
 ## 10. Testing
 
