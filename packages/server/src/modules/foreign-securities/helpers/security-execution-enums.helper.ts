@@ -125,8 +125,9 @@ export const paymentTypeToRaw = invert(PAYMENT_TYPES);
  * dividend income at their value, and costing that value in the FIFO cost basis.
  *
  * Only this kind of distribution is booked. A bonus issue or a split of the same company is not
- * income — it spreads the cost of the existing holding over more units — and none has been seen
- * yet, so it is left to be handled when one is.
+ * income — it spreads the cost of the existing holding over more units. The bank books a split as
+ * a deposit transfer rather than a distribution (see `isUnitRestatementCandidate`); a bonus issue
+ * filed as a distribution has not been seen yet, so it is left to be handled when one is.
  */
 export function isDividendInKindDistribution(execution: {
   trade_type: string;
@@ -135,6 +136,47 @@ export function isDividendInKindDistribution(execution: {
   return (
     tryToSecurityTradeType(execution.trade_type) === SecurityTradeType.StockDistribution &&
     execution.payment_type === paymentTypeToRaw[SecurityPaymentType.DividendInKind]
+  );
+}
+
+/**
+ * The payment types the bank puts on a corporate action that restates a holding's unit count. The
+ * labels name a consolidation, yet the bank uses them for a forward split too, booked as an
+ * unpaired `העברה לזכות הפקדון` credit at price 0 under corporate events.
+ */
+const UNIT_RESTATEMENT_PAYMENT_TYPES: ReadonlySet<string> = new Set([
+  paymentTypeToRaw[SecurityPaymentType.ShareConsolidation],
+  paymentTypeToRaw[SecurityPaymentType.ConsolidationOrCapitalReduction],
+]);
+
+/**
+ * Whether a one-sided deposit transfer reads, from the row alone, like the bank restating the
+ * holding's unit count in place (a split, a bonus issue, a reverse split) rather than units moving
+ * in or out. The row has to say so on every count:
+ * - it is filed under `תשלומים ואירועי חברה` with a consolidation payment type, where a transfer
+ *   between accounts carries no payment type (and is usually filed under `העברות`);
+ * - its trade price is reported, and is zero: no value changed hands. A consolidation into another
+ *   security credits the new one at a price.
+ *
+ * Not enough by itself: the units must also fit the holding they restate (a whole multiple of it
+ * on a credit, all but a whole fraction of it on a debit), which only the caller can check.
+ */
+export function isUnitRestatementCandidate(execution: {
+  trade_type: string;
+  transaction_type: string;
+  payment_type: string | null;
+  trade_price: string | null;
+}): boolean {
+  const tradeType = tryToSecurityTradeType(execution.trade_type);
+  return (
+    (tradeType === SecurityTradeType.TransferIn || tradeType === SecurityTradeType.TransferOut) &&
+    execution.transaction_type ===
+      transactionTypeToRaw[SecurityTransactionType.PaymentsAndCorporateActions] &&
+    execution.payment_type != null &&
+    UNIT_RESTATEMENT_PAYMENT_TYPES.has(execution.payment_type) &&
+    execution.trade_price != null &&
+    execution.trade_price.trim() !== '' &&
+    Number(execution.trade_price) === 0
   );
 }
 
