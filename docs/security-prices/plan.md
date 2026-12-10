@@ -235,6 +235,9 @@ AI agents.
   every foreign split. A split it left alone, with prices stored from before it, would match no
   restatement and be multiplied wrongly. A live run over a real split will show whether that
   happens.
+- **Account totals in the account view are not modelled.** The holdings rows are validated strictly,
+  but the account-level and position-level fields around them are not listed yet, so changes there
+  are not reported. A capture of the response's field names will settle it.
 - **Reverse splits** (units taken out) are not detected yet; their prices are left as stored.
 - **Limits of matching splits to restatements,** each needing an unusual sequence of events:
   - a one-off correction whose ratio happens to be within 2% of an upcoming split's ratio claims
