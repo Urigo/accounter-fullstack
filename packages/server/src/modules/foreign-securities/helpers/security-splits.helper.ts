@@ -3,6 +3,7 @@ import { instantToTimelessDate } from '../../../shared/helpers/tenant-timezone.j
 import {
   addDaysToTimelessDate,
   compareTimelessDates,
+  differenceInTimelessDays,
 } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { SecurityExecutionRow } from '../types.js';
@@ -31,28 +32,33 @@ import { calculateSecurityPosition } from './security-position.helper.js';
  * as a split would rescale every earlier price by 1/N.
  *
  * Detection is strict, because a wrong ratio silently rescales every earlier price. A candidate is
- * dropped, and the split not used, when:
+ * not a split at all when:
  * - a transfer out of the same units from another of the owner's accounts pairs with it: a holding
  *   moving between accounts (`TRANSFER_PAIRING_WINDOW_DAYS`, as the FIFO cost basis pairs them);
  * - the account held nothing of the security before the booking date;
- * - the units are not a whole multiple of what the account held;
  * - the same account has a corporate-event transfer out of the security on that date too, which
- *   reads as an exchange of units rather than a split;
- * - the accounts that booked a split of the same security close together disagree on the ratio,
- *   or one account booked twice.
+ *   reads as an exchange of units rather than a split.
  *
  * Accounts that book the same split on different days, each within `SPLIT_BOOKING_WINDOW_DAYS` of
  * the latest booking before it and at the same ratio, give one split, dated at the earliest
  * booking. Each account's own booking date is kept too: until it, that account still holds the
  * units from before the split.
  *
+ * A booking that is a split, but whose ratio cannot be read for certain, is rejected
+ * (`RejectedSplit`), not dropped: the units of some account are not a whole multiple of what it
+ * held (a 3-for-2 split, a bonus issue, a read thrown off by a trade), the accounts of one event
+ * disagree on the ratio, or one account booked twice in it. Valuation treats it as a split of
+ * unknown ratio, so nothing that depends on it is confirmed.
+ *
  * The ratio is (held + new) ÷ held, where held is the units on the day the split took effect.
  * Units bought or sold between that day and the booking are on the basis after the split, so the
  * units held at the booking may not give a whole multiple. Then the units held before each change
  * of the holding in the `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking are tried, latest first,
- * and the first that gives a whole multiple is taken. The split is used, but that account's values
- * from the change to its booking are not exact (`SplitBooking.unitsUncertainFrom`). The cost basis
- * does not read splits, so it is not affected.
+ * and the first that gives a whole multiple is taken. A trade in that window makes the account's
+ * read ambiguous even when it comes out whole: its values from the earliest such trade to its
+ * booking are not exact (`SplitBooking.unitsUncertainFrom`), and the ratio counts only when an
+ * account with no such trade reads it too (`SecuritySplit.ratioReadCleanly`), or the price history
+ * confirms it. The cost basis does not read splits, so it is not affected.
  */
 
 /** What split detection reads of an execution */
@@ -70,6 +76,13 @@ export type SecuritySplit = {
   executionIds: string[];
   /** Each account's own booking of the split */
   bookings: SplitBooking[];
+  /**
+   * Whether an account with no trade of the security in the `SPLIT_EFFECTIVE_WINDOW_DAYS` before
+   * its booking read the ratio (every account of the split reads the same one). When not, the
+   * ratio is ambiguous: it counts only once the price history confirms it, by a matching
+   * restatement or a Tel Aviv effective day.
+   */
+  ratioReadCleanly: boolean;
 };
 
 /** One account's booking of a split: from this date on, that account holds the units after it */
@@ -78,12 +91,29 @@ export type SplitBooking = {
   accountKey: string;
   date: TimelessDateString;
   /**
-   * When the ratio was read off the units held before a change of the holding shortly before the
-   * booking (units traded between the split taking effect and its booking), the date of that
-   * change: from it to the booking the account's units mix both bases, so its value is not exact.
-   * Null otherwise.
+   * The earliest trade of the security in the account in the `SPLIT_EFFECTIVE_WINDOW_DAYS` before
+   * the booking: units traded between the split taking effect and its booking, so from it to the
+   * booking the account's units may mix both bases and its value is not exact. Null when it traded
+   * none.
    */
   unitsUncertainFrom: TimelessDateString | null;
+};
+
+/** Why a booking that is a split was rejected: its ratio cannot be read for certain */
+export type RejectedSplitReason = 'NOT_WHOLE_MULTIPLE' | 'RATIOS_DISAGREE' | 'BOOKED_TWICE';
+
+/**
+ * A split the executions record, whose ratio cannot be read for certain (see
+ * `RejectedSplitReason`). Valuation treats it as a split of unknown ratio.
+ */
+export type RejectedSplit = {
+  securityKey: string;
+  /** The earliest booking */
+  date: TimelessDateString;
+  /** Each account's own booking */
+  bookings: { accountKey: string; date: TimelessDateString }[];
+  reason: RejectedSplitReason;
+  executionIds: string[];
 };
 
 /**
@@ -123,7 +153,8 @@ type AccountSplit = {
   securityKey: string;
   accountKey: string;
   date: TimelessDateString;
-  ratio: number;
+  /** Null when no holding gives a whole multiple */
+  ratio: number | null;
   executionIds: string[];
   unitsUncertainFrom: TimelessDateString | null;
 };
@@ -224,18 +255,15 @@ function accountRatio(held: number, units: number): number | null {
 /**
  * The ratio an account's booking of `units` new units on `bookingDate` implies: off the units held
  * at the booking, or else off the units held before each change of the holding in the
- * `SPLIT_EFFECTIVE_WINDOW_DAYS` before it, latest first, with the date of the change taken. Null
- * when none gives a whole multiple.
+ * `SPLIT_EFFECTIVE_WINDOW_DAYS` before it, latest first. Its ratio is null when none gives a whole
+ * multiple. `unitsUncertainFrom` is the earliest change in the window, whichever holding gave the
+ * ratio. Null when the account held nothing at any of those points: not a split of a holding.
  */
 function readAccountRatio(
   accountExecutions: readonly SplitExecution[],
   bookingDate: TimelessDateString,
   units: number,
-): { ratio: number; unitsUncertainFrom: TimelessDateString | null } | null {
-  const atBooking = accountRatio(unitsHeldBefore(accountExecutions, bookingDate), units);
-  if (atBooking != null) {
-    return { ratio: atBooking, unitsUncertainFrom: null };
-  }
+): { ratio: number | null; unitsUncertainFrom: TimelessDateString | null } | null {
   const windowStart = addDaysToTimelessDate(bookingDate, -SPLIT_EFFECTIVE_WINDOW_DAYS);
   const changeDates = [
     ...new Set(
@@ -249,13 +277,20 @@ function readAccountRatio(
         .map(execution => execution.trade_date),
     ),
   ].sort((a, b) => compareTimelessDates(b, a));
-  for (const changeDate of changeDates) {
-    const ratio = accountRatio(unitsHeldBefore(accountExecutions, changeDate), units);
+  const unitsUncertainFrom = changeDates.at(-1) ?? null;
+  const holdings = [bookingDate, ...changeDates].map(date =>
+    unitsHeldBefore(accountExecutions, date),
+  );
+  if (holdings.every(held => held <= UNITS_EPSILON)) {
+    return null;
+  }
+  for (const held of holdings) {
+    const ratio = accountRatio(held, units);
     if (ratio != null) {
-      return { ratio, unitsUncertainFrom: changeDate };
+      return { ratio, unitsUncertainFrom };
     }
   }
-  return null;
+  return { ratio: null, unitsUncertainFrom };
 }
 
 const sameRatio = (a: number, b: number) => Math.abs(a - b) <= RATIO_EPSILON * Math.max(a, b);
@@ -307,12 +342,15 @@ function detectKeySplits(securityKey: string, executions: readonly SplitExecutio
   return mergeAccountSplits(accountSplits);
 }
 
+/** A split and the splits rejected, as detection returns them */
+export type SplitDetection = { splits: SecuritySplit[]; rejected: RejectedSplit[] };
+
 /**
  * The accounts' bookings of one split as one split. A booking within `SPLIT_BOOKING_WINDOW_DAYS`
- * of the latest booking before it is the same event; if the event's ratios disagree, or one
- * account booked twice, it is dropped.
+ * of the latest booking before it is the same event. The event is rejected when an account's ratio
+ * is not a whole multiple, when the ratios disagree, or when one account booked twice.
  */
-function mergeAccountSplits(accountSplits: AccountSplit[]): SecuritySplit[] {
+function mergeAccountSplits(accountSplits: AccountSplit[]): SplitDetection {
   const sorted = [...accountSplits].sort(
     (a, b) => compareTimelessDates(a.date, b.date) || a.accountKey.localeCompare(b.accountKey),
   );
@@ -335,39 +373,55 @@ function mergeAccountSplits(accountSplits: AccountSplit[]): SecuritySplit[] {
     }
   }
 
-  const splits: SecuritySplit[] = [];
+  const detection: SplitDetection = { splits: [], rejected: [] };
   for (const event of events) {
     const [first] = event;
+    const reject = (reason: RejectedSplitReason) =>
+      detection.rejected.push({
+        securityKey: first.securityKey,
+        date: first.date,
+        bookings: event.map(split => ({ accountKey: split.accountKey, date: split.date })),
+        reason,
+        executionIds: event.flatMap(split => split.executionIds),
+      });
     const accounts = new Set(event.map(split => split.accountKey));
     if (accounts.size !== event.length) {
       // the same account booked twice in the event: no way to tell one split from two
+      reject('BOOKED_TWICE');
       continue;
     }
-    if (!event.every(split => sameRatio(split.ratio, first.ratio))) {
+    const { ratio } = first;
+    if (ratio == null || event.some(split => split.ratio == null)) {
+      reject('NOT_WHOLE_MULTIPLE');
       continue;
     }
-    splits.push({
+    if (!event.every(split => split.ratio != null && sameRatio(split.ratio, ratio))) {
+      reject('RATIOS_DISAGREE');
+      continue;
+    }
+    detection.splits.push({
       securityKey: first.securityKey,
       date: first.date,
-      ratio: first.ratio,
+      ratio,
       executionIds: event.flatMap(split => split.executionIds),
       bookings: event.map(split => ({
         accountKey: split.accountKey,
         date: split.date,
         unitsUncertainFrom: split.unitsUncertainFrom,
       })),
+      ratioReadCleanly: event.some(split => split.unitsUncertainFrom == null),
     });
   }
-  return splits;
+  return detection;
 }
 
 /**
- * Every split the owner's executions record, oldest first. Pass one owner's executions of one
- * security business (every key and every account): a split is detected per key, and an account's
- * holding is replayed from its own executions. Cancelled executions and their cancellations are
- * left out.
+ * Every split the owner's executions record, oldest first, and the splits rejected because their
+ * ratio cannot be read for certain. Pass one owner's executions of one security business (every
+ * key and every account): a split is detected per key, and an account's holding is replayed from
+ * its own executions. Cancelled executions and their cancellations are left out.
  */
-export function detectSecuritySplits(executions: readonly SplitExecution[]): SecuritySplit[] {
+export function detectSecuritySplitEvents(executions: readonly SplitExecution[]): SplitDetection {
   const { live } = pairCancellations(executions);
 
   const byKey = new Map<string, SplitExecution[]>();
@@ -380,18 +434,27 @@ export function detectSecuritySplits(executions: readonly SplitExecution[]): Sec
     }
   }
 
-  return [...byKey]
-    .flatMap(([securityKey, keyExecutions]) =>
-      detectKeySplits(
-        securityKey,
-        [...keyExecutions].sort(
-          (a, b) => compareTimelessDates(a.trade_date, b.trade_date) || a.id.localeCompare(b.id),
-        ),
+  const perKey = [...byKey].map(([securityKey, keyExecutions]) =>
+    detectKeySplits(
+      securityKey,
+      [...keyExecutions].sort(
+        (a, b) => compareTimelessDates(a.trade_date, b.trade_date) || a.id.localeCompare(b.id),
       ),
-    )
-    .sort(
-      (a, b) => compareTimelessDates(a.date, b.date) || a.securityKey.localeCompare(b.securityKey),
-    );
+    ),
+  );
+  const byDateThenKey = (
+    a: { date: TimelessDateString; securityKey: string },
+    b: { date: TimelessDateString; securityKey: string },
+  ) => compareTimelessDates(a.date, b.date) || a.securityKey.localeCompare(b.securityKey);
+  return {
+    splits: perKey.flatMap(detection => detection.splits).sort(byDateThenKey),
+    rejected: perKey.flatMap(detection => detection.rejected).sort(byDateThenKey),
+  };
+}
+
+/** The splits of `detectSecuritySplitEvents`, without the rejected ones */
+export function detectSecuritySplits(executions: readonly SplitExecution[]): SecuritySplit[] {
+  return detectSecuritySplitEvents(executions).splits;
 }
 
 /**
@@ -475,9 +538,82 @@ export type KeySplitAdjustments = {
    * changed date of one is unconfirmed.
    */
   unexplainedRestatements: PriceRestatement[];
+  /** Splits of unknown ratio that the key's prices or its holdings cross (see `UnresolvedSplit`) */
+  unresolvedSplits: UnresolvedSplit[];
   /** The zone a write's instant is read as a date in */
   timeZone?: string;
 };
+
+/** Why a split is of unknown ratio for valuation */
+export type UnresolvedSplitReason =
+  | RejectedSplitReason
+  /** Read off a holding traded in the lag, and not confirmed by the price history */
+  | 'RATIO_NOT_CONFIRMED'
+  /** Booked under another Poalim key of the same security */
+  | 'OTHER_KEY';
+
+/**
+ * A split whose ratio is not known for certain, or that was booked under another key. Nothing is
+ * converted for it: a value is confirmed only where the price and the account's units are known
+ * to be on the same side of it. A price is after it from its earliest booking, before it until
+ * `priceBasisUnknownFrom`, and on no known basis between.
+ */
+export type UnresolvedSplit = {
+  securityKey: string;
+  /** The earliest booking */
+  date: TimelessDateString;
+  /** Each account's own booking: until it, that account holds the units before the split */
+  bookings: { accountKey: string; date: TimelessDateString }[];
+  reason: UnresolvedSplitReason;
+  /**
+   * From when a price before the booking is on no known basis: the start of the
+   * `SPLIT_EFFECTIVE_WINDOW_DAYS` before it for a real (Tel Aviv) price; null, from the first
+   * price on, where the bank may have rewritten the history
+   */
+  priceBasisUnknownFrom: TimelessDateString | null;
+};
+
+type UnresolvableSplit = Pick<SecuritySplit, 'securityKey' | 'date'> & {
+  bookings: readonly { accountKey: string; date: TimelessDateString }[];
+};
+
+/**
+ * The unresolved splits of a key's plan: its own rejected splits and those whose ratio was not
+ * confirmed, and every split and rejected split booked under another key of the security
+ * (`OTHER_KEY`), as for a key whose market is unknown.
+ */
+function unresolvedSplitsOf(params: {
+  securityKey: string;
+  basis: SplitPriceBasis;
+  unconfirmedRatios: readonly UnresolvableSplit[];
+  splits: readonly SecuritySplit[];
+  rejected: readonly RejectedSplit[];
+}): UnresolvedSplit[] {
+  const { securityKey, basis } = params;
+  const unknownFrom = (date: TimelessDateString, ownKey: boolean) =>
+    ownKey && basis === 'TEL_AVIV'
+      ? addDaysToTimelessDate(date, -SPLIT_EFFECTIVE_WINDOW_DAYS)
+      : null;
+  const of = (split: UnresolvableSplit, reason: UnresolvedSplitReason): UnresolvedSplit => {
+    const ownKey = split.securityKey === securityKey;
+    return {
+      securityKey: split.securityKey,
+      date: split.date,
+      bookings: split.bookings.map(({ accountKey, date }) => ({ accountKey, date })),
+      reason: ownKey ? reason : 'OTHER_KEY',
+      priceBasisUnknownFrom: unknownFrom(split.date, ownKey),
+    };
+  };
+  return [
+    ...params.unconfirmedRatios
+      .filter(split => split.securityKey === securityKey)
+      .map(split => of(split, 'RATIO_NOT_CONFIRMED')),
+    ...params.rejected.map(rejected => of(rejected, rejected.reason)),
+    ...params.splits
+      .filter(split => split.securityKey !== securityKey)
+      .map(split => of(split, 'OTHER_KEY')),
+  ].sort((a, b) => compareTimelessDates(a.date, b.date));
+}
 
 /**
  * A restatement matches splits whose ratios multiply to within this share of 1 ÷ its ratio. Loose
@@ -626,10 +762,18 @@ const canRelate = (
  * split, say) leaves every stored HISTORY price dated on or before its last changed date
  * unconfirmed (`unexplainedRestatements`). A one-off correction by the bank, which moves prices by
  * less, plays no part in valuation.
+ *
+ * A split whose ratio was read off a holding traded in the lag (`ratioReadCleanly` false) counts
+ * only when a restatement matched it, on time or late. Otherwise it is unresolved, like a rejected
+ * split and a split booked under another key: every price before its booking is unconfirmed
+ * (`unresolvedSplits`).
  */
 export function planSplitAdjustments(params: {
   securityKey: string;
+  /** The security's splits, of every key: those of other keys are unresolved (`OTHER_KEY`) */
   splits: readonly SecuritySplit[];
+  /** The security's rejected splits, of every key */
+  rejected?: readonly RejectedSplit[];
   restatements: readonly PriceRestatement[];
   /** When the key's latest HISTORY price was written; null when it has none */
   latestHistoryWrittenAt: Date | null;
@@ -715,39 +859,53 @@ export function planSplitAdjustments(params: {
     .filter(isSplitLike)
     .map(restatement => detectedOn(restatement, timeZone));
 
+  const adjustments = splits.map((split, index): SplitAdjustment => {
+    const restatement = matched[index];
+    const lateRewrite = late[index];
+    const conflictingRestatement = conflicting[index];
+    const scrapedSince =
+      latestHistoryWrittenOn != null &&
+      compareTimelessDates(latestHistoryWrittenOn, split.date) >= 0;
+    const unmatchedRewriteSince = unmatchedSplitLikeDetections.some(
+      detected => compareTimelessDates(detected, split.date) >= 0,
+    );
+    // The bank's rewrite stops at the last day before the run's first split took effect. When a
+    // run spans several splits, when each later one took effect is not known.
+    const firstOfRun = restatement != null && (index === 0 || matched[index - 1] !== restatement);
+    return {
+      ...split,
+      restatement,
+      lateRewrite,
+      conflictingRestatement,
+      confirmed:
+        restatement != null ||
+        (lateRewrite == null &&
+          conflictingRestatement == null &&
+          scrapedSince &&
+          !unmatchedRewriteSince),
+      effectiveDate:
+        firstOfRun && restatement.lastChangedDate != null
+          ? addDaysToTimelessDate(restatement.lastChangedDate, 1)
+          : null,
+    };
+  });
+  // A ratio read off a holding traded in the lag counts only when a restatement confirms it
+  const ratioConfirmed = (adjustment: SplitAdjustment) =>
+    adjustment.ratioReadCleanly || adjustment.restatement != null || adjustment.lateRewrite != null;
+
   return {
     securityKey,
     basis: 'FOREIGN',
-    splits: splits.map((split, index) => {
-      const restatement = matched[index];
-      const lateRewrite = late[index];
-      const conflictingRestatement = conflicting[index];
-      const scrapedSince =
-        latestHistoryWrittenOn != null &&
-        compareTimelessDates(latestHistoryWrittenOn, split.date) >= 0;
-      const unmatchedRewriteSince = unmatchedSplitLikeDetections.some(
-        detected => compareTimelessDates(detected, split.date) >= 0,
-      );
-      return {
-        ...split,
-        restatement,
-        lateRewrite,
-        conflictingRestatement,
-        confirmed:
-          restatement != null ||
-          (lateRewrite == null &&
-            conflictingRestatement == null &&
-            scrapedSince &&
-            !unmatchedRewriteSince),
-        // the bank's rewrite stops at the last day before the split took effect
-        effectiveDate:
-          restatement?.lastChangedDate == null
-            ? null
-            : addDaysToTimelessDate(restatement.lastChangedDate, 1),
-      };
-    }),
+    splits: adjustments.filter(ratioConfirmed),
     restatementOrder: new Map(restatements.map((restatement, index) => [restatement.id, index])),
     unexplainedRestatements: leftAfterLate.filter(isUnexplainedRewrite),
+    unresolvedSplits: unresolvedSplitsOf({
+      securityKey,
+      basis: 'FOREIGN',
+      unconfirmedRatios: adjustments.filter(adjustment => !ratioConfirmed(adjustment)),
+      splits: params.splits,
+      rejected: params.rejected ?? [],
+    }),
     timeZone,
   };
 }
@@ -759,10 +917,21 @@ export type SplitClose = { date: TimelessDateString; closePrice: number };
 export const SPLIT_EFFECTIVE_CHANGE_TOLERANCE = 0.1;
 
 /**
+ * At most this many calendar days between a close and the close its change is measured from:
+ * enough for a weekend and a holiday, not for a gap in the stored history
+ */
+export const SPLIT_EFFECTIVE_PREVIOUS_CLOSE_DAYS = 7;
+
+/**
  * The day a split of a Tel Aviv security took effect, read off its closes: of the closes dated in
  * the `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking, the one whose change from the stored close
  * before it is closest to 1 ÷ the ratio, within `SPLIT_EFFECTIVE_CHANGE_TOLERANCE` of it. Null when
  * none qualifies, or two qualify equally.
+ *
+ * Only the split's own closes are read, from twice the window before the booking: the close a
+ * change is measured from is in them, and at most `SPLIT_EFFECTIVE_PREVIOUS_CLOSE_DAYS` before the
+ * close tested. A day after a gap in the stored history cannot be the effective day, so a close of
+ * another split's window is never compared with.
  */
 export function findSplitEffectiveDate(
   split: Pick<SecuritySplit, 'date' | 'ratio'>,
@@ -770,15 +939,22 @@ export function findSplitEffectiveDate(
 ): TimelessDateString | null {
   const target = 1 / split.ratio;
   const windowStart = addDaysToTimelessDate(split.date, -SPLIT_EFFECTIVE_WINDOW_DAYS);
-  const sorted = [...closes].sort((a, b) => compareTimelessDates(a.date, b.date));
+  const readFrom = addDaysToTimelessDate(split.date, -2 * SPLIT_EFFECTIVE_WINDOW_DAYS);
+  const sorted = closes
+    .filter(
+      close =>
+        compareTimelessDates(close.date, readFrom) >= 0 &&
+        compareTimelessDates(close.date, split.date) < 0,
+    )
+    .sort((a, b) => compareTimelessDates(a.date, b.date));
   let best: { date: TimelessDateString; distance: number } | null = null;
   let tied = false;
   for (let index = 1; index < sorted.length; index++) {
     const { date, closePrice } = sorted[index];
-    const previous = sorted[index - 1].closePrice;
+    const { date: previousDate, closePrice: previous } = sorted[index - 1];
     if (
       compareTimelessDates(date, windowStart) < 0 ||
-      compareTimelessDates(date, split.date) >= 0 ||
+      differenceInTimelessDays(date, previousDate) > SPLIT_EFFECTIVE_PREVIOUS_CLOSE_DAYS ||
       !Number.isFinite(previous) ||
       previous <= 0
     ) {
@@ -805,34 +981,51 @@ export function findSplitEffectiveDate(
  * the price after it, while the units derived from executions are still the units before it. Each
  * split's effective day is read off the closes (`findSplitEffectiveDate`), and a price dated from
  * it to the booking is multiplied back by the ratio. When no day qualifies, a price dated in the
- * `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking is unconfirmed.
+ * `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking is unconfirmed, and a split whose ratio was read
+ * off a holding traded in the lag is unresolved (`unresolvedSplits`): its effective day is what
+ * confirms its ratio.
+ *
+ * The bank should not rewrite a Tel Aviv history, but `is_foreign` is inferred: a restatement of
+ * the key that moved prices by more than `UNEXPLAINED_REWRITE_THRESHOLD` leaves its prices up to
+ * its last changed date unconfirmed, as for a foreign key (`unexplainedRestatements`).
  */
 export function planTelAvivSplitAdjustments(params: {
   securityKey: string;
+  /** The security's splits, of every key: those of other keys are unresolved (`OTHER_KEY`) */
   splits: readonly SecuritySplit[];
+  /** The security's rejected splits, of every key */
+  rejected?: readonly RejectedSplit[];
   /** The key's stored HISTORY closes before each split's booking */
   closes: readonly SplitClose[];
+  restatements?: readonly PriceRestatement[];
 }): KeySplitAdjustments {
   const { securityKey, closes } = params;
+  const adjustments = ownSplits(params.splits, securityKey).map((split): SplitAdjustment => {
+    const effectiveDate = findSplitEffectiveDate(split, closes);
+    return {
+      ...split,
+      restatement: null,
+      lateRewrite: null,
+      conflictingRestatement: null,
+      confirmed: effectiveDate != null,
+      effectiveDate,
+    };
+  });
+  const ratioConfirmed = (adjustment: SplitAdjustment) =>
+    adjustment.ratioReadCleanly || adjustment.effectiveDate != null;
   return {
     securityKey,
     basis: 'TEL_AVIV',
-    splits: params.splits
-      .filter(split => split.securityKey === securityKey)
-      .sort((a, b) => compareTimelessDates(a.date, b.date))
-      .map(split => {
-        const effectiveDate = findSplitEffectiveDate(split, closes);
-        return {
-          ...split,
-          restatement: null,
-          lateRewrite: null,
-          conflictingRestatement: null,
-          confirmed: effectiveDate != null,
-          effectiveDate,
-        };
-      }),
+    splits: adjustments.filter(ratioConfirmed),
     restatementOrder: new Map(),
-    unexplainedRestatements: [],
+    unexplainedRestatements: unexplainedOf(params.restatements, securityKey),
+    unresolvedSplits: unresolvedSplitsOf({
+      securityKey,
+      basis: 'TEL_AVIV',
+      unconfirmedRatios: adjustments.filter(adjustment => !ratioConfirmed(adjustment)),
+      splits: params.splits,
+      rejected: params.rejected ?? [],
+    }),
   };
 }
 
@@ -840,31 +1033,57 @@ export function planTelAvivSplitAdjustments(params: {
  * How the stored prices of a Poalim key the bank does not say is foreign or Tel Aviv relate to its
  * splits: not known. A price dated before a split's booking is left unmultiplied and unconfirmed
  * (whether the bank rewrote it, or it is real, is not known); a price from the booking on is after
- * the split, as for any key.
+ * the split, as for any key. A split whose ratio was read off a holding traded in the lag is
+ * unresolved, and a restatement that moved prices by more than `UNEXPLAINED_REWRITE_THRESHOLD`
+ * leaves the prices up to its last changed date unconfirmed: the key may well be foreign.
  */
 export function planUnknownSplitAdjustments(params: {
   securityKey: string;
+  /** The security's splits, of every key: those of other keys are unresolved (`OTHER_KEY`) */
   splits: readonly SecuritySplit[];
+  /** The security's rejected splits, of every key */
+  rejected?: readonly RejectedSplit[];
+  restatements?: readonly PriceRestatement[];
 }): KeySplitAdjustments {
   const { securityKey } = params;
+  const adjustments = ownSplits(params.splits, securityKey).map((split): SplitAdjustment => ({
+    ...split,
+    restatement: null,
+    lateRewrite: null,
+    conflictingRestatement: null,
+    confirmed: false,
+    effectiveDate: null,
+  }));
   return {
     securityKey,
     basis: 'UNKNOWN',
-    splits: params.splits
-      .filter(split => split.securityKey === securityKey)
-      .sort((a, b) => compareTimelessDates(a.date, b.date))
-      .map(split => ({
-        ...split,
-        restatement: null,
-        lateRewrite: null,
-        conflictingRestatement: null,
-        confirmed: false,
-        effectiveDate: null,
-      })),
+    splits: adjustments.filter(adjustment => adjustment.ratioReadCleanly),
     restatementOrder: new Map(),
-    unexplainedRestatements: [],
+    unexplainedRestatements: unexplainedOf(params.restatements, securityKey),
+    unresolvedSplits: unresolvedSplitsOf({
+      securityKey,
+      basis: 'UNKNOWN',
+      unconfirmedRatios: adjustments.filter(adjustment => !adjustment.ratioReadCleanly),
+      splits: params.splits,
+      rejected: params.rejected ?? [],
+    }),
   };
 }
+
+/** A key's own splits, oldest first */
+const ownSplits = (splits: readonly SecuritySplit[], securityKey: string) =>
+  splits
+    .filter(split => split.securityKey === securityKey)
+    .sort((a, b) => compareTimelessDates(a.date, b.date));
+
+/** A key's restatements that rewrote its history for something no split explains */
+const unexplainedOf = (
+  restatements: readonly PriceRestatement[] | undefined,
+  securityKey: string,
+) =>
+  (restatements ?? [])
+    .filter(restatement => restatement.securityKey === securityKey)
+    .filter(isUnexplainedRewrite);
 
 /** Whether a row was written under `restatement` or one detected after it */
 function writtenUnderOrAfter(
@@ -923,7 +1142,13 @@ function isAdjustedFor(
 }
 
 /** The date an account counts a split from: its own booking, or the split's when it booked none */
-function bookingDateOf(split: SecuritySplit, accountKey: string | undefined): TimelessDateString {
+function bookingDateOf(
+  split: {
+    date: TimelessDateString;
+    bookings: readonly { accountKey: string; date: TimelessDateString }[];
+  },
+  accountKey: string | undefined,
+): TimelessDateString {
   if (accountKey == null) {
     return split.date;
   }
@@ -937,8 +1162,8 @@ function bookingDateOf(split: SecuritySplit, accountKey: string | undefined): Ti
  *
  * - A real price (every Tel Aviv price, and a LAST_KNOWN one, which the bank never rewrites) is
  *   after the split from the day it took effect (`SplitAdjustment.effectiveDate`). Without that
- *   day, a foreign LAST_KNOWN price is from before the split, and a Tel Aviv price in the
- *   `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking is not known.
+ *   day, a real price in the `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking is not known (the
+ *   split may already have taken effect), and an older one is from before the split.
  * - A foreign HISTORY price is on that basis when the bank rewrote it (see `isAdjustedFor`).
  * - Where the key trades is unknown: not known.
  */
@@ -959,9 +1184,24 @@ function isAfterSplit(
   if (split.effectiveDate != null) {
     return compareTimelessDates(price.date, split.effectiveDate) >= 0;
   }
-  if (plan.basis === 'TEL_AVIV') {
-    const windowStart = addDaysToTimelessDate(split.date, -SPLIT_EFFECTIVE_WINDOW_DAYS);
-    return compareTimelessDates(price.date, windowStart) >= 0 ? null : false;
+  const windowStart = addDaysToTimelessDate(split.date, -SPLIT_EFFECTIVE_WINDOW_DAYS);
+  return compareTimelessDates(price.date, windowStart) >= 0 ? null : false;
+}
+
+/**
+ * Whether a stored price is on the basis after a split that is not resolved (see
+ * `UnresolvedSplit`), or null when that is not known: after it from its booking, not known from
+ * `priceBasisUnknownFrom` (or at all, when that is null), before it earlier.
+ */
+function isAfterUnresolvedSplit(split: UnresolvedSplit, price: AdjustablePrice): boolean | null {
+  if (compareTimelessDates(price.date, split.date) >= 0) {
+    return true;
+  }
+  if (
+    split.priceBasisUnknownFrom == null ||
+    compareTimelessDates(price.date, split.priceBasisUnknownFrom) >= 0
+  ) {
+    return null;
   }
   return false;
 }
@@ -1011,8 +1251,12 @@ export type SplitAdjustmentResult = { splitFactor: number; confirmed: boolean };
  * unconfirmed.
  *
  * The result is unconfirmed too while the account's units mix both bases
- * (`SplitBooking.unitsUncertainFrom`; only with an account), and for a HISTORY price dated within
- * what an unexplained rewrite changed (see `unexplainedRestatements`).
+ * (`SplitBooking.unitsUncertainFrom`; only with an account), for a HISTORY price dated within
+ * what an unexplained rewrite changed (see `unexplainedRestatements`), and wherever an unresolved
+ * split (`unresolvedSplits`: a rejected one, one whose ratio is not confirmed, one booked under
+ * another key) lies between the price and the units: the price's side of it is not known, or is
+ * not the side the account's units are on at the valuation date. Such a split never changes the
+ * factor.
  */
 export function adjustPriceForHolding(
   plan: KeySplitAdjustments,
@@ -1041,6 +1285,15 @@ export function adjustPriceForHolding(
       splitFactor /= split.ratio;
     }
   }
+  for (const split of plan.unresolvedSplits) {
+    // the ratio is not known: nothing is converted, and the value is confirmed only where the price
+    // and the account's units are known to be on the same side of the split
+    const priceAfter = isAfterUnresolvedSplit(split, price);
+    const holdingAfter = compareTimelessDates(bookingDateOf(split, accountKey), valuationDate) <= 0;
+    if (priceAfter !== holdingAfter) {
+      confirmed = false;
+    }
+  }
   return { splitFactor, confirmed };
 }
 
@@ -1050,7 +1303,9 @@ export function adjustPriceForHolding(
  *
  * The factor is the product of the ratios of the key's splits booked after the price's date for
  * which the price is on the basis after the split (see `isAfterSplit`). It is not confirmed while
- * that is not known for a split booked after the date; such a split is left out of the factor.
+ * that is not known for a split booked after the date; such a split is left out of the factor. An
+ * unresolved split booked after the date leaves it unconfirmed unless the price is known to be from
+ * before it (see `adjustPriceForHolding`).
  *
  * Splits count from their earliest booking, like the units derived from executions. So a real
  * price from between a split taking effect and its booking (a LAST_KNOWN one, or any Tel Aviv one)

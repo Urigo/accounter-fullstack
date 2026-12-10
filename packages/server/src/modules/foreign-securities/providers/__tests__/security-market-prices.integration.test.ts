@@ -344,8 +344,9 @@ describe('getMarketPrice', () => {
       history.map(price => [price.date, price.splitFactor, price.splitAdjustmentConfirmed]),
     ).toEqual([
       ['2026-06-01', 1, false],
-      // a last known price is real: never multiplied
-      ['2026-06-02', 1, true],
+      // a last known price is real, but in the 14 days before the booking, with no restatement to
+      // say when the split took effect, it may already be the price after it
+      ['2026-06-02', 1, false],
     ]);
   });
 
@@ -649,8 +650,24 @@ describe('getMarketValue', () => {
   });
 
   it('leaves the value unconfirmed from a trade between the split and its booking to the booking', async () => {
-    await storePrice({ date: '2026-06-01', closePrice: 50, fetchedAt: '2026-06-20T00:00:00Z' });
-    await storePrice({ date: '2026-06-08', closePrice: 52, fetchedAt: '2026-06-20T00:00:00Z' });
+    // the bank's rewrite for the split confirms the ratio read off the holding before the trade
+    const rewrite = await storeRestatement({
+      firstDetectedAt: '2026-06-12T00:00:00Z',
+      lastChangedDate: '2026-06-04',
+      impliedRatio: 0.5,
+    });
+    await storePrice({
+      date: '2026-06-01',
+      closePrice: 50,
+      fetchedAt: '2026-06-20T00:00:00Z',
+      basisRestatementId: rewrite,
+    });
+    await storePrice({
+      date: '2026-06-08',
+      closePrice: 52,
+      fetchedAt: '2026-06-20T00:00:00Z',
+      basisRestatementId: rewrite,
+    });
     isForeignByKey.set(KEY_A, true);
     // held 10; 2 bought after the split took effect; +10 booked: still 2 for 1
     ownerExecutions = [buy('2026-01-05', 10), buy('2026-06-05', 2), splitBooking('2026-06-10', 10)];
@@ -668,6 +685,49 @@ describe('getMarketValue', () => {
     // 12 units, mixing both bases: valued as if all from before the split, and unconfirmed
     expect(await valueOn('2026-06-08')).toEqual([12 * 104, false]);
     expect(await valueOn('2026-06-30')).toEqual([22 * 52, true]);
+  });
+
+  it('a booking that is not a whole multiple: values before it unconfirmed, after it confirmed', async () => {
+    await storePrice({ date: '2026-05-01', closePrice: 100, fetchedAt: '2026-05-02T00:00:00Z' });
+    await storePrice({ date: '2026-06-15', closePrice: 70, fetchedAt: '2026-06-16T00:00:00Z' });
+    isForeignByKey.set(KEY_A, true);
+    // held 10; +5 booked: a 3-for-2 split, whose ratio is not read
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 5)];
+    const provider = createProvider();
+
+    const valueOn = async (date: TimelessDateString) => {
+      const { price, shares } = await provider.getMarketValue(
+        SECURITY_BUSINESS,
+        ownerExecutions,
+        date,
+      );
+      return [marketValueOf(shares, price)?.amount, shares.every(share => share.confirmed)];
+    };
+    expect(await valueOn('2026-05-31')).toEqual([10 * 100, false]);
+    expect(await valueOn('2026-06-30')).toEqual([15 * 70, true]);
+  });
+
+  it('loads the restatements of a key the bank does not say is foreign or Tel Aviv', async () => {
+    // no split was booked, but the bank rewrote the history by more than 10%
+    await storeRestatement({
+      firstDetectedAt: '2026-05-02T00:00:00Z',
+      lastChangedDate: '2026-04-30',
+      impliedRatio: 0.5,
+    });
+    await storePrice({ date: '2026-04-01', closePrice: 50, fetchedAt: '2026-05-02T00:00:00Z' });
+    await storePrice({ date: '2026-05-04', closePrice: 52, fetchedAt: '2026-05-05T00:00:00Z' });
+    ownerExecutions = [buy('2026-01-05', 10)];
+    const provider = createProvider();
+
+    const history = await provider.getMarketPriceHistory(
+      SECURITY_BUSINESS,
+      '2026-04-01',
+      '2026-05-31',
+    );
+    expect(history.map(price => [price.date, price.splitAdjustmentConfirmed])).toEqual([
+      ['2026-04-01', false],
+      ['2026-05-04', true],
+    ]);
   });
 });
 

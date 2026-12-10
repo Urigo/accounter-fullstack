@@ -17,7 +17,7 @@ import {
 import {
   adjustPriceForHolding,
   adjustStoredPrice,
-  detectSecuritySplits,
+  detectSecuritySplitEvents,
   planSplitAdjustments,
   planTelAvivSplitAdjustments,
   planUnknownSplitAdjustments,
@@ -399,6 +399,11 @@ export class SecurityMarketPricesProvider {
    * (`planUnknownSplitAdjustments`): its prices are not adjusted, and a price before a split's
    * booking, or a value taken at one, is unconfirmed.
    *
+   * Every plan also gets the splits detection rejected, and the splits of the security's other
+   * keys: they are unresolved, and leave unconfirmed what lies across them. The key's restatements
+   * are loaded whatever its market, so a large rewrite of a key thought Tel Aviv or unknown leaves
+   * the prices it changed unconfirmed.
+   *
    * TODO: once the bank's holdings snapshot (`poalim_security_balances`) is stored, its `Source`
    * (TA for Tel Aviv, FN for foreign) is the direct signal; prefer it to `is_foreign`.
    *
@@ -415,33 +420,38 @@ export class SecurityMarketPricesProvider {
     let cached = this.splitAdjustmentCache.get(cacheKey);
     if (!cached) {
       cached = (async () => {
-        const [reference, executions] = await Promise.all([
+        const [reference, executions, restatements] = await Promise.all([
           this.foreignSecuritiesProvider.securityByKeyLoader.load({ ownerId, securityKey }),
           this.foreignSecuritiesProvider.executionsBySecurityBusinessIdLoader.load(
             securityBusiness.id,
           ),
+          this.restatementsLoader.load({ ownerId, securityKey }),
         ]);
-        const splits = detectSecuritySplits(executions.filter(row => row.owner_id === ownerId));
+        const { splits, rejected } = detectSecuritySplitEvents(
+          executions.filter(row => row.owner_id === ownerId),
+        );
         const isForeign = reference?.is_foreign;
         if (isForeign == null) {
-          return planUnknownSplitAdjustments({ securityKey, splits });
+          return planUnknownSplitAdjustments({ securityKey, splits, rejected, restatements });
         }
         if (!isForeign) {
           return planTelAvivSplitAdjustments({
             securityKey,
             splits,
+            rejected,
+            restatements,
             closes: await this.getClosesBeforeBookings(ownerId, securityKey, splits),
           });
         }
-        const [restatements, latestHistoryWrittenAt] = await Promise.all([
-          this.restatementsLoader.load({ ownerId, securityKey }),
-          this.latestHistoryWriteLoader.load({ ownerId, securityKey }),
-        ]);
         return planSplitAdjustments({
           securityKey,
           splits,
+          rejected,
           restatements,
-          latestHistoryWrittenAt,
+          latestHistoryWrittenAt: await this.latestHistoryWriteLoader.load({
+            ownerId,
+            securityKey,
+          }),
         });
       })();
       this.splitAdjustmentCache.set(cacheKey, cached);
