@@ -85,6 +85,7 @@ export const securityMarketPricesResolvers: ForeignSecuritiesModule.Resolvers = 
     currencyDivider: price => Math.round(price.currencyDivider),
     currencyCode: price => price.currencyCode,
     splitFactor: price => price.splitFactor,
+    splitAdjustmentConfirmed: price => price.splitAdjustmentConfirmed,
     unitPrice: price => {
       const currency = marketPriceCurrency(price.currencyCode);
       return currency ? formatFinancialAmount(marketUnitPrice(price), currency) : null;

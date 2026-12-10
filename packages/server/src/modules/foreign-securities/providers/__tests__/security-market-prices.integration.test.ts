@@ -268,9 +268,9 @@ describe('getMarketPrice', () => {
     expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-10-01')).toBeNull();
   });
 
-  it("undoes a foreign security's split for the prices before its booking", async () => {
-    await storePrice({ date: '2026-06-01', closePrice: 50 });
-    await storePrice({ date: '2026-06-15', closePrice: 52 });
+  it("undoes a foreign security's split once a scrape since its booking confirms it", async () => {
+    await storePrice({ date: '2026-06-01', closePrice: 50, fetchedAt: '2026-06-20T00:00:00Z' });
+    await storePrice({ date: '2026-06-15', closePrice: 52, fetchedAt: '2026-06-20T00:00:00Z' });
     isForeignByKey.set(KEY_A, true);
     ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
     const provider = createProvider();
@@ -278,11 +278,42 @@ describe('getMarketPrice', () => {
     expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-06-05')).toMatchObject({
       closePrice: 50,
       splitFactor: 2,
+      splitAdjustmentConfirmed: true,
     });
     expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-06-30')).toMatchObject({
       closePrice: 52,
       splitFactor: 1,
+      splitAdjustmentConfirmed: true,
     });
+  });
+
+  it('leaves the split unconfirmed while no history price was written since its booking', async () => {
+    await storePrice({ date: '2026-06-01', closePrice: 50, fetchedAt: '2026-06-08T00:00:00Z' });
+    // a last known price written later does not confirm anything
+    await storePrice({
+      date: '2026-06-02',
+      closePrice: 51,
+      source: 'LAST_KNOWN',
+      fetchedAt: '2026-06-20T00:00:00Z',
+    });
+    isForeignByKey.set(KEY_A, true);
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    expect(await provider.latestHistoryWriteLoader.load({ ownerId: TEST_OWNER_ID, securityKey: KEY_A }))
+      .toEqual(new Date('2026-06-08T00:00:00Z'));
+    const history = await provider.getMarketPriceHistory(
+      SECURITY_BUSINESS,
+      '2026-06-01',
+      '2026-06-30',
+    );
+    expect(
+      history.map(price => [price.date, price.splitFactor, price.splitAdjustmentConfirmed]),
+    ).toEqual([
+      ['2026-06-01', 1, false],
+      // a last known price is real: never multiplied
+      ['2026-06-02', 1, true],
+    ]);
   });
 
   it('leaves a Tel Aviv security, and one with no reference row, unadjusted', async () => {
@@ -303,6 +334,7 @@ describe('getMarketPrice', () => {
 
 describe('getMarketPriceHistory', () => {
   it('merges the keys by date, each price with its own split factor', async () => {
+    // the default fetchedAt is after the split's booking, so it is confirmed
     await storePrice({ securityKey: KEY_A, date: '2026-06-01', closePrice: 50 });
     await storePrice({ securityKey: KEY_B, date: '2026-06-01', closePrice: 5000 });
     await storePrice({ securityKey: KEY_A, date: '2026-06-15', closePrice: 52 });

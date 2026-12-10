@@ -19,14 +19,18 @@ export type StoredMarketPrice = {
   currencyDivider: number;
   /** The bank's raw code */
   currencyCode: string | null;
-  /** When the stored value was last written: whether a split rewrite of the bank's reached it */
+  /** When the stored value was last written */
   fetchedAt: Date;
+  /** The key's newest restatement when the row was written; null when the key had none */
+  basisRestatementId: string | null;
 };
 
 /** A stored price with the split adjustment that applies to it */
 export type MarketPrice = StoredMarketPrice & {
   /** What to multiply the stored price by to get the real price on its date; 1 when nothing applies */
   splitFactor: number;
+  /** False while a split booked after the price's date is not known to be in the stored price */
+  splitAdjustmentConfirmed: boolean;
 };
 
 /** A stored divider as a number: null, and anything that is not a positive number, reads as 1 */

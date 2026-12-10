@@ -31,6 +31,7 @@ export type {
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.
 export type {
+  IGetLatestSecurityHistoryWritesQuery,
   IGetLatestSecurityMarketPricesQuery,
   IGetSecurityMarketPriceHistoriesQuery,
 } from './__generated__/security-market-prices.types.js';

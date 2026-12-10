@@ -12,18 +12,19 @@ import {
   type StoredMarketPrice,
 } from '../helpers/security-market-price.helper.js';
 import {
+  adjustStoredPrice,
   detectSecuritySplits,
-  matchSplitRestatements,
-  splitFactorOf,
+  planSplitAdjustments,
+  type KeySplitAdjustments,
   type PriceRestatement,
-  type SplitRewrite,
 } from '../helpers/security-splits.helper.js';
 import type {
+  IGetLatestSecurityHistoryWritesQuery,
   IGetLatestSecurityMarketPricesQuery,
   IGetSecurityMarketPriceHistoriesQuery,
   SecurityBusinessRow,
 } from '../types.js';
-import { ForeignSecuritiesProvider } from './foreign-securities.provider.js';
+import { ForeignSecuritiesProvider, type OwnedSecurityKey } from './foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from './security-businesses.provider.js';
 
 /**
@@ -87,6 +88,23 @@ const getSecurityMarketPriceHistories = sql<IGetSecurityMarketPriceHistoriesQuer
   ORDER BY p.price_date, p.security_key;
 `;
 
+/**
+ * When each key's latest HISTORY price was written: whether a scrape since a split's booking can
+ * confirm the bank's rewrite of the history for it.
+ */
+const getLatestSecurityHistoryWrites = sql<IGetLatestSecurityHistoryWritesQuery>`
+  SELECT
+    u.owner_id AS asked_owner_id,
+    u.security_key AS asked_security_key,
+    MAX(p.fetched_at) AS latest_fetched_at
+  FROM unnest($ownerIds::uuid[], $securityKeys::text[]) AS u(owner_id, security_key)
+  LEFT JOIN accounter_schema.poalim_security_prices p
+    ON p.owner_id = u.owner_id
+    AND p.security_key = u.security_key
+    AND p.source = 'HISTORY'
+  GROUP BY u.owner_id, u.security_key;
+`;
+
 export type LatestPriceKey = { ownerId: string; securityKey: string; date: TimelessDateString };
 
 export type PriceHistoryKey = {
@@ -127,6 +145,8 @@ function toStoredMarketPrice(row: StoredPriceRow): StoredMarketPrice {
     currencyDivider: toCurrencyDivider(row.currency_divider),
     currencyCode: row.currency_code,
     fetchedAt: row.fetched_at as Date,
+    // TODO: read poalim_security_prices.basis_restatement_id once #5542 adds it
+    basisRestatementId: null,
   };
 }
 
@@ -214,6 +234,31 @@ export class SecurityMarketPricesProvider {
     { cacheKeyFn: priceHistoryCacheKey },
   );
 
+  private async batchLatestHistoryWrites(
+    keys: readonly OwnedSecurityKey[],
+  ): Promise<(Date | null)[]> {
+    const rows = await getLatestSecurityHistoryWrites.run(
+      {
+        ownerIds: keys.map(key => key.ownerId),
+        securityKeys: keys.map(key => key.securityKey),
+      },
+      this.db,
+    );
+    const byKey = new Map(
+      rows.map(row => [
+        ownedKey(row.asked_owner_id as string, row.asked_security_key as string),
+        row.latest_fetched_at,
+      ]),
+    );
+    return keys.map(key => byKey.get(ownedKey(key.ownerId, key.securityKey)) ?? null);
+  }
+
+  /** When a Poalim key's latest HISTORY price was written, null when it has none */
+  public latestHistoryWriteLoader = new DataLoader(
+    (keys: readonly OwnedSecurityKey[]) => this.batchLatestHistoryWrites(keys),
+    { cacheKeyFn: key => ownedKey(key.ownerId, key.securityKey) },
+  );
+
   /** The Poalim keys a security business is known by, within its own owner */
   private async getPoalimKeys(securityBusiness: SecurityBusinessRow): Promise<string[]> {
     const identifiers = await this.securityBusinessesProvider.getIdentifiersByBusinessIdLoader.load(
@@ -231,8 +276,9 @@ export class SecurityMarketPricesProvider {
   /**
    * The bank's detected rewrites of a key's stored history, open or applied.
    *
-   * TODO: read `poalim_security_price_restatements` once PR 2 adds it. Until then no rewrite is
-   * known, and every price before a split's booking counts as adjusted (see `splitFactorOf`).
+   * TODO: read `poalim_security_price_restatements` once #5542 adds it. Until then no rewrite is
+   * known, and a split is adjusted for once a HISTORY price was written since its booking (see
+   * `planSplitAdjustments`).
    */
   private async getRestatements(
     _ownerId: string,
@@ -242,11 +288,11 @@ export class SecurityMarketPricesProvider {
   }
 
   /** Memo for {@link getSplitAdjustment}; the provider lives for one operation */
-  private splitAdjustmentCache = new Map<string, Promise<readonly SplitRewrite[] | null>>();
+  private splitAdjustmentCache = new Map<string, Promise<KeySplitAdjustments | null>>();
 
   /**
-   * The splits to undo in a Poalim key's stored prices, each with the moment from which a stored
-   * price counts as rewritten for it, or null when its prices are real.
+   * The splits to undo in a Poalim key's stored prices, with what is known of the bank's rewrite of
+   * the history for each, or null when its prices are real.
    *
    * Only a foreign security's history is rewritten by the bank after a split; a Tel Aviv price is
    * real on both sides of it. Foreign is the bank's `IsForeign` flag of the key, from its newest
@@ -261,7 +307,7 @@ export class SecurityMarketPricesProvider {
   private getSplitAdjustment(
     ownerId: string,
     securityKey: string,
-  ): Promise<readonly SplitRewrite[] | null> {
+  ): Promise<KeySplitAdjustments | null> {
     const cacheKey = ownedKey(ownerId, securityKey);
     let cached = this.splitAdjustmentCache.get(cacheKey);
     if (!cached) {
@@ -273,17 +319,20 @@ export class SecurityMarketPricesProvider {
         if (reference?.is_foreign !== true) {
           return null;
         }
-        const [executions, restatements] = await Promise.all([
+        const [executions, restatements, latestHistoryWrittenAt] = await Promise.all([
           this.foreignSecuritiesProvider.getSecurityOwnerHistory(
             { security: securityKey },
             ownerId,
           ),
           this.getRestatements(ownerId, securityKey),
+          this.latestHistoryWriteLoader.load({ ownerId, securityKey }),
         ]);
-        return matchSplitRestatements(
-          detectSecuritySplits(executions).filter(split => split.securityKey === securityKey),
+        return planSplitAdjustments({
+          securityKey,
+          splits: detectSecuritySplits(executions),
           restatements,
-        );
+          latestHistoryWrittenAt,
+        });
       })();
       this.splitAdjustmentCache.set(cacheKey, cached);
     }
@@ -293,11 +342,11 @@ export class SecurityMarketPricesProvider {
   private async withSplitFactors(prices: readonly StoredMarketPrice[]): Promise<MarketPrice[]> {
     return Promise.all(
       prices.map(async price => {
-        const splits = await this.getSplitAdjustment(price.ownerId, price.securityKey);
-        return {
-          ...price,
-          splitFactor: splits ? splitFactorOf(splits, price) : 1,
-        };
+        const plan = await this.getSplitAdjustment(price.ownerId, price.securityKey);
+        const { splitFactor, confirmed } = plan
+          ? adjustStoredPrice(plan, price)
+          : { splitFactor: 1, confirmed: true };
+        return { ...price, splitFactor, splitAdjustmentConfirmed: confirmed };
       }),
     );
   }

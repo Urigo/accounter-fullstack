@@ -151,8 +151,10 @@ export default gql`
     currencyDivider: Int!
     " The bank's currency code for the price, as it sends it "
     currencyCode: String
-    " What closePrice is multiplied by to undo the bank's split adjustment: the product of the ratios of the splits booked in the owner's executions after the date. Always 1 for a Tel Aviv security, whose prices are real, and when the bank does not say whether the security is foreign "
+    " What closePrice is multiplied by to undo the bank's split adjustment: the product of the ratios of the splits booked in the owner's executions after the date that this stored price is adjusted for. A price stored before the bank rewrote the history, and kept, is real and not multiplied. Always 1 for a Tel Aviv security and for a last known price, which are real, and when the bank does not say whether the security is foreign "
     splitFactor: Float!
+    " False while a split booked after the price's date is not settled: the bank rewrites a foreign security's past prices after a split, and no scrape since the split's booking has shown whether this price was rewritten, so it is not multiplied yet. The next scrape settles it. Always true for a Tel Aviv security and for a last known price, which are real prices "
+    splitAdjustmentConfirmed: Boolean!
     " The real price of one unit on the date: closePrice × splitFactor ÷ currencyDivider. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
     unitPrice: FinancialAmount
   }
