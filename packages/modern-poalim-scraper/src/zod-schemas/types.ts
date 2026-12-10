@@ -17,6 +17,18 @@ export type {
   PoalimSecurityInfo,
 } from './hapoalim-securities-info-schema.js';
 export type {
+  HapoalimMarketHistory,
+  HapoalimMarketHistoryStrict,
+  PoalimMarketHistoryEntry,
+  PoalimMarketHistoryEntryStrict,
+} from './hapoalim-market-history-schema.js';
+export type {
+  HapoalimMarketTable,
+  HapoalimMarketTableStrict,
+  PoalimMarketTableSecurity,
+  PoalimMarketTableSecurityStrict,
+} from './hapoalim-market-table-schema.js';
+export type {
   HapoalimSecuritiesTransactions,
   PoalimSecurityTransaction,
 } from './hapoalim-securities-transactions-schema.js';

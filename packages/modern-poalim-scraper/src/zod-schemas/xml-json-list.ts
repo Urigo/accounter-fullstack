@@ -16,3 +16,57 @@ export function toXmlList(value: unknown): unknown[] {
 export function xmlJsonList<T extends z.ZodType>(item: T) {
   return z.preprocess(toXmlList, z.array(item));
 }
+
+/** Whether a string starts with a `YYYY-MM-DD` that is a real calendar day (no `2024-13-45`). */
+function isCalendarDay(value: string): boolean {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/** A string that matches `pattern` (else `formError`) and starts with a real calendar day. */
+function datedString(pattern: RegExp, formError: (input: string) => string) {
+  return z
+    .string()
+    .regex(pattern, { error: issue => formError(String(issue.input)), abort: true })
+    .refine(isCalendarDay, {
+      error: issue => `${String(issue.input).slice(0, 10)} is not a calendar date`,
+    });
+}
+
+/**
+ * A .NET round-trip timestamp with an offset, as mytrade sends them, e.g.
+ * `2024-01-15T00:00:00.0000000+02:00` or `2024-01-15T10:30:00+02:00`, on a real calendar day: the
+ * strict tier's form.
+ */
+export const mytradeTimestamp = datedString(
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?[+-]\d{2}:\d{2}$/,
+  input => `expected a timestamp like 2024-01-15T00:00:00+02:00, got ${input}`,
+);
+
+/**
+ * A mytrade timestamp as the core tier checks it: only that it starts with a real calendar day
+ * (`2024-01-15`), the one part callers use. The full form is `mytradeTimestamp`, in the strict
+ * tier, so a change in the time or the offset is reported without costing the data. For a price
+ * date, which must be read as a trading day, use `mytradeTradingDay`.
+ */
+export const mytradeDate = datedString(
+  /^\d{4}-\d{2}-\d{2}/,
+  input => `expected a date like 2024-01-15 at the start, got ${input}`,
+);
+
+/**
+ * A trading day, as the core tier reads a price's date: the exchange's own calendar day. The bank
+ * sends the exchange's local midnight, `T00:00:00` or `T00:00:01` (any fraction) with the
+ * exchange's offset (`Z` for a UTC+0 exchange), so the date part is that day; a date alone is
+ * accepted too. No time zone is converted: the date part is the exchange's own date, and
+ * converting it would move foreign exchanges' days. Any other time (a midnight converted to UTC,
+ * `2026-01-04T22:00:00Z` for the 5th, say) makes the day ambiguous, so it is unreadable rather
+ * than read as the wrong day.
+ */
+export const mytradeTradingDay = datedString(
+  /^\d{4}-\d{2}-\d{2}(T00:00:0[01](\.\d+)?(Z|[+-]\d{2}:\d{2}))?$/,
+  input => `price dates are not at the exchange's midnight; the day cannot be read (got ${input})`,
+);
