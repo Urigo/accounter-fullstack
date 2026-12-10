@@ -12,8 +12,8 @@
  *
  * What it reuses:
  * - `seedAdminCore` (`yarn seed:admin-context`'s admin context: the business, its authorities and
- *   tax categories, `user_context`), named after `--name`, its id derived like
- *   `bootstrapNewClient` derives it.
+ *   tax categories, the admin context on `businesses_admin`), named after `--name`, its id
+ *   derived like `bootstrapNewClient` derives it.
  * - `seedCountries`, the full countries table, as the vitest global setup seeds it.
  * - The SQL of `AdminBusinessesProvider.insertAdminBusiness`, `BusinessUsersProvider` and
  *   `ApiKeysProvider.generateApiKey` (key format, SHA-256 hash, audit entry). Those providers need
@@ -89,7 +89,7 @@ async function createTenant(
     );
 
     const existing = await client.query(
-      `SELECT 1 FROM accounter_schema.user_context WHERE owner_id = $1`,
+      `SELECT 1 FROM accounter_schema.businesses_admin WHERE id = $1 AND default_tax_category_id IS NOT NULL`,
       [businessId],
     );
     const created = existing.rowCount === 0;

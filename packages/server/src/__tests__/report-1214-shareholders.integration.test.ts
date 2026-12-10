@@ -8,6 +8,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
+import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { dropRlsRole, ensureRlsRole, runAsRlsRole } from './helpers/rls-role.js';
 import { qualifyTable } from './helpers/test-db-config.js';
@@ -322,18 +323,8 @@ beforeAll(async () => {
     await ensureBusiness(client, LINKED_BUSINESS_ID, OWNER_ID, 'Shareholders linked holdco');
 
     // mergeBusinesses / deleteBusiness read the active business's admin context: give the owner
-    // its own user_context row, a copy of the seeded admin's settings under the owner's id
-    await client.query(
-      `INSERT INTO ${qualifyTable('user_context')}
-       SELECT (jsonb_populate_record(
-         NULL::${qualifyTable('user_context')},
-         to_jsonb(uc) || jsonb_build_object('owner_id', $1::uuid)
-       )).*
-       FROM ${qualifyTable('user_context')} uc
-       WHERE uc.owner_id = $2
-       ON CONFLICT (owner_id) DO NOTHING`,
-      [OWNER_ID, SEEDED_ADMIN_ID],
-    );
+    // its own, a copy of the seeded admin's settings
+    await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
   });
 
   const pool = db.getPool();
@@ -372,9 +363,6 @@ afterAll(async () => {
   await removeShareholders();
   await removeDisposableBusinesses();
   await withSuperuserClient(async client => {
-    await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = $1`, [
-      OWNER_ID,
-    ]);
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = ANY($1)`, [
       [USER_ID, OTHER_USER_ID, WEAK_MEMBER_USER_ID],
     ]);

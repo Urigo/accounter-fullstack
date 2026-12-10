@@ -352,10 +352,10 @@ beforeAll(async () => {
         sort_code: number | null;
         irs_code: number | null;
       }>(
-        `SELECT uc.untaxable_gifts_tax_category_id, fe.sort_code, fe.irs_code
-         FROM ${qualifyTable('user_context')} uc
-         JOIN ${qualifyTable('financial_entities')} fe ON fe.id = uc.untaxable_gifts_tax_category_id
-         WHERE uc.owner_id = $1`,
+        `SELECT ba.untaxable_gifts_tax_category_id, fe.sort_code, fe.irs_code
+         FROM ${qualifyTable('businesses_admin')} ba
+         JOIN ${qualifyTable('financial_entities')} fe ON fe.id = ba.untaxable_gifts_tax_category_id
+         WHERE ba.id = $1`,
         [ADMIN_ID],
       );
       giftsEntityId = gifts.rows[0].untaxable_gifts_tax_category_id;
