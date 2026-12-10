@@ -5,9 +5,11 @@
 Reads the securities' market prices scraped from Bank Hapoalim. `SecurityBusiness.marketPrice(date)`
 is the last price stored on or before a date, and `SecurityBusiness.marketPriceHistory(from, to)`
 lists the stored prices in a range. Each `SecurityMarketPrice` carries its own date and source, the
-bank's raw close, currency divider and currency code, and the real price of one unit. For a foreign
-security that price undoes the bank's split adjustment, using the splits the owner's execution
-records show and the bank's recorded rewrites of its price history.
+bank's raw close, currency divider and currency code, and the price of one unit in the units the
+owner's executions count on that date. For a foreign security that price undoes the bank's split
+adjustment, using the splits the owner's execution records show and the bank's recorded rewrites of
+its price history. For any real price (every Tel Aviv price, and a last known one) it multiplies
+back a price from between a split taking effect and the bank booking it.
 `SecurityPosition.marketValue(date)` values a position on a date, in the price's currency and in
 the local currency, valuing each account's units with a split counted from that account's own
-booking of it.
+booking of it. Its `splitAdjustmentConfirmed` says whether that value is settled.
