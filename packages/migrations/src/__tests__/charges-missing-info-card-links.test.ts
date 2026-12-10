@@ -18,7 +18,8 @@ const definingNames = new Set(
         source,
       ),
     )
-    .map(source => /name:\s*'([^']+)'/.exec(source)?.[1]),
+    // the migration's own name, not the first `name:` in the file (a column list has those too)
+    .map(source => /name:\s*'(\d{4}-\d{2}-\d{2}T[^']+\.sql)'/.exec(source)?.[1]),
 );
 
 /**
