@@ -101,13 +101,14 @@ export async function listOwners(
   only: string[] | null,
 ): Promise<string[]> {
   return withClient(target, database, async client => {
-    const { rows } = await client.query<{ owner_id: string }>(
-      `SELECT owner_id FROM accounter_schema.user_context
-       WHERE $1::uuid[] IS NULL OR owner_id = ANY($1::uuid[])
-       ORDER BY owner_id`,
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT id FROM accounter_schema.businesses_admin
+       WHERE default_tax_category_id IS NOT NULL
+         AND ($1::uuid[] IS NULL OR id = ANY($1::uuid[]))
+       ORDER BY id`,
       [only],
     );
-    return rows.map(row => row.owner_id);
+    return rows.map(row => row.id);
   });
 }
 
@@ -162,7 +163,9 @@ export async function prepareClone(
        ON CONFLICT (user_id, business_id) DO NOTHING`,
       [REPLAY_USER_ID, owners],
     );
-    await client.query(`UPDATE accounter_schema.user_context SET ledger_lock = NULL`);
+    await client.query(
+      `UPDATE accounter_schema.businesses_admin SET ledger_lock = NULL WHERE ledger_lock IS NOT NULL`,
+    );
     await client.query(
       `UPDATE accounter_schema.ledger_records SET locked = FALSE WHERE locked IS TRUE`,
     );
@@ -272,11 +275,11 @@ export async function readFacts(
        )
        SELECT c.id AS charge_id
        FROM accounter_schema.charges c
-       JOIN accounter_schema.user_context uc ON uc.owner_id = c.owner_id
+       JOIN accounter_schema.businesses_admin ac ON ac.id = c.owner_id
        JOIN dates ON dates.charge_id = c.id
-       WHERE c.owner_id = ANY($1::uuid[]) AND uc.ledger_lock IS NOT NULL
-       GROUP BY c.id, uc.ledger_lock
-       HAVING min(dates.d) <= uc.ledger_lock`,
+       WHERE c.owner_id = ANY($1::uuid[]) AND ac.ledger_lock IS NOT NULL
+       GROUP BY c.id, ac.ledger_lock
+       HAVING min(dates.d) <= ac.ledger_lock`,
       [owners],
     );
     for (const row of locked.rows) {

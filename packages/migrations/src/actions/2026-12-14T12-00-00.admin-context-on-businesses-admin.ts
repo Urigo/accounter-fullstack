@@ -21,13 +21,14 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   would point every existing admin business at a country row that a fresh database has not
  *   seeded yet.
  * - An owner with a `user_context` row and no `businesses_admin` row gets one first, as in step 1.
- * - `charges_missing_info` and the Payoneer insert trigger read the settings from
- *   `businesses_admin` from now on, still only for a business that has an admin context.
+ * - `documents_allocation_status`, `charges_missing_info` and the Payoneer insert trigger read the
+ *   settings from `businesses_admin` from now on, still only for a business that has an admin
+ *   context.
  *
  * The migrator runs forward only. Rolling back the code needs nothing from the database:
  * `user_context` still holds the settings as they were when this ran. To roll back the schema too,
  * first copy any setting changed since then back to `user_context`, then run again the function
- * bodies of `2026-12-11T12-00-00.charges-missing-info-function` and
+ * bodies of `2026-12-13T12-00-00.documents-allocation-status-function` and
  * `2026-12-03T12-00-00.add-payoneer-transactions`, then:
  * ```sql
  * ALTER TABLE accounter_schema.businesses_admin
@@ -143,13 +144,14 @@ export const ADMIN_CONTEXT_COLUMNS: AdminContextColumn[] = [
   businessId('payoneer_business_id'),
 ];
 
+// migration-conflict-allow: accounter_schema.documents_allocation_status because it reads the admin context from businesses_admin now, with the rest of its body unchanged
 // migration-conflict-allow: accounter_schema.charges_missing_info because it reads the admin context from businesses_admin now, with the rest of its body unchanged
 // migration-conflict-allow: accounter_schema.insert_payoneer_transaction_handler because it reads the Payoneer business from businesses_admin now, with the rest of its body unchanged
 
 const column = (name: string) => sql.identifier([name]);
 
 export default {
-  name: '2026-12-13T12-00-00.admin-context-on-businesses-admin.sql',
+  name: '2026-12-14T12-00-00.admin-context-on-businesses-admin.sql',
   run: async ({ connection }) => {
     // The data steps run with no tenant session, so FORCE RLS would hide every row from them.
     await connection.query(sql.unsafe`
@@ -215,9 +217,69 @@ export default {
         'Deprecated: superseded by the admin context columns of businesses_admin (#5229), and no longer read or written. To be dropped.'
     `);
 
-    // As in `2026-12-11T12-00-00.charges-missing-info-function`, reading the settings from
-    // businesses_admin; joined only where the business has an admin context, as user_context was.
+    // As in `2026-12-13T12-00-00.documents-allocation-status-function`, the latest definition of
+    // both functions, reading the settings from businesses_admin. Joined only where the business
+    // has an admin context, as user_context was.
     await connection.query(sql.unsafe`
+    CREATE OR REPLACE FUNCTION accounter_schema.documents_allocation_status(document_ids UUID[])
+    RETURNS TABLE (document_id UUID, status TEXT)
+    LANGUAGE sql
+    STABLE
+    SECURITY INVOKER
+    SET plan_cache_mode = force_custom_plan
+    BEGIN ATOMIC
+      SELECT
+        d.id,
+        CASE
+          WHEN d.type NOT IN ('INVOICE', 'INVOICE_RECEIPT') OR COALESCE(d.vat_amount, 0) = 0
+            THEN 'NOT_REQUIRED'
+          WHEN d.date IS NULL OR COALESCE(d.total_amount, 0) = 0 OR d.currency_code IS NULL
+            THEN 'INCOMPLETE'
+          WHEN d.date < '2025-01-01' THEN 'NOT_REQUIRED'
+          WHEN COALESCE(d.allocation_number, '') <> '' THEN 'PRESENT'
+          WHEN amount.local_amount IS NULL THEN 'NO_RATE'
+          WHEN amount.local_amount < CASE
+              WHEN d.date < '2026-01-01' THEN 20000
+              WHEN d.date < '2026-06-01' THEN 10000
+              ELSE 5000
+            END
+            THEN 'NOT_REQUIRED'
+          ELSE 'MISSING'
+        END
+      FROM accounter_schema.documents d
+      JOIN accounter_schema.businesses_admin ac
+        ON ac.id = d.owner_id AND ac.default_tax_category_id IS NOT NULL
+      -- the latest rates on or before the document's date, read only when the amount needs them
+      LEFT JOIN LATERAL (
+        SELECT er.*
+        FROM accounter_schema.exchange_rates er
+        WHERE d.currency_code IS DISTINCT FROM ac.default_local_currency
+          AND d.date >= '2025-01-01'
+          AND COALESCE(d.allocation_number, '') = ''
+          AND er.exchange_date <= d.date
+        ORDER BY er.exchange_date DESC
+        LIMIT 1
+      ) er ON TRUE
+      CROSS JOIN LATERAL (
+        SELECT (abs(d.total_amount) - abs(d.vat_amount)) * CASE
+            WHEN d.currency_code = ac.default_local_currency THEN 1
+            ELSE CASE d.currency_code
+              WHEN 'USD' THEN er.usd
+              WHEN 'EUR' THEN er.eur
+              WHEN 'GBP' THEN er.gbp
+              WHEN 'CAD' THEN er.cad
+              WHEN 'JPY' THEN er.jpy
+              WHEN 'AUD' THEN er.aud
+              WHEN 'SEK' THEN er.sek
+            END::DOUBLE PRECISION
+          END AS local_amount
+      ) amount
+      WHERE d.id = ANY (document_ids);
+    END;
+
+    COMMENT ON FUNCTION accounter_schema.documents_allocation_status(UUID[]) IS
+      'Whether each of the given invoices needs an allocation number and has one: NOT_REQUIRED, PRESENT, MISSING, INCOMPLETE (no date, amount or currency to tell) or NO_RATE (no exchange rate to convert its amount at). The one definition of the rule: ledger generation, document validation and charges_missing_info read it';
+
     CREATE OR REPLACE FUNCTION accounter_schema.charges_missing_info(
       charge_ids UUID[],
       dividend_payment_business_ids UUID[] DEFAULT '{}'
@@ -233,6 +295,17 @@ export default {
         SELECT c.*
         FROM accounter_schema.charges c
         WHERE c.id = ANY (charge_ids)
+      ),
+
+      -- Whether each document of the charges needs an allocation number and has one; see
+      -- documents_allocation_status
+      mi_allocation AS (
+        SELECT s.document_id, s.status
+        FROM accounter_schema.documents_allocation_status(ARRAY(
+          SELECT d.id
+          FROM accounter_schema.documents d
+          JOIN mi_charges c ON c.id = d.charge_id
+        )) s
       ),
 
       -- Transactions: how many, whether one lacks a counterparty or a debit date, and how many
@@ -370,54 +443,14 @@ export default {
                 OR d.vat_amount IS NOT NULL
               )
           END) AS has_invalid,
-          -- An invoice with VAT from 2025 on needs an allocation number when its amount before
-          -- VAT, in the local currency of the owner at the latest rate on or before its date, is
-          -- at least the bar for its date. One with no date, amount or currency, or no rate to
-          -- convert it at, counts as missing it.
-          bool_or(
-            d.type IN ('INVOICE', 'INVOICE_RECEIPT')
-            AND COALESCE(d.vat_amount, 0) <> 0
-            AND (
-              d.date IS NULL
-              OR COALESCE(d.total_amount, 0) = 0
-              OR d.currency_code IS NULL
-              OR (
-                COALESCE(d.allocation_number, '') = ''
-                AND d.date >= '2025-01-01'
-                AND NOT COALESCE((
-                  SELECT (abs(d.total_amount) - abs(d.vat_amount)) * CASE
-                      WHEN d.currency_code = ac.default_local_currency THEN 1
-                      ELSE CASE d.currency_code
-                        WHEN 'USD' THEN er.usd
-                        WHEN 'EUR' THEN er.eur
-                        WHEN 'GBP' THEN er.gbp
-                        WHEN 'CAD' THEN er.cad
-                        WHEN 'JPY' THEN er.jpy
-                        WHEN 'AUD' THEN er.aud
-                        WHEN 'SEK' THEN er.sek
-                      END::DOUBLE PRECISION
-                    END < CASE
-                      WHEN EXTRACT(YEAR FROM d.date) = 2025 THEN 20000
-                      WHEN EXTRACT(YEAR FROM d.date) = 2026 AND EXTRACT(MONTH FROM d.date) < 6
-                        THEN 10000
-                      ELSE 5000
-                    END
-                  FROM (SELECT 1) one
-                  LEFT JOIN LATERAL (
-                    SELECT * FROM accounter_schema.exchange_rates er
-                    WHERE er.exchange_date <= d.date
-                    ORDER BY er.exchange_date DESC
-                    LIMIT 1
-                  ) er ON d.currency_code <> ac.default_local_currency
-                ), FALSE)
-              )
-            )
-          ) AS missing_allocation_number,
+          -- an invoice that needs an allocation number and has none, lacks what tells whether it
+          -- needs one, or has no rate to convert its amount at
+          bool_or(alloc.status IN ('MISSING', 'INCOMPLETE', 'NO_RATE'))
+            AS missing_allocation_number,
           bool_and(COALESCE(d.total_amount = 0, FALSE)) AS all_zero_amount
         FROM accounter_schema.documents d
         JOIN mi_charges c ON c.id = d.charge_id
-        JOIN accounter_schema.businesses_admin ac
-          ON ac.id = c.owner_id AND ac.default_tax_category_id IS NOT NULL
+        LEFT JOIN mi_allocation alloc ON alloc.document_id = d.id
         GROUP BY d.charge_id
       ),
 
@@ -637,10 +670,9 @@ export default {
         OFFSET 0
       ) r;
     END;
-    `);
-    await connection.query(sql.unsafe`
+
     COMMENT ON FUNCTION accounter_schema.charges_missing_info(UUID[], UUID[]) IS
-      'What each of the given charges is missing (COUNTERPARTY, DOCUMENTS, TRANSACTIONS, DESCRIPTION, TAGS, VAT, TAX_CATEGORY), in that order; an empty array when nothing is. The one definition of the rule: the charge page and the charges list filter both read it'
+      'What each of the given charges is missing (COUNTERPARTY, DOCUMENTS, TRANSACTIONS, DESCRIPTION, TAGS, VAT, TAX_CATEGORY), in that order; an empty array when nothing is. The one definition of the rule: the charge page and the charges list filter both read it';
     `);
 
     // As in `2026-12-03T12-00-00.add-payoneer-transactions`, reading the Payoneer business from
