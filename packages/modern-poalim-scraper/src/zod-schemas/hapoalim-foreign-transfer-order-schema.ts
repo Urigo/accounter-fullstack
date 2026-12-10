@@ -37,7 +37,8 @@ const CurrencyCatenatedKeySchema = z
   })
   .strict();
 
-export const HapoalimForeignTransferOrderSchema = z
+/** The `orders/{orderNumber}` response: the strict schema (see `two-tier.ts`). */
+export const HapoalimForeignTransferOrderStrictSchema = z
   .object({
     metadata: z
       .object({
@@ -215,4 +216,69 @@ export const HapoalimForeignTransferOrderSchema = z
   })
   .strict();
 
-export type HapoalimForeignTransferOrder = z.infer<typeof HapoalimForeignTransferOrderSchema>;
+const text = z.string().nullish();
+const number = z.number().nullish();
+
+/**
+ * The fields of an order that the upload uses, checked; everything else is passed through as sent
+ * (the whole order is also uploaded as JSON). The details only add to the order's row, which
+ * carries what the upload requires, so every field here may be missing or null, and so may each
+ * part. An order the core cannot read still uploads its row, without these details.
+ */
+export const HapoalimForeignTransferOrderCoreSchema = z.looseObject({
+  beneficiaryIdentifierData: z.looseObject({ foreignTradeBeneficiaryId: text }).nullish(),
+  bankExtraData: z
+    .looseObject({
+      englishBankName: text,
+      bankEnglishStreetName: text,
+      bankEnglishCityName: text,
+      bankEnglishCountryDescription: text,
+      bankEnglishCountryName: text,
+      catenatedSwiftBankCode: text,
+      clearingId: text,
+      accountNumber: text,
+    })
+    .nullish(),
+  orderDetailsData: z
+    .looseObject({
+      eventId: number,
+      debitDate: number,
+      debitCurrencySwiftDescription: text,
+      debitDetailedAccountTypeDescription: text,
+      transferMethodDescription: text,
+      bankCommissionDescription: text,
+      foreignBankCommissionCode: text,
+      foreignBankCommissionDescription: text,
+      foreignTradeTransferEssenceCode: text,
+      eventTaxAmount: number,
+      paymentDetailsText1: text,
+      paymentDetailsText2: text,
+      paymentDetailsText3: text,
+      paymentDetailsText4: text,
+      foreignTradeEventStatusCode: text,
+      foreignTradeEventStatusDesc: text,
+      foreignTradeEventSerialId: text,
+      beneficiaryTypeDescription: text,
+    })
+    .nullish(),
+  beneficiaryData: z
+    .looseObject({
+      beneficiaryEnglishStreetName1: text,
+      beneficiaryEnglishCityName1: text,
+      beneficiaryEnglishCountryName: text,
+      beneficiaryEnglishCountryDescription: text,
+      beneficiaryName: text,
+      streetName: text,
+      cityName: text,
+      buildingNumber: text,
+      zipCode: text,
+    })
+    .nullish(),
+});
+
+/** An order as `getForeignTransferOrder` returns it: core fields typed, the rest as sent. */
+export type HapoalimForeignTransferOrder = z.infer<typeof HapoalimForeignTransferOrderCoreSchema>;
+/** An order when it passed the strict schema (`isValid: true`). */
+export type HapoalimForeignTransferOrderStrict = z.infer<
+  typeof HapoalimForeignTransferOrderStrictSchema
+>;

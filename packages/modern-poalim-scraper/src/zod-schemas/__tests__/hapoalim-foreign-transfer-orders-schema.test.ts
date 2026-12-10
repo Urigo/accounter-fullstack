@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { HapoalimForeignTransferOrderSchema } from '../hapoalim-foreign-transfer-order-schema.js';
-import { HapoalimForeignTransferOrdersSchema } from '../hapoalim-foreign-transfer-orders-schema.js';
+import {
+  HapoalimForeignTransferOrderCoreSchema,
+  HapoalimForeignTransferOrderStrictSchema,
+} from '../hapoalim-foreign-transfer-order-schema.js';
+import {
+  HapoalimForeignTransferOrdersCoreSchema,
+  HapoalimForeignTransferOrdersStrictSchema,
+} from '../hapoalim-foreign-transfer-orders-schema.js';
+import { validateTwoTier } from '../two-tier.js';
 
 // Synthetic fixtures only — never lifted from a real bank capture.
 const summary = {
@@ -184,9 +191,9 @@ const transferOrderFixture = {
   },
 };
 
-describe('HapoalimForeignTransferOrdersSchema', () => {
+describe('HapoalimForeignTransferOrdersStrictSchema', () => {
   it('parses a page of orders with a next link', () => {
-    const result = HapoalimForeignTransferOrdersSchema.safeParse({
+    const result = HapoalimForeignTransferOrdersStrictSchema.safeParse({
       metadata: {
         messages: [{ messageDescription: 'לידיעה', messageCode: 67, severity: 'I' }],
         links: { next: '/ServerServices/foreign-trade/v3/transfersStatus?offset=50&limit=50' },
@@ -199,7 +206,7 @@ describe('HapoalimForeignTransferOrdersSchema', () => {
   });
 
   it('rejects a row with a field the bank did not send before', () => {
-    const result = HapoalimForeignTransferOrdersSchema.safeParse({
+    const result = HapoalimForeignTransferOrdersStrictSchema.safeParse({
       metadata: { messages: [], links: {} },
       transfersStatus: [{ ...summary, somethingNew: 1 }],
       messages: [],
@@ -208,16 +215,16 @@ describe('HapoalimForeignTransferOrdersSchema', () => {
   });
 });
 
-describe('HapoalimForeignTransferOrderSchema', () => {
+describe('HapoalimForeignTransferOrderStrictSchema', () => {
   it('parses an executed order', () => {
-    const result = HapoalimForeignTransferOrderSchema.safeParse(transferOrderFixture);
+    const result = HapoalimForeignTransferOrderStrictSchema.safeParse(transferOrderFixture);
     expect(result.success).toBe(true);
     expect(result.data?.bankExtraData.accountNumber).toBe('DE00123456780000000000');
     expect(result.data?.orderDetailsData.paymentDetailsText1).toBe('INVOICE INV-2026-0001');
   });
 
   it('parses a cancelled order, which has no serial id', () => {
-    const result = HapoalimForeignTransferOrderSchema.safeParse({
+    const result = HapoalimForeignTransferOrderStrictSchema.safeParse({
       ...transferOrderFixture,
       orderDetailsData: {
         ...transferOrderFixture.orderDetailsData,
@@ -226,5 +233,80 @@ describe('HapoalimForeignTransferOrderSchema', () => {
       },
     });
     expect(result.success).toBe(true);
+  });
+});
+
+const ordersPage = (rows: unknown[]) => ({
+  metadata: { messages: [], links: {} },
+  transfersStatus: rows,
+  messages: [],
+});
+
+const validateOrders = (raw: unknown) =>
+  validateTwoTier(raw, HapoalimForeignTransferOrdersStrictSchema, HapoalimForeignTransferOrdersCoreSchema);
+
+const validateOrder = (raw: unknown) =>
+  validateTwoTier(raw, HapoalimForeignTransferOrderStrictSchema, HapoalimForeignTransferOrderCoreSchema);
+
+describe('transfer orders list: two tiers', () => {
+  it('is valid when the page matches the strict schema', () => {
+    const result = validateOrders(ordersPage([summary]));
+    expect(result.isValid).toBe(true);
+    expect(result.errors).toBeNull();
+    expect(result.data?.transfersStatus[0]?.orderNumber).toBe(101);
+  });
+
+  it('keeps the orders and names the change when a row gains a field', () => {
+    const result = validateOrders(ordersPage([{ ...summary, somethingNew: 1 }]));
+    expect(result.isValid).toBe(false);
+    expect(result.data?.transfersStatus[0]?.beneficiaryEnglishName).toBe('Example Supplier GmbH');
+    expect(result.data?.transfersStatus[0]?.['somethingNew']).toBe(1);
+    expect(result.errors).toEqual(['transfersStatus[0].somethingNew: unrecognized key']);
+  });
+
+  it('keeps the orders when a non-core field goes missing or changes type', () => {
+    const { foreignTradeBankId: _bank, ...withoutBank } = summary;
+    const result = validateOrders(ordersPage([{ ...withoutBank, lastUpdatingTime: '101500' }]));
+    expect(result.isValid).toBe(false);
+    expect(result.data?.transfersStatus).toHaveLength(1);
+    expect(result.errors?.length).toBe(2);
+  });
+
+  it('returns no data when a core field is missing', () => {
+    const { orderNumber: _number, ...withoutNumber } = summary;
+    const result = validateOrders(ordersPage([withoutNumber]));
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors).toContain(
+      'transfersStatus[0].orderNumber: Invalid input: expected number, received undefined',
+    );
+  });
+});
+
+describe('transfer order details: two tiers', () => {
+  it('is valid when the order matches the strict schema', () => {
+    const result = validateOrder(transferOrderFixture);
+    expect(result.isValid).toBe(true);
+    expect(result.data?.orderDetailsData?.eventId).toBe(123456789);
+  });
+
+  it('keeps the order when a part gains a field or a part goes missing', () => {
+    const { oldBeneficiaryData: _old, ...rest } = transferOrderFixture;
+    const result = validateOrder({
+      ...rest,
+      bankExtraData: { ...transferOrderFixture.bankExtraData, somethingNew: 'x' },
+    });
+    expect(result.isValid).toBe(false);
+    expect(result.data?.bankExtraData?.accountNumber).toBe('DE00123456780000000000');
+    expect(result.errors).toEqual(
+      expect.arrayContaining(['bankExtraData.somethingNew: unrecognized key']),
+    );
+  });
+
+  it('returns no data when an uploaded field changes type', () => {
+    const result = validateOrder({
+      ...transferOrderFixture,
+      orderDetailsData: { ...transferOrderFixture.orderDetailsData, eventId: 'abc' },
+    });
+    expect(result).toMatchObject({ data: null, isValid: false });
   });
 });

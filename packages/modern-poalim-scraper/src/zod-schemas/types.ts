@@ -45,9 +45,14 @@ export type {
 } from './hapoalim-deposits-tax-collection-schema.js';
 export type {
   HapoalimForeignTransferOrders,
+  HapoalimForeignTransferOrdersStrict,
   HapoalimForeignTransferOrderSummary,
+  HapoalimForeignTransferOrderSummaryStrict,
 } from './hapoalim-foreign-transfer-orders-schema.js';
-export type { HapoalimForeignTransferOrder } from './hapoalim-foreign-transfer-order-schema.js';
+export type {
+  HapoalimForeignTransferOrder,
+  HapoalimForeignTransferOrderStrict,
+} from './hapoalim-foreign-transfer-order-schema.js';
 export type {
   HapoalimForeignTransferBeneficiaries,
   HapoalimForeignTransferBeneficiary,

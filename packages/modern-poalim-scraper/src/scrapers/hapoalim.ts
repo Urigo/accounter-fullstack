@@ -41,12 +41,15 @@ import {
   type HapoalimForeignTransferBeneficiaries,
 } from '../zod-schemas/hapoalim-foreign-transfer-beneficiaries-schema.js';
 import {
-  HapoalimForeignTransferOrderSchema,
+  HapoalimForeignTransferOrderCoreSchema,
+  HapoalimForeignTransferOrderStrictSchema,
   type HapoalimForeignTransferOrder,
 } from '../zod-schemas/hapoalim-foreign-transfer-order-schema.js';
 import {
-  HapoalimForeignTransferOrdersSchema,
+  HapoalimForeignTransferOrdersCoreSchema,
+  HapoalimForeignTransferOrdersStrictSchema,
   type HapoalimForeignTransferOrders,
+  type HapoalimForeignTransferOrdersStrict,
 } from '../zod-schemas/hapoalim-foreign-transfer-orders-schema.js';
 import {
   HapoalimILSTransactionsCoreSchema,
@@ -737,7 +740,8 @@ export async function hapoalim(
      * Outgoing foreign-currency transfer orders sent from the account in the date window, with
      * the beneficiary's name. The statement row of a transfer carries only the reference typed
      * when it was sent; this list (and `getForeignTransferOrder` for one order in full) is where
-     * the bank says who was paid.
+     * the bank says who was paid. Validated in two tiers (see `HapoalimResult`): the merged pages
+     * are one unit.
      */
     getForeignTransferOrders: async (
       account: {
@@ -746,12 +750,7 @@ export async function hapoalim(
         accountNumber: number;
       },
       range?: { fromDate: Date; toDate: Date },
-    ): Promise<{
-      data: HapoalimForeignTransferOrders | null;
-      isValid: boolean | null;
-      errors?: unknown;
-      truncated?: string;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimForeignTransferOrders> & { truncated?: string }> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const window = range ? clampTransferOrdersWindow(range.fromDate, range.toDate) : null;
       const from = window ? toYyyymmdd(window.fromDate) : startDateString;
@@ -767,14 +766,14 @@ export async function hapoalim(
 
       const fetched = await fetchAllTransferOrders(params => {
         if (!params) {
-          return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, firstPageUrl);
+          return fetchGetWithinPage<HapoalimForeignTransferOrdersStrict>(page, firstPageUrl);
         }
         const url = new URL(firstPageUrl);
         url.searchParams.set('offset', params.offset);
         if (params.limit) {
           url.searchParams.set('limit', params.limit);
         }
-        return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, url.toString());
+        return fetchGetWithinPage<HapoalimForeignTransferOrdersStrict>(page, url.toString());
       });
       const { firstPage, orders } = fetched;
       // what was left unread: pages the bank did not serve, or years it no longer keeps
@@ -786,29 +785,22 @@ export async function hapoalim(
             ...firstPage,
             metadata: { ...firstPage.metadata, links: {} },
             transfersStatus: orders,
-          } as HapoalimForeignTransferOrders)
+          } as HapoalimForeignTransferOrdersStrict)
         : null;
 
       if (options?.validateSchema) {
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
         }
         if (!data) {
           return { data: null, isValid: true, ...(truncated ? { truncated } : {}) };
         }
-        const validation = HapoalimForeignTransferOrdersSchema.safeParse(data);
         return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
+          ...validateTwoTier(
+            data,
+            HapoalimForeignTransferOrdersStrictSchema,
+            HapoalimForeignTransferOrdersCoreSchema,
+          ),
           ...(truncated ? { truncated } : {}),
         };
       }
@@ -818,6 +810,7 @@ export async function hapoalim(
     /**
      * One outgoing foreign-currency transfer order in full: the beneficiary's address, bank, SWIFT
      * and account (IBAN), the payment details sent with it, the debit account and the fee terms.
+     * Validated in two tiers (see `HapoalimResult`).
      */
     getForeignTransferOrder: async (
       account: {
@@ -826,21 +819,19 @@ export async function hapoalim(
         accountNumber: number;
       },
       orderNumber: number,
-    ): Promise<{
-      data: HapoalimForeignTransferOrder | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimForeignTransferOrder>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const orderUrl = `${apiSiteUrl}/foreign-trade/v3/orders/${orderNumber}?accountId=${fullAccountNumber}&lang=he`;
       const data = await fetchGetWithinPage<HapoalimForeignTransferOrder>(page, orderUrl);
       if (options?.validateSchema) {
-        const validation = HapoalimForeignTransferOrderSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+        }
+        return validateTwoTier(
+          data,
+          HapoalimForeignTransferOrderStrictSchema,
+          HapoalimForeignTransferOrderCoreSchema,
+        );
       }
       return { data, isValid: null };
     },
