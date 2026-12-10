@@ -5,7 +5,7 @@ import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migratio
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
-import { ownedAccountKey } from '../../helpers/security-bank-balance.helper.js';
+import { ownedAccountKey } from '../../helpers/security-account.helper.js';
 import { SecurityBankBalancesProvider } from '../security-bank-balances.provider.js';
 
 let pool: Pool;
@@ -47,23 +47,6 @@ function createProvider() {
   return new SecurityBankBalancesProvider(
     new TenantAwareDBClient(new DBProvider(pool), authContextProvider),
   );
-}
-
-async function insertBankAccount(ownerId: string, account: typeof ACCOUNT): Promise<string> {
-  const {
-    rows: [{ id }],
-  } = await pool.query<{ id: string }>(
-    `INSERT INTO accounter_schema.financial_accounts (account_number, type, owner, owner_id)
-     VALUES ($1, 'BANK_ACCOUNT', $2, $2)
-     RETURNING id`,
-    [String(account.accountNumber), ownerId],
-  );
-  await pool.query(
-    `INSERT INTO accounter_schema.financial_bank_accounts (id, bank_number, branch_number, owner_id)
-     VALUES ($1, $2, $3, $4)`,
-    [id, account.bankNumber, account.branchNumber, ownerId],
-  );
-  return id;
 }
 
 async function insertScrape(account: typeof ACCOUNT, asOfDate: string) {
@@ -146,19 +129,6 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await deleteSuiteRows();
-});
-
-describe('getFinancialAccountIdsByOwnedTuple', () => {
-  it("tells apart two owners' accounts with the same bank, branch and number", async () => {
-    const ownAccountId = await insertBankAccount(OWNER_ID, ACCOUNT);
-    const otherAccountId = await insertBankAccount(OTHER_OWNER_ID, ACCOUNT);
-
-    const accountIds = await createProvider().getFinancialAccountIdsByOwnedTuple();
-
-    expect(ownAccountId).not.toBe(otherAccountId);
-    expect(accountIds.get(ownedAccountKey(OWNER_ID, ACCOUNT))).toBe(ownAccountId);
-    expect(accountIds.get(ownedAccountKey(OTHER_OWNER_ID, ACCOUNT))).toBe(otherAccountId);
-  });
 });
 
 describe('latestBalancesByBusinessIdLoader', () => {

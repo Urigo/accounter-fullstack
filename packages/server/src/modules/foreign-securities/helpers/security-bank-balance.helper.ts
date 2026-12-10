@@ -1,7 +1,7 @@
 import { SecurityTradeType } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AccountTuple } from './match-security-executions.helper.js';
-import { accountTupleKey } from './security-account.helper.js';
+import { accountTupleKey, ownedAccountKey } from './security-account.helper.js';
 import { toSecurityTradeType } from './security-execution-enums.helper.js';
 import { calculateSecurityPosition, type PositionExecution } from './security-position.helper.js';
 
@@ -76,10 +76,6 @@ export type TradedAccount = {
   account: AccountTuple;
   firstTradeDate: TimelessDateString;
 };
-
-/** Keys an account by tenant too: account numbers only identify an account within one tenant. */
-export const ownedAccountKey = (ownerId: string, account: AccountTuple): string =>
-  `${ownerId}:${accountTupleKey(account)}`;
 
 const toNumber = (value: string | null): number | null => {
   if (value == null) {

@@ -3,14 +3,18 @@ import { Currency } from '../../../shared/enums.js';
 import { formatCurrency, formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import type { AccountTuple } from '../helpers/match-security-executions.helper.js';
-import { accountTupleKey, filterExecutionsByAccount } from '../helpers/security-account.helper.js';
+import {
+  accountTupleKey,
+  filterExecutionsByAccount,
+  ownedAccountKey,
+} from '../helpers/security-account.helper.js';
 import {
   allBankUnitsMatch,
   buildBankBalanceSnapshots,
-  ownedAccountKey,
   reconcileBankBalance,
   type TradedAccount,
 } from '../helpers/security-bank-balance.helper.js';
+import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBankBalancesProvider } from '../providers/security-bank-balances.provider.js';
 import type {
   ForeignSecuritiesModule,
@@ -77,7 +81,9 @@ async function computeBankBalances(
     return [];
   }
 
-  const accountIdByOwnedTuple = await bankBalancesProvider.getFinancialAccountIdsByOwnedTuple();
+  const accountIdByOwnedTuple = await injector
+    .get(ForeignSecuritiesProvider)
+    .getFinancialAccountIdsByOwnedTuple();
 
   return buildBankBalanceSnapshots(rows, accountLatestDates, traded)
     .filter(snapshot => position.includesAccount(snapshot.account))

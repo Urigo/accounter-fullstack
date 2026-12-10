@@ -4,11 +4,11 @@ import { sql } from '@pgtyped/runtime';
 import type {
   IGetLatestBankBalancesByBusinessIdsQuery,
   IGetLatestBankBalancesByBusinessIdsResult,
-  IGetOwnedBankAccountsQuery,
 } from '../__generated__/security-bank-balances.types.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { ownedAccountKey, type BankBalanceRow } from '../helpers/security-bank-balance.helper.js';
+import { ownedAccountKey } from '../helpers/security-account.helper.js';
+import type { BankBalanceRow } from '../helpers/security-bank-balance.helper.js';
 
 /**
  * In one statement, so both come from the same snapshot of the data: each account's latest
@@ -96,17 +96,6 @@ const getLatestBankBalancesByBusinessIds = sql<IGetLatestBankBalancesByBusinessI
   WHERE ranked.day_rank = 1;
 `;
 
-/**
- * Every bank account the request can see, with the business that owns it. Several businesses in a
- * read scope can each have an account with the same bank, branch and number, so an account is
- * only told apart by its owner as well.
- */
-const getOwnedBankAccounts = sql<IGetOwnedBankAccountsQuery>`
-  SELECT fa.id, fa.owner_id, fa.account_number, fba.bank_number, fba.branch_number
-  FROM accounter_schema.financial_accounts fa
-  JOIN accounter_schema.financial_bank_accounts fba ON fba.id = fa.id;
-`;
-
 /** A security business's latest bank rows, with the scrape days they were read together with. */
 export type SecurityBankBalanceReading = {
   /** The rows of each account's latest day for the business. */
@@ -191,35 +180,4 @@ export class SecurityBankBalancesProvider {
   public latestBalancesByBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
     this.batchLatestBalancesByBusinessIds(businessIds),
   );
-
-  private accountIdsByOwnedTuplePromise: Promise<Map<string, string>> | null = null;
-
-  /**
-   * Which financial account each owner's bank/branch/account triple is, keyed by
-   * `ownedAccountKey`. Only accounts with a numeric account number can stand for a Poalim
-   * account, as in `ForeignSecuritiesProvider.getFinancialAccountIdsByTuple`. Cached per request.
-   */
-  public getFinancialAccountIdsByOwnedTuple(): Promise<Map<string, string>> {
-    this.accountIdsByOwnedTuplePromise ??= getOwnedBankAccounts
-      .run(undefined, this.db)
-      .then(accounts => {
-        const accountIds = new Map<string, string>();
-        for (const account of accounts) {
-          const accountNumber = Number(account.account_number);
-          if (!Number.isInteger(accountNumber)) {
-            continue;
-          }
-          accountIds.set(
-            ownedAccountKey(account.owner_id, {
-              bankNumber: account.bank_number,
-              branchNumber: account.branch_number,
-              accountNumber,
-            }),
-            account.id,
-          );
-        }
-        return accountIds;
-      });
-    return this.accountIdsByOwnedTuplePromise;
-  }
 }

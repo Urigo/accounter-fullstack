@@ -5,11 +5,11 @@ import {
   BANK_UNITS_TOLERANCE,
   buildBankBalanceSnapshots,
   derivedQuantityAsOf,
-  ownedAccountKey,
   reconcileBankBalance,
   type BankBalanceRow,
   type BankBalanceSnapshot,
 } from '../security-bank-balance.helper.js';
+import { ownedAccountKey } from '../security-account.helper.js';
 import type { PositionExecution } from '../security-position.helper.js';
 
 // Made-up values only, never taken from a real bank response.

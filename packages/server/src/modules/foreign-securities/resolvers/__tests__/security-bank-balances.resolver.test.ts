@@ -1,10 +1,9 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
-import {
-  ownedAccountKey,
-  type BankBalanceRow,
-} from '../../helpers/security-bank-balance.helper.js';
+import { ownedAccountKey } from '../../helpers/security-account.helper.js';
+import type { BankBalanceRow } from '../../helpers/security-bank-balance.helper.js';
+import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
 import { SecurityBankBalancesProvider } from '../../providers/security-bank-balances.provider.js';
 import type { SecurityBankBalanceProto, SecurityPositionWithIdProto } from '../../types.js';
 import { securityBankBalancesResolvers } from '../security-bank-balances.resolver.js';
@@ -114,6 +113,10 @@ const injector = {
             ]),
           }),
         },
+      };
+    }
+    if (token === ForeignSecuritiesProvider) {
+      return {
         getFinancialAccountIdsByOwnedTuple: async () =>
           new Map([
             [ownedAccountKey(OWNER_ID, MAIN), 'account-main'],
