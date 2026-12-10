@@ -174,6 +174,8 @@ AI agents work through the same GraphQL API as the web app, behind a small MCP s
   use it in another GraphQL server
 - [`@accounter/yoga-plugin-agent-api`](packages/yoga-plugin-agent-api/README.md) — the generic
   GraphQL Yoga plugins it is built from
+- [Monthly payroll in Israel](.claude/skills/israeli-monthly-payroll/SKILL.md) — an agent skill for
+  paying salaries, pension funds and Bituach Leumi after the payroll accountant's monthly report
 
 ## Testing
 
