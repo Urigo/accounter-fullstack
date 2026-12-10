@@ -3,12 +3,14 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { salaryMonthYear } from '../helpers/employer-cost.helper.js';
 import type {
   IGetAllSalaryRecordsQuery,
   IGetAllSalaryRecordsResult,
   IGetSalaryRecordsByChargeIdsQuery,
   IGetSalaryRecordsByDatesParams,
   IGetSalaryRecordsByDatesQuery,
+  IGetSalaryRecordsByEmployerAndYearsQuery,
   IGetSalaryRecordsByMonthQuery,
   IInsertSalaryRecordsParams,
   IInsertSalaryRecordsQuery,
@@ -36,6 +38,18 @@ const getSalaryRecordsByChargeIds = sql<IGetSalaryRecordsByChargeIdsQuery>`
   SELECT *
   FROM accounter_schema.salaries
   WHERE $chargeIds && ARRAY[charge_id];
+`;
+
+// The months are a yyyy-MM range, like getSalaryRecordsByDates, so the primary key on
+// (month, employee_id) can serve it. Filtering on employer as well as on RLS keeps the result to
+// one business when the session can see several.
+const getSalaryRecordsByEmployerAndYears = sql<IGetSalaryRecordsByEmployerAndYearsQuery>`
+  SELECT *
+  FROM accounter_schema.salaries
+  WHERE employer = $employerId!
+    AND month >= $fromMonth!
+    AND month <= $toMonth!
+  ORDER BY month, employee_id;
 `;
 
 const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
@@ -301,6 +315,34 @@ export class SalariesProvider {
   public getSalaryRecordsByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>
     this.batchGetSalaryRecordsByChargeIds(chargeIds as stringArray),
   );
+
+  /**
+   * The salary records (one per employee-month) that `employerId` paid in the given calendar
+   * years. Filters on `employer` explicitly, on top of row-level security, so a session that sees
+   * several businesses still gets one employer's payroll. Not cached or batched: callers ask for
+   * one employer and a handful of years.
+   *
+   * The query covers the range from January of the earliest year to December of the latest, and
+   * years in between that were not asked for are dropped here.
+   */
+  public async getSalaryRecordsByEmployerAndYears(employerId: string, years: readonly number[]) {
+    if (years.length === 0) {
+      return [];
+    }
+    const requestedYears = new Set(years);
+    const records = await getSalaryRecordsByEmployerAndYears.run(
+      {
+        employerId,
+        fromMonth: `${Math.min(...years)}-01`,
+        toMonth: `${Math.max(...years)}-12`,
+      },
+      this.db,
+    );
+    return records.filter(record => {
+      const year = salaryMonthYear(record.month);
+      return year !== undefined && requestedYears.has(year);
+    });
+  }
 
   private allSalariesCache: Promise<IGetAllSalaryRecordsResult[]> | null = null;
   public getAllSalaryRecords() {

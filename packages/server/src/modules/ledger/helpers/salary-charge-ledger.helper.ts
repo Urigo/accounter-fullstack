@@ -3,6 +3,7 @@ import { endOfTimelessMonth } from '../../../shared/helpers/index.js';
 import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
+import { employerCostBreakdownOfSalaryRecord } from '../../salaries/helpers/employer-cost.helper.js';
 import type { IGetSalaryRecordsByChargeIdsResult } from '../../salaries/types.js';
 import { LedgerError } from './utils.helper.js';
 
@@ -118,14 +119,8 @@ export function generateEntriesFromSalaryRecords(
 
     month ??= salaryRecord.month;
 
-    const salaryExpense =
-      Number(salaryRecord.base_salary ?? '0') +
-      Number(salaryRecord.global_additional_hours ?? '0') +
-      Number(salaryRecord.bonus ?? '0') +
-      Number(salaryRecord.gift ?? '0') +
-      Number(salaryRecord.recovery ?? '0') +
-      Number(salaryRecord.vacation_takeout ?? '0') +
-      Number(salaryRecord.travel_and_subsistence ?? '0');
+    const employerCost = employerCostBreakdownOfSalaryRecord(salaryRecord);
+    const { salaryExpense } = employerCost;
 
     const directPayment =
       salaryExpense -
@@ -145,14 +140,12 @@ export function generateEntriesFromSalaryRecords(
     const socialSecurityEmployeeAmount = Number(
       salaryRecord.social_security_amount_employee ?? '0',
     );
-    const socialSecurityEmployerAmount = Number(
-      salaryRecord.social_security_amount_employer ?? '0',
-    );
+    const socialSecurityEmployerAmount = employerCost.socialSecurityEmployer;
     const HealthPaymentAmount = Number(salaryRecord.health_payment_amount ?? '0');
     amountPerBusiness[socialSecurityBusinessId] ??= 0;
     amountPerBusiness[socialSecurityBusinessId] +=
       socialSecurityEmployeeAmount + socialSecurityEmployerAmount + HealthPaymentAmount;
-    socialSecurityExpensesAmount += Number(salaryRecord.social_security_amount_employer ?? '0');
+    socialSecurityExpensesAmount += employerCost.socialSecurityEmployer;
 
     // pension handling
     const totalPension = getTotalPension(salaryRecord);
@@ -164,10 +157,8 @@ export function generateEntriesFromSalaryRecords(
       amountPerBusiness[pensionAccount] ??= 0;
       amountPerBusiness[pensionAccount] += totalPension;
     }
-    pensionFundExpensesAmount += Number(salaryRecord.pension_employer_amount ?? '0');
-    compensationProvidentFundExpensesAmount += Number(
-      salaryRecord.compensations_employer_amount ?? '0',
-    );
+    pensionFundExpensesAmount += employerCost.pensionEmployer;
+    compensationProvidentFundExpensesAmount += employerCost.compensationsEmployer;
 
     // training fund handling
     const totalTrainingFund = getTotalTrainingFund(salaryRecord);
@@ -179,7 +170,7 @@ export function generateEntriesFromSalaryRecords(
       amountPerBusiness[trainingFundAccount] ??= 0;
       amountPerBusiness[trainingFundAccount] += totalTrainingFund;
     }
-    trainingFundExpensesAmount += Number(salaryRecord.training_fund_employer_amount ?? '0');
+    trainingFundExpensesAmount += employerCost.trainingFundEmployer;
 
     // tax handling
     taxAmountPerMonth[salaryRecord.month] ??= 0;
