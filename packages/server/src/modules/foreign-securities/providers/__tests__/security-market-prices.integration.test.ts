@@ -1,0 +1,370 @@
+import { Pool } from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
+import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import type { TimelessDateString } from '../../../../shared/types/index.js';
+import { DBProvider } from '../../../app-providers/db.provider.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import type { SecurityBusinessRow, SecurityExecutionRow } from '../../types.js';
+import type { ForeignSecuritiesProvider } from '../foreign-securities.provider.js';
+import type { SecurityBusinessesProvider } from '../security-businesses.provider.js';
+import { SecurityMarketPricesProvider } from '../security-market-prices.provider.js';
+
+let pool: Pool;
+
+// The price table carries a real owner_id FK, so the tenants this suite reads as must exist in
+// accounter_schema.businesses. Ids of its own, so no other suite sees these rows.
+const TEST_OWNER_ID = '00000000-0000-0000-0000-0000000007a1';
+const OTHER_OWNER_ID = '00000000-0000-0000-0000-0000000007a2';
+const SECURITY_BUSINESS_ID = '00000000-0000-0000-0000-0000000007a3';
+
+// Synthetic values only: made-up keys, round prices.
+const KEY_A = '99000001';
+const KEY_B = '99000002';
+
+function createMockAuthContextProvider(): AuthContextProvider {
+  return {
+    getAuthContext: () =>
+      Promise.resolve({
+        authType: 'apiKey' as const,
+        token: 'test-token',
+        tenant: { businessId: TEST_OWNER_ID },
+        user: {
+          userId: 'api-key:test',
+          auth0UserId: null,
+          email: '',
+          roleId: 'admin',
+          permissions: [],
+          emailVerified: true,
+          permissionsVersion: 0,
+        },
+      }),
+  } as unknown as AuthContextProvider;
+}
+
+/** What the provider reads of a security's reference row and executions, per test */
+let isForeignByKey: Map<string, boolean>;
+let ownerExecutions: SecurityExecutionRow[];
+
+/**
+ * The security business's identifiers, reference rows and executions are stubbed: those
+ * providers have suites of their own, and this one is about the price reads.
+ */
+function createProvider() {
+  const dbClient = new TenantAwareDBClient(new DBProvider(pool), createMockAuthContextProvider());
+  const securityBusinessesProvider = {
+    getIdentifiersByBusinessIdLoader: {
+      load: () =>
+        Promise.resolve([
+          { identifier_type: 'POALIM_SECURITY_KEY', identifier_value: KEY_A, owner_id: TEST_OWNER_ID },
+          { identifier_type: 'POALIM_SECURITY_KEY', identifier_value: KEY_B, owner_id: TEST_OWNER_ID },
+          { identifier_type: 'ISIN', identifier_value: 'XX0000000001', owner_id: TEST_OWNER_ID },
+        ]),
+    },
+  } as unknown as SecurityBusinessesProvider;
+  const foreignSecuritiesProvider = {
+    securityByKeyLoader: {
+      load: ({ securityKey }: { securityKey: string }) =>
+        Promise.resolve(
+          isForeignByKey.has(securityKey) ? { is_foreign: isForeignByKey.get(securityKey) } : null,
+        ),
+    },
+    getSecurityOwnerHistory: () => Promise.resolve(ownerExecutions),
+  } as unknown as ForeignSecuritiesProvider;
+  return new SecurityMarketPricesProvider(
+    dbClient,
+    securityBusinessesProvider,
+    foreignSecuritiesProvider,
+  );
+}
+
+const SECURITY_BUSINESS = {
+  id: SECURITY_BUSINESS_ID,
+  owner_id: TEST_OWNER_ID,
+} as SecurityBusinessRow;
+
+async function seedOwner(id: string, name: string) {
+  await pool.query(
+    `INSERT INTO accounter_schema.financial_entities (id, name)
+     VALUES ($1, $2)
+     ON CONFLICT (id) DO NOTHING`,
+    [id, name],
+  );
+  await pool.query(
+    `INSERT INTO accounter_schema.businesses (id, owner_id)
+     VALUES ($1, $1)
+     ON CONFLICT (id) DO NOTHING`,
+    [id],
+  );
+}
+
+beforeAll(async () => {
+  pool = await connectTestDb();
+  await runMigrationsIfNeeded(pool);
+  await seedOwner(TEST_OWNER_ID, 'security-market-prices-test-owner');
+  await seedOwner(OTHER_OWNER_ID, 'security-market-prices-test-other-owner');
+});
+
+afterAll(async () => {
+  // The price rows cascade with the tenant.
+  for (const id of [TEST_OWNER_ID, OTHER_OWNER_ID]) {
+    await pool.query('DELETE FROM accounter_schema.businesses WHERE id = $1', [id]);
+    await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = $1', [id]);
+  }
+  // Do NOT close db here: the shared pool is managed by the vitest global setup teardown.
+});
+
+beforeEach(async () => {
+  await pool.query(
+    'DELETE FROM accounter_schema.poalim_security_prices WHERE owner_id = ANY($1::uuid[])',
+    [[TEST_OWNER_ID, OTHER_OWNER_ID]],
+  );
+  isForeignByKey = new Map();
+  ownerExecutions = [];
+});
+
+async function storePrice(row: {
+  ownerId?: string;
+  securityKey?: string;
+  date: TimelessDateString;
+  closePrice: number;
+  source?: 'HISTORY' | 'LAST_KNOWN';
+  currencyCode?: string | null;
+  currencyDivider?: number | null;
+  fetchedAt?: string;
+}) {
+  await pool.query(
+    `INSERT INTO accounter_schema.poalim_security_prices
+       (owner_id, security_key, price_date, close_price, currency_code, currency_divider, source,
+        fetched_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      row.ownerId ?? TEST_OWNER_ID,
+      row.securityKey ?? KEY_A,
+      row.date,
+      row.closePrice,
+      row.currencyCode === undefined ? 'USD' : row.currencyCode,
+      row.currencyDivider === undefined ? 1 : row.currencyDivider,
+      row.source ?? 'HISTORY',
+      row.fetchedAt ?? '2026-11-01T00:00:00Z',
+    ],
+  );
+}
+
+describe('latestPriceLoader', () => {
+  it('finds the last price on or before each date, and none before the first', async () => {
+    await storePrice({ date: '2026-11-02', closePrice: 100 });
+    await storePrice({ date: '2026-11-04', closePrice: 104 });
+    const provider = createProvider();
+
+    const [before, onFirst, between, after] = await Promise.all(
+      (['2026-11-01', '2026-11-02', '2026-11-03', '2026-12-31'] as TimelessDateString[]).map(date =>
+        provider.latestPriceLoader.load({ ownerId: TEST_OWNER_ID, securityKey: KEY_A, date }),
+      ),
+    );
+
+    expect(before).toBeNull();
+    expect(onFirst).toMatchObject({ date: '2026-11-02', closePrice: 100 });
+    expect(between).toMatchObject({ date: '2026-11-02', closePrice: 100 });
+    expect(after).toMatchObject({
+      date: '2026-11-04',
+      closePrice: 104,
+      securityKey: KEY_A,
+      ownerId: TEST_OWNER_ID,
+      source: 'HISTORY',
+      currencyCode: 'USD',
+      currencyDivider: 1,
+    });
+    expect(after?.fetchedAt).toEqual(new Date('2026-11-01T00:00:00Z'));
+  });
+
+  it("reads only the owner's own prices", async () => {
+    await storePrice({ date: '2026-11-02', closePrice: 100 });
+    await storePrice({ ownerId: OTHER_OWNER_ID, date: '2026-11-05', closePrice: 999 });
+    const provider = createProvider();
+
+    const price = await provider.latestPriceLoader.load({
+      ownerId: TEST_OWNER_ID,
+      securityKey: KEY_A,
+      date: '2026-11-30',
+    });
+
+    expect(price).toMatchObject({ date: '2026-11-02', closePrice: 100 });
+  });
+
+  it('reads a null divider as 1', async () => {
+    await storePrice({ date: '2026-11-02', closePrice: 100, currencyDivider: null });
+    const provider = createProvider();
+
+    const price = await provider.latestPriceLoader.load({
+      ownerId: TEST_OWNER_ID,
+      securityKey: KEY_A,
+      date: '2026-11-02',
+    });
+
+    expect(price?.currencyDivider).toBe(1);
+  });
+});
+
+describe('priceHistoryLoader', () => {
+  it('returns the prices in the range, both ends included, oldest first', async () => {
+    for (const [date, closePrice] of [
+      ['2026-11-01', 99],
+      ['2026-11-02', 100],
+      ['2026-11-03', 101],
+      ['2026-11-04', 102],
+    ] as const) {
+      await storePrice({ date, closePrice });
+    }
+    const provider = createProvider();
+
+    const [history, empty] = await Promise.all([
+      provider.priceHistoryLoader.load({
+        ownerId: TEST_OWNER_ID,
+        securityKey: KEY_A,
+        from: '2026-11-02',
+        to: '2026-11-03',
+      }),
+      provider.priceHistoryLoader.load({
+        ownerId: TEST_OWNER_ID,
+        securityKey: KEY_B,
+        from: '2026-11-02',
+        to: '2026-11-03',
+      }),
+    ]);
+
+    expect(history.map(price => [price.date, price.closePrice])).toEqual([
+      ['2026-11-02', 100],
+      ['2026-11-03', 101],
+    ]);
+    expect(empty).toEqual([]);
+  });
+});
+
+describe('getMarketPrice', () => {
+  it('takes the newest price of any of the security keys', async () => {
+    await storePrice({ securityKey: KEY_A, date: '2026-11-02', closePrice: 100 });
+    await storePrice({
+      securityKey: KEY_B,
+      date: '2026-11-03',
+      closePrice: 12_000,
+      source: 'LAST_KNOWN',
+      currencyCode: 'ILS',
+      currencyDivider: 100,
+    });
+    const provider = createProvider();
+
+    expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-11-02')).toMatchObject({
+      securityKey: KEY_A,
+      closePrice: 100,
+      splitFactor: 1,
+    });
+    expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-11-30')).toMatchObject({
+      securityKey: KEY_B,
+      source: 'LAST_KNOWN',
+      currencyDivider: 100,
+    });
+    expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-10-01')).toBeNull();
+  });
+
+  it("undoes a foreign security's split for the prices before its booking", async () => {
+    await storePrice({ date: '2026-06-01', closePrice: 50 });
+    await storePrice({ date: '2026-06-15', closePrice: 52 });
+    isForeignByKey.set(KEY_A, true);
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-06-05')).toMatchObject({
+      closePrice: 50,
+      splitFactor: 2,
+    });
+    expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-06-30')).toMatchObject({
+      closePrice: 52,
+      splitFactor: 1,
+    });
+  });
+
+  it('leaves a Tel Aviv security, and one with no reference row, unadjusted', async () => {
+    await storePrice({ date: '2026-06-01', closePrice: 50 });
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+
+    isForeignByKey.set(KEY_A, false);
+    expect(
+      (await createProvider().getMarketPrice(SECURITY_BUSINESS, '2026-06-05'))?.splitFactor,
+    ).toBe(1);
+
+    isForeignByKey.delete(KEY_A);
+    expect(
+      (await createProvider().getMarketPrice(SECURITY_BUSINESS, '2026-06-05'))?.splitFactor,
+    ).toBe(1);
+  });
+});
+
+describe('getMarketPriceHistory', () => {
+  it('merges the keys by date, each price with its own split factor', async () => {
+    await storePrice({ securityKey: KEY_A, date: '2026-06-01', closePrice: 50 });
+    await storePrice({ securityKey: KEY_B, date: '2026-06-01', closePrice: 5000 });
+    await storePrice({ securityKey: KEY_A, date: '2026-06-15', closePrice: 52 });
+    isForeignByKey.set(KEY_A, true);
+    isForeignByKey.set(KEY_B, false);
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    const history = await provider.getMarketPriceHistory(
+      SECURITY_BUSINESS,
+      '2026-06-01',
+      '2026-06-30',
+    );
+
+    expect(history.map(price => [price.date, price.securityKey, price.splitFactor])).toEqual([
+      ['2026-06-01', KEY_A, 2],
+      ['2026-06-01', KEY_B, 1],
+      ['2026-06-15', KEY_A, 1],
+    ]);
+  });
+});
+
+let nextExecutionId = 0;
+
+function execution(overrides: Partial<SecurityExecutionRow>): SecurityExecutionRow {
+  nextExecutionId += 1;
+  return {
+    id: `00000000-0000-0000-0000-${String(nextExecutionId).padStart(12, '0')}`,
+    owner_id: TEST_OWNER_ID,
+    security: KEY_A,
+    bank_number: 12,
+    branch_number: 600,
+    account_number: 111_111,
+    trade_date: '2026-01-05',
+    trade_type: 'קניה',
+    transaction_type: 'קניה',
+    trade_price: '100',
+    nv: '10',
+    trade_currency: 'דולר ארה"ב',
+    settlement_currency: 'דולר ארה"ב',
+    net_value_trade_currency: '-1000',
+    net_value_settlement_currency: '-1000',
+    net_value_nis: '-3000',
+    trade_gross_value_trade_currency: '1000',
+    is_cancel_transaction: 'לא',
+    ...overrides,
+  } as SecurityExecutionRow;
+}
+
+const buy = (date: TimelessDateString, units: number) =>
+  execution({ trade_date: date, nv: String(units) });
+
+/** The bank's booking of a forward split: a corporate-event transfer in at price 0 */
+const splitBooking = (date: TimelessDateString, units: number) =>
+  execution({
+    trade_date: date,
+    trade_type: 'העברה לזכות הפקדון',
+    transaction_type: 'תשלומים ואירועי חברה',
+    trade_price: '0',
+    nv: String(units),
+    net_value_trade_currency: '0',
+    net_value_settlement_currency: '0',
+    net_value_nis: '0',
+    trade_gross_value_trade_currency: '0',
+  });
