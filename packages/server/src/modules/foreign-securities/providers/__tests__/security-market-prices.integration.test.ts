@@ -509,9 +509,30 @@ describe('getMarketPrice', () => {
     });
   });
 
-  it('leaves a security with no reference row unadjusted', async () => {
+  it('leaves a security with no reference row unadjusted, and unconfirmed across a split', async () => {
     await storePrice({ date: '2026-06-01', closePrice: 50 });
+    await storePrice({ date: '2026-06-12', closePrice: 26 });
     ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    expect(await provider.getMarketPrice(SECURITY_BUSINESS, '2026-06-05')).toMatchObject({
+      splitFactor: 1,
+      splitAdjustmentConfirmed: false,
+    });
+    // a value taken at a price from before the booking is not settled either
+    for (const date of ['2026-06-05', '2026-06-11'] as const) {
+      const { shares } = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, date);
+      expect(shares.map(share => [share.splitFactor, share.confirmed])).toEqual([[1, false]]);
+    }
+    // a price from the booking on is after the split
+    const after = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, '2026-06-30');
+    expect(marketValueOf(after.shares, after.price)?.amount).toBe(20 * 26);
+    expect(after.shares.every(share => share.confirmed)).toBe(true);
+  });
+
+  it('leaves a security with no reference row and no split confirmed', async () => {
+    await storePrice({ date: '2026-06-01', closePrice: 50 });
+    ownerExecutions = [buy('2026-01-05', 10)];
 
     expect(await createProvider().getMarketPrice(SECURITY_BUSINESS, '2026-06-05')).toMatchObject({
       splitFactor: 1,

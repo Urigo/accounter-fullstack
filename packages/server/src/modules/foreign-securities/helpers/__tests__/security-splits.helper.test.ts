@@ -7,6 +7,7 @@ import {
   findSplitEffectiveDate,
   planSplitAdjustments,
   planTelAvivSplitAdjustments,
+  planUnknownSplitAdjustments,
   type AdjustablePrice,
   type KeySplitAdjustments,
   type PriceRestatement,
@@ -1145,6 +1146,31 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
       // a drop on the booking date itself is after the split
       expect(findSplitEffectiveDate(SPLIT, [close('2026-06-09', 100), close('2026-06-10', 50)])).toBeNull();
     });
+  });
+
+  it('a key the bank does not say is foreign or Tel Aviv: unadjusted, unconfirmed before a booking', () => {
+    const keyPlan = planUnknownSplitAdjustments({ securityKey: KEY, splits: [SPLIT] });
+    const lastKnown: AdjustablePrice = { ...history('2026-06-06'), source: 'LAST_KNOWN' };
+
+    for (const price of [history('2026-05-01'), history('2026-06-06', 'r1'), lastKnown]) {
+      expect(adjustStoredPrice(keyPlan, price)).toEqual({ splitFactor: 1, confirmed: false });
+      expect(adjustPriceForHolding(keyPlan, price, '2026-06-30')).toEqual({
+        splitFactor: 1,
+        confirmed: false,
+      });
+    }
+    // from the booking on, after the split as for any key
+    expect(adjustStoredPrice(keyPlan, history('2026-06-10'))).toEqual({
+      splitFactor: 1,
+      confirmed: true,
+    });
+    // with no split, nothing to settle
+    expect(
+      adjustStoredPrice(
+        planUnknownSplitAdjustments({ securityKey: KEY, splits: [] }),
+        history('2026-05-01'),
+      ),
+    ).toEqual({ splitFactor: 1, confirmed: true });
   });
 
   it("leaves another key's splits and restatements out", () => {

@@ -20,6 +20,7 @@ import {
   detectSecuritySplits,
   planSplitAdjustments,
   planTelAvivSplitAdjustments,
+  planUnknownSplitAdjustments,
   SPLIT_EFFECTIVE_WINDOW_DAYS,
   type KeySplitAdjustments,
   type PriceRestatement,
@@ -382,11 +383,10 @@ export class SecurityMarketPricesProvider {
   }
 
   /** Memo for {@link getSplitAdjustment}; the provider lives for one operation */
-  private splitAdjustmentCache = new Map<string, Promise<KeySplitAdjustments | null>>();
+  private splitAdjustmentCache = new Map<string, Promise<KeySplitAdjustments>>();
 
   /**
-   * How a Poalim key's stored prices relate to its splits, or null when where it trades is not
-   * known.
+   * How a Poalim key's stored prices relate to its splits.
    *
    * A foreign security's history is rewritten by the bank after a split
    * (`planSplitAdjustments`). A Tel Aviv price is real on both sides of it, so only the lag between
@@ -395,7 +395,9 @@ export class SecurityMarketPricesProvider {
    * reference row (`poalim_securities.is_foreign`), not `SecurityBusiness.isForeign`, which is the
    * issuer's country against the tenant's and so is wrong for a dual listing or a local company
    * listed only abroad. That the bank's flag means where the security trades, not where its issuer
-   * is, is inferred and not confirmed. A key with no reference row is unknown and not adjusted.
+   * is, is inferred and not confirmed. A key with no reference row, or no flag on it, is unknown
+   * (`planUnknownSplitAdjustments`): its prices are not adjusted, and a price before a split's
+   * booking, or a value taken at one, is unconfirmed.
    *
    * TODO: once the bank's holdings snapshot (`poalim_security_balances`) is stored, its `Source`
    * (TA for Tel Aviv, FN for foreign) is the direct signal; prefer it to `is_foreign`.
@@ -407,25 +409,23 @@ export class SecurityMarketPricesProvider {
   private getSplitAdjustment(
     securityBusiness: SecurityBusinessRow,
     securityKey: string,
-  ): Promise<KeySplitAdjustments | null> {
+  ): Promise<KeySplitAdjustments> {
     const ownerId = securityBusiness.owner_id;
     const cacheKey = `${securityBusiness.id}|${ownedKey(ownerId, securityKey)}`;
     let cached = this.splitAdjustmentCache.get(cacheKey);
     if (!cached) {
       cached = (async () => {
-        const reference = await this.foreignSecuritiesProvider.securityByKeyLoader.load({
-          ownerId,
-          securityKey,
-        });
+        const [reference, executions] = await Promise.all([
+          this.foreignSecuritiesProvider.securityByKeyLoader.load({ ownerId, securityKey }),
+          this.foreignSecuritiesProvider.executionsBySecurityBusinessIdLoader.load(
+            securityBusiness.id,
+          ),
+        ]);
+        const splits = detectSecuritySplits(executions.filter(row => row.owner_id === ownerId));
         const isForeign = reference?.is_foreign;
         if (isForeign == null) {
-          return null;
+          return planUnknownSplitAdjustments({ securityKey, splits });
         }
-        const executions =
-          await this.foreignSecuritiesProvider.executionsBySecurityBusinessIdLoader.load(
-            securityBusiness.id,
-          );
-        const splits = detectSecuritySplits(executions.filter(row => row.owner_id === ownerId));
         if (!isForeign) {
           return planTelAvivSplitAdjustments({
             securityKey,
@@ -456,9 +456,7 @@ export class SecurityMarketPricesProvider {
     return Promise.all(
       prices.map(async price => {
         const plan = await this.getSplitAdjustment(securityBusiness, price.securityKey);
-        const { splitFactor, confirmed } = plan
-          ? adjustStoredPrice(plan, price)
-          : { splitFactor: 1, confirmed: true };
+        const { splitFactor, confirmed } = adjustStoredPrice(plan, price);
         return { ...price, splitFactor, splitAdjustmentConfirmed: confirmed };
       }),
     );
@@ -498,9 +496,7 @@ export class SecurityMarketPricesProvider {
     return {
       price,
       shares: [...quantities].map(([accountKey, quantity]) => {
-        const { splitFactor, confirmed } = plan
-          ? adjustPriceForHolding(plan, price, date, accountKey)
-          : { splitFactor: price.splitFactor, confirmed: price.splitAdjustmentConfirmed };
+        const { splitFactor, confirmed } = adjustPriceForHolding(plan, price, date, accountKey);
         return { quantity, splitFactor, confirmed };
       }),
     };

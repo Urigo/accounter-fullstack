@@ -456,9 +456,10 @@ export type SplitAdjustment = SecuritySplit & {
 
 /**
  * Where a key trades, which decides how its stored prices relate to a split: a foreign security's
- * history is rewritten by the bank, a Tel Aviv one's is real on both sides of it
+ * history is rewritten by the bank, a Tel Aviv one's is real on both sides of it. Unknown when the
+ * bank does not say: a price before a split's booking is then on no known basis.
  */
-export type SplitPriceBasis = 'FOREIGN' | 'TEL_AVIV';
+export type SplitPriceBasis = 'FOREIGN' | 'TEL_AVIV' | 'UNKNOWN';
 
 /** The split adjustment of one Poalim key's stored prices */
 export type KeySplitAdjustments = {
@@ -835,6 +836,36 @@ export function planTelAvivSplitAdjustments(params: {
   };
 }
 
+/**
+ * How the stored prices of a Poalim key the bank does not say is foreign or Tel Aviv relate to its
+ * splits: not known. A price dated before a split's booking is left unmultiplied and unconfirmed
+ * (whether the bank rewrote it, or it is real, is not known); a price from the booking on is after
+ * the split, as for any key.
+ */
+export function planUnknownSplitAdjustments(params: {
+  securityKey: string;
+  splits: readonly SecuritySplit[];
+}): KeySplitAdjustments {
+  const { securityKey } = params;
+  return {
+    securityKey,
+    basis: 'UNKNOWN',
+    splits: params.splits
+      .filter(split => split.securityKey === securityKey)
+      .sort((a, b) => compareTimelessDates(a.date, b.date))
+      .map(split => ({
+        ...split,
+        restatement: null,
+        lateRewrite: null,
+        conflictingRestatement: null,
+        confirmed: false,
+        effectiveDate: null,
+      })),
+    restatementOrder: new Map(),
+    unexplainedRestatements: [],
+  };
+}
+
 /** Whether a row was written under `restatement` or one detected after it */
 function writtenUnderOrAfter(
   plan: KeySplitAdjustments,
@@ -909,6 +940,7 @@ function bookingDateOf(split: SecuritySplit, accountKey: string | undefined): Ti
  *   day, a foreign LAST_KNOWN price is from before the split, and a Tel Aviv price in the
  *   `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking is not known.
  * - A foreign HISTORY price is on that basis when the bank rewrote it (see `isAdjustedFor`).
+ * - Where the key trades is unknown: not known.
  */
 function isAfterSplit(
   plan: KeySplitAdjustments,
@@ -917,6 +949,9 @@ function isAfterSplit(
 ): boolean | null {
   if (compareTimelessDates(price.date, split.date) >= 0) {
     return true;
+  }
+  if (plan.basis === 'UNKNOWN') {
+    return null;
   }
   if (plan.basis === 'FOREIGN' && price.source === 'HISTORY') {
     return isAdjustedFor(plan, split, price);
