@@ -1,6 +1,6 @@
 {
   "name": "israeli-payroll",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Pay an Israeli small business's monthly payroll after the payroll accountant's report: reconcile the payslips, pension report and Form 102, prepare the salary and pension batches at the bank, pay Bituach Leumi, and report back. The human signs every payment.",
   "author": {
     "name": "Accounter",

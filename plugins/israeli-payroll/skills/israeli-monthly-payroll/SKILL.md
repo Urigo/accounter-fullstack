@@ -122,6 +122,35 @@ month (for example `Pension 10/26`, `Training Fund 10/26`) → check every amoun
 account against the pension report → המשך → the user signs. The success page has "הצג PDF": that PDF
 is the confirmation the accountant needs (step 6).
 
+### Salaries as a MASAV file (optional)
+
+Instead of editing last month's batch, the salaries can go to the bank as one MASAV credit-transfer
+file (קובץ זיכויים), built with
+[`@accounter/masav-generator`](https://github.com/Urigo/accounter-fullstack/tree/main/packages/masav-generator).
+Use this only when all of these hold; otherwise duplicate the batch as above:
+
+- MASAV, through the bank, has given the business its institution code (8 digits) and its sending
+  institution code (5 digits), and the bank's MASAV file upload is enabled on the business account.
+- A first small upload has shown that the bank accepts the file, Hebrew names included.
+- The user keeps a list of the employees' bank, branch, account and ID numbers and has checked it.
+  The script reads the accounts from that list. The agent does not type them and does not copy them
+  from the payslips.
+
+Then:
+
+1. Write a short script that calls `generateMasavCreditFile` (the package README has an example):
+   one payment per employee with the net pay from the approved table in agorot
+   (`Math.round(shekels * 100)`), the payroll month as `periodFrom` and `periodTo`, and the employee
+   number as `reference`.
+2. Check the result before anyone uploads it: `paymentCount` is the number of employees,
+   `totalAgorot` is the approved salaries total, and every entry in `warnings` (for example two
+   payments to the same account) is explained. A `MasavValidationError` lists every bad field at
+   once; fix the input, not the output.
+3. The user uploads the file in the bank's site. Compare the bank's preview (count, total, debit
+   account) with the table, then the user signs.
+
+The pension funds stay a regular batch.
+
 A business current account at zero is not by itself a problem: many business accounts cover an
 overdraft from a linked deposit automatically. Mention a negative balance; do not move money to
 cover it unless the user asks.
