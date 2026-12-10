@@ -476,6 +476,25 @@ describe('Poalim pending transaction filter', () => {
     });
   });
 
+  describe('SWIFT warnings', () => {
+    it('ends the SWIFT step, after its warning, when the list was not uploaded', async () => {
+      const warning = 'Poalim SWIFT transactions for account 600-123456 were NOT uploaded';
+      const msgs = await runScrape(null, null, { swiftWarning: warning });
+      const ofType = (type: string) =>
+        msgs.filter(
+          (m: unknown) =>
+            (m as Record<string, unknown>)['type'] === type &&
+            (m as Record<string, unknown>)['txnType'] === 'swift',
+        );
+
+      const [warned] = ofType('task-account-warning');
+      const done = ofType('task-account-txns-done');
+      expect(warned).toMatchObject({ message: warning });
+      expect(done).toEqual([expect.objectContaining({ inserted: 0, skipped: 0 })]);
+      expect(msgs.indexOf(warned)).toBeLessThan(msgs.indexOf(done[0]));
+    });
+  });
+
   describe('Securities transactions', () => {
     const options = STUB_VAULT.poalimAccounts[0]!.options as Record<string, unknown>;
     beforeEach(() => {

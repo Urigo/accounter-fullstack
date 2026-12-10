@@ -186,6 +186,30 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.swiftsList).toHaveLength(0);
   });
 
+  const SWIFT_ITEM = {
+    startDate: 20260101,
+    swiftStatusCode: '0Y',
+    amount: 100,
+    currencyCodeCatenatedKey: '19',
+    chargePartyName: 'EXAMPLE PAYER',
+    referenceNumber: 'REF0000000001',
+    transferCatenatedId: '0000000000000001',
+    dataOriginCode: 1,
+    documentTypeCode: 1,
+  };
+
+  it('accepts a poalim-swift row without the optional uploaded fields', () => {
+    const result = validatePayload('poalim-swift', { swiftsList: [SWIFT_ITEM] });
+    expect(result.swiftsList).toHaveLength(1);
+  });
+
+  it('rejects a poalim-swift row that cannot address its details', () => {
+    const { dataOriginCode: _omitted, ...row } = SWIFT_ITEM;
+    expect(() => validatePayload('poalim-swift', { swiftsList: [row] })).toThrow(
+      PayloadValidationError,
+    );
+  });
+
   it('accepts a minimal poalim-securities-info payload', () => {
     const result = validatePayload('poalim-securities-info', {
       View: { Meta: { '-AsOfDate': '2024-01-15T10:00:00.000+02:00', Security: [] } },

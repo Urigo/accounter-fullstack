@@ -154,25 +154,6 @@ describe('scrapePoalim — schema validation failures are surfaced', () => {
     ).rejects.toThrow('accounts data failed schema validation');
   });
 
-  it('throws when SWIFT data fails schema validation', async () => {
-    const scraper = makeScraper({
-      getForeignSwiftTransactions: vi.fn().mockResolvedValue({
-        data: null,
-        isValid: false,
-        errors: [{ message: 'swiftsList: expected array' }],
-      }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
-
-    await expect(
-      scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('SWIFT transactions failed schema validation');
-  });
-
   it('calls close() when a schema validation error is thrown', async () => {
     const close = vi.fn().mockResolvedValue(undefined);
     const scraper = makeScraper({
@@ -528,6 +509,74 @@ describe('scrapePoalim — foreign statement', () => {
 
     expect(result.foreign).toBeNull();
     expect(result.foreignWarning).toMatch(/^The bank sent no foreign currency statement/);
+  });
+});
+
+describe('scrapePoalim — SWIFT transfers', () => {
+  // Synthetic fixtures only — never lifted from a real bank capture.
+  const swiftItem = (id: string) => ({
+    startDate: 20_260_101,
+    swiftStatusCode: '0Y',
+    amount: 100,
+    currencyCodeCatenatedKey: '19',
+    chargePartyName: 'EXAMPLE PAYER',
+    referenceNumber: 'REF0000000001',
+    transferCatenatedId: id,
+    dataOriginCode: 1,
+    documentTypeCode: 1,
+  });
+  const SWIFT_LIST = { swiftsList: [swiftItem('0001'), swiftItem('0002')] };
+  const DETAILS = {
+    swiftBankDetails: { swiftBankCode: 'EXAMPLEXXXX' },
+    swiftTransferDetailsList: [
+      { swiftTransferAttributeCode: ':20:', swiftTransferAttributeValue: 'REF0000000001' },
+    ],
+  };
+  const list = (result: unknown) => ({
+    getForeignSwiftTransactions: vi.fn().mockResolvedValue(result),
+  });
+
+  it('uploads details whose shape changed, listing each kind of change once', async () => {
+    const [result] = await runWith({
+      ...list({ data: SWIFT_LIST, isValid: true, errors: null }),
+      getForeignSwiftTransaction: vi.fn().mockResolvedValue({
+        data: DETAILS,
+        isValid: false,
+        errors: ['swiftTransferDetailsList[0].swiftTransferAttributeCode: Invalid input'],
+      }),
+    });
+
+    expect(result.swift?.swiftsList).toHaveLength(2);
+    expect(result.swiftWarning).toBe(
+      'Poalim SWIFT transfer details (2 of 2 transfers) changed shape for account 600-100000; the data still uploads: swiftTransferDetailsList[*].swiftTransferAttributeCode: Invalid input',
+    );
+  });
+
+  it('skips the whole list when one transfer has no readable details, and goes on', async () => {
+    const [result] = await runWith({
+      ...list({ data: SWIFT_LIST, isValid: false, errors: ['swiftsList[0].newField: unrecognized key'] }),
+      getForeignSwiftTransaction: vi
+        .fn()
+        .mockResolvedValueOnce({ data: DETAILS, isValid: true, errors: null })
+        .mockResolvedValueOnce({ data: null, isValid: false, errors: ['swiftBankDetails: Invalid input'] }),
+    });
+
+    expect(result.swift).toBeNull();
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.swiftWarning).toBe(
+      "Poalim SWIFT transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (the details of transfer 0002 could not be read: swiftBankDetails: Invalid input). The next scrape fetches them again.; the SWIFT list also changed shape: swiftsList[0].newField: unrecognized key",
+    );
+  });
+
+  it('skips an unreadable list with a warning', async () => {
+    const [result] = await runWith(
+      list({ data: null, isValid: false, errors: ['swiftsList: Invalid input'] }),
+    );
+
+    expect(result.swift).toBeNull();
+    expect(result.swiftWarning).toMatch(
+      /^Poalim SWIFT transactions for account 600-100000 were NOT uploaded: /,
+    );
   });
 });
 

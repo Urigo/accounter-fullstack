@@ -146,6 +146,7 @@ export type PoalimAccountScrape = {
   foreign: HapoalimForeignTransactions | null;
   foreignWarning?: string;
   swift: DecoratedSwiftTransactions | null;
+  swiftWarning?: string;
   transferOrders: DecoratedTransferOrders | null;
   transferOrdersWarning?: string;
   transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
@@ -349,33 +350,62 @@ export async function scrapePoalim(
       );
 
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'swift' });
-      const {
-        data: swiftData,
-        isValid: swiftValid,
-        errors: swiftErrors,
-      } = await scraper.getForeignSwiftTransactions(accountRef);
-      if (swiftValid === false) {
-        throw new Error(
-          `Poalim SWIFT transactions failed schema validation for account ${accountId}: ${describeValidationError(swiftErrors)}`,
-        );
-      }
-      if (swiftData) {
-        const validated = validatePayload('poalim-swift', swiftData);
+      // A list whose shape changed uploads. The details of every transfer are part of its upload,
+      // so a transfer whose details could not be read costs the account's whole SWIFT list (never
+      // a list with that transfer left out); details whose shape changed still upload.
+      const swiftResult = await scraper.getForeignSwiftTransactions(accountRef);
+      let swiftWarning = validationWarning('SWIFT transactions', accountId, swiftResult);
+      if (swiftResult.data) {
+        const validated = validatePayload('poalim-swift', swiftResult.data);
         const decoratedSwiftsList: DecoratedSwiftTransactions['swiftsList'] = [];
+        const changedDetails: string[] = [];
+        let changedTransfers = 0;
+        let unreadable: { id: string; errors: unknown } | undefined;
         for (const transaction of validated.swiftsList) {
           const extendedTransaction = await scraper.getForeignSwiftTransaction(
             accountRef,
             transaction.transferCatenatedId,
             transaction.dataOriginCode,
           );
-          if (!extendedTransaction.isValid || !extendedTransaction.data) {
-            throw new Error(
-              `Failed to fetch details for SWIFT transaction ${transaction.transferCatenatedId}`,
-            );
+          if (!extendedTransaction.data) {
+            unreadable = {
+              id: transaction.transferCatenatedId,
+              errors: extendedTransaction.errors,
+            };
+            break;
+          }
+          if (extendedTransaction.isValid === false) {
+            changedTransfers += 1;
+            changedDetails.push(describeValidationError(extendedTransaction.errors));
           }
           decoratedSwiftsList.push({ ...transaction, details: extendedTransaction.data });
         }
-        swift = { ...validated, swiftsList: decoratedSwiftsList };
+        if (unreadable) {
+          swiftWarning = joinWarnings(
+            notUploadedWarning('SWIFT transactions', accountId, [
+              `the details of transfer ${unreadable.id} could not be read: ${describeValidationError(unreadable.errors)}`,
+            ]),
+            swiftResult.isValid === false
+              ? `the SWIFT list also changed shape: ${describeValidationError(swiftResult.errors)}`
+              : undefined,
+          );
+        } else {
+          swift = { ...validated, swiftsList: decoratedSwiftsList };
+          if (changedTransfers > 0) {
+            // One change in the bank's details shows up on every transfer: list each kind once
+            const changes = [
+              ...new Set(changedDetails.map(line => line.replace(/\[\d+\]/g, '[*]'))),
+            ];
+            swiftWarning = joinWarnings(
+              swiftWarning,
+              shapeChangedWarning(
+                `SWIFT transfer details (${changedTransfers} of ${validated.swiftsList.length} transfers)`,
+                accountId,
+                changes.join(', '),
+              ),
+            );
+          }
+        }
       }
 
       // Outgoing transfer orders name who each foreign transfer paid. They only enrich
@@ -594,6 +624,7 @@ export async function scrapePoalim(
         foreign,
         ...(foreignWarning ? { foreignWarning } : {}),
         swift,
+        ...(swiftWarning ? { swiftWarning } : {}),
         transferOrders,
         ...(transferOrdersWarning ? { transferOrdersWarning } : {}),
         transferBeneficiaries,

@@ -686,6 +686,15 @@ function buildTask(
               endSkippedStep(accountId, 'foreign');
             }
 
+            if (accountData.swiftWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'swift',
+                message: accountData.swiftWarning,
+              });
+            }
             const swiftPayload = accountData.swift;
             if (swiftPayload) {
               const swiftCount =
@@ -714,6 +723,8 @@ function buildTask(
               allIds.push(...rs.insertedIds);
               insertedTransactions.push(...(rs.insertedTransactions ?? []));
               changedTransactions.push(...(rs.changedTransactions ?? []));
+            } else if (accountData.swiftWarning) {
+              endSkippedStep(accountId, 'swift');
             }
 
             // After the foreign statement upload, so each order finds its statement row and links
