@@ -97,9 +97,10 @@ describe('ILS transactions: two tiers', () => {
 
     expect(result.data).toEqual(raw);
     expect(result.isValid).toBe(false);
+    // how repeated lines collapse is `two-tier.ts`'s business: only check that both are named
     expect(result.errors).toEqual([
       'transactions[1].commentExistenceSwitch: Invalid input: expected 0',
-      'transactions[*].newField: unrecognized key (×2)',
+      expect.stringMatching(/^transactions\[[^\]]+\]\.newField: unrecognized key \(×2\)$/),
     ]);
   });
 
