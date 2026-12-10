@@ -1,9 +1,9 @@
-import type { PoolClient } from 'pg';
+import type { Client, Pool, PoolClient } from 'pg';
 import { qualifyTable } from './test-db-config.js';
 import type { AdminContext } from '../../modules/admin-context/types.js';
 
 /**
- * Builds AdminContext from database user_context table.
+ * Builds AdminContext from the admin context columns of the admin business's `businesses_admin` row.
  * 
  * This helper eliminates ~100 lines of duplication across integration tests
  * by querying the database for the full admin context configuration.
@@ -28,12 +28,11 @@ export async function buildAdminContextFromDb(
   businessName: string = 'Admin Business'
 ): Promise<AdminContext> {
   const contextResult = await client.query(
-    // The start date is the admin business's, as in AdminContextProvider
-    `SELECT uc.*, ba.registration_date AS date_established
-     FROM ${qualifyTable('user_context')} uc
-     JOIN ${qualifyTable('financial_entities')} fe ON fe.id = uc.owner_id
-     LEFT JOIN ${qualifyTable('businesses_admin')} ba ON ba.id = uc.owner_id
+    `SELECT ba.*
+     FROM ${qualifyTable('businesses_admin')} ba
+     JOIN ${qualifyTable('financial_entities')} fe ON fe.id = ba.id
      WHERE fe.name = $1 AND fe.type = $2
+       AND ba.default_tax_category_id IS NOT NULL
      LIMIT 1`,
     [businessName, 'business']
   );
@@ -46,7 +45,7 @@ export async function buildAdminContextFromDb(
   }
 
   const dbContext = contextResult.rows[0];
-  const adminBusinessId = dbContext.owner_id as string;
+  const adminBusinessId = dbContext.id as string;
 
   return {
     defaultLocalCurrency: dbContext.default_local_currency,
@@ -56,7 +55,7 @@ export async function buildAdminContextFromDb(
     locality: dbContext.locality || 'Israel',
     // `date` columns come back as `yyyy-mm-dd` strings (see `pgTypeParsers`)
     ledgerLock: dbContext.ledger_lock ?? undefined,
-    dateEstablished: dbContext.date_established ?? undefined,
+    dateEstablished: dbContext.registration_date ?? undefined,
     initialAccounterYear: dbContext.initial_accounter_year ?? undefined,
     authorities: {
       vatBusinessId: dbContext.vat_business_id,
@@ -155,4 +154,73 @@ export async function buildAdminContextFromDb(
       correctionTaxCategoryId: null,
     },
   };
+}
+
+/**
+ * `businesses_admin` columns that describe the admin business itself, not its admin context:
+ * `copyAdminContext` leaves them as they are. Every other column is a context setting.
+ */
+const ADMIN_BUSINESS_OWN_COLUMNS = new Set([
+  'id',
+  'owner_id',
+  'registration_date',
+  'tax_nikuim_pinkas_number',
+  'company_tax_id',
+  'advance_tax_rates',
+  'tax_advances_ids',
+  'social_security_employer_ids',
+  'withholding_tax_annual_ids',
+  'tax_assessing_office',
+  'tax_representative_name',
+  'tax_representative_license',
+]);
+
+/**
+ * Gives a business a copy of another business's admin context, with `overrides` (column name to
+ * value) applied: the way a test gives a fresh owner the complete settings of the seeded admin
+ * without changing the shared row other suites read. Creates the target's `businesses_admin` row
+ * when it has none; its own details (start date, tax file numbers) are kept.
+ *
+ * The client has to see both rows: a superuser, or one whose tenant scope covers both.
+ */
+export async function copyAdminContext(
+  client: Pool | PoolClient | Client,
+  fromBusinessId: string,
+  toBusinessId: string,
+  overrides: Record<string, unknown> = {},
+): Promise<void> {
+  const table = qualifyTable('businesses_admin');
+  const [schema, tableName] = table.split('.');
+  const { rows } = await client.query<{ column_name: string }>(
+    `SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = $1 AND table_name = $2
+     ORDER BY ordinal_position`,
+    [schema, tableName],
+  );
+  const columns = rows
+    .map(row => row.column_name)
+    .filter(column => !ADMIN_BUSINESS_OWN_COLUMNS.has(column))
+    .map(column => `"${column}"`)
+    .join(', ');
+
+  await client.query(
+    `INSERT INTO ${table} (id, owner_id) VALUES ($1, $1) ON CONFLICT (id) DO NOTHING`,
+    [toBusinessId],
+  );
+  const result = await client.query(
+    `UPDATE ${table} target
+     SET (${columns}) = (
+       SELECT ${columns}
+       FROM jsonb_populate_record(NULL::${table}, to_jsonb(source) || $3::jsonb)
+     )
+     FROM ${table} source
+     WHERE source.id = $1
+       AND source.default_tax_category_id IS NOT NULL
+       AND target.id = $2`,
+    [fromBusinessId, toBusinessId, JSON.stringify(overrides)],
+  );
+  if (result.rowCount !== 1) {
+    throw new Error(`No admin context to copy from ${fromBusinessId}; seed the admin first`);
+  }
 }

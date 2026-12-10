@@ -14,8 +14,7 @@ import {
  * - Authority businesses (VAT, Tax, Social Security)
  * - General tax categories (DEFAULT, Exchange Rates, etc.)
  * - Cross-year tax categories (Expenses to Pay, etc.)
- * - businesses_admin row, holding the business start date
- * - user_context row with ILS defaults
+ * - businesses_admin row, holding the business start date and the admin context (ILS defaults)
  *
  * @param client - PostgreSQL client (should be in a transaction for rollback safety)
  * @param options.name - Name of the admin business. Its id is derived from it with
@@ -34,7 +33,7 @@ export async function seedAdminCore(
   console.log('🌱 Starting admin context seed...');
 
   // 0. Ensure required reference data exists for FKs inside this transaction
-  // Countries: 'ISR' is the default for businesses.country and user_context.locality
+  // Countries: 'ISR' is the default for businesses.country and the admin context's locality
   try {
     await client.query(
       `INSERT INTO accounter_schema.countries (code, name)
@@ -173,11 +172,11 @@ export async function seedAdminCore(
   }
   console.log(`✅ Created ${crossYearTaxCategories.length} cross-year tax categories`);
 
-  // 6. Build user_context insert
+  // 6. Admin context, on the admin business row
   const context = {
-    owner_id: adminEntityId,
     default_local_currency: 'ILS',
     default_fiat_currency_for_crypto_conversions: 'USD',
+    locality: 'ISR',
     default_tax_category_id: generalTaxCategoryIds['DEFAULT (missing)'],
     vat_business_id: authorityBusinessIds['VAT'],
     input_vat_tax_category_id: authorityTaxCategoryIds['Input Vat'],
@@ -204,27 +203,18 @@ export async function seedAdminCore(
     initial_accounter_year: 2020,
   };
 
-  // Check if user_context already exists
-  const existingContext = await client.query(
-    `SELECT 1 FROM accounter_schema.user_context WHERE owner_id = $1 LIMIT 1`,
-    [adminEntityId],
+  // Only where the admin business has no admin context yet: an existing one is left as it is.
+  const assignments = Object.keys(context)
+    .map((column, i) => `${column} = $${i + 2}`)
+    .join(', ');
+  const createdContext = await client.query(
+    `UPDATE accounter_schema.businesses_admin SET ${assignments} WHERE id = $1 AND default_tax_category_id IS NULL`,
+    [adminEntityId, ...Object.values(context)],
   );
-
-  if (existingContext.rows.length === 0) {
-    console.log('Creating user_context...');
-    const columns = Object.keys(context).join(', ');
-    const placeholders = Object.keys(context)
-      .map((_, i) => `$${i + 1}`)
-      .join(', ');
-    const values = Object.values(context);
-
-    await client.query(
-      `INSERT INTO accounter_schema.user_context (${columns}) VALUES (${placeholders}) ON CONFLICT (owner_id) DO NOTHING`,
-      values,
-    );
-    console.log('✅ user_context created');
+  if (createdContext.rowCount) {
+    console.log('✅ Admin context created');
   } else {
-    console.log('ℹ️  user_context already exists, skipping insert');
+    console.log('ℹ️  Admin context already exists, skipping');
   }
 
   console.log('🎉 Admin context seed complete!');

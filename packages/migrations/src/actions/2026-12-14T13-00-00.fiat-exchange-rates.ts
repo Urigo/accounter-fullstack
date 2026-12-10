@@ -20,11 +20,11 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   INSTEAD OF triggers, for the frozen `scraper-local-app` rollback path and ad-hoc queries. It
  *   only shows the seven original currencies and does not support ON CONFLICT.
  *
- * This replaces the 2026-12-13 definition of documents_allocation_status on purpose:
+ * This replaces the 2026-12-14T12-00-00 definition of documents_allocation_status on purpose:
  * migration-conflict-allow: accounter_schema.documents_allocation_status because the rates moved to fiat_exchange_rates
  */
 export default {
-  name: '2026-12-14T12-00-00.fiat-exchange-rates.sql',
+  name: '2026-12-14T13-00-00.fiat-exchange-rates.sql',
   run: ({ sql }) => sql`
 CREATE TABLE accounter_schema.fiat_exchange_rates (
   exchange_date date NOT NULL,
@@ -91,7 +91,7 @@ CREATE TRIGGER fiat_exchange_rates_keep_revision
   AFTER UPDATE OR DELETE ON accounter_schema.fiat_exchange_rates
   FOR EACH ROW EXECUTE FUNCTION accounter_schema.fiat_exchange_rates_keep_revision();
 
--- documents_allocation_status (2026-12-13T12-00-00) is BEGIN ATOMIC, so it is bound to the
+-- documents_allocation_status (2026-12-14T12-00-00) is BEGIN ATOMIC, so it is bound to the
 -- exchange_rates table itself and would follow the rename below to the frozen legacy table. Replace
 -- it with the same body, its rate lookup reading fiat_exchange_rates by currency code instead: the
 -- rate of the document currency on the latest date on or before the document date, as before.
@@ -121,12 +121,13 @@ CREATE TRIGGER fiat_exchange_rates_keep_revision
           ELSE 'MISSING'
         END
       FROM accounter_schema.documents d
-      JOIN accounter_schema.user_context uc ON uc.owner_id = d.owner_id
+      JOIN accounter_schema.businesses_admin ac
+        ON ac.id = d.owner_id AND ac.default_tax_category_id IS NOT NULL
       -- the latest rates on or before the document's date, read only when the amount needs them
       LEFT JOIN LATERAL (
         SELECT fer.rate
         FROM accounter_schema.fiat_exchange_rates fer
-        WHERE d.currency_code IS DISTINCT FROM uc.default_local_currency
+        WHERE d.currency_code IS DISTINCT FROM ac.default_local_currency
           AND d.date >= '2025-01-01'
           AND COALESCE(d.allocation_number, '') = ''
           AND fer.currency = d.currency_code::TEXT
@@ -138,7 +139,7 @@ CREATE TRIGGER fiat_exchange_rates_keep_revision
       ) er ON TRUE
       CROSS JOIN LATERAL (
         SELECT (abs(d.total_amount) - abs(d.vat_amount)) * CASE
-            WHEN d.currency_code = uc.default_local_currency THEN 1
+            WHEN d.currency_code = ac.default_local_currency THEN 1
             ELSE er.rate::DOUBLE PRECISION
           END AS local_amount
       ) amount
