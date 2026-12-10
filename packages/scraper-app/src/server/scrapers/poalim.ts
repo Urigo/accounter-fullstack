@@ -1,8 +1,7 @@
 import type { z } from 'zod';
 import {
   HapoalimAccountData,
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimForeignTransferOrder,
   HapoalimForeignTransferOrderSummary,
@@ -144,7 +143,7 @@ export type PoalimAccountScrape = {
   ils: HapoalimILSTransactions | null;
   /** About the ILS statement, and about the account list (which has no step of its own). */
   ilsWarning?: string;
-  foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+  foreign: HapoalimForeignTransactions | null;
   foreignWarning?: string;
   swift: DecoratedSwiftTransactions | null;
   transferOrders: DecoratedTransferOrders | null;
@@ -284,8 +283,7 @@ export async function scrapePoalim(
 
     for (const account of acceptedAccounts) {
       let ils: HapoalimILSTransactions | null = null;
-      let foreign:
-        HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null = null;
+      let foreign: HapoalimForeignTransactions | null = null;
       let swift: DecoratedSwiftTransactions | null = null;
       let transferOrders: DecoratedTransferOrders | null = null;
       let transferOrdersWarning: string | undefined;
@@ -322,20 +320,17 @@ export async function scrapePoalim(
         accountId,
         txnType: 'foreign',
       });
-      const {
-        data: foreignData,
-        isValid: foreignValid,
-        errors: foreignErrors,
-        historyNote: foreignHistoryNote,
-      } = await scraper.getForeignTransactions(accountRef, isBusiness);
-      if (foreignValid === false) {
-        throw new Error(
-          `Poalim foreign transactions failed schema validation for account ${accountId}: ${describeValidationError(foreignErrors)}`,
-        );
+      const foreignResult = await scraper.getForeignTransactions(accountRef, isBusiness);
+      const foreignHistoryNote = foreignResult.historyNote;
+      if (foreignResult.data) {
+        foreign = validatePayload('poalim-foreign', foreignResult.data);
       }
-      if (foreignData) {
-        foreign = validatePayload('poalim-foreign', foreignData);
-      }
+      // Set when the statement changed shape (it still uploads) or could not be read (it does not)
+      const foreignValidationWarning = validationWarning(
+        'foreign transactions',
+        accountId,
+        foreignResult,
+      );
       const foreignSummary = summarizeForeignStatement(foreign, {
         accountId,
         range: `last ${months} months`,
@@ -345,13 +340,13 @@ export async function scrapePoalim(
       );
       // A "last 12 months" run asks for 13 calendar months, so the bank's limit cuts a few weeks
       // off every routine run: only a longer run is told what it missed
-      const foreignWarning =
-        [
-          foreignSummary.warning,
-          months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
-        ]
-          .filter(Boolean)
-          .join('; ') || undefined;
+      const foreignWarning = joinWarnings(
+        foreignValidationWarning,
+        // A statement that could not be read is not "a statement with no transactions": its own
+        // warning says it was not uploaded
+        foreign || foreignResult.isValid !== false ? foreignSummary.warning : undefined,
+        months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
+      );
 
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'swift' });
       const {

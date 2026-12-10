@@ -1,10 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { RawData, WebSocket } from 'ws';
 import websocketPlugin from '@fastify/websocket';
-import {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
-} from '@accounter/modern-poalim-scraper';
+import { HapoalimForeignTransactions } from '@accounter/modern-poalim-scraper';
 import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage, type TxnType } from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
@@ -54,9 +51,6 @@ function send(socket: WebSocket, msg: ServerMessage): void {
 }
 
 type SourceRef = { id: string; type: SourceType };
-
-type HapoalimForeignTransactions =
-  HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness;
 
 function collectSourceRefs(vault: Vault): SourceRef[] {
   return [
@@ -688,6 +682,8 @@ function buildTask(
               allIds.push(...rf.insertedIds);
               insertedTransactions.push(...(rf.insertedTransactions ?? []));
               changedTransactions.push(...(rf.changedTransactions ?? []));
+            } else if (accountData.foreignWarning) {
+              endSkippedStep(accountId, 'foreign');
             }
 
             const swiftPayload = accountData.swift;

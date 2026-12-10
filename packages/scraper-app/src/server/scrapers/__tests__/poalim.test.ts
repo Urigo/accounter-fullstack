@@ -154,25 +154,6 @@ describe('scrapePoalim — schema validation failures are surfaced', () => {
     ).rejects.toThrow('accounts data failed schema validation');
   });
 
-  it('throws when foreign data is unreachable / fails schema validation', async () => {
-    const scraper = makeScraper({
-      getForeignTransactions: vi.fn().mockResolvedValue({
-        data: null,
-        isValid: false,
-        errors: 'Data seems unreachable. Is the account active?',
-      }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
-
-    await expect(
-      scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('foreign transactions failed schema validation');
-  });
-
   it('throws when SWIFT data fails schema validation', async () => {
     const scraper = makeScraper({
       getForeignSwiftTransactions: vi.fn().mockResolvedValue({
@@ -505,6 +486,48 @@ describe('scrapePoalim — ILS statement', () => {
 
     expect(result.ils).toBeNull();
     expect(result).not.toHaveProperty('ilsWarning');
+  });
+});
+
+describe('scrapePoalim — foreign statement', () => {
+  it('uploads a statement whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith({
+      getForeignTransactions: vi.fn().mockResolvedValue({
+        data: VALID_FOREIGN_DATA,
+        isValid: false,
+        errors: ['balancesAndLimitsDataList[0].newField: unrecognized key'],
+      }),
+    });
+
+    expect(result.foreign).toEqual(VALID_FOREIGN_DATA);
+    expect(result.foreignWarning).toMatch(
+      /^Poalim foreign transactions changed shape for account 600-100000; the data still uploads: balancesAndLimitsDataList\[0\]\.newField: unrecognized key; The bank's foreign currency statement for account 600-100000 /,
+    );
+  });
+
+  it('skips an unreachable statement with only the not-uploaded warning, and goes on', async () => {
+    const [result] = await runWith({
+      getForeignTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['Data seems unreachable. Is the account active?'],
+      }),
+    });
+
+    expect(result.foreign).toBeNull();
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.foreignWarning).toBe(
+      "Poalim foreign transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (Data seems unreachable. Is the account active?). The next scrape fetches them again.",
+    );
+  });
+
+  it('still says the bank sent no statement when there was nothing to validate', async () => {
+    const [result] = await runWith({
+      getForeignTransactions: vi.fn().mockResolvedValue({ data: null, isValid: true }),
+    });
+
+    expect(result.foreign).toBeNull();
+    expect(result.foreignWarning).toMatch(/^The bank sent no foreign currency statement/);
   });
 });
 

@@ -1,7 +1,6 @@
 import { GraphQLClient } from 'graphql-request';
 import type {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
@@ -146,7 +145,7 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
     },
 
     async uploadPoalimForeign(
-      payload: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness,
+      payload: HapoalimForeignTransactions,
       bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number },
     ): Promise<ScraperUploadResult> {
       return request(

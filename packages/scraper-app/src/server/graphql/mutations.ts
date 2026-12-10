@@ -1,6 +1,5 @@
 import type {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
@@ -576,7 +575,7 @@ export function poalimIlsVars(
 }
 
 export function poalimForeignVars(
-  payload: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness,
+  payload: HapoalimForeignTransactions,
   account: {
     bankNumber: number;
     branchNumber: number;
@@ -588,9 +587,10 @@ export function poalimForeignVars(
   const transactions: UploadPoalimForeignTransactionsMutationVariables['transactions'] =
     payload.balancesAndLimitsDataList.flatMap(entry => {
       const currency = convertPoalimCurrencyCodeToSymbol(entry.currencyCode);
-      const bankNumber = 'bankNumber' in entry ? entry.bankNumber : account.bankNumber;
-      const branchNumber = 'branchNumber' in entry ? entry.branchNumber : account.branchNumber;
-      const accountNumber = 'accountNumber' in entry ? entry.accountNumber : account.accountNumber;
+      // Only the business view names the account on the entry
+      const bankNumber = entry.bankNumber ?? account.bankNumber;
+      const branchNumber = entry.branchNumber ?? account.branchNumber;
+      const accountNumber = entry.accountNumber ?? account.accountNumber;
       return entry.transactions.map(t => {
         const metadataAttributes: Pick<
           Exclude<UploadPoalimForeignTransactionsMutationVariables['transactions'], Array<unknown>>,
@@ -647,26 +647,26 @@ export function poalimForeignVars(
         }
 
         return {
-          accountName: 'accountName' in t ? t.accountName : null,
+          accountName: t.accountName ?? null,
           accountNumber,
           activityDescription: t.activityDescription,
           activityTypeCode: t.activityTypeCode,
           bankNumber,
           branchNumber,
-          commentExistenceSwitch: 'commentExistenceSwitch' in t && t.commentExistenceSwitch !== 0,
-          comments: 'comments' in t ? t.comments : null,
-          contraAccountFieldNameLable:
-            'contraAccountFieldNameLable' in t ? t.contraAccountFieldNameLable : null,
-          contraAccountNumber: 'contraAccountNumber' in t ? t.contraAccountNumber : 0,
-          contraBankNumber: 'contraBankNumber' in t ? t.contraBankNumber : 0,
-          contraBranchNumber: 'contraBranchNumber' in t ? t.contraBranchNumber : 0,
+          commentExistenceSwitch:
+            t.commentExistenceSwitch != null && t.commentExistenceSwitch !== 0,
+          comments: t.comments ?? null,
+          contraAccountFieldNameLable: t.contraAccountFieldNameLable ?? null,
+          contraAccountNumber: t.contraAccountNumber ?? 0,
+          contraBankNumber: t.contraBankNumber ?? 0,
+          contraBranchNumber: t.contraBranchNumber ?? 0,
           contraCurrencyCode: t.contraCurrencyCode,
           currency,
           currencyLongDescription: t.currencyLongDescription,
           currencyRate: t.currencyRate,
           currencySwiftCode: t.currencySwiftCode,
           currentBalance: t.currentBalance,
-          dataGroupCode: 'dataGroupCode' in t && t.dataGroupCode !== 0,
+          dataGroupCode: t.dataGroupCode != null && t.dataGroupCode !== 0,
           eventActivityTypeCode: t.eventActivityTypeCode,
           eventAmount: t.eventAmount,
           eventDetails: t.eventDetails,
@@ -675,7 +675,7 @@ export function poalimForeignVars(
           formattedExecutingDate: t.formattedExecutingDate,
           formattedValueDate: t.formattedValueDate,
           ...metadataAttributes,
-          originalEventKey: 'originalEventKey' in t && t.originalEventKey !== 0,
+          originalEventKey: t.originalEventKey != null && t.originalEventKey !== 0,
           originalSystemId: t.originalSystemId,
           rateFixingCode: t.rateFixingCode,
           rateFixingDescription: t.rateFixingDescription,

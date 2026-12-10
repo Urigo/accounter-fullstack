@@ -141,6 +141,46 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.balancesAndLimitsDataList).toHaveLength(1);
   });
 
+  // Synthetic: a personal-view row, without the fields only the business view sends.
+  const FOREIGN_ROW = {
+    activityDescription: 'Placeholder transfer',
+    activityTypeCode: 1,
+    contraCurrencyCode: 19,
+    currencyLongDescription: 'Placeholder dollar',
+    currencyRate: 3.5,
+    currencySwiftCode: 'USD',
+    currentBalance: 1000,
+    eventActivityTypeCode: 1,
+    eventAmount: 100,
+    eventNumber: 1,
+    executingDate: 20260101,
+    formattedExecutingDate: '2026-01-01T00:00:00.000Z',
+    originalSystemId: 1,
+    rateFixingCode: 0,
+    rateFixingShortDescription: 'Placeholder',
+    referenceCatenatedNumber: 0,
+    referenceNumber: 10000,
+    transactionType: 'REGULAR',
+    validityDate: 20260101,
+    valueDate: 20260101,
+  };
+
+  it('accepts a poalim-foreign row without the business-only fields', () => {
+    const result = validatePayload('poalim-foreign', {
+      balancesAndLimitsDataList: [{ currencyCode: 19, transactions: [FOREIGN_ROW] }],
+    });
+    expect(result.balancesAndLimitsDataList[0]!.transactions).toHaveLength(1);
+  });
+
+  it('rejects a poalim-foreign row without a field the server requires', () => {
+    const { eventNumber: _omitted, ...row } = FOREIGN_ROW;
+    expect(() =>
+      validatePayload('poalim-foreign', {
+        balancesAndLimitsDataList: [{ currencyCode: 19, transactions: [row] }],
+      }),
+    ).toThrow(PayloadValidationError);
+  });
+
   it('accepts a minimal poalim-swift payload', () => {
     const result = validatePayload('poalim-swift', { swiftsList: [] });
     expect(result.swiftsList).toHaveLength(0);
