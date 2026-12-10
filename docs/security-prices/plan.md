@@ -144,10 +144,14 @@ split.
   unmatched splits, all booked after its `last_changed_date`, whose ratios multiply to within 2% of
   1 ÷ its implied ratio: usually one split, or several when one scraping gap spans them. A split
   matches at most one restatement. There is no time window, so a long gap between scrapes still
-  matches.
+  matches. There is one bound in the other direction: a restatement can only be about a split if it
+  was detected no earlier than 14 days before the split's booking, so an older correction never
+  takes a later split's place.
 - **A rewrite after the booking:** a restatement whose ratio fits an unmatched split but whose
   `last_changed_date` is on or after that split's booking means the bank rewrote late. That split is
-  unconfirmed (below), not adjusted.
+  unconfirmed (below), not adjusted. Its run of splits ends at the latest unmatched split booked on
+  or before that date and reaches back over the unmatched splits before it, so an older split that
+  was never restated, such as one from before scraping began, doesn't stand in its way.
 - **"Written"** means `fetched_at`, compared by date. For a split S booked on day B and a stored
   `HISTORY` price dated before B:
   - **S matched restatement R:** the price is adjusted when it was written under R or a later
@@ -155,10 +159,14 @@ split.
     before the rewrite).
   - **S matched no restatement, and some `HISTORY` price of the security was written on or after
     B:** a scrape after the booking saw the bank's history without restating anything, so the bank
-    had rewritten for S before it. A price is adjusted for S if it was written on or after B, or was
-    written under no restatement.
-  - **Otherwise S is unconfirmed:** the price is not multiplied, and the read side says the split's
-    adjustment is unconfirmed. The next scrape usually settles it.
+    had rewritten for S before it. This doesn't hold, and S is unconfirmed, when a restatement that
+    matched nothing and looks like a split was detected on or after B. A price is adjusted for S if
+    it was written on or after B, or was written under no restatement.
+  - **A restatement that matched nothing** and changed prices by more than 10% may be a split the
+    execution records don't show as one, such as a 3-for-2. Every `HISTORY` price dated on or before
+    its `last_changed_date` is unconfirmed until it is understood.
+- **Otherwise S is unconfirmed:** the price is not multiplied, and the read side says the split's
+  adjustment is unconfirmed. The next scrape usually settles it.
 - **The real price on a date** is the stored price multiplied by the ratio of every split booked
   after that date for which the price is adjusted.
 - **Where a split is known from:** the bank's own execution record of it, an unpaired transfer into
