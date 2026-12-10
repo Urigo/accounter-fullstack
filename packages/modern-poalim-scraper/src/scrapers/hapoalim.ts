@@ -64,8 +64,9 @@ import {
   type HapoalimSecuritiesInfo,
 } from '../zod-schemas/hapoalim-securities-info-schema.js';
 import {
-  describeSecuritiesTransactionsError,
-  HapoalimSecuritiesTransactionsSchema,
+  dropRepeatedFieldName,
+  HapoalimSecuritiesTransactionsCoreSchema,
+  HapoalimSecuritiesTransactionsStrictSchema,
   type HapoalimSecuritiesTransactions,
 } from '../zod-schemas/hapoalim-securities-transactions-schema.js';
 import {
@@ -1048,6 +1049,9 @@ export async function hapoalim(
      * with the window's ceiling pulled back to the oldest day that page reached,
      * until a short page proves the window is exhausted. The pages are merged into
      * one response, deduplicated on the ceiling day the rounds share.
+     *
+     * Validated in two tiers (see `HapoalimResult`): the merged executions are one unit. A
+     * mytrade error page, on any round, returns no data with the bank's error.
      */
     getSecuritiesTransactions: async (
       account: {
@@ -1056,12 +1060,7 @@ export async function hapoalim(
         accountNumber: number;
       },
       range?: { fromDate: Date; toDate: Date },
-    ): Promise<{
-      data: HapoalimSecuritiesTransactions | null;
-      isValid: boolean | null;
-      errors?: unknown;
-      truncated?: string;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimSecuritiesTransactions> & { truncated?: string }> => {
       const tradeAccountNumber = `${account.branchNumber}-${account.accountNumber}`;
 
       const { firstPage, failedPage, executions, truncated } =
@@ -1109,22 +1108,20 @@ export async function hapoalim(
       const reportedPage = failedPage ?? firstPage;
       const error = describeMytradeError(reportedPage);
       if (error) {
-        return { data: reportedPage, errors: error, isValid: false };
+        return { data: null, errors: [error], isValid: false };
       }
 
-      const validation = HapoalimSecuritiesTransactionsSchema.safeParse(data);
+      const result = validateTwoTier(
+        data,
+        HapoalimSecuritiesTransactionsStrictSchema,
+        HapoalimSecuritiesTransactionsCoreSchema,
+      );
       return {
-        data: validation.data ?? null,
-        isValid: validation.success,
+        ...result,
+        errors: result.errors?.map(dropRepeatedFieldName) ?? null,
         // Paging that stopped early is not a validation failure — the rows fetched are
         // real and ingest is idempotent, so they upload and a later run backfills.
         ...(truncated ? { truncated } : {}),
-        // The schema is strict enough that a raw issue list is unreadable: it
-        // points at Account.Execution.37.TradeType without saying which row that
-        // is. The helper names the security and trade date per issue.
-        errors: validation.success
-          ? null
-          : describeSecuritiesTransactionsError(data, validation.error),
       };
     },
     /**

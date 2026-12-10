@@ -5,11 +5,12 @@ import { z } from 'zod';
  * executions history API (`Account.Execution[]`): buys, sells, dividend and
  * interest payments, redemptions and other corporate actions.
  *
- * The schema is deliberately as tight as the observed responses allow — closed
- * enums, date/identifier formats, value ranges, and the cross-field invariants
- * the bank's own data obeys — so that a bank-side change is a loud, located
- * failure rather than a silently mis-typed column downstream. Every constraint
- * carries a message naming the field, the offending value, and what to widen.
+ * The strict schema is deliberately as tight as the observed responses allow —
+ * closed enums, date/identifier formats, value ranges, and the cross-field
+ * invariants the bank's own data obeys — so that every bank-side change is
+ * reported, located. Every constraint carries a message naming the field, the
+ * offending value, and what to widen. The core schema (below) decides whether
+ * the executions are still usable.
  *
  * Field names — including `IsraeTaxValue`, `PeymentPecentage`,
  * `TradeCurrnecyRate`, `LastTranactionDate` and
@@ -89,6 +90,27 @@ function nonEmptyString(field: string, description: string) {
  */
 const POALIM_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}([+-]\d{2}:\d{2})?$/;
 
+/**
+ * Whether a string that starts `yyyy-MM-dd` names a real calendar day (`2024-13-45` does not):
+ * the date is built in UTC and must read back the same. The year is set on its own, because
+ * `Date.UTC` maps years 0-99 to 1900-1999 (and `ExecutionDate`'s sentinel is year 1).
+ */
+function isCalendarDate(value: string): boolean {
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  const date = new Date(Date.UTC(2000, month - 1, day));
+  date.setUTCFullYear(year);
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/**
+ * A Poalim timestamp: the bank's full format, on a real calendar day. The core schema checks the
+ * same, because the server stores these in `TIMESTAMPTZ` columns: a value Postgres cannot parse
+ * would fail the upload, and one it reads differently would store the wrong instant.
+ */
 function poalimDateTime(field: string) {
   return z
     .string({
@@ -97,6 +119,9 @@ function poalimDateTime(field: string) {
     .regex(POALIM_DATE_TIME_RE, {
       error: issue =>
         `${field}: ${describeInput(issue.input)} is not a Poalim timestamp (expected yyyy-MM-ddTHH:mm:ss.fffffff with an optional ±hh:mm offset).`,
+    })
+    .refine(isCalendarDate, {
+      error: issue => `${field}: ${describeInput(issue.input)} is not a real calendar date.`,
     });
 }
 
@@ -506,8 +531,10 @@ const PoalimSecurityTransactionSchema = PoalimSecurityTransactionFields.superRef
  * scraper follows it round by round until it comes back null (see
  * `hapoalim-securities-paging.ts`), and nulls it on the merged result, which is the
  * whole window rather than a page.
+ *
+ * The strict schema (see `two-tier.ts`): every field, its exact type and the invariants above.
  */
-export const HapoalimSecuritiesTransactionsSchema = z.strictObject({
+export const HapoalimSecuritiesTransactionsStrictSchema = z.strictObject({
   Account: z.strictObject({
     PageState: z
       .string({
@@ -525,88 +552,146 @@ export const HapoalimSecuritiesTransactionsSchema = z.strictObject({
   }),
 });
 
-export type HapoalimSecuritiesTransactions = z.infer<typeof HapoalimSecuritiesTransactionsSchema>;
-export type PoalimSecurityTransaction = z.infer<typeof PoalimSecurityTransactionSchema>;
+// ── The core schema ───────────────────────────────────────────────────────────
+
+const coreText = z.string().nullish();
+const coreNumber = z.number().nullish();
 
 /**
- * Turns a failed parse into something a human can act on.
- *
- * The raw issue list points at `Account.Execution.37.TradeType`, which says
- * nothing about *which* execution row that is. This walks back into the parsed
- * input to name the security and trade date alongside each issue.
- *
- * Issues are grouped by field and message before the list is truncated: one
- * bank-side change hits every affected row, so printing the first N raw issues
- * used to spend the whole budget on one repeated complaint and hide the rest
- * behind "…and 33 more". Grouping keeps every *distinct* problem visible, with
- * a representative row and an occurrence count.
+ * The fields of an execution that the upload uses, checked; everything else is passed through as
+ * sent. `Security`, `TradeDate`, `TradeType` and `TransactionType` are what the server requires
+ * (no closed sets: an unknown trade type still uploads, and the strict schema reports it); every
+ * other uploaded field may be missing or null, with the type the server takes. Timestamps are
+ * checked in full, as the strict schema checks them (see `poalimDateTime`). Of the strict
+ * invariants only the payment block is kept, because the upload's dedup key is built from it.
  */
-export function describeSecuritiesTransactionsError(
-  input: unknown,
-  error: z.ZodError,
-  maxIssues = 10,
-): string {
-  const executions = (input as { Account?: { Execution?: unknown[] } } | null)?.Account?.Execution;
-
-  const groups = new Map<string, { line: string; count: number }>();
-
-  for (const issue of error.issues) {
-    const path = issue.path.join('.');
-    const [root, list, indexKey] = issue.path;
-    let context = '';
-    // The row index is what differs between repeats of the same problem, so the
-    // field path is stripped of it for grouping and the row named in the text.
-    let groupPath = path;
-    if (root === 'Account' && list === 'Execution' && typeof indexKey === 'number') {
-      groupPath = ['Account', 'Execution', '*', ...issue.path.slice(3)].join('.');
-      const row = executions?.[indexKey] as Record<string, unknown> | undefined;
-      if (row) {
-        context = ` [security ${String(row['Security'] ?? '?')}, traded ${String(
-          row['TradeDate'] ?? '?',
-        ).slice(0, 10)}]`;
+const PoalimSecurityTransactionCoreSchema = z
+  .looseObject({
+    Security: z.string().min(1),
+    TradeDate: poalimDateTime('TradeDate'),
+    TradeType: z.string().min(1),
+    TransactionType: z.string().min(1),
+    ValueDate: poalimDateTime('ValueDate').nullish(),
+    SettlementDate: poalimDateTime('SettlementDate').nullish(),
+    PaymentDate: poalimDateTime('PaymentDate').nullish(),
+    ExDate: poalimDateTime('ExDate').nullish(),
+    CancelDate: poalimDateTime('CancelDate').nullish(),
+    ExecutionDate: poalimDateTime('ExecutionDate').nullish(),
+    LastTranactionDate: poalimDateTime('LastTranactionDate').nullish(),
+    PaymentType: coreText,
+    NV: coreNumber,
+    TradePrice: coreNumber,
+    NetValueTradeCurrency: coreNumber,
+    AccountName: coreText,
+    ExecutingBranch: coreText,
+    FinancialAccountBranch: coreText,
+    FinancialAccountNumber: coreText,
+    ISIN: coreText,
+    Symbol: coreText,
+    SymbolOSI: coreText,
+    EngName: coreText,
+    HebName: coreText,
+    EngNameFull: coreText,
+    HebNameFull: coreText,
+    SecurityGroup: coreText,
+    SecuritySubGroup: coreText,
+    IssueCurrency: coreText,
+    IssuerCountry: coreText,
+    IssuerCountryCode: coreText,
+    IssuerExchange: coreText,
+    ExchangeCountry: coreText,
+    IsTradable: coreText,
+    IsUSEquity: coreText,
+    IsJumbo: z.boolean().nullish(),
+    ImpliedAssetMult: coreNumber,
+    ExpiryDate: coreText,
+    TradeCurrency: coreText,
+    SettlementCurrency: coreText,
+    CommissionsCurrency: coreText,
+    PaymentCurrency: coreText,
+    TradeGrossValueTradeCurrency: coreNumber,
+    TradeGrossValueNIS: coreNumber,
+    NetValueNIS: coreNumber,
+    NetValueSettlementCurrency: coreNumber,
+    SettlementPrice: coreNumber,
+    TradeCommissionPercent: coreNumber,
+    TradeCommissionValueNIS: coreNumber,
+    TradeCommissionValueTradeCurrency: coreNumber,
+    AgentCommissionValueTradeCurrency: coreNumber,
+    ManagementFeesPercent: coreNumber,
+    ManagementFeesValueNIS: coreNumber,
+    ManagementFeesValueTradeCurrency: coreNumber,
+    IsraeTaxValue: coreNumber,
+    IsraelTaxPercent: coreNumber,
+    IsraelTaxValueByPaymentsSettlementCurrency: coreNumber,
+    ForeignTaxPercent: coreNumber,
+    ForeignTaxValueSettlementCurrency: coreNumber,
+    CapitalTaxPercent: coreNumber,
+    CapitalTaxValueSettlementCurrency: coreNumber,
+    PostDeductionTaxValueNIS: coreNumber,
+    PreviousActionsDeductions: coreNumber,
+    PostActionDeductionBalance: coreNumber,
+    NominalProfitLossNIS: coreNumber,
+    NominalProfitLossLinkage: coreNumber,
+    RealProfitLossNIS: coreNumber,
+    AccumulatedInterest: coreNumber,
+    FundPlusAccumulatedInerestValue: coreNumber,
+    PeymentPecentage: coreNumber,
+    PaymentLinkingValue: coreNumber,
+    ExDateBalance: coreNumber,
+    IssueCurrencyToTradeCurrencyRate: coreNumber,
+    TradeCurrnecyRate: coreNumber,
+    PersonalCurrencyRate: coreNumber,
+    PaymentName: coreText,
+    OrderOrigin: coreText,
+    OrderType: coreText,
+    OrderSubject: coreText,
+    OrderedNV: coreNumber,
+    ExecutedNV: coreNumber,
+    OrderedValue: coreNumber,
+    IsCancelTransaction: coreText,
+  })
+  .superRefine((row, ctx) => {
+    // The upload's dedup key is built from the payment block: a half-filled one would key the
+    // row wrongly, so it is unusable, not just changed.
+    const paymentFields = ['PaymentType', 'PaymentDate', 'ExDate'] as const;
+    const setPaymentFields = paymentFields.filter(field => row[field] != null);
+    if (setPaymentFields.length > 0 && setPaymentFields.length < paymentFields.length) {
+      for (const field of paymentFields) {
+        if (row[field] == null) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: `${field} is null while ${setPaymentFields.join(' and ')} ${setPaymentFields.length === 1 ? 'is' : 'are'} set — the bank fills PaymentType, PaymentDate and ExDate together.`,
+          });
+        }
       }
     }
-    // The field-level messages name their own field; the path already does, so
-    // drop the duplicate prefix rather than printing "…TradeType: TradeType: …".
-    const field = issue.path.at(-1);
-    const message =
-      typeof field === 'string' && issue.message.startsWith(`${field}: `)
-        ? issue.message.slice(field.length + 2)
-        : issue.message;
+  });
 
-    // Joined on \u241F — the printable "unit separator" glyph, not a control
-    // character: it cannot occur in a field path or a Zod message, so no pair of
-    // different (path, message) values can collide on one key.
-    const key = `${groupPath}\u241F${message}`;
-    const existing = groups.get(key);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      groups.set(key, { line: `${path || '(root)'}: ${message}${context}`, count: 1 });
-    }
-  }
+/** The core schema of the executions history (see `two-tier.ts`). */
+export const HapoalimSecuritiesTransactionsCoreSchema = z.looseObject({
+  Account: z.looseObject({
+    Execution: z.array(PoalimSecurityTransactionCoreSchema).default([]),
+  }),
+});
 
-  const grouped = [...groups.values()];
-  const shown = grouped.slice(0, maxIssues);
-  const omitted = grouped.length - shown.length;
-  const summary =
-    `Poalim securities transactions did not match the expected response shape ` +
-    `(${error.issues.length} issue${error.issues.length === 1 ? '' : 's'}${
-      grouped.length === error.issues.length
-        ? ''
-        : ` of ${grouped.length} distinct kind${grouped.length === 1 ? '' : 's'}`
-    }${
-      executions
-        ? ` across ${executions.length} execution${executions.length === 1 ? '' : 's'}`
-        : ''
-    }).`;
+/** The executions as `getSecuritiesTransactions` returns them: core fields typed, the rest as sent. */
+export type HapoalimSecuritiesTransactions = z.infer<
+  typeof HapoalimSecuritiesTransactionsCoreSchema
+>;
+export type PoalimSecurityTransaction = z.infer<typeof PoalimSecurityTransactionCoreSchema>;
+/** The executions when they passed the strict schema (`isValid: true`). */
+export type HapoalimSecuritiesTransactionsStrict = z.infer<
+  typeof HapoalimSecuritiesTransactionsStrictSchema
+>;
+export type PoalimSecurityTransactionStrict = z.infer<typeof PoalimSecurityTransactionSchema>;
 
-  return [
-    summary,
-    ...shown.map(({ line, count }) => `  - ${line}${count > 1 ? ` (×${count})` : ''}`),
-  ]
-    .concat(
-      omitted > 0 ? [`  …and ${omitted} more distinct issue${omitted === 1 ? '' : 's'}.`] : [],
-    )
-    .join('\n');
+/**
+ * The field-level messages of the strict schema name their own field, which the issue path already
+ * names: `Account.Execution[3].TradeType: TradeType: unexpected value …` becomes
+ * `Account.Execution[3].TradeType: unexpected value …`.
+ */
+export function dropRepeatedFieldName(line: string): string {
+  return line.replace(/^(.*?([A-Za-z_]\w*)(?:\[[^\]]*\])*): \2: /, '$1: ');
 }

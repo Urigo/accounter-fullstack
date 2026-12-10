@@ -37,7 +37,9 @@ export type {
 } from './hapoalim-market-table-schema.js';
 export type {
   HapoalimSecuritiesTransactions,
+  HapoalimSecuritiesTransactionsStrict,
   PoalimSecurityTransaction,
+  PoalimSecurityTransactionStrict,
 } from './hapoalim-securities-transactions-schema.js';
 export type {
   HapoalimDepositsTaxCollection,

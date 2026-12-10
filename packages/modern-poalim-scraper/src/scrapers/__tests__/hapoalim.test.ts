@@ -1211,6 +1211,34 @@ describe('hapoalim: mytrade securities', () => {
     });
   });
 
+  it('returns no data for an error page of the executions, describing it', async () => {
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Exception: { '-ExceptionType': 'SomeException', Message: 'demo' } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    await expect(scraper.getSecuritiesTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Poalim mytrade error (SomeException): demo'],
+    });
+  });
+
+  it('returns no data for executions missing a required field, in readable lines', async () => {
+    const execution = { Security: '99000001', TradeDate: '2026-01-05T00:00:00.0000000+02:00' };
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Account: { Execution: [execution], PageState: null } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.some(line => line.includes('TradeType: '))).toBe(true);
+    expect(result.errors?.some(line => /(\w+): \1: /.test(line))).toBe(false);
+  });
+
   it('opens one tab per page of executions, GETs each, and closes each', async () => {
     const first = fakeTab({
       response: { Account: { Execution: [], PageState: 'cursor+/=' } },
