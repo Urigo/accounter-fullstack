@@ -3,11 +3,7 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AccountTuple } from './match-security-executions.helper.js';
 import { accountTupleKey } from './security-account.helper.js';
 import { toSecurityTradeType } from './security-execution-enums.helper.js';
-import {
-  calculateSecurityPosition,
-  QUANTITY_DIRECTION,
-  type PositionExecution,
-} from './security-position.helper.js';
+import { calculateSecurityPosition, type PositionExecution } from './security-position.helper.js';
 
 /**
  * How far the bank's units and the units the executions add up to may differ and still count as
@@ -37,6 +33,8 @@ export type BankBalanceRow = {
   value_ils: string | null;
   average_price_value: string | null;
   currency_code: string | null;
+  /** False once a newer scrape of the same day no longer lists it: units are then 0 */
+  listed: boolean;
 };
 
 /** The bank's figures for a holding in one account, on the account's latest day for it. */
@@ -44,7 +42,7 @@ export type BankBalanceSnapshot = {
   ownerId: string;
   account: AccountTuple;
   asOfDate: TimelessDateString;
-  /** Null for a holding the account's latest scrape no longer lists */
+  /** Null for a holding the account's latest scrape no longer lists and that has no row that day */
   scrapedAt: Date | null;
   /** False when the account's latest scrape no longer lists the holding: the bank holds none */
   listed: boolean;
@@ -165,11 +163,12 @@ export function buildBankBalanceSnapshots(
     ownerId: string,
     account: AccountTuple,
     asOfDate: TimelessDateString,
+    scrapedAt: Date | null = null,
   ): BankBalanceSnapshot => ({
     ownerId,
     account,
     asOfDate,
-    scrapedAt: null,
+    scrapedAt,
     listed: false,
     units: 0,
     morningUnits: null,
@@ -217,11 +216,20 @@ export function buildBankBalanceSnapshots(
       continue;
     }
 
+    const scrapedAt = new Date(Math.max(...dayRows.map(row => row.scraped_at.getTime())));
+    // Every row of the day was emptied by a later scrape of that day: the bank no longer lists it.
+    if (!dayRows.some(row => row.listed)) {
+      snapshots.push(unlisted(ownerId, account, asOfDate, scrapedAt));
+      continue;
+    }
+
+    // Rows a later scrape of the day emptied add nothing to the units but keep their morning units:
+    // the holding was there at the start of the day.
     snapshots.push({
       ownerId,
       account,
       asOfDate,
-      scrapedAt: new Date(Math.max(...dayRows.map(row => row.scraped_at.getTime()))),
+      scrapedAt,
       listed: true,
       units: sumOrNull(dayRows, row => row.units) ?? 0,
       morningUnits: sumOrNull(dayRows, row => row.morning_units),
@@ -282,34 +290,6 @@ const unitsAgree = (bankUnits: number, derived: number) =>
   Math.abs(bankUnits - derived) <= BANK_UNITS_TOLERANCE;
 
 /**
- * Which way a day's executions move the holding: only adding units (buys, transfers in, stock
- * distributions), only removing them (sells, redemptions, transfers out), both, or neither.
- * Cash-only executions (dividends, interest) move no units and are left out.
- */
-function dayDirection(
-  executions: readonly PositionExecution[],
-  date: TimelessDateString,
-): 'none' | 'adds' | 'reduces' | 'mixed' {
-  let adds = false;
-  let reduces = false;
-  for (const execution of executions) {
-    if (execution.trade_date !== date) {
-      continue;
-    }
-    const direction = QUANTITY_DIRECTION[toSecurityTradeType(execution.trade_type)];
-    adds ||= direction > 0;
-    reduces ||= direction < 0;
-  }
-  if (adds && reduces) {
-    return 'mixed';
-  }
-  if (adds) {
-    return 'adds';
-  }
-  return reduces ? 'reduces' : 'none';
-}
-
-/**
  * Compares the bank's units with the executions'.
  *
  * The bank's start-of-day units are compared with every execution before the day: a trade later
@@ -319,16 +299,12 @@ function dayDirection(
  * distributions. Without morning units, the current units are compared with every execution
  * through the day.
  *
- * A holding the day's scrape no longer lists has no morning units of its own, and an execution
- * has no time of day, so the scrape may have come before or after that day's executions. Its zero
- * is compared with the start of the day when all of the day's executions add units (the scrape
- * came before a buy), with the end of the day when all of them remove units (it came after a
- * sale), and with both on a day that does both, where it has to equal each. A mismatch this hides
- * on the latest scrape day resurfaces on the next scrape, once the day's executions are behind it.
+ * A holding the bank no longer lists has no start-of-day units to compare: what the bank says is
+ * that none is held now. Its zero is compared with every execution through the scrape day, so a
+ * sale that day matches once its execution is ingested, and shows as a mismatch until then.
  *
- * `derivedQuantity` is the cut that matched, or, when none did, the first cut that did not: the
- * plain start of day, or the end of day without morning units or for an unlisted holding on a day
- * that only removes units.
+ * `derivedQuantity` is the cut that matched, or the plain start of day (end of day without
+ * morning units or for an unlisted holding) when none did.
  */
 export function reconcileBankBalance(
   snapshot: BankBalanceSnapshot,
@@ -339,17 +315,19 @@ export function reconcileBankBalance(
   const withDayAdjustments = () => derivedQuantityAsOf(accountExecutions, asOfDate, true, true);
   const endOfDay = () => derivedQuantityAsOf(accountExecutions, asOfDate, false);
 
+  let bankUnits: number;
+  let cuts: Array<() => number>;
   if (!snapshot.listed) {
-    return reconcileUnlisted(
-      snapshot,
-      dayDirection(accountExecutions, asOfDate),
-      startOfDay,
-      endOfDay,
-    );
+    bankUnits = 0;
+    cuts = [endOfDay];
+  } else if (snapshot.morningUnits == null) {
+    bankUnits = snapshot.units;
+    cuts = [endOfDay];
+  } else {
+    bankUnits = snapshot.morningUnits;
+    cuts = [startOfDay, withDayAdjustments];
   }
 
-  const bankUnits = snapshot.morningUnits ?? snapshot.units;
-  const cuts = snapshot.morningUnits == null ? [endOfDay] : [startOfDay, withDayAdjustments];
   let fallback: number | null = null;
   for (const cut of cuts) {
     const derivedQuantity = cut();
@@ -359,25 +337,6 @@ export function reconcileBankBalance(
     }
   }
   return { ...snapshot, derivedQuantity: fallback ?? 0, unitsMatch: false };
-}
-
-/** An unlisted holding's zero, against the cut its scrape day's executions allow. */
-function reconcileUnlisted(
-  snapshot: BankBalanceSnapshot,
-  direction: ReturnType<typeof dayDirection>,
-  startOfDay: () => number,
-  endOfDay: () => number,
-): ReconciledBankBalance {
-  if (direction === 'reduces') {
-    const derivedQuantity = endOfDay();
-    return { ...snapshot, derivedQuantity, unitsMatch: unitsAgree(0, derivedQuantity) };
-  }
-  const start = startOfDay();
-  if (direction !== 'mixed' || !unitsAgree(0, start)) {
-    return { ...snapshot, derivedQuantity: start, unitsMatch: unitsAgree(0, start) };
-  }
-  const end = endOfDay();
-  return { ...snapshot, derivedQuantity: end, unitsMatch: unitsAgree(0, end) };
 }
 
 /** Whether every account agrees; null when the bank reported nothing to compare with. */

@@ -16,13 +16,13 @@ export default gql`
     account: FinancialAccount
     " The day the figures are for: the account's latest scraped day "
     asOfDate: TimelessDate!
-    " When the figures were scraped; null when the holding is no longer listed "
+    " When the figures were scraped; null when the holding is no longer listed and has no figures of that day "
     scrapedAt: DateTime
-    " False when the account's latest scrape does not list the holding: the bank holds none of it there "
+    " False when the account's latest scrape does not list the holding, also when an earlier scrape of the same day did: the bank holds none of it there "
     listed: Boolean!
     " Units the bank reports held at the time of the scrape; 0 when no longer listed "
     units: Float!
-    " Units the bank reports held at the start of asOfDate "
+    " Units the bank reports held at the start of asOfDate, including sub-accounts a later scrape of the day no longer lists; null when no longer listed "
     morningUnits: Float
     " The bank's latest price, in the security's own price units, which may be cents, agorot or percent of face value rather than its currency; null when the holding's rows (several keys or sub-accounts) give different prices "
     lastRate: Float
@@ -36,9 +36,9 @@ export default gql`
     averagePriceValue: FinancialAmount
     " The holding's currency code as the bank spells it "
     currencyCode: String
-    " Units the account's executions add up to. With morningUnits: those before asOfDate, or, when that is what matches, those plus the transfers and stock distributions dated asOfDate (a split booked on the day may already be in the morning units). Without: those through asOfDate. For an unlisted holding, whichever of those cuts is zero, of those that day's executions allow: those before asOfDate when they only add units (the scrape may have come before a buy), those through it when they only remove units (it may have come after a sale); on a day that does both, it must be zero on both "
+    " Units the account's executions add up to. With morningUnits: those before asOfDate, or, when that is what matches, those plus the transfers and stock distributions dated asOfDate (a split booked on the day may already be in the morning units). Without, and for a holding no longer listed: those through asOfDate. An unlisted holding's start-of-day units are not known, so a sale on asOfDate matches once its execution is ingested "
     derivedQuantity: Float!
-    " Whether the bank's units (morningUnits when reported, otherwise units) equal derivedQuantity, within 0.0001 units "
+    " Whether the bank's units (morningUnits when reported for a listed holding, otherwise units) equal derivedQuantity, within 0.0001 units "
     unitsMatch: Boolean!
   }
 `;

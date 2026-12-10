@@ -36,6 +36,7 @@ function row(overrides: Partial<BankBalanceRow> = {}): BankBalanceRow {
     value_ils: '3600',
     average_price_value: '800',
     currency_code: 'USD',
+    listed: true,
     ...overrides,
   };
 }
@@ -312,37 +313,45 @@ describe('reconcileBankBalance', () => {
     ).toBe(false);
   });
 
-  it('matches an unlisted holding bought later on the day of the scrape', () => {
+  it('flags an unlisted holding bought on the day of the scrape, since it is held by the end of it', () => {
     const reconciled = reconcileBankBalance(
       snapshot({ listed: false, units: 0, morningUnits: null, asOfDate: date('2026-03-12') }),
       [execution({ trade_date: date('2026-03-12') })],
     );
 
-    expect(reconciled.derivedQuantity).toBe(0);
-    expect(reconciled.unitsMatch).toBe(true);
+    expect(reconciled.derivedQuantity).toBe(10);
+    expect(reconciled.unitsMatch).toBe(false);
   });
 
-  it('matches an unlisted holding sold earlier on the day of the scrape', () => {
-    const reconciled = reconcileBankBalance(
-      snapshot({ listed: false, units: 0, morningUnits: null, asOfDate: date('2026-03-12') }),
-      [execution(), execution({ trade_date: date('2026-03-12'), trade_type: 'מכירה', nv: '10' })],
-    );
+  it('matches a full sale on the day of the scrape once its execution is ingested, and not before', () => {
+    const soldOut = snapshot({
+      listed: false,
+      units: 0,
+      morningUnits: null,
+      asOfDate: date('2026-03-12'),
+    });
+    const sale = execution({ trade_date: date('2026-03-12'), trade_type: 'מכירה', nv: '10' });
 
-    expect(reconciled.derivedQuantity).toBe(0);
-    expect(reconciled.unitsMatch).toBe(true);
+    const ingested = reconcileBankBalance(soldOut, [execution(), sale]);
+    expect(ingested.derivedQuantity).toBe(0);
+    expect(ingested.unitsMatch).toBe(true);
+
+    const notYetIngested = reconcileBankBalance(soldOut, [execution()]);
+    expect(notYetIngested.derivedQuantity).toBe(10);
+    expect(notYetIngested.unitsMatch).toBe(false);
   });
 
-  it('flags an unlisted holding on a day that both bought and sold it, though it ends at zero', () => {
+  it('flags an unlisted holding the day of the scrape both sold and bought back', () => {
     const reconciled = reconcileBankBalance(
       snapshot({ listed: false, units: 0, morningUnits: null, asOfDate: date('2026-03-12') }),
       [
         execution(),
+        execution({ trade_date: date('2026-03-12'), trade_type: 'מכירה', nv: '10' }),
         execution({ trade_date: date('2026-03-12'), nv: '5', net_value_trade_currency: '-125' }),
-        execution({ trade_date: date('2026-03-12'), trade_type: 'מכירה', nv: '15' }),
       ],
     );
 
-    expect(reconciled.derivedQuantity).toBe(10);
+    expect(reconciled.derivedQuantity).toBe(5);
     expect(reconciled.unitsMatch).toBe(false);
   });
 
@@ -364,6 +373,51 @@ describe('reconcileBankBalance', () => {
 
     expect(reconciled.derivedQuantity).toBe(0);
     expect(reconciled.unitsMatch).toBe(true);
+  });
+});
+
+describe('a sub-account sold out during the day', () => {
+  it('still matches, its emptied row keeping the morning units the executions start the day with', () => {
+    // The upload keeps sub-account 2 at zero units, with its morning units, once a later scrape of
+    // the day no longer lists it.
+    const latestDates = new Map([[ownedAccountKey(OWNER_ID, ACCOUNT), date('2026-03-10')]]);
+    const [held] = buildBankBalanceSnapshots(
+      [
+        row({ units: '10', morning_units: '10' }),
+        row({ units: '0', morning_units: '4', value: '0', value_ils: '0', listed: false }),
+      ],
+      latestDates,
+    );
+    const reconciled = reconcileBankBalance(held, [
+      execution({ nv: '14' }),
+      execution({ trade_date: date('2026-03-10'), trade_type: 'מכירה', nv: '4' }),
+    ]);
+
+    expect(held).toMatchObject({ listed: true, units: 10, morningUnits: 14 });
+    expect(reconciled.derivedQuantity).toBe(14);
+    expect(reconciled.unitsMatch).toBe(true);
+  });
+
+  it('reports a holding whose every row the day emptied as no longer listed, compared at the end of the day', () => {
+    const latestDates = new Map([[ownedAccountKey(OWNER_ID, ACCOUNT), date('2026-03-10')]]);
+    const [soldOut] = buildBankBalanceSnapshots(
+      [row({ units: '0', morning_units: '10', value: '0', value_ils: '0', listed: false })],
+      latestDates,
+    );
+    const sold = [
+      execution(),
+      execution({ trade_date: date('2026-03-10'), trade_type: 'מכירה', nv: '10' }),
+    ];
+
+    expect(soldOut).toMatchObject({
+      listed: false,
+      units: 0,
+      morningUnits: null,
+      scrapedAt: new Date('2026-03-10T13:00:00Z'),
+    });
+    expect(reconcileBankBalance(soldOut, sold).unitsMatch).toBe(true);
+    // The sale not ingested yet: the morning units would have hidden it.
+    expect(reconcileBankBalance(soldOut, [execution()]).unitsMatch).toBe(false);
   });
 });
 

@@ -1,17 +1,18 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
-import { ownedAccountKey } from '../../helpers/security-bank-balance.helper.js';
-import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
 import {
-  SecurityBankBalancesProvider,
-  type LatestBankBalanceRow,
-} from '../../providers/security-bank-balances.provider.js';
+  ownedAccountKey,
+  type BankBalanceRow,
+} from '../../helpers/security-bank-balance.helper.js';
+import { SecurityBankBalancesProvider } from '../../providers/security-bank-balances.provider.js';
 import type { SecurityBankBalanceProto, SecurityPositionWithIdProto } from '../../types.js';
 import { securityBankBalancesResolvers } from '../security-bank-balances.resolver.js';
 
 // Made-up values only, never taken from a real bank response.
 const OWNER_ID = 'owner';
+/** Another business in the same read scope, with an account of the same numbers as MAIN. */
+const OTHER_OWNER_ID = 'other-owner';
 const FUND = 'business-fund';
 const MAIN = { bankNumber: 12, branchNumber: 999, accountNumber: 900_001 };
 const KIDS = { bankNumber: 12, branchNumber: 998, accountNumber: 900_002 };
@@ -22,9 +23,8 @@ const UNSCRAPED = { bankNumber: 12, branchNumber: 999, accountNumber: 900_004 };
 
 const date = (value: string) => value as TimelessDateString;
 
-function row(overrides: Partial<LatestBankBalanceRow> = {}): LatestBankBalanceRow {
+function row(overrides: Partial<BankBalanceRow> = {}): BankBalanceRow {
   return {
-    security_business_id: FUND,
     owner_id: OWNER_ID,
     bank_number: MAIN.bankNumber,
     branch_number: MAIN.branchNumber,
@@ -40,6 +40,7 @@ function row(overrides: Partial<LatestBankBalanceRow> = {}): LatestBankBalanceRo
     value_ils: '3600',
     average_price_value: '900',
     currency_code: 'USD',
+    listed: true,
     ...overrides,
   };
 }
@@ -104,19 +105,20 @@ const injector = {
     if (token === SecurityBankBalancesProvider) {
       return {
         latestBalancesByBusinessIdLoader: {
-          load: async (id: string) => (id === FUND ? rows : []),
+          load: async (id: string) => ({
+            rows: id === FUND ? rows : [],
+            accountLatestDates: new Map([
+              [ownedAccountKey(OWNER_ID, MAIN), date('2026-03-10')],
+              [ownedAccountKey(OWNER_ID, KIDS), date('2026-03-10')],
+              [ownedAccountKey(OWNER_ID, SOLD), date('2026-03-10')],
+            ]),
+          }),
         },
-        getAccountLatestDates: async () =>
+        getFinancialAccountIdsByOwnedTuple: async () =>
           new Map([
-            [ownedAccountKey(OWNER_ID, MAIN), date('2026-03-10')],
-            [ownedAccountKey(OWNER_ID, KIDS), date('2026-03-10')],
-            [ownedAccountKey(OWNER_ID, SOLD), date('2026-03-10')],
+            [ownedAccountKey(OWNER_ID, MAIN), 'account-main'],
+            [ownedAccountKey(OTHER_OWNER_ID, MAIN), 'account-main-of-other-owner'],
           ]),
-      };
-    }
-    if (token === ForeignSecuritiesProvider) {
-      return {
-        getFinancialAccountIdsByTuple: async () => new Map([['12-999-900001', 'account-main']]),
       };
     }
     throw new Error(`Unexpected provider token: ${String(token)}`);
@@ -156,6 +158,13 @@ describe('SecurityPosition.bankBalances', () => {
       [SOLD.accountNumber, 0, 0, true, null],
     ]);
     expect(new Set(balances.map(balance => balance.id)).size).toBe(3);
+  });
+
+  it("links a balance to its own owner's account, not another owner's with the same numbers", async () => {
+    const balances = await positionFields.bankBalances(position(), {}, { injector });
+    const main = balances.find(balance => balance.account.accountNumber === MAIN.accountNumber);
+
+    expect(main?.financialAccountId).toBe('account-main');
   });
 
   it('reports a scraped account the security was traded in but not listed in as held at zero', async () => {

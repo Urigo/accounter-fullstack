@@ -11,7 +11,6 @@ import {
   reconcileBankBalance,
   type TradedAccount,
 } from '../helpers/security-bank-balance.helper.js';
-import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBankBalancesProvider } from '../providers/security-bank-balances.provider.js';
 import type {
   ForeignSecuritiesModule,
@@ -70,17 +69,15 @@ async function computeBankBalances(
   injector: Injector,
 ): Promise<SecurityBankBalanceProto[]> {
   const bankBalancesProvider = injector.get(SecurityBankBalancesProvider);
-  const rows = await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(position.id);
+  const { rows, accountLatestDates } =
+    await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(position.id);
   // No key check: executions are found only through the Poalim key, so a keyless business has none.
   const traded = tradedAccounts(position);
   if (rows.length === 0 && traded.length === 0) {
     return [];
   }
 
-  const [accountLatestDates, accountIdByTuple] = await Promise.all([
-    bankBalancesProvider.getAccountLatestDates(),
-    injector.get(ForeignSecuritiesProvider).getFinancialAccountIdsByTuple(),
-  ]);
+  const accountIdByOwnedTuple = await bankBalancesProvider.getFinancialAccountIdsByOwnedTuple();
 
   return buildBankBalanceSnapshots(rows, accountLatestDates, traded)
     .filter(snapshot => position.includesAccount(snapshot.account))
@@ -92,7 +89,8 @@ async function computeBankBalances(
           filterExecutionsByAccount(position.executions, snapshot.account),
         ),
         id: `${position.id}:${snapshot.ownerId}:${accountKey}`,
-        financialAccountId: accountIdByTuple.get(accountKey) ?? null,
+        financialAccountId:
+          accountIdByOwnedTuple.get(ownedAccountKey(snapshot.ownerId, snapshot.account)) ?? null,
       };
     });
 }

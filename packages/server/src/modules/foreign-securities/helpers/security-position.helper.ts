@@ -7,7 +7,7 @@ import { toSecurityTradeType } from './security-execution-enums.helper.js';
  * payment — leave the position untouched, which is why this is not the same map as the
  * matcher's cash direction.
  */
-export const QUANTITY_DIRECTION: Record<SecurityTradeType, -1 | 0 | 1> = {
+const QUANTITY_DIRECTION: Record<SecurityTradeType, -1 | 0 | 1> = {
   [SecurityTradeType.Buy]: 1,
   [SecurityTradeType.Sell]: -1,
   [SecurityTradeType.Redemption]: -1,
