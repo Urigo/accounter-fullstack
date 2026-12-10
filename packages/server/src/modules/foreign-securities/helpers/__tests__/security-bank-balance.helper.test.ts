@@ -305,14 +305,10 @@ describe('reconcileBankBalance', () => {
   it('tolerates fractional residue within the tolerance, and no more', () => {
     const fractional = [execution({ nv: '0.1' }), execution({ nv: '0.2' })];
 
+    expect(reconcileBankBalance(snapshot({ morningUnits: 0.3 }), fractional).unitsMatch).toBe(true);
     expect(
-      reconcileBankBalance(snapshot({ morningUnits: 0.3 }), fractional).unitsMatch,
-    ).toBe(true);
-    expect(
-      reconcileBankBalance(
-        snapshot({ morningUnits: 0.3 + BANK_UNITS_TOLERANCE * 2 }),
-        fractional,
-      ).unitsMatch,
+      reconcileBankBalance(snapshot({ morningUnits: 0.3 + BANK_UNITS_TOLERANCE * 2 }), fractional)
+        .unitsMatch,
     ).toBe(false);
   });
 
@@ -334,6 +330,20 @@ describe('reconcileBankBalance', () => {
 
     expect(reconciled.derivedQuantity).toBe(0);
     expect(reconciled.unitsMatch).toBe(true);
+  });
+
+  it('flags an unlisted holding on a day that both bought and sold it, though it ends at zero', () => {
+    const reconciled = reconcileBankBalance(
+      snapshot({ listed: false, units: 0, morningUnits: null, asOfDate: date('2026-03-12') }),
+      [
+        execution(),
+        execution({ trade_date: date('2026-03-12'), nv: '5', net_value_trade_currency: '-125' }),
+        execution({ trade_date: date('2026-03-12'), trade_type: 'מכירה', nv: '15' }),
+      ],
+    );
+
+    expect(reconciled.derivedQuantity).toBe(10);
+    expect(reconciled.unitsMatch).toBe(false);
   });
 
   it('flags an unlisted holding the executions still hold', () => {

@@ -36,7 +36,7 @@ export default gql`
     averagePriceValue: FinancialAmount
     " The holding's currency code as the bank spells it "
     currencyCode: String
-    " Units the account's executions add up to. With morningUnits: those before asOfDate, or, when that is what matches, those plus the transfers and stock distributions dated asOfDate (a split booked on the day may already be in the morning units). Without: those through asOfDate. For a holding no longer listed, whichever of those three cuts is zero, since the scrape may have come before a buy or after a sale that day "
+    " Units the account's executions add up to. With morningUnits: those before asOfDate, or, when that is what matches, those plus the transfers and stock distributions dated asOfDate (a split booked on the day may already be in the morning units). Without: those through asOfDate. For an unlisted holding, whichever of those cuts is zero, of those that day's executions allow: those before asOfDate when they only add units (the scrape may have come before a buy), those through it when they only remove units (it may have come after a sale); on a day that does both, it must be zero on both "
     derivedQuantity: Float!
     " Whether the bank's units (morningUnits when reported, otherwise units) equal derivedQuantity, within 0.0001 units "
     unitsMatch: Boolean!
