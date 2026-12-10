@@ -537,6 +537,21 @@ describe('restatements', () => {
     ).resolves.toMatchObject({ updated: 3 });
   });
 
+  it('offers a price-only key from its oldest close when only a later close changed', async () => {
+    // No executions and no portfolio row anywhere: only stored closes on two dates.
+    await provider.uploadPoalimSecurityPrices([
+      price({ securityKey: KEY_C, date: '2026-01-05' }),
+      price({ securityKey: KEY_C, date: '2026-01-06' }),
+    ]);
+    const { pendingRestatements } = await provider.uploadPoalimSecurityPrices([
+      price({ securityKey: KEY_C, date: '2026-01-06', closePrice: 50 }),
+    ]);
+
+    expect(pendingRestatements).toMatchObject([
+      { securityKey: KEY_C, lastChangedDate: '2026-01-06', fetchFrom: '2026-01-05' },
+    ]);
+  });
+
   it('offers the full history from the oldest stored close when it is older than the first trade', async () => {
     await insertExecution(KEY_A, '2026-01-06', BUY);
     const { restatement } = await firstRewrite();
