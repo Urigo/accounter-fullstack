@@ -106,7 +106,7 @@ export default gql`
     historyStartDate: TimelessDate
     " Trade date of the latest ingested execution "
     lastExecutionDate: TimelessDate
-    " What the position was worth on a date: the units held at the end of that day, from the executions traded on or before it, times the bank's market price on or before it (see SecurityBusiness.marketPrice). Valued per account and added up, each account counting a split from its own booking of it. Of one account only when the position was narrowed to it "
+    " What the position was worth on a date, how much it's worth at market: the units held at the end of that day, from the executions traded on or before it, times the bank's market price (share price, stock price or quote) on or before it (see SecurityBusiness.marketPrice). Valued per account and added up, each account counting a split from its own booking of it. Of one account only when the position was narrowed to it "
     marketValue(
       " The valuation date (YYYY-MM-DD), e.g. a balance sheet or report date "
       date: TimelessDate!
@@ -125,7 +125,7 @@ export default gql`
     price: SecurityMarketPrice
     " What the units are worth at the price, in the price's currency: each account's units times the price of a unit as that account held it at the end of the date, added up. That is quantity × price.unitPrice, except across a split: the bank books a split in each account on its own day, and until it does that account still holds the units from before it; and a price older than a split booked by the date is converted to the units after it. Null without a price, or when its currency is not one we know "
     value: FinancialAmount
-    " The value in the local currency at the exchange rate of the date. Null without a value, or when no exchange rate is stored by then "
+    " The value in the local currency at the exchange rate of the date. Null without a value, or when no exchange rate is stored for the price's currency by then "
     localValue: FinancialAmount
   }
 
@@ -137,10 +137,11 @@ export default gql`
     LAST_KNOWN
   }
 
-  " A security's market price on a date, scraped from Bank Hapoalim. Prices are per Poalim key, as the bank quotes them "
+  " A security's market price on a date (its share price, stock price or quote), scraped from Bank Hapoalim. Prices are per Poalim key, the bank's own number for a security, as the bank quotes them "
   type SecurityMarketPrice {
+    " The id of the stored price: one per Poalim key and date "
     id: UUID!
-    " The Poalim key the price is quoted for "
+    " The Poalim key the price is quoted for: the bank's own number for the security "
     securityKey: String!
     " The trading day of the close, or the date of a last known price: how fresh the price is "
     date: TimelessDate!
@@ -153,7 +154,7 @@ export default gql`
     currencyCode: String
     " What closePrice is multiplied by to undo the bank's split adjustment: the product of the ratios of the splits booked in the owner's executions after the date that this stored price is adjusted for. A price stored before the bank rewrote the history, and kept, is real and not multiplied. Always 1 for a Tel Aviv security and for a last known price, which are real, and when the bank does not say whether the security is foreign "
     splitFactor: Float!
-    " False while a split booked after the price's date is not settled: the bank rewrites a foreign security's past prices after a split, and it is not known yet whether this stored price was rewritten (no scrape since the split's booking, or the bank rewrote only after the booking). Such a split is left out of splitFactor, and the next scrape usually settles it. Always true for a Tel Aviv security and for a last known price, which are real prices "
+    " False while it is not known whether this stored price was rewritten by the bank, which rewrites a foreign security's past prices after a split. Such a split is left out of splitFactor. With no scrape since the split's booking, the next scrape settles it. When the bank rewrote only after the booking, it settles once the user applies that restatement of the history. When the bank's rewrite contradicts the split's ratio, or is one no split explains (all prices up to the last one it changed), it stays false. Always true for a Tel Aviv security and for a last known price, which are real prices "
     splitAdjustmentConfirmed: Boolean!
     " The real price of one unit on the date: closePrice × splitFactor ÷ currencyDivider. Its raw amount is exact; its formatted amount is rounded for display. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
     unitPrice: FinancialAmount
@@ -209,12 +210,12 @@ export default gql`
     issuerCountryCode: String
     " Marketable (true) or Long-Term Investments (false): picks which of its securities account's tax categories its holding is booked to "
     isTradable: Boolean!
-    " The bank's market price of the security on a date: the last price stored on or before it, since every security has its own trading calendar (check its date for how fresh it is). When the security has several Poalim keys, the newest price of any of them; for a security listed both in Tel Aviv and abroad that is one listing's price. Null when none is stored by then "
+    " The bank's market price of the security on a date (its share price, stock price or quote): the last price stored on or before it, since every security has its own trading calendar (check its date for how fresh it is). When the security has several Poalim keys, the newest price of any of them; for a security listed both in Tel Aviv and abroad that is one listing's price. Null when none is stored by then "
     marketPrice(
       " The date (YYYY-MM-DD) to price the security on "
       date: TimelessDate!
     ): SecurityMarketPrice
-    " The bank's stored market prices of the security from one date to another, both included, oldest first: one per trading day, of every Poalim key the security has "
+    " The bank's stored market prices of the security (price history, quotes) from one date to another, both included, oldest first: one per trading day, of every Poalim key the security has "
     marketPriceHistory(
       " First date (YYYY-MM-DD), inclusive "
       from: TimelessDate!
@@ -228,7 +229,7 @@ export default gql`
     id: UUID!
     " Which source's naming scheme the value belongs to "
     type: SecurityIdentifierType!
-    " The identifier itself: the Poalim key or the ISIN "
+    " The identifier itself: the Poalim key (the bank's own security number) or the ISIN "
     value: String!
   }
 
