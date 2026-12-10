@@ -233,6 +233,25 @@ describe('validatePayload — valid fixtures', () => {
     );
   });
 
+  it('accepts a poalim-transfer-beneficiaries row with only its id and name', () => {
+    const result = validatePayload('poalim-transfer-beneficiaries', {
+      beneficiariesData: [
+        { foreignTradeBeneficiaryId: '000123', beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH' },
+      ],
+    });
+    expect(result.beneficiariesData).toHaveLength(1);
+  });
+
+  it('rejects a poalim-transfer-beneficiaries row with an empty id', () => {
+    expect(() =>
+      validatePayload('poalim-transfer-beneficiaries', {
+        beneficiariesData: [
+          { foreignTradeBeneficiaryId: '', beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH' },
+        ],
+      }),
+    ).toThrow(PayloadValidationError);
+  });
+
   it('accepts a minimal poalim-securities-info payload', () => {
     const result = validatePayload('poalim-securities-info', {
       View: { Meta: { '-AsOfDate': '2024-01-15T10:00:00.000+02:00', Security: [] } },

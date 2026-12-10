@@ -486,32 +486,23 @@ export async function scrapePoalim(
 
       // The saved beneficiaries say which payee each transfer went to: best effort, like the orders
       try {
-        const {
-          data: beneficiariesData,
-          isValid: beneficiariesValid,
-          errors: beneficiariesErrors,
-        } = await scraper.getForeignTransferBeneficiaries(accountRef);
-        if (beneficiariesValid === false) {
-          transferOrdersWarning = [
-            transferOrdersWarning,
-            `saved beneficiaries could not be read for account ${accountId}: ${describeValidationError(beneficiariesErrors)}`,
-          ]
-            .filter(Boolean)
-            .join('; ');
-        } else if (beneficiariesData) {
+        const beneficiariesResult = await scraper.getForeignTransferBeneficiaries(accountRef);
+        if (beneficiariesResult.data) {
           transferBeneficiaries = validatePayload(
             'poalim-transfer-beneficiaries',
-            beneficiariesData,
+            beneficiariesResult.data,
           );
         }
+        transferOrdersWarning = joinWarnings(
+          transferOrdersWarning,
+          validationWarning('saved beneficiaries', accountId, beneficiariesResult),
+        );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        transferOrdersWarning = [
+        transferOrdersWarning = joinWarnings(
           transferOrdersWarning,
           `saved beneficiaries could not be fetched for account ${accountId}: ${message}`,
-        ]
-          .filter(Boolean)
-          .join('; ');
+        );
       }
 
       if (fetchSecurities) {

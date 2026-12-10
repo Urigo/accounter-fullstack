@@ -654,6 +654,48 @@ describe('scrapePoalim — transfer orders', () => {
     );
   });
 
+  const BENEFICIARIES = {
+    beneficiariesData: [
+      { foreignTradeBeneficiaryId: '000123', beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH' },
+    ],
+  };
+  const withBeneficiaries = (result: unknown) => ({
+    ...getters({ data: ORDERS, isValid: true, errors: null }, { data: DETAILS, isValid: true }),
+    getForeignTransferBeneficiaries: vi.fn().mockResolvedValue(result),
+  });
+
+  it('uploads saved beneficiaries whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith(
+      withBeneficiaries({
+        data: BENEFICIARIES,
+        isValid: false,
+        errors: ['beneficiariesData[0].newField: unrecognized key'],
+      }),
+    );
+
+    expect(result.transferBeneficiaries).toEqual(BENEFICIARIES);
+    expect(result.transferOrders?.orders).toHaveLength(2);
+    expect(result.transferOrdersWarning).toBe(
+      'Poalim saved beneficiaries changed shape for account 600-100000; the data still uploads: beneficiariesData[0].newField: unrecognized key',
+    );
+  });
+
+  it('skips saved beneficiaries that could not be read, and still uploads the orders', async () => {
+    const [result] = await runWith(
+      withBeneficiaries({
+        data: null,
+        isValid: false,
+        errors: ['beneficiariesData: Invalid input'],
+      }),
+    );
+
+    expect(result.transferBeneficiaries).toBeNull();
+    expect(result.transferOrders?.orders).toHaveLength(2);
+    expect(result.transferOrdersWarning).toBe(
+      "Poalim saved beneficiaries for account 600-100000 were NOT uploaded: the bank's response could not be read (beneficiariesData: Invalid input). The next scrape fetches them again.",
+    );
+  });
+
   it('uploads an order without details when its details could not be read', async () => {
     const [result] = await runWith(
       getters(

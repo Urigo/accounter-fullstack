@@ -79,4 +79,26 @@ describe('poalimTransferBeneficiariesVars', () => {
     );
     expect(row.bankId).toBe('EXMPDEFFXXX');
   });
+
+  it('maps a beneficiary with only its id and name', () => {
+    const [row] = rows(
+      poalimTransferBeneficiariesVars(
+        {
+          beneficiariesData: [
+            { foreignTradeBeneficiaryId: '000123', beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH' },
+          ],
+        },
+        bankAccount,
+      ),
+    );
+    expect(row).toMatchObject({
+      beneficiaryId: '000123',
+      name: 'EXAMPLE SUPPLIER GMBH',
+      beneficiaryExtensionId: null,
+      typeCode: null,
+      relationshipCode: null,
+      bankId: null,
+      lastTransferDate: null,
+    });
+  });
 });
