@@ -11,12 +11,13 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *
  * The figures move during the trading day, so only the latest scrape of each day is kept. Each
  * upload carries an account's full list, so a holding missing from a newer scrape of the same day
- * was sold during that day and its row is removed. Rows of earlier days are never removed: a
+ * was sold during that day: its row is kept with zero units and `listed` false, and keeps its
+ * morning units, which the day's start still includes. Rows of earlier days are never touched: a
  * holding the bank stops listing simply has no row on later days.
  *
  * `poalim_security_balance_scrapes` records the latest scrape of each account and day, also when
  * the account listed nothing. It is what tells "listed nothing" apart from "not scraped", what
- * keeps an older scrape from reviving a holding a newer one removed, and the row an upload locks
+ * keeps an older scrape from reviving a holding a newer one emptied, and the row an upload locks
  * so that two scrapes of the same account and day do not interleave.
  *
  * `security_key` is Poalim's key, the same as `poalim_securities.security_key` and
@@ -87,6 +88,9 @@ export default {
       source                TEXT,
       sub_account           TEXT,
       delay_in_min          INTEGER,
+
+      -- false once a newer scrape of the same day no longer lists the holding (units are then 0)
+      listed                BOOLEAN     NOT NULL DEFAULT TRUE,
 
       created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),

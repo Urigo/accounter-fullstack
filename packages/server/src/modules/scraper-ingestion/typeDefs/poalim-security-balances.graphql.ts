@@ -10,7 +10,7 @@ export default gql`
     accountNumber: Int!
     " When the account was scraped; at most an hour ahead of the server's clock. Its calendar day in the server's tenant timezone is the day the balances are stored for. A later scrape of the same day replaces an earlier one; an item no newer than the day's latest stored scrape (the same scrapedAt included, whatever it lists) is skipped whole "
     scrapedAt: DateTime!
-    " Every holding the bank lists for the account at scrapedAt (View.Account.AccountPosition.Balance), one per security key and sub-account. A holding stored earlier the same day and missing here is removed; an empty list means the account holds nothing. A holding repeated verbatim is stored once; one listed twice with different figures refuses the upload "
+    " Every holding the bank lists for the account at scrapedAt (View.Account.AccountPosition.Balance), one per security key and sub-account. A holding stored earlier the same day and missing here is kept with zero units (and its morning units); an empty list means the account holds nothing. A holding repeated verbatim is stored once; one listed twice with different figures refuses the upload "
     balances: [PoalimSecurityBalanceInput!]!
   }
 
@@ -52,8 +52,8 @@ export default gql`
     updated: Int!
     " Holdings of account items that were skipped because the day already has the same scrape or a newer one (an item with the same scrapedAt is skipped even when it lists something else), plus holdings the upsert left as stored "
     unchanged: Int!
-    " Holdings removed from the day because this newer scrape no longer lists them "
-    deleted: Int!
+    " Holdings of the day this newer scrape no longer lists, now stored with zero units and value. Their morning units stay, since the holding was there at the start of the day "
+    zeroed: Int!
   }
 
   extend type Mutation {

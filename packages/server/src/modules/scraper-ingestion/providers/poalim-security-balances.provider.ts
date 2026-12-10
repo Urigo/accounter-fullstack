@@ -6,10 +6,10 @@ import { sql } from '@pgtyped/runtime';
 import type {
   IAdvancePoalimSecurityBalanceScrapeQuery,
   IClaimPoalimSecurityBalanceScrapeQuery,
-  IDeleteUnlistedPoalimSecurityBalancesQuery,
   ILockPoalimSecurityBalanceScrapeQuery,
   IUpsertPoalimSecurityBalancesParams,
   IUpsertPoalimSecurityBalancesQuery,
+  IZeroUnlistedPoalimSecurityBalancesQuery,
 } from '../__generated__/poalim-security-balances.types.js';
 import type {
   PoalimSecurityBalancesAccountInput,
@@ -83,6 +83,7 @@ const upsertPoalimSecurityBalances = sql<IUpsertPoalimSecurityBalancesQuery>`
     source = EXCLUDED.source,
     sub_account = EXCLUDED.sub_account,
     delay_in_min = EXCLUDED.delay_in_min,
+    listed = TRUE,
     updated_at = now()
   WHERE EXCLUDED.scraped_at > poalim_security_balances.scraped_at
   RETURNING id, (xmax = 0) AS inserted;
@@ -127,17 +128,30 @@ const advancePoalimSecurityBalanceScrape = sql<IAdvancePoalimSecurityBalanceScra
 `;
 
 /**
- * Removes the holdings of one account and day that a newer scrape no longer lists: sold during
- * the day. A holding is a key and a sub-account; a missing sub-account travels as an empty string.
+ * Marks the holdings of one account and day that a newer scrape no longer lists as unlisted: sold
+ * during the day. The row stays, with zero current units and value, and keeps its morning units:
+ * the holding was there at the start of the day, and the day's morning total, which is compared
+ * with the executions before the day, would otherwise lose it. A holding is a key and a
+ * sub-account; a missing sub-account travels as an empty string. A holding already unlisted is
+ * left alone.
  */
-const deleteUnlistedPoalimSecurityBalances = sql<IDeleteUnlistedPoalimSecurityBalancesQuery>`
-  DELETE FROM accounter_schema.poalim_security_balances b
+const zeroUnlistedPoalimSecurityBalances = sql<IZeroUnlistedPoalimSecurityBalancesQuery>`
+  UPDATE accounter_schema.poalim_security_balances b
+  SET
+    units = 0,
+    value = 0,
+    value_ils = 0,
+    average_price_value = 0,
+    listed = FALSE,
+    scraped_at = $scrapedAt!,
+    updated_at = now()
   WHERE b.owner_id = $ownerId!
     AND b.bank_number = $bankNumber!
     AND b.branch_number = $branchNumber!
     AND b.account_number = $accountNumber!
     AND b.as_of_date = $asOfDate!
     AND b.scraped_at < $scrapedAt!
+    AND b.listed
     AND NOT EXISTS (
       SELECT 1
       FROM unnest($securityKeys!::TEXT[], $subAccounts!::TEXT[]) AS listed (security_key, sub_account)
@@ -288,13 +302,14 @@ export class PoalimSecurityBalancesProvider {
 
   /**
    * Stores each account's holdings for the day of its scrape, keeping the day's latest scrape, and
-   * removes the holdings a newer scrape of the same day no longer lists. Every account item is the
-   * account's full list, so an empty one clears the day. Earlier days are never touched.
+   * empties the holdings a newer scrape of the same day no longer lists (zero current units, the
+   * morning units kept). Every account item is the account's full list, so an empty one empties
+   * the day. Earlier days are never touched.
    */
   async uploadPoalimSecurityBalances(
     accounts: readonly PoalimSecurityBalancesAccountInput[],
   ): Promise<PoalimSecurityBalancesUploadResult> {
-    const result = { inserted: 0, updated: 0, unchanged: 0, deleted: 0 };
+    const result = { inserted: 0, updated: 0, unchanged: 0, zeroed: 0 };
     if (accounts.length === 0) {
       return result;
     }
@@ -320,7 +335,7 @@ export class PoalimSecurityBalancesProvider {
         result.inserted += counts.inserted;
         result.updated += counts.updated;
         result.unchanged += counts.unchanged;
-        result.deleted += counts.deleted;
+        result.zeroed += counts.zeroed;
       }
     });
 
@@ -330,7 +345,7 @@ export class PoalimSecurityBalancesProvider {
   /**
    * Stores one account item, unless the account and day already have this scrape or a newer one:
    * then the whole item is stale, and applying any of it could bring back a holding the newer
-   * scrape removed. The account-day's scrape row is locked first, so a concurrent upload of the
+   * scrape emptied. The account-day's scrape row is locked first, so a concurrent upload of the
    * same account and day waits for this one to commit.
    */
   private async storeAccount(
@@ -359,7 +374,7 @@ export class PoalimSecurityBalancesProvider {
         );
       }
       if (recorded.scraped_at.getTime() >= account.scrapedAt.getTime()) {
-        return { inserted: 0, updated: 0, unchanged: account.rows.length, deleted: 0 };
+        return { inserted: 0, updated: 0, unchanged: account.rows.length, zeroed: 0 };
       }
       scrapeToAdvance = recorded.id;
     }
@@ -380,7 +395,7 @@ export class PoalimSecurityBalancesProvider {
       }
     }
 
-    const deleted = await deleteUnlistedPoalimSecurityBalances.run(
+    const zeroed = await zeroUnlistedPoalimSecurityBalances.run(
       {
         ...accountDay,
         scrapedAt: account.scrapedAt,
@@ -401,7 +416,7 @@ export class PoalimSecurityBalancesProvider {
       inserted,
       updated,
       unchanged: account.rows.length - inserted - updated,
-      deleted: deleted.length,
+      zeroed: zeroed.length,
     };
   }
 }
