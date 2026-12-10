@@ -181,8 +181,13 @@ split.
   with an error, since every later request would fail the same way.
 - Inputs are checked before anything is requested: duplicate or blank keys and inverted date ranges
   throw.
-- The schemas are strict, so a change in the bank's responses fails validation loudly rather than
-  storing wrong numbers.
+- **Strict schemas, but a change in the bank's responses doesn't stop the scrape.** Each response is
+  checked twice:
+  - **Strict schema:** every field the bank sends. Any difference, such as a new field, a missing
+    one or a changed type, is reported to the user as a warning on the scrape.
+  - **Core schema:** only the fields we use. An entry that passes it is still used.
+  - An entry that fails the core schema is unusable, and that entry alone is reported as an error.
+    The rest of the run goes on.
 
 ### 8. The bank's own holdings: a snapshot table and reconciliation
 
