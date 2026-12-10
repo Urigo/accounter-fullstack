@@ -9,7 +9,7 @@ import type { AuthContextProvider } from '../../../auth/providers/auth-context.p
 import { AdminContextProvider } from '../admin-context.provider.js';
 
 /*
- * `updateSecuritiesContext` patches the `user_context.securities_context` jsonb document: read,
+ * `updateSecuritiesContext` patches the `businesses_admin.securities_context` jsonb document: read,
  * merged and written back whole, under a row lock. The provider does not validate ids (the
  * resolver does), so the ids here are made up and need not exist.
  */
@@ -53,7 +53,7 @@ function createProvider() {
 
 async function storedSecuritiesContext() {
   const { rows } = await pool.query(
-    'SELECT securities_context FROM accounter_schema.user_context WHERE owner_id = $1',
+    'SELECT securities_context FROM accounter_schema.businesses_admin WHERE id = $1',
     [ownerId],
   );
   return rows[0].securities_context;
@@ -65,26 +65,16 @@ beforeAll(async () => {
   await seedAdminOnce(pool);
 
   const { rows } = await pool.query(
-    `SELECT uc.owner_id, uc.securities_context
-     FROM accounter_schema.user_context uc
-     INNER JOIN accounter_schema.financial_entities fe ON fe.id = uc.owner_id
+    `SELECT ba.id, ba.securities_context
+     FROM accounter_schema.businesses_admin ba
+     INNER JOIN accounter_schema.financial_entities fe ON fe.id = ba.id
      WHERE fe.name = 'Admin Business' AND fe.type = 'business'
+       AND ba.default_tax_category_id IS NOT NULL
      LIMIT 1`,
   );
-  ownerId = rows[0].owner_id;
+  ownerId = rows[0].id;
   originalSecuritiesContext = rows[0].securities_context;
 
-  const legacy = await pool.query(
-    `SELECT foreign_securities_business_id, foreign_securities_fees_category_id
-     FROM accounter_schema.user_context WHERE owner_id = $1`,
-    [ownerId],
-  );
-  originalLegacyColumns = {
-    businessId: legacy.rows[0].foreign_securities_business_id,
-    feesCategoryId: legacy.rows[0].foreign_securities_fees_category_id,
-  };
-
-  // the legacy columns are foreign keys: use a real tax category of the owner
   const taxCategory = await pool.query(
     'SELECT id FROM accounter_schema.tax_categories WHERE owner_id = $1 LIMIT 1',
     [ownerId],
@@ -92,32 +82,17 @@ beforeAll(async () => {
   ownTaxCategoryId = taxCategory.rows[0].id;
 });
 
-let originalLegacyColumns: { businessId: string | null; feesCategoryId: string | null };
-
 beforeEach(async () => {
   await pool.query(
-    `UPDATE accounter_schema.user_context
-     SET securities_context = '{}',
-         foreign_securities_business_id = NULL,
-         foreign_securities_fees_category_id = NULL
-     WHERE owner_id = $1`,
+    `UPDATE accounter_schema.businesses_admin SET securities_context = '{}' WHERE id = $1`,
     [ownerId],
   );
 });
 
 afterAll(async () => {
   await pool.query(
-    `UPDATE accounter_schema.user_context
-     SET securities_context = $2,
-         foreign_securities_business_id = $3,
-         foreign_securities_fees_category_id = $4
-     WHERE owner_id = $1`,
-    [
-      ownerId,
-      originalSecuritiesContext,
-      originalLegacyColumns.businessId,
-      originalLegacyColumns.feesCategoryId,
-    ],
+    `UPDATE accounter_schema.businesses_admin SET securities_context = $2 WHERE id = $1`,
+    [ownerId, originalSecuritiesContext],
   );
   // Do NOT close the pool here — it is shared with other suites and torn down by global setup.
 });
@@ -180,7 +155,7 @@ describe('AdminContextProvider.updateSecuritiesContext', () => {
     try {
       await otherRequest.query('BEGIN');
       await otherRequest.query(
-        'SELECT 1 FROM accounter_schema.user_context WHERE owner_id = $1 FOR UPDATE',
+        'SELECT 1 FROM accounter_schema.businesses_admin WHERE id = $1 FOR UPDATE',
         [ownerId],
       );
 
@@ -191,7 +166,7 @@ describe('AdminContextProvider.updateSecuritiesContext', () => {
       await new Promise(resolve => setTimeout(resolve, 200));
 
       await otherRequest.query(
-        'UPDATE accounter_schema.user_context SET securities_context = $2 WHERE owner_id = $1',
+        'UPDATE accounter_schema.businesses_admin SET securities_context = $2 WHERE id = $1',
         [ownerId, { taxCategories: { foreignDividendIncome: DIVIDEND_INCOME_ID } }],
       );
       await otherRequest.query('COMMIT');
@@ -208,23 +183,6 @@ describe('AdminContextProvider.updateSecuritiesContext', () => {
     });
   });
 
-  it('ignores the deprecated foreign securities columns', async () => {
-    await pool.query(
-      `UPDATE accounter_schema.user_context
-       SET foreign_securities_business_id = $1, foreign_securities_fees_category_id = $2
-       WHERE owner_id = $1`,
-      [ownerId, ownTaxCategoryId],
-    );
-
-    const context = await createProvider().getVerifiedAdminContext();
-
-    expect(context.foreignSecurities).toMatchObject({
-      foreignSecuritiesBusinessId: null,
-      foreignSecuritiesFeesCategoryId: null,
-      taxCategories: {},
-    });
-  });
-
   it('stores the deprecated updateAdminContext inputs in securities_context only', async () => {
     await createProvider().updateSecuritiesContext({
       taxCategories: [{ key: 'FOREIGN_SECURITIES_FEES', taxCategoryId: FEES_PLACEHOLDER_ID }],
@@ -238,11 +196,5 @@ describe('AdminContextProvider.updateSecuritiesContext', () => {
     expect(await storedSecuritiesContext()).toEqual({
       taxCategories: { foreignSecuritiesFees: ownTaxCategoryId },
     });
-    const { rows } = await pool.query(
-      `SELECT foreign_securities_fees_category_id
-       FROM accounter_schema.user_context WHERE owner_id = $1`,
-      [ownerId],
-    );
-    expect(rows[0].foreign_securities_fees_category_id).toBeNull();
   });
 });

@@ -18,8 +18,8 @@ import { ChargesProvider } from '../charges.provider.js';
  * `ChargesProvider.getChargesByFilters` read it. Each charge below isolates one rule and states the
  * reasons it is missing, in the order they are reported.
  *
- * The suite owns a fresh owner business with its own admin context (`user_context`), and every
- * query is scoped to it.
+ * The suite owns a fresh owner business with its own admin context (on `businesses_admin`), and
+ * every query is scoped to it.
  */
 
 let pool: Pool;
@@ -473,8 +473,8 @@ async function seed() {
     ]);
   }
   await pool.query(
-    `INSERT INTO accounter_schema.user_context (
-       owner_id, vat_business_id, tax_business_id, social_security_business_id,
+    `INSERT INTO accounter_schema.businesses_admin (
+       id, owner_id, locality, vat_business_id, tax_business_id, social_security_business_id,
        general_fee_tax_category_id, default_tax_category_id, input_vat_tax_category_id,
        output_vat_tax_category_id, tax_expenses_tax_category_id, exchange_rate_tax_category_id,
        income_exchange_rate_tax_category_id, exchange_rate_revaluation_tax_category_id,
@@ -484,7 +484,7 @@ async function seed() {
        expenses_in_advance_tax_category_id, income_to_collect_tax_category_id,
        salary_excess_expenses_tax_category_id, isracard_business_id
      )
-     VALUES ($1, $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4,
+     VALUES ($1, $1, 'ISR', $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4,
              $5)`,
     [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY, CARD_ISSUER],
   );
@@ -653,7 +653,7 @@ async function cleanUp() {
     'charges',
     'tags',
     'financial_accounts',
-    'user_context',
+    'businesses_admin',
     'tax_categories',
   ]) {
     await pool.query(`DELETE FROM accounter_schema.${table} WHERE owner_id = $1`, [OWNER]);

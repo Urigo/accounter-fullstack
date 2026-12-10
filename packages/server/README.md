@@ -99,8 +99,8 @@ DBA-level credentials from `.env`.
 ### Bootstrapping a New Client
 
 Call the `bootstrapNewClient` GraphQL mutation as a super-admin. It creates the full tenant setup in
-one transaction: admin business entity, authority businesses, all required tax categories,
-`user_context`, and an Auth0 invitation for the new owner.
+one transaction: admin business entity, authority businesses, all required tax categories, the admin
+context (on the admin business's `businesses_admin` row), and an Auth0 invitation for the new owner.
 
 See the full operational runbook at
 [docs/super-user/super-admin-runbook.md](../../docs/super-user/super-admin-runbook.md).

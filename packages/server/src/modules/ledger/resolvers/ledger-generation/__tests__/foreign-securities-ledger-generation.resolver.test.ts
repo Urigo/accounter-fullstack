@@ -889,7 +889,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
     describe("the bank's profit/loss", () => {
       // at the bank's own rates (3.50 and 3.70): nominal 3,850 − 3,700 = 150, price 100 × 3.50
-      // = 350, rate 1,000 × (3.50 − 3.70) = −200, which the bank reports as a linkage of −200
+      // = 350, rate 1,000 × (3.50 − 3.70) = −200, which the bank reports, unsigned, as a linkage of 200
       const bankLot = () =>
         buildExecution({
           ...lot(),
@@ -901,7 +901,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
           personal_currency_rate: '-1',
           trade_gross_value_nis: '3850',
           nominal_profit_loss_nis: '150',
-          nominal_profit_loss_linkage: '-200',
+          nominal_profit_loss_linkage: '200',
           // the smaller of the two gains
           real_profit_loss_nis: '150',
           ...overrides,
@@ -962,7 +962,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
         expect(errors).toEqual([
           expect.stringContaining('a nominal profit/loss of 120.00 ₪, where its FIFO lots come to 150.00 ₪'),
-          expect.stringContaining('linkage (an exchange-rate profit/loss) of 230.00 ₪'),
+          expect.stringContaining('linkage of 230.00 ₪'),
         ]);
         expect(errors[0]).toContain('the sale of MOCK (US0000000001) on 2025-03-12');
         expect(records).toHaveLength(2);
