@@ -687,6 +687,51 @@ describe('getMarketValue', () => {
     expect(await valueOn('2026-06-30')).toEqual([22 * 52, true]);
   });
 
+  describe('an account holding a dual listing under both keys, booked on different days', () => {
+    // 10 units under each key; the bank books the 2-for-1 split 10 days apart under the two
+    const valueOn = async (date: TimelessDateString) => {
+      const { price, shares } = await createProvider().getMarketValue(
+        SECURITY_BUSINESS,
+        ownerExecutions,
+        date,
+      );
+      return [marketValueOf(shares, price)?.amount, shares.every(share => share.confirmed)];
+    };
+    const withBookings = async (keyABooking: TimelessDateString, keyBBooking: TimelessDateString) => {
+      const rewrite = await storeRestatement({
+        firstDetectedAt: '2026-06-22T00:00:00Z',
+        lastChangedDate: '2026-06-04',
+        impliedRatio: 0.5,
+      });
+      await storePrice({
+        date: '2026-06-12',
+        closePrice: 50,
+        fetchedAt: '2026-06-22T00:00:00Z',
+        basisRestatementId: rewrite,
+      });
+      isForeignByKey.set(KEY_A, true);
+      ownerExecutions = [
+        buy('2026-01-05', 10),
+        execution({ security: KEY_B, trade_date: '2026-01-05', nv: '10' }),
+        splitBooking(keyABooking, 10),
+        { ...splitBooking(keyBBooking, 10), security: KEY_B },
+      ];
+    };
+
+    it('key A booked first: its units mix both bases until the later booking', async () => {
+      await withBookings('2026-06-10', '2026-06-20');
+      // 20 units after the split and 10 before: not 30 at one price
+      expect((await valueOn('2026-06-15'))[1]).toBe(false);
+      expect(await valueOn('2026-06-25')).toEqual([40 * 50, true]);
+    });
+
+    it('key B booked first: the same', async () => {
+      await withBookings('2026-06-20', '2026-06-10');
+      expect((await valueOn('2026-06-15'))[1]).toBe(false);
+      expect(await valueOn('2026-06-25')).toEqual([40 * 50, true]);
+    });
+  });
+
   it('a booking that is not a whole multiple: values before it unconfirmed, after it confirmed', async () => {
     await storePrice({ date: '2026-05-01', closePrice: 100, fetchedAt: '2026-05-02T00:00:00Z' });
     await storePrice({ date: '2026-06-15', closePrice: 70, fetchedAt: '2026-06-16T00:00:00Z' });

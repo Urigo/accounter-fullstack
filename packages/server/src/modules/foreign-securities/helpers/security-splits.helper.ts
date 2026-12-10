@@ -592,6 +592,32 @@ const isSameEvent = (other: SecuritySplit, own: SecuritySplit) =>
   Math.abs(other.ratio - own.ratio) <= OTHER_KEY_SPLIT_RATIO_TOLERANCE * own.ratio &&
   Math.abs(differenceInTimelessDays(other.date, own.date)) <= OTHER_KEY_SPLIT_BOOKING_DAYS;
 
+const earliestOf = (...dates: (TimelessDateString | null)[]) =>
+  dates
+    .filter((date): date is TimelessDateString => date != null)
+    .reduce<TimelessDateString | null>(
+      (earliest, date) =>
+        earliest == null || compareTimelessDates(date, earliest) < 0 ? date : earliest,
+      null,
+    );
+
+/**
+ * One account's booking of a split it booked under two keys: from the later booking every unit it
+ * holds is after the split; from the earlier one its units mix both bases
+ */
+function bookedUnderBothKeys(a: SplitBooking, b: SplitBooking): SplitBooking {
+  const [earlier, later] = compareTimelessDates(a.date, b.date) <= 0 ? [a, b] : [b, a];
+  return {
+    accountKey: a.accountKey,
+    date: later.date,
+    unitsUncertainFrom: earliestOf(
+      earlier.date === later.date ? null : earlier.date,
+      a.unitsUncertainFrom,
+      b.unitsUncertainFrom,
+    ),
+  };
+}
+
 /**
  * The splits of a key's plan, resolved and unresolved.
  *
@@ -599,7 +625,9 @@ const isSameEvent = (other: SecuritySplit, own: SecuritySplit) =>
  * key of the security that is the same event as one of them (`isSameEvent`: a dual listing whose
  * keys both book the split) joins it: the accounts that booked it under the other key count it
  * from their own booking, as the accounts of one key do. An account that booked it under both keys
- * keeps its booking under this one.
+ * on different days holds units of both bases between the two (its value adds the units of every
+ * key up): it counts the split from the later booking, and its units are uncertain from the
+ * earlier one (`SplitBooking.unitsUncertainFrom`).
  *
  * Unresolved: the key's own rejected splits and those whose ratio was not confirmed, and every
  * other split and rejected split booked under another key (`OTHER_KEY`), as for a key whose
@@ -626,8 +654,11 @@ function settleSplits(params: {
     for (const other of sameEvent) {
       joined.add(other);
       for (const booking of other.bookings) {
-        if (!bookings.some(existing => existing.accountKey === booking.accountKey)) {
+        const index = bookings.findIndex(existing => existing.accountKey === booking.accountKey);
+        if (index === -1) {
           bookings.push(booking);
+        } else {
+          bookings[index] = bookedUnderBothKeys(bookings[index], booking);
         }
       }
     }
