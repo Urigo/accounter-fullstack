@@ -133,13 +133,13 @@ const suggest = async (
 describe('transaction business suggestion — securities', () => {
   it('suggests the security a trade names in its description', async () => {
     const { business, securityLookup } = await suggest(
-      { source_description: 'ניע"ז מכירה 0009900001' },
+      { source_description: 'ניע"ז מכירה 0004900001' },
       SECURITY_BUSINESS_ID,
     );
 
     expect(securityLookup).toHaveBeenCalledWith({
       type: 'POALIM_SECURITY_KEY',
-      value: '9900001',
+      value: '4900001',
     });
     expect(business).toEqual({ id: SECURITY_BUSINESS_ID });
   });
@@ -147,14 +147,14 @@ describe('transaction business suggestion — securities', () => {
   it('falls back to Poalim when the key resolves to no security business', async () => {
     // The security exists in the bank's world but has no business yet — the description
     // heuristics still claim it, exactly as before.
-    const { business } = await suggest({ source_description: 'ניע"ז קניה 0009900001 FEE' }, null);
+    const { business } = await suggest({ source_description: 'ניע"ז קניה 0004900001 FEE' }, null);
 
     expect(business).toEqual({ id: POALIM_BUSINESS_ID });
   });
 
   it('does not guess when a description names two securities', async () => {
     const { business, securityLookup } = await suggest(
-      { source_description: 'ניע"ז 0009900001 0007654321' },
+      { source_description: 'ניע"ז 0004900001 0007654321' },
       SECURITY_BUSINESS_ID,
     );
 
@@ -164,7 +164,7 @@ describe('transaction business suggestion — securities', () => {
 
   it('leaves the fee row to Poalim', async () => {
     const { business, securityLookup } = await suggest(
-      { is_fee: true, source_description: 'ניעז עמ׳ תשלום FSEC PYMNT FEE 0009900001' },
+      { is_fee: true, source_description: 'ניעז עמ׳ תשלום FSEC PYMNT FEE 0004900001' },
       SECURITY_BUSINESS_ID,
     );
 
@@ -174,7 +174,7 @@ describe('transaction business suggestion — securities', () => {
 
   it('suggests nothing once a counterparty is set', async () => {
     const { result } = await suggest(
-      { business_id: SECURITY_BUSINESS_ID, source_description: 'ניע"ז מכירה 0009900001' },
+      { business_id: SECURITY_BUSINESS_ID, source_description: 'ניע"ז מכירה 0004900001' },
       SECURITY_BUSINESS_ID,
     );
 

@@ -839,7 +839,7 @@ describe('uploadPoalimSecuritiesTransactions', () => {
       // A dollar-denominated Israeli fund: the trade currency must not make it foreign.
       const israeliFund: PoalimSecurityTransactionInput = {
         ...baseTransaction,
-        security: '9900001',
+        security: '4900001',
         isin: 'IL0000000001',
         issuerCountryCode: 'IL',
       };
