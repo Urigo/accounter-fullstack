@@ -440,7 +440,7 @@ __metadata:
   resolution: "@accounter/yoga-plugin-agent-api@workspace:packages/yoga-plugin-agent-api"
   dependencies:
     "@graphql-tools/utils": "npm:13.2.2"
-    "@graphql-yoga/plugin-defer-stream": "npm:4.1.1"
+    "@graphql-yoga/plugin-defer-stream": "npm:4.2.0"
     "@types/node": "npm:26.6.6"
     "@whatwg-node/promise-helpers": "npm:2.0.2"
     bob-the-bundler: "npm:7.0.1"
@@ -4184,15 +4184,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-yoga/plugin-defer-stream@npm:4.1.1":
-  version: 4.1.1
-  resolution: "@graphql-yoga/plugin-defer-stream@npm:4.1.1"
+"@graphql-yoga/plugin-defer-stream@npm:4.2.0":
+  version: 4.2.0
+  resolution: "@graphql-yoga/plugin-defer-stream@npm:4.2.0"
   dependencies:
     "@graphql-tools/utils": "npm:^13.1.1"
   peerDependencies:
     graphql: ^16.0.0 || ^17.0.0
-    graphql-yoga: ^6.1.1
-  checksum: 10c0/67256785ba91240ed5ba5ff123504eeea0a8f49928bc31e0323d58deb7ef8142fccda13b043b5233140a168567db8446e3869c7b8be4fb84a899ce106071150c
+    graphql-yoga: ^6.2.0
+  checksum: 10c0/5254b199367a45639b176386fd7dd6865f8ba1fa1c6df2a0e1a7e5eadfc5d4cb33cf27b523ec7667d03a808296fd012b693af723be2726dcaeb15111a5f7210a
   languageName: node
   linkType: hard
 
