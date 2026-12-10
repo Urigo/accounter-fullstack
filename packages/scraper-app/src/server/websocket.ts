@@ -933,6 +933,8 @@ function buildTask(
               allIds.push(...rdep.insertedIds);
               insertedTransactions.push(...(rdep.insertedTransactions ?? []));
               changedTransactions.push(...(rdep.changedTransactions ?? []));
+            } else if (accountData.depositTaxEventsWarning) {
+              endSkippedStep(accountId, 'depositTaxEvents');
             }
           }
           return {

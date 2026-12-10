@@ -2,29 +2,27 @@ import { z } from 'zod';
 
 /**
  * Asserts every field `poalimDepositTaxEventsVars` reads off
- * `savingsAndCurrentProductsTaxEvents[]`. Kept loose so an extra bank-side field
- * does not block an upload; the scraper package's strict schema is what flags it.
+ * `savingsAndCurrentProductsTaxEvents[]`: a loose copy of the scraper's core schema
+ * (`HapoalimDepositsTaxCollectionCoreSchema`). The required fields are what the server requires;
+ * the other uploaded ones may be missing or null. The scraper reports every other change in the
+ * bank's response; this guards what reaches the server.
  */
-const DepositTaxEventSchema = z
-  .object({
-    eventSerialNumber: z.number().int(),
-    executingDate: z.number().int(),
-    formattedExecutingDate: z.string().nullable(),
-    actionTypeDescription: z.string(),
-    shortProductName: z.string().nullable(),
-    taxActionTypeDescription: z.string().nullable(),
-    taxEventAmount: z.number(),
-    debitCurrencyShortedDescription: z.string().nullable(),
-    debitAmount: z.number(),
-    crditAmount: z.number(),
-    additionalInformationExistenceSwitch: z.number().int().nullable(),
-  })
-  .loose();
+const DepositTaxEventSchema = z.looseObject({
+  eventSerialNumber: z.number().int(),
+  executingDate: z.number().int(),
+  actionTypeDescription: z.string(),
+  taxEventAmount: z.number(),
+  debitAmount: z.number(),
+  crditAmount: z.number(),
+  formattedExecutingDate: z.string().nullish(),
+  shortProductName: z.string().nullish(),
+  taxActionTypeDescription: z.string().nullish(),
+  debitCurrencyShortedDescription: z.string().nullish(),
+  additionalInformationExistenceSwitch: z.number().int().nullish(),
+});
 
-export const PoalimDepositsTaxEventsPayloadSchema = z
-  .object({
-    savingsAndCurrentProductsTaxEvents: z.array(DepositTaxEventSchema).default([]),
-  })
-  .loose();
+export const PoalimDepositsTaxEventsPayloadSchema = z.looseObject({
+  savingsAndCurrentProductsTaxEvents: z.array(DepositTaxEventSchema).default([]),
+});
 
 export type PoalimDepositsTaxEventsPayload = z.infer<typeof PoalimDepositsTaxEventsPayloadSchema>;

@@ -202,21 +202,52 @@ describe('scrapePoalim — deposits tax events', () => {
     );
   });
 
-  it('still fails the scrape when the tax-collection response fails schema validation', async () => {
-    const scraper = makeScraper({
-      getDepositsTaxCollection: vi
-        .fn()
-        .mockResolvedValue({ data: {}, isValid: false, errors: [] }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
+  // Synthetic fixtures only — never lifted from a real bank capture.
+  const taxEvent = (executingDate: number) => ({
+    eventSerialNumber: 1,
+    executingDate,
+    actionTypeDescription: 'משיכה',
+    taxEventAmount: 10,
+    debitAmount: 2.5,
+    crditAmount: 0,
+  });
+  const taxCollection = (result: unknown) => ({
+    getDepositsTaxCollection: vi.fn().mockResolvedValue(result),
+  });
 
-    await expect(
-      scrapePoalim(DEPOSITS_CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('failed schema validation');
+  it('skips a tax-collection response that could not be read, says it was not uploaded, and goes on', async () => {
+    const [result] = await runWith(
+      taxCollection({
+        data: null,
+        isValid: false,
+        errors: ['savingsAndCurrentProductsTaxEvents: Invalid input'],
+      }),
+      DEPOSITS_CREDS,
+    );
+
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.depositTaxEvents).toBeNull();
+    expect(result.depositTaxEventsWarning).toBe(
+      "Poalim deposits tax events for account 600-100000 were NOT uploaded: the bank's response could not be read (savingsAndCurrentProductsTaxEvents: Invalid input). The next scrape fetches them again.",
+    );
+  });
+
+  it('uploads settled events whose shape changed, and joins the warnings', async () => {
+    const [result] = await runWith(
+      taxCollection({
+        data: { savingsAndCurrentProductsTaxEvents: [taxEvent(20_260_101), taxEvent(29_991_231)] },
+        isValid: false,
+        errors: ['savingsAndCurrentProductsTaxEvents[0].newField: unrecognized key'],
+      }),
+      DEPOSITS_CREDS,
+    );
+
+    expect(result.depositTaxEvents?.savingsAndCurrentProductsTaxEvents).toEqual([
+      taxEvent(20_260_101),
+    ]);
+    expect(result.depositTaxEventsWarning).toBe(
+      'Poalim deposits tax events changed shape for account 600-100000; the data still uploads: savingsAndCurrentProductsTaxEvents[0].newField: unrecognized key; 1 deposit tax event(s) dated today or later were skipped; they upload on the next scrape',
+    );
   });
 });
 

@@ -608,16 +608,18 @@ export async function scrapePoalim(
           const message = error instanceof Error ? error.message : String(error);
           depositTaxEventsWarning = `Deposits tax events could not be fetched for account ${accountId}: ${message}`;
         }
-        const depositTaxEventsData = depositTaxEventsResult?.data;
-        const depositTaxEventsValid = depositTaxEventsResult?.isValid;
-        const depositTaxEventsErrors = depositTaxEventsResult?.errors;
-        if (depositTaxEventsValid === false) {
-          throw new Error(
-            `Poalim deposits tax events failed schema validation for account ${accountId}: ${describeValidationError(depositTaxEventsErrors)}`,
+        if (depositTaxEventsResult) {
+          depositTaxEventsWarning = validationWarning(
+            'deposits tax events',
+            accountId,
+            depositTaxEventsResult,
           );
         }
-        if (depositTaxEventsData) {
-          const validated = validatePayload('poalim-deposits-tax-events', depositTaxEventsData);
+        if (depositTaxEventsResult?.data) {
+          const validated = validatePayload(
+            'poalim-deposits-tax-events',
+            depositTaxEventsResult.data,
+          );
           // Today's events are still open: the bank may add more and renumber the daily
           // serial (part of the dedup key), so only settled days are uploaded.
           const today = toYyyymmdd(new Date());
@@ -626,7 +628,10 @@ export async function scrapePoalim(
           );
           const pending = validated.savingsAndCurrentProductsTaxEvents.length - settled.length;
           if (pending > 0) {
-            depositTaxEventsWarning = `${pending} deposit tax event(s) dated today or later were skipped; they upload on the next scrape`;
+            depositTaxEventsWarning = joinWarnings(
+              depositTaxEventsWarning,
+              `${pending} deposit tax event(s) dated today or later were skipped; they upload on the next scrape`,
+            );
           }
           depositTaxEvents = { ...validated, savingsAndCurrentProductsTaxEvents: settled };
         }

@@ -252,6 +252,29 @@ describe('validatePayload — valid fixtures', () => {
     ).toThrow(PayloadValidationError);
   });
 
+  const TAX_EVENT = {
+    eventSerialNumber: 1,
+    executingDate: 20260101,
+    actionTypeDescription: 'משיכה',
+    taxEventAmount: 10,
+    debitAmount: 2.5,
+    crditAmount: 0,
+  };
+
+  it('accepts a poalim-deposits-tax-events row without the optional uploaded fields', () => {
+    const result = validatePayload('poalim-deposits-tax-events', {
+      savingsAndCurrentProductsTaxEvents: [{ ...TAX_EVENT, shortProductName: null }],
+    });
+    expect(result.savingsAndCurrentProductsTaxEvents).toHaveLength(1);
+  });
+
+  it('rejects a poalim-deposits-tax-events row without its amount', () => {
+    const { taxEventAmount: _omitted, ...row } = TAX_EVENT;
+    expect(() =>
+      validatePayload('poalim-deposits-tax-events', { savingsAndCurrentProductsTaxEvents: [row] }),
+    ).toThrow(PayloadValidationError);
+  });
+
   it('accepts a minimal poalim-securities-info payload', () => {
     const result = validatePayload('poalim-securities-info', {
       View: { Meta: { '-AsOfDate': '2024-01-15T10:00:00.000+02:00', Security: [] } },
