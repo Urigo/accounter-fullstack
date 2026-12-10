@@ -250,7 +250,8 @@ import migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules from '
 import migration_2026_12_12T12_00_00_one_business_start_date from './actions/2026-12-12T12-00-00.one-business-start-date.js';
 import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from './actions/2026-12-12T18-00-00.business-address-suggestion-dismissals.js';
 import migration_2026_12_13T12_00_00_documents_allocation_status_function from './actions/2026-12-13T12-00-00.documents-allocation-status-function.js';
-import migration_2026_12_14T10_00_00_add_email_ingestion_log from './actions/2026-12-14T10-00-00.add-email-ingestion-log.js';
+import migration_2026_12_14T12_00_00_admin_context_on_businesses_admin from './actions/2026-12-14T12-00-00.admin-context-on-businesses-admin.js';
+import migration_2026_12_14T14_00_00_add_email_ingestion_log from './actions/2026-12-14T14-00-00.add-email-ingestion-log.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -505,7 +506,8 @@ export const MIGRATIONS = [
   migration_2026_12_12T12_00_00_one_business_start_date,
   migration_2026_12_12T18_00_00_business_address_suggestion_dismissals,
   migration_2026_12_13T12_00_00_documents_allocation_status_function,
-  migration_2026_12_14T10_00_00_add_email_ingestion_log,
+  migration_2026_12_14T12_00_00_admin_context_on_businesses_admin,
+  migration_2026_12_14T14_00_00_add_email_ingestion_log,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

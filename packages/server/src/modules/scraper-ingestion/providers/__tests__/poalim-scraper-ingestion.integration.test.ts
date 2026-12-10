@@ -66,7 +66,7 @@ beforeAll(async () => {
   const authContextProvider = createMockAuthContextProvider();
   const dbClient = new TenantAwareDBClient(dbProvider, authContextProvider);
   // The securities upload creates a business per ingested ISIN. The tenant here has no
-  // user_context row, so the admin context is stubbed with the little of it that path reads.
+  // admin context, so it is stubbed with the little of it that path reads.
   const adminContextProvider = {
     getVerifiedAdminContext: () =>
       Promise.resolve({
@@ -839,7 +839,7 @@ describe('uploadPoalimSecuritiesTransactions', () => {
       // A dollar-denominated Israeli fund: the trade currency must not make it foreign.
       const israeliFund: PoalimSecurityTransactionInput = {
         ...baseTransaction,
-        security: '5129523',
+        security: '4900001',
         isin: 'IL0000000001',
         issuerCountryCode: 'IL',
       };

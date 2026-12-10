@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { makeUUID } from '../../../../__tests__/factories/index.js';
+import { copyAdminContext } from '../../../../__tests__/helpers/admin-context-builder.js';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { seedAdminOnce } from '../../../../__tests__/helpers/db-fixtures.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
@@ -148,7 +150,7 @@ beforeAll(async () => {
   } finally {
     client.release();
   }
-  // This owner has no user_context row, so no Payoneer business is set for it
+  // This owner has no admin context, so no Payoneer business is set for it
   financialAccountId = await createPayoneerAccount(ownerId, PAYONEER_ACCOUNT);
   provider = createProvider(ownerId);
 });
@@ -191,7 +193,7 @@ describe('uploadPayoneerTransactions', () => {
     expect(Number(main.amount)).toBe(1_000);
     expect(Number(main.current_balance)).toBe(1_510);
     expect(fee).toMatchObject({ is_fee: true, counter_account: 'PAYONEER_fee' });
-    // no user_context.payoneer_business_id for this owner: the fee is left for the suggestion
+    // no admin context payoneer_business_id for this owner: the fee is left for the suggestion
     expect(fee.business_id).toBeNull();
     expect(main.business_id).toBeNull();
     expect(Number(fee.amount)).toBe(-10);
@@ -291,7 +293,7 @@ describe('uploadPayoneerTransactions with a Payoneer business set', () => {
   let ownerProvider: PayoneerScraperIngestionProvider;
 
   beforeAll(async () => {
-    // A user_context row has many required settings; the seeded Admin Business has a complete
+    // An admin context has many required settings; the seeded Admin Business has a complete
     // one. Copy it for a fresh owner rather than changing the shared row other suites read.
     await seedAdminOnce(pool);
     const client = await pool.connect();
@@ -310,19 +312,9 @@ describe('uploadPayoneerTransactions with a Payoneer business set', () => {
     } finally {
       client.release();
     }
-    const { rowCount } = await pool.query(
-      `INSERT INTO accounter_schema.user_context
-       SELECT (jsonb_populate_record(
-         NULL::accounter_schema.user_context,
-         to_jsonb(uc) || jsonb_build_object('owner_id', $1::uuid, 'payoneer_business_id', $2::uuid)
-       )).*
-       FROM accounter_schema.user_context uc
-       JOIN accounter_schema.financial_entities fe ON fe.id = uc.owner_id
-       WHERE fe.name = 'Admin Business' AND fe.type = 'business'
-       LIMIT 1`,
-      [owner, payoneerBusinessId],
-    );
-    expect(rowCount).toBe(1);
+    await copyAdminContext(pool, makeUUID('business', 'Admin Business'), owner, {
+      payoneer_business_id: payoneerBusinessId,
+    });
     accountId = await createPayoneerAccount(owner, ACCOUNT);
     ownerProvider = createProvider(owner);
   });
@@ -330,7 +322,7 @@ describe('uploadPayoneerTransactions with a Payoneer business set', () => {
   afterAll(async () => {
     if (!owner) return;
     await deleteOwnerData(owner, accountId);
-    await pool.query(`DELETE FROM accounter_schema.user_context WHERE owner_id = $1`, [owner]);
+    await pool.query(`DELETE FROM accounter_schema.businesses_admin WHERE id = $1`, [owner]);
   });
 
   it('sets the fee counterparty to the Payoneer business, and leaves the main movement open', async () => {
