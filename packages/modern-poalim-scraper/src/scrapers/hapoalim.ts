@@ -53,6 +53,7 @@ import {
   HapoalimILSTransactionsSchema,
   type HapoalimILSTransactions,
 } from '../zod-schemas/hapoalim-ils-checking-transactions-schema.js';
+import { MARKET_TABLE_FIELDS } from '../zod-schemas/hapoalim-market-table-schema.js';
 import {
   validateSecuritiesInfo,
   type HapoalimSecuritiesInfo,
@@ -75,6 +76,11 @@ import {
   FOREIGN_TRANSACTIONS_HISTORY_MONTHS,
 } from './hapoalim-foreign-transactions-window.js';
 import { fetchAllExecutions } from './hapoalim-securities-paging.js';
+import {
+  fetchSecurityPrices,
+  type HapoalimSecurityPricesResult,
+  type SecurityPriceTarget,
+} from './hapoalim-security-prices.js';
 import {
   clampTransferOrdersWindow,
   fetchAllTransferOrders,
@@ -502,6 +508,17 @@ export async function hapoalim(
     }
 
     return null;
+  }
+
+  /**
+   * Whether a mytrade error body says the SPA's session itself is no longer valid. Of the shapes
+   * `describeMytradeError` knows, only `InvalidSessionException` says that; every other error is
+   * about the one request.
+   */
+  function isMytradeSessionError(data: unknown): boolean {
+    const exception = (data as Record<string, unknown> | null)?.['Exception'] as
+      Record<string, unknown> | undefined;
+    return exception?.['-ExceptionType'] === 'InvalidSessionException';
   }
 
   return {
@@ -1137,6 +1154,58 @@ export async function hapoalim(
           ? null
           : describeSecuritiesTransactionsError(data, validation.error),
       };
+    },
+    /**
+     * Market prices of securities from the "mytrade" market data API, for each target from its
+     * `fromDate` to `toDate` (today by default, at call time):
+     *
+     * - `history`: one `market/history` response per target, holding every completed trading day
+     *   in the range (today's unfinished day is never included). The whole range comes back at
+     *   once: the endpoint neither pages nor caps.
+     * - `table`: `market/table/page` responses for all the targets, in batches of
+     *   `MYTRADE_TABLE_BATCH_SIZE`, holding each security's latest known price, its date (with an
+     *   intraday time while today trades), currency and divider.
+     *
+     * Every call runs on one sibling tab and one mytrade session, one call at a time: the history
+     * calls first, then the table batches. Each response has its own `{ data, isValid, errors }`,
+     * so a failure on one security (an error in the body, a schema mismatch, or a history that
+     * answers for another key) stays on its entry and the rest still come back. A body saying the
+     * session is dead stops the run with `MytradeSessionEndedError`, and any thrown error (a page
+     * or fetch failure) stops it too.
+     *
+     * Throws a `RangeError` before any request for an empty or repeated key, a key with
+     * surrounding whitespace, an invalid date, or a `fromDate` after `toDate`. With no targets it
+     * returns empty lists without opening a tab.
+     */
+    getSecurityPrices: async (
+      targets: ReadonlyArray<SecurityPriceTarget>,
+      priceOptions?: { toDate?: Date },
+    ): Promise<HapoalimSecurityPricesResult> => {
+      const marketUrl = `${apiSiteUrl}/mytrade/api/v2/json2/market`;
+      return fetchSecurityPrices({
+        targets,
+        toDate: priceOptions?.toDate ?? new Date(),
+        validateSchema: options?.validateSchema ?? false,
+        describeError: describeMytradeError,
+        isSessionError: isMytradeSessionError,
+        withSession: work =>
+          withMytradeSession(call =>
+            work({
+              fetchHistory: ({ key, fromDate, toDate }) =>
+                call(
+                  `${marketUrl}/history?key=${encodeURIComponent(key)}` +
+                    `&fromDate=${toMytradeDateString(fromDate)}&toDate=${toMytradeDateString(toDate)}`,
+                  'GET',
+                ),
+              fetchTable: keys =>
+                call(
+                  `${marketUrl}/table/page?securities=${keys.map(encodeURIComponent).join(',')}` +
+                    `&fields=${MARKET_TABLE_FIELDS.join(',')}`,
+                  'GET',
+                ),
+            }),
+          ),
+      });
     },
   };
 }
