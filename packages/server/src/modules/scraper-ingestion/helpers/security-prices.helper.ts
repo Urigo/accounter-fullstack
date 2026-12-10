@@ -7,6 +7,7 @@ import { SecurityTradeType } from '../../../shared/enums.js';
 import {
   addDaysToTimelessDate,
   compareTimelessDates,
+  maxTimelessDate,
   minTimelessDate,
 } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -329,7 +330,12 @@ export type RecordedSecurityPriceRestatement = {
 };
 
 export type SecurityPriceApplyPlan = {
-  /** The prices to insert once the stored HISTORY closes of the keys are deleted: all of them */
+  /**
+   * Per security, the last date of its applied history: its stored HISTORY closes up to that date
+   * are deleted, and later ones kept
+   */
+  deleteThrough: { securityKey: string; lastDate: TimelessDateString }[];
+  /** The prices to insert once those stored HISTORY closes are deleted: all of them */
   writes: SecurityPriceRow[];
   /** The basis each security's prices are written under: the restatement the apply is based on */
   basisRestatementIds: Map<string, string>;
@@ -338,14 +344,20 @@ export type SecurityPriceApplyPlan = {
   inserted: number;
   updated: number;
   unchanged: number;
-  /** Stored HISTORY closes whose date the apply does not bring back */
+  /** Stored HISTORY closes deleted whose date the apply does not bring back */
   removed: number;
 };
 
 /**
- * Checks and plans the apply of restatements. Every stored HISTORY close of the keys is deleted
- * and the apply's prices are written, tagged with the restatement each security's apply is based
- * on. LAST_KNOWN prices are kept, except where the apply brings a HISTORY close for the same date.
+ * Checks and plans the apply of restatements. For each security, its stored HISTORY closes up to
+ * the last date of the applied history are deleted, and the apply's prices are written, tagged
+ * with the restatement the apply is based on. LAST_KNOWN prices are kept, except where the apply
+ * brings a HISTORY close for the same date.
+ *
+ * Stored HISTORY closes dated after the applied history are kept as they are, with their basis:
+ * an upload stored them while the history was being fetched. They are on the bank's newest basis,
+ * since the stale check below guarantees no newer restatement exists, so deleting them would only
+ * lose prices. They count as neither removed nor updated.
  *
  * Refused, for each security:
  * - the restatement it is based on is not an open restatement of the security;
@@ -368,6 +380,7 @@ export function planSecurityPriceApply(params: {
   stored: readonly StoredSecurityPrice[];
 }): SecurityPriceApplyPlan {
   const plan: SecurityPriceApplyPlan = {
+    deleteThrough: [],
     writes: [...params.rows],
     basisRestatementIds: new Map(),
     closeRestatementIds: [],
@@ -396,18 +409,24 @@ export function planSecurityPriceApply(params: {
         .filter(stored => stored.securityKey === securityKey && stored.source === 'HISTORY')
         .map(stored => stored.priceDate),
     );
-    const oldestApplied = minTimelessDate(
-      ...params.rows
-        // A guard: validation already refuses any price that is not a HISTORY close.
-        .filter(row => row.securityKey === securityKey && row.source === 'HISTORY')
-        .map(row => row.priceDate),
-    );
+    const appliedDates = params.rows
+      // A guard: validation already refuses any price that is not a HISTORY close.
+      .filter(row => row.securityKey === securityKey && row.source === 'HISTORY')
+      .map(row => row.priceDate);
+    const oldestApplied = minTimelessDate(...appliedDates);
+    const lastApplied = maxTimelessDate(...appliedDates);
+    if (!lastApplied) {
+      throw badInput(
+        `The restatement of security ${securityKey} has no prices: applying it would only delete its history`,
+      );
+    }
     if (oldestStored && oldestApplied && compareTimelessDates(oldestApplied, oldestStored) > 0) {
       throw badInput(
         `The history applied to security ${securityKey} starts on ${oldestApplied}, after its oldest stored close on ${oldestStored}: applying it would drop history`,
       );
     }
 
+    plan.deleteThrough.push({ securityKey, lastDate: lastApplied });
     plan.basisRestatementIds.set(securityKey, basedOnRestatementId);
     plan.closeRestatementIds.push(
       ...recorded
@@ -420,9 +439,18 @@ export function planSecurityPriceApply(params: {
 
   const rowKeys = new Set(params.rows.map(row => priceRowKey(row)));
   const storedByKey = new Map(params.stored.map(row => [priceRowKey(row), row]));
-  plan.removed = params.stored.filter(
-    stored => stored.source === 'HISTORY' && !rowKeys.has(priceRowKey(stored)),
-  ).length;
+  const lastDates = new Map(
+    plan.deleteThrough.map(({ securityKey, lastDate }) => [securityKey, lastDate]),
+  );
+  plan.removed = params.stored.filter(stored => {
+    const lastDate = lastDates.get(stored.securityKey);
+    return (
+      stored.source === 'HISTORY' &&
+      lastDate !== undefined &&
+      compareTimelessDates(stored.priceDate, lastDate) <= 0 &&
+      !rowKeys.has(priceRowKey(stored))
+    );
+  }).length;
   for (const row of params.rows) {
     const before = storedByKey.get(priceRowKey(row));
     if (!before) {

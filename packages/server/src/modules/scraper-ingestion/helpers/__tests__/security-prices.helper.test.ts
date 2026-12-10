@@ -435,10 +435,26 @@ describe('planSecurityPriceApply', () => {
 
   it('counts stored history closes the apply does not bring back as removed', () => {
     const result = plan(
-      [row({ priceDate: '2026-01-01' })],
+      [row({ priceDate: '2026-01-01' }), row()],
       [stored({ priceDate: '2026-01-01' }), stored({ priceDate: '2026-01-02' }), stored()],
     );
-    expect(result).toMatchObject({ unchanged: 1, removed: 2 });
+    expect(result).toMatchObject({ unchanged: 2, removed: 1 });
+    expect(result.deleteThrough).toEqual([{ securityKey: KEY_A, lastDate: '2026-01-05' }]);
+  });
+
+  it('keeps stored history closes dated after the applied history, uncounted', () => {
+    // An upload stored the close of 2026-01-08 while the history was being fetched.
+    const result = plan(
+      [row({ priceDate: '2026-01-01', closePrice: 50 }), row({ closePrice: 50 })],
+      [
+        stored({ priceDate: '2026-01-01' }),
+        stored(),
+        stored({ priceDate: '2026-01-08', closePrice: '51', basisRestatementId: RESTATEMENT_2 }),
+      ],
+    );
+    expect(result.deleteThrough).toEqual([{ securityKey: KEY_A, lastDate: '2026-01-05' }]);
+    expect(result.writes).toHaveLength(2);
+    expect(result).toMatchObject({ inserted: 0, updated: 2, unchanged: 0, removed: 0 });
   });
 
   it('counts a history close over a last known price as updated, and keeps other ones', () => {

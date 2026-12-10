@@ -265,7 +265,7 @@ export default gql`
     updated: Int!
     " Prices equal to the stored one; written again all the same "
     unchanged: Int!
-    " Stored history closes deleted because the applied history does not have their date "
+    " Stored history closes deleted because the applied history does not have their date. Closes dated after the applied history are kept and not counted "
     removed: Int!
   }
 
@@ -1134,7 +1134,7 @@ export default gql`
       prices: [PoalimSecurityPriceInput!]!
     ): PoalimSecurityPriceUploadResult! @requiresRole(role: "scraper")
 
-    " Applies restatements the user approved from an upload's pendingRestatements: deletes each security's stored history closes and writes the given ones, keeps its last known prices where no new history close has their date, and closes its open restatements up to the one the apply is based on "
+    " Applies restatements the user approved from an upload's pendingRestatements: deletes each security's stored history closes up to the last given date and writes the given ones, keeps its later history closes (stored while the history was being fetched) and its last known prices where no new history close has their date, and closes its open restatements up to the one the apply is based on "
     applyPoalimSecurityPriceRestatements(
       restatements: [PoalimSecurityPriceRestatementInput!]!
     ): PoalimSecurityPricesApplyResult! @requiresRole(role: "scraper")

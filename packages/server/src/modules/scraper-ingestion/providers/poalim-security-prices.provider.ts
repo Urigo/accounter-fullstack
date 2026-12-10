@@ -33,7 +33,7 @@ import {
 import type {
   ICloseOpenPoalimSecurityPriceRestatementsQuery,
   IConfirmPoalimSecurityPricesQuery,
-  IDeletePoalimSecurityPriceHistoryByKeysQuery,
+  IDeletePoalimSecurityPriceHistoryThroughQuery,
   IGetNewestPoalimSecurityPriceRestatementsQuery,
   IGetOpenPoalimSecurityPriceRestatementsQuery,
   IGetPoalimSecurityPriceRestatementsByKeysQuery,
@@ -99,11 +99,14 @@ const getPoalimSecurityPricesByKeys = sql<IGetPoalimSecurityPricesByKeysQuery>`
     AND security_key = ANY($securityKeys!);
 `;
 
-const deletePoalimSecurityPriceHistoryByKeys = sql<IDeletePoalimSecurityPriceHistoryByKeysQuery>`
-  DELETE FROM accounter_schema.poalim_security_prices
-  WHERE owner_id = $ownerId!
-    AND source = 'HISTORY'
-    AND security_key = ANY($securityKeys!);
+/** The stored HISTORY closes of each key up to a date: later ones are kept. */
+const deletePoalimSecurityPriceHistoryThrough = sql<IDeletePoalimSecurityPriceHistoryThroughQuery>`
+  DELETE FROM accounter_schema.poalim_security_prices p
+  USING unnest($securityKeys::text[], $lastDates::date[]) AS u(security_key, last_date)
+  WHERE p.owner_id = $ownerId!
+    AND p.source = 'HISTORY'
+    AND p.security_key = u.security_key
+    AND p.price_date <= u.last_date;
 `;
 
 /**
@@ -445,10 +448,11 @@ export class PoalimSecurityPricesProvider {
   /**
    * Applies restatements the user approved, in one transaction, under the same lock as uploads.
    *
-   * For each key, every stored HISTORY close is deleted and the given closes are written, tagged
-   * with the restatement the apply is based on; its LAST_KNOWN prices are kept, except where a
-   * given close has the same date. Its open restatements up to and including that one are then
-   * closed.
+   * For each key, its stored HISTORY closes up to the last given date are deleted and the given
+   * closes are written, tagged with the restatement the apply is based on. Later stored closes,
+   * which an upload stored while the history was being fetched, are kept. Its LAST_KNOWN prices
+   * are kept, except where a given close has the same date. Its open restatements up to and
+   * including that one are then closed.
    *
    * Refused: a key listed twice, a price of another key, a key with no prices or with a
    * LAST_KNOWN price, a restatement that is not an open one of its key, a key with a newer
@@ -482,7 +486,14 @@ export class PoalimSecurityPricesProvider {
       ).map(toStoredPrice);
       const plan = planSecurityPriceApply({ requests, rows, recorded, stored });
 
-      await deletePoalimSecurityPriceHistoryByKeys.run({ ownerId, securityKeys }, client);
+      await deletePoalimSecurityPriceHistoryThrough.run(
+        {
+          ownerId,
+          securityKeys: plan.deleteThrough.map(({ securityKey }) => securityKey),
+          lastDates: plan.deleteThrough.map(({ lastDate }) => lastDate),
+        },
+        client,
+      );
       await this.upsertPrices(ownerId, plan.writes, plan.basisRestatementIds, lockedAt, client);
       await closeOpenPoalimSecurityPriceRestatements.run(
         { ownerId, ids: plan.closeRestatementIds, lockedAt },
