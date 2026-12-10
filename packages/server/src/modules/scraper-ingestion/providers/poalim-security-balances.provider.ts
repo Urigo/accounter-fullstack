@@ -4,7 +4,10 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type {
+  IAdvancePoalimSecurityBalanceScrapeQuery,
+  IClaimPoalimSecurityBalanceScrapeQuery,
   IDeleteUnlistedPoalimSecurityBalancesQuery,
+  ILockPoalimSecurityBalanceScrapeQuery,
   IUpsertPoalimSecurityBalancesParams,
   IUpsertPoalimSecurityBalancesQuery,
 } from '../__generated__/poalim-security-balances.types.js';
@@ -19,8 +22,9 @@ import { AuthContextProvider } from '../../auth/providers/auth-context.provider.
 
 /**
  * Stores a day's holdings. A conflicting row is replaced only by a strictly newer scrape, so an
- * older or repeated upload leaves the stored day as it is; `inserted` tells new rows from replaced
- * ones, and a row the WHERE kept is not returned at all.
+ * older or repeated upload leaves the stored day as it is. `xmax` is 0 only on a row version this
+ * statement inserted (an updated version carries the updating transaction's id), so `inserted`
+ * tells new rows from replaced ones; a row the WHERE kept is not returned at all.
  */
 const upsertPoalimSecurityBalances = sql<IUpsertPoalimSecurityBalancesQuery>`
   INSERT INTO accounter_schema.poalim_security_balances (
@@ -85,19 +89,62 @@ const upsertPoalimSecurityBalances = sql<IUpsertPoalimSecurityBalancesQuery>`
 `;
 
 /**
- * Removes the holdings of one account and day that a newer scrape no longer lists: sold during
- * the day. Rows of a newer scrape than this one are kept, so a late, older upload never undoes it.
+ * Records the first scrape of an account and day. The inserted row stays locked until commit, so a
+ * concurrent upload of the same account and day waits here and then finds it. Returns nothing when
+ * the account and day were scraped before.
  */
-const deleteUnlistedPoalimSecurityBalances = sql<IDeleteUnlistedPoalimSecurityBalancesQuery>`
-  DELETE FROM accounter_schema.poalim_security_balances
+const claimPoalimSecurityBalanceScrape = sql<IClaimPoalimSecurityBalanceScrapeQuery>`
+  INSERT INTO accounter_schema.poalim_security_balance_scrapes (
+    owner_id,
+    bank_number,
+    branch_number,
+    account_number,
+    as_of_date,
+    scraped_at
+  )
+  VALUES ($ownerId!, $bankNumber!, $branchNumber!, $accountNumber!, $asOfDate!, $scrapedAt!)
+  ON CONFLICT ON CONSTRAINT poalim_security_balance_scrapes_natural_key DO NOTHING
+  RETURNING id;
+`;
+
+/** The latest recorded scrape of an account and day, locked until commit. */
+const lockPoalimSecurityBalanceScrape = sql<ILockPoalimSecurityBalanceScrapeQuery>`
+  SELECT id, scraped_at
+  FROM accounter_schema.poalim_security_balance_scrapes
   WHERE owner_id = $ownerId!
     AND bank_number = $bankNumber!
     AND branch_number = $branchNumber!
     AND account_number = $accountNumber!
     AND as_of_date = $asOfDate!
-    AND scraped_at < $scrapedAt!
-    AND NOT (security_key = ANY($securityKeys!))
+  FOR UPDATE;
+`;
+
+const advancePoalimSecurityBalanceScrape = sql<IAdvancePoalimSecurityBalanceScrapeQuery>`
+  UPDATE accounter_schema.poalim_security_balance_scrapes
+  SET scraped_at = $scrapedAt!, updated_at = now()
+  WHERE id = $id!
   RETURNING id;
+`;
+
+/**
+ * Removes the holdings of one account and day that a newer scrape no longer lists: sold during
+ * the day. A holding is a key and a sub-account; a missing sub-account travels as an empty string.
+ */
+const deleteUnlistedPoalimSecurityBalances = sql<IDeleteUnlistedPoalimSecurityBalancesQuery>`
+  DELETE FROM accounter_schema.poalim_security_balances b
+  WHERE b.owner_id = $ownerId!
+    AND b.bank_number = $bankNumber!
+    AND b.branch_number = $branchNumber!
+    AND b.account_number = $accountNumber!
+    AND b.as_of_date = $asOfDate!
+    AND b.scraped_at < $scrapedAt!
+    AND NOT EXISTS (
+      SELECT 1
+      FROM unnest($securityKeys!::TEXT[], $subAccounts!::TEXT[]) AS listed (security_key, sub_account)
+      WHERE listed.security_key = b.security_key
+        AND listed.sub_account = COALESCE(b.sub_account, '')
+    )
+  RETURNING b.id;
 `;
 
 /** Rows per INSERT: 19 parameters each, well inside Postgres' bind-parameter limit. */
@@ -112,15 +159,17 @@ export type PreparedPoalimSecurityBalancesAccount = {
   accountNumber: number;
   scrapedAt: Date;
   asOfDate: TimelessDateString;
-  /** The keys the account lists, the same order as `rows` */
+  /** The holdings the account lists, the same order as `rows`; no sub-account is '' */
   securityKeys: string[];
+  subAccounts: string[];
   rows: BalanceRow[];
 };
 
 /**
- * Turns one account item into the rows it stores. The day is the tenant's calendar day of the
- * scrape. A key listed twice in one account is refused: the bank's list cannot say which of the
- * two is the holding, and keeping either would silently lose the other.
+ * Turns one account item into the rows it stores. The day is the calendar day of the scrape in
+ * the tenant timezone constant (`TENANT_TIMEZONE`). A holding is a security key and a sub-account
+ * (an empty sub-account counts as none). A holding repeated verbatim is stored once; a holding
+ * listed twice with different figures is refused, since the list cannot say which one is true.
  */
 export function preparePoalimSecurityBalancesAccount(
   account: PoalimSecurityBalancesAccountInput,
@@ -135,17 +184,10 @@ export function preparePoalimSecurityBalancesAccount(
   }
   const asOfDate = instantToTimelessDate(scrapedAt);
 
-  const seen = new Set<string>();
-  const rows: BalanceRow[] = [];
+  const byHolding = new Map<string, { row: BalanceRow; signature: string }>();
   for (const balance of account.balances) {
-    if (seen.has(balance.securityKey)) {
-      throw new GraphQLError(
-        `Cannot upload Poalim security balances: account ${branchNumber}-${accountNumber} lists security key ${balance.securityKey} more than once`,
-        { extensions: { code: 'BAD_USER_INPUT' } },
-      );
-    }
-    seen.add(balance.securityKey);
-    rows.push({
+    const subAccount = balance.subAccount ? balance.subAccount : null;
+    const row: BalanceRow = {
       ownerId,
       bankNumber,
       branchNumber,
@@ -163,20 +205,50 @@ export function preparePoalimSecurityBalancesAccount(
       averagePriceValue: balance.averagePriceValue ?? null,
       currencyCode: balance.currencyCode ?? null,
       source: balance.source ?? null,
-      subAccount: balance.subAccount ?? null,
+      subAccount,
       delayInMin: balance.delayInMin ?? null,
-    });
+    };
+    const holding = JSON.stringify([balance.securityKey, subAccount]);
+    const signature = JSON.stringify(row);
+    const existing = byHolding.get(holding);
+    if (!existing) {
+      byHolding.set(holding, { row, signature });
+    } else if (existing.signature !== signature) {
+      throw new GraphQLError(
+        `Cannot upload Poalim security balances: account ${branchNumber}-${accountNumber} lists security key ${balance.securityKey}${subAccount ? ` in sub-account ${subAccount}` : ''} twice with different figures`,
+        { extensions: { code: 'BAD_USER_INPUT' } },
+      );
+    }
   }
 
+  const rows = [...byHolding.values()].map(({ row }) => row);
   return {
     bankNumber,
     branchNumber,
     accountNumber,
     scrapedAt,
     asOfDate,
-    securityKeys: [...seen],
+    securityKeys: rows.map(row => row.securityKey as string),
+    subAccounts: rows.map(row => row.subAccount ?? ''),
     rows,
   };
+}
+
+/**
+ * The order accounts are locked in. Every upload takes its account-day locks in this order, so
+ * two uploads that share accounts never wait on each other in a cycle.
+ */
+function compareLockOrder(
+  a: PreparedPoalimSecurityBalancesAccount,
+  b: PreparedPoalimSecurityBalancesAccount,
+): number {
+  return (
+    a.bankNumber - b.bankNumber ||
+    a.branchNumber - b.branchNumber ||
+    a.accountNumber - b.accountNumber ||
+    a.asOfDate.localeCompare(b.asOfDate) ||
+    a.scrapedAt.getTime() - b.scrapedAt.getTime()
+  );
 }
 
 @Injectable({
@@ -217,9 +289,9 @@ export class PoalimSecurityBalancesProvider {
     }
 
     // Validated before the transaction opens, so a bad item refuses the whole upload up front.
-    const prepared = accounts.map(account =>
-      preparePoalimSecurityBalancesAccount(account, businessId),
-    );
+    const prepared = accounts
+      .map(account => preparePoalimSecurityBalancesAccount(account, businessId))
+      .sort(compareLockOrder);
 
     await this.db.transaction(async client => {
       for (const account of prepared) {
@@ -234,11 +306,43 @@ export class PoalimSecurityBalancesProvider {
     return result;
   }
 
+  /**
+   * Stores one account item, unless the account and day already have this scrape or a newer one:
+   * then the whole item is stale, and applying any of it could bring back a holding the newer
+   * scrape removed. The account-day's scrape row is locked first, so a concurrent upload of the
+   * same account and day waits for this one to commit.
+   */
   private async storeAccount(
     account: PreparedPoalimSecurityBalancesAccount,
     ownerId: string,
     client: PoolClient,
   ): Promise<PoalimSecurityBalancesUploadResult> {
+    const accountDay = {
+      ownerId,
+      bankNumber: account.bankNumber,
+      branchNumber: account.branchNumber,
+      accountNumber: account.accountNumber,
+      asOfDate: account.asOfDate,
+    };
+
+    const claimed = await claimPoalimSecurityBalanceScrape.run(
+      { ...accountDay, scrapedAt: account.scrapedAt },
+      client,
+    );
+    let scrapeToAdvance: string | null = null;
+    if (claimed.length === 0) {
+      const [recorded] = await lockPoalimSecurityBalanceScrape.run(accountDay, client);
+      if (!recorded) {
+        throw new GraphQLError(
+          `Cannot upload Poalim security balances: the scrape record of account ${account.branchNumber}-${account.accountNumber} on ${account.asOfDate} cannot be read`,
+        );
+      }
+      if (recorded.scraped_at.getTime() >= account.scrapedAt.getTime()) {
+        return { inserted: 0, updated: 0, unchanged: account.rows.length, deleted: 0 };
+      }
+      scrapeToAdvance = recorded.id;
+    }
+
     let inserted = 0;
     let updated = 0;
     for (let i = 0; i < account.rows.length; i += UPSERT_CHUNK_SIZE) {
@@ -255,20 +359,22 @@ export class PoalimSecurityBalancesProvider {
       }
     }
 
-    // After the upsert, every listed holding carries this scrape or a newer one, so the
-    // scraped_at guard alone already spares them; the key list states the intent.
     const deleted = await deleteUnlistedPoalimSecurityBalances.run(
       {
-        ownerId,
-        bankNumber: account.bankNumber,
-        branchNumber: account.branchNumber,
-        accountNumber: account.accountNumber,
-        asOfDate: account.asOfDate,
+        ...accountDay,
         scrapedAt: account.scrapedAt,
         securityKeys: account.securityKeys,
+        subAccounts: account.subAccounts,
       },
       client,
     );
+
+    if (scrapeToAdvance) {
+      await advancePoalimSecurityBalanceScrape.run(
+        { id: scrapeToAdvance, scrapedAt: account.scrapedAt },
+        client,
+      );
+    }
 
     return {
       inserted,

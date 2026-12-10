@@ -8,9 +8,9 @@ export default gql`
     bankNumber: Int!
     branchNumber: Int!
     accountNumber: Int!
-    " When the account was scraped. Its calendar day in the tenant's timezone is the day the balances are stored for; a later scrape of the same day replaces an earlier one, never the other way round "
+    " When the account was scraped. Its calendar day in the server's tenant timezone is the day the balances are stored for. A later scrape of the same day replaces an earlier one; an item older than the day's latest stored scrape is skipped whole "
     scrapedAt: DateTime!
-    " Every holding the bank lists for the account at scrapedAt (View.Account.AccountPosition.Balance). A holding stored earlier the same day and missing here is removed; an empty list means the account holds nothing "
+    " Every holding the bank lists for the account at scrapedAt (View.Account.AccountPosition.Balance), one per security key and sub-account. A holding stored earlier the same day and missing here is removed; an empty list means the account holds nothing. A holding repeated verbatim is stored once; one listed twice with different figures refuses the upload "
     balances: [PoalimSecurityBalanceInput!]!
   }
 
@@ -38,7 +38,7 @@ export default gql`
     currencyCode: String
     " TA for a Tel Aviv security, FN for a foreign one (Balance.Source) "
     source: String
-    " Balance.SubAccount "
+    " The sub-account the holding is in (Balance.SubAccount); with the security key it identifies the holding. Empty means none "
     subAccount: String
     " Quote delay in minutes (Balance.DelayInMin) "
     delayInMin: Int

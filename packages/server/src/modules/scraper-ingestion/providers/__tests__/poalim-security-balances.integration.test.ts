@@ -71,15 +71,15 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // Scoped to this suite's tenant, so suites running alongside keep their rows.
-  await pool.query('DELETE FROM accounter_schema.poalim_security_balances WHERE owner_id = $1', [
-    TEST_OWNER_ID,
-  ]);
+  for (const table of ['poalim_security_balances', 'poalim_security_balance_scrapes']) {
+    await pool.query(`DELETE FROM accounter_schema.${table} WHERE owner_id = $1`, [TEST_OWNER_ID]);
+  }
 });
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 // Made-up values only, never taken from a real bank response.
 
-const ACCOUNT = { bankNumber: 12, branchNumber: 600, accountNumber: 100001 };
+const ACCOUNT = { bankNumber: 12, branchNumber: 999, accountNumber: 900001 };
 
 // 10:00 and 15:00 in Israel on the same day; 23:30 UTC is already the next day there.
 const MORNING = new Date('2026-03-10T08:00:00Z');
@@ -116,6 +116,7 @@ function account(
 
 type StoredRow = {
   security_key: string;
+  sub_account: string | null;
   as_of_date: string;
   scraped_at: Date;
   units: string;
@@ -125,11 +126,22 @@ type StoredRow = {
 
 async function storedRows(): Promise<StoredRow[]> {
   const { rows } = await pool.query<StoredRow>(
-    `SELECT security_key, to_char(as_of_date, 'YYYY-MM-DD') AS as_of_date, scraped_at, units,
-            value, owner_id
+    `SELECT security_key, sub_account, to_char(as_of_date, 'YYYY-MM-DD') AS as_of_date,
+            scraped_at, units, value, owner_id
      FROM accounter_schema.poalim_security_balances
      WHERE owner_id = $1
-     ORDER BY as_of_date, security_key`,
+     ORDER BY as_of_date, security_key, sub_account`,
+    [TEST_OWNER_ID],
+  );
+  return rows;
+}
+
+async function recordedScrapes(): Promise<Array<{ as_of_date: string; scraped_at: Date }>> {
+  const { rows } = await pool.query<{ as_of_date: string; scraped_at: Date }>(
+    `SELECT to_char(as_of_date, 'YYYY-MM-DD') AS as_of_date, scraped_at
+     FROM accounter_schema.poalim_security_balance_scrapes
+     WHERE owner_id = $1
+     ORDER BY as_of_date`,
     [TEST_OWNER_ID],
   );
   return rows;
@@ -206,23 +218,36 @@ describe('uploadPoalimSecurityBalances', () => {
     expect((await storedRows()).map(row => row.security_key)).toEqual(['99000001']);
   });
 
-  it('clears the day when a newer scrape lists nothing', async () => {
+  it('clears the day when a newer scrape lists nothing, and records that scrape', async () => {
     await provider.uploadPoalimSecurityBalances([account(MORNING, [balance()])]);
     const result = await provider.uploadPoalimSecurityBalances([account(AFTERNOON, [])]);
 
     expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, deleted: 1 });
     expect(await storedRows()).toEqual([]);
+    const scrapes = await recordedScrapes();
+    expect(scrapes.map(scrape => [scrape.as_of_date, scrape.scraped_at.toISOString()])).toEqual([
+      ['2026-03-10', AFTERNOON.toISOString()],
+    ]);
   });
 
-  it('does not let an older scrape remove what a newer one stored', async () => {
-    await provider.uploadPoalimSecurityBalances([
-      account(AFTERNOON, [balance({ securityKey: '99000002' })]),
-    ]);
-    const result = await provider.uploadPoalimSecurityBalances([account(MORNING, [balance()])]);
+  it('records the scrape of an account that never listed anything', async () => {
+    const result = await provider.uploadPoalimSecurityBalances([account(MORNING, [])]);
 
-    // The older scrape adds its own holding but cannot remove the newer scrape's.
-    expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, deleted: 0 });
-    expect((await storedRows()).map(row => row.security_key)).toEqual(['99000001', '99000002']);
+    expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, deleted: 0 });
+    expect((await recordedScrapes()).map(scrape => scrape.as_of_date)).toEqual(['2026-03-10']);
+  });
+
+  it('skips an older scrape of the day whole, so it cannot bring back what a newer one removed', async () => {
+    await provider.uploadPoalimSecurityBalances([account(AFTERNOON, [balance({ units: 15 })])]);
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance(), balance({ securityKey: '99000002' })]),
+    ]);
+
+    expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 2, deleted: 0 });
+    expect((await storedRows()).map(row => [row.security_key, Number(row.units)])).toEqual([
+      ['99000001', 15],
+    ]);
+    expect((await recordedScrapes())[0].scraped_at.toISOString()).toBe(AFTERNOON.toISOString());
   });
 
   it('keeps earlier days when a later day no longer lists a holding', async () => {
@@ -240,7 +265,7 @@ describe('uploadPoalimSecurityBalances', () => {
   });
 
   it('only touches the accounts the upload names', async () => {
-    const otherAccount = { accountNumber: 100002 };
+    const otherAccount = { branchNumber: 998, accountNumber: 900002 };
     await provider.uploadPoalimSecurityBalances([
       account(MORNING, [balance()]),
       account(MORNING, [balance({ securityKey: '99000002' })], otherAccount),
@@ -264,13 +289,55 @@ describe('uploadPoalimSecurityBalances', () => {
     expect(row.value).toBeNull();
   });
 
-  it('refuses a security key listed twice in one account, storing nothing', async () => {
+  it('keeps a security listed in two sub-accounts as two holdings', async () => {
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance({ subAccount: '1' }), balance({ subAccount: '2', units: 4 })]),
+    ]);
+
+    expect(result).toEqual({ inserted: 2, updated: 0, unchanged: 0, deleted: 0 });
+    expect((await storedRows()).map(row => [row.sub_account, Number(row.units)])).toEqual([
+      ['1', 10],
+      ['2', 4],
+    ]);
+  });
+
+  it('removes only the sub-account a newer scrape no longer lists', async () => {
+    await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance({ subAccount: '1' }), balance({ subAccount: '2' })]),
+    ]);
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(AFTERNOON, [balance({ subAccount: '1' })]),
+    ]);
+
+    expect(result).toEqual({ inserted: 0, updated: 1, unchanged: 0, deleted: 1 });
+    expect((await storedRows()).map(row => row.sub_account)).toEqual(['1']);
+  });
+
+  it('keeps a holding without a sub-account on a newer scrape that still lists it', async () => {
+    await provider.uploadPoalimSecurityBalances([account(MORNING, [balance({ subAccount: null })])]);
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(AFTERNOON, [balance({ subAccount: '' })]),
+    ]);
+
+    expect(result).toEqual({ inserted: 0, updated: 1, unchanged: 0, deleted: 0 });
+    expect((await storedRows()).map(row => row.sub_account)).toEqual([null]);
+  });
+
+  it('stores a holding repeated verbatim once', async () => {
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance(), balance()]),
+    ]);
+    expect(result).toEqual({ inserted: 1, updated: 0, unchanged: 0, deleted: 0 });
+  });
+
+  it('refuses a holding listed twice with different figures, storing nothing', async () => {
     await expect(
       provider.uploadPoalimSecurityBalances([
-        account(MORNING, [balance(), balance({ subAccount: '1' })]),
+        account(MORNING, [balance(), balance({ units: 11 })]),
       ]),
-    ).rejects.toThrow(/more than once/);
+    ).rejects.toThrow(/twice with different figures/);
     expect(await storedRows()).toEqual([]);
+    expect(await recordedScrapes()).toEqual([]);
   });
 
   it('refuses an upload with no business context', async () => {
