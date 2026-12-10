@@ -84,6 +84,15 @@ describe('validateTwoTier', () => {
     });
   });
 
+  it('lists an issue both schemas report once, in parseTwoTier', () => {
+    const raw = { Rows: [{ Key: '99000001', Price: 'x', Note: 'demo' }] };
+    expect(parseTwoTier(raw, strict, core)).toEqual({
+      data: null,
+      isValid: false,
+      lines: ['Rows[0].Price: Invalid input: expected number, received string'],
+    });
+  });
+
   it('adds the core issues should the strict schema miss them', () => {
     const lenient = z.unknown();
     expect(validateTwoTier({ Rows: 'x' }, lenient, core)).toEqual({
@@ -140,6 +149,13 @@ describe('summariseLines', () => {
       'A: x',
       'B: x',
       '…and 1 more line (1 issue)',
+    ]);
+  });
+
+  it('does not throw on a line that already says [*], and keeps its text', () => {
+    expect(summariseLines(['A[*].B[0]: x', 'A[*].B[1]: x'])).toEqual(['A[*].B[0,1]: x (×2)']);
+    expect(summariseLines(['A[0]: matches /[*]/', 'A[1]: matches /[*]/'])).toEqual([
+      'A[0,1]: matches /[*]/ (×2)',
     ]);
   });
 

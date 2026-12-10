@@ -1,8 +1,8 @@
 import type { z } from 'zod';
 
 /**
- * Two-tier validation for the "mytrade" responses this package added for security prices and
- * holdings (see `HapoalimSecurityPricesResult` for the contract callers rely on).
+ * Two-tier validation for "mytrade" responses: callers get every change in the bank's API as a
+ * readable warning, and still get the data whenever the fields they use are intact.
  *
  * - The **strict** schema models every field the bank sends, with its exact type, and allows no
  *   other. Any difference from it (a new field, a missing one, a changed type) is a change in the
@@ -71,8 +71,8 @@ export function summariseLines(
       groups.set(pattern, [line]);
     }
   }
-  const summarised = [...groups].map(([pattern, group]) => ({
-    line: group.length === 1 ? group[0]! : `${collapse(pattern, group)} (×${group.length})`,
+  const summarised = [...groups.values()].map(group => ({
+    line: group.length === 1 ? group[0]! : `${collapse(group)} (×${group.length})`,
     issues: group.length,
   }));
   if (summarised.length <= limit) {
@@ -87,20 +87,23 @@ export function summariseLines(
 }
 
 /**
- * `pattern` with each `[*]` replaced by what the lines of `group` have there: the one index they
- * share, or, at a position where they differ, the list of indices, but only when no other position
+ * The first line of `group` with each index replaced by what the lines of `group` have there: the
+ * one index they share, or, at a position where they differ, the list of indices, but only when no other position
  * differs and there are at most five. When two positions differ, lists per position would pair
  * indices that never went together (`A[0].B[1]` and `A[1].B[0]` are not `A[0,1].B[1,0]`), so every
  * position that differs says `[*]`.
  */
-function collapse(pattern: string, group: readonly string[]): string {
+function collapse(group: readonly string[]): string {
   const indices = group.map(line => [...line.matchAll(/\[(\d+)\]/g)].map(match => match[1]!));
   const atPosition = (indices[0] ?? []).map((_, position) => [
     ...new Set(indices.map(found => found[position]!)),
   ]);
   const varying = atPosition.filter(values => values.length > 1).length;
   let position = 0;
-  return pattern.replace(/\[\*\]/g, () => {
+  // Rebuilt from a line of the group, not from its grouping pattern: the line's indices are
+  // exactly the ones `atPosition` was built from, whereas the pattern also has any `[*]` the text
+  // already held.
+  return group[0]!.replace(/\[\d+\]/g, () => {
     const values = atPosition[position]!;
     position += 1;
     if (values.length === 1) return `[${values[0]}]`;
@@ -111,7 +114,7 @@ function collapse(pattern: string, group: readonly string[]): string {
 export type TwoTierResult<TCore> = {
   /** The core-parsed response, or null when the core schema failed. */
   data: TCore | null;
-  /** Whether the strict schema (and the core one) passed. */
+  /** Whether both the strict and the core schema passed. */
   isValid: boolean;
   /** Readable issue lines, null when valid. */
   errors: string[] | null;
@@ -126,10 +129,10 @@ export type TwoTierParse<TCore> = {
 };
 
 /**
- * Parses `raw` with both schemas. `isValid` is the strict verdict and `lines` lists every strict
- * issue; `data` is the core parse whenever the core schema passes. The strict schema covers every
- * core field it can, so a core failure normally shows up among the strict issues too; where the
- * two disagree, the core issues are added.
+ * Parses `raw` with both schemas. `isValid` is true only when both pass, and `lines` lists every
+ * strict issue; `data` is the core parse whenever the core schema passes. The strict schema covers
+ * every core field it can, so a core failure normally shows up among the strict issues too; a core
+ * issue the strict schema did not report is added, so no line appears twice.
  */
 export function parseTwoTier<TCore>(
   raw: unknown,
@@ -138,13 +141,12 @@ export function parseTwoTier<TCore>(
 ): TwoTierParse<TCore> {
   const strictResult = strict.safeParse(raw);
   const coreResult = core.safeParse(raw);
+  const strictLines = strictResult.success ? [] : issueLines(strictResult.error.issues);
+  const coreLines = coreResult.success ? [] : issueLines(coreResult.error.issues);
   return {
     data: coreResult.success ? coreResult.data : null,
     isValid: strictResult.success && coreResult.success,
-    lines: [
-      ...(strictResult.success ? [] : issueLines(strictResult.error.issues)),
-      ...(coreResult.success ? [] : issueLines(coreResult.error.issues)),
-    ],
+    lines: [...strictLines, ...coreLines.filter(line => !strictLines.includes(line))],
   };
 }
 
