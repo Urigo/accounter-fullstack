@@ -880,9 +880,15 @@ It is off by default, and the server refuses to start with it unless all of thes
 - `MCP_PUBLIC_BASE_URL` is on one of those hosts too, so the server is not published as a connector;
 - `NODE_ENV` is not `production`.
 
-With it on, the server listens on `127.0.0.1` only and logs a warning plus a banner at startup. The
-upstream honours `X-Dev-Auth` only when it runs with `ALLOW_DEV_AUTH=1`. `yarn local:tenant` (repo
-root) creates a local tenant and prints a user id and the command to start that server.
+With it on, the server listens on `127.0.0.1` only and logs a warning plus a banner at startup. It
+also refuses (403) any request whose `Origin` header is not `MCP_PUBLIC_BASE_URL`: without a token,
+that is what stops a web page open in your browser from calling the tools as this user. CLI and
+desktop MCP clients send no `Origin` and are unaffected; a browser-based client (such as MCP
+Inspector) works only if `MCP_PUBLIC_BASE_URL` is its origin. Only plain `localhost` counts as a
+loopback name, not its subdomains (`app.localhost`): Node resolves those through the system
+resolver, which may ask a network DNS server. The upstream honours `X-Dev-Auth` only when it runs
+with `ALLOW_DEV_AUTH=1`. `yarn local:tenant` (repo root) creates a local tenant and prints a user id
+and the command to start that server.
 
 ```bash
 MCP_PUBLIC_BASE_URL=http://localhost:3100 GRAPHQL_UPSTREAM_URL=http://localhost:4000/graphql \

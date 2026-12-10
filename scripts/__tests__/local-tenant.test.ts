@@ -10,6 +10,9 @@ import {
   LOCAL_TENANT_REFUSAL_REASON,
   parseLocalTenantArgs,
   resolveLocalConnection,
+  rotateApiKeyCommand,
+  rotateOwnerCommand,
+  shellQuote,
   startCommands,
 } from '../local-tenant-options.js';
 
@@ -25,13 +28,14 @@ import {
 const REMOTE = 'prod.invalid';
 
 describe('parseLocalTenantArgs', () => {
-  it('defaults the business name and leaves the key alone', () => {
+  it('defaults the business name and leaves the key and the owner alone', () => {
     expect(parseLocalTenantArgs([])).toEqual({
       help: false,
       name: DEFAULT_BUSINESS_NAME,
       governmentId: DEFAULT_GOVERNMENT_ID,
       registrationDate: `${new Date().getFullYear()}-01-01`,
       rotateApiKey: false,
+      rotateOwner: false,
     });
   });
 
@@ -45,6 +49,7 @@ describe('parseLocalTenantArgs', () => {
         '--registration-date',
         '2024-03-01',
         '--rotate-api-key',
+        '--rotate-owner',
       ]),
     ).toEqual({
       help: false,
@@ -52,6 +57,7 @@ describe('parseLocalTenantArgs', () => {
       governmentId: '515555555',
       registrationDate: '2024-03-01',
       rotateApiKey: true,
+      rotateOwner: true,
     });
     expect(parseLocalTenantArgs(['--name=Acme']).name).toBe('Acme');
     expect(parseLocalTenantArgs(['-h']).help).toBe(true);
@@ -153,6 +159,69 @@ describe('startCommands', () => {
 
     expect(commands.server).not.toContain('hunter2');
     expect(commands.server).toContain('POSTGRES_PASSWORD="$POSTGRES_PASSWORD"');
+  });
+
+  it('quotes connection values a shell would otherwise expand', () => {
+    const commands = startCommands(
+      resolveLocalConnection({ POSTGRES_DB: 'dev $db', POSTGRES_USER: "o'neil" }),
+      userId,
+    );
+
+    expect(commands.server).toContain(`POSTGRES_DB='dev $db'`);
+    expect(commands.server).toContain(`POSTGRES_USER='o'\\''neil'`);
+    expect(commands.server).toContain('POSTGRES_HOST=localhost');
+  });
+});
+
+describe('shellQuote', () => {
+  /** What a POSIX shell makes of the quoted value: it must be the value, byte for byte. */
+  function throughShell(value: string): string {
+    const result = spawnSync('sh', ['-c', `printf %s ${shellQuote(value)}`], { encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    return result.stdout;
+  }
+
+  it.each([
+    'Local Business',
+    'Price$Co',
+    'a`echo injected`b',
+    '$(echo injected)',
+    "O'Brien & Sons",
+    '=ls',
+    'x;y|z > out',
+    'tab\there',
+    'שלום בע"מ',
+    '',
+  ])('passes %j through a shell unchanged', value => {
+    expect(throughShell(value)).toBe(value);
+  });
+
+  it('leaves values with no shell-special characters as they are', () => {
+    expect(shellQuote('localhost')).toBe('localhost');
+    expect(shellQuote('127.0.0.1')).toBe('127.0.0.1');
+    expect(shellQuote('accounter_test')).toBe('accounter_test');
+  });
+});
+
+describe('rotateOwnerCommand', () => {
+  it('quotes the name the same way', () => {
+    expect(rotateOwnerCommand("O'Brien $Co")).toBe(
+      `yarn local:tenant --name 'O'\\''Brien $Co' --rotate-owner`,
+    );
+  });
+});
+
+describe('rotateApiKeyCommand', () => {
+  it('names this tenant even when its name holds shell syntax', () => {
+    expect(rotateApiKeyCommand('Price$Co')).toBe(
+      `yarn local:tenant --name 'Price$Co' --rotate-api-key`,
+    );
+    const pasted = spawnSync(
+      'sh',
+      ['-c', `printf '%s\\n' ${rotateApiKeyCommand('a`b` $(c)').replace('yarn local:tenant ', '')}`],
+      { encoding: 'utf8' },
+    );
+    expect(pasted.stdout.split('\n')).toEqual(['--name', 'a`b` $(c)', '--rotate-api-key', '']);
   });
 });
 
