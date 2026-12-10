@@ -277,9 +277,21 @@ describe('chunk', () => {
 });
 
 describe('opensHolding', () => {
-  it('is true when a first-day execution starts the holding', () => {
+  it('is true when every first-day execution starts the holding', () => {
     expect(opensHolding(['קניה'])).toBe(true);
-    expect(opensHolding(['מכירה', 'העברה לזכות הפקדון'])).toBe(true);
+    expect(opensHolding(['קניה', 'העברה לזכות הפקדון'])).toBe(true);
+  });
+
+  it('ignores unknown types next to an opening one', () => {
+    expect(opensHolding(['קניה', 'not a trade type'])).toBe(true);
+  });
+
+  it('is false when the first day also sells, transfers out, redeems or pays out', () => {
+    expect(opensHolding(['מכירה', 'העברה לזכות הפקדון'])).toBe(false);
+    expect(opensHolding(['קניה', 'מכירה'])).toBe(false);
+    expect(opensHolding(['קניה', 'העברה לחובת הפקדון'])).toBe(false);
+    expect(opensHolding(['קניה', 'פדיון'])).toBe(false);
+    expect(opensHolding(['קניה', 'דבידנד תשלום'])).toBe(false);
   });
 
   it('is false for a sale, a transfer out or a payout, and for unknown or missing types', () => {

@@ -362,6 +362,17 @@ describe('getPoalimSecurityPriceTargets', () => {
     ]);
   });
 
+  it('reads a first day that buys and sells as a holding from before that day', async () => {
+    await insertExecution(KEY_A, '2024-03-10', BUY);
+    await insertExecution(KEY_A, '2024-03-10', SELL);
+    await insertExecution(KEY_B, '2023-06-01', BUY);
+
+    expect(await provider.getPoalimSecurityPriceTargets()).toEqual([
+      { securityKey: KEY_A, fetchFrom: '2023-06-01' },
+      { securityKey: KEY_B, fetchFrom: '2023-06-01' },
+    ]);
+  });
+
   it('falls back to the first listing date, in Israel time, when the owner has no executions', async () => {
     // 23:30 UTC on the last day of January is already 1 February in Israel.
     await insertListedSecurity(KEY_C, '2025-01-31T23:30:00Z');

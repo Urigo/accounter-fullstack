@@ -257,12 +257,18 @@ export type SecurityPriceTarget = {
   fetchFrom: TimelessDateString;
 };
 
-/** Whether a key's first executions start its holding, rather than sell or pay out of one. */
+/**
+ * Whether a key's first executions start its holding, rather than sell or pay out of one.
+ *
+ * Only when every recognised type of the first day opens a holding: a sale, transfer out,
+ * redemption or payout on the same day as a buy means units existed before that day. An intraday
+ * round trip is therefore read as an earlier holding too, which only costs fetching more history.
+ */
 export function opensHolding(tradeTypes: readonly string[] | null): boolean {
-  return (tradeTypes ?? []).some(raw => {
-    const tradeType = tryToSecurityTradeType(raw);
-    return tradeType !== null && OPENING_TRADE_TYPES.has(tradeType);
-  });
+  const recognised = (tradeTypes ?? [])
+    .map(raw => tryToSecurityTradeType(raw))
+    .filter((tradeType): tradeType is SecurityTradeType => tradeType !== null);
+  return recognised.length > 0 && recognised.every(tradeType => OPENING_TRADE_TYPES.has(tradeType));
 }
 
 /**
