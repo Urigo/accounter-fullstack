@@ -403,43 +403,64 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toHaveLength(1);
   });
 
-  // Every field the vars mapper reads must be asserted; a gap would type it
-  // `unknown` and ship it to the mutation unchecked.
-  it.each(Object.keys(MINIMAL_EXECUTION))(
+  // The fields the server requires must be there; every other uploaded field may be missing.
+  const REQUIRED_EXECUTION_FIELDS = ['Security', 'TradeDate', 'TradeType', 'TransactionType'];
+
+  it.each(REQUIRED_EXECUTION_FIELDS)(
     'rejects a poalim-securities-transactions execution missing %s',
     field => {
       const execution: Record<string, unknown> = { ...MINIMAL_EXECUTION };
       delete execution[field];
       expect(() =>
         validatePayload('poalim-securities-transactions', { Account: { Execution: [execution] } }),
-      ).toThrow();
+      ).toThrow(PayloadValidationError);
     },
   );
 
-  it('rejects an unmodelled field rather than passing it through unchecked', () => {
-    expect(() =>
-      validatePayload('poalim-securities-transactions', {
-        Account: { Execution: [{ ...MINIMAL_EXECUTION, SomeNewBankField: 1 }] },
-      }),
-    ).toThrow(/SomeNewBankField/);
-  });
+  it.each(Object.keys(MINIMAL_EXECUTION).filter(field => !REQUIRED_EXECUTION_FIELDS.includes(field)))(
+    'accepts a poalim-securities-transactions execution missing %s',
+    field => {
+      const execution: Record<string, unknown> = { ...MINIMAL_EXECUTION };
+      delete execution[field];
+      // The payment block is checked as a whole: drop it whole
+      if (['PaymentType', 'PaymentDate', 'ExDate'].includes(field)) {
+        delete execution['PaymentType'];
+        delete execution['PaymentDate'];
+        delete execution['ExDate'];
+      }
+      const result = validatePayload('poalim-securities-transactions', {
+        Account: { Execution: [execution] },
+      });
+      expect(result.Account.Execution).toHaveLength(1);
+    },
+  );
 
+  // The scraper reports these against its strict schema; the upload still takes them.
   it.each([
+    ['an unmodelled field', { SomeNewBankField: 1 }],
     [
       'an unknown currency',
       { TradeCurrency: 'פרנק שוויצרי', SettlementCurrency: 'פרנק שוויצרי' },
     ],
     ['an unknown transaction type', { TransactionType: 'העברה' }],
     ['a malformed ISIN', { ISIN: 'US123' }],
-    ['a malformed timestamp', { TradeDate: '2024-01-15' }],
     ['a negative quantity', { NV: -1 }],
-    ['a tax rate expressed as a fraction above 100', { IsraelTaxPercent: 120 }],
     ['a value the bank only ever sends as null', { OrderType: 'LIMIT' }],
     ['a trade type contradicting the transaction type', { TradeType: 'מכירה' }],
-    ['a non-trading trade type on a buy', { TradeType: 'העברה לחובת הפקדון' }],
-    ['payment fields on a plain trade', { PaymentType: 'דיבידנד' }],
     ['a cancelled flag with no cancel date', { IsCancelTransaction: 'כן' }],
-    ['an account number disagreeing with Account', { FinancialAccountNumber: '999999' }],
+  ])('accepts %s', (_label, overrides) => {
+    const result = validatePayload('poalim-securities-transactions', {
+      Account: { Execution: [{ ...MINIMAL_EXECUTION, ...overrides }] },
+    });
+    expect(result.Account.Execution).toHaveLength(1);
+  });
+
+  it.each([
+    ['a timestamp without its time', { TradeDate: '2024-01-15' }],
+    ['a timestamp on no calendar day', { ValueDate: '2024-02-30T00:00:00.0000000+02:00' }],
+    ['a number sent as text', { NV: '10' }],
+    ['a half-filled payment block', { PaymentType: 'דיבידנד', PaymentDate: null }],
+    ['an empty security number', { Security: '' }],
   ])('rejects %s', (_label, overrides) => {
     expect(() =>
       validatePayload('poalim-securities-transactions', {
@@ -535,25 +556,22 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toHaveLength(1);
   });
 
-  it('reports the failing field, the value and the fix', () => {
+  it('reports the failing field', () => {
     try {
       validatePayload('poalim-securities-transactions', {
-        Account: { Execution: [{ ...MINIMAL_EXECUTION, TradeCurrency: 'פרנק שוויצרי' }] },
+        Account: { Execution: [{ ...MINIMAL_EXECUTION, TradeDate: '2024-01-15' }] },
       });
       expect.unreachable('expected the payload to be rejected');
     } catch (error) {
       const { message } = error as PayloadValidationError;
       expect(message).toContain('poalim-securities-transactions');
-      expect(message).toContain('Account.Execution.0.TradeCurrency');
-      expect(message).toContain('"פרנק שוויצרי"');
-      expect(message).toContain('Known values are');
-      // The path already names the field; the message must not repeat it.
-      expect(message).not.toContain('TradeCurrency: TradeCurrency:');
+      expect(message).toContain('TradeDate');
+      expect(message).toContain('not a Poalim timestamp');
     }
   });
 
   it('caps a long issue list instead of dumping every row', () => {
-    const executions = Array.from({ length: 15 }, () => ({ ...MINIMAL_EXECUTION, NV: -1 }));
+    const executions = Array.from({ length: 15 }, () => ({ ...MINIMAL_EXECUTION, NV: '1' }));
     try {
       validatePayload('poalim-securities-transactions', { Account: { Execution: executions } });
       expect.unreachable('expected the payload to be rejected');

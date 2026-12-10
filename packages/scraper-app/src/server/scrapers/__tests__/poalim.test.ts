@@ -778,7 +778,7 @@ describe('scrapePoalim — securities transactions', () => {
     expect(result).toHaveLength(1);
     expect(result[0].securitiesTransactions).toBeNull();
     expect(result[0].securitiesTransactionsWarning).toBe(
-      `Poalim securities transactions could not be fetched for account 600-100000 and were not uploaded: ${error.message}`,
+      `Poalim securities transactions could not be fetched for account 600-100000 and were NOT uploaded: ${error.message}`,
     );
     expect(result[0].ils).not.toBeNull();
   });
@@ -803,19 +803,43 @@ describe('scrapePoalim — securities transactions', () => {
     await expect(run(gone)).rejects.toThrow('has been closed');
   });
 
-  it('skips a response that failed validation, uploading none of it, and goes on', async () => {
-    // An error body comes back as the data, flagged invalid: it must not upload.
+  it('skips a response that could not be read, says it was NOT uploaded, and goes on', async () => {
+    // A mytrade error page, or executions the core cannot vouch for, come back with no data.
     const result = await run({
-      data: { Exception: { '-ExceptionType': 'SomeException' } },
+      data: null,
       isValid: false,
-      errors: 'Poalim mytrade error (SomeException): demo',
+      errors: ['Poalim mytrade error (SomeException): demo'],
     });
 
     expect(result[0].securitiesTransactions).toBeNull();
     expect(result[0].securitiesTransactionsWarning).toBe(
-      'Poalim securities transactions could not be read for account 600-100000 and were not uploaded: Poalim mytrade error (SomeException): demo',
+      "Poalim securities transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (Poalim mytrade error (SomeException): demo). The next scrape fetches them again.",
     );
     expect(result[0].ils).not.toBeNull();
+  });
+
+  it('uploads executions whose shape changed, and joins the changes with the paging note', async () => {
+    const truncated = 'Paging stopped early; a later run fetches the rest.';
+    const result = await run({
+      data: EXECUTIONS,
+      isValid: false,
+      errors: ['Account.Execution[0].TradeType: unrecognized key'],
+      truncated,
+    });
+
+    expect(result[0].securitiesTransactions).toEqual(EXECUTIONS);
+    expect(result[0].securitiesTransactionsWarning).toBe(
+      `Poalim securities transactions changed shape for account 600-100000; the data still uploads: Account.Execution[0].TradeType: unrecognized key; ${truncated}`,
+    );
+  });
+
+  it('skips data the payload check refuses, saying it was NOT uploaded', async () => {
+    const result = await run({ data: { Exception: { '-ExceptionType': 'Demo' } }, isValid: null });
+
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesTransactionsWarning).toMatch(
+      /^Poalim securities transactions could not be read for account 600-100000 and were NOT uploaded: /,
+    );
   });
 
   it('uploads a truncated window, saying so', async () => {

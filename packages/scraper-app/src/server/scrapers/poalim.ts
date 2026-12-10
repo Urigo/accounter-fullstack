@@ -563,13 +563,13 @@ export async function scrapePoalim(
         } catch (error) {
           if (isBrowserGone(error)) throw error;
           const message = error instanceof Error ? error.message : String(error);
-          securitiesTransactionsWarning = `Poalim securities transactions could not be fetched for account ${accountId} and were not uploaded: ${message}`;
+          securitiesTransactionsWarning = `Poalim securities transactions could not be fetched for account ${accountId} and were NOT uploaded: ${message}`;
         }
-        if (securitiesTransactionsResult?.isValid === false) {
-          // Unlike the securities info, this response has no core tier: an invalid one carries no
-          // data that can be trusted (an error body comes back as the data), so nothing uploads.
-          securitiesTransactionsWarning = `Poalim securities transactions could not be read for account ${accountId} and were not uploaded: ${describeValidationError(securitiesTransactionsResult.errors)}`;
-        } else if (securitiesTransactionsResult) {
+        if (securitiesTransactionsResult) {
+          // Two tiers, like the other statements: when the fields we use are intact the data
+          // uploads and the change is reported; a response with no usable data (an error page,
+          // an unreadable execution) comes back with no data, and nothing uploads.
+          let payloadWarning: string | undefined;
           if (securitiesTransactionsResult.data) {
             try {
               securitiesTransactions = validatePayload(
@@ -577,14 +577,16 @@ export async function scrapePoalim(
                 securitiesTransactionsResult.data,
               );
             } catch (error) {
-              securitiesTransactionsWarning = `Poalim securities transactions could not be read for account ${accountId} and were not uploaded: ${error instanceof Error ? error.message : String(error)}`;
+              payloadWarning = `Poalim securities transactions could not be read for account ${accountId} and were NOT uploaded: ${error instanceof Error ? error.message : String(error)}`;
             }
           }
-          // Paging stopped with the bank's cursor still open: what came back is real and
-          // still worth uploading, but it is not the whole window, so say so.
-          if (securitiesTransactions) {
-            securitiesTransactionsWarning = securitiesTransactionsResult.truncated;
-          }
+          securitiesTransactionsWarning = joinWarnings(
+            payloadWarning ??
+              validationWarning('securities transactions', accountId, securitiesTransactionsResult),
+            // Paging stopped with the bank's cursor still open: what came back is real and
+            // still worth uploading, but it is not the whole window, so say so.
+            securitiesTransactions ? securitiesTransactionsResult.truncated : undefined,
+          );
         }
       }
 

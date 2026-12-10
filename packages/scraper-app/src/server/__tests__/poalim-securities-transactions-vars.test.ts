@@ -241,6 +241,32 @@ describe('poalimSecuritiesTransactionsVars', () => {
     expect(rows(vars)[0]?.isJumbo).toBe(false);
   });
 
+  it('maps an execution with only the fields the server requires, the rest as null', () => {
+    const vars = poalimSecuritiesTransactionsVars(
+      payload([
+        {
+          Security: buy.Security,
+          TradeDate: buy.TradeDate,
+          TradeType: buy.TradeType,
+          TransactionType: buy.TransactionType,
+        },
+      ]),
+      bankAccount,
+    );
+    expect(rows(vars)[0]).toMatchObject({
+      security: buy.Security,
+      tradeDate: buy.TradeDate,
+      tradeType: buy.TradeType,
+      transactionType: buy.TransactionType,
+      valueDate: null,
+      nv: null,
+      isin: null,
+      isJumbo: null,
+      netValueNis: null,
+      isCancelTransaction: null,
+    });
+  });
+
   it('returns an empty list for a portfolio with no activity', () => {
     const vars = poalimSecuritiesTransactionsVars(payload([]), bankAccount);
     expect(rows(vars)).toEqual([]);

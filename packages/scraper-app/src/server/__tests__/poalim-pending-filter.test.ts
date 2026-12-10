@@ -532,7 +532,7 @@ describe('Poalim pending transaction filter', () => {
 
     it('ends the step, after its warning, when the executions were skipped', async () => {
       const skipped =
-        'Poalim securities transactions could not be fetched for account 600-123456 and were not uploaded: mytrade did not start';
+        'Poalim securities transactions could not be fetched for account 600-123456 and were NOT uploaded: mytrade did not start';
       const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, {
         securitiesTransactions: null,
         securitiesTransactionsWarning: skipped,
