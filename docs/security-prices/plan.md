@@ -141,9 +141,9 @@ split.
   booking as the one day-over-day change of the close closest to 1 ÷ the ratio, and within 10% of
   it. Each split is searched in its own window only, and a change counts only when the close it is
   measured from is at most 7 calendar days earlier and no more than 28 days before the booking. A
-  tie, or a drop on the booking day itself, gives no E. Every real price dated from E up to the
-  booking is multiplied by the ratio. If no E is found, prices and values on those 14 days are
-  unconfirmed.
+  tie (two drops whose distances to 1 ÷ the ratio differ by less than 1% of it), or a drop on the
+  booking day itself, gives no E. Every real price dated from E up to the booking is multiplied by
+  the ratio. If no E is found, prices and values on those 14 days are unconfirmed.
 - **Foreign:** after a split, a stored `HISTORY` price is either on the bank's **split-adjusted
   basis** (the real price divided by the ratio) or real. `LAST_KNOWN` prices are always real. For a
   split matched to a restatement (below), E is the day after the restatement's `last_changed_date`,
@@ -199,12 +199,21 @@ split.
   - **An unresolved split:** a booking that looks like a split but gives no whole multiple (a
     3-for-2, a bonus issue), accounts that disagree on the ratio, one account booking twice within
     30 days, or a ratio nothing validates. It is not applied, and nothing about it is confirmed: for
-    a Tel Aviv security, prices in the 14 days before the booking are unconfirmed; for a foreign or
-    unknown-market one, every price before the booking is; and every value at a date before an
-    account's booking is.
-  - **A split under another key of the same business,** such as a dual listing, makes values that
-    use a price from a different key unconfirmed before that booking, as for a key of unknown
-    market.
+    a Tel Aviv security, prices in the 14 days before the booking are of unknown side; for a foreign
+    or unknown-market one, every price before the booking is. A value before an account's booking is
+    unconfirmed when its price is on the other side of the split or of unknown side, or while the
+    account's units mix both bases (a trade between the split and its booking).
+  - **A rejected split still claims its restatement.** A restatement that could relate to a rejected
+    split booked after its `last_changed_date`, and before the first split of the run it would
+    otherwise match, is left unmatched, so it stays unexplained. A later split of the same ratio
+    cannot take it over after a gap in scraping.
+  - **A split under another key of the same business,** such as a dual listing, is the same event
+    when its ratio is within 2% of a resolved split of the key the price comes from and its first
+    booking is within 14 days of that split's. Its bookings then join that split, and each account
+    crosses it on its own booking date. An account that booked under both keys on different dates
+    crosses it on the later date, and its units are uncertain from the earlier one, since they mix
+    both bases in between. Any other split under another key makes values that use a price from a
+    different key unconfirmed before that booking, as for a key of unknown market.
 - **Effective date: the date the bank booked it,** a few days after the split took effect. That is
   deliberate. The quantity derived from executions also changes only on the booking date, so between
   the two dates the pre-split quantity meets a price multiplied back to the pre-split basis: for a
@@ -251,18 +260,20 @@ split.
 The account view, which the scraper already downloads, lists every holding with the bank's units,
 price, value, value in shekels and average cost.
 
-- **`poalim_security_balances`:** one row per account, security and day, from the last scrape of the
-  day. The upload carries each account's full list, so a holding sold during the day disappears from
-  that day, and an account sold down to nothing clears it. An older or replayed upload never
-  overwrites or deletes what a newer scrape stored.
+- **`poalim_security_balances`:** one row per account, security, sub-account and day, from the last
+  scrape of the day. The upload carries each account's full list. A holding a later scrape of the
+  same day leaves out keeps its row with zero units and values and its start-of-day units, and is
+  marked as not listed, with its scrape time moved to the latest scrape that left it out. A later
+  scrape that lists it again marks it listed. An older or replayed upload never overwrites what a
+  newer scrape stored.
 - **Reconciliation:** each security position shows, per account, the bank's latest figures next to
   the units derived from executions on that date, and whether they match. The bank's start-of-day
   units are compared with executions from before that day, so executions of the same day that aren't
   ingested yet don't show as mismatches. A holding the bank no longer lists shows as zero, so it
-  doesn't keep matching its last row before the sale. It has no start-of-day units, since its row is
-  gone, so its zero is compared with executions up to and including the scrape date. A same-day sale
-  whose execution isn't ingested yet then shows as a mismatch until it is, which is true: the
-  execution is missing.
+  doesn't keep matching its last row before the sale. Its zero is compared with executions up to and
+  including the scrape date. A same-day sale whose execution isn't ingested yet then shows as a
+  mismatch until it is, which is true: the execution is missing. Accounts are matched by owner as
+  well as by bank, branch and number, and a holding's price comes from the rows still listed.
 - **Why:** quantity is derived from executions alone, so a missing or misread execution record makes
   it silently wrong. The bank's own units are the only automatic check. The snapshot also records
   the bank's value of each holding on every scrape date, including holdings with no price history.
