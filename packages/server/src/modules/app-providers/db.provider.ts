@@ -94,6 +94,19 @@ export class DBProvider {
   }
 
   /**
+   * Whether the role the pool connects as skips row-level security: a superuser or a `BYPASSRLS`
+   * role. For such a role Postgres ignores every tenant-isolation policy, `FORCE` or not, so each
+   * request sees every tenant's rows whatever business scope it sets. Production connects as a
+   * role that does not; the dev database and the tests connect as `postgres`, which does.
+   */
+  public async connectedRoleBypassesRls(): Promise<boolean> {
+    const result = await this.pool.query<{ bypasses: boolean }>(
+      `SELECT rolsuper OR rolbypassrls AS bypasses FROM pg_roles WHERE rolname = current_user`,
+    );
+    return result.rows[0]?.bypasses === true;
+  }
+
+  /**
    * Gracefully shut down the database connection pool.
    * Should be called during application termination (SIGTERM/SIGINT).
    */
