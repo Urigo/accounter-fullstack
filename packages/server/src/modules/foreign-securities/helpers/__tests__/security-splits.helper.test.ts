@@ -263,10 +263,18 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
       timeZone: ZONE,
     });
 
+  /** A stored HISTORY price; written early in the year unless the test says otherwise */
   const history = (
     date: TimelessDateString,
     basisRestatementId: string | null = null,
-  ): AdjustablePrice => ({ securityKey: KEY, date, source: 'HISTORY', basisRestatementId });
+    fetchedAt = '2026-01-01T00:00:00Z',
+  ): AdjustablePrice => ({
+    securityKey: KEY,
+    date,
+    source: 'HISTORY',
+    fetchedAt: new Date(fetchedAt),
+    basisRestatementId,
+  });
 
   const factorOf = (keyPlan: KeySplitAdjustments, price: AdjustablePrice) =>
     adjustStoredPrice(keyPlan, price).splitFactor;
@@ -383,26 +391,57 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     const correction = restatement('fix', '2026-06-12T00:00:00Z', 0.97, '2026-06-04');
     const keyPlan = plan([SPLIT], [correction], LATER_SCRAPE);
 
-    expect(keyPlan.splits[0].restatement).toBeNull();
-    // the split is confirmed by the later scrape, and a price written under the correction is
-    // adjusted like any other
-    expect(factorOf(keyPlan, history('2026-05-01', 'fix'))).toBe(2);
+    expect(keyPlan.splits[0]).toMatchObject({ restatement: null, confirmed: true });
+    // the split is confirmed by the later scrape; a price written under no restatement, or under
+    // the correction since the booking, is adjusted
+    expect(factorOf(keyPlan, history('2026-05-01'))).toBe(2);
+    expect(factorOf(keyPlan, history('2026-05-01', 'fix', '2026-06-12T00:00:00Z'))).toBe(2);
   });
 
-  it('matches a ratio within 1%, not beyond', () => {
+  it('an unmatched split: a price written under some restatement before the booking is real', () => {
+    const correction = restatement('fix', '2026-03-12T00:00:00Z', 0.97, '2026-03-04');
+    const keyPlan = plan([SPLIT], [correction], LATER_SCRAPE);
+
+    expect(keyPlan.splits[0]).toMatchObject({ restatement: null, confirmed: true });
+    expect(adjustStoredPrice(keyPlan, history('2026-05-01', 'fix', '2026-06-09T12:00:00Z'))).toEqual({
+      splitFactor: 1,
+      confirmed: true,
+    });
+    // written on the booking date or after, it is on the adjusted basis
+    expect(factorOf(keyPlan, history('2026-05-01', 'fix', '2026-06-10T00:00:00Z'))).toBe(2);
+  });
+
+  it('matches a ratio within 2%, not beyond', () => {
     const matchOf = (impliedRatio: number | null) =>
       plan([SPLIT], [restatement('r1', '2026-06-12T00:00:00Z', impliedRatio, '2026-06-04')], null)
         .splits[0].restatement;
 
-    expect(matchOf(0.504)).not.toBeNull();
-    expect(matchOf(0.506)).toBeNull();
+    expect(matchOf(0.509)).not.toBeNull();
+    expect(matchOf(0.511)).toBeNull();
     expect(matchOf(null)).toBeNull();
   });
 
-  it('matches only splits booked after the last changed date', () => {
-    const tooLate = restatement('r1', '2026-06-12T00:00:00Z', 0.5, '2026-06-10');
+  it('a rewrite after the booking leaves the split unconfirmed, even after a later scrape', () => {
+    const late = restatement('r1', '2026-06-20T00:00:00Z', 0.5, '2026-06-12');
+    const keyPlan = plan([SPLIT], [late], LATER_SCRAPE);
 
-    expect(plan([SPLIT], [tooLate], LATER_SCRAPE).splits[0].restatement).toBeNull();
+    expect(keyPlan.splits[0]).toMatchObject({ restatement: null, confirmed: false });
+    expect(adjustStoredPrice(keyPlan, history('2026-05-01', 'r1', LATER_SCRAPE))).toEqual({
+      splitFactor: 1,
+      confirmed: false,
+    });
+    // a last changed date on the booking date itself is late too
+    const onBooking = restatement('r1', '2026-06-20T00:00:00Z', 0.5, '2026-06-10');
+    expect(plan([SPLIT], [onBooking], LATER_SCRAPE).splits[0].confirmed).toBe(false);
+  });
+
+  it('a split the bank did not rewrite blocks the run: the restatement matches nothing', () => {
+    const notRewritten = split('2026-03-10', 2);
+    const rewritten = split('2026-05-10', 3);
+    const thirds = restatement('r1', '2026-06-01T00:00:00Z', 1 / 3, '2026-03-04');
+    const keyPlan = plan([notRewritten, rewritten], [thirds], LATER_SCRAPE);
+
+    expect(keyPlan.splits.map(adjustment => adjustment.restatement)).toEqual([null, null]);
   });
 
   it('never multiplies a last known price', () => {
