@@ -83,3 +83,29 @@ describe('isBlockedIp (resolved-address check)', () => {
     expect(isBlockedIp('::ffff:8.8.8.8')).toBe(false);
   });
 });
+
+describe('fetchInternalLink (status for the email log)', () => {
+  it('reports INVALID_URL for a pattern that is not a URL', async () => {
+    const { fetchInternalLink } = await import('../link-fetcher.js');
+    await expect(fetchInternalLink('<a href="https://x.example/a">x</a>', 'not a url')).resolves
+      .toEqual({ documents: [], status: 'INVALID_URL' });
+  });
+
+  it('reports NOT_FOUND when no link in the body matches the pattern', async () => {
+    const { fetchInternalLink } = await import('../link-fetcher.js');
+    const body = '<a href="https://vendor.example/new/doc/1">Download</a>';
+    await expect(fetchInternalLink(body, 'https://vendor.example/old/doc')).resolves.toEqual({
+      documents: [],
+      status: 'NOT_FOUND',
+    });
+  });
+
+  it('reports BLOCKED for a matching link on a local host, without fetching it', async () => {
+    const { fetchInternalLink } = await import('../link-fetcher.js');
+    const body = '<a href="http://localhost/doc/1">Download</a>';
+    await expect(fetchInternalLink(body, 'http://localhost/doc')).resolves.toEqual({
+      documents: [],
+      status: 'BLOCKED',
+    });
+  });
+});

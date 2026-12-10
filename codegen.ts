@@ -149,6 +149,8 @@ const config: CodegenConfig = {
           DynamicReportSnapshotMeta:
             '../modules/reports/types.js#IGetSnapshotsMetaByOwnerIdsResult',
           DynamicReportThread: '../modules/reports/types.js#IGetThreadsByTemplateResult',
+          EmailIngestionLogEntry:
+            '../modules/email-ingestion/types.js#IListEmailIngestionLogResult',
           EmailIngestionSenderTagRule:
             '../modules/email-ingestion/types.js#IGetSenderTagRulesResult',
           ExchangeRateGap: '../modules/ledger/types.js#ExchangeRateGapProto',
