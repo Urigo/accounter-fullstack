@@ -122,8 +122,9 @@ export type SecurityPriceApplyRequest = {
 /**
  * Checks the restatements to apply, and returns one request per key and all their prices.
  *
- * Refused: a key listed twice, a price whose key is not the key of its restatement, and a
- * restatement with no HISTORY price, since applying it would only delete the stored history.
+ * Refused: a key listed twice, a price whose key is not the key of its restatement, a
+ * restatement with no prices, since applying it would only delete the stored history, and any
+ * LAST_KNOWN price: the apply replaces a security's history, so it takes HISTORY closes only.
  * What depends on the stored restatements and prices is checked by {@link planSecurityPriceApply},
  * under the lock.
  */
@@ -148,10 +149,15 @@ export function validatePoalimSecurityPriceRestatements(
           `The restatement of security ${securityKey} holds a price of security ${price.securityKey}`,
         );
       }
+      if (price.source !== 'HISTORY') {
+        throw badInput(
+          `The restatement of security ${securityKey} holds a ${price.source} price for ${price.date}: an apply takes HISTORY closes only`,
+        );
+      }
     }
-    if (!restatement.prices.some(price => price.source === 'HISTORY')) {
+    if (restatement.prices.length === 0) {
       throw badInput(
-        `The restatement of security ${securityKey} has no HISTORY prices: applying it would only delete its history`,
+        `The restatement of security ${securityKey} has no prices: applying it would only delete its history`,
       );
     }
     prices.push(...restatement.prices);
@@ -243,7 +249,9 @@ function toNewRestatement(
  * - A LAST_KNOWN price never replaces a HISTORY close: unchanged.
  * - The stored price sent again with the same value and source: unchanged, and confirmed (its
  *   `fetched_at` moves, its basis stays).
- * - A HISTORY close with the stored close but other currency details: updated.
+ * - A HISTORY close with the stored close but other currency details: updated. The row is
+ *   written again, so it moves to the security's newest restatement. That is harmless: the close
+ *   is the same on both bases, so no price changes meaning.
  * - A HISTORY close that differs from the stored HISTORY close (any decimal difference): never
  *   written here, and left out of the counts. What it means depends on the basis the stored close
  *   was written under:
@@ -403,6 +411,7 @@ export function planSecurityPriceApply(params: {
     plan.closeRestatementIds.push(
       ...recorded
         .slice(0, basedOnIndex + 1)
+        // A guard: an apply closes every open one, so none before the newest is applied yet.
         .filter(record => record.open)
         .map(record => record.id),
     );
@@ -491,9 +500,10 @@ export function ownerHistoryStartOf(
  * The day a key's full price history is needed from, whatever is stored.
  *
  * - A key whose first executions start its holding: its first trade date.
- * - Otherwise the key was held before its executions show it (only listed in the portfolio, or
- *   first seen being sold, transferred out or paying out): the day the owner's ingested
- *   executions start, or failing that, the first time the portfolio listed the key.
+ * - Otherwise the key was held before its executions show it (only listed in the portfolio,
+ *   only known from its stored prices, or first seen being sold, transferred out or paying out):
+ *   the day the owner's ingested executions start, or failing that, the first time the portfolio
+ *   listed the key.
  */
 export function fullHistoryStartOf(
   fact: SecurityPriceTargetFacts,
@@ -507,8 +517,8 @@ export function fullHistoryStartOf(
 
 /**
  * The date to fetch a restated security's full history from, so an apply replaces all of it: the
- * earlier of its oldest stored HISTORY close and the start of its full history. A key the owner
- * never traded or listed has no facts: the owner's history start, or failing that, the oldest
+ * earlier of its oldest stored HISTORY close and the start of its full history. A restated key
+ * always has facts, since the facts cover every key with stored prices; without them, the oldest
  * changed date.
  */
 export function restatementFetchFromOf(params: {
@@ -517,8 +527,13 @@ export function restatementFetchFromOf(params: {
   firstChangedDate: TimelessDateString;
 }): TimelessDateString {
   const { fact, ownerHistoryStart, firstChangedDate } = params;
-  const fullHistoryStart = fact ? fullHistoryStartOf(fact, ownerHistoryStart) : ownerHistoryStart;
-  return minTimelessDate(fact?.earliestHistoryDate ?? null, fullHistoryStart) ?? firstChangedDate;
+  if (!fact) {
+    return firstChangedDate;
+  }
+  return (
+    minTimelessDate(fact.earliestHistoryDate, fullHistoryStartOf(fact, ownerHistoryStart)) ??
+    firstChangedDate
+  );
 }
 
 /**

@@ -253,7 +253,7 @@ export default gql`
     securityKey: String!
     " The newest restatement of the security the user was offered, which must be open. Refused if the security has a newer one by now: the bank rewrote its history again, so fetch it again "
     basedOnRestatementId: UUID!
-    " The security's full history, with at least one history close and none starting after its oldest stored close. Every price must be of this security "
+    " The security's full history: history closes only (a last known price is refused), at least one, starting no later than its oldest stored close. Every price must be of this security "
     prices: [PoalimSecurityPriceInput!]!
   }
 
@@ -1093,7 +1093,7 @@ export default gql`
       accounts: [ScraperAccountInput!]!
     ): ScraperAccountsSetUp! @requiresAuth @requiresRole(role: "scraper")
 
-    " The securities the scraper should fetch market prices for, each with the day to fetch from: every security the business ever traded or held at Bank Hapoalim "
+    " The securities the scraper should fetch market prices for, each with the day to fetch from: every security the business ever traded, held or stored prices of at Bank Hapoalim "
     poalimSecurityPriceTargets: [PoalimSecurityPriceTarget!]!
       @requiresAuth
       @requiresRole(role: "scraper")
@@ -1134,7 +1134,7 @@ export default gql`
       prices: [PoalimSecurityPriceInput!]!
     ): PoalimSecurityPriceUploadResult! @requiresRole(role: "scraper")
 
-    " Applies restatements the user approved from an upload's pendingRestatements: deletes each security's stored history closes and writes the given prices, keeps its last known prices where no new history close has their date, and closes its open restatements up to the one the apply is based on "
+    " Applies restatements the user approved from an upload's pendingRestatements: deletes each security's stored history closes and writes the given ones, keeps its last known prices where no new history close has their date, and closes its open restatements up to the one the apply is based on "
     applyPoalimSecurityPriceRestatements(
       restatements: [PoalimSecurityPriceRestatementInput!]!
     ): PoalimSecurityPricesApplyResult! @requiresRole(role: "scraper")
