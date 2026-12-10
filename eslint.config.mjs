@@ -433,6 +433,43 @@ export default [
     },
   },
   {
+    // The form 973 domain core is pure TypeScript: types, calculators, rules and the form layout,
+    // with no database, dependency injection or GraphQL. The server module maps its data onto it.
+    // Keeping it free of providers is what makes it unit-testable without a database and reusable
+    // by later stages. `report-973/domain/__tests__/purity.test.ts` checks the same from the
+    // source text, since ESLint does not lint `__tests__`.
+    files: ['packages/server/src/modules/report-973/domain/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'graphql-modules',
+              message:
+                'The form 973 domain is pure: no dependency injection. Inject providers in the module and pass plain data in.',
+            },
+            {
+              name: 'pg',
+              message: 'The form 973 domain is pure: no database access. Pass plain data in.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['@pgtyped/*'],
+              message: 'The form 973 domain is pure: no database access or generated SQL types.',
+            },
+            {
+              group: ['**/providers', '**/providers/**', '**/*.provider', '**/*.provider.js'],
+              message:
+                'The form 973 domain must not import providers: the module calls the domain, never the reverse.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: [
       // Exempt global/auth providers that need direct DB access for RLS bypass to function
       'packages/server/src/modules/auth/providers/auth-context.provider.ts',

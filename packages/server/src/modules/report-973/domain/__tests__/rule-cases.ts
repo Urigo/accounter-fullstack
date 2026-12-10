@@ -1,0 +1,204 @@
+import {
+  buildPartA,
+  buildPartE,
+  buildPartF,
+  FORM_LAYOUT_2021_10,
+  reconcilePartFTotal,
+  regimeIssues,
+  resolveFormLayout,
+  checkOverrides,
+  validatePartF,
+  type Form973DevelopmentArea,
+  type Form973Issue,
+  type Form973RegimeFamily,
+  type PartAInput,
+  type PartFAmounts,
+  type PartFInput,
+  type RuleId,
+} from '../index.js';
+import { partAInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
+
+/**
+ * One scenario per outcome of a rule: `pass` returns the issues of input that satisfies the rule
+ * (none of them may carry the rule's ID), `fail` the issues of input that breaks it (at least one
+ * must). Typed per `RuleId`, so adding a rule to `RULES` fails the type check until it has cases.
+ */
+export interface RuleCase {
+  pass: () => readonly Form973Issue[];
+  fail: () => readonly Form973Issue[];
+}
+
+const partA = (overrides: Partial<PartAInput>) => buildPartA(partAInput(overrides)).issues;
+const partE = (rows: Parameters<typeof partEInput>[0]) => buildPartE(partEInput(rows)).issues;
+const partF = (overrides: Partial<PartFInput>) => buildPartF(partFInput(overrides)).issues;
+const validateF = (
+  amounts: PartFAmounts,
+  regimes: Form973RegimeFamily[] = [PFE],
+  area: Form973DevelopmentArea | null = 'OTHER',
+) =>
+  validatePartF(amounts, { regimes, area: { area } });
+
+const identity = partAInput().identity;
+
+export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
+  '973.version.unknownYear': {
+    pass: () => resolveFormLayout(2024).issues,
+    fail: () => resolveFormLayout(2010).issues,
+  },
+  '973.regime.noneActive': {
+    pass: () => regimeIssues([PFE]),
+    fail: () => regimeIssues([]),
+  },
+  '973.override.unknownCell': {
+    pass: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'A.companyName': 'שם אחר' }).issues,
+    fail: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'A.noSuchCell': 1 }).issues,
+  },
+  '973.override.invalidValue': {
+    pass: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'E.r31.baseline': 5 }).issues,
+    fail: () => checkOverrides(FORM_LAYOUT_2021_10.cells, { 'E.r31.baseline': 'מעל 75' }).issues,
+    // Also: A.taxYear overrides and non-ISO dates (see overrides-and-declaration.test.ts).
+  },
+  '973.partA.identityMissing': {
+    pass: () => partA({}),
+    fail: () => partA({ identity: { ...identity, companyName: '  ' } }),
+  },
+  '973.partA.fileNumberFormat': {
+    pass: () => partA({}),
+    fail: () => partA({ identity: { ...identity, fileNumber: '12345' } }),
+  },
+  '973.partA.areaUnanswered': {
+    pass: () => partA({}),
+    fail: () => partA({ area: { area: null } }),
+  },
+  '973.partA.distributedShareInvalid': {
+    pass: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }),
+    fail: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 150 } }),
+  },
+  '973.partA.distributedShareDegenerate': {
+    pass: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }),
+    fail: () => partA({ area: { area: 'DISTRIBUTED', areaAShare: 100 } }),
+  },
+  '973.partA.competitiveUnanswered': {
+    pass: () => partA({ competitive: { direct901a: true, directOverride: null, indirect: null } }),
+    fail: () =>
+      partA({ competitive: { direct901a: null, directOverride: null, indirect: null } }),
+  },
+  '973.partA.competitiveBothTicked': {
+    pass: () => partA({ competitive: { direct901a: true, directOverride: null, indirect: false } }),
+    fail: () => partA({ competitive: { direct901a: true, directOverride: null, indirect: true } }),
+  },
+  '973.partA.competitiveNotMet': {
+    pass: () => partA({ competitive: { direct901a: false, directOverride: null, indirect: true } }),
+    fail: () =>
+      partA({ competitive: { direct901a: false, directOverride: null, indirect: null } }),
+  },
+  '973.partA.approvalAuthorityMissing': {
+    pass: () => partA({ approval: { status: 'RECEIVED', authority: 'TAX_AUTHORITY' } }),
+    fail: () => partA({ approval: { status: 'RECEIVED', authority: null } }),
+  },
+  '973.partA.spteGroupRevenueMissing': {
+    pass: () => partA({ regimes: [SPTE], groupRevenueBillions: 12 }),
+    fail: () => partA({ regimes: [SPTE], groupRevenueBillions: null }),
+  },
+  '973.partA.spteGroupRevenueThreshold': {
+    pass: () => partA({ regimes: [SPTE], groupRevenueBillions: 10 }),
+    fail: () => partA({ regimes: [SPTE], groupRevenueBillions: 9.9 }),
+  },
+  '973.partA.regulation10AfterTransition': {
+    pass: () => partA({ taxYear: 2021, regulation10Applied: true }),
+    fail: () => partA({ taxYear: 2022, regulation10Applied: true }),
+  },
+  '973.partA.regulation10Unanswered': {
+    pass: () => partA({ taxYear: 2021, regulation10Applied: false }),
+    fail: () => partA({ taxYear: 2021, regulation10Applied: null }),
+  },
+  '973.partE.valueMissing': {
+    pass: () => partE({}),
+    fail: () => partE({ 31: { baselineYear1: 10, baselineYear2: null, taxYear: 20 } }),
+  },
+  '973.partE.negativeValue': {
+    pass: () => partE({}),
+    fail: () => partE({ 31: { baselineYear1: 10, baselineYear2: 12, taxYear: -1 } }),
+  },
+  '973.partE.zeroBaseline': {
+    pass: () => partE({}),
+    fail: () => partE({ 33: { baselineYear1: 0, baselineYear2: 0, taxYear: 2_000_000 } }),
+  },
+  '973.partE.groupBelowIsrael': {
+    pass: () => partE({}),
+    fail: () => partE({ 32: { baselineYear1: 15, baselineYear2: 17, taxYear: 10 } }),
+  },
+  '973.partF.disallowedCell': {
+    pass: () => validateF({ 38: { corp: 100 } }),
+    fail: () => validateF({ 37: { c5: 100 } }, [PTE]),
+  },
+  '973.partF.rowNotApplicable': {
+    pass: () => validateF({ 35: { c12: 100 } }, [PTE]),
+    fail: () => validateF({ 35: { c12: 100 } }, [PFE]),
+  },
+  '973.partF.specialRateWithoutSpte': {
+    pass: () => validateF({ 35: { c6: 100 } }, [SPTE]),
+    fail: () => validateF({ 35: { c6: 100 } }, [PTE]),
+  },
+  '973.partF.areaMismatch': {
+    pass: () => validateF({ 36: { c16: 100 } }, [PFE], 'OTHER'),
+    fail: () => validateF({ 36: { c16: 100 } }, [PFE], 'AREA_A'),
+  },
+  '973.partF.areaUnknown': {
+    pass: () => validateF({ 36: { c16: 100 } }, [PFE], 'OTHER'),
+    fail: () => validateF({ 36: { c16: 100 } }, [PFE], null),
+  },
+  '973.partF.rateRegimeMismatch': {
+    pass: () => validateF({ 36: { c5: 100 } }, [SPFE], 'AREA_A'),
+    fail: () => validateF({ 36: { c5: 100 } }, [PFE], 'AREA_A'),
+  },
+  '973.partF.distributedShareMissing': {
+    pass: () => partF({ area: { area: 'DISTRIBUTED', areaAShare: 40 } }),
+    fail: () => partF({ area: { area: 'DISTRIBUTED', areaAShare: null } }),
+  },
+  '973.partF.lossYear': {
+    pass: () => partF({}),
+    fail: () => partF({ taxableIncomeAmount: -5000 }),
+  },
+  '973.partF.defaultAssumesAllPreferred': {
+    pass: () => partF({ taxableIncomeAmount: 0 }),
+    fail: () => partF({}),
+  },
+  '973.partF.noRateColumn': {
+    pass: () => partF({}),
+    fail: () => partF({ statutoryRates: { areaA: 7.5, other: null } }),
+  },
+  '973.partF.technologyRowsPending': {
+    pass: () => partF({}),
+    fail: () => partF({ regimes: [PTE] }),
+  },
+  '973.partF.reconciliationSkipped': {
+    pass: () =>
+      reconcilePartFTotal({
+        partFTotal: 1_100_000,
+        taxableIncomeAmount: 1_000_000,
+        specialTaxableIncomeAmount: 100_000,
+      }).issues,
+    fail: () =>
+      reconcilePartFTotal({
+        partFTotal: 100_000,
+        taxableIncomeAmount: -5000,
+        specialTaxableIncomeAmount: 100_000,
+        skipReason: 'LOSS_YEAR',
+      }).issues,
+  },
+  '973.partF.totalMismatch': {
+    pass: () =>
+      reconcilePartFTotal({
+        partFTotal: 1_100_000,
+        taxableIncomeAmount: 1_000_000,
+        specialTaxableIncomeAmount: 100_000,
+      }).issues,
+    fail: () =>
+      reconcilePartFTotal({
+        partFTotal: 1_000_000,
+        taxableIncomeAmount: 1_000_000,
+        specialTaxableIncomeAmount: 100_000,
+      }).issues,
+  },
+};
