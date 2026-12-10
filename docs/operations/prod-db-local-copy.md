@@ -198,12 +198,21 @@ POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=accounter_local_app \
   network can send it requests: keep the bypass off, and run a copy only on a network you trust.
 - **`OTEL_ENABLED=0`.** With tracing on, the server sends traces of the copy's requests to whatever
   collector your `.env` names, which may be a shared one.
-- **Migrations.** If the script shows that your branch has newer migrations than the copy, run
-  `migration:run` with the same inline settings. `accounter_local_app` owns the schema, so it can
-  apply them, and what they create is its own. If a migration needs a superuser (such as
-  `CREATE EXTENSION`), run it as `postgres` instead, then `yarn db:fetch-prod lockdown <name>` to
-  hand what it created over. With `ENFORCE_LOCAL_DB=1` set (see the root `README.md`)
-  `migration:run` refuses anything but a local host.
+- **Migrations.** If the script shows that your branch has newer migrations than the copy, apply
+  them with:
+
+  ```sh
+  yarn db:fetch-prod migrate accounter_prod_20261202_1309
+  ```
+
+  Do not run `migration:run` as `accounter_local_app`; it fails. The migrator starts with
+  `CREATE SCHEMA IF NOT EXISTS`, which needs `CREATE` on the database. And
+  `FORCE ROW LEVEL SECURITY` holds the tables' owner to the policies too, so a migration that reads
+  or writes tenant rows (a backfill, a data fix) is refused without a business context. `migrate`
+  runs the migrations as `postgres`, with the connection inline so no `.env` can point them
+  elsewhere, then locks the copy down again: what they created is handed to `accounter_local_app`,
+  and both checks run again (see [Tenant isolation](#tenant-isolation)).
+
 - **Tests do not use the copy.** DB-backed tests always run against their own `accounter_test`.
 - **Seeds refuse it.** `yarn seed:staging-demo` refuses any database whose name carries `prod`, so
   it cannot wipe a copy.
@@ -235,7 +244,8 @@ the app connects as, and the objects belong to, roles that RLS applies to:
   `accounter_local_app` is refused a read without a business context. The fetch stops, and the copy
   is dropped, if either check fails.
 
-Copies fetched before this step, and copies you migrated as `postgres`, can be locked down in place:
+`yarn db:fetch-prod migrate` locks the copy down again after migrating it. Copies fetched before
+this step, and copies you changed as `postgres` some other way, can be locked down in place:
 
 ```sh
 yarn db:fetch-prod lockdown accounter_prod_20261202_1309
@@ -274,6 +284,7 @@ Some admin work needs to see every tenant, such as finding your user to change i
 yarn db:fetch-prod list                                  # name and size of each copy
 yarn db:fetch-prod drop accounter_prod_20261202_1309     # drop one
 yarn db:fetch-prod lockdown accounter_prod_20261202_1309 # enforce tenant isolation on one
+yarn db:fetch-prod migrate accounter_prod_20261202_1309  # apply new migrations, then lock down
 ```
 
 `drop` only accepts names of the form `accounter_prod_YYYYMMDD_HHMM`, so it cannot drop the dev

@@ -10,8 +10,10 @@
 #   scripts/fetch-prod-db.sh --keep-dump     # same, but keep the dump files afterwards
 #   scripts/fetch-prod-db.sh list            # list local prod copies
 #   scripts/fetch-prod-db.sh drop <name>     # drop one local prod copy
-#   scripts/fetch-prod-db.sh lockdown <name> # make a copy enforce tenant isolation again (after
-#                                            # migrating it as postgres, or for an older copy)
+#   scripts/fetch-prod-db.sh migrate <name>  # apply the repo's migrations to a copy (as postgres),
+#                                            # then lock it down again
+#   scripts/fetch-prod-db.sh lockdown <name> # make a copy enforce tenant isolation (a copy fetched
+#                                            # before lockdown existed, or migrated by hand)
 #
 # Required environment (never put these in a file inside the repo):
 #   PROD_DUMP_HOST   production server host
@@ -126,14 +128,57 @@ lockdown_copy() {
   info "Tenant isolation is enforced for $APP_ROLE"
 }
 
+assert_copy_exists() {
+  local container="$1" name="$2"
+  [[ -n "$(local_psql "$container" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$name'")" ]] \
+    || die "no local database named $name (see: yarn db:fetch-prod list)"
+}
+
 cmd_lockdown() {
   local name="${1:-}"
   [[ "$name" =~ $COPY_NAME_PATTERN ]] || die "refusing to lock down '$name': only accounter_prod_YYYYMMDD_HHMM copies"
   local container
   container="$(local_db_container)"
-  [[ -n "$(local_psql "$container" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$name'")" ]] \
-    || die "no local database named $name (see: yarn db:fetch-prod list)"
+  assert_copy_exists "$container" "$name"
   lockdown_copy "$container" "$name"
+}
+
+# Apply the repo's migrations to a copy, then lock it down again.
+#
+# They run as postgres, not APP_ROLE. FORCE ROW LEVEL SECURITY holds the tables' owner to the
+# policies too, so a migration that reads or writes tenant rows (a backfill, a data fix) is refused
+# without a business context, and some need a superuser (CREATE EXTENSION). Production migrates as a
+# role that RLS does not apply to, for the same reason. The lockdown afterwards hands APP_ROLE what
+# the migrations created and checks the copy again.
+#
+# The connection is passed inline, so no .env can point the migrations elsewhere (dotenv never
+# overrides a variable that is already set).
+migrate_copy() {
+  local container="$1" name="$2"
+  local port
+  port="$(docker port "$container" 5432/tcp | head -n 1)"
+  port="${port##*:}"
+  [[ "$port" =~ ^[0-9]+$ ]] || die "could not tell which local port the db container publishes"
+
+  info "Migrating $name as postgres"
+  (
+    cd "$REPO_ROOT"
+    POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$port" POSTGRES_DB="$name" \
+      POSTGRES_USER=postgres POSTGRES_PASSWORD=postgres POSTGRES_SSL=0 ENFORCE_LOCAL_DB=1 \
+      yarn workspace @accounter-helper/migrations migration:run
+  ) || die "migrating $name failed; it is left as the failed migration left it (run lockdown before serving it)"
+
+  lockdown_copy "$container" "$name"
+}
+
+cmd_migrate() {
+  local name="${1:-}"
+  [[ "$name" =~ $COPY_NAME_PATTERN ]] || die "refusing to migrate '$name': only accounter_prod_YYYYMMDD_HHMM copies"
+  local container
+  container="$(local_db_container)"
+  assert_loopback_only "$container"
+  assert_copy_exists "$container" "$name"
+  migrate_copy "$container" "$name"
 }
 
 cmd_drop() {
@@ -318,6 +363,11 @@ tracing -- see the guide's "Use a copy"):
   yarn server:dev
 
 Connected as postgres, a superuser, the server skips row-level security and sees every tenant.
+
+If your branch has newer migrations than the copy (compare above), apply them with the script, not
+as $APP_ROLE, which row-level security stops from changing tenant rows:
+
+  yarn db:fetch-prod migrate $copy_name
 EOF
 }
 
@@ -325,6 +375,7 @@ case "${1:-}" in
   list) cmd_list ;;
   drop) cmd_drop "${2:-}" ;;
   lockdown) cmd_lockdown "${2:-}" ;;
+  migrate) cmd_migrate "${2:-}" ;;
   --keep-dump) cmd_fetch 1 ;;
   "") cmd_fetch 0 ;;
   -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;
