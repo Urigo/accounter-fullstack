@@ -1,0 +1,228 @@
+# Bank Hapoalim "mytrade" API: securities prices
+
+What the bank's trading API gives us for valuing securities, and how it behaves. The API is
+undocumented. Everything here was learned from the bank's own trading web app, in December 2026, by
+calling its endpoints from a logged-in session and comparing the answers across securities of every
+kind. The bank can change any of it without notice; the scraper's zod schemas are strict so that a
+change shows up as a validation failure rather than as wrong numbers.
+
+All keys, prices and quantities below are made-up demo values.
+
+## Access
+
+- The trading app is served at `/mytrade/app`. Its API lives under
+  `/ServerServices/mytrade/api/v2/json2/` (the scraper builds this as
+  `${apiSiteUrl}/mytrade/api/v2/json2/`).
+- The API only answers a tab running the trading app: it needs the session headers the app mints
+  when it boots (`session`, `csession`) plus the site's XSRF token and cookies. The scraper opens a
+  sibling tab, boots the app and captures the session before calling (`withMytradeSession` in
+  `packages/modern-poalim-scraper/src/scrapers/hapoalim.ts`).
+- `market/*` endpoints are `GET`. `account/view` is `POST` and answers `415 Unsupported Media Type`
+  unless the request carries `Content-Type: application/json`.
+- Dates in query strings are `DDMMYYYY`.
+- Failures come back in the body with a success status, in one of two shapes:
+  `{ messageCode: 0, severity: 'E' }` or `{ Exception: { '-ExceptionType', Message } }`. An expired
+  session is `-ExceptionType: 'InvalidSessionException'`. A `204` means no data.
+- Keys prefixed with `-` (`-Key`, `-AsOfDate`) are artifacts of the bank's XML-to-JSON conversion.
+
+### Security keys
+
+Every security has a numeric key, the bank's own security number. For Tel Aviv securities it is the
+exchange's security number; foreign securities get bank-assigned numbers. The key is the only stable
+identifier: the symbol the bank shows can differ between the trading app and the transaction
+records, and can change over time for the same key. Store and join by key, never by symbol.
+
+## `market/history`: daily closes
+
+```
+GET market/history?key=99000001&fromDate=01112026&toDate=30112026
+```
+
+```json
+{
+  "History": {
+    "-AsOfDate": "2026-12-01T10:00:00.0000000+02:00",
+    "-Key": "99000001",
+    "-LastDayBaseRate": 101.5,
+    "-LastDayLockRate": 102,
+    "-FirstDayBaseRate": 100,
+    "-FirstDayLockRate": 100.5,
+    "-AverageNIS": 1000,
+    "-AverageTurnover": 5000,
+    "-Yield": 1.5,
+    "-StandardDeviation": 0.8,
+    "Entry": [
+      {
+        "Date": "2026-11-02T00:00:00.0000000-05:00",
+        "OrgLockRate": 100.5,
+        "LockRate": 100.5,
+        "ExMultiplier": 1,
+        "ExDelta": 0,
+        "BaseRate": 100,
+        "OpeningRate": 100.2,
+        "DailyHigh": 101,
+        "DailyLow": 99.8,
+        "Turnover": 5000,
+        "...": "22 numeric fields in all"
+      }
+    ]
+  }
+}
+```
+
+### Behaviour
+
+- **No paging and no cap.** One request returns the whole range; a range of many years came back in
+  one response. The scraper makes one request per security, with no date windows.
+- **Only completed trading days.** Today's unfinished day is not included, for Tel Aviv or foreign
+  securities, even mid-session.
+- **An empty range** (a weekend, a holiday, or a security with no exchange history) has **no `Entry`
+  key at all**, and the header numbers are 0. The schema normalises it to `[]`.
+- **A single day** came back as a one-item array; the schema still wraps a lone object defensively.
+- **`Date`** is ISO with an offset, at `T00:00:00` or `T00:00:01`. Its date part is the exchange's
+  own trading date: take it as written, don't convert time zones.
+- **Every security has its own calendar.** Tel Aviv traded Sunday to Thursday until the end of 2025
+  and Monday to Friday from 2026; US securities skip US holidays; funds have their own gaps.
+  Consumers must look up "the last price on or before a date", never "the price on a date".
+- **Prices can arrive late.** Some securities' latest price can lag a day behind others. The scraper
+  re-fetches the last seven stored days on every run.
+
+### Fields
+
+| Field                                  | Meaning                                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `OrgLockRate`                          | The close. **This is the price we store.** See "Corporate actions" for when it is adjusted. |
+| `LockRate`                             | `OrgLockRate × ExMultiplier`: the close adjusted backwards for later corporate actions.     |
+| `ExMultiplier`                         | The cumulative adjustment factor from that day to today. 1 when nothing was adjusted.       |
+| `ExDelta`                              | Always 0 in every capture.                                                                  |
+| `BaseRate`                             | The previous day's close, on the adjusted basis.                                            |
+| `OpeningRate`, `DailyHigh`, `DailyLow` | The day's range.                                                                            |
+| `Turnover`, `DailyNIS`                 | Units traded, and value traded in shekels.                                                  |
+| `CloseRate`                            | Equal to `OrgLockRate` for shares, but 0 for indexes and funds. Don't use it.               |
+| `AvgRate`                              | A constant 1000 for foreign securities. Don't use it.                                       |
+
+### Which securities have history
+
+| Has history                             | Always empty                                                |
+| --------------------------------------- | ----------------------------------------------------------- |
+| Tel Aviv shares, ETFs and indexes       | Foreign bonds (traded off-exchange)                         |
+| Mutual funds traded through Tel Aviv    | Non-traded funds, including ones that publish a daily price |
+| Foreign exchange-listed shares and ETFs | Private series funds                                        |
+|                                         | Delisted securities                                         |
+
+The trading app's own price chart calls this same endpoint, so for the empty group there is no other
+history source at the bank: only the last known price (below), from the first scrape onward.
+
+## Corporate actions
+
+### Dividends
+
+- **Tel Aviv:** `OrgLockRate` is the real traded close. At each ex-dividend date `ExMultiplier`
+  steps up towards 1, and `LockRate` is adjusted backwards. Storing `OrgLockRate` keeps the real
+  price.
+- **Foreign:** no adjustment seen. `ExMultiplier` stayed 1 and `LockRate` equalled `OrgLockRate` for
+  a whole year that included dividends.
+
+### Splits
+
+- **Tel Aviv: the real price is kept.** Across a reverse split, `OrgLockRate` jumps by the split
+  ratio on the first day of trading on the new basis, and `ExMultiplier` changes by the same ratio
+  (for a 1-for-N split, by a factor of N). `Turnover` is not adjusted.
+- **Foreign: the whole history is rewritten in place.** After a split, every past `OrgLockRate` is
+  divided by the ratio, `ExMultiplier` stays 1, and nothing marks the split day: its `BaseRate` is
+  the adjusted previous close, so the series is smooth. The only traces are side effects (adjusted
+  prices carry more decimal places; volumes before the split are multiplied), too unreliable to
+  detect a split from.
+- **How the split reaches the account.** The bank books a forward split as an extra execution: a
+  transfer into the account (`העברה לזכות הפקדון`) under corporate events (`תשלומים ואירועי חברה`),
+  at price 0, for the new units: held × (ratio − 1). It is booked a few trading days after the split
+  takes effect. The account view's average cost (`AveragePrice`) is adjusted by the bank.
+
+## `market/table/page`: last known price, currency and divider
+
+```
+GET market/table/page?securities=99000001,99000002&fields=LastKnownRate,LastKnownRateDate,CurrencyDivider,CurrencyCode,ItemType
+```
+
+```json
+{
+  "Table": {
+    "-AsOfDate": "2026-12-01T10:00:00.0000000+02:00",
+    "-Total": 2,
+    "Security": [
+      {
+        "-Key": "99000001",
+        "LastKnownRate": 102,
+        "LastKnownRateDate": "2026-11-30T00:00:00.0000000+02:00",
+        "CurrencyDivider": 1,
+        "CurrencyCode": "USD",
+        "ItemType": "Equity"
+      },
+      { "-Key": "99000002" }
+    ]
+  }
+}
+```
+
+- Only the fields asked for come back. The web app asks for many more (yield, duration, order
+  limits) in the same request.
+- **A delisted or unknown key** returns only `-Key`. An index has no divider or currency. Every
+  field is optional.
+- **`LastKnownRateDate`** can be today with an intraday time, for a security trading now. It is not
+  a close.
+- **`ItemType`** was `"Equity"` for bonds as well. It can't be used to classify.
+- **Batch size:** the web app sends many keys in one request. The scraper uses 50.
+- **Funds with late prices:** non-traded and private funds can show a month-end price weeks after
+  the month ended. That is their normal publishing cycle, not a stale feed.
+- **Retired keys:** private funds may issue new keys over time and retire old ones. A retired key
+  simply stops getting prices.
+
+## `account/view`: the bank's own holdings
+
+```
+POST account/view?account=<branch>-<account>&fields=...
+```
+
+The scraper already calls this for each securities account (`getSecuritiesInfo`). Besides
+`View.Meta.Security` (reference data per security), the response has `View.Account`: account totals,
+plus `AccountPosition.Balance[]`, one row per holding.
+
+| Field                   | Meaning                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `EquityNumber`          | The security key.                                                             |
+| `OnlineNV`, `MorningNV` | Units held now, and at the start of the day. Can be fractional.               |
+| `LastRate`, `BaseRate`  | The current price and the previous close, in the security's price units.      |
+| `OnlineVL`              | The value in the security's currency.                                         |
+| `OnlineNisVL`           | The same value in shekels, at the bank's own exchange rate.                   |
+| `AveragePrice`          | The bank's average cost per unit, adjusted for splits (`IsAdjustedAvgPrice`). |
+| `AveragePriceVL`        | The bank's total cost.                                                        |
+| `CurrencyCode`          | The security's currency.                                                      |
+| `Source`                | `TA` for a Tel Aviv security, `FN` for a foreign one.                         |
+| `DelayInMin`            | The quote's delay.                                                            |
+
+- The `Online*` and `Last*` figures move during the trading day.
+- The price here has no date of its own. For a fund it can be weeks old; its date is the market
+  table's `LastKnownRateDate`.
+
+## The currency divider and the value formula
+
+A price is in the security's _price units_, which are not always its currency's main unit:
+
+| `CurrencyDivider` | Price is in                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| 1                 | The currency's main unit: dollars, euros, and so on.                                                  |
+| 100               | Agorot (Tel Aviv shares), cents (some funds), pence (London funds), or percent of face value (bonds). |
+
+For every kind of security the bank's own value matches:
+
+```
+value = units × price ÷ CurrencyDivider
+```
+
+This matched the bank's `OnlineVL` for every kind of security checked. History prices are in the
+same units as `LastKnownRate`. A bond's value is its clean price: it excludes accrued interest.
+
+## Not used: intraday bars
+
+`market/history/intraday?key=…&fromDate=…&toDate=…&reduceBy=MIN5&index=0` returns 5-minute bars for
+the last day or two. Its last bar differs from the official close, so it isn't a price source.
