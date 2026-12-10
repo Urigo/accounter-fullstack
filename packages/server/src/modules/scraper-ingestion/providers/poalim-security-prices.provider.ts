@@ -46,16 +46,27 @@ import type {
   IUpsertPoalimSecurityPricesQuery,
 } from '../types.js';
 
-/** Rows per statement: seven parameters each in the upsert, well under the protocol limit. */
+/** Rows per statement: nine parameters each in the upsert, well under the protocol limit. */
 const CHUNK_SIZE = 1000;
 
 /**
  * Serialises the price uploads and applies of one owner for the rest of the transaction. Row
  * locks cannot do it: an upload decides on rows that may not exist yet, so two concurrent uploads
  * of the same key and date would both see nothing, miscount, and miss a rewrite between them.
+ *
+ * Returns the time the lock was taken. Every timestamp a mutation writes (`fetched_at` and the
+ * detection and apply times) is that value, not `now()`: `now()` is the start of the
+ * transaction, taken before the lock, so a transaction that began first but got the lock second
+ * would record its restatement as older than one recorded before it. Taken under a per-owner lock,
+ * the lock time only grows. As text, so no microsecond is lost on the way back to the database.
+ * MATERIALIZED makes the lock run before the clock is read.
  */
 const lockPoalimSecurityPricesOfOwner = sql<ILockPoalimSecurityPricesOfOwnerQuery>`
-  SELECT pg_advisory_xact_lock(hashtext('poalim_security_prices:' || $ownerId!::text)) AS locked;
+  WITH owner_lock AS MATERIALIZED (
+    SELECT pg_advisory_xact_lock(hashtext('poalim_security_prices:' || $ownerId!::text))
+  )
+  SELECT clock_timestamp()::text AS locked_at
+  FROM owner_lock;
 `;
 
 const getPoalimSecurityPricesByKeysAndDates = sql<IGetPoalimSecurityPricesByKeysAndDatesQuery>`
@@ -110,7 +121,8 @@ const upsertPoalimSecurityPrices = sql<IUpsertPoalimSecurityPricesQuery>`
     currency_code,
     currency_divider,
     source,
-    basis_restatement_id
+    basis_restatement_id,
+    fetched_at
   )
   VALUES $$prices(
     ownerId,
@@ -120,7 +132,8 @@ const upsertPoalimSecurityPrices = sql<IUpsertPoalimSecurityPricesQuery>`
     currencyCode,
     currencyDivider,
     source,
-    basisRestatementId
+    basisRestatementId,
+    fetchedAt
   )
   ON CONFLICT (owner_id, security_key, price_date) DO UPDATE
   SET
@@ -129,7 +142,7 @@ const upsertPoalimSecurityPrices = sql<IUpsertPoalimSecurityPricesQuery>`
     currency_divider = EXCLUDED.currency_divider,
     source = EXCLUDED.source,
     basis_restatement_id = EXCLUDED.basis_restatement_id,
-    fetched_at = now(),
+    fetched_at = EXCLUDED.fetched_at,
     updated_at = now()
   WHERE NOT (
     accounter_schema.poalim_security_prices.source = 'HISTORY'
@@ -146,7 +159,7 @@ const upsertPoalimSecurityPrices = sql<IUpsertPoalimSecurityPricesQuery>`
  */
 const confirmPoalimSecurityPrices = sql<IConfirmPoalimSecurityPricesQuery>`
   UPDATE accounter_schema.poalim_security_prices p
-  SET fetched_at = now()
+  SET fetched_at = $lockedAt!::timestamptz
   FROM unnest($securityKeys::text[], $priceDates::date[]) AS u(security_key, price_date)
   WHERE p.owner_id = $ownerId!
     AND p.security_key = u.security_key
@@ -161,7 +174,9 @@ const insertPoalimSecurityPriceRestatements = sql<IInsertPoalimSecurityPriceRest
     last_changed_date,
     changed_count,
     implied_ratio,
-    changes
+    changes,
+    first_detected_at,
+    last_detected_at
   )
   VALUES $$restatements(
     ownerId,
@@ -170,7 +185,9 @@ const insertPoalimSecurityPriceRestatements = sql<IInsertPoalimSecurityPriceRest
     lastChangedDate,
     changedCount,
     impliedRatio,
-    changes
+    changes,
+    firstDetectedAt,
+    lastDetectedAt
   )
   RETURNING id, security_key;
 `;
@@ -178,7 +195,7 @@ const insertPoalimSecurityPriceRestatements = sql<IInsertPoalimSecurityPriceRest
 /** Open restatements detected again: only their last detection time moves. */
 const markPoalimSecurityPriceRestatementsRedetected = sql<IMarkPoalimSecurityPriceRestatementsRedetectedQuery>`
   UPDATE accounter_schema.poalim_security_price_restatements
-  SET last_detected_at = now(), updated_at = now()
+  SET last_detected_at = $lockedAt!::timestamptz, updated_at = now()
   WHERE owner_id = $ownerId!
     AND applied_at IS NULL
     AND security_key = ANY($securityKeys!)
@@ -222,7 +239,7 @@ const getPoalimSecurityPriceRestatementsByKeys = sql<IGetPoalimSecurityPriceRest
 
 const closeOpenPoalimSecurityPriceRestatements = sql<ICloseOpenPoalimSecurityPriceRestatementsQuery>`
   UPDATE accounter_schema.poalim_security_price_restatements
-  SET applied_at = now(), updated_at = now()
+  SET applied_at = $lockedAt!::timestamptz, updated_at = now()
   WHERE owner_id = $ownerId!
     AND applied_at IS NULL
     AND id = ANY($ids!)
@@ -230,8 +247,10 @@ const closeOpenPoalimSecurityPriceRestatements = sql<ICloseOpenPoalimSecurityPri
 `;
 
 /**
- * One row per security key of the owner, from its executions and from the portfolio listing,
- * with the dates the targets are planned from. Dates come back as text so no time zone touches
+ * One row per security key of the owner, from its executions, the portfolio listing and its
+ * stored prices, with the dates the targets are planned from. A key known only from its stored
+ * prices is kept, so its prices go on being refreshed and a restatement of it is offered from its
+ * oldest stored close. Dates come back as text so no time zone touches
  * them.
  */
 const getPoalimSecurityPriceTargetFacts = sql<IGetPoalimSecurityPriceTargetFactsQuery>`
@@ -242,6 +261,10 @@ const getPoalimSecurityPriceTargetFacts = sql<IGetPoalimSecurityPriceTargetFacts
     UNION
     SELECT security_key
     FROM accounter_schema.poalim_securities
+    WHERE owner_id = $ownerId!
+    UNION
+    SELECT security_key
+    FROM accounter_schema.poalim_security_prices
     WHERE owner_id = $ownerId!
   ),
   first_trades AS (
@@ -362,8 +385,8 @@ export class PoalimSecurityPricesProvider {
    * - Returns every open restatement of the owner, not only those this upload found: after a
    *   skip, later uploads compare with prices written after the rewrite and find nothing.
    *
-   * The prices and the restatements are written in one transaction, so a price written by the
-   * upload that detected a restatement carries the same `now()` as its detection.
+   * Every timestamp it writes is the time the owner lock was taken, so a price written by the
+   * upload that detected a restatement carries its detection time as `fetched_at`.
    */
   async uploadPoalimSecurityPrices(
     prices: readonly PoalimSecurityPriceInput[],
@@ -373,7 +396,7 @@ export class PoalimSecurityPricesProvider {
     const securityKeys = [...new Set(rows.map(row => row.securityKey))];
 
     return this.db.transaction(async client => {
-      await lockPoalimSecurityPricesOfOwner.run({ ownerId }, client);
+      const lockedAt = await this.lockOwner(ownerId, client);
 
       const stored = await this.getStoredPricesByKeysAndDates(ownerId, rows, client);
       const newestRestatementIds = await this.getNewestRestatementIds(
@@ -385,20 +408,27 @@ export class PoalimSecurityPricesProvider {
 
       if (plan.redetectedSecurityKeys.length > 0) {
         await markPoalimSecurityPriceRestatementsRedetected.run(
-          { ownerId, securityKeys: plan.redetectedSecurityKeys },
+          { ownerId, securityKeys: plan.redetectedSecurityKeys, lockedAt },
           client,
         );
       }
-      for (const created of await this.insertRestatements(ownerId, plan.newRestatements, client)) {
-        newestRestatementIds.set(created.securityKey, created.id);
+      const created = await this.insertRestatements(
+        ownerId,
+        plan.newRestatements,
+        lockedAt,
+        client,
+      );
+      for (const restatement of created) {
+        newestRestatementIds.set(restatement.securityKey, restatement.id);
       }
-      await this.upsertPrices(ownerId, plan.writes, newestRestatementIds, client);
+      await this.upsertPrices(ownerId, plan.writes, newestRestatementIds, lockedAt, client);
       for (const batch of chunk(plan.confirmed, CHUNK_SIZE)) {
         await confirmPoalimSecurityPrices.run(
           {
             ownerId,
             securityKeys: batch.map(row => row.securityKey),
             priceDates: batch.map(row => row.priceDate),
+            lockedAt,
           },
           client,
         );
@@ -416,11 +446,11 @@ export class PoalimSecurityPricesProvider {
   /**
    * Applies restatements the user approved, in one transaction, under the same lock as uploads.
    *
-   * For each key, every stored HISTORY close is deleted and the given prices are written, tagged
+   * For each key, every stored HISTORY close is deleted and the given closes are written, tagged
    * with the restatement the apply is based on; its LAST_KNOWN prices are kept, except where a
-   * given HISTORY close has the same date. Its open restatements up to and including that one are
+   * given close has the same date. Its open restatements up to and including that one are
    * then closed. Refused: a key listed twice, a price of another key, a key with no HISTORY
-   * prices, a restatement that is not an open one of its key, a key with a newer restatement than
+   * prices or with a LAST_KNOWN price, a restatement that is not an open one of its key, a key with a newer restatement than
    * the one the apply is based on, and a history starting after the oldest stored close.
    */
   async applyPoalimSecurityPriceRestatements(
@@ -435,7 +465,7 @@ export class PoalimSecurityPricesProvider {
     const securityKeys = requests.map(request => request.securityKey);
 
     return this.db.transaction(async client => {
-      await lockPoalimSecurityPricesOfOwner.run({ ownerId }, client);
+      const lockedAt = await this.lockOwner(ownerId, client);
 
       // Read under the lock, so no upload or other apply records or closes one meanwhile.
       const recorded = (
@@ -451,9 +481,9 @@ export class PoalimSecurityPricesProvider {
       const plan = planSecurityPriceApply({ requests, rows, recorded, stored });
 
       await deletePoalimSecurityPriceHistoryByKeys.run({ ownerId, securityKeys }, client);
-      await this.upsertPrices(ownerId, plan.writes, plan.basisRestatementIds, client);
+      await this.upsertPrices(ownerId, plan.writes, plan.basisRestatementIds, lockedAt, client);
       await closeOpenPoalimSecurityPriceRestatements.run(
-        { ownerId, ids: plan.closeRestatementIds },
+        { ownerId, ids: plan.closeRestatementIds, lockedAt },
         client,
       );
 
@@ -464,6 +494,15 @@ export class PoalimSecurityPricesProvider {
         removed: plan.removed,
       };
     });
+  }
+
+  /** Takes the owner's lock, and returns the time it was taken, as text. */
+  private async lockOwner(ownerId: string, client: PoolClient): Promise<string> {
+    const [lock] = await lockPoalimSecurityPricesOfOwner.run({ ownerId }, client);
+    if (!lock?.locked_at) {
+      throw new Error('The owner lock of Poalim security prices returned no time');
+    }
+    return lock.locked_at;
   }
 
   /** The newest restatement of each key that has one, open or applied. */
@@ -503,11 +542,15 @@ export class PoalimSecurityPricesProvider {
     return stored;
   }
 
-  /** Writes the rows, each under the newest restatement of its security, if it has one. */
+  /**
+   * Writes the rows, each under the newest restatement of its security, if it has one, and
+   * fetched at the lock time.
+   */
   private async upsertPrices(
     ownerId: string,
     rows: readonly SecurityPriceRow[],
     newestRestatementIds: ReadonlyMap<string, string>,
+    lockedAt: string,
     client: PoolClient,
   ): Promise<void> {
     for (const batch of chunk(rows, CHUNK_SIZE)) {
@@ -522,6 +565,7 @@ export class PoalimSecurityPricesProvider {
             currencyDivider: row.currencyDivider,
             source: row.source,
             basisRestatementId: newestRestatementIds.get(row.securityKey) ?? null,
+            fetchedAt: lockedAt,
           })),
         },
         client,
@@ -529,10 +573,11 @@ export class PoalimSecurityPricesProvider {
     }
   }
 
-  /** Records new rewrites, and returns the id of each by its security. */
+  /** Records new rewrites, detected at the lock time, and returns the id of each by its security. */
   private async insertRestatements(
     ownerId: string,
     restatements: readonly NewSecurityPriceRestatement[],
+    lockedAt: string,
     client: PoolClient,
   ): Promise<{ id: string; securityKey: string }[]> {
     if (restatements.length === 0) {
@@ -549,6 +594,8 @@ export class PoalimSecurityPricesProvider {
           impliedRatio: restatement.impliedRatio,
           // As text: node-postgres would send a JS array as a Postgres array, not as JSON.
           changes: JSON.stringify(restatement.changes),
+          firstDetectedAt: lockedAt,
+          lastDetectedAt: lockedAt,
         })),
       },
       client,
@@ -605,7 +652,8 @@ export class PoalimSecurityPricesProvider {
   /**
    * The securities the scraper should fetch prices for, and the date to fetch each from.
    *
-   * Deliberately broad: every key the owner ever traded or held, sold ones included. That costs
+   * Deliberately broad: every key the owner ever traded, held or stored prices of, sold ones
+   * included. That costs
    * one bank request per key per run. Narrowing it to what the bank reports as held waits for a
    * stored holdings snapshot.
    */
