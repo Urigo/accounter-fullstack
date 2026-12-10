@@ -53,7 +53,7 @@ import {
   type HapoalimILSTransactions,
 } from '../zod-schemas/hapoalim-ils-checking-transactions-schema.js';
 import {
-  HapoalimSecuritiesInfoSchema,
+  validateSecuritiesInfo,
   type HapoalimSecuritiesInfo,
 } from '../zod-schemas/hapoalim-securities-info-schema.js';
 import {
@@ -953,8 +953,23 @@ export async function hapoalim(
       return { data: await getDepositsFunction, isValid: null };
     },
     /**
-     * Static securities reference info from the "mytrade" portfolio app.
-     * Live balances and open orders in the same response are ignored.
+     * Static securities reference info from the "mytrade" portfolio app (`View.Meta`), and the
+     * account's holdings (`View.Account.AccountPosition.Balance`). Open orders in the same
+     * response are ignored.
+     *
+     * Validated in two tiers, like `getSecurityPrices` (see `HapoalimSecurityPricesResult`):
+     * `isValid` is the strict verdict and `errors` lists every issue as a readable line, but
+     * `data` is returned whenever the core schema passes, so a new field, or a changed field that
+     * is not used, does not cost the response. `View.Account` is a unit of its own: when its
+     * holdings cannot be read (a renamed `AccountPosition` or `Balance` key included), `data`
+     * still carries `View.Meta`, with `View.Account: null`, never a partial or empty list. An
+     * empty portfolio is an empty `Balance` list. `data` is null when a used field of `View.Meta`
+     * is missing or of another type, and for an error body. See `HapoalimSecuritiesInfo` and
+     * `validateSecuritiesInfo`.
+     *
+     * All of this holds only with `validateSchema: true`. Without it, `data` is the body exactly
+     * as the bank sent it (`isValid: null`), typed as `HapoalimSecuritiesInfo` but unchecked:
+     * `View.Account` is whatever came, and an empty account is not normalised.
      *
      * For the activity inside the portfolio see `getSecuritiesTransactions`.
      *
@@ -970,7 +985,7 @@ export async function hapoalim(
     }): Promise<{
       data: HapoalimSecuritiesInfo | null;
       isValid: boolean | null;
-      errors?: unknown;
+      errors?: string[] | null;
     }> => {
       const tradeAccountNumber = `${account.branchNumber}-${account.accountNumber}`;
       const fields = [
@@ -1007,15 +1022,10 @@ export async function hapoalim(
 
       const error = describeMytradeError(data);
       if (error) {
-        return { data, errors: error, isValid: false };
+        return { data: null, errors: [error], isValid: false };
       }
 
-      const validation = HapoalimSecuritiesInfoSchema.safeParse(data);
-      return {
-        data: validation.data ?? null,
-        isValid: validation.success,
-        errors: validation.success ? null : validation.error.issues,
-      };
+      return validateSecuritiesInfo(data);
     },
     /**
      * Executed activity inside the securities portfolio — buys, sells, dividend

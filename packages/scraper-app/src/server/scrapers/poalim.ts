@@ -86,6 +86,22 @@ function describeValidationError(errors: unknown): string {
   }
 }
 
+/**
+ * Whether an error means the browser, its context or the Poalim page is gone, so that every later
+ * step of the scrape would fail the same way: Playwright's `TargetClosedError` (and its message,
+ * for errors rethrown as plain ones), and the scraper's own "browser was closed by close()". Any
+ * other error is one fetch's failure.
+ */
+function isBrowserGone(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    error.name === 'TargetClosedError' ||
+    /Target page, context or browser has been closed|browser was closed by close\(\)/.test(
+      error.message,
+    )
+  );
+}
+
 /** Local-calendar YYYYMMDD as a number, comparable with the bank's `executingDate`. */
 function toYyyymmdd(date: Date): number {
   return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
@@ -110,6 +126,7 @@ export async function scrapePoalim(
     transferOrdersWarning?: string;
     transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
     securitiesInfo: PoalimSecuritiesInfoPayload | null;
+    securitiesInfoWarning?: string;
     securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
     securitiesTransactionsWarning?: string;
     depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
@@ -224,6 +241,7 @@ export async function scrapePoalim(
       transferOrdersWarning?: string;
       transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
       securitiesInfo: PoalimSecuritiesInfoPayload | null;
+      securitiesInfoWarning?: string;
       securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
       securitiesTransactionsWarning?: string;
       depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
@@ -243,6 +261,7 @@ export async function scrapePoalim(
       let transferOrdersWarning: string | undefined;
       let transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null = null;
       let securitiesInfo: PoalimSecuritiesInfoPayload | null = null;
+      let securitiesInfoWarning: string | undefined;
       let securitiesTransactions: PoalimSecuritiesTransactionsPayload | null = null;
       let securitiesTransactionsWarning: string | undefined;
       let depositTaxEvents: PoalimDepositsTaxEventsPayload | null = null;
@@ -426,18 +445,35 @@ export async function scrapePoalim(
           accountId,
           txnType: 'securitiesInfo',
         });
-        const {
-          data: securitiesInfoData,
-          isValid: securitiesInfoValid,
-          errors: securitiesInfoErrors,
-        } = await scraper.getSecuritiesInfo(accountRef);
-        if (securitiesInfoValid === false) {
-          throw new Error(
-            `Poalim securities info failed schema validation for account ${accountId}: ${describeValidationError(securitiesInfoErrors)}`,
-          );
+        // Securities are opt-in, so they must never cost the account its bank transactions: a
+        // failed fetch (the network, a mytrade session that would not start) is reported and
+        // skipped, and the scrape goes on. Only a browser that is gone stops it, as it would stop
+        // every later step anyway.
+        let securitiesInfoResult: Awaited<ReturnType<typeof scraper.getSecuritiesInfo>> | undefined;
+        try {
+          securitiesInfoResult = await scraper.getSecuritiesInfo(accountRef);
+        } catch (error) {
+          if (isBrowserGone(error)) throw error;
+          const message = error instanceof Error ? error.message : String(error);
+          securitiesInfoWarning = `Poalim securities info could not be fetched for account ${accountId} and was not uploaded: ${message}`;
         }
+        const securitiesInfoData = securitiesInfoResult?.data;
+        const securitiesInfoValid = securitiesInfoResult?.isValid;
+        const securitiesInfoErrors = securitiesInfoResult?.errors;
+        // The scraper returns the data whenever the fields we use are intact, even when the bank
+        // changed something else in the response: that change is reported and the data still
+        // uploads. A response with no usable data is reported and skipped, like a failed fetch.
         if (securitiesInfoData) {
-          securitiesInfo = validatePayload('poalim-securities-info', securitiesInfoData);
+          try {
+            securitiesInfo = validatePayload('poalim-securities-info', securitiesInfoData);
+            if (securitiesInfoValid === false) {
+              securitiesInfoWarning = `Poalim securities info changed shape for account ${accountId}; the data still uploads: ${describeValidationError(securitiesInfoErrors)}`;
+            }
+          } catch (error) {
+            securitiesInfoWarning = `Poalim securities info could not be read for account ${accountId} and was skipped: ${error instanceof Error ? error.message : String(error)}`;
+          }
+        } else if (securitiesInfoValid === false) {
+          securitiesInfoWarning = `Poalim securities info could not be read for account ${accountId} and was skipped: ${describeValidationError(securitiesInfoErrors)}`;
         }
 
         emit({
@@ -524,6 +560,7 @@ export async function scrapePoalim(
         ...(transferOrdersWarning ? { transferOrdersWarning } : {}),
         transferBeneficiaries,
         securitiesInfo,
+        ...(securitiesInfoWarning ? { securitiesInfoWarning } : {}),
         securitiesTransactions,
         ...(securitiesTransactionsWarning ? { securitiesTransactionsWarning } : {}),
         depositTaxEvents,

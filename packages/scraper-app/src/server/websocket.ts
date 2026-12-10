@@ -758,6 +758,15 @@ function buildTask(
             }
 
             const securitiesInfoPayload = accountData.securitiesInfo;
+            if (accountData.securitiesInfoWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'securitiesInfo',
+                message: accountData.securitiesInfoWarning,
+              });
+            }
             if (securitiesInfoPayload) {
               // Static reference rows — no TODAY/FUTURE pending filter applies.
               const securitiesCount = securitiesInfoPayload.View.Meta.Security.length;
@@ -785,6 +794,18 @@ function buildTask(
               allIds.push(...rsec.insertedIds);
               insertedTransactions.push(...(rsec.insertedTransactions ?? []));
               changedTransactions.push(...(rsec.changedTransactions ?? []));
+            } else if (creds.options?.fetchSecurities) {
+              // Fetched, but nothing to upload (an empty response, or one skipped because it could
+              // not be read or fetched): the step still has to end, or its cell keeps showing it as
+              // in progress. An account that does not fetch securities has no such step.
+              emit({
+                type: 'task-account-txns-done',
+                sourceId: src.id,
+                accountId,
+                txnType: 'securitiesInfo',
+                inserted: 0,
+                skipped: 0,
+              });
             }
 
             const securitiesTransactionsPayload = accountData.securitiesTransactions;

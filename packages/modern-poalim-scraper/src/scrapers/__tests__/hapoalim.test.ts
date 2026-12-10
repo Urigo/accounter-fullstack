@@ -1040,6 +1040,98 @@ describe('hapoalim: mytrade securities', () => {
     expect(tab.close).toHaveBeenCalledTimes(1);
   });
 
+  describe('getSecuritiesInfo validation', () => {
+    const meta = { '-AsOfDate': '2026-01-08T18:00:00+02:00', Security: [] };
+    const row = {
+      EquityNumber: '99000001',
+      BaseRate: 100,
+      LastRate: 100,
+      MorningNV: 10,
+      MorningVL: 1000,
+      OnlineNV: 10,
+      OnlineVL: 1000,
+      OnlineNisVL: 4000,
+      AvailableNV: 10,
+      AveragePrice: 90,
+      MorningAveragePrice: 90,
+      AveragePriceVL: 900,
+      IsAdjustedAvgPrice: false,
+      CurrencyCode: 'USD',
+      Source: 'FN',
+      SubAccount: '0',
+      DelayInMin: 0,
+      ProfitLoss: 100,
+      LienNv: 0,
+      LoanNv: 0,
+      Key: null,
+      ExpiryDate: null,
+      ValueDate: null,
+      Product: null,
+      Group: null,
+    };
+    const view = (balance: unknown) => ({
+      View: { Meta: meta, Account: { AccountPosition: { Balance: [balance] } } },
+    });
+
+    it('returns the data of a holding with an unknown field, flagged invalid, naming it', async () => {
+      const raw = view({ ...row, NewField: 1 });
+      const fake = fakePage({ tabs: [fakeTab({ response: raw })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesInfo(account);
+
+      expect(result).toEqual({
+        data: raw,
+        isValid: false,
+        errors: ['View.Account.AccountPosition.Balance[0].NewField: unrecognized key'],
+      });
+    });
+
+    it('returns valid data with no errors for a full holding', async () => {
+      const fake = fakePage({ tabs: [fakeTab({ response: view(row) })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      await expect(scraper.getSecuritiesInfo(account)).resolves.toEqual({
+        data: view(row),
+        isValid: true,
+        errors: null,
+      });
+    });
+
+    it('keeps Meta and nulls View.Account for a holding with a numeric EquityNumber', async () => {
+      const raw = {
+        View: {
+          Meta: meta,
+          Account: { AccountPosition: { Balance: [{ ...row, EquityNumber: 99000001 }] } },
+        },
+      };
+      const fake = fakePage({ tabs: [fakeTab({ response: raw })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesInfo(account);
+
+      expect(result.isValid).toBe(false);
+      expect(result.data).toEqual({ View: { Meta: raw.View.Meta, Account: null } });
+      expect(result.errors).toEqual([
+        'View.Account: the holdings could not be read, so View.Account is null and this response carries no holdings.',
+        'View.Account.AccountPosition.Balance[0].EquityNumber: Invalid input: expected string, received number',
+      ]);
+    });
+
+    it('returns no data for an error body, describing it', async () => {
+      const fake = fakePage({
+        tabs: [fakeTab({ response: { Exception: { '-ExceptionType': 'SomeException', Message: 'demo' } } })],
+      });
+      const scraper = await login(fake, { validateSchema: true });
+
+      await expect(scraper.getSecuritiesInfo(account)).resolves.toEqual({
+        data: null,
+        isValid: false,
+        errors: ['Poalim mytrade error (SomeException): demo'],
+      });
+    });
+  });
+
   it('opens one tab per page of executions, GETs each, and closes each', async () => {
     const first = fakeTab({
       response: { Account: { Execution: [], PageState: 'cursor+/=' } },

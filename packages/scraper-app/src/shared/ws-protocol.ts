@@ -365,9 +365,13 @@ export const TaskAccountTxnsDoneSchema = z.object({
 });
 
 /**
- * A fetch that succeeded but is known to be incomplete — currently only securities
- * executions whose paging stopped with the bank's cursor still open. The rows still
- * upload; this is what tells the operator the window was not fully covered.
+ * A fetch that succeeded but needs the operator's attention: what it fetched still uploads,
+ * but something about it is off. For example, securities executions whose paging stopped with
+ * the bank's cursor still open (the window was not fully covered), a failed or partial fetch of
+ * transfer orders or deposit tax events, or a securities info response whose shape changed in a
+ * field the upload does not use (the issues are listed). It also reports a securities info
+ * response that could not be read at all: that one is skipped, so the account's other data
+ * still uploads, and its step ends as done with nothing inserted.
  */
 export const TaskAccountWarningSchema = z.object({
   type: z.literal('task-account-warning'),
