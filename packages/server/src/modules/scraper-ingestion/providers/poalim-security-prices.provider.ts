@@ -248,10 +248,9 @@ const closeOpenPoalimSecurityPriceRestatements = sql<ICloseOpenPoalimSecurityPri
 
 /**
  * One row per security key of the owner, from its executions, the portfolio listing and its
- * stored prices, with the dates the targets are planned from. A key known only from its stored
- * prices is kept, so its prices go on being refreshed and a restatement of it is offered from its
- * oldest stored close. Dates come back as text so no time zone touches
- * them.
+ * stored prices, with the dates the targets and restatements are planned from. A key known only
+ * from its stored prices is here so a restatement of it is offered from its oldest stored close;
+ * it is not a fetch target. Dates come back as text so no time zone touches them.
  */
 const getPoalimSecurityPriceTargetFacts = sql<IGetPoalimSecurityPriceTargetFactsQuery>`
   WITH keys AS (
@@ -448,10 +447,13 @@ export class PoalimSecurityPricesProvider {
    *
    * For each key, every stored HISTORY close is deleted and the given closes are written, tagged
    * with the restatement the apply is based on; its LAST_KNOWN prices are kept, except where a
-   * given close has the same date. Its open restatements up to and including that one are
-   * then closed. Refused: a key listed twice, a price of another key, a key with no HISTORY
-   * prices or with a LAST_KNOWN price, a restatement that is not an open one of its key, a key with a newer restatement than
-   * the one the apply is based on, and a history starting after the oldest stored close.
+   * given close has the same date. Its open restatements up to and including that one are then
+   * closed.
+   *
+   * Refused: a key listed twice, a price of another key, a key with no prices or with a
+   * LAST_KNOWN price, a restatement that is not an open one of its key, a key with a newer
+   * restatement than the one the apply is based on, and a history starting after the oldest
+   * stored close.
    */
   async applyPoalimSecurityPriceRestatements(
     restatements: readonly PoalimSecurityPriceRestatementInput[],
@@ -652,10 +654,10 @@ export class PoalimSecurityPricesProvider {
   /**
    * The securities the scraper should fetch prices for, and the date to fetch each from.
    *
-   * Deliberately broad: every key the owner ever traded, held or stored prices of, sold ones
-   * included. That costs
+   * Deliberately broad: every key the owner ever traded or held, sold ones included. That costs
    * one bank request per key per run. Narrowing it to what the bank reports as held waits for a
-   * stored holdings snapshot.
+   * stored holdings snapshot. A key known only from its stored prices is not a target: a
+   * restatement of it is fetched from the pending restatements instead.
    */
   async getPoalimSecurityPriceTargets(): Promise<SecurityPriceTarget[]> {
     const ownerId = await this.getOwnerId('list Poalim security price targets');

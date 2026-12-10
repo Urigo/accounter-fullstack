@@ -638,4 +638,13 @@ describe('planSecurityPriceTargets', () => {
   it('leaves out a key with no date at all', () => {
     expect(planSecurityPriceTargets([facts({})])).toEqual([]);
   });
+
+  it('leaves out a key known only from its stored prices', () => {
+    expect(
+      planSecurityPriceTargets([
+        facts({ earliestHistoryDate: '2026-01-05', latestHistoryDate: '2026-01-08' }),
+        facts({ securityKey: KEY_B, firstTradeDate: '2024-03-10', firstDayTradeTypes: ['קניה'] }),
+      ]),
+    ).toEqual([{ securityKey: KEY_B, fetchFrom: '2024-03-10' }]);
+  });
 });

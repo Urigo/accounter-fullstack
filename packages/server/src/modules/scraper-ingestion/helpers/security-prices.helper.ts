@@ -398,6 +398,7 @@ export function planSecurityPriceApply(params: {
     );
     const oldestApplied = minTimelessDate(
       ...params.rows
+        // A guard: validation already refuses any price that is not a HISTORY close.
         .filter(row => row.securityKey === securityKey && row.source === 'HISTORY')
         .map(row => row.priceDate),
     );
@@ -537,13 +538,16 @@ export function restatementFetchFromOf(params: {
 }
 
 /**
- * The date to fetch each key's prices from.
+ * The date to fetch each key's prices from, for every key the owner traded or held.
  *
  * - A key with stored HISTORY closes: the newest one minus {@link HISTORY_OVERLAP_DAYS}. The
  *   overlap catches late-published closes and gives rewrite detection something to compare.
  * - Otherwise: the start of its full history ({@link fullHistoryStartOf}).
  *
- * A key with none of these dates cannot come out of the query, and is left out.
+ * A key known only from its stored prices (no executions, never listed) is left out: fetching
+ * it would cost a bank request every run for a security the owner neither holds nor trades. A
+ * restatement of it is still offered and fetched, from the pending restatements. A key with none
+ * of these dates is left out too.
  */
 export function planSecurityPriceTargets(
   facts: readonly SecurityPriceTargetFacts[],
@@ -552,6 +556,9 @@ export function planSecurityPriceTargets(
 
   const targets: SecurityPriceTarget[] = [];
   for (const fact of facts) {
+    if (fact.firstTradeDate === null && fact.firstSeenDate === null) {
+      continue;
+    }
     const fetchFrom = fact.latestHistoryDate
       ? addDaysToTimelessDate(fact.latestHistoryDate, -HISTORY_OVERLAP_DAYS)
       : fullHistoryStartOf(fact, ownerHistoryStart);

@@ -1093,7 +1093,7 @@ export default gql`
       accounts: [ScraperAccountInput!]!
     ): ScraperAccountsSetUp! @requiresAuth @requiresRole(role: "scraper")
 
-    " The securities the scraper should fetch market prices for, each with the day to fetch from: every security the business ever traded, held or stored prices of at Bank Hapoalim "
+    " The securities the scraper should fetch market prices for, each with the day to fetch from: every security the business ever traded or held at Bank Hapoalim "
     poalimSecurityPriceTargets: [PoalimSecurityPriceTarget!]!
       @requiresAuth
       @requiresRole(role: "scraper")
