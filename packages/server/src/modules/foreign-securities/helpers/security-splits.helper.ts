@@ -111,7 +111,7 @@ export type RejectedSplit = {
   /** The earliest booking */
   date: TimelessDateString;
   /** Each account's own booking */
-  bookings: { accountKey: string; date: TimelessDateString }[];
+  bookings: SplitBooking[];
   reason: RejectedSplitReason;
   executionIds: string[];
 };
@@ -380,7 +380,11 @@ function mergeAccountSplits(accountSplits: AccountSplit[]): SplitDetection {
       detection.rejected.push({
         securityKey: first.securityKey,
         date: first.date,
-        bookings: event.map(split => ({ accountKey: split.accountKey, date: split.date })),
+        bookings: event.map(split => ({
+          accountKey: split.accountKey,
+          date: split.date,
+          unitsUncertainFrom: split.unitsUncertainFrom,
+        })),
         reason,
         executionIds: event.flatMap(split => split.executionIds),
       });
@@ -563,8 +567,11 @@ export type UnresolvedSplit = {
   securityKey: string;
   /** The earliest booking */
   date: TimelessDateString;
-  /** Each account's own booking: until it, that account holds the units before the split */
-  bookings: { accountKey: string; date: TimelessDateString }[];
+  /**
+   * Each account's own booking: until it, that account holds the units before the split, and from
+   * its `unitsUncertainFrom` to it, a mix of both
+   */
+  bookings: SplitBooking[];
   reason: UnresolvedSplitReason;
   /**
    * From when a price before the booking is on no known basis: the start of the
@@ -575,7 +582,7 @@ export type UnresolvedSplit = {
 };
 
 type UnresolvableSplit = Pick<SecuritySplit, 'securityKey' | 'date'> & {
-  bookings: readonly { accountKey: string; date: TimelessDateString }[];
+  bookings: readonly SplitBooking[];
 };
 
 /**
@@ -673,7 +680,11 @@ function settleSplits(params: {
     return {
       securityKey: split.securityKey,
       date: split.date,
-      bookings: split.bookings.map(({ accountKey, date }) => ({ accountKey, date })),
+      bookings: split.bookings.map(({ accountKey, date, unitsUncertainFrom }) => ({
+        accountKey,
+        date,
+        unitsUncertainFrom,
+      })),
       reason: ownKey ? reason : 'OTHER_KEY',
       priceBasisUnknownFrom: unknownFrom(split.date, ownKey),
     };
@@ -1248,10 +1259,7 @@ function isAdjustedFor(
 
 /** The date an account counts a split from: its own booking, or the split's when it booked none */
 function bookingDateOf(
-  split: {
-    date: TimelessDateString;
-    bookings: readonly { accountKey: string; date: TimelessDateString }[];
-  },
+  split: { date: TimelessDateString; bookings: readonly SplitBooking[] },
   accountKey: string | undefined,
 ): TimelessDateString {
   if (accountKey == null) {
@@ -1317,7 +1325,7 @@ function isAfterUnresolvedSplit(split: UnresolvedSplit, price: AdjustablePrice):
  * earlier holding (`SplitBooking.unitsUncertainFrom`)
  */
 function unitsUncertainOn(
-  split: SecuritySplit,
+  split: { bookings: readonly SplitBooking[] },
   accountKey: string,
   valuationDate: TimelessDateString,
 ): boolean {
@@ -1360,7 +1368,8 @@ export type SplitAdjustmentResult = { splitFactor: number; confirmed: boolean };
  * what an unexplained rewrite changed (see `unexplainedRestatements`), and wherever an unresolved
  * split (`unresolvedSplits`: a rejected one, one whose ratio is not confirmed, one booked under
  * another key) lies between the price and the units: the price's side of it is not known, or is
- * not the side the account's units are on at the valuation date. Such a split never changes the
+ * not the side the account's units are on at the valuation date, or the units mix both sides
+ * (`SplitBooking.unitsUncertainFrom`, as for a resolved split). Such a split never changes the
  * factor.
  */
 export function adjustPriceForHolding(
@@ -1393,6 +1402,9 @@ export function adjustPriceForHolding(
   for (const split of plan.unresolvedSplits) {
     // the ratio is not known: nothing is converted, and the value is confirmed only where the price
     // and the account's units are known to be on the same side of the split
+    if (accountKey != null && unitsUncertainOn(split, accountKey, valuationDate)) {
+      confirmed = false;
+    }
     const priceAfter = isAfterUnresolvedSplit(split, price);
     const holdingAfter = compareTimelessDates(bookingDateOf(split, accountKey), valuationDate) <= 0;
     if (priceAfter !== holdingAfter) {

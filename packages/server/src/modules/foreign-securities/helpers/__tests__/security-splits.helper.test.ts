@@ -132,7 +132,7 @@ describe('detectSecuritySplits', () => {
         {
           securityKey: KEY,
           date: '2026-06-10',
-          bookings: [{ accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10' }],
+          bookings: [{ accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10', unitsUncertainFrom: null }],
           reason: 'NOT_WHOLE_MULTIPLE',
           executionIds: [booking.id],
         },
@@ -1216,6 +1216,34 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
       ).toEqual({ splitFactor: 1, confirmed: false });
     });
 
+    it('a Tel Aviv value while the units mix both bases of an unresolved split is unconfirmed', () => {
+      // held 10; 2 bought after the split took effect; +10 booked; no drop in the closes
+      const detection = detectSecuritySplitEvents([
+        buy('2026-01-05', 10),
+        buy('2026-06-05', 2),
+        splitIn('2026-06-10', 10),
+      ]);
+      const keyPlan = planTelAvivSplitAdjustments({ securityKey: KEY, ...detection, closes: [] });
+      expect(keyPlan.unresolvedSplits).toMatchObject([
+        {
+          reason: 'RATIO_NOT_CONFIRMED',
+          bookings: [{ accountKey: ACCOUNT, date: '2026-06-10', unitsUncertainFrom: '2026-06-05' }],
+        },
+      ]);
+      const lastKnown: AdjustablePrice = { ...history('2026-05-20'), source: 'LAST_KNOWN' };
+
+      // a price from before the split, and units from before it
+      expect(adjustPriceForHolding(keyPlan, lastKnown, '2026-06-04', ACCOUNT)).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+      // 12 units, 2 of them after the split
+      expect(adjustPriceForHolding(keyPlan, lastKnown, '2026-06-08', ACCOUNT)).toEqual({
+        splitFactor: 1,
+        confirmed: false,
+      });
+    });
+
     it('a 3-for-2 split: prices before the booking unconfirmed', () => {
       const detection = detectSecuritySplitEvents([buy('2026-01-05', 10), splitIn('2026-06-10', 5)]);
       expect(detection.rejected).toMatchObject([{ reason: 'NOT_WHOLE_MULTIPLE' }]);
@@ -1266,7 +1294,7 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     const rejected: RejectedSplit = {
       securityKey: KEY,
       date: '2026-03-01',
-      bookings: [{ accountKey: 'account-a', date: '2026-03-01' }],
+      bookings: [{ accountKey: 'account-a', date: '2026-03-01', unitsUncertainFrom: null }],
       reason: 'NOT_WHOLE_MULTIPLE',
       executionIds: ['split-rejected'],
     };
