@@ -186,7 +186,7 @@ export function preparePoalimSecurityBalancesAccount(
 
   const byHolding = new Map<string, { row: BalanceRow; signature: string }>();
   for (const balance of account.balances) {
-    const subAccount = balance.subAccount ? balance.subAccount : null;
+    const subAccount = balance.subAccount || null;
     const row: BalanceRow = {
       ownerId,
       bankNumber,
