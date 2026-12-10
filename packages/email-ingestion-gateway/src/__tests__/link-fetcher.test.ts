@@ -6,6 +6,7 @@ import {
   isBlockedIp,
   isDocumentTrackerLink,
   matchesInternalLink,
+  MAX_TRACKER_LINKS,
 } from '../link-fetcher.js';
 
 describe('getLinkFromBody', () => {
@@ -112,6 +113,11 @@ describe('isDocumentTrackerLink', () => {
     expect(isDocumentTrackerLink('https://api.morning.co/other/abc')).toBe(false);
     expect(isDocumentTrackerLink('https://evil.morning.co.example/communication/t/a')).toBe(false);
   });
+
+  it('pins the exact origin: no other scheme or port', () => {
+    expect(isDocumentTrackerLink('http://api.morning.co/communication/t/abc')).toBe(false);
+    expect(isDocumentTrackerLink('https://api.morning.co:6379/communication/t/abc')).toBe(false);
+  });
 });
 
 describe('findDocumentLink', () => {
@@ -174,6 +180,30 @@ describe('findDocumentLink', () => {
       findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: async () => false }),
     ).resolves.toBeNull();
     expect(resolveRedirect).not.toHaveBeenCalled();
+  });
+
+  it('does not ask a tracker for a configured link its redirect cannot reach', async () => {
+    const resolveRedirect = vi.fn(async () => TARGET);
+    const body = `<a href="${TRACKER_0}">x</a>`;
+    await expect(
+      findDocumentLink(body, 'https://portal.other-vendor.com/invoices/', {
+        resolveRedirect,
+        isFetchable: fetchable,
+      }),
+    ).resolves.toBeNull();
+    expect(resolveRedirect).not.toHaveBeenCalled();
+  });
+
+  it(`asks at most ${MAX_TRACKER_LINKS} trackers per email`, async () => {
+    const resolveRedirect = vi.fn(async () => null);
+    const body = Array.from(
+      { length: MAX_TRACKER_LINKS + 5 },
+      (_, i) => `<a href="https://api.morning.co/communication/t/doc.${i}.sig">${i}</a>`,
+    ).join('');
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: fetchable }),
+    ).resolves.toBeNull();
+    expect(resolveRedirect).toHaveBeenCalledTimes(MAX_TRACKER_LINKS);
   });
 
   it('returns null for an invalid configured link', async () => {

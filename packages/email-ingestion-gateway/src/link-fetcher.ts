@@ -63,16 +63,46 @@ export function getLinkFromBody(body: string, partialUrl: string): string | null
  * `https://api.morning.co/communication/t/...`, which redirects to
  * `https://www.greeninvoice.co.il/api/v1/documents/download?d=...`.
  *
+ * Each tracker is paired with the host its redirect leads to, and is asked only for a configured
+ * link on that host: a Morning tracker can never lead to another vendor's portal, so asking it
+ * for one would be a wasted request (and may count as a click on the vendor's side).
+ *
  * A fixed list, not configuration: these are the only hosts the gateway asks for a redirect
  * without a business having configured them, and it never reads what they return.
+ *
+ * Dev note: keep this list short. Once it grows past a platform or two, move it into the
+ * business's email-listener config (next to `internalEmailLinks`, as a tracker link plus the
+ * target host it must redirect to), so supporting a new platform is a settings change, not a
+ * code change and a deploy.
  */
-export const DOCUMENT_TRACKER_LINKS: readonly string[] = [
-  'https://api.morning.co/communication/t/',
+export const DOCUMENT_TRACKERS: readonly { link: string; targetHost: string }[] = [
+  { link: 'https://api.morning.co/communication/t/', targetHost: 'www.greeninvoice.co.il' },
 ];
 
-/** Whether `urlString` is a click-tracking link on {@link DOCUMENT_TRACKER_LINKS}. */
+/**
+ * The most tracker links asked per configured link. The sender writes the body, so this bounds
+ * the requests one email can cause; a real Morning email carries one or two download links.
+ */
+export const MAX_TRACKER_LINKS = 3;
+
+/**
+ * Whether `urlString` is a click-tracking link of `tracker`: on its path, and on exactly its
+ * origin, so the sender cannot pick another scheme or port on the platform's host.
+ */
+function isLinkOfTracker(urlString: string, tracker: { link: string }): boolean {
+  if (!matchesInternalLink(urlString, tracker.link)) {
+    return false;
+  }
+  try {
+    return new URL(urlString).origin === new URL(tracker.link).origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `urlString` is a click-tracking link on {@link DOCUMENT_TRACKERS}. */
 export function isDocumentTrackerLink(urlString: string): boolean {
-  return DOCUMENT_TRACKER_LINKS.some(tracker => matchesInternalLink(urlString, tracker));
+  return DOCUMENT_TRACKERS.some(tracker => isLinkOfTracker(urlString, tracker));
 }
 
 /** Block loopback / private / link-local IP literals (v4, v6, IPv4-mapped v6). */
@@ -226,9 +256,10 @@ export async function isFetchableUrl(url: URL): Promise<boolean> {
 
 /**
  * The link in the body to fetch the document from for `internalLink`: one that matches it
- * directly, else where a known invoice-platform tracking link ({@link DOCUMENT_TRACKER_LINKS})
- * redirects, when that target matches it. The configured link stays the allowlist: a tracker
- * whose target is anywhere else is ignored.
+ * directly, else where a known invoice-platform tracking link ({@link DOCUMENT_TRACKERS})
+ * redirects, when that target matches it. Only trackers whose target host is the configured
+ * link's host are asked, at most {@link MAX_TRACKER_LINKS} of them. The configured link stays the
+ * allowlist: a tracker whose target is anywhere else is ignored.
  */
 export async function findDocumentLink(
   body: string,
@@ -241,13 +272,22 @@ export async function findDocumentLink(
   if (direct) {
     return direct;
   }
+  let configuredHost: string;
   try {
-    new URL(internalLink);
+    configuredHost = new URL(internalLink).hostname;
   } catch {
     return null;
   }
-  const trackers = [...new Set(hrefsInBody(body).filter(isDocumentTrackerLink))];
-  for (const tracker of trackers) {
+  const applicable = DOCUMENT_TRACKERS.filter(tracker => tracker.targetHost === configuredHost);
+  if (applicable.length === 0) {
+    return null;
+  }
+  const trackerLinks = [
+    ...new Set(
+      hrefsInBody(body).filter(href => applicable.some(tracker => isLinkOfTracker(href, tracker))),
+    ),
+  ].slice(0, MAX_TRACKER_LINKS);
+  for (const tracker of trackerLinks) {
     const url = new URL(tracker);
     if (!(await isFetchable(url))) {
       continue;
