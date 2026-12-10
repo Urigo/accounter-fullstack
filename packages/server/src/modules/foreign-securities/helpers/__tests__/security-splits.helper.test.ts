@@ -12,6 +12,7 @@ import {
   type AdjustablePrice,
   type KeySplitAdjustments,
   type PriceRestatement,
+  type RejectedSplit,
   type SecuritySplit,
   type SplitExecution,
 } from '../security-splits.helper.js';
@@ -1259,6 +1260,36 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
         });
       }
     });
+  });
+
+  it("a rejected split takes its rewrite: the next split of the same ratio can't match it", () => {
+    const rejected: RejectedSplit = {
+      securityKey: KEY,
+      date: '2026-03-01',
+      bookings: [{ accountKey: 'account-a', date: '2026-03-01' }],
+      reason: 'NOT_WHOLE_MULTIPLE',
+      executionIds: ['split-rejected'],
+    };
+    const april = split('2026-04-05', 2);
+    // after a gap between scrapes: the rewrite for the rejected split, first seen on 25/03
+    const rewrite = restatement('r1', '2026-03-25T00:00:00Z', 0.5, '2026-02-19');
+    const keyPlan = planSplitAdjustments({
+      securityKey: KEY,
+      splits: [april],
+      rejected: [rejected],
+      restatements: [rewrite],
+      latestHistoryWrittenAt: new Date(LATER_SCRAPE),
+      timeZone: ZONE,
+    });
+
+    expect(keyPlan.splits[0]).toMatchObject({ restatement: null, confirmed: false });
+    expect(keyPlan.unexplainedRestatements.map(({ id }) => id)).toEqual(['r1']);
+    expect(adjustStoredPrice(keyPlan, history('2026-03-20', 'r1', '2026-03-25T00:00:00Z'))).toEqual(
+      { splitFactor: 1, confirmed: false },
+    );
+    // without the rejected split, the rewrite matches the April split
+    const unrejected = plan([april], [rewrite], LATER_SCRAPE);
+    expect(unrejected.splits[0].restatement?.id).toBe('r1');
   });
 
   describe('a dual listing: the same split booked under another key', () => {

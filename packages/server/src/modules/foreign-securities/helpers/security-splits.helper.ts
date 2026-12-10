@@ -775,7 +775,7 @@ function fittingRun(
   return [];
 }
 
-const bookedAfter = (split: SecuritySplit, date: TimelessDateString | null) =>
+const bookedAfter = (split: Pick<SecuritySplit, 'date'>, date: TimelessDateString | null) =>
   date == null || compareTimelessDates(split.date, date) > 0;
 
 const bookedOnOrBefore = (split: SecuritySplit, date: TimelessDateString | null) =>
@@ -792,7 +792,7 @@ const detectedOn = (restatement: PriceRestatement, timeZone: string | undefined)
  */
 const canRelate = (
   restatement: PriceRestatement,
-  split: SecuritySplit,
+  split: Pick<SecuritySplit, 'date'>,
   timeZone: string | undefined,
 ) =>
   compareTimelessDates(
@@ -838,6 +838,12 @@ const canRelate = (
  * unconfirmed (`unexplainedRestatements`). A one-off correction by the bank, which moves prices by
  * less, plays no part in valuation.
  *
+ * A rejected split of the key (`RejectedSplit`) takes no part in the passes, but it does take its
+ * rewrite: in pass 1, a restatement that can be the rewrite of a rejected split booked after its
+ * last changed date, and before the first split it would match, is that split's. It matches
+ * nothing, so it is unexplained, and it contradicts the split after (pass 3) rather than matching
+ * it.
+ *
  * A split whose ratio was read off a holding traded in the lag (`ratioReadCleanly` false) counts
  * only when a restatement matched it, on time or late. Otherwise it is unresolved, like a rejected
  * split and a split booked under another key that is not the same event as a resolved split of
@@ -878,11 +884,31 @@ export function planSplitAdjustments(params: {
     return splits.findLastIndex((split, index) => !taken[index] && predicate(split));
   };
 
+  // A rejected split of the key takes the first restatement that could be its rewrite, before any
+  // later split could match it
+  const ownRejected = (params.rejected ?? [])
+    .filter(rejected => rejected.securityKey === securityKey)
+    .sort((a, b) => compareTimelessDates(a.date, b.date));
+  const rewrittenRejected = new Set<RejectedSplit>();
+  const takenByRejected = new Set<PriceRestatement>();
+
   const leftAfterMatching: PriceRestatement[] = [];
   for (const restatement of restatements) {
-    const after = (split: SecuritySplit) =>
+    const after = (split: Pick<SecuritySplit, 'date'>) =>
       bookedAfter(split, restatement.lastChangedDate) && canRelate(restatement, split, timeZone);
-    const run = fittingRun(splits, assigned(), restatement, firstUnassigned(after), 1, after);
+    const start = firstUnassigned(after);
+    const rejected = ownRejected.find(
+      candidate =>
+        !rewrittenRejected.has(candidate) &&
+        after(candidate) &&
+        (start === -1 || compareTimelessDates(candidate.date, splits[start].date) < 0),
+    );
+    if (rejected) {
+      rewrittenRejected.add(rejected);
+      takenByRejected.add(restatement);
+      continue;
+    }
+    const run = fittingRun(splits, assigned(), restatement, start, 1, after);
     for (const index of run) {
       matched[index] = restatement;
     }
@@ -891,7 +917,7 @@ export function planSplitAdjustments(params: {
     }
   }
 
-  const leftAfterLate: PriceRestatement[] = [];
+  const notLate = new Set<PriceRestatement>();
   for (const restatement of leftAfterMatching) {
     const onOrBefore = (split: SecuritySplit) =>
       bookedOnOrBefore(split, restatement.lastChangedDate) &&
@@ -908,9 +934,13 @@ export function planSplitAdjustments(params: {
       late[index] = restatement;
     }
     if (run.length === 0) {
-      leftAfterLate.push(restatement);
+      notLate.add(restatement);
     }
   }
+  // what matched no split, in detection order: a rejected split's rewrite among it
+  const leftAfterLate = restatements.filter(
+    restatement => notLate.has(restatement) || takenByRejected.has(restatement),
+  );
 
   for (const restatement of leftAfterLate) {
     if (!isSplitLike(restatement)) {
