@@ -164,7 +164,7 @@ describe('validatePoalimSecurityPriceRestatements', () => {
   it('returns a request per key and the checked prices of every restatement', () => {
     expect(
       validatePoalimSecurityPriceRestatements([
-        restatement(KEY_A, [input(), input({ date: '2026-01-06', source: 'LAST_KNOWN' })]),
+        restatement(KEY_A, [input(), input({ date: '2026-01-06' })]),
         restatement(` ${KEY_B} `, [input({ securityKey: KEY_B })]),
       ]),
     ).toEqual({
@@ -174,7 +174,7 @@ describe('validatePoalimSecurityPriceRestatements', () => {
       ],
       rows: [
         row(),
-        row({ priceDate: '2026-01-06', source: 'LAST_KNOWN' }),
+        row({ priceDate: '2026-01-06' }),
         row({ securityKey: KEY_B }),
       ],
     });
@@ -194,8 +194,16 @@ describe('validatePoalimSecurityPriceRestatements', () => {
     );
   });
 
-  it('refuses a restatement with no history close', () => {
+  it('refuses a restatement with no prices', () => {
     badInput(() => validatePoalimSecurityPriceRestatements([restatement(KEY_A, [])]));
+  });
+
+  it('refuses a last known price, even next to history closes', () => {
+    expect(() =>
+      validatePoalimSecurityPriceRestatements([
+        restatement(KEY_A, [input(), input({ date: '2026-01-06', source: 'LAST_KNOWN' })]),
+      ]),
+    ).toThrow(/HISTORY closes only/);
     badInput(() =>
       validatePoalimSecurityPriceRestatements([
         restatement(KEY_A, [input({ source: 'LAST_KNOWN' })]),
@@ -472,7 +480,7 @@ describe('planSecurityPriceApply', () => {
   it('refuses a history starting after the oldest stored close', () => {
     badInput(() =>
       plan(
-        [row({ priceDate: '2026-01-06' }), row({ source: 'LAST_KNOWN' })],
+        [row({ priceDate: '2026-01-06' })],
         [stored(), stored({ priceDate: '2026-01-06' })],
       ),
     );
@@ -517,18 +525,21 @@ describe('restatementFetchFromOf', () => {
     ).toBe('2024-01-02');
   });
 
-  it('falls back to the owner history start, then to the first changed date, for an unknown key', () => {
+  it('starts a key known only from its stored prices at its oldest close, even before the owner history', () => {
+    expect(
+      restatementFetchFromOf({
+        fact: fact({ firstTradeDate: null, firstDayTradeTypes: null }),
+        ownerHistoryStart: '2025-01-01',
+        firstChangedDate: '2025-06-01',
+      }),
+    ).toBe('2024-03-11');
+  });
+
+  it('falls back to the first changed date for a key with no facts', () => {
     expect(
       restatementFetchFromOf({
         fact: undefined,
         ownerHistoryStart: '2020-01-01',
-        firstChangedDate: '2025-01-01',
-      }),
-    ).toBe('2020-01-01');
-    expect(
-      restatementFetchFromOf({
-        fact: undefined,
-        ownerHistoryStart: null,
         firstChangedDate: '2025-01-01',
       }),
     ).toBe('2025-01-01');

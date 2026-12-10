@@ -453,6 +453,90 @@ describe('restatements', () => {
     ]);
   });
 
+  it('reports the open restatements on an empty upload too', async () => {
+    const { restatement } = await firstRewrite();
+
+    expect(await provider.uploadPoalimSecurityPrices([])).toMatchObject({
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      pendingRestatements: [{ id: restatement.id, securityKey: KEY_A }],
+    });
+  });
+
+  it('stamps detection and prices with the time the owner lock was taken, not the transaction start', async () => {
+    await provider.uploadPoalimSecurityPrices(series(100));
+
+    // Another session holds the owner lock while the detecting upload starts and waits for it.
+    const holder = await pool.connect();
+    let released: string;
+    try {
+      await holder.query('BEGIN');
+      await holder.query(
+        `SELECT pg_advisory_xact_lock(hashtext('poalim_security_prices:' || $1::text))`,
+        [TEST_OWNER_ID],
+      );
+      const upload = provider.uploadPoalimSecurityPrices([
+        ...series(50),
+        price({ date: NEXT_DATE, closePrice: 51 }),
+      ]);
+      await sleep(200);
+      const { rows } = await holder.query<{ released: string }>(
+        'SELECT clock_timestamp()::text AS released',
+      );
+      released = rows[0].released;
+      await holder.query('COMMIT');
+      await upload;
+    } finally {
+      holder.release();
+    }
+
+    // The transaction started some 200ms before the lock was released; now() would be earlier.
+    const { rows } = await pool.query<{ detected_after: boolean; fetched_at_is_detection: boolean }>(
+      `SELECT r.first_detected_at > $2::timestamptz AS detected_after,
+              p.fetched_at = r.first_detected_at AND r.last_detected_at = r.first_detected_at
+                AS fetched_at_is_detection
+       FROM accounter_schema.poalim_security_price_restatements r
+       INNER JOIN accounter_schema.poalim_security_prices p
+         ON p.owner_id = r.owner_id AND p.security_key = r.security_key AND p.price_date = $3
+       WHERE r.owner_id = $1`,
+      [TEST_OWNER_ID, released, NEXT_DATE],
+    );
+    expect(rows).toEqual([{ detected_after: true, fetched_at_is_detection: true }]);
+  });
+
+  it('only lets a price take a restatement of its own security as its basis', async () => {
+    const { restatement } = await firstRewrite();
+    await provider.uploadPoalimSecurityPrices([price({ securityKey: KEY_B })]);
+
+    await expect(
+      pool.query(
+        `UPDATE accounter_schema.poalim_security_prices
+         SET basis_restatement_id = $3
+         WHERE owner_id = $1 AND security_key = $2`,
+        [TEST_OWNER_ID, KEY_B, restatement.id],
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
+  });
+
+  it('offers a key known only from its stored prices from its oldest close, and keeps it a target', async () => {
+    // The owner's executions start after KEY_A's oldest stored close, and none is of KEY_A.
+    await insertExecution(KEY_B, '2026-01-06', BUY);
+    const { restatement } = await firstRewrite();
+
+    expect(restatement.fetchFrom).toBe('2026-01-05');
+    expect(await provider.getPoalimSecurityPriceTargets()).toEqual([
+      { securityKey: KEY_A, fetchFrom: '2026-01-01' },
+      { securityKey: KEY_B, fetchFrom: '2026-01-06' },
+    ]);
+    // A history fetched from there can be applied.
+    await expect(
+      provider.applyPoalimSecurityPriceRestatements([
+        { securityKey: KEY_A, basedOnRestatementId: restatement.id, prices: series(50) },
+      ]),
+    ).resolves.toMatchObject({ updated: 3 });
+  });
+
   it('offers the full history from the oldest stored close when it is older than the first trade', async () => {
     await insertExecution(KEY_A, '2026-01-06', BUY);
     const { restatement } = await firstRewrite();
@@ -581,7 +665,7 @@ describe('restatements', () => {
       });
     });
 
-    it('refuses a key with no history close, a key listed twice, and a history starting late, and changes nothing', async () => {
+    it('refuses no prices, a last known price, a key listed twice and a history starting late, and changes nothing', async () => {
       const { restatement } = await firstRewrite();
 
       await expect(apply(restatement.id, [])).rejects.toMatchObject({
@@ -589,6 +673,13 @@ describe('restatements', () => {
       });
       await expect(
         apply(restatement.id, [price({ source: 'LAST_KNOWN' })]),
+      ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } });
+      // A last known price, even next to the history closes: the apply takes closes only.
+      await expect(
+        apply(restatement.id, [
+          ...series(50),
+          price({ date: '2026-02-27', closePrice: 300, source: 'LAST_KNOWN' }),
+        ]),
       ).rejects.toMatchObject({ extensions: { code: 'BAD_USER_INPUT' } });
       await expect(
         provider.applyPoalimSecurityPriceRestatements([
@@ -756,6 +847,19 @@ describe('another owner with the same security', () => {
     expect(result).toEqual({ inserted: 0, updated: 1, unchanged: 0, removed: 0 });
     expect(await otherOwnerPrices()).toEqual(otherPrices);
     expect(await restatementRecords(OTHER_OWNER_ID)).toEqual(otherRecords);
+  });
+
+  it('cannot lend its restatement as the basis of a price of this owner', async () => {
+    await provider.uploadPoalimSecurityPrices([price()]);
+
+    await expect(
+      pool.query(
+        `UPDATE accounter_schema.poalim_security_prices
+         SET basis_restatement_id = $3
+         WHERE owner_id = $1 AND security_key = $2`,
+        [TEST_OWNER_ID, KEY_A, otherRestatementId],
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
   });
 
   it('leaves its keys and history out of the targets', async () => {
