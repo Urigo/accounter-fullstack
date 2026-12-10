@@ -7,6 +7,7 @@ import { LeumiScraperIngestionProvider } from '../providers/leumi-scraper-ingest
 import { OtsarHahayalScraperIngestionProvider } from '../providers/otsar-hahayal-scraper-ingestion.provider.js';
 import { PayoneerScraperIngestionProvider } from '../providers/payoneer-scraper-ingestion.provider.js';
 import { PoalimScraperIngestionProvider } from '../providers/poalim-scraper-ingestion.provider.js';
+import { PoalimSecurityPricesProvider } from '../providers/poalim-security-prices.provider.js';
 import { ScraperIngestionProvider } from '../providers/scraper-ingestion.provider.js';
 import type { ScraperIngestionModule } from '../types.js';
 
@@ -14,6 +15,9 @@ export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
   Query: {
     scraperAccountsSetUp: (_, { source, accounts }, { injector }) =>
       injector.get(ScraperAccountSetupProvider).accountsSetUp(source, accounts),
+
+    poalimSecurityPriceTargets: (_, __, { injector }) =>
+      injector.get(PoalimSecurityPricesProvider).getPoalimSecurityPriceTargets(),
   },
   Mutation: {
     uploadPoalimIlsTransactions: (_, { transactions }, { injector }) =>
@@ -52,6 +56,13 @@ export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
         injector
           .get(PoalimScraperIngestionProvider)
           .uploadPoalimSecuritiesTransactions(transactions),
+      ),
+
+    uploadPoalimSecurityPrices: (_, { prices, replaceSecurityKeys }, { injector }) =>
+      withScraperUploadErrors('uploadPoalimSecurityPrices', () =>
+        injector
+          .get(PoalimSecurityPricesProvider)
+          .uploadPoalimSecurityPrices(prices, replaceSecurityKeys),
       ),
 
     uploadPoalimDepositTaxEvents: (_, { events }, { injector }) =>

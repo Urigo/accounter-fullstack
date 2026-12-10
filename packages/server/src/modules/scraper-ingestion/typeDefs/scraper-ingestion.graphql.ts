@@ -179,6 +179,53 @@ export default gql`
     symbol: String
   }
 
+  # ── Poalim Security Prices ──────────────────────────────────────────────────
+
+  " Where a Poalim security price comes from "
+  enum PoalimSecurityPriceSource {
+    " A daily close from the bank's market history, for exchange-traded securities "
+    HISTORY
+    " The bank's last known price and its date, for securities with no market history (bonds, non-traded funds) "
+    LAST_KNOWN
+  }
+
+  " The market price of a security on a date, as the bank reports it "
+  input PoalimSecurityPriceInput {
+    " The bank's own security number, as in PoalimSecurityInput.securityKey "
+    securityKey: String!
+    " The trading day of a HISTORY close, or the date of a LAST_KNOWN price "
+    date: TimelessDate!
+    " The price exactly as the bank sends it, with no divider applied. Must be positive "
+    closePrice: Float!
+    " The bank's own currency code of the price "
+    currencyCode: String
+    " 1 or 100. 100 means the price is in minor units (cents, pence, agorot), or percent of face value for a bond. Null reads as 1 "
+    currencyDivider: Int
+    source: PoalimSecurityPriceSource!
+  }
+
+  " What an upload of security prices did, each price counted against what was stored before the upload "
+  type PoalimSecurityPriceUploadResult {
+    " Prices for a key and date that had none "
+    inserted: Int!
+    " Prices that changed a stored price "
+    updated: Int!
+    " Prices equal to the stored one, and last known prices for a date that has a history close "
+    unchanged: Int!
+    " History closes deleted by replaceSecurityKeys whose date the upload did not bring back "
+    removed: Int!
+    " Keys whose stored history close differed from an uploaded one: the bank rewrote their history, so the scraper should upload it again in full with replaceSecurityKeys "
+    rewrittenSecurityKeys: [String!]!
+  }
+
+  " A security the scraper should fetch prices for "
+  type PoalimSecurityPriceTarget {
+    " The bank's own security number "
+    securityKey: String!
+    " The first day to fetch prices from "
+    fetchFrom: TimelessDate!
+  }
+
   # ── Poalim Securities Transactions ──────────────────────────────────────────
 
   # Field names mirror the bank's own, misspellings included (israeTaxValue,
@@ -994,6 +1041,11 @@ export default gql`
       source: ScraperAccountSource!
       accounts: [ScraperAccountInput!]!
     ): ScraperAccountsSetUp! @requiresAuth @requiresRole(role: "scraper")
+
+    " The securities the scraper should fetch market prices for, each with the day to fetch from: every security the business ever traded or held at Bank Hapoalim "
+    poalimSecurityPriceTargets: [PoalimSecurityPriceTarget!]!
+      @requiresAuth
+      @requiresRole(role: "scraper")
   }
 
   # ── Mutations ────────────────────────────────────────────────────────────────
@@ -1025,6 +1077,13 @@ export default gql`
     uploadPoalimSecuritiesTransactions(
       transactions: [PoalimSecurityTransactionInput!]!
     ): ScraperUploadResult! @requiresRole(role: "scraper")
+
+    " Stores market prices of securities by date. A history close overwrites a last known price for the same date, never the other way round "
+    uploadPoalimSecurityPrices(
+      prices: [PoalimSecurityPriceInput!]!
+      " Keys whose stored history closes are deleted before the upload, to upload a rewritten history in full. Last known prices are kept "
+      replaceSecurityKeys: [String!]
+    ): PoalimSecurityPriceUploadResult! @requiresRole(role: "scraper")
 
     uploadPoalimDepositTaxEvents(events: [PoalimDepositTaxEventInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")

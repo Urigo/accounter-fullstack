@@ -3,6 +3,20 @@ export type { DateOrString, NumberOrString } from './__generated__/scraper-inges
 export type * from './__generated__/scraper-ingestion.types.js';
 export type { numberArray } from './__generated__/poalim-scraper-ingestion.types.js';
 export type * from './__generated__/poalim-scraper-ingestion.types.js';
+export type {
+  IDeletePoalimSecurityPriceHistoryParams,
+  IDeletePoalimSecurityPriceHistoryResult,
+  IDeletePoalimSecurityPriceHistoryQuery,
+  IGetPoalimSecurityPricesByKeysAndDatesParams,
+  IGetPoalimSecurityPricesByKeysAndDatesResult,
+  IGetPoalimSecurityPricesByKeysAndDatesQuery,
+  IUpsertPoalimSecurityPricesParams,
+  IUpsertPoalimSecurityPricesResult,
+  IUpsertPoalimSecurityPricesQuery,
+  IGetPoalimSecurityPriceTargetFactsParams,
+  IGetPoalimSecurityPriceTargetFactsResult,
+  IGetPoalimSecurityPriceTargetFactsQuery,
+} from './__generated__/poalim-security-prices.types.js';
 export type * from './__generated__/isracard-amex-scraper-ingestion.types.js';
 export type {
   IFetchOtsarHahayalIlsByKeysParams,

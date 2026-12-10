@@ -244,6 +244,8 @@ export default [
               'PaginatedSecurityExecutions',
               'PCNFileResult',
               'PCNRawData',
+              'PoalimSecurityPriceTarget',
+              'PoalimSecurityPriceUploadResult',
               'PriceIndexLinkage',
               'PriceIndexSyncResult',
               'PriceIndexValue',
