@@ -418,3 +418,95 @@ describe('scrapePoalim — securities info', () => {
     expect(result[0]).not.toHaveProperty('securitiesInfoWarning');
   });
 });
+
+describe('scrapePoalim — securities transactions', () => {
+  const SECURITIES_CREDS = { ...CREDS, options: { fetchSecurities: true } };
+  const EXECUTIONS = { Account: { Execution: [], PageState: null } };
+  const sessionTimeout = () =>
+    Object.assign(new Error('The mytrade SPA made no API call'), {
+      name: 'MytradeSessionTimeoutError',
+    });
+
+  async function run(
+    transactionsResult: unknown,
+    securitiesInfoResult: unknown = { data: null, isValid: true, errors: null },
+  ) {
+    // An Error is thrown by the fetch rather than returned.
+    const mock = (result: unknown) =>
+      result instanceof Error ? vi.fn().mockRejectedValue(result) : vi.fn().mockResolvedValue(result);
+    const scraper = makeScraper({
+      getSecuritiesInfo: mock(securitiesInfoResult),
+      getSecuritiesTransactions: mock(transactionsResult),
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(scraper),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    return scrapePoalim(SECURITIES_CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+  }
+
+  it.each([
+    ['a network failure', new Error('net::ERR_CONNECTION_RESET')],
+    ['a mytrade session that would not start', sessionTimeout()],
+  ])('skips, warning that nothing was uploaded, when the fetch throws %s', async (_label, error) => {
+    const result = await run(error);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesTransactionsWarning).toBe(
+      `Poalim securities transactions could not be fetched for account 600-100000 and were not uploaded: ${error.message}`,
+    );
+    expect(result[0].ils).not.toBeNull();
+  });
+
+  it('keeps the bank transactions when both securities calls fail to start a session', async () => {
+    const result = await run(sessionTimeout(), sessionTimeout());
+
+    expect(result).toHaveLength(1);
+    expect(result[0].ils).not.toBeNull();
+    expect(result[0].securitiesInfo).toBeNull();
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesInfoWarning).toMatch(/^Poalim securities info could not be fetched/);
+    expect(result[0].securitiesTransactionsWarning).toMatch(
+      /^Poalim securities transactions could not be fetched/,
+    );
+  });
+
+  it('still fails the scrape when the browser is gone', async () => {
+    const gone = Object.assign(new Error('Target page, context or browser has been closed'), {
+      name: 'TargetClosedError',
+    });
+    await expect(run(gone)).rejects.toThrow('has been closed');
+  });
+
+  it('skips a response that failed validation, uploading none of it, and goes on', async () => {
+    // An error body comes back as the data, flagged invalid: it must not upload.
+    const result = await run({
+      data: { Exception: { '-ExceptionType': 'SomeException' } },
+      isValid: false,
+      errors: 'Poalim mytrade error (SomeException): demo',
+    });
+
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesTransactionsWarning).toBe(
+      'Poalim securities transactions could not be read for account 600-100000 and were not uploaded: Poalim mytrade error (SomeException): demo',
+    );
+    expect(result[0].ils).not.toBeNull();
+  });
+
+  it('uploads a truncated window, saying so', async () => {
+    const truncated = 'Paging stopped early; a later run fetches the rest.';
+    const result = await run({ data: EXECUTIONS, isValid: true, truncated });
+
+    expect(result[0].securitiesTransactions).toEqual(EXECUTIONS);
+    expect(result[0].securitiesTransactionsWarning).toBe(truncated);
+  });
+
+  it('has no warning when the range had no executions', async () => {
+    const result = await run({ data: null, isValid: true });
+
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0]).not.toHaveProperty('securitiesTransactionsWarning');
+  });
+});

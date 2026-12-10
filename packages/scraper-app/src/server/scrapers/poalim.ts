@@ -482,29 +482,43 @@ export async function scrapePoalim(
           accountId,
           txnType: 'securitiesTransactions',
         });
-        const {
-          data: securitiesTransactionsData,
-          isValid: securitiesTransactionsValid,
-          errors: securitiesTransactionsErrors,
-          truncated: securitiesTransactionsTruncated,
-        } = await scraper.getSecuritiesTransactions(accountRef, {
-          fromDate: dateFrom,
-          toDate: dateTo,
-        });
-        if (securitiesTransactionsValid === false) {
-          throw new Error(
-            `Poalim securities transactions failed schema validation for account ${accountId}: ${describeValidationError(securitiesTransactionsErrors)}`,
-          );
+        // Opt-in like the securities info, and on the same mytrade session bootstrap, so it is
+        // reported and skipped the same way: a failed fetch (the network, a mytrade session that
+        // would not start) or a response that cannot be read. Only a browser that is gone stops
+        // the scrape.
+        let securitiesTransactionsResult:
+          Awaited<ReturnType<typeof scraper.getSecuritiesTransactions>> | undefined;
+        try {
+          securitiesTransactionsResult = await scraper.getSecuritiesTransactions(accountRef, {
+            fromDate: dateFrom,
+            toDate: dateTo,
+          });
+        } catch (error) {
+          if (isBrowserGone(error)) throw error;
+          const message = error instanceof Error ? error.message : String(error);
+          securitiesTransactionsWarning = `Poalim securities transactions could not be fetched for account ${accountId} and were not uploaded: ${message}`;
         }
-        if (securitiesTransactionsData) {
-          securitiesTransactions = validatePayload(
-            'poalim-securities-transactions',
-            securitiesTransactionsData,
-          );
+        if (securitiesTransactionsResult?.isValid === false) {
+          // Unlike the securities info, this response has no core tier: an invalid one carries no
+          // data that can be trusted (an error body comes back as the data), so nothing uploads.
+          securitiesTransactionsWarning = `Poalim securities transactions could not be read for account ${accountId} and were not uploaded: ${describeValidationError(securitiesTransactionsResult.errors)}`;
+        } else if (securitiesTransactionsResult) {
+          if (securitiesTransactionsResult.data) {
+            try {
+              securitiesTransactions = validatePayload(
+                'poalim-securities-transactions',
+                securitiesTransactionsResult.data,
+              );
+            } catch (error) {
+              securitiesTransactionsWarning = `Poalim securities transactions could not be read for account ${accountId} and were not uploaded: ${error instanceof Error ? error.message : String(error)}`;
+            }
+          }
+          // Paging stopped with the bank's cursor still open: what came back is real and
+          // still worth uploading, but it is not the whole window, so say so.
+          if (securitiesTransactions) {
+            securitiesTransactionsWarning = securitiesTransactionsResult.truncated;
+          }
         }
-        // Paging stopped with the bank's cursor still open: what came back is real and
-        // still worth uploading, but it is not the whole window, so say so.
-        securitiesTransactionsWarning = securitiesTransactionsTruncated;
       }
 
       if (fetchDepositsTaxEvents) {

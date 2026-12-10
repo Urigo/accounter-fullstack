@@ -414,4 +414,54 @@ describe('Poalim pending transaction filter', () => {
       expect(ofType(msgs, 'task-account-txns-done')).toHaveLength(1);
     });
   });
+
+  describe('Securities transactions', () => {
+    const options = STUB_VAULT.poalimAccounts[0]!.options as Record<string, unknown>;
+    beforeEach(() => {
+      options['fetchSecurities'] = true;
+    });
+    afterEach(() => {
+      delete options['fetchSecurities'];
+    });
+
+    const ofType = (msgs: unknown[], type: string) =>
+      msgs.filter(
+        (m: unknown) =>
+          (m as Record<string, unknown>)['type'] === type &&
+          (m as Record<string, unknown>)['txnType'] === 'securitiesTransactions',
+      ) as Array<Record<string, unknown>>;
+
+    it('ends the step, after its warning, when the executions were skipped', async () => {
+      const skipped =
+        'Poalim securities transactions could not be fetched for account 600-123456 and were not uploaded: mytrade did not start';
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, {
+        securitiesTransactions: null,
+        securitiesTransactionsWarning: skipped,
+      });
+
+      const warnings = ofType(msgs, 'task-account-warning');
+      const done = ofType(msgs, 'task-account-txns-done');
+      expect(warnings).toEqual([expect.objectContaining({ message: skipped })]);
+      expect(done).toEqual([expect.objectContaining({ inserted: 0, skipped: 0 })]);
+      expect(msgs.indexOf(warnings[0])).toBeLessThan(msgs.indexOf(done[0]));
+      // The bank transactions still upload.
+      expect(capturedIlsPayload?.transactions).toHaveLength(1);
+    });
+
+    it('ends the step with no warning when there was nothing in the range', async () => {
+      const msgs = await runScrape(null, null, { securitiesTransactions: null });
+
+      expect(ofType(msgs, 'task-account-warning')).toEqual([]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
+    });
+
+    it('has no step for an account that does not fetch securities', async () => {
+      delete options['fetchSecurities'];
+      const msgs = await runScrape(null, null, { securitiesTransactions: null });
+
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([]);
+    });
+  });
 });
