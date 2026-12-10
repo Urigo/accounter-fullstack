@@ -319,7 +319,8 @@ describe('depreciationReport form1342', () => {
     id: OWNER_ID,
     name: 'Owner Ltd',
     hebrew_name: 'אונר בע"מ',
-    vat_number: null,
+    // the admin business's VAT number is the business's own (one column, read through both loaders)
+    vat_number: '515000000',
   };
   const otherAdmin: AdminRow = {
     ...ownerAdmin,

@@ -7,10 +7,8 @@ import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { CountriesProvider } from '../../countries/providers/countries.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
-import { composeAddress } from '../../report-1214/helpers/report-1214-input.helper.js';
-import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
-import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import { getAnnualRevenueRecords } from '../../reports/helpers/annual-revenue-data.helper.js';
+import { loadCompanyIdentity } from '../../reports/helpers/company-identity.helper.js';
 import { form6111DomesticRevenue } from '../helpers/form-901a-6111-cross-check.helper.js';
 import {
   FIRST_FORM_901A_YEAR,
@@ -51,19 +49,15 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           subject: 'form 901a data',
         });
 
-        const [records, regimeRows, admin, business, localCurrency, profileRow] = await Promise.all(
-          [
-            getAnnualRevenueRecords(injector, { ownerId, year }),
-            injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
-            injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-            injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-            // the report owner's own preference, resolved by id within the read scope
-            injector.get(ScopeProvider).getBusinessPreference(ownerId, 'defaultLocalCurrency'),
-            injector
-              .get(Report1214ProfileProvider)
-              .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
-          ],
-        );
+        const [records, regimeRows, admin, identity, localCurrency] = await Promise.all([
+          getAnnualRevenueRecords(injector, { ownerId, year }),
+          injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+          injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+          // the same company details the form 1214 of the year carries: its profile overrides win
+          loadCompanyIdentity(injector, ownerId, year),
+          // the report owner's own preference, resolved by id within the read scope
+          injector.get(ScopeProvider).getBusinessPreference(ownerId, 'defaultLocalCurrency'),
+        ]);
         if (!admin) {
           throw new GraphQLError(`Business ${ownerId} is not an admin business`, {
             extensions: { code: 'NOT_FOUND' },
@@ -113,25 +107,12 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           marketNames,
         });
 
-        // the same company details the form 1214 of the year carries: its profile overrides win
-        const profile = mapReport1214ProfileRow(profileRow, ownerId, year);
-        const booksAddress = business
-          ? composeAddress(
-              business.address_hebrew?.trim() || business.address,
-              business.city,
-              business.zip_code,
-            )
-          : undefined;
         const header: Form901aHeader = {
-          companyName:
-            profile.company.registeredName?.trim() ||
-            business?.hebrew_name?.trim() ||
-            business?.name?.trim() ||
-            admin.name,
-          taxFileNumber: business?.vat_number?.trim() || null,
-          address: profile.company.businessAddress?.trim() || booksAddress || null,
-          activityDomain: profile.company.occupationDescription?.trim() || null,
-          assessingOffice: admin.tax_assessing_office?.trim() || null,
+          companyName: identity.companyName ?? '',
+          taxFileNumber: identity.fileNumber ?? null,
+          address: identity.address ?? null,
+          activityDomain: identity.occupationDescription ?? null,
+          assessingOffice: identity.assessingOffice ?? null,
           form908FiledOn: form908FiledOnOf(incentives),
           form908Status: form908StatusOf(incentives),
           developmentArea: form901aDevelopmentAreaOf(incentives),

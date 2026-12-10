@@ -12,15 +12,18 @@ import {
 } from '@accounter/opcn1214-generator';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
-import type {
-  IGetAdminBusinessesByIdsResult,
-  IGetBusinessesByIdsResult,
-} from '../../financial-entities/types.js';
+import type { IGetAdminBusinessesByIdsResult } from '../../financial-entities/types.js';
 import { withActiveOwnerBooks } from '../../reports/helpers/active-owner-books.helper.js';
 import {
   loadAnnualTaxData,
   type AnnualTaxData,
 } from '../../reports/helpers/annual-tax-data.helper.js';
+import {
+  resolveCompanyIdentity,
+  type CompanyIdentity,
+  type CompanyIdentityAdminBusiness,
+  type CompanyIdentityBusiness,
+} from '../../reports/helpers/company-identity.helper.js';
 import { selectWithholdingTaxFileNumber } from '../../reports/helpers/shaam6111-computation.helper.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
@@ -150,25 +153,6 @@ export function parseIsraeliPhone(raw: string | null | undefined): Phone | null 
   return null;
 }
 
-/** `"<street>, <city> <zip>"`, leaving out the empty parts; `undefined` when nothing is set. */
-export function composeAddress(
-  street: string | null | undefined,
-  city: string | null | undefined,
-  zipCode: string | null | undefined,
-): string | undefined {
-  const locality = [city, zipCode]
-    .map(part => part?.trim())
-    .filter(Boolean)
-    .join(' ');
-  const address = [street?.trim(), locality].filter(Boolean).join(', ');
-  return address || undefined;
-}
-
-/** Trimmed text, or `undefined` when empty. */
-function text(value: string | null | undefined): string | undefined {
-  return value?.trim() || undefined;
-}
-
 /** `undefined` for an empty (unset) block, the block otherwise. */
 function nonEmpty<T extends object>(value: T): T | undefined {
   return emptyToNull(value) ?? undefined;
@@ -206,23 +190,14 @@ export function shareholderToInput(shareholder: ShareholderProto): Shareholder {
 }
 
 /** The business columns the report takes the company identity from. */
-export type Report1214BusinessIdentity = Pick<
-  IGetBusinessesByIdsResult,
-  | 'name'
-  | 'hebrew_name'
-  | 'vat_number'
-  | 'address'
-  | 'address_hebrew'
-  | 'city'
-  | 'zip_code'
-  | 'email'
-  | 'phone_number'
->;
+export type Report1214BusinessIdentity = CompanyIdentityBusiness;
 
-/** The admin-business columns the report takes the withholding file from. */
-export type Report1214AdminBusinessIdentity = Partial<
-  Pick<IGetAdminBusinessesByIdsResult, 'company_tax_id' | 'tax_nikuim_pinkas_number'>
->;
+/**
+ * The admin-business columns the report takes the company identity (`CompanyIdentityAdminBusiness`)
+ * and the withholding file from.
+ */
+export type Report1214AdminBusinessIdentity = CompanyIdentityAdminBusiness &
+  Partial<Pick<IGetAdminBusinessesByIdsResult, 'company_tax_id' | 'tax_nikuim_pinkas_number'>>;
 
 export interface AssembleReport1214InputParams {
   year: number;
@@ -246,16 +221,21 @@ export interface AssembleReport1214InputParams {
 }
 
 /**
- * Builds the company identity: the books first, profile overrides win. Missing required members
- * are reported as mapping issues and left out (the generator then reports `input.shape` as well).
+ * Builds the company details: the books first, profile overrides win. The name, the business
+ * address, the email and the occupation description come from the shared identity
+ * (`resolveCompanyIdentity`, which applies those overrides); the mailing address, the books
+ * address, the phone, the fax and the withholding file come raw from `overrides` (1214-only).
+ * Missing required members are reported as mapping issues and left out (the generator then reports
+ * `input.shape` as well).
  */
 function assembleCompany(
+  identity: CompanyIdentity,
   business: Report1214BusinessIdentity | null,
   adminBusiness: Report1214AdminBusinessIdentity | null,
   overrides: Report1214ProfileProto['company'],
   issues: Report1214IssueProto[],
 ): CompanyDetails {
-  const fileNumber = text(business?.vat_number);
+  const fileNumber = identity.fileNumber;
   if (!fileNumber) {
     issues.push(
       mappingIssue(
@@ -267,15 +247,8 @@ function assembleCompany(
     );
   }
 
-  const booksAddress = business
-    ? composeAddress(
-        text(business.address_hebrew) ?? text(business.address),
-        business.city,
-        business.zip_code,
-      )
-    : undefined;
-  const mailingAddress = overrides.mailingAddress ?? booksAddress;
-  const businessAddress = overrides.businessAddress ?? booksAddress;
+  const mailingAddress = overrides.mailingAddress ?? identity.booksAddress;
+  const businessAddress = identity.address;
   for (const [member, value] of [
     ['mailingAddress', mailingAddress],
     ['businessAddress', businessAddress],
@@ -294,7 +267,7 @@ function assembleCompany(
 
   let phone = overrides.phone;
   if (!phone) {
-    const rawPhone = text(business?.phone_number);
+    const rawPhone = identity.phone;
     phone = parseIsraeliPhone(rawPhone) ?? undefined;
     if (!phone) {
       issues.push(
@@ -317,17 +290,16 @@ function assembleCompany(
 
   return compact({
     fileNumber: fileNumber!,
-    registeredName:
-      overrides.registeredName ?? text(business?.hebrew_name) ?? text(business?.name) ?? '',
+    registeredName: identity.companyName ?? '',
     withholdingFileNumber:
       overrides.withholdingFileNumber ??
       selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number),
-    vatFileNumber: text(business?.vat_number),
-    occupationDescription: overrides.occupationDescription,
+    vatFileNumber: identity.fileNumber,
+    occupationDescription: identity.occupationDescription,
     mailingAddress: mailingAddress!,
     businessAddress: businessAddress!,
     booksAddress: overrides.booksAddress,
-    email: overrides.email ?? text(business?.email),
+    email: identity.email,
     phone: phone!,
     fax: overrides.fax,
   });
@@ -495,7 +467,18 @@ export function assembleReport1214Input({
   }
 
   const mappingIssues: Report1214IssueProto[] = [...(taxData?.issues ?? [])];
-  const company = assembleCompany(business, adminBusiness, profile.company, mappingIssues);
+  const identity = resolveCompanyIdentity({
+    business,
+    adminBusiness,
+    profile1214: profile.company,
+  });
+  const company = assembleCompany(
+    identity,
+    business,
+    adminBusiness,
+    profile.company,
+    mappingIssues,
+  );
   const declarations = assembleDeclarations(
     profile.declarations,
     mappingIssues,
