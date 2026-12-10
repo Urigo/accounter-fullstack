@@ -734,8 +734,11 @@ export class TenantAwareDBClient {
         // this class exists to prevent.
         this.releaseClient(true);
       };
-      client.on('error', onClientError);
-      this.clientErrorListener = onClientError;
+      // Bound to this request's log context: the socket's own events run in the context of
+      // whichever request opened the pooled connection.
+      const boundOnClientError = AsyncLocalStorage.bind(onClientError);
+      client.on('error', boundOnClientError);
+      this.clientErrorListener = boundOnClientError;
       // A request's reads overlap on its connection. Per-query sessions (autoRelease) await each
       // query in turn, so they keep the ordinary mode.
       setPipelineMode(client, !this.autoRelease);
