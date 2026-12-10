@@ -190,6 +190,7 @@ const config: CodegenConfig = {
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
           SecuritiesTaxCategoryAssignment:
             '../modules/admin-context/types.js#SecuritiesTaxCategoryAssignmentProto',
+          SecurityBankBalance: '../modules/foreign-securities/types.js#SecurityBankBalanceProto',
           SecurityBusiness: '../modules/foreign-securities/types.js#SecurityBusinessRow',
           SecurityBusinessHistory:
             '../modules/foreign-securities/types.js#SecurityBusinessHistoryProto',

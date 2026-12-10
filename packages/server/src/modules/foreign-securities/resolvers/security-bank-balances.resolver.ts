@@ -1,0 +1,115 @@
+import type { Injector } from 'graphql-modules';
+import { Currency } from '../../../shared/enums.js';
+import { formatCurrency, formatFinancialAmount } from '../../../shared/helpers/amount.js';
+import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
+import { accountTupleKey, filterExecutionsByAccount } from '../helpers/security-account.helper.js';
+import {
+  allBankUnitsMatch,
+  buildBankBalanceSnapshots,
+  reconcileBankBalance,
+} from '../helpers/security-bank-balance.helper.js';
+import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
+import { SecurityBankBalancesProvider } from '../providers/security-bank-balances.provider.js';
+import type {
+  ForeignSecuritiesModule,
+  SecurityBankBalanceProto,
+  SecurityPositionWithIdProto,
+} from '../types.js';
+
+/** One computation per position, shared by its bankBalances and bankUnitsMatch fields. */
+const bankBalancesByPosition = new WeakMap<
+  SecurityPositionWithIdProto,
+  Promise<SecurityBankBalanceProto[]>
+>();
+
+/**
+ * The bank's latest figures for the position's security, one per account it covers, each
+ * compared with what that account's executions add up to by the day of the figures.
+ */
+export function bankBalancesOf(
+  position: SecurityPositionWithIdProto,
+  injector: Injector,
+): Promise<SecurityBankBalanceProto[]> {
+  let balances = bankBalancesByPosition.get(position);
+  if (!balances) {
+    balances = computeBankBalances(position, injector);
+    bankBalancesByPosition.set(position, balances);
+  }
+  return balances;
+}
+
+async function computeBankBalances(
+  position: SecurityPositionWithIdProto,
+  injector: Injector,
+): Promise<SecurityBankBalanceProto[]> {
+  const bankBalancesProvider = injector.get(SecurityBankBalancesProvider);
+  const rows = await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(position.id);
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const [accountLatestDates, accountIdByTuple] = await Promise.all([
+    bankBalancesProvider.getAccountLatestDates(),
+    injector.get(ForeignSecuritiesProvider).getFinancialAccountIdsByTuple(),
+  ]);
+
+  return buildBankBalanceSnapshots(rows, accountLatestDates)
+    .filter(snapshot => position.includesAccount(snapshot.account))
+    .map(snapshot => {
+      const accountKey = accountTupleKey(snapshot.account);
+      return {
+        ...reconcileBankBalance(
+          snapshot,
+          filterExecutionsByAccount(position.executions, snapshot.account),
+        ),
+        id: `${position.id}:${snapshot.ownerId}:${accountKey}`,
+        financialAccountId: accountIdByTuple.get(accountKey) ?? null,
+      };
+    });
+}
+
+/**
+ * An amount in the bank's currency code. Null for no amount, no code, or a code Accounter has no
+ * currency for: `formatFinancialAmount` would otherwise report it in the local currency.
+ */
+function bankAmount(value: number | null, currencyCode: string | null) {
+  if (value == null || currencyCode == null) {
+    return null;
+  }
+  const currency = formatCurrency(currencyCode, true);
+  return currency ? formatFinancialAmount(value, currency) : null;
+}
+
+export const securityBankBalancesResolvers: ForeignSecuritiesModule.Resolvers = {
+  SecurityPosition: {
+    bankBalances: (position, _, { injector }) => bankBalancesOf(position, injector),
+    bankUnitsMatch: async (position, _, { injector }) =>
+      allBankUnitsMatch(await bankBalancesOf(position, injector)),
+  },
+  SecurityBankBalance: {
+    id: balance => balance.id,
+    account: async (balance, _, { injector }) => {
+      if (!balance.financialAccountId) {
+        return null;
+      }
+      const account = await injector
+        .get(FinancialAccountsProvider)
+        .getFinancialAccountByAccountIDLoader.load(balance.financialAccountId);
+      return account && !(account instanceof Error) ? account : null;
+    },
+    asOfDate: balance => balance.asOfDate,
+    scrapedAt: balance => balance.scrapedAt,
+    listed: balance => balance.listed,
+    units: balance => balance.units,
+    morningUnits: balance => balance.morningUnits,
+    lastRate: balance => balance.lastRate,
+    averagePrice: balance => balance.averagePrice,
+    value: balance => bankAmount(balance.value, balance.currencyCode),
+    valueIls: balance =>
+      balance.valueIls == null ? null : formatFinancialAmount(balance.valueIls, Currency.Ils),
+    averagePriceValue: balance => bankAmount(balance.averagePriceValue, balance.currencyCode),
+    currencyCode: balance => balance.currencyCode,
+    derivedQuantity: balance => balance.derivedQuantity,
+    unitsMatch: balance => balance.unitsMatch,
+  },
+};

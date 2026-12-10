@@ -1,0 +1,141 @@
+import DataLoader from 'dataloader';
+import { Injectable, Scope } from 'graphql-modules';
+import { sql } from '@pgtyped/runtime';
+import type {
+  IGetLatestBankBalancesByBusinessIdsQuery,
+  IGetLatestBankBalancesByBusinessIdsResult,
+  IGetSecurityBalanceAccountLatestDatesQuery,
+} from '../__generated__/security-bank-balances.types.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { ownedAccountKey } from '../helpers/security-bank-balance.helper.js';
+
+/**
+ * The rows of each account's latest day for each of the security businesses: a business can be
+ * known by several Poalim keys, so its rows are found through the identifier bridge, on the
+ * owner as well as the key (a key is only unique within one tenant). RLS scopes both tables.
+ */
+const getLatestBankBalancesByBusinessIds = sql<IGetLatestBankBalancesByBusinessIdsQuery>`
+  SELECT
+    ranked.security_business_id,
+    ranked.owner_id,
+    ranked.bank_number,
+    ranked.branch_number,
+    ranked.account_number,
+    ranked.security_key,
+    ranked.as_of_date,
+    ranked.scraped_at,
+    ranked.units,
+    ranked.morning_units,
+    ranked.last_rate,
+    ranked.average_price,
+    ranked.value,
+    ranked.value_ils,
+    ranked.average_price_value,
+    ranked.currency_code
+  FROM (
+    SELECT
+      si.business_id AS security_business_id,
+      b.owner_id,
+      b.bank_number,
+      b.branch_number,
+      b.account_number,
+      b.security_key,
+      b.as_of_date,
+      b.scraped_at,
+      b.units,
+      b.morning_units,
+      b.last_rate,
+      b.average_price,
+      b.value,
+      b.value_ils,
+      b.average_price_value,
+      b.currency_code,
+      rank() OVER (
+        PARTITION BY si.business_id, b.owner_id, b.bank_number, b.branch_number, b.account_number
+        ORDER BY b.as_of_date DESC
+      ) AS day_rank
+    FROM accounter_schema.poalim_security_balances b
+    JOIN accounter_schema.security_identifiers si
+      ON si.owner_id = b.owner_id
+      AND si.identifier_type = 'POALIM_SECURITY_KEY'
+      AND si.identifier_value = b.security_key
+    WHERE si.business_id = ANY($businessIds!)
+  ) ranked
+  WHERE ranked.day_rank = 1;
+`;
+
+/** Each account's latest scraped day, across every holding it had. */
+const getSecurityBalanceAccountLatestDates = sql<IGetSecurityBalanceAccountLatestDatesQuery>`
+  SELECT
+    owner_id,
+    bank_number,
+    branch_number,
+    account_number,
+    max(as_of_date) AS latest_as_of_date
+  FROM accounter_schema.poalim_security_balances
+  GROUP BY owner_id, bank_number, branch_number, account_number;
+`;
+
+export type LatestBankBalanceRow = IGetLatestBankBalancesByBusinessIdsResult;
+
+/**
+ * The bank's own per-holding figures of Poalim securities accounts (`poalim_security_balances`),
+ * for comparing with the positions the executions add up to.
+ */
+@Injectable({
+  scope: Scope.Operation,
+})
+export class SecurityBankBalancesProvider {
+  constructor(private db: TenantAwareDBClient) {}
+
+  private async batchLatestBalancesByBusinessIds(
+    businessIds: readonly string[],
+  ): Promise<LatestBankBalanceRow[][]> {
+    const rows = await getLatestBankBalancesByBusinessIds.run(
+      { businessIds: [...new Set(businessIds)] },
+      this.db,
+    );
+    const byBusinessId = new Map<string, LatestBankBalanceRow[]>();
+    for (const row of rows) {
+      const group = byBusinessId.get(row.security_business_id);
+      if (group) {
+        group.push(row);
+      } else {
+        byBusinessId.set(row.security_business_id, [row]);
+      }
+    }
+    return businessIds.map(businessId => byBusinessId.get(businessId) ?? []);
+  }
+
+  /** A security business's rows on each account's latest day for it; empty when none. */
+  public latestBalancesByBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
+    this.batchLatestBalancesByBusinessIds(businessIds),
+  );
+
+  private accountLatestDatesPromise: Promise<Map<string, TimelessDateString>> | null = null;
+
+  /** Each account's latest scraped day, keyed by `ownedAccountKey`. Cached per request. */
+  public getAccountLatestDates(): Promise<Map<string, TimelessDateString>> {
+    this.accountLatestDatesPromise ??= getSecurityBalanceAccountLatestDates
+      .run(undefined, this.db)
+      .then(rows => {
+        const latestDates = new Map<string, TimelessDateString>();
+        for (const row of rows) {
+          if (row.latest_as_of_date == null) {
+            continue;
+          }
+          latestDates.set(
+            ownedAccountKey(row.owner_id, {
+              bankNumber: row.bank_number,
+              branchNumber: row.branch_number,
+              accountNumber: row.account_number,
+            }),
+            row.latest_as_of_date,
+          );
+        }
+        return latestDates;
+      });
+    return this.accountLatestDatesPromise;
+  }
+}
