@@ -241,7 +241,35 @@ and below), and on `main` once the stack is merged.
    registry, lint guard, unit tests.
 6. `salaries/helpers/employer-cost.helper.ts` and weighted headcount (the ledger helper uses it).
 7. Migration `report_973_profiles`; provider; profile query and mutation.
-8. `report973` query for Parts A, E, F; field 5 from the 901א markets; reconciliation.
+8. `report973` query for Parts A, E, F; field 5 from the 901א markets; reconciliation. _Built as
+   follows._
+   - `report-973/helpers/report-973-input.helper.ts`: `loadReport973Data` reads the sources in
+     parallel, `buildReport973Input` (pure) maps them onto the domain input, and `assembleReport973`
+     runs `buildForm973` and adds the loading issues. `report-973-gql.helper.ts` maps the result to
+     GraphQL (labels, footnotes and kinds come from the layout, which the domain cells do not
+     carry).
+   - Field 5 reuses the 901א tests. The source loading (the annual revenue records and the owner's
+     local currency) moved into `loadForm901aSources` in
+     `tax-incentives/helpers/form-901a-sources.helper.ts`; `loadForm901aCompetitiveness` builds the
+     markets table from it. The `report901a` resolver uses the same `loadForm901aSources`, wrapped
+     so that its error order is unchanged (a missing admin context still wins over a missing
+     currency). The 901א result is only loaded for a preferred enterprise.
+   - The books go through `withActiveOwnerBooks` (`noActiveBusiness: 'THROW'`,
+     `loadFailure: 'CAPTURE'`). A skipped or failed read raises `973.books.skipped` /
+     `973.books.failed` (WARNING, Part F), gives Part F no default (the domain's `NO_BOOKS` reason)
+     and no reconciliation: the report says nothing more about the total, and its grand total is
+     null unless a person placed something. These loading rules are not in the domain registry; they
+     are listed in knowledge.md §5.
+   - Part F is returned as the whole paper matrix: `partFRows[].formColumns` is the form's fixed
+     matrix and `partF.cells` holds every cell of it (and a total per column), blank cells built in
+     the gql helper from the layout. `allowedColumns` is the company's subset. Totals are computed
+     and cannot be overridden (`973.override.invalidValue`).
+   - Cells are returned per part with their stable `cellId` (the override key) and a report-unique
+     `id`. Part E rows and Part F column totals are also returned as figures. Every type has an
+     `id`, so the `strict-id-in-types` rule needs no exception.
+   - Field 4 (venture capital): the profile has no block for it, so the domain is told "none" and
+     the cells `A.f4.status` / `A.f4.year` can only be set with cell overrides. Stage 2 adds the
+     source (`businesses_admin.vc_investment_year`).
 9. Client: report page, profile editor, print view, and extraction of the shared print kit from
    901א.
 10. Route, sidebar, and turning on the `FORM_973` audit link.
@@ -320,6 +348,9 @@ from it in generic terms. Every fixture uses an invented company with round, mad
 - The statutory rate table, which the stack marks "to confirm".
 - Whether an undetermined 901א competitiveness result (`met = null`) should leave field 5 empty.
   That is the plan for now.
+- Whether the Part F total should reconcile with the taxable income before or after offsetting
+  carried-forward losses. It reconciles with the taxable income before the offset, as 1214 and 6111
+  read it.
 
 ## 12. Review log
 

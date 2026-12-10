@@ -59,7 +59,7 @@ export interface Form973Input {
  * area checks and the default split. Part A's own area issues (`areaUnanswered`, the share checks)
  * still judge the input area.
  */
-function effectiveArea(
+export function effectiveArea(
   area: Form973AreaInput,
   partACells: readonly Form973Cell[],
 ): Form973AreaInput {
@@ -98,7 +98,10 @@ export interface Form973 {
     totals: Partial<Record<PartFColumn, number>>;
     grandTotal: number;
   } | null;
-  /** Part F total against the books' taxable income. */
+  /**
+   * Part F total against the books' taxable income. `null` when there is nothing to compare: no
+   * layout for the year, or the books' income is not known (`null` in the input).
+   */
   reconciliation: PartFReconciliation | null;
   issues: Form973Issue[];
 }
@@ -110,7 +113,7 @@ export interface Form973 {
  * `973.version.unknownYear` issue), reports the regime set, checks the overrides (invalid ones are
  * reported and ignored), builds each part with the valid overrides, and reconciles Part F with the
  * books (skipped with an INFO issue when the row 36 default was withheld on purpose and no override
- * fills row 36). An override of a field 2 box reaches Part F's area checks and default split.
+ * fills row 36; not done at all, with no issue, when the books' income is `null`). An override of a field 2 box reaches Part F's area checks and default split.
  * Issues come in that order. Parts B to D and rows 35 and 37 are listed in
  * `applicableParts` as not yet computed for a technological enterprise.
  */
@@ -154,22 +157,28 @@ export function buildForm973(input: Form973Input): Form973 {
     area: effectiveArea(input.area, partA.cells),
     overrides,
   });
-  // A row 36 default withheld on purpose makes the total differ from the books by design; an
-  // override that fills row 36 re-enables the check.
+  // Without books (a null taxable income or 991 income) there is nothing to reconcile with: no
+  // reconciliation and no issue, even when row 36 is overridden. Otherwise a row 36 default
+  // withheld on purpose makes the total differ from the books by design, and an override that
+  // fills row 36 re-enables the check.
+  const { taxableIncomeAmount, specialTaxableIncomeAmount } = input.partF;
   const row36Overridden = partF.cells.some(
     cell => cell.id.startsWith('F.r36.') && cell.source === 'OVERRIDE',
   );
-  const reconciliation = reconcilePartFTotal({
-    partFTotal: partF.grandTotal,
-    taxableIncomeAmount: input.partF.taxableIncomeAmount,
-    specialTaxableIncomeAmount: input.partF.specialTaxableIncomeAmount,
-    ...(partF.defaultWithheldReason === null || row36Overridden
-      ? {}
-      : { skipReason: partF.defaultWithheldReason }),
-  });
+  const reconciliation =
+    taxableIncomeAmount === null || specialTaxableIncomeAmount === null
+      ? null
+      : reconcilePartFTotal({
+          partFTotal: partF.grandTotal,
+          taxableIncomeAmount,
+          specialTaxableIncomeAmount,
+          ...(partF.defaultWithheldReason === null || row36Overridden
+            ? {}
+            : { skipReason: partF.defaultWithheldReason }),
+        });
   // The declaration cells are the profile's own answers: an override replaces them like any other.
   const declaration = applyOverrides(buildDeclaration(input.declaration), overrides);
-  issues.push(...partA.issues, ...partE.issues, ...partF.issues, ...reconciliation.issues);
+  issues.push(...partA.issues, ...partE.issues, ...partF.issues, ...(reconciliation?.issues ?? []));
 
   return {
     taxYear: input.taxYear,

@@ -3,11 +3,9 @@ import { errorSimplifier } from '../../../shared/errors.js';
 import { formatFinancialIntAmount } from '../../../shared/helpers/amount.js';
 import { currentTenantYear } from '../../../shared/helpers/tenant-timezone.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
-import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { CountriesProvider } from '../../countries/providers/countries.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
-import { getAnnualRevenueRecords } from '../../reports/helpers/annual-revenue-data.helper.js';
 import { loadCompanyIdentity } from '../../reports/helpers/company-identity.helper.js';
 import { form6111DomesticRevenue } from '../helpers/form-901a-6111-cross-check.helper.js';
 import {
@@ -16,6 +14,7 @@ import {
   ISRAEL_COUNTRY_CODE,
   marketOf,
 } from '../helpers/form-901a-markets.js';
+import { loadForm901aSources } from '../helpers/form-901a-sources.helper.js';
 import {
   buildForm901aMarketsTable,
   compareIsraelRowTo6111,
@@ -49,23 +48,26 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
           subject: 'form 901a data',
         });
 
-        const [records, regimeRows, admin, identity, localCurrency] = await Promise.all([
-          getAnnualRevenueRecords(injector, { ownerId, year }),
+        const [sourcesOutcome, regimeRows, admin, identity] = await Promise.all([
+          // a failure (no admin context) is raised after the admin-business check below, as before
+          loadForm901aSources(injector, ownerId, year).then(
+            sources => ({ sources }),
+            (error: unknown) => ({ error }),
+          ),
           injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
           injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
           // the same company details the form 1214 of the year carries: its profile overrides win
           loadCompanyIdentity(injector, ownerId, year),
-          // the report owner's own preference, resolved by id within the read scope
-          injector.get(ScopeProvider).getBusinessPreference(ownerId, 'defaultLocalCurrency'),
         ]);
         if (!admin) {
           throw new GraphQLError(`Business ${ownerId} is not an admin business`, {
             extensions: { code: 'NOT_FOUND' },
           });
         }
-        if (!localCurrency) {
-          throw new GraphQLError(`No admin context is set for business ${ownerId}`);
+        if ('error' in sourcesOutcome) {
+          throw sourcesOutcome.error;
         }
+        const { records, localCurrency } = sourcesOutcome.sources;
 
         // names for the messages and the rows
         const businessesProvider = injector.get(BusinessesProvider);

@@ -184,7 +184,10 @@ Columns: 5%, 6%, 7.5%, 8%, 12%, 16%, מס חברות (regular corporate rate, 23
 | (38) הכנסה חייבת אחרת                        | corp. only               | Everything else (finance income, rent, non-tech income, the non-nexus portion).                                                                                                                                                                                                                                                                                                                                                           |
 | סה"כ                                         | all                      | Column totals.                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
-Cross-check: the total of Part F equals the company's total taxable income (1214) for the year.
+Cross-check: the total of Part F equals the company's total taxable income (1214) for the year. **To
+confirm with the accountant:** the report compares it with the taxable income before offsetting
+carried-forward losses (the figure 1214 and 6111 start from); should it be the income after the
+offsets?
 
 ### Declaration (הצהרה)
 
@@ -264,6 +267,16 @@ calculators.
 | `973.partF.defaultAssumesAllPreferred`  | INFO     | F    | The default split puts all taxable income outside sort code 991 in row 36 as preferred income; finance income, rent and capital gains belong in row 38 (footnote 38) and need an override.                                                                      |
 | `973.partF.reconciliationSkipped`       | INFO     | F    | The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.                                    |
 | `973.partF.totalMismatch`               | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                                                                                          |
+
+The report builder (`report-973/helpers/report-973-input.helper.ts`) adds three rules about a source
+it could not read. They are not in `RULES`, because they say nothing about the form's contents:
+
+- `973.books.skipped` (WARNING, F): the books were not read because the owner is not the active
+  business. Part F has no default, there is no reconciliation and no other issue about the total.
+- `973.books.failed` (WARNING, F): the tax computation of the year failed. Part F has no default,
+  there is no reconciliation and no other issue about the total.
+- `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
+  so field 5 ("ישיר") is left to the profile.
 
 ## 6. Context: 2026 developments
 

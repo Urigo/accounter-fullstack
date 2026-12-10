@@ -478,6 +478,50 @@ describe('technological enterprises (stage 2 rows)', () => {
   });
 });
 
+describe('no books (a null taxable income)', () => {
+  const noBooks = (overrides: Partial<PartFInput> = {}) =>
+    build({ taxableIncomeAmount: null, specialTaxableIncomeAmount: null, ...overrides });
+
+  it('places nothing and raises no loss or default assumption issue', () => {
+    const result = noBooks();
+    expect(result.cells).toEqual([]);
+    expect(result.amounts).toEqual({});
+    expect(result.grandTotal).toBe(0);
+    expect(result.defaultPlaced).toBe(false);
+    expect(result.defaultWithheldReason).toBe('NO_BOOKS');
+    expect(result.ruleIds).toEqual([]);
+  });
+
+  it('places row 38 only when the 991 income is known', () => {
+    const known = build({ taxableIncomeAmount: null });
+    expect(known.amounts).toEqual({ 38: { corp: 100_000 } });
+    expect(known.defaultWithheldReason).toBe('NO_BOOKS');
+    expect(known.ruleIds).toEqual([]);
+    // the reverse: a known taxable income with an unknown 991 income places row 36 alone
+    const noSpecial = build({ specialTaxableIncomeAmount: null });
+    expect(noSpecial.amounts).toEqual({ 36: { c16: 1_000_000 } });
+    expect(noSpecial.defaultWithheldReason).toBeNull();
+  });
+
+  it('still validates and applies overrides', () => {
+    const result = noBooks({ overrides: { 'F.r36.c16': 70_000, 'F.r36.c5': 10 } });
+    expect(result.amounts[36]).toEqual({ c16: 70_000, c5: 10 });
+    expect(result.cells.find(cell => cell.id === 'F.r36.c16')).toMatchObject({
+      value: 70_000,
+      source: 'OVERRIDE',
+      computedValue: null,
+    });
+    // 5% is an Area A rate: the validation is unchanged
+    expect(result.ruleIds).toContain('973.partF.areaMismatch');
+  });
+
+  it('still raises technologyRowsPending for a technology regime', () => {
+    const result = noBooks({ regimes: [PTE] });
+    expect(result.ruleIds).toEqual(['973.partF.technologyRowsPending']);
+    expect(result.defaultWithheldReason).toBe('NO_BOOKS');
+  });
+});
+
 describe('defaultPlaced and row 38', () => {
   const state = (overrides: Partial<PartFInput> = {}) => {
     const { defaultPlaced, defaultWithheldReason, amounts } = build(overrides);
@@ -575,15 +619,25 @@ describe('Part F overrides and totals', () => {
     ]);
   });
 
-  it('lets a total be overridden, and counts it in the grand total', () => {
+  it('always computes a total: an override of it is not applied', () => {
     const { cells, totals, grandTotal } = build({ overrides: { 'F.total.corp': 150_000 } });
     expect(cells.find(cell => cell.id === 'F.total.corp')).toMatchObject({
+      value: 100_000,
+      source: 'COMPUTED',
+      computedValue: 100_000,
+    });
+    expect(totals.corp).toBe(100_000);
+    expect(grandTotal).toBe(1_100_000);
+  });
+
+  it('shows the effect of an overridden cell in its total, not as an override of the total', () => {
+    const { cells, totals } = build({ overrides: { 'F.r38.corp': 150_000 } });
+    expect(cells.find(cell => cell.id === 'F.total.corp')).toMatchObject({
       value: 150_000,
-      source: 'OVERRIDE',
+      source: 'COMPUTED',
       computedValue: 100_000,
     });
     expect(totals.corp).toBe(150_000);
-    expect(grandTotal).toBe(1_150_000);
   });
 
   it('ignores a text override of a numeric cell', () => {

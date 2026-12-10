@@ -158,6 +158,45 @@ describe('buildForm973', () => {
     });
   });
 
+  describe('no books (a null taxable income)', () => {
+    const noBooks = (extra: Partial<Form973Input> = {}) =>
+      input({
+        partF: { ...input().partF, taxableIncomeAmount: null, specialTaxableIncomeAmount: null },
+        ...extra,
+      });
+
+    it('has no reconciliation and no reconciliation issue', () => {
+      const form = buildForm973(noBooks());
+      expect(form.reconciliation).toBeNull();
+      expect(form.issues.map(found => found.ruleId)).toEqual([]);
+      expect(form.partF?.grandTotal).toBe(0);
+      expect(form.parts.F).toEqual([]);
+    });
+
+    it('stays unreconciled when row 36 is overridden', () => {
+      const form = buildForm973(noBooks({ overrides: { 'F.r36.c16': 900_000 } }));
+      expect(form.reconciliation).toBeNull();
+      const ruleIds = form.issues.map(found => found.ruleId);
+      expect(ruleIds).not.toContain('973.partF.totalMismatch');
+      expect(ruleIds).not.toContain('973.partF.reconciliationSkipped');
+      expect(form.partF?.grandTotal).toBe(900_000);
+    });
+
+    it('gives a technology regime only technologyRowsPending, not a reconciliation INFO', () => {
+      const form = buildForm973(noBooks({ regimes: [PTE] }));
+      expect(form.reconciliation).toBeNull();
+      expect(form.issues.map(found => found.ruleId)).toEqual(['973.partF.technologyRowsPending']);
+    });
+
+    it('does not reconcile when only the 991 income is unknown', () => {
+      const form = buildForm973(
+        input({ partF: { ...input().partF, specialTaxableIncomeAmount: null } }),
+      );
+      expect(form.reconciliation).toBeNull();
+      expect(form.partF?.amounts).toEqual({ 36: { c16: 1_000_000 } });
+    });
+  });
+
   describe('field 2 overrides', () => {
     it('reach the Part F area checks and the default split', () => {
       // The profile says outside Area A; the override ticks Area A only.
