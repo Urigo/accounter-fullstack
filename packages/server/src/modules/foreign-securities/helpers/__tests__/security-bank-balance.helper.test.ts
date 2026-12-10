@@ -145,6 +145,36 @@ describe('buildBankBalanceSnapshots', () => {
     });
   });
 
+  it('takes the per-unit figures from the rows still listed, not from one emptied earlier in the day', () => {
+    // An emptied row keeps the price and currency of the earlier scrape that last listed it.
+    const emptied = {
+      units: '0',
+      morning_units: '4',
+      value: '0',
+      value_ils: '0',
+      last_rate: '22',
+      average_price: '18',
+      currency_code: 'EUR',
+      listed: false,
+    };
+    const [subAccounts] = buildBankBalanceSnapshots([row(), row(emptied)], noLatestDates);
+    const [keys] = buildBankBalanceSnapshots(
+      [row(), row({ ...emptied, security_key: '99000002' })],
+      noLatestDates,
+    );
+
+    for (const snapshot of [subAccounts, keys]) {
+      expect(snapshot).toMatchObject({
+        listed: true,
+        units: 40,
+        morningUnits: 44,
+        lastRate: 25,
+        averagePrice: 20,
+        currencyCode: 'USD',
+      });
+    }
+  });
+
   it('leaves a sum out when one of the keys lacks the figure', () => {
     const [combined] = buildBankBalanceSnapshots(
       [row(), row({ security_key: '99000002', morning_units: null, value: null })],

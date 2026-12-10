@@ -224,7 +224,9 @@ export function buildBankBalanceSnapshots(
     }
 
     // Rows a later scrape of the day emptied add nothing to the units but keep their morning units:
-    // the holding was there at the start of the day.
+    // the holding was there at the start of the day. Their per-unit figures and currency are those
+    // of an earlier scrape, so those come from the rows still listed.
+    const listedRows = dayRows.filter(row => row.listed);
     snapshots.push({
       ownerId,
       account,
@@ -233,12 +235,12 @@ export function buildBankBalanceSnapshots(
       listed: true,
       units: sumOrNull(dayRows, row => row.units) ?? 0,
       morningUnits: sumOrNull(dayRows, row => row.morning_units),
-      lastRate: agreedOrNull(dayRows, row => row.last_rate),
-      averagePrice: agreedOrNull(dayRows, row => row.average_price),
+      lastRate: agreedOrNull(listedRows, row => row.last_rate),
+      averagePrice: agreedOrNull(listedRows, row => row.average_price),
       value: sumOrNull(dayRows, row => row.value),
       valueIls: sumOrNull(dayRows, row => row.value_ils),
       averagePriceValue: sumOrNull(dayRows, row => row.average_price_value),
-      currencyCode: commonCurrency(dayRows),
+      currencyCode: commonCurrency(listedRows),
     });
   }
 
