@@ -26,9 +26,12 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * a basis to a restatement of the same owner and security.
  *
  * `fetched_at` is when the bank last confirmed the value: an upload sets it on the prices it
- * writes and on those it sends again unchanged, but not on a differing close it holds back. An
- * upload records the restatements it detects and writes its prices in one transaction, so both
- * carry the same `now()`.
+ * writes and on those it sends again unchanged, but not on a differing close it holds back.
+ * The server writes every timestamp of these tables (fetched_at, the detection times, applied_at)
+ * as the time it took a per-owner lock, not as now(), which is the start of the transaction and
+ * can run backwards across two overlapping uploads. So the restatements an upload records and
+ * the prices it writes carry the same time, and detection order is the order of first_detected_at.
+ * The column defaults are a fallback only.
  *
  * The unique constraint also serves the read the table exists for, the last price of a security
  * on or before a date (an index scan on owner, key and date, backwards). It leads with owner_id,
