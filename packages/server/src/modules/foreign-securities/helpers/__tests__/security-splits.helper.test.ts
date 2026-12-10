@@ -1456,6 +1456,12 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
       expect(dropTo([0.56])).toBeNull();
       expect(dropTo([0.6, 0.52])).toBe('2026-06-03');
       expect(dropTo([0.5, 1, 0.5])).toBeNull();
+      // two drops within 1% of 1 ÷ the ratio of each other are a tie too
+      expect(dropTo([0.5, 1, 0.504])).toBeNull();
+      expect(dropTo([0.504, 1, 0.5])).toBeNull();
+      // further apart, the closest wins
+      expect(dropTo([0.5, 1, 0.51])).toBe('2026-06-02');
+      expect(dropTo([0.51, 1, 0.5])).toBe('2026-06-04');
       // a drop on the booking date itself is after the split
       expect(findSplitEffectiveDate(SPLIT, [close('2026-06-09', 100), close('2026-06-10', 50)])).toBeNull();
     });

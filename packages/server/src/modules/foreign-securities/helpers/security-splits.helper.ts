@@ -1033,6 +1033,12 @@ export type SplitClose = { date: TimelessDateString; closePrice: number };
 export const SPLIT_EFFECTIVE_CHANGE_TOLERANCE = 0.1;
 
 /**
+ * Two drops whose changes are within this share of 1 ÷ the ratio of each other are a tie: neither
+ * is the effective day
+ */
+export const SPLIT_EFFECTIVE_TIE_TOLERANCE = 0.01;
+
+/**
  * At most this many calendar days between a close and the close its change is measured from:
  * enough for a weekend and a holiday, not for a gap in the stored history
  */
@@ -1042,7 +1048,7 @@ export const SPLIT_EFFECTIVE_PREVIOUS_CLOSE_DAYS = 7;
  * The day a split of a Tel Aviv security took effect, read off its closes: of the closes dated in
  * the `SPLIT_EFFECTIVE_WINDOW_DAYS` before the booking, the one whose change from the stored close
  * before it is closest to 1 ÷ the ratio, within `SPLIT_EFFECTIVE_CHANGE_TOLERANCE` of it. Null when
- * none qualifies, or two qualify equally.
+ * none qualifies, or another comes within `SPLIT_EFFECTIVE_TIE_TOLERANCE` of the closest.
  *
  * Only the split's own closes are read, from twice the window before the booking: the close a
  * change is measured from is in them, and at most `SPLIT_EFFECTIVE_PREVIOUS_CLOSE_DAYS` before the
@@ -1063,8 +1069,7 @@ export function findSplitEffectiveDate(
         compareTimelessDates(close.date, split.date) < 0,
     )
     .sort((a, b) => compareTimelessDates(a.date, b.date));
-  let best: { date: TimelessDateString; distance: number } | null = null;
-  let tied = false;
+  const candidates: { date: TimelessDateString; distance: number }[] = [];
   for (let index = 1; index < sorted.length; index++) {
     const { date, closePrice } = sorted[index];
     const { date: previousDate, closePrice: previous } = sorted[index - 1];
@@ -1077,17 +1082,15 @@ export function findSplitEffectiveDate(
       continue;
     }
     const distance = Math.abs(closePrice / previous - target);
-    if (distance > SPLIT_EFFECTIVE_CHANGE_TOLERANCE * target) {
-      continue;
-    }
-    if (!best || distance < best.distance) {
-      best = { date, distance };
-      tied = false;
-    } else if (distance === best.distance) {
-      tied = true;
+    if (distance <= SPLIT_EFFECTIVE_CHANGE_TOLERANCE * target) {
+      candidates.push({ date, distance });
     }
   }
-  return best && !tied ? best.date : null;
+  const closest = Math.min(...candidates.map(candidate => candidate.distance));
+  const nearClosest = candidates.filter(
+    candidate => candidate.distance - closest < SPLIT_EFFECTIVE_TIE_TOLERANCE * target,
+  );
+  return nearClosest.length === 1 ? nearClosest[0].date : null;
 }
 
 /**
