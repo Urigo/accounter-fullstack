@@ -95,7 +95,6 @@ export const DEMO_SEED_TABLES = [
   'tags',
   'tax_categories',
   'businesses',
-  'user_context',
   'financial_entities',
 ] as const;
 
