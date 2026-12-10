@@ -167,6 +167,21 @@ describe('SecurityPosition.bankBalances', () => {
     expect(main?.financialAccountId).toBe('account-main');
   });
 
+  it("leaves another owner's executions in an account of the same numbers out of the comparison", async () => {
+    const mixed = position();
+    mixed.executions = [
+      ...mixed.executions,
+      {
+        ...execution('other-owner-buy', MAIN, '5'),
+        owner_id: OTHER_OWNER_ID,
+      } as SecurityPositionWithIdProto['executions'][number],
+    ];
+    const balances = await positionFields.bankBalances(mixed, {}, { injector });
+    const main = balances.find(balance => balance.account.accountNumber === MAIN.accountNumber);
+
+    expect(main).toMatchObject({ derivedQuantity: 10, unitsMatch: true });
+  });
+
   it('reports a scraped account the security was traded in but not listed in as held at zero', async () => {
     const balances = await positionFields.bankBalances(position(), {}, { injector });
     const sold = balances.find(balance => balance.account.accountNumber === SOLD.accountNumber);

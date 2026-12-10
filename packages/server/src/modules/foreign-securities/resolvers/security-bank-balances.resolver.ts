@@ -86,7 +86,12 @@ async function computeBankBalances(
       return {
         ...reconcileBankBalance(
           snapshot,
-          filterExecutionsByAccount(position.executions, snapshot.account),
+          // By owner too: another business in the read scope can have an account of the same
+          // numbers. A security business's executions are all its owner's, but this does not rely
+          // on that.
+          filterExecutionsByAccount(position.executions, snapshot.account).filter(
+            execution => execution.owner_id === snapshot.ownerId,
+          ),
         ),
         id: `${position.id}:${snapshot.ownerId}:${accountKey}`,
         financialAccountId:
