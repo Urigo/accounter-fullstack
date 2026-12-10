@@ -8,7 +8,7 @@ export default gql`
     bankNumber: Int!
     branchNumber: Int!
     accountNumber: Int!
-    " When the account was scraped. Its calendar day in the server's tenant timezone is the day the balances are stored for. A later scrape of the same day replaces an earlier one; an item older than the day's latest stored scrape is skipped whole "
+    " When the account was scraped; at most an hour ahead of the server's clock. Its calendar day in the server's tenant timezone is the day the balances are stored for. A later scrape of the same day replaces an earlier one; an item no newer than the day's latest stored scrape (the same scrapedAt included, whatever it lists) is skipped whole "
     scrapedAt: DateTime!
     " Every holding the bank lists for the account at scrapedAt (View.Account.AccountPosition.Balance), one per security key and sub-account. A holding stored earlier the same day and missing here is removed; an empty list means the account holds nothing. A holding repeated verbatim is stored once; one listed twice with different figures refuses the upload "
     balances: [PoalimSecurityBalanceInput!]!
@@ -16,7 +16,7 @@ export default gql`
 
   " One holding of a Poalim securities account, with the bank's own figures for it "
   input PoalimSecurityBalanceInput {
-    " The bank's security key (Balance.EquityNumber), the same key securities and their executions carry "
+    " The bank's security key (Balance.EquityNumber), the same key securities and their executions carry; trimmed, and refused when blank "
     securityKey: String!
     " Units held at scrape time (Balance.OnlineNV); may be fractional "
     units: Float!
@@ -38,7 +38,7 @@ export default gql`
     currencyCode: String
     " TA for a Tel Aviv security, FN for a foreign one (Balance.Source) "
     source: String
-    " The sub-account the holding is in (Balance.SubAccount); with the security key it identifies the holding. Empty means none "
+    " The sub-account the holding is in (Balance.SubAccount); with the security key it identifies the holding. Trimmed; empty or blank means none "
     subAccount: String
     " Quote delay in minutes (Balance.DelayInMin) "
     delayInMin: Int
@@ -50,7 +50,7 @@ export default gql`
     inserted: Int!
     " Holdings whose row of the day was replaced by this newer scrape "
     updated: Int!
-    " Holdings left as stored: already up to date, or the stored row is from a newer scrape "
+    " Holdings of account items that were skipped because the day already has the same scrape or a newer one (an item with the same scrapedAt is skipped even when it lists something else), plus holdings the upsert left as stored "
     unchanged: Int!
     " Holdings removed from the day because this newer scrape no longer lists them "
     deleted: Int!

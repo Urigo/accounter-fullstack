@@ -166,33 +166,55 @@ export type PreparedPoalimSecurityBalancesAccount = {
 };
 
 /**
+ * How far in the future a scrape may claim to be. A scrape stamped further ahead (a wrong clock)
+ * would record a day that has not come yet, and every correct scrape after it would be skipped as
+ * older; a little leeway allows for clock drift between the scraper and the server.
+ */
+export const MAX_SCRAPED_AT_LEAD_MS = 60 * 60 * 1000;
+
+function refuse(message: string): never {
+  throw new GraphQLError(`Cannot upload Poalim security balances: ${message}`, {
+    extensions: { code: 'BAD_USER_INPUT' },
+  });
+}
+
+/**
  * Turns one account item into the rows it stores. The day is the calendar day of the scrape in
- * the tenant timezone constant (`TENANT_TIMEZONE`). A holding is a security key and a sub-account
- * (an empty sub-account counts as none). A holding repeated verbatim is stored once; a holding
- * listed twice with different figures is refused, since the list cannot say which one is true.
+ * the tenant timezone constant (`TENANT_TIMEZONE`). A holding is a security key and a sub-account,
+ * both trimmed; a blank sub-account counts as none, and a blank key is refused. A holding repeated
+ * verbatim is stored once; a holding listed twice with different figures is refused, since the
+ * list cannot say which one is true. A scrape stamped more than an hour ahead of `now` is refused.
  */
 export function preparePoalimSecurityBalancesAccount(
   account: PoalimSecurityBalancesAccountInput,
   ownerId: string,
+  now: Date = new Date(),
 ): PreparedPoalimSecurityBalancesAccount {
   const { bankNumber, branchNumber, accountNumber, scrapedAt } = account;
+  const accountLabel = `account ${branchNumber}-${accountNumber}`;
   if (!(scrapedAt instanceof Date) || Number.isNaN(scrapedAt.getTime())) {
-    throw new GraphQLError(
-      `Cannot upload Poalim security balances: account ${branchNumber}-${accountNumber} has an invalid scrapedAt`,
-      { extensions: { code: 'BAD_USER_INPUT' } },
+    refuse(`${accountLabel} has an invalid scrapedAt`);
+  }
+  if (scrapedAt.getTime() - now.getTime() > MAX_SCRAPED_AT_LEAD_MS) {
+    refuse(
+      `${accountLabel} has a scrapedAt in the future (${scrapedAt.toISOString()}); check the scraper's clock`,
     );
   }
   const asOfDate = instantToTimelessDate(scrapedAt);
 
   const byHolding = new Map<string, { row: BalanceRow; signature: string }>();
   for (const balance of account.balances) {
-    const subAccount = balance.subAccount || null;
+    const securityKey = balance.securityKey.trim();
+    if (!securityKey) {
+      refuse(`${accountLabel} lists a holding with a blank security key`);
+    }
+    const subAccount = balance.subAccount?.trim() || null;
     const row: BalanceRow = {
       ownerId,
       bankNumber,
       branchNumber,
       accountNumber,
-      securityKey: balance.securityKey,
+      securityKey,
       asOfDate,
       scrapedAt,
       units: balance.units,
@@ -208,15 +230,14 @@ export function preparePoalimSecurityBalancesAccount(
       subAccount,
       delayInMin: balance.delayInMin ?? null,
     };
-    const holding = JSON.stringify([balance.securityKey, subAccount]);
+    const holding = JSON.stringify([securityKey, subAccount]);
     const signature = JSON.stringify(row);
     const existing = byHolding.get(holding);
     if (!existing) {
       byHolding.set(holding, { row, signature });
     } else if (existing.signature !== signature) {
-      throw new GraphQLError(
-        `Cannot upload Poalim security balances: account ${branchNumber}-${accountNumber} lists security key ${balance.securityKey}${subAccount ? ` in sub-account ${subAccount}` : ''} twice with different figures`,
-        { extensions: { code: 'BAD_USER_INPUT' } },
+      refuse(
+        `${accountLabel} lists security key ${securityKey}${subAccount ? ` in sub-account ${subAccount}` : ''} twice with different figures`,
       );
     }
   }

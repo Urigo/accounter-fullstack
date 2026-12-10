@@ -340,6 +340,98 @@ describe('uploadPoalimSecurityBalances', () => {
     expect(await recordedScrapes()).toEqual([]);
   });
 
+  it('skips an item with the same scrapedAt as the stored one even when it lists something else', async () => {
+    await provider.uploadPoalimSecurityBalances([account(MORNING, [balance()])]);
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance({ units: 99 }), balance({ securityKey: '99000002' })]),
+    ]);
+
+    expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 2, deleted: 0 });
+    expect((await storedRows()).map(row => [row.security_key, Number(row.units)])).toEqual([
+      ['99000001', 10],
+    ]);
+  });
+
+  it('skips an empty list older than the stored scrape of the day', async () => {
+    await provider.uploadPoalimSecurityBalances([account(AFTERNOON, [balance()])]);
+    const result = await provider.uploadPoalimSecurityBalances([account(MORNING, [])]);
+
+    expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, deleted: 0 });
+    expect((await storedRows()).map(row => row.security_key)).toEqual(['99000001']);
+  });
+
+  it('stores two accounts of one call, each its own day and list', async () => {
+    const otherAccount = { branchNumber: 998, accountNumber: 900002 };
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance(), balance({ securityKey: '99000002' })]),
+      account(NEXT_DAY, [balance({ units: 3 })], otherAccount),
+    ]);
+
+    expect(result).toEqual({ inserted: 3, updated: 0, unchanged: 0, deleted: 0 });
+    const { rows } = await pool.query<{ account_number: number; as_of_date: string }>(
+      `SELECT account_number, to_char(as_of_date, 'YYYY-MM-DD') AS as_of_date
+       FROM accounter_schema.poalim_security_balance_scrapes
+       WHERE owner_id = $1
+       ORDER BY account_number`,
+      [TEST_OWNER_ID],
+    );
+    expect(rows).toEqual([
+      { account_number: 900001, as_of_date: '2026-03-10' },
+      { account_number: 900002, as_of_date: '2026-03-11' },
+    ]);
+  });
+
+  it('applies two scrapes of one account-day in one call oldest first, whatever their order', async () => {
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(AFTERNOON, [balance({ units: 15 })]),
+      account(MORNING, [balance(), balance({ securityKey: '99000002' })]),
+    ]);
+
+    // The morning scrape inserts both; the afternoon one updates the first and removes the second.
+    expect(result).toEqual({ inserted: 2, updated: 1, unchanged: 0, deleted: 1 });
+    expect((await storedRows()).map(row => [row.security_key, Number(row.units)])).toEqual([
+      ['99000001', 15],
+    ]);
+    expect((await recordedScrapes())[0].scraped_at.toISOString()).toBe(AFTERNOON.toISOString());
+  });
+
+  it('trims the security key and sub-account, and takes a blank sub-account for none', async () => {
+    await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance({ securityKey: ' 99000001 ', subAccount: '   ' })]),
+    ]);
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(AFTERNOON, [balance({ securityKey: '99000001', subAccount: null })]),
+    ]);
+
+    expect(result).toEqual({ inserted: 0, updated: 1, unchanged: 0, deleted: 0 });
+    expect((await storedRows()).map(row => [row.security_key, row.sub_account])).toEqual([
+      ['99000001', null],
+    ]);
+  });
+
+  it('refuses a blank security key, storing nothing', async () => {
+    await expect(
+      provider.uploadPoalimSecurityBalances([account(MORNING, [balance({ securityKey: '  ' })])]),
+    ).rejects.toThrow(/blank security key/);
+    expect(await recordedScrapes()).toEqual([]);
+  });
+
+  it('refuses a scrapedAt more than an hour in the future, storing nothing', async () => {
+    const tooLate = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    await expect(
+      provider.uploadPoalimSecurityBalances([account(tooLate, [balance()])]),
+    ).rejects.toThrow(/in the future/);
+    expect(await recordedScrapes()).toEqual([]);
+  });
+
+  it('accepts a scrapedAt slightly ahead of the server clock', async () => {
+    const slightlyAhead = new Date(Date.now() + 10 * 60 * 1000);
+    const result = await provider.uploadPoalimSecurityBalances([
+      account(slightlyAhead, [balance()]),
+    ]);
+    expect(result.inserted).toBe(1);
+  });
+
   it('refuses an upload with no business context', async () => {
     const anonymous = createMockAuthContextProvider(null);
     const anonymousProvider = new PoalimSecurityBalancesProvider(
