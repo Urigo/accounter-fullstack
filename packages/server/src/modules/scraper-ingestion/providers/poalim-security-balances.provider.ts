@@ -132,8 +132,10 @@ const advancePoalimSecurityBalanceScrape = sql<IAdvancePoalimSecurityBalanceScra
  * during the day. The row stays, with zero current units and value, and keeps its morning units:
  * the holding was there at the start of the day, and the day's morning total, which is compared
  * with the executions before the day, would otherwise lose it. A holding is a key and a
- * sub-account; a missing sub-account travels as an empty string. A holding already unlisted is
- * left alone.
+ * sub-account; a missing sub-account travels as an empty string. A holding already unlisted
+ * only has its `scraped_at` moved, so that it stays the latest scrape that reported the holding;
+ * `was_listed` (the row before this update, a Postgres 18 RETURNING OLD) tells which rows this
+ * scrape unlisted.
  */
 const zeroUnlistedPoalimSecurityBalances = sql<IZeroUnlistedPoalimSecurityBalancesQuery>`
   UPDATE accounter_schema.poalim_security_balances b
@@ -151,14 +153,13 @@ const zeroUnlistedPoalimSecurityBalances = sql<IZeroUnlistedPoalimSecurityBalanc
     AND b.account_number = $accountNumber!
     AND b.as_of_date = $asOfDate!
     AND b.scraped_at < $scrapedAt!
-    AND b.listed
     AND NOT EXISTS (
       SELECT 1
-      FROM unnest($securityKeys!::TEXT[], $subAccounts!::TEXT[]) AS listed (security_key, sub_account)
-      WHERE listed.security_key = b.security_key
-        AND listed.sub_account = COALESCE(b.sub_account, '')
+      FROM unnest($securityKeys!::TEXT[], $subAccounts!::TEXT[]) AS reported (security_key, sub_account)
+      WHERE reported.security_key = b.security_key
+        AND reported.sub_account = COALESCE(b.sub_account, '')
     )
-  RETURNING b.id;
+  RETURNING b.id, old.listed AS was_listed;
 `;
 
 /** Rows per INSERT: 19 parameters each, well inside Postgres' bind-parameter limit. */
@@ -395,7 +396,7 @@ export class PoalimSecurityBalancesProvider {
       }
     }
 
-    const zeroed = await zeroUnlistedPoalimSecurityBalances.run(
+    const unlistedRows = await zeroUnlistedPoalimSecurityBalances.run(
       {
         ...accountDay,
         scrapedAt: account.scrapedAt,
@@ -416,7 +417,7 @@ export class PoalimSecurityBalancesProvider {
       inserted,
       updated,
       unchanged: account.rows.length - inserted - updated,
-      zeroed: zeroed.length,
+      zeroed: unlistedRows.filter(row => row.was_listed).length,
     };
   }
 }

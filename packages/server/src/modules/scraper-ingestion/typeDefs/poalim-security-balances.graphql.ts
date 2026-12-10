@@ -52,7 +52,7 @@ export default gql`
     updated: Int!
     " Holdings of account items that were skipped because the day already has the same scrape or a newer one (an item with the same scrapedAt is skipped even when it lists something else), plus holdings the upsert left as stored "
     unchanged: Int!
-    " Holdings of the day this newer scrape no longer lists, now stored with zero units and value. Their morning units stay, since the holding was there at the start of the day "
+    " Holdings of the day this newer scrape no longer lists that were listed until now, now stored with zero units and value. Their morning units stay, since the holding was there at the start of the day. One an earlier scrape already left out is not counted again "
     zeroed: Int!
   }
 

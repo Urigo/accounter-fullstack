@@ -345,6 +345,29 @@ describe('uploadPoalimSecurityBalances', () => {
     expect(rows.reduce((sum, row) => sum + Number(row.morning_units), 0)).toBe(14);
   });
 
+  it('moves an unlisted holding to the latest scrape that still leaves it out, counting it once', async () => {
+    // 10:00, 12:00 and 16:00 in Israel.
+    const noon = new Date('2026-03-10T10:00:00Z');
+    const fourPm = new Date('2026-03-10T14:00:00Z');
+    await provider.uploadPoalimSecurityBalances([
+      account(MORNING, [balance(), balance({ securityKey: '99000002' })]),
+    ]);
+
+    const dropped = await provider.uploadPoalimSecurityBalances([account(noon, [balance()])]);
+    const stillDropped = await provider.uploadPoalimSecurityBalances([
+      account(fourPm, [balance()]),
+    ]);
+
+    expect(dropped.zeroed).toBe(1);
+    expect(stillDropped.zeroed).toBe(0);
+    expect(
+      (await storedRows()).map(row => [row.security_key, row.listed, row.scraped_at.toISOString()]),
+    ).toEqual([
+      ['99000001', true, fourPm.toISOString()],
+      ['99000002', false, fourPm.toISOString()],
+    ]);
+  });
+
   it('counts a holding emptied once, and lists it again when a newer scrape does', async () => {
     await provider.uploadPoalimSecurityBalances([
       account(MORNING, [balance(), balance({ securityKey: '99000002' })]),
