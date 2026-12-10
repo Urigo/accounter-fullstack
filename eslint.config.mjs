@@ -213,6 +213,7 @@ export default [
               'ExchangeRates',
               'ExchangeRateRevision',
               'ExchangeRatesSyncResult',
+              'ExchangeRateSyncConflict',
               'FinancialAmount',
               'FinancialIntAmount',
               'ForeignFeeTransactionFlagged',

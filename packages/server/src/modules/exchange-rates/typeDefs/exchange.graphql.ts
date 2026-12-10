@@ -29,6 +29,22 @@ export default gql`
     revisions: [ExchangeRateRevision!]!
     " true when another server instance was syncing "
     skipped: Boolean!
+    " always 0: a currency filled in on a stored date is a new rate, counted in inserted "
+    updated: Int! @deprecated(reason: "counted in inserted")
+    " always empty: a stored rate that differs from the Bank of Israel's is replaced and listed in revisions "
+    conflicts: [ExchangeRateSyncConflict!]! @deprecated(reason: "use revisions")
+  }
+
+  " a stored rate that differs from the Bank of Israel's "
+  type ExchangeRateSyncConflict {
+    " the day of the rate "
+    date: TimelessDate!
+    " the currency of the rate "
+    currency: Currency!
+    " the rate stored in Accounter "
+    stored: Float!
+    " the rate the Bank of Israel published "
+    fetched: Float!
   }
 
   " a stored rate the sync replaced with the Bank of Israel's "
