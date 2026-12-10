@@ -9,7 +9,11 @@ export type { HapoalimDeposits } from './hapoalim-deposits-schema.js';
 export type { HapoalimForeignDeposits } from './hapoalim-foreign-deposits-schema.js';
 export type { HapoalimILSTransactions } from './hapoalim-ils-checking-transactions-schema.js';
 export type {
+  HapoalimSecuritiesAccount,
   HapoalimSecuritiesInfo,
+  HapoalimSecuritiesInfoStrict,
+  PoalimAccountBalance,
+  PoalimAccountBalanceStrict,
   PoalimSecurityInfo,
 } from './hapoalim-securities-info-schema.js';
 export type {
