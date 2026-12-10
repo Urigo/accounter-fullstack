@@ -1,7 +1,7 @@
 export type { IsracardCardsTransactionsList } from './isracard-cards-transactions-list-schema.js';
 export type { IsracardDashboardMonth } from './isracard-dashboard-month-schema.js';
-export type { SwiftTransaction } from './swift-transaction-schema.js';
-export type { SwiftTransactions } from './swift-transactions-schema.js';
+export type { SwiftTransaction, SwiftTransactionStrict } from './swift-transaction-schema.js';
+export type { SwiftTransactions, SwiftTransactionsStrict } from './swift-transactions-schema.js';
 export type {
   HapoalimAccountData,
   HapoalimAccountDataStrict,

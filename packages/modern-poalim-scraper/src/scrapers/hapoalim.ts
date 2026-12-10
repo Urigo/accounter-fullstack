@@ -64,11 +64,13 @@ import {
   type HapoalimSecuritiesTransactions,
 } from '../zod-schemas/hapoalim-securities-transactions-schema.js';
 import {
-  SwiftTransactionSchema,
+  SwiftTransactionCoreSchema,
+  SwiftTransactionStrictSchema,
   type SwiftTransaction,
 } from '../zod-schemas/swift-transaction-schema.js';
 import {
-  SwiftTransactionsSchema,
+  SwiftTransactionsCoreSchema,
+  SwiftTransactionsStrictSchema,
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
 import { validateTwoTier } from '../zod-schemas/two-tier.js';
@@ -676,15 +678,15 @@ export async function hapoalim(
 
       return { data: await getForeignTransactionsFunction, isValid: null, ...note };
     },
+    /**
+     * The account's incoming SWIFT transfers. Validated in two tiers (see `HapoalimResult`): the
+     * list is one unit.
+     */
     getForeignSwiftTransactions: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: SwiftTransactions | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<SwiftTransactions>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const foreignSwiftTransactionsUrl = `${apiSiteUrl}/foreign-trade/swiftTransactions?accountId=${fullAccountNumber}&endDate=${endDateString}&startDate=20190501`;
       const getForeignSwiftTransactionsFunction = fetchGetWithinPage<SwiftTransactions>(
@@ -693,27 +695,19 @@ export async function hapoalim(
       );
       if (options?.validateSchema) {
         const data = await getForeignSwiftTransactionsFunction;
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
         }
-        const validation = SwiftTransactionsSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        return validateTwoTier(data, SwiftTransactionsStrictSchema, SwiftTransactionsCoreSchema);
       }
 
       return { data: await getForeignSwiftTransactionsFunction, isValid: null };
     },
+    /**
+     * One incoming SWIFT transfer in full: the bank details and the message lines. Validated in
+     * two tiers (see `HapoalimResult`); a message tag the strict schema does not know is a change
+     * to report, and the details are still returned.
+     */
     getForeignSwiftTransaction: async (
       account: {
         bankNumber: number;
@@ -722,11 +716,7 @@ export async function hapoalim(
       },
       transferCatenatedId: string,
       dataOriginCode: number,
-    ): Promise<{
-      data: SwiftTransaction | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    ): Promise<HapoalimResult<SwiftTransaction>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const foreignSwiftTransactionUrl = `${apiSiteUrl}/foreign-trade/swiftTransactions/${transferCatenatedId}?accountId=${fullAccountNumber}&dataOriginCode=${dataOriginCode}&lang=he`;
       const getForeignSwiftTransactionFunction = fetchGetWithinPage<SwiftTransaction>(
@@ -735,23 +725,10 @@ export async function hapoalim(
       );
       if (options?.validateSchema) {
         const data = await getForeignSwiftTransactionFunction;
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
         }
-        const validation = SwiftTransactionSchema.safeParse(data);
-        return {
-          data,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        return validateTwoTier(data, SwiftTransactionStrictSchema, SwiftTransactionCoreSchema);
       }
 
       return { data: await getForeignSwiftTransactionFunction, isValid: null };
