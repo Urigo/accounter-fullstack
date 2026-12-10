@@ -172,7 +172,7 @@ describe('seedAdminCore integration', () => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
       // Call seed twice in same transaction
-      await seedAdminCore(client);
+      const first = await seedAdminCore(client);
 
       // Count entities before second call
       const countBefore = await client.query(
@@ -181,7 +181,8 @@ describe('seedAdminCore integration', () => {
       const entitiesBeforeSecondCall = parseInt(countBefore.rows[0].count);
 
       // Second call should reuse existing entities
-      await seedAdminCore(client);
+      const second = await seedAdminCore(client);
+      expect(second.adminEntityId).toBe(first.adminEntityId);
 
       // Count entities after second call - should be same
       const countAfter = await client.query(
@@ -192,9 +193,12 @@ describe('seedAdminCore integration', () => {
       // Idempotent: no new entities created on second call
       expect(entitiesAfterSecondCall).toBe(entitiesBeforeSecondCall);
 
-      // Verify only one user_context exists
+      // Verify the admin has exactly one user_context. Count only the admin's: other suites
+      // (agent-surface, report-1214, form-901a) commit user_context rows of their own owners
+      // while they run, and this snapshot sees whichever of them were committed before it.
       const userContextCount = await client.query(
-        `SELECT COUNT(*) as count FROM accounter_schema.user_context`,
+        `SELECT COUNT(*) as count FROM accounter_schema.user_context WHERE owner_id = $1`,
+        [first.adminEntityId],
       );
       expect(userContextCount.rows[0].count).toBe('1');
     });
