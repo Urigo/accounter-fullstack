@@ -27,7 +27,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `2026-08-23T10-00-00.rls-scope-securities-tables`.
  */
 export default {
-  name: '2026-12-14T13-00-00.add-poalim-security-balances-table.sql',
+  name: '2026-12-15T11-00-00.add-poalim-security-balances-table.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.poalim_security_balance_scrapes (
       id                    UUID        NOT NULL DEFAULT uuidv7() PRIMARY KEY,
