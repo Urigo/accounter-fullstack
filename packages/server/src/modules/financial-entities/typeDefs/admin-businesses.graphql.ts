@@ -54,6 +54,14 @@ export default gql`
     taxRepresentativeName: String
     " Licence number (מ.ר.) of the CPA representing the business "
     taxRepresentativeLicense: String
+    " Company details for form 1214: fax number, as typed "
+    fax: String
+    " Company details for form 1214: the line of business (תיאור העיסוק) "
+    occupationDescription: String
+    " Company details for form 1214: mailing address, when it differs from the business address "
+    mailingAddress: String
+    " Company details for form 1214: where the books are kept, when it differs from the business address "
+    booksAddress: String
   }
 
   " Represents an annual identifier for tax purposes. "
@@ -106,6 +114,14 @@ export default gql`
     taxRepresentativeName: String
     " Licence number (מ.ר.) of the CPA representing the business. Omit to keep, null or empty to clear "
     taxRepresentativeLicense: String
+    " Company fax number (form 1214). Omit to keep, null or empty to clear "
+    fax: String
+    " The line of business (תיאור העיסוק, form 1214). Omit to keep, null or empty to clear "
+    occupationDescription: String
+    " Mailing address (form 1214), when it differs from the business address. Omit to keep, null or empty to clear "
+    mailingAddress: String
+    " Where the books are kept (form 1214), when it differs from the business address. Omit to keep, null or empty to clear "
+    booksAddress: String
   }
 
   " Input type representing an annual identifier for tax purposes. "

@@ -83,7 +83,7 @@ export default gql`
     taxFileNumber: String
     " The business address of the year's form 1214 profile, else the business address (Hebrew when available) with city and zip code "
     address: String
-    " Activity domain (תחום הפעילות): the occupation description of the year's form 1214 profile "
+    " Activity domain (תחום הפעילות): the occupation description of the year's form 1214 profile, else that of the admin business "
     activityDomain: String
     " The tax assessing office (משרד השומה בו מתנהל התיק) of the admin business "
     assessingOffice: String

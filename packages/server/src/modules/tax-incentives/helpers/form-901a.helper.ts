@@ -694,7 +694,7 @@ export function form901aHeaderIssues(
   if (!header.activityDomain) {
     warn(
       'NO_ACTIVITY_DOMAIN',
-      `No activity domain (occupation description) is set in the ${year} form 1214 profile: fill it in there.`,
+      `No activity domain (occupation description) is set in the ${year} form 1214 profile or the admin business settings: fill it in there.`,
     );
   }
   if (!header.taxFileNumber) {

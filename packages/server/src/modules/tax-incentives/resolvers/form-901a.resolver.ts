@@ -8,7 +8,7 @@ import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { CountriesProvider } from '../../countries/providers/countries.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
-import { composeAddress } from '../../report-1214/helpers/report-1214-input.helper.js';
+import { resolveReport1214CompanyDbValues } from '../../report-1214/helpers/report-1214-input.helper.js';
 import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
 import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import { getAnnualRevenueRecords } from '../../reports/helpers/annual-revenue-data.helper.js';
@@ -151,23 +151,22 @@ export const form901aResolvers: TaxIncentivesModule.Resolvers = {
         });
 
         // the same company details the form 1214 of the year carries: its profile overrides win
+        // over the DB values (business and admin business)
         const profile = mapReport1214ProfileRow(profileRow, ownerId, year);
-        const booksAddress = business
-          ? composeAddress(
-              business.address_hebrew?.trim() || business.address,
-              business.city,
-              business.zip_code,
-            )
-          : undefined;
+        const { values: companyDb } = resolveReport1214CompanyDbValues({
+          year,
+          business,
+          adminBusiness: admin,
+        });
         const header: Form901aHeader = {
           companyName:
-            profile.company.registeredName?.trim() ||
-            business?.hebrew_name?.trim() ||
-            business?.name?.trim() ||
-            admin.name,
+            profile.company.registeredName?.trim() || companyDb.registeredName || admin.name,
           taxFileNumber: business?.vat_number?.trim() || null,
-          address: profile.company.businessAddress?.trim() || booksAddress || null,
-          activityDomain: profile.company.occupationDescription?.trim() || null,
+          address: profile.company.businessAddress?.trim() || companyDb.businessAddress || null,
+          activityDomain:
+            profile.company.occupationDescription?.trim() ||
+            companyDb.occupationDescription ||
+            null,
           assessingOffice: admin.tax_assessing_office?.trim() || null,
           form908FiledOn: form908FiledOnOf(incentives),
           form908Status: form908StatusOf(incentives),

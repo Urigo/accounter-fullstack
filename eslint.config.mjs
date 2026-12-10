@@ -255,6 +255,7 @@ export default [
               'Report1214BeneficiaryEnterprise',
               'Report1214CapitalGainsReasons',
               'Report1214CapitalGainsSummary',
+              'Report1214CompanyDetails',
               'Report1214CompanyOverrides',
               'Report1214Declarations',
               'Report1214FamilyCompany',
