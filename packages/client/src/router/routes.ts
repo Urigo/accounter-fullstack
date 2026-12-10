@@ -309,6 +309,11 @@ export const ROUTES = {
      * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
      */
     FORM_901A: (year?: number) => (year ? `/reports/901a?year=${year}` : '/reports/901a'),
+    /**
+     * Form 973 (`components/screens/reports/form-973-report/`).
+     * Like 901א, the year is a query parameter and the owner is the active business.
+     */
+    FORM_973: (year?: number) => (year ? `/reports/973?year=${year}` : '/reports/973'),
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
