@@ -180,6 +180,29 @@ async function firstRewrite(securityKey = KEY_A) {
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Waits until a session is queued for this owner's price lock, or fails after the timeout. */
+async function waitForOwnerLockWaiter(timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    // A bigint advisory key is split in two: objid holds its low 32 bits.
+    const { rowCount } = await pool.query(
+      `SELECT 1
+       FROM pg_locks
+       WHERE locktype = 'advisory'
+         AND NOT granted
+         AND objid::bigint = (hashtext($1)::bigint & 4294967295)`,
+      [`poalim_security_prices:${TEST_OWNER_ID}`],
+    );
+    if (rowCount) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error('No session queued for the owner price lock in time');
+    }
+    await sleep(10);
+  }
+}
+
 describe('uploadPoalimSecurityPrices', () => {
   it('inserts new prices and stamps the owner from the auth context', async () => {
     const result = await provider.uploadPoalimSecurityPrices([
@@ -467,31 +490,39 @@ describe('restatements', () => {
   it('stamps detection and prices with the time the owner lock was taken, not the transaction start', async () => {
     await provider.uploadPoalimSecurityPrices(series(100));
 
-    // Another session holds the owner lock while the detecting upload starts and waits for it.
+    // Another session holds the owner lock while the detecting upload starts and queues for it.
     const holder = await pool.connect();
     let released: string;
+    let upload: Promise<unknown> | undefined;
+    let failed = false;
     try {
       await holder.query('BEGIN');
       await holder.query(
         `SELECT pg_advisory_xact_lock(hashtext('poalim_security_prices:' || $1::text))`,
         [TEST_OWNER_ID],
       );
-      const upload = provider.uploadPoalimSecurityPrices([
+      upload = provider.uploadPoalimSecurityPrices([
         ...series(50),
         price({ date: NEXT_DATE, closePrice: 51 }),
       ]);
-      await sleep(200);
+      await waitForOwnerLockWaiter();
       const { rows } = await holder.query<{ released: string }>(
         'SELECT clock_timestamp()::text AS released',
       );
       released = rows[0].released;
       await holder.query('COMMIT');
       await upload;
+    } catch (error) {
+      failed = true;
+      await holder.query('ROLLBACK').catch(() => {});
+      await upload?.catch(() => {});
+      throw error;
     } finally {
-      holder.release();
+      holder.release(failed);
     }
 
-    // The transaction started some 200ms before the lock was released; now() would be earlier.
+    // The upload's transaction began before it queued for the lock, so before the release:
+    // now() would be earlier than the release, the lock time is later.
     const { rows } = await pool.query<{ detected_after: boolean; fetched_at_is_detection: boolean }>(
       `SELECT r.first_detected_at > $2::timestamptz AS detected_after,
               p.fetched_at = r.first_detected_at AND r.last_detected_at = r.first_detected_at
@@ -519,14 +550,14 @@ describe('restatements', () => {
     ).rejects.toMatchObject({ code: '23503' });
   });
 
-  it('offers a key known only from its stored prices from its oldest close, and keeps it a target', async () => {
+  it('offers a key known only from its stored prices from its oldest close, but never targets it', async () => {
     // The owner's executions start after KEY_A's oldest stored close, and none is of KEY_A.
     await insertExecution(KEY_B, '2026-01-06', BUY);
     const { restatement } = await firstRewrite();
 
     expect(restatement.fetchFrom).toBe('2026-01-05');
+    // Fetched from the pending restatements, not from the targets.
     expect(await provider.getPoalimSecurityPriceTargets()).toEqual([
-      { securityKey: KEY_A, fetchFrom: '2026-01-01' },
       { securityKey: KEY_B, fetchFrom: '2026-01-06' },
     ]);
     // A history fetched from there can be applied.
