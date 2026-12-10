@@ -110,10 +110,12 @@ split.
   - **Approved:** the scraper fetches that security's full history and calls
     `applyPoalimSecurityPriceRestatements` with it and the id of the newest restatement it was
     offered. In one transaction, that refuses if the security has a newer restatement by then (the
-    bank rewrote again in between, so the fetch may be stale); otherwise it deletes all of the
-    security's stored `HISTORY` rows, inserts the fetched ones tagged with that id, and closes the
-    open restatements up to and including it. `LAST_KNOWN` rows are kept, except where a `HISTORY`
-    row has the same date (decision 3).
+    bank rewrote again in between, so the fetch may be stale); otherwise it deletes the security's
+    stored `HISTORY` rows up to the last date of the fetched history, inserts the fetched ones
+    tagged with that id, and closes the open restatements up to and including it. `LAST_KNOWN` rows
+    are kept, except where a `HISTORY` row has the same date (decision 3). `HISTORY` rows dated
+    after the fetched history are kept too: an upload stored them while the fetch was running, and
+    since no newer restatement exists they are already on the basis the user approved.
   - **Skipped**, which also covers no answer before the timeout and the window closing: nothing
     changes, and the restatement is offered again on the next scrape.
 - **What the apply refuses:** a security with no open restatement, so it can't overwrite prices in
@@ -128,7 +130,13 @@ split.
 
 ### 6. Splits: from the execution records, effective on the booking date
 
-- **Tel Aviv:** nothing to do. The stored price is the real price on both sides of a split.
+- **Tel Aviv:** the stored price is the real price on both sides of a split, so the bank's history
+  needs no adjustment. The booking lag below still does: between the day a split takes effect and
+  the day the bank books it, the price is already post-split while the quantity derived from
+  executions is not. For a Tel Aviv split, find the effective day E in the 14 days before the
+  booking as the one day-over-day change of the close closest to 1 ÷ the ratio, and within 10% of
+  it. Prices dated from E up to the booking are multiplied by the ratio. If no such day is found,
+  values on those 14 days are unconfirmed.
 - **Foreign:** after a split, a stored `HISTORY` price is either on the bank's **split-adjusted
   basis** (the real price divided by the ratio) or real. `LAST_KNOWN` prices are always real.
 - **Matching splits to restatements.** Take the security's splits in booking order and its
@@ -155,14 +163,21 @@ split.
   after that date for which the price is adjusted.
 - **Where a split is known from:** the bank's own execution record of it, an unpaired transfer into
   the account at price 0 under corporate events, whose units are a whole multiple of the units held.
-  The ratio is (held + new) ÷ held.
+  The ratio is (held + new) ÷ held, where held is the units on the split's record date. Units bought
+  or sold between the split and its booking are on the post-split basis, so the units held at the
+  booking may not give a whole multiple. Then try the units held before each change in the 14 days
+  before the booking, latest first, and take the first that does. A split found that way is used,
+  but values between that change and the booking are unconfirmed rather than exact.
 - **Effective date: the date the bank booked it,** a few days after the split took effect. That is
   deliberate. The quantity derived from executions also changes only on the booking date, so between
-  the two dates the pre-split quantity meets a price multiplied back to the pre-split basis, and the
-  value comes out exact. Only the per-unit price shown is off for those few days.
+  the two dates the pre-split quantity meets a price multiplied back to the pre-split basis: for a
+  foreign security by the restatement rules above, for a Tel Aviv one from its effective day. The
+  value comes out exact unless units changed in between (see where a split is known from). Only the
+  per-unit price shown is off for those few days.
 - **Rejected:**
   - detecting splits from the price series: the bank leaves no marker, only side effects too
-    unreliable to trust;
+    unreliable to trust. Finding the effective day of a split already known from its booking is a
+    narrower search, in a 14-day window for a known ratio;
   - a table of splits entered by hand: it would always lag, and the bank already records every split
     that matters, because it only matters for a held security.
 - The same detection fixes cost basis: today an unpaired transfer in gets an unknown cost, when a
@@ -202,7 +217,10 @@ price, value, value in shekels and average cost.
   the units derived from executions on that date, and whether they match. The bank's start-of-day
   units are compared with executions from before that day, so executions of the same day that aren't
   ingested yet don't show as mismatches. A holding the bank no longer lists shows as zero, so it
-  doesn't keep matching its last row before the sale.
+  doesn't keep matching its last row before the sale. It has no start-of-day units, since its row is
+  gone, so its zero is compared with executions up to and including the scrape date. A same-day sale
+  whose execution isn't ingested yet then shows as a mismatch until it is, which is true: the
+  execution is missing.
 - **Why:** quantity is derived from executions alone, so a missing or misread execution record makes
   it silently wrong. The bank's own units are the only automatic check. The snapshot also records
   the bank's value of each holding on every scrape date, including holdings with no price history.
