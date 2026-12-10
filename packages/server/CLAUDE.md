@@ -65,7 +65,8 @@ in the provider when the steps belong to one provider. Do it in the resolver
   runs before the scope opens and is deleted when the operation fails after it: use
   `settleWithUpload` for work that runs alongside the upload, and wrap the transaction in
   `discardUploadsOnFailure` (both in `app-providers/cloudinary.ts`). The deletion never throws; a
-  file it cannot delete is logged as orphaned.
+  file it cannot delete is logged as orphaned. When a failure may have committed (a connection lost
+  during `COMMIT`), pass `shouldDiscard` to keep the files: a lost file is worse than an orphan.
 - **Lock what you read and then act on.** Rows a statement inserts or updates stay locked until
   commit. Use `SELECT … FOR UPDATE` inside the same scope when a decision depends on existing rows
   (a balance or status). It cannot lock a missing row: absence checks need a unique constraint with

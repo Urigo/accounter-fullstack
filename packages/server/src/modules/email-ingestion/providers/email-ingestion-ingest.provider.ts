@@ -26,7 +26,10 @@ import { suggestionDataSchema } from '../../financial-entities/helpers/business-
 import { IngestOutcome, IngestReasonCode } from '../contracts.js';
 import { EmailKind } from '../helpers/email-ingestion-classify.helper.js';
 import { computeDedupFingerprint } from '../helpers/email-ingestion-dedup.helper.js';
-import { withTenantContext } from '../helpers/email-ingestion-tenant-context.helper.js';
+import {
+  isUnknownCommitOutcome,
+  withTenantContext,
+} from '../helpers/email-ingestion-tenant-context.helper.js';
 import type {
   ICheckDedupFingerprintForIngestQuery,
   ICheckDocumentByHashForIngestQuery,
@@ -535,6 +538,9 @@ export class EmailIngestionIngestProvider {
       this.cloudinaryProvider,
       uploads,
       () => written,
+      // A transaction whose COMMIT outcome is unknown may have stored the documents: deleting
+      // their files then would lose data, and a retry answers DUPLICATE without re-uploading.
+      { shouldDiscard: error => !isUnknownCommitOutcome(error) },
     );
     if (result.outcome !== IngestOutcome.INSERTED && uploads.length > 0) {
       await this.cloudinaryProvider.discardUploads(uploads);

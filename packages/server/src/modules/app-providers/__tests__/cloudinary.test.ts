@@ -188,4 +188,34 @@ describe('discardUploadsOnFailure', () => {
     ).rejects.toBe(error);
     expect(cloudinary.discardUploads).toHaveBeenCalledWith(uploads);
   });
+
+  it('keeps the uploads, logging them as possibly orphaned, when the caller says the failure may have stored them', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const cloudinary = { discardUploads: vi.fn() };
+    const error = new Error('connection lost during COMMIT');
+
+    await expect(
+      discardUploadsOnFailure(cloudinary, uploads, () => Promise.reject(error), {
+        shouldDiscard: failure => failure !== error,
+      }),
+    ).rejects.toBe(error);
+
+    expect(cloudinary.discardUploads).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls.flat().join('\n')).toContain(
+      'Possibly orphaned cloudinary files',
+    );
+    expect(consoleError.mock.calls.flat().join('\n')).toContain('[owner-1/a] (image)');
+  });
+
+  it('still deletes the uploads for a failure the caller lets it discard', async () => {
+    const cloudinary = { discardUploads: vi.fn().mockResolvedValue(undefined) };
+
+    await expect(
+      discardUploadsOnFailure(cloudinary, uploads, () => Promise.reject(new Error('rollback')), {
+        shouldDiscard: () => true,
+      }),
+    ).rejects.toThrow('rollback');
+
+    expect(cloudinary.discardUploads).toHaveBeenCalledWith(uploads);
+  });
 });
