@@ -284,6 +284,7 @@ export default [
               'Suggestions',
               'SuggestionsEmailListenerConfig',
               'TaxAdvancesRate',
+              'TaxIncentiveApproval',
               'TransactionSuggestions',
               'TransferOrderCounterpartyAssigned',
               'UncategorizedTransaction',

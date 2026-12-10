@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TaxIncentiveRegimeProto } from '../../types.js';
-import { statutoryTaxRateOf } from '../tax-incentive-rates.js';
+import { statutoryTaxRateOf, statutoryTaxRatesOf } from '../tax-incentive-rates.js';
 import { isRegimeActiveInYear, taxIncentivesForYear } from '../tax-incentives.helper.js';
 
 let nextId = 0;
@@ -12,12 +12,16 @@ function regime(overrides: Partial<TaxIncentiveRegimeProto> = {}): TaxIncentiveR
     regime: 'PREFERRED_ENTERPRISE',
     isIndustrial: false,
     developmentArea: null,
+    areaAShare: null,
     fromYear: 2020,
     toYear: null,
     electionYear: null,
     form908FiledOn: null,
     noticeDate: null,
     taxRulingReference: null,
+    approvalStatus: null,
+    approvalAuthority: null,
+    approvalDate: null,
     ...overrides,
   };
 }
@@ -51,7 +55,12 @@ describe('taxIncentivesForYear', () => {
     expect(taxIncentivesForYear([], 2024)).toEqual({
       activeRegimes: [],
       requiresForm901a: false,
+      requiresForm973: false,
+      technologyEnterprise: false,
+      firstBenefitYear: null,
       developmentArea: null,
+      areaAShare: null,
+      approval: null,
       claimsCapitalInvestmentLawBenefits: false,
       preferredEnterprise: false,
       beneficiaryEnterpriseNoticeDate: null,
@@ -295,6 +304,249 @@ describe('taxIncentivesForYear', () => {
     });
   });
 
+  describe('requiresForm973', () => {
+    it.each([
+      'PREFERRED_ENTERPRISE',
+      'SPECIAL_PREFERRED_ENTERPRISE',
+      'PREFERRED_TECHNOLOGY_ENTERPRISE',
+      'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+    ] as const)('is true for an active %s, industrial or not', type => {
+      expect(
+        taxIncentivesForYear([regime({ regime: type, isIndustrial: false })], 2024).requiresForm973,
+      ).toBe(true);
+      expect(
+        taxIncentivesForYear([regime({ regime: type, isIndustrial: true })], 2024).requiresForm973,
+      ).toBe(true);
+    });
+
+    it('is false for the legacy regimes only, and with no regime', () => {
+      expect(taxIncentivesForYear([], 2024).requiresForm973).toBe(false);
+      const legacy = [
+        regime({ regime: 'APPROVED_ENTERPRISE' }),
+        regime({ regime: 'BENEFITED_ENTERPRISE' }),
+      ];
+      expect(taxIncentivesForYear(legacy, 2024).requiresForm973).toBe(false);
+    });
+
+    it('is false when the form 973 regime is not active in the year', () => {
+      const rows = [regime({ fromYear: 2015, toYear: 2019 })];
+      expect(taxIncentivesForYear(rows, 2024).requiresForm973).toBe(false);
+    });
+
+    it('is true when one of several active regimes qualifies', () => {
+      const rows = [regime({ regime: 'APPROVED_ENTERPRISE' }), regime({ regime: 'PREFERRED_ENTERPRISE' })];
+      expect(taxIncentivesForYear(rows, 2024).requiresForm973).toBe(true);
+    });
+  });
+
+  describe('technologyEnterprise', () => {
+    it('is true only when a technology regime is active', () => {
+      expect(taxIncentivesForYear([regime()], 2024).technologyEnterprise).toBe(false);
+      expect(
+        taxIncentivesForYear([regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })], 2024)
+          .technologyEnterprise,
+      ).toBe(true);
+      expect(
+        taxIncentivesForYear([regime({ regime: 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE' })], 2024)
+          .technologyEnterprise,
+      ).toBe(true);
+      expect(
+        taxIncentivesForYear(
+          [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', fromYear: 2025 })],
+          2024,
+        ).technologyEnterprise,
+      ).toBe(false);
+    });
+
+    it('keeps preferredEnterprise about the preferred family alone', () => {
+      const result = taxIncentivesForYear(
+        [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
+        2024,
+      );
+      expect(result.preferredEnterprise).toBe(false);
+      expect(result.technologyEnterprise).toBe(true);
+    });
+  });
+
+  describe('firstBenefitYear', () => {
+    it('is null with no form 973 regime started by the year', () => {
+      expect(taxIncentivesForYear([], 2024).firstBenefitYear).toBeNull();
+      expect(
+        taxIncentivesForYear([regime({ regime: 'APPROVED_ENTERPRISE', fromYear: 2005 })], 2024)
+          .firstBenefitYear,
+      ).toBeNull();
+      expect(taxIncentivesForYear([regime({ fromYear: 2025 })], 2024).firstBenefitYear).toBeNull();
+    });
+
+    it('is the earliest fromYear of the four regimes that started by the year', () => {
+      const rows = [
+        regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', fromYear: 2018 }),
+        regime({ regime: 'PREFERRED_ENTERPRISE', fromYear: 2014 }),
+        regime({ regime: 'SPECIAL_PREFERRED_ENTERPRISE', fromYear: 2016 }),
+        regime({ regime: 'APPROVED_ENTERPRISE', fromYear: 2003 }),
+        regime({ regime: 'PREFERRED_ENTERPRISE', fromYear: 2030 }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).firstBenefitYear).toBe(2014);
+      expect(taxIncentivesForYear(rows, 2017).firstBenefitYear).toBe(2014);
+      expect(taxIncentivesForYear(rows, 2015).firstBenefitYear).toBe(2014);
+      expect(taxIncentivesForYear(rows, 2013).firstBenefitYear).toBeNull();
+    });
+
+    it('counts a regime that ended before the year: it is still the first year of the company', () => {
+      const rows = [
+        regime({ regime: 'PREFERRED_ENTERPRISE', fromYear: 2012, toYear: 2018 }),
+        regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', fromYear: 2019 }),
+      ];
+      const result = taxIncentivesForYear(rows, 2024);
+      expect(result.activeRegimes.map(r => r.regime)).toEqual(['PREFERRED_TECHNOLOGY_ENTERPRISE']);
+      expect(result.firstBenefitYear).toBe(2012);
+    });
+  });
+
+  describe('areaAShare', () => {
+    it('is the share of the regime the development area is read from', () => {
+      const rows = [regime({ developmentArea: 'DISTRIBUTED', areaAShare: 40 })];
+      const result = taxIncentivesForYear(rows, 2024);
+      expect(result.developmentArea).toBe('DISTRIBUTED');
+      expect(result.areaAShare).toBe(40);
+    });
+
+    it('is null for an area that is not distributed, and for an inactive regime', () => {
+      expect(taxIncentivesForYear([regime({ developmentArea: 'AREA_A' })], 2024).areaAShare).toBeNull();
+      const rows = [
+        regime({ developmentArea: 'DISTRIBUTED', areaAShare: 40, fromYear: 2015, toYear: 2019 }),
+        regime({ developmentArea: 'OTHER', fromYear: 2020 }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).areaAShare).toBeNull();
+    });
+
+    it('follows the same precedence as developmentArea (regime order)', () => {
+      const rows = [
+        regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', developmentArea: 'DISTRIBUTED', areaAShare: 25 }),
+        regime({ regime: 'PREFERRED_ENTERPRISE', developmentArea: 'DISTRIBUTED', areaAShare: 60 }),
+      ];
+      const result = taxIncentivesForYear(rows, 2024);
+      expect(result.activeRegimes[0].regime).toBe('PREFERRED_ENTERPRISE');
+      expect(result.areaAShare).toBe(60);
+    });
+
+    it('is 0 for a distributed regime with no income in area A (not null)', () => {
+      const rows = [regime({ developmentArea: 'DISTRIBUTED', areaAShare: 0 })];
+      expect(taxIncentivesForYear(rows, 2024).areaAShare).toBe(0);
+    });
+  });
+
+  describe('approval', () => {
+    const approved = (overrides: Partial<TaxIncentiveRegimeProto> = {}) =>
+      regime({
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'INVESTMENT_AUTHORITY',
+        approvalDate: '2021-03-04',
+        ...overrides,
+      });
+
+    it('is null when no active form 973 regime records a status', () => {
+      expect(taxIncentivesForYear([], 2024).approval).toBeNull();
+      expect(taxIncentivesForYear([regime()], 2024).approval).toBeNull();
+    });
+
+    it('carries the status, authority and date of the active regime', () => {
+      expect(taxIncentivesForYear([approved()], 2024).approval).toEqual({
+        status: 'RECEIVED',
+        authority: 'INVESTMENT_AUTHORITY',
+        date: '2021-03-04',
+      });
+      expect(
+        taxIncentivesForYear([regime({ approvalStatus: 'REQUESTED' })], 2024).approval,
+      ).toEqual({ status: 'REQUESTED', authority: null, date: null });
+      expect(taxIncentivesForYear([regime({ approvalStatus: 'NONE' })], 2024).approval).toEqual({
+        status: 'NONE',
+        authority: null,
+        date: null,
+      });
+    });
+
+    it('ignores an inactive regime and a regime outside the form 973 family', () => {
+      const rows = [
+        approved({ fromYear: 2015, toYear: 2019 }),
+        approved({ regime: 'APPROVED_ENTERPRISE' }),
+        regime({ regime: 'SPECIAL_PREFERRED_ENTERPRISE', approvalStatus: 'NONE' }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).approval?.status).toBe('NONE');
+      expect(
+        taxIncentivesForYear([approved({ regime: 'BENEFITED_ENTERPRISE' })], 2024).approval,
+      ).toBeNull();
+    });
+
+    it('lets RECEIVED win over REQUESTED over NONE, whatever the regime order', () => {
+      const technologyReceived = approved({
+        regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+        approvalAuthority: 'INNOVATION_AUTHORITY',
+        approvalDate: '2022-01-01',
+      });
+      const preferredNone = regime({ regime: 'PREFERRED_ENTERPRISE', approvalStatus: 'NONE' });
+      const preferredRequested = regime({
+        regime: 'SPECIAL_PREFERRED_ENTERPRISE',
+        approvalStatus: 'REQUESTED',
+      });
+      expect(
+        taxIncentivesForYear([preferredNone, technologyReceived], 2024).approval,
+      ).toEqual({ status: 'RECEIVED', authority: 'INNOVATION_AUTHORITY', date: '2022-01-01' });
+      expect(
+        taxIncentivesForYear([preferredNone, preferredRequested], 2024).approval?.status,
+      ).toBe('REQUESTED');
+    });
+
+    it('falls back field by field among the regimes with the winning status', () => {
+      const rows = [
+        // first in regime order, received, but with no authority or date recorded yet
+        regime({ regime: 'PREFERRED_ENTERPRISE', approvalStatus: 'RECEIVED' }),
+        approved({
+          regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+          approvalAuthority: 'INNOVATION_AUTHORITY',
+          approvalDate: '2022-01-01',
+        }),
+        approved({
+          regime: 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+          approvalAuthority: 'TAX_AUTHORITY',
+          approvalDate: '2023-01-01',
+        }),
+        // another status: its data is never taken
+        regime({
+          regime: 'SPECIAL_PREFERRED_ENTERPRISE',
+          approvalStatus: 'REQUESTED',
+        }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).approval).toEqual({
+        status: 'RECEIVED',
+        authority: 'INNOVATION_AUTHORITY',
+        date: '2022-01-01',
+      });
+      // authority and date can come from different rows
+      const split = [
+        regime({ regime: 'PREFERRED_ENTERPRISE', approvalStatus: 'RECEIVED', approvalDate: '2021-05-05' }),
+        regime({
+          regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+          approvalStatus: 'RECEIVED',
+          approvalAuthority: 'INVESTMENT_AUTHORITY',
+        }),
+      ];
+      expect(taxIncentivesForYear(split, 2024).approval).toEqual({
+        status: 'RECEIVED',
+        authority: 'INVESTMENT_AUTHORITY',
+        date: '2021-05-05',
+      });
+    });
+
+    it('takes the first regime in regime order among equal statuses', () => {
+      const rows = [
+        approved({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', approvalAuthority: 'INNOVATION_AUTHORITY' }),
+        approved({ regime: 'PREFERRED_ENTERPRISE', approvalAuthority: 'TAX_AUTHORITY' }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).approval?.authority).toBe('TAX_AUTHORITY');
+    });
+  });
+
   describe('statutory rate', () => {
     it('is the preferred rate outside area A and in area A', () => {
       expect(taxIncentivesForYear([regime()], 2024).statutoryTaxRate).toBe(16);
@@ -319,6 +571,32 @@ describe('taxIncentivesForYear', () => {
       const result = taxIncentivesForYear(rows, 2024);
       expect(result.statutoryTaxRate).toBe(12);
       expect(result.statutoryTaxRates).toEqual([12, 16]);
+    });
+
+    it('lists both the area A and the other-area rate for a distributed regime', () => {
+      const rows = [regime({ developmentArea: 'DISTRIBUTED', areaAShare: 30 })];
+      const result = taxIncentivesForYear(rows, 2024);
+      expect(result.statutoryTaxRates).toEqual([7.5, 16]);
+      expect(result.statutoryTaxRate).toBe(7.5);
+    });
+
+    it('lists one rate for a distributed regime whose two rates are equal', () => {
+      const rows = [
+        regime({
+          regime: 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+          developmentArea: 'DISTRIBUTED',
+          areaAShare: 30,
+        }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).statutoryTaxRates).toEqual([6]);
+    });
+
+    it('gives a regime without an area the distributed area of another active regime', () => {
+      const rows = [
+        regime({ regime: 'PREFERRED_ENTERPRISE', developmentArea: 'DISTRIBUTED', areaAShare: 30 }),
+        regime({ regime: 'SPECIAL_PREFERRED_ENTERPRISE', developmentArea: null }),
+      ];
+      expect(taxIncentivesForYear(rows, 2024).statutoryTaxRates).toEqual([5, 7.5, 8, 16]);
     });
 
     it('uses the area of the other active regimes for a regime without one', () => {
@@ -369,5 +647,29 @@ describe('statutoryTaxRateOf', () => {
     ['BENEFITED_ENTERPRISE', 'AREA_A', 2024, null],
   ] as const)('%s, area %s, %i -> %s', (type, area, year, expected) => {
     expect(statutoryTaxRateOf(type, area, year)).toBe(expected);
+  });
+});
+
+describe('statutoryTaxRateOf and statutoryTaxRatesOf for a distributed enterprise', () => {
+  it.each([
+    ['PREFERRED_ENTERPRISE', 2024, [7.5, 16]],
+    ['PREFERRED_ENTERPRISE', 2015, [9, 16]],
+    ['PREFERRED_ENTERPRISE', 2013, [7, 12.5]],
+    ['SPECIAL_PREFERRED_ENTERPRISE', 2024, [5, 8]],
+    ['PREFERRED_TECHNOLOGY_ENTERPRISE', 2024, [7.5, 12]],
+    ['SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE', 2024, [6]],
+    ['PREFERRED_TECHNOLOGY_ENTERPRISE', 2016, []],
+    ['APPROVED_ENTERPRISE', 2024, []],
+  ] as const)('%s in %i has the rates %j', (type, year, expected) => {
+    expect(statutoryTaxRatesOf(type, 'DISTRIBUTED', year)).toEqual(expected);
+    // the single-rate function keeps "lowest" semantics
+    expect(statutoryTaxRateOf(type, 'DISTRIBUTED', year)).toBe(expected[0] ?? null);
+  });
+
+  it('returns the single rate of a non-distributed area, as a list', () => {
+    expect(statutoryTaxRatesOf('PREFERRED_ENTERPRISE', 'AREA_A', 2024)).toEqual([7.5]);
+    expect(statutoryTaxRatesOf('PREFERRED_ENTERPRISE', 'OTHER', 2024)).toEqual([16]);
+    expect(statutoryTaxRatesOf('PREFERRED_ENTERPRISE', null, 2024)).toEqual([16]);
+    expect(statutoryTaxRatesOf('PREFERRED_ENTERPRISE', 'OTHER', 2010)).toEqual([]);
   });
 });

@@ -679,12 +679,16 @@ function regime(overrides: Partial<TaxIncentiveRegimeProto> = {}): TaxIncentiveR
     regime: 'PREFERRED_ENTERPRISE',
     isIndustrial: true,
     developmentArea: 'AREA_A',
+    areaAShare: null,
     fromYear: 2020,
     toYear: null,
     electionYear: null,
     form908FiledOn: null,
     noticeDate: null,
     taxRulingReference: null,
+    approvalStatus: null,
+    approvalAuthority: null,
+    approvalDate: null,
     ...overrides,
   };
 }
@@ -854,6 +858,22 @@ describe('header regime source with mixed regimes', () => {
       2024,
     );
     expect(form908StatusOf(missing)).toBe('MISSING');
+  });
+
+  it('carries a distributed area as it is: the sheet ticks both boxes for it', () => {
+    const incentives = taxIncentivesForYear(
+      [preferred({ developmentArea: 'DISTRIBUTED', areaAShare: 30 })],
+      2024,
+    );
+    expect(form901aDevelopmentAreaOf(incentives)).toBe('DISTRIBUTED');
+    // a distributed area is a development area: no NO_DEVELOPMENT_AREA warning
+    const { header } = headerFor([
+      regime({ developmentArea: 'DISTRIBUTED', areaAShare: 30 }),
+    ]);
+    expect(header.developmentArea).toBe('DISTRIBUTED');
+    expect(form901aHeaderIssues(header, incentives, 2024).map(i => i.code)).not.toContain(
+      'NO_DEVELOPMENT_AREA',
+    );
   });
 
   it('uses all the active regimes when none makes the form required', () => {

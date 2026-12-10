@@ -1,10 +1,12 @@
 import { earliestNoticeDate } from '@accounter/opcn1214-generator';
 import type {
+  TaxIncentiveApprovalProto,
+  TaxIncentiveApprovalStatus,
   TaxIncentiveRegimeProto,
   TaxIncentiveRegimeType,
   TaxIncentivesDerivation,
 } from '../types.js';
-import { statutoryTaxRateOf } from './tax-incentive-rates.js';
+import { statutoryTaxRatesOf } from './tax-incentive-rates.js';
 
 /** The regimes of the "preferred enterprise" family of the 2011 amendment (form 1214 field 850). */
 const PREFERRED_REGIMES: ReadonlySet<TaxIncentiveRegimeType> = new Set([
@@ -23,6 +25,19 @@ const TECHNOLOGY_REGIMES: ReadonlySet<TaxIncentiveRegimeType> = new Set([
  * preferred enterprise (s.18A of the Law).
  */
 const FORM_901A_REGIMES = PREFERRED_REGIMES;
+
+/**
+ * The regimes whose enterprise files annual form 973 (footnote (1) of the form): the preferred
+ * family of the 2011 amendment and the technology family of the 2017 one.
+ *
+ * TO CONFIRM WITH THE ACCOUNTANT: footnote (1) covers a preferred enterprise only when its
+ * preferred income follows the post-Amendment 73 definition. Every active preferred enterprise
+ * counts for now.
+ */
+const FORM_973_REGIMES: ReadonlySet<TaxIncentiveRegimeType> = new Set([
+  ...PREFERRED_REGIMES,
+  ...TECHNOLOGY_REGIMES,
+]);
 
 const REGIME_ORDER: readonly TaxIncentiveRegimeType[] = [
   'APPROVED_ENTERPRISE',
@@ -124,6 +139,15 @@ export function isForm901aRegime(regime: TaxIncentiveRegimeProto): boolean {
   return regime.isIndustrial && FORM_901A_REGIMES.has(regime.regime);
 }
 
+/**
+ * Whether a regime row is one that makes form 973 due: any preferred, special preferred, preferred
+ * technology or special preferred technology enterprise. Unlike form 901a it is not tied to
+ * `isIndustrial`.
+ */
+export function isForm973Regime(regime: TaxIncentiveRegimeProto): boolean {
+  return FORM_973_REGIMES.has(regime.regime);
+}
+
 /** Whether a regime row is in force in a tax year (`toYear` null = still in force). */
 export function isRegimeActiveInYear(regime: TaxIncentiveRegimeProto, year: number): boolean {
   return regime.fromYear <= year && (regime.toYear === null || year <= regime.toYear);
@@ -165,6 +189,41 @@ function deriveBenefitTypeCode102(active: readonly TaxIncentiveRegimeProto[], ye
   return null;
 }
 
+const APPROVAL_STATUS_PRECEDENCE: readonly TaxIncentiveApprovalStatus[] = [
+  'RECEIVED',
+  'REQUESTED',
+  'NONE',
+];
+
+/**
+ * The approval form 973 field 3 reports, from the active form 973 regimes that record an approval
+ * status. The field is one answer about "the enterprise" while several regimes may be active (a
+ * preferred and a technology one), so the most affirmative status wins: `RECEIVED` over
+ * `REQUESTED` over `NONE`. Among the regimes with the winning status, the authority and the date
+ * are each the first non-null one in regime order, so a later row's data is not lost because an
+ * earlier row left it empty (they may come from different rows). A regime that is not recorded (`null` status) says
+ * nothing; with none recorded the result is `null`.
+ *
+ * TO CONFIRM WITH THE ACCOUNTANT: that "the most affirmative status wins" is how the form is
+ * filled when two regimes of one company disagree.
+ */
+function deriveApproval(
+  active: readonly TaxIncentiveRegimeProto[],
+): TaxIncentiveApprovalProto | null {
+  const candidates = active.filter(r => isForm973Regime(r) && r.approvalStatus !== null);
+  for (const status of APPROVAL_STATUS_PRECEDENCE) {
+    const winners = candidates.filter(r => r.approvalStatus === status);
+    if (winners.length > 0) {
+      return {
+        status,
+        authority: winners.find(r => r.approvalAuthority !== null)?.approvalAuthority ?? null,
+        date: winners.find(r => r.approvalDate !== null)?.approvalDate ?? null,
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * What an owner's tax-incentive regimes say about a tax year: the active regimes, whether form
  * 901a is required, the development area, the form 1214 defaults and the statutory tax rate.
@@ -173,7 +232,12 @@ function deriveBenefitTypeCode102(active: readonly TaxIncentiveRegimeProto[], ye
  * - Active: `fromYear <= year <= toYear`, with a null `toYear` meaning still in force. Rows of
  *   different regimes may overlap; the database keeps rows of the same regime from overlapping.
  * - `developmentArea`: the first non-null area among the active regimes, in regime order. Regimes
- *   of one enterprise are expected to agree; a conflict is not resolved here.
+ *   of one enterprise are expected to agree; a conflict is not resolved here. `areaAShare` is the
+ *   share of that same regime (set only when the area is `DISTRIBUTED`).
+ * - Form 973: `requiresForm973` (a preferred, special preferred, preferred technology or special
+ *   preferred technology regime is active), `technologyEnterprise` (a technology regime is
+ *   active), `firstBenefitYear` (the earliest `fromYear` of those four regimes among all rows that
+ *   started by `year`, active or not: the Part E baseline) and `approval` (see `deriveApproval`).
  * - Form 1214 defaults (see the fields of `TaxIncentivesDerivation`): 849 any regime active; 850 a
  *   preferred or special preferred regime active; 851/852 the `noticeDate` of an active
  *   `BENEFITED_ENTERPRISE`, only when the row has one and it is not before the start of the tax
@@ -182,7 +246,8 @@ function deriveBenefitTypeCode102(active: readonly TaxIncentiveRegimeProto[], ye
  *   when nothing is active: the defaults never say "no benefits", they only say what the regimes
  *   support, so a caller keeps an unset declaration unset.
  * - Statutory rate: the lowest rate among the active regimes that have one
- *   (`statutoryTaxRateOf`, "to confirm" constants), plus all the distinct rates.
+ *   (`statutoryTaxRatesOf`, "to confirm" constants), plus all the distinct rates. A `DISTRIBUTED`
+ *   regime contributes both its area A and its other-area rate.
  */
 export function taxIncentivesForYear(
   regimes: readonly TaxIncentiveRegimeProto[],
@@ -196,8 +261,11 @@ export function taxIncentivesForYear(
     );
 
   const requiresForm901a = activeRegimes.some(isForm901aRegime);
-  const developmentArea =
-    activeRegimes.find(r => r.developmentArea !== null)?.developmentArea ?? null;
+  const areaRegime = activeRegimes.find(r => r.developmentArea !== null);
+  const developmentArea = areaRegime?.developmentArea ?? null;
+  const form973Years = regimes
+    .filter(r => isForm973Regime(r) && r.fromYear <= year)
+    .map(r => r.fromYear);
   // Fields 851-852: the generator rejects a notice date before the start of the tax year
   // (`main.beneficiaryEnterprise.noticeDateBeforeTaxYear`), and a regime stays active for years
   // after its notice, so an older notice is not a default for this year.
@@ -212,8 +280,11 @@ export function taxIncentivesForYear(
 
   const rates = new Set<number>();
   for (const regime of activeRegimes) {
-    const rate = statutoryTaxRateOf(regime.regime, regime.developmentArea ?? developmentArea, year);
-    if (rate !== null) {
+    for (const rate of statutoryTaxRatesOf(
+      regime.regime,
+      regime.developmentArea ?? developmentArea,
+      year,
+    )) {
       rates.add(rate);
     }
   }
@@ -222,7 +293,12 @@ export function taxIncentivesForYear(
   return {
     activeRegimes,
     requiresForm901a,
+    requiresForm973: activeRegimes.some(isForm973Regime),
+    technologyEnterprise: activeRegimes.some(r => TECHNOLOGY_REGIMES.has(r.regime)),
+    firstBenefitYear: form973Years.length > 0 ? Math.min(...form973Years) : null,
     developmentArea,
+    areaAShare: areaRegime?.areaAShare ?? null,
+    approval: deriveApproval(activeRegimes),
     claimsCapitalInvestmentLawBenefits: activeRegimes.length > 0,
     preferredEnterprise: activeRegimes.some(r => PREFERRED_REGIMES.has(r.regime)),
     beneficiaryEnterpriseNoticeDate,

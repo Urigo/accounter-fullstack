@@ -24,24 +24,32 @@ const insertTaxIncentiveRegime = sql<IInsertTaxIncentiveRegimeQuery>`
     regime,
     is_industrial,
     development_area,
+    area_a_share,
     from_year,
     to_year,
     election_year,
     form_908_filed_on,
     notice_date,
-    tax_ruling_reference
+    tax_ruling_reference,
+    approval_status,
+    approval_authority,
+    approval_date
   )
   VALUES (
     $ownerId,
     $regime,
     $isIndustrial,
     $developmentArea,
+    $areaAShare,
     $fromYear,
     $toYear,
     $electionYear,
     $form908FiledOn,
     $noticeDate,
-    $taxRulingReference
+    $taxRulingReference,
+    $approvalStatus,
+    $approvalAuthority,
+    $approvalDate
   )
   RETURNING *;`;
 
@@ -52,12 +60,16 @@ const updateTaxIncentiveRegime = sql<IUpdateTaxIncentiveRegimeQuery>`
     regime = $regime,
     is_industrial = $isIndustrial,
     development_area = $developmentArea,
+    area_a_share = $areaAShare,
     from_year = $fromYear,
     to_year = $toYear,
     election_year = $electionYear,
     form_908_filed_on = $form908FiledOn,
     notice_date = $noticeDate,
-    tax_ruling_reference = $taxRulingReference
+    tax_ruling_reference = $taxRulingReference,
+    approval_status = $approvalStatus,
+    approval_authority = $approvalAuthority,
+    approval_date = $approvalDate
   WHERE id = $id AND owner_id = $ownerId
   RETURNING *;`;
 
@@ -142,11 +154,15 @@ function regimeParams(row: TaxIncentiveRegimeRowInput) {
     regime: row.regime,
     isIndustrial: row.isIndustrial,
     developmentArea: row.developmentArea,
+    areaAShare: row.areaAShare,
     fromYear: row.fromYear,
     toYear: row.toYear,
     electionYear: row.electionYear,
     form908FiledOn: row.form908FiledOn,
     noticeDate: row.noticeDate,
     taxRulingReference: row.taxRulingReference,
+    approvalStatus: row.approvalStatus,
+    approvalAuthority: row.approvalAuthority,
+    approvalDate: row.approvalDate,
   };
 }
