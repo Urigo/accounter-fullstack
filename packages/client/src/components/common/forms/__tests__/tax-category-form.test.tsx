@@ -54,6 +54,7 @@ const taxCategory = {
   name: 'Office supplies',
   sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
   irsCode: 2300,
+  contraIrsCode: null,
   taxExcluded: false,
   isActive: true,
 };

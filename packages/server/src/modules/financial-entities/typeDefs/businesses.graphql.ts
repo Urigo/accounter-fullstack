@@ -50,6 +50,8 @@ export default gql`
     pcn874RecordType: Pcn874RecordType
     " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
     irsCode: Int
+    " SHAAM 6111 code for a balance on the opposite side of the usual one (e.g. an overdrawn bank account) "
+    contraIrsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
     isActive: Boolean!
     createdAt: DateTime!
@@ -96,6 +98,8 @@ export default gql`
     pcn874RecordType: Pcn874RecordType
     " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
     irsCode: Int
+    " SHAAM 6111 code for a balance on the opposite side of the usual one (e.g. an overdrawn bank account) "
+    contraIrsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
     isActive: Boolean!
     " true when a receipt without an invoice is enough documentation for charges of this business "
@@ -169,6 +173,8 @@ export default gql`
     pcn874RecordType: Pcn874RecordType
     " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
     irsCode: Int
+    " SHAAM 6111 code for a balance on the opposite side of the usual one (e.g. an overdrawn bank account) "
+    contraIrsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
     isActive: Boolean!
     createdAt: DateTime!
@@ -260,6 +266,8 @@ export default gql`
     pcn874RecordType: Pcn874RecordType
     " tax-authority reporting code for statutory annual filings "
     irsCode: Int
+    " SHAAM 6111 code for a balance on the opposite side of the usual one; 0 clears it "
+    contraIrsCode: Int
     " false marks the business as no longer in use "
     isActive: Boolean
   }

@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import type { AdminContext } from '../../../admin-context/types.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
@@ -146,7 +147,16 @@ describe('loadAnnualTaxData', () => {
       900,
       -600,
       4100,
+      undefined,
     );
     expect(data.taxAmounts).toEqual({ taxableIncomeAmount: 1234 });
+  });
+
+  it("passes the given admin context on to the tax report computation", async () => {
+    const { injector } = fakeInjector();
+    const adminContext = { ownerId: OWNER_ID } as AdminContext;
+    await loadAnnualTaxData(injector, OWNER_ID, 2025, { adminContext });
+
+    expect(vi.mocked(calculateTaxAmounts).mock.calls[0]?.[6]).toBe(adminContext);
   });
 });

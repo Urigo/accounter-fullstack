@@ -29,6 +29,8 @@ export default gql`
     name: String!
     " tax-authority reporting code the entity rolls up into for statutory annual filings; null when not set "
     irsCode: Int
+    " SHAAM 6111 code for a balance on the opposite side of the usual one (e.g. an overdrawn bank account) "
+    contraIrsCode: Int
     createdAt: DateTime!
     updatedAt: DateTime!
     " false for an entity marked as no longer in use "

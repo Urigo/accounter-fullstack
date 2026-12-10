@@ -23,6 +23,7 @@ import { ModifyTaxCategoryFields } from './modify-tax-category-fields.js';
       name
     }
     irsCode
+    contraIrsCode
     taxExcluded
     isActive
   }
@@ -47,6 +48,7 @@ export function TaxCategoryForm({
     sortCode: taxCategory.sortCode?.key,
     name: taxCategory.name,
     irsCode: taxCategory.irsCode,
+    contraIrsCode: taxCategory.contraIrsCode ?? undefined,
     taxExcluded: taxCategory.taxExcluded,
     isActive: taxCategory.isActive,
   };
@@ -66,6 +68,10 @@ export function TaxCategoryForm({
 
   const onSubmit: SubmitHandler<UpdateTaxCategoryInput> = fields => {
     fields.sortCode &&= parseInt(fields.sortCode.toString());
+    // a cleared contra code comes back empty, which the server reads as "unchanged": 0 clears it
+    if (fields.contraIrsCode == null && taxCategory.contraIrsCode != null) {
+      fields.contraIrsCode = 0;
+    }
     return updateTaxCategory({ fields, taxCategoryId: taxCategory.id }).then(res => {
       if (res?.id) {
         onSaved?.(res.id);

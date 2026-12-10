@@ -83,6 +83,8 @@ export default gql`
     name: String!
     " tax-authority reporting code the tax category rolls up into for statutory annual filings; null when not set "
     irsCode: Int
+    " SHAAM 6111 code for a balance on the opposite side of the usual one (e.g. an overdrawn bank account) "
+    contraIrsCode: Int
     createdAt: DateTime!
     updatedAt: DateTime!
     " false for a tax category marked as no longer in use; true when the flag was never set "
@@ -119,6 +121,8 @@ export default gql`
     sortCode: Int
     " tax-authority reporting code for statutory annual filings "
     irsCode: Int
+    " SHAAM 6111 code for a balance on the opposite side of the usual one; 0 clears it "
+    contraIrsCode: Int
     " false marks the tax category as no longer in use "
     isActive: Boolean
 

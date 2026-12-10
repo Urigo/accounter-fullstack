@@ -1,5 +1,5 @@
 import { type ReactElement } from 'react';
-import { type UseFormReturn } from 'react-hook-form';
+import { type Control, type UseFormReturn } from 'react-hook-form';
 import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/graphql.js';
 import { dirtyFieldMarker } from '../../../helpers/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -99,6 +99,29 @@ export function ModifyTaxCategoryFields({
           </FormItem>
         )}
       />
+
+      {!isInsert && (
+        <FormField
+          name="contraIrsCode"
+          control={control as unknown as Control<UpdateTaxCategoryInput>}
+          render={({ field, fieldState }): ReactElement => (
+            <FormItem>
+              <FormLabel>Contra IRS Code (opposite-side balance)</FormLabel>
+              <FormControl>
+                <IrsCodeSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  formPart
+                  triggerClassName={dirtyFieldMarker(fieldState)}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      )}
 
       <FormField
         control={control}
