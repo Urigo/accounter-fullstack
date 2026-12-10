@@ -7,6 +7,7 @@ import {
   marketValueOf,
   mergeMarketPriceHistories,
   pickMarketPrice,
+  quantitiesByAccountOnDate,
   quantityOnDate,
   toCurrencyDivider,
   type SecurityMarketPriceSource,
@@ -118,22 +119,73 @@ describe('quantityOnDate', () => {
   });
 });
 
+describe('quantitiesByAccountOnDate', () => {
+  const execution = (
+    accountNumber: number,
+    tradeDate: TimelessDateString,
+    tradeType: string,
+    units: number,
+  ) => ({
+    trade_date: tradeDate,
+    trade_type: tradeType,
+    nv: String(units),
+    net_value_trade_currency: '0',
+    trade_currency: 'דולר ארה"ב',
+    bank_number: 12,
+    branch_number: 600,
+    account_number: accountNumber,
+  });
+
+  it('counts each account on its own, on or before the date', () => {
+    const quantities = quantitiesByAccountOnDate(
+      [
+        execution(111111, '2026-01-05', 'קניה', 10),
+        execution(222222, '2026-01-05', 'קניה', 20),
+        execution(111111, '2026-06-10', 'העברה לזכות הפקדון', 10),
+        execution(222222, '2026-06-12', 'העברה לזכות הפקדון', 20),
+      ],
+      '2026-06-11',
+    );
+
+    expect(quantities).toEqual(
+      new Map([
+        ['12-600-111111', 20],
+        ['12-600-222222', 20],
+      ]),
+    );
+  });
+});
+
 describe('marketValueOf', () => {
+  const ils = { closePrice: 12_000, currencyDivider: 100, currencyCode: 'ILS' };
+
   it('multiplies the units by the real unit price', () => {
+    expect(marketValueOf([{ quantity: 10, splitFactor: 1 }], ils)).toEqual({
+      amount: 1200,
+      currency: Currency.Ils,
+    });
+  });
+
+  it('adds up the shares, each at its own split factor', () => {
     expect(
-      marketValueOf(10, {
-        closePrice: 12_000,
-        currencyDivider: 100,
-        splitFactor: 1,
-        currencyCode: 'ILS',
-      }),
-    ).toEqual({ amount: 1200, currency: Currency.Ils });
+      marketValueOf(
+        [
+          { quantity: 20, splitFactor: 1 },
+          { quantity: 10, splitFactor: 2 },
+        ],
+        ils,
+      ),
+    ).toEqual({ amount: 20 * 120 + 10 * 240, currency: Currency.Ils });
   });
 
   it('is null without a price, or with a currency we do not know', () => {
-    expect(marketValueOf(10, null)).toBeNull();
+    expect(marketValueOf([{ quantity: 10, splitFactor: 1 }], null)).toBeNull();
     expect(
-      marketValueOf(10, { closePrice: 100, currencyDivider: 1, splitFactor: 1, currencyCode: 'XYZ' }),
+      marketValueOf([{ quantity: 10, splitFactor: 1 }], {
+        closePrice: 100,
+        currencyDivider: 1,
+        currencyCode: 'XYZ',
+      }),
     ).toBeNull();
   });
 });

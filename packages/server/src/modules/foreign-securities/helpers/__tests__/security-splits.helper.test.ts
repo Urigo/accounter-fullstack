@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
+  adjustPriceForHolding,
   adjustStoredPrice,
   detectSecuritySplits,
   planSplitAdjustments,
@@ -94,7 +95,13 @@ describe('detectSecuritySplits', () => {
     const splits = detectSecuritySplits([buy('2026-01-05', 10), booking]);
 
     expect(splits).toEqual([
-      { securityKey: KEY, date: '2026-06-10', ratio: 4, executionIds: [booking.id] },
+      {
+        securityKey: KEY,
+        date: '2026-06-10',
+        ratio: 4,
+        executionIds: [booking.id],
+        bookings: [{ accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10' }],
+      },
     ]);
   });
 
@@ -168,7 +175,7 @@ describe('detectSecuritySplits', () => {
     ).toEqual([]);
   });
 
-  it('gives one split for the bookings of several accounts, dated at the earliest', () => {
+  it('gives one split for the bookings of several accounts, dated at the earliest, each kept', () => {
     const inA = splitIn('2026-06-10', 10, { account_number: ACCOUNT_A });
     const inB = splitIn('2026-06-12', 20, { account_number: ACCOUNT_B });
     const splits = detectSecuritySplits([
@@ -179,7 +186,16 @@ describe('detectSecuritySplits', () => {
     ]);
 
     expect(splits).toEqual([
-      { securityKey: KEY, date: '2026-06-10', ratio: 2, executionIds: [inA.id, inB.id] },
+      {
+        securityKey: KEY,
+        date: '2026-06-10',
+        ratio: 2,
+        executionIds: [inA.id, inB.id],
+        bookings: [
+          { accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10' },
+          { accountKey: `12-600-${ACCOUNT_B}`, date: '2026-06-12' },
+        ],
+      },
     ]);
   });
 
@@ -230,11 +246,16 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
   /** The tests read dates and instants in UTC, so they do not depend on the tenant's zone */
   const ZONE = 'UTC';
 
-  const split = (date: TimelessDateString, ratio: number): SecuritySplit => ({
+  const split = (
+    date: TimelessDateString,
+    ratio: number,
+    bookings: SecuritySplit['bookings'] = [{ accountKey: 'account-a', date }],
+  ): SecuritySplit => ({
     securityKey: KEY,
     date,
     ratio,
-    executionIds: [`split-${date}`],
+    executionIds: bookings.map(booking => `split-${booking.accountKey}-${booking.date}`),
+    bookings,
   });
 
   const restatement = (
@@ -464,6 +485,84 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
 
     expect(keyPlan.splits[0].restatement?.id).toBe('r1');
     expect(factorOf(keyPlan, history('2026-05-01', 'r1'))).toBeCloseTo(0.1, 12);
+  });
+
+  describe('adjustPriceForHolding', () => {
+    /** Account A books the split on 10/06, account B on 12/06 */
+    const TWO_BOOKINGS = split('2026-06-10', 2, [
+      { accountKey: 'account-a', date: '2026-06-10' },
+      { accountKey: 'account-b', date: '2026-06-12' },
+    ]);
+    const BETWEEN = history('2026-06-11');
+
+    it('counts a split from the account own booking', () => {
+      const keyPlan = plan([TWO_BOOKINGS], [REWRITE], LATER_SCRAPE);
+
+      expect(adjustStoredPrice(keyPlan, BETWEEN)).toEqual({ splitFactor: 1, confirmed: true });
+      expect(adjustPriceForHolding(keyPlan, BETWEEN, '2026-06-11', 'account-a')).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+      expect(adjustPriceForHolding(keyPlan, BETWEEN, '2026-06-11', 'account-b')).toEqual({
+        splitFactor: 2,
+        confirmed: true,
+      });
+    });
+
+    it('once the account booked the split, a price from between the bookings is as stored', () => {
+      const keyPlan = plan([TWO_BOOKINGS], [REWRITE], LATER_SCRAPE);
+
+      expect(adjustPriceForHolding(keyPlan, BETWEEN, '2026-06-30', 'account-b').splitFactor).toBe(1);
+    });
+
+    it('before the earliest booking, is the same for every account', () => {
+      const keyPlan = plan([TWO_BOOKINGS], [REWRITE], LATER_SCRAPE);
+      const before = history('2026-05-01', 'r1');
+
+      expect(adjustPriceForHolding(keyPlan, before, '2026-05-01', 'account-a').splitFactor).toBe(2);
+      expect(adjustPriceForHolding(keyPlan, before, '2026-05-01', 'account-b').splitFactor).toBe(2);
+    });
+
+    it('a price between the bookings is post-split, even while the rewrite is not settled', () => {
+      const keyPlan = plan([TWO_BOOKINGS], [], null);
+
+      expect(adjustPriceForHolding(keyPlan, BETWEEN, '2026-06-11', 'account-b')).toEqual({
+        splitFactor: 2,
+        confirmed: true,
+      });
+      expect(
+        adjustPriceForHolding(keyPlan, history('2026-05-01'), '2026-05-01', 'account-b'),
+      ).toEqual({ splitFactor: 1, confirmed: false });
+    });
+
+    it('an account that booked none of the split counts it from the earliest booking', () => {
+      const keyPlan = plan([TWO_BOOKINGS], [REWRITE], LATER_SCRAPE);
+
+      expect(adjustPriceForHolding(keyPlan, BETWEEN, '2026-06-11', 'account-c').splitFactor).toBe(
+        1,
+      );
+    });
+
+    it('a price older than a split booked by the valuation date: rewritten as is, real divided', () => {
+      const keyPlan = plan([TWO_BOOKINGS], [REWRITE], LATER_SCRAPE);
+
+      // written under the rewrite: already in the units after the split
+      expect(
+        adjustPriceForHolding(keyPlan, history('2026-05-01', 'r1'), '2026-06-30', 'account-a'),
+      ).toEqual({ splitFactor: 1, confirmed: true });
+      // kept from before the rewrite, or a last known price: real, so in the units before it
+      expect(
+        adjustPriceForHolding(keyPlan, history('2026-05-01'), '2026-06-30', 'account-a'),
+      ).toEqual({ splitFactor: 0.5, confirmed: true });
+      expect(
+        adjustPriceForHolding(
+          keyPlan,
+          { ...history('2026-05-01'), source: 'LAST_KNOWN' },
+          '2026-06-30',
+          'account-a',
+        ),
+      ).toEqual({ splitFactor: 0.5, confirmed: true });
+    });
   });
 
   it("leaves another key's splits and restatements out", () => {

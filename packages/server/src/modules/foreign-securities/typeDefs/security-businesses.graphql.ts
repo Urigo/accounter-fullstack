@@ -106,7 +106,7 @@ export default gql`
     historyStartDate: TimelessDate
     " Trade date of the latest ingested execution "
     lastExecutionDate: TimelessDate
-    " What the position was worth on a date: the units held at the end of that day, from the executions traded on or before it, times the bank's market price on or before it (see SecurityBusiness.marketPrice). Of one account only when the position was narrowed to it "
+    " What the position was worth on a date: the units held at the end of that day, from the executions traded on or before it, times the bank's market price on or before it (see SecurityBusiness.marketPrice). Valued per account and added up, each account counting a split from its own booking of it. Of one account only when the position was narrowed to it "
     marketValue(
       " The valuation date (YYYY-MM-DD), e.g. a balance sheet or report date "
       date: TimelessDate!
@@ -121,9 +121,9 @@ export default gql`
     date: TimelessDate!
     " Units held at the end of the date, from the executions traded on or before it "
     quantity: Float!
-    " The price the value is taken at: the last one on or before the date, whose own date may be earlier. Null when no price is stored by then "
+    " The security's price the value is taken at: the last one on or before the date, whose own date may be earlier. Its splitFactor counts each split from the earliest account's booking of it. Null when no price is stored by then "
     price: SecurityMarketPrice
-    " quantity × price.unitPrice, in the price's currency. Null without a price, or when its currency is not one we know "
+    " What the units are worth at the price, in the price's currency: each account's units times the price of a unit as that account held it at the end of the date, added up. That is quantity × price.unitPrice, except across a split: the bank books a split in each account on its own day, and until it does that account still holds the units from before it; and a price older than a split booked by the date is converted to the units after it. Null without a price, or when its currency is not one we know "
     value: FinancialAmount
     " The value in the local currency at the exchange rate of the date. Null without a value, or when no exchange rate is stored by then "
     localValue: FinancialAmount

@@ -43,7 +43,8 @@ import { calculateSecurityPosition } from './security-position.helper.js';
  *   the ratio.
  *
  * Accounts that book the same split on different days, within the pairing window and at the same
- * ratio, give one split, dated at the earliest booking.
+ * ratio, give one split, dated at the earliest booking. Each account's own booking date is kept
+ * too: until it, that account still holds the units from before the split.
  */
 
 /** What split detection reads of an execution */
@@ -53,12 +54,21 @@ export type SplitExecution = CancellableExecution &
 export type SecuritySplit = {
   /** The Poalim key the split was booked under */
   securityKey: string;
-  /** The bank's booking date: the date the split counts from */
+  /** The bank's earliest booking date: the date the split counts from for the security's price */
   date: TimelessDateString;
   /** Units after the split over units before: 2 for a 2-for-1 split, 0.1 for a 1-for-10 one */
   ratio: number;
   /** The executions the split was read off, one per account */
   executionIds: string[];
+  /** Each account's own booking of the split */
+  bookings: SplitBooking[];
+};
+
+/** One account's booking of a split: from this date on, that account holds the units after it */
+export type SplitBooking = {
+  /** The account, as `executionAccountKey` gives it */
+  accountKey: string;
+  date: TimelessDateString;
 };
 
 /** Fractional units (funds, ETFs) leave float residue; anything below this counts as nothing */
@@ -281,6 +291,7 @@ function mergeAccountSplits(accountSplits: AccountSplit[]): SecuritySplit[] {
       date: first.date,
       ratio: first.ratio,
       executionIds: event.flatMap(split => split.executionIds),
+      bookings: event.map(split => ({ accountKey: split.accountKey, date: split.date })),
     });
   }
   return splits;
@@ -531,9 +542,76 @@ function isAdjustedFor(
   return writtenUnder != null && matchedAt != null && writtenUnder >= matchedAt;
 }
 
+/** The date an account counts a split from: its own booking, or the split's when it booked none */
+function bookingDateOf(split: SecuritySplit, accountKey: string | undefined): TimelessDateString {
+  if (accountKey == null) {
+    return split.date;
+  }
+  return split.bookings.find(booking => booking.accountKey === accountKey)?.date ?? split.date;
+}
+
+/**
+ * Whether a stored price is on the basis after a split (its units are the units after it), or null
+ * when that is not known. A price dated on or after the split's booking is after the split took
+ * effect. A LAST_KNOWN price is real, so before the booking it is from before the split.
+ */
+function isAfterSplit(
+  plan: KeySplitAdjustments,
+  split: SplitAdjustment,
+  price: AdjustablePrice,
+): boolean | null {
+  if (compareTimelessDates(price.date, split.date) >= 0) {
+    return true;
+  }
+  return price.source === 'HISTORY' ? isAdjustedFor(plan, split, price) : false;
+}
+
+/** What a price-to-units conversion multiplies a stored price by, and whether that is settled */
+export type SplitAdjustmentResult = { splitFactor: number; confirmed: boolean };
+
+/**
+ * What to multiply a stored price by to get the price of one unit as an account held it at the end
+ * of `valuationDate`, and whether that is settled. For valuing a holding: the account's units
+ * times this price.
+ *
+ * Per split of the key: the account holds the units after it from its own booking of it (an
+ * account that booked none, because it held nothing then, from the split's earliest booking). The
+ * stored price is on the basis after it when dated on or after that earliest booking, or when the
+ * bank rewrote it (see `isAdjustedFor`). Where the two differ, the ratio converts: times the ratio
+ * when the account still holds the units from before, divided by it when the price is from before
+ * a split the account has booked by the valuation date (a price older than the split). When it is
+ * not known whether the bank rewrote the price, the split is left out and the result unconfirmed.
+ */
+export function adjustPriceForHolding(
+  plan: KeySplitAdjustments,
+  price: AdjustablePrice,
+  valuationDate: TimelessDateString,
+  accountKey?: string,
+): SplitAdjustmentResult {
+  if (price.securityKey !== plan.securityKey) {
+    return { splitFactor: 1, confirmed: true };
+  }
+  let splitFactor = 1;
+  let confirmed = true;
+  for (const split of plan.splits) {
+    const priceAfter = isAfterSplit(plan, split, price);
+    if (priceAfter == null) {
+      confirmed = false;
+      continue;
+    }
+    const holdingAfter = compareTimelessDates(bookingDateOf(split, accountKey), valuationDate) <= 0;
+    if (priceAfter && !holdingAfter) {
+      splitFactor *= split.ratio;
+    } else if (!priceAfter && holdingAfter) {
+      splitFactor /= split.ratio;
+    }
+  }
+  return { splitFactor, confirmed };
+}
+
 /**
  * What to multiply a stored price by to get the real price on its date, and whether that is
- * settled.
+ * settled: the price of a unit as it was on that date.
  *
  * The factor is the product of the ratios of the key's splits booked after the price's date for
  * which the price is on the adjusted basis. It is not confirmed while a split booked after the date
@@ -545,22 +623,6 @@ function isAdjustedFor(
 export function adjustStoredPrice(
   plan: KeySplitAdjustments,
   price: AdjustablePrice,
-): { splitFactor: number; confirmed: boolean } {
-  if (price.source !== 'HISTORY' || price.securityKey !== plan.securityKey) {
-    return { splitFactor: 1, confirmed: true };
-  }
-  let splitFactor = 1;
-  let confirmed = true;
-  for (const split of plan.splits) {
-    if (compareTimelessDates(price.date, split.date) >= 0) {
-      continue;
-    }
-    const adjusted = isAdjustedFor(plan, split, price);
-    if (adjusted == null) {
-      confirmed = false;
-    } else if (adjusted) {
-      splitFactor *= split.ratio;
-    }
-  }
-  return { splitFactor, confirmed };
+): SplitAdjustmentResult {
+  return adjustPriceForHolding(plan, price, price.date);
 }

@@ -6,12 +6,15 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   mergeMarketPriceHistories,
   pickMarketPrice,
+  quantitiesByAccountOnDate,
   toCurrencyDivider,
   type MarketPrice,
+  type MarketValueShare,
   type SecurityMarketPriceSource,
   type StoredMarketPrice,
 } from '../helpers/security-market-price.helper.js';
 import {
+  adjustPriceForHolding,
   adjustStoredPrice,
   detectSecuritySplits,
   planSplitAdjustments,
@@ -23,6 +26,7 @@ import type {
   IGetLatestSecurityMarketPricesQuery,
   IGetSecurityMarketPriceHistoriesQuery,
   SecurityBusinessRow,
+  SecurityExecutionRow,
 } from '../types.js';
 import { ForeignSecuritiesProvider, type OwnedSecurityKey } from './foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from './security-businesses.provider.js';
@@ -349,6 +353,39 @@ export class SecurityMarketPricesProvider {
         return { ...price, splitFactor, splitAdjustmentConfirmed: confirmed };
       }),
     );
+  }
+
+  /**
+   * What a position is valued at on a date: the security's market price (see `getMarketPrice`), and
+   * each account's units at the end of the date with the split factor that converts that price to
+   * the units the account held (see `adjustPriceForHolding`). An account holds the units after a
+   * split from its own booking of it, so the factor differs from `price.splitFactor` between two
+   * accounts' bookings of one split, and when the price is older than a split booked by the date.
+   * The accounts are those the executions were traded in.
+   */
+  public async getMarketValue(
+    securityBusiness: SecurityBusinessRow,
+    executions: readonly SecurityExecutionRow[],
+    date: TimelessDateString,
+  ): Promise<{ price: MarketPrice | null; shares: MarketValueShare[] }> {
+    const quantities = quantitiesByAccountOnDate(executions, date);
+    const price = await this.getMarketPrice(securityBusiness, date);
+    if (!price) {
+      return {
+        price,
+        shares: [...quantities.values()].map(quantity => ({ quantity, splitFactor: 1 })),
+      };
+    }
+    const plan = await this.getSplitAdjustment(price.ownerId, price.securityKey);
+    return {
+      price,
+      shares: [...quantities].map(([accountKey, quantity]) => ({
+        quantity,
+        splitFactor: plan
+          ? adjustPriceForHolding(plan, price, date, accountKey).splitFactor
+          : price.splitFactor,
+      })),
+    };
   }
 
   /**

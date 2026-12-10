@@ -11,7 +11,10 @@ import type {
 } from './__generated__/security-businesses.types.js';
 import type { AccountTuple } from './helpers/match-security-executions.helper.js';
 import type { ReconciledBankBalance } from './helpers/security-bank-balance.helper.js';
-import type { MarketPrice } from './helpers/security-market-price.helper.js';
+import type {
+  MarketPrice,
+  MarketValueShare,
+} from './helpers/security-market-price.helper.js';
 import type { SecurityPositionProto } from './helpers/security-position.helper.js';
 
 export type * from './__generated__/types.js';
@@ -114,7 +117,10 @@ export type SecurityMarketValueProto = {
   date: TimelessDateString;
   /** Units held at the end of the date */
   quantity: number;
+  /** The security's price, with its split factor from the earliest booking of each split */
   price: SecurityMarketPriceProto | null;
+  /** What the value adds up: each account's units, at the split factor that converts the price to them */
+  shares: MarketValueShare[];
 };
 
 /** An execution paired with the cash movement behind it, for a security's own page. */

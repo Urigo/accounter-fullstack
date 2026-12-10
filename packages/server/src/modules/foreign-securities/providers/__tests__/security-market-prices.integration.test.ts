@@ -6,6 +6,7 @@ import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { marketValueOf } from '../../helpers/security-market-price.helper.js';
 import type { SecurityBusinessRow, SecurityExecutionRow } from '../../types.js';
 import type { ForeignSecuritiesProvider } from '../foreign-securities.provider.js';
 import type { SecurityBusinessesProvider } from '../security-businesses.provider.js';
@@ -357,6 +358,41 @@ describe('getMarketPriceHistory', () => {
   });
 });
 
+describe('getMarketValue', () => {
+  it('values each account with the split counted from its own booking', async () => {
+    // a 2-for-1 split: account A books it on 10/06, account B only on 12/06
+    await storePrice({ date: '2026-06-01', closePrice: 50, fetchedAt: '2026-06-20T00:00:00Z' });
+    await storePrice({ date: '2026-06-11', closePrice: 52, fetchedAt: '2026-06-20T00:00:00Z' });
+    isForeignByKey.set(KEY_A, true);
+    ownerExecutions = [
+      buy('2026-01-05', 10, ACCOUNT_A),
+      buy('2026-01-05', 20, ACCOUNT_B),
+      splitBooking('2026-06-10', 10, ACCOUNT_A),
+      splitBooking('2026-06-12', 20, ACCOUNT_B),
+    ];
+    const provider = createProvider();
+
+    // between the bookings: A holds 20 post-split units at 52, B still 20 pre-split units at 104
+    const between = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, '2026-06-11');
+    expect(between.price).toMatchObject({ date: '2026-06-11', splitFactor: 1 });
+    expect(marketValueOf(between.shares, between.price)?.amount).toBe(20 * 52 + 20 * 104);
+
+    // narrowed to account B alone
+    const accountB = await provider.getMarketValue(
+      SECURITY_BUSINESS,
+      ownerExecutions.filter(row => row.account_number === ACCOUNT_B),
+      '2026-06-11',
+    );
+    expect(marketValueOf(accountB.shares, accountB.price)?.amount).toBe(20 * 104);
+
+    // before either booking, and after both, every account agrees with the security price
+    const before = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, '2026-06-05');
+    expect(marketValueOf(before.shares, before.price)?.amount).toBe(30 * 100);
+    const after = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, '2026-06-30');
+    expect(marketValueOf(after.shares, after.price)?.amount).toBe(60 * 52);
+  });
+});
+
 let nextExecutionId = 0;
 
 function execution(overrides: Partial<SecurityExecutionRow>): SecurityExecutionRow {
@@ -384,12 +420,16 @@ function execution(overrides: Partial<SecurityExecutionRow>): SecurityExecutionR
   } as SecurityExecutionRow;
 }
 
-const buy = (date: TimelessDateString, units: number) =>
-  execution({ trade_date: date, nv: String(units) });
+const ACCOUNT_A = 111_111;
+const ACCOUNT_B = 222_222;
+
+const buy = (date: TimelessDateString, units: number, accountNumber = ACCOUNT_A) =>
+  execution({ trade_date: date, nv: String(units), account_number: accountNumber });
 
 /** The bank's booking of a forward split: a corporate-event transfer in at price 0 */
-const splitBooking = (date: TimelessDateString, units: number) =>
+const splitBooking = (date: TimelessDateString, units: number, accountNumber = ACCOUNT_A) =>
   execution({
+    account_number: accountNumber,
     trade_date: date,
     trade_type: 'העברה לזכות הפקדון',
     transaction_type: 'תשלומים ואירועי חברה',

@@ -2,6 +2,7 @@ import type { Currency } from '../../../shared/enums.js';
 import { formatCurrency } from '../../../shared/helpers/amount.js';
 import { compareTimelessDates } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import { executionAccountKey, type AccountedExecution } from './security-account.helper.js';
 import { calculateSecurityPosition, type PositionExecution } from './security-position.helper.js';
 
 export type SecurityMarketPriceSource = 'HISTORY' | 'LAST_KNOWN';
@@ -115,19 +116,55 @@ export function quantityOnDate(
 }
 
 /**
- * What `quantity` units are worth at `price`, in the price's currency. Null without a price, or
- * when its currency is not one we know.
+ * Units held at the end of `date` in each account the executions were traded in, by account key
+ * (`executionAccountKey`). They add up to `quantityOnDate` of all of them.
+ */
+export function quantitiesByAccountOnDate(
+  executions: readonly (PositionExecution & AccountedExecution)[],
+  date: TimelessDateString,
+): Map<string, number> {
+  const byAccount = new Map<string, (PositionExecution & AccountedExecution)[]>();
+  for (const execution of executions) {
+    const accountKey = executionAccountKey(execution);
+    const group = byAccount.get(accountKey);
+    if (group) {
+      group.push(execution);
+    } else {
+      byAccount.set(accountKey, [execution]);
+    }
+  }
+  return new Map(
+    [...byAccount].map(([accountKey, accountExecutions]) => [
+      accountKey,
+      quantityOnDate(accountExecutions, date),
+    ]),
+  );
+}
+
+/**
+ * One account's part of a position's value: its units, and the split factor the stored price
+ * takes for that account (see `adjustStoredPrice`)
+ */
+export type MarketValueShare = {
+  quantity: number;
+  splitFactor: number;
+};
+
+/**
+ * What the shares' units are worth at the stored `price`, each at its own split factor, in the
+ * price's currency. Null without a price, or when its currency is not one we know.
  */
 export function marketValueOf(
-  quantity: number,
-  price: Pick<
-    MarketPrice,
-    'closePrice' | 'currencyDivider' | 'splitFactor' | 'currencyCode'
-  > | null,
+  shares: readonly MarketValueShare[],
+  price: Pick<MarketPrice, 'closePrice' | 'currencyDivider' | 'currencyCode'> | null,
 ): { amount: number; currency: Currency } | null {
   const currency = price ? marketPriceCurrency(price.currencyCode) : null;
   if (!price || !currency) {
     return null;
   }
-  return { amount: quantity * marketUnitPrice(price), currency };
+  const amount = shares.reduce(
+    (sum, share) => sum + share.quantity * marketUnitPrice({ ...price, splitFactor: share.splitFactor }),
+    0,
+  );
+  return { amount, currency };
 }

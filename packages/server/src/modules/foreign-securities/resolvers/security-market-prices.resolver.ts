@@ -34,14 +34,17 @@ export const securityMarketPricesResolvers: ForeignSecuritiesModule.Resolvers = 
       const securityBusiness = await injector
         .get(SecurityBusinessesProvider)
         .getSecurityBusinessByIdLoader.load(position.id);
-      const price = securityBusiness
-        ? await injector.get(SecurityMarketPricesProvider).getMarketPrice(securityBusiness, date)
-        : null;
+      const { price, shares } = securityBusiness
+        ? await injector
+            .get(SecurityMarketPricesProvider)
+            .getMarketValue(securityBusiness, position.executions, date)
+        : { price: null, shares: [] };
       return {
         id: `${position.id}:${date}`,
         date,
         quantity: quantityOnDate(position.executions, date),
         price,
+        shares,
       };
     },
   },
@@ -51,11 +54,11 @@ export const securityMarketPricesResolvers: ForeignSecuritiesModule.Resolvers = 
     quantity: marketValue => marketValue.quantity,
     price: marketValue => marketValue.price,
     value: marketValue => {
-      const value = marketValueOf(marketValue.quantity, marketValue.price);
+      const value = marketValueOf(marketValue.shares, marketValue.price);
       return value ? formatFinancialAmount(value.amount, value.currency) : null;
     },
     localValue: async (marketValue, _, { injector }) => {
-      const value = marketValueOf(marketValue.quantity, marketValue.price);
+      const value = marketValueOf(marketValue.shares, marketValue.price);
       if (!value) {
         return null;
       }
