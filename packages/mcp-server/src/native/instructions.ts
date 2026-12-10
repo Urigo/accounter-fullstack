@@ -27,8 +27,6 @@ const MAX_NAMED_BUSINESSES = 12;
 export interface InstructionsOptions {
   /** Whether `accounter_mutate` is offered on this deployment. */
   writeToolsEnabled: boolean;
-  /** Whether the previous, per-capability tools are still in the tool list. */
-  legacyToolsListed?: boolean;
 }
 
 export function buildInstructions(auth: McpAuthContext, options: InstructionsOptions): string {
@@ -56,11 +54,6 @@ export function buildInstructions(auth: McpAuthContext, options: InstructionsOpt
           ]
         : [`- This connection is read-only: there is no tool that changes data.`]),
       `- An error names what is wrong and includes the definition it is about. Fix the operation and send it again; do not retry it unchanged.`,
-      ...(options.legacyToolsListed
-        ? [
-            `- Every other accounter_* tool is deprecated and listed only for pages built on it. Use the tools named above.`,
-          ]
-        : []),
     ].join('\n'),
   );
 

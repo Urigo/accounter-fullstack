@@ -1,5 +1,11 @@
 # Accounter MCP Connector Specification
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 43 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in [`README.md`](../README.md) and
+> [`docs/agent-api`](../../../docs/agent-api/README.md). This document is kept as the record of how
+> the transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 Status: Proposed Owner: Platform / Server Team Last Updated: 2026-07-15
 
 ## 1) Purpose

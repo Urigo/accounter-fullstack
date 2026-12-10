@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AGENT_CLIENT_HEADER,
   BUSINESS_SCOPE_HEADER,
   createReadOperation,
   UpstreamError,
@@ -185,73 +186,27 @@ describe('UpstreamGraphQLClient.query — timeout & retries', () => {
   });
 });
 
-describe('UpstreamGraphQLClient.query — long-running reads', () => {
-  const abortingFetch = () =>
-    vi.fn(async () => {
-      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-    });
-
-  function longClient(fetchImpl: unknown, maxRetries = 2) {
-    return new UpstreamGraphQLClient({
+describe('UpstreamGraphQLClient.query — x-agent-client', () => {
+  it('names itself on every request when configured to', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ data: { ok: 1 } }));
+    const named = new UpstreamGraphQLClient({
       endpoint: ENDPOINT,
       timeoutMs: 1000,
-      longRunningTimeoutMs: 300_000,
-      maxRetries,
-      fetchImpl: fetchImpl as typeof fetch,
+      agentClient: 'accounter-mcp/1.2.3 (memberships)',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
     });
-  }
+    await named.query({ query: 'query { ok }' }, ctx);
 
-  it('gives a long-running read the larger budget', async () => {
-    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
-    try {
-      const fetchImpl = vi.fn(async () => jsonResponse({ data: { ok: 1 } }));
-      await longClient(fetchImpl).query({ query: 'query { ok }' }, ctx, { longRunning: true });
-      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 300_000);
-      expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 1000);
-    } finally {
-      setTimeoutSpy.mockRestore();
-    }
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
+    expect(init.headers[AGENT_CLIENT_HEADER]).toBe('accounter-mcp/1.2.3 (memberships)');
   });
 
-  it('keeps the ordinary budget for a read that does not ask for more', async () => {
-    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
-    try {
-      const fetchImpl = vi.fn(async () => jsonResponse({ data: { ok: 1 } }));
-      await longClient(fetchImpl).query({ query: 'query { ok }' }, ctx);
-      expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 1000);
-      expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 300_000);
-    } finally {
-      setTimeoutSpy.mockRestore();
-    }
-  });
+  it('sends no such header otherwise', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ data: { ok: 1 } }));
+    await client(fetchImpl as unknown as typeof fetch).query({ query: 'query { ok }' }, ctx);
 
-  it('does not retry a long-running read that timed out', async () => {
-    // It already spent the whole long budget; retrying would multiply the wait.
-    const fetchImpl = abortingFetch();
-    await expect(
-      longClient(fetchImpl, 2).query({ query: 'query { x }' }, ctx, { longRunning: true }),
-    ).rejects.toMatchObject({ code: 'TIMEOUT_ERROR', retryable: true });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-  });
-
-  it('still retries an ordinary read that timed out', async () => {
-    const fetchImpl = abortingFetch();
-    await expect(
-      longClient(fetchImpl, 2).query({ query: 'query { x }' }, ctx),
-    ).rejects.toMatchObject({ code: 'TIMEOUT_ERROR' });
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-  });
-
-  it('still retries a long-running read on a transient 5xx', async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse({}, 503))
-      .mockResolvedValueOnce(jsonResponse({ data: { ok: 1 } }));
-    const result = await longClient(fetchImpl, 2).query({ query: 'query { ok }' }, ctx, {
-      longRunning: true,
-    });
-    expect(result).toEqual({ ok: 1 });
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
+    expect(init.headers).not.toHaveProperty(AGENT_CLIENT_HEADER);
   });
 });
 

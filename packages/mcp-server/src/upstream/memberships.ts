@@ -27,10 +27,11 @@ import {
 /**
  * Read-only query for the authenticated caller's own business memberships.
  *
- * `businessName` is selected so the `accounter_list_business_memberships`
- * discovery tool can present human-readable names without a second upstream round trip — this
+ * `businessName` is selected so the server's instructions and the tools can name the caller's
+ * businesses, and take a name in `business`, without a second upstream round trip — this
  * query already runs on every authenticated request, so the name rides along
- * for free. It is display-only and never used for authorization.
+ * for free. It is never used for authorization: a name only ever resolves to one of the ids
+ * this same answer carries.
  */
 export const MY_MEMBERSHIPS_QUERY = /* GraphQL */ `
   query McpMyMemberships {

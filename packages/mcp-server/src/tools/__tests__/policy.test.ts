@@ -132,7 +132,7 @@ describe('evaluateToolPolicy — mutating tools', () => {
       expect(decision.error.code).toBe('AUTHORIZATION_ERROR');
       // The message names the count so the caller knows to narrow, not retry.
       expect(decision.error.message).toMatch(/exactly one business, but the request resolved to 2/);
-      expect(decision.error.message).toMatch(/memberBusinessId/);
+      expect(decision.error.message).toMatch(/Name the one business/);
     }
   });
 

@@ -1,11 +1,8 @@
 /**
- * Placeholder tool surface for the MCP transport skeleton.
+ * The transport's own smoke tool.
  *
- * This file exists only to prove the list-tools / dispatch path end-to-end. It
- * exposes a single, clearly-marked internal smoke tool and NO production
- * capabilities. The curated, authorization-gated tool registry (with strict
- * input/output schemas) replaces this in later steps; the smoke tool is removed
- * or folded into that registry at wiring time.
+ * It proves the list-tools / dispatch path end-to-end and exposes NO production capability.
+ * The tools a model uses are in `native/tools.ts`.
  */
 
 /** JSON Schema (draft-07 subset) describing a tool's input. */
@@ -53,7 +50,7 @@ export const smokeTool: ToolDescriptor = {
 };
 
 /**
- * Transport-level tools advertised by `tools/list`, *in addition to* the curated
+ * Transport-level tools advertised by `tools/list`, *in addition to* the tool
  * registry. Deliberately empty.
  *
  * The smoke tool stays dispatchable — `tools/call` still routes
@@ -63,9 +60,9 @@ export const smokeTool: ToolDescriptor = {
  *
  *  - It is an internal diagnostic that echoes a string. Advertising it spends
  *    the first slot in `tools/list` (ordering is a prompt-engineering lever) on
- *    a non-capability, ahead of `accounter_list_business_memberships`, which is
- *    the intended entry point for business scoping.
- *  - It short-circuits dispatch *before* the curated pipeline — no policy
+ *    a non-capability, ahead of `accounter_search`, which is where a model
+ *    should start.
+ *  - It short-circuits dispatch *before* the tool pipeline — no policy
  *    evaluation, rate limiting, or metrics. Harmless for an echo, but not
  *    something to put in front of the model as if it were a normal tool.
  */

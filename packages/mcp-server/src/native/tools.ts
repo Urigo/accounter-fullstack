@@ -1134,11 +1134,7 @@ export const feedbackTool: ToolDefinition<typeof feedbackInput> = {
 // Registry
 // ---------------------------------------------------------------------------
 
-/**
- * The schema-native tools, in the order a model should meet them: find, read, change, report.
- * Kept apart from the curated registry (`tools/registry-instance.ts`): those tools are the
- * previous surface, listed after these and only for as long as callers still depend on them.
- */
+/** The tools this server has, in the order a model should meet them: find, read, change, report. */
 export const nativeToolRegistry = new ToolRegistry();
 nativeToolRegistry.register(searchTool);
 nativeToolRegistry.register(queryTool);

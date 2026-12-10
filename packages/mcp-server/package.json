@@ -2,7 +2,7 @@
   "name": "@accounter/mcp-server",
   "version": "0.1.0",
   "type": "module",
-  "description": "Remote MCP (Model Context Protocol) server exposing a curated, read-only subset of Accounter capabilities to Claude clients",
+  "description": "Remote MCP (Model Context Protocol) server giving AI assistants Accounter's GraphQL API through four tools: search, query, mutate and feedback",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Urigo/accounter-fullstack.git",

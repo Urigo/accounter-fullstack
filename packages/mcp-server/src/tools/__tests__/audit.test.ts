@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildAuthContext, type McpAuthContext } from '../../auth/identity.js';
 import type { AuthPrincipal } from '../../auth/token.js';
-import { UpstreamGraphQLClient } from '../../upstream/graphql-client.js';
 import { executeRegisteredTool } from '../execute.js';
 import type { ToolDefinition } from '../registry.js';
 import { z } from 'zod';
@@ -30,14 +29,6 @@ function authContext(): McpAuthContext {
   return buildAuthContext(principal, [{ memberBusinessId: B1, roleId: 'accountant' }]);
 }
 
-const noopClient = new UpstreamGraphQLClient({
-  endpoint: 'http://localhost:4000/graphql',
-  timeoutMs: 1000,
-  fetchImpl: (async () => {
-    throw new Error('not used');
-  }) as unknown as typeof fetch,
-});
-
 /** A stand-in write tool, so the assertions are about the executor, not a tool. */
 function writeTool(schema: z.ZodObject): ToolDefinition {
   return {
@@ -59,7 +50,6 @@ async function auditLineFor(schema: z.ZodObject, rawArgs: unknown) {
       rawArgs,
       auth: authContext(),
       correlationId: 'corr-1',
-      client: noopClient,
       authorization: 'Bearer t',
     });
   } finally {
@@ -76,7 +66,6 @@ describe('audit line for mutating tools', () => {
   it('records the ids touched, not merely how many', async () => {
     const entry = await auditLineFor(
       z.object({
-        memberBusinessId: z.string().optional(),
         chargeIds: z.array(z.string()),
         addTagIds: z.array(z.string()).optional(),
       }),
@@ -101,7 +90,7 @@ describe('audit line for mutating tools', () => {
 
   it('records a scalar id field', async () => {
     const entry = await auditLineFor(
-      z.object({ memberBusinessId: z.string().optional(), chargeId: z.string() }),
+      z.object({ chargeId: z.string() }),
       { chargeId: 'c1' },
     );
     expect(entry).toMatchObject({ chargeId: 'c1' });
@@ -110,7 +99,6 @@ describe('audit line for mutating tools', () => {
   it('never logs payload — a non-id array contributes only its length', async () => {
     const entry = await auditLineFor(
       z.object({
-        memberBusinessId: z.string().optional(),
         chargeId: z.string(),
         documents: z.array(
           z.object({ filename: z.string(), mimeType: z.string(), contentBase64: z.string() }),
@@ -136,7 +124,7 @@ describe('audit line for mutating tools', () => {
   it('bounds a very long id list and flags the truncation', async () => {
     const ids = Array.from({ length: 60 }, (_, i) => `c${i}`);
     const entry = await auditLineFor(
-      z.object({ memberBusinessId: z.string().optional(), chargeIds: z.array(z.string()) }),
+      z.object({ chargeIds: z.array(z.string()) }),
       { chargeIds: ids },
     );
 
@@ -156,7 +144,6 @@ describe('audit line for mutating tools', () => {
       rawArgs: { chargeId: 'c1' },
       auth: authContext(),
       correlationId: 'corr-1',
-      client: noopClient,
       authorization: 'Bearer t',
     });
     spy.mockRestore();

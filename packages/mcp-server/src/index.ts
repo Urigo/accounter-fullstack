@@ -1,13 +1,12 @@
 /**
  * Accounter MCP server entrypoint.
  *
- * Phase 1 (see docs/mcp/spec.md) exposes a curated, read-only subset of
- * Accounter capabilities to Claude clients over a remote MCP (Model Context
- * Protocol) endpoint.
+ * Gives AI assistants Accounter's GraphQL API over a remote MCP (Model Context Protocol)
+ * endpoint, as four tools: search the schema, run a query, run a mutation, send feedback
+ * (`native/tools.ts`; the design is in `docs/agent-api/README.md`).
  *
- * This module wires up process-level concerns (top-level error handling) and
- * starts the HTTP server. The transport, OAuth discovery, and tool registry are
- * added in subsequent, incremental steps.
+ * This module wires up process-level concerns (top-level error handling) and starts the HTTP
+ * server.
  */
 
 import { pathToFileURL } from 'node:url';

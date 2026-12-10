@@ -1,5 +1,11 @@
 # MCP Connector — Open TODO
 
+> **History.** Written for this server's first design, one MCP tool per capability
+> (`accounter_search_charges` and 43 more). Those tools were removed: the server now offers four
+> tools over the GraphQL schema, described in [`README.md`](../README.md) and
+> [`docs/agent-api`](../../../docs/agent-api/README.md). This document is kept as the record of how
+> the transport, the sign-in and the tenant scoping came to be; do not follow it for new work.
+
 Everything still outstanding for `@accounter/mcp-server`, consolidated from
 [`connector-gaps-and-decisions.md`](./connector-gaps-and-decisions.md) and
 [`owner-scoping-review.md`](./owner-scoping-review.md) so there is one list to work from. Those two
