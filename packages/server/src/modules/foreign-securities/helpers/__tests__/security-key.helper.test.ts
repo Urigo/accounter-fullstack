@@ -7,7 +7,7 @@ describe('extractSecurityKeys', () => {
   });
 
   it('extracts the key from a buy description', () => {
-    expect(extractSecurityKeys('ניע"ז קניה 0077774297')).toEqual(['77774297']);
+    expect(extractSecurityKeys('ניע"ז קניה 0077000001')).toEqual(['77000001']);
   });
 
   it('returns an empty array for a description with no padded key', () => {
@@ -21,7 +21,7 @@ describe('extractSecurityKeys', () => {
   });
 
   it('extracts several keys in order of appearance', () => {
-    expect(extractSecurityKeys('ניע"ז 0004900001 / 0077774297')).toEqual(['4900001', '77774297']);
+    expect(extractSecurityKeys('ניע"ז 0004900001 / 0077000001')).toEqual(['4900001', '77000001']);
   });
 
   it('de-duplicates a key repeated in one description', () => {
@@ -81,7 +81,7 @@ describe('extractTransactionSecurityKeys', () => {
     expect(
       extractTransactionSecurityKeys({
         source_description: 'ניע"ז מכירה 0004900001',
-        source_reference: '3900123',
+        source_reference: '3000001',
       }),
     ).toEqual(['4900001']);
   });

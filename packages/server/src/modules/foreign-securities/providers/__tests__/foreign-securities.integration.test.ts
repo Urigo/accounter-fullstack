@@ -387,13 +387,13 @@ describe('getChargeSecurities', () => {
 
   it('returns an unresolved entry when the key has no ingested row', async () => {
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז קניה 0077774297' },
+      { id: 't1', source_description: 'ניע"ז קניה 0077000001' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
 
     expect(securities).toHaveLength(1);
-    expect(securities[0].securityKey).toBe('77774297');
+    expect(securities[0].securityKey).toBe('77000001');
     expect(securities[0].details).toBeNull();
     expect(securities[0].transactionIds).toEqual(['t1']);
   });
@@ -424,18 +424,18 @@ describe('getChargeSecurities', () => {
   it('returns one entry per distinct key on a merged charge', async () => {
     await insertSecurity({ securityKey: '4900001', engName: 'Example Corp' });
     await insertSecurity({
-      securityKey: '77774297',
+      securityKey: '77000001',
       engName: 'Other Corp',
       accountNumber: 100001,
     });
     const provider = createProvider([
       { id: 't1', source_description: 'ניע"ז מכירה 0004900001' },
-      { id: 't2', source_description: 'ניע"ז קניה 0077774297' },
+      { id: 't2', source_description: 'ניע"ז קניה 0077000001' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
 
-    expect(securities.map(s => s.securityKey)).toEqual(['4900001', '77774297']);
+    expect(securities.map(s => s.securityKey)).toEqual(['4900001', '77000001']);
     expect(securities.map(s => s.details?.eng_name)).toEqual(['Example Corp', 'Other Corp']);
   });
 
