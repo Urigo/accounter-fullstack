@@ -39,10 +39,10 @@ export type HistoryRangeStats = {
   startOnFromDate: number;
   /** First entry later than `fromDate` (a non-trading day, or a late start). */
   startLater: number;
-  /** Entries before `fromDate` came back: dropped, see the TODO in `planSecurityPriceUpload`. */
-  startEarlier: number;
-  /** Entries after `toDate` came back: dropped. */
-  endLater: number;
+  /** Entries dated before `fromDate`, dropped: see the TODO in `planSecurityPriceUpload`. */
+  entriesBeforeFrom: number;
+  /** Entries dated after `toDate`, dropped. */
+  entriesAfterTo: number;
   /** Readable, with no entry in the range. */
   empty: number;
   /** No usable data. */
@@ -107,8 +107,8 @@ export function planSecurityPriceUpload(
   const rangeStats: HistoryRangeStats = {
     startOnFromDate: 0,
     startLater: 0,
-    startEarlier: 0,
-    endLater: 0,
+    entriesBeforeFrom: 0,
+    entriesAfterTo: 0,
     empty: 0,
     unreadable: 0,
   };
@@ -170,11 +170,11 @@ export function planSecurityPriceUpload(
     for (const entry of history.data.History.Entry) {
       const date = entry.Date.slice(0, 10);
       if (date < from) {
-        rangeStats.startEarlier++;
+        rangeStats.entriesBeforeFrom++;
         continue;
       }
       if (date > to) {
-        rangeStats.endLater++;
+        rangeStats.entriesAfterTo++;
         continue;
       }
       inRange++;
@@ -189,7 +189,7 @@ export function planSecurityPriceUpload(
     }
     // TODO(first live run): check whether the bank's `fromDate` is inclusive, and whether a
     // history ever starts the day before it. Such entries are dropped above and counted in
-    // `startEarlier`, which the run logs; nothing is padded until a live run says so.
+    // `entriesBeforeFrom`, which the run logs; nothing is padded until a live run says so.
     if (first === undefined) rangeStats.empty++;
     else if (first === from) rangeStats.startOnFromDate++;
     else rangeStats.startLater++;
@@ -409,7 +409,7 @@ export async function runPoalimSecurityPrices(deps: SecurityPricesDeps): Promise
   const plan = planSecurityPriceUpload(result, { includeLastKnown: true });
   const stats = plan.rangeStats;
   console.info(
-    `[poalim] security prices: ${targets.length} securities, ${plan.prices.length} prices to upload; histories starting on their fromDate ${stats.startOnFromDate}, later ${stats.startLater}, empty ${stats.empty}, unreadable ${stats.unreadable}; entries dropped before fromDate ${stats.startEarlier}, after toDate ${stats.endLater}`,
+    `[poalim] security prices: ${targets.length} securities, ${plan.prices.length} prices to upload; histories starting on their fromDate ${stats.startOnFromDate}, later ${stats.startLater}, empty ${stats.empty}, unreadable ${stats.unreadable}; entries dropped before fromDate ${stats.entriesBeforeFrom}, after toDate ${stats.entriesAfterTo}`,
   );
   for (const message of plan.warnings) warn(step, message);
   emit({ type: 'task-month-fetched', sourceId, month: step, transactionCount: plan.prices.length });

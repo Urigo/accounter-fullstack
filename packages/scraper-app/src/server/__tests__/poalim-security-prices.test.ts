@@ -171,7 +171,7 @@ describe('planSecurityPriceUpload', () => {
       { includeLastKnown: true },
     );
     expect(plan.prices.map(p => p.date)).toEqual(['2026-11-04']);
-    expect(plan.rangeStats).toMatchObject({ startEarlier: 1, endLater: 1, startOnFromDate: 1 });
+    expect(plan.rangeStats).toMatchObject({ entriesBeforeFrom: 1, entriesAfterTo: 1, startOnFromDate: 1 });
   });
 
   it('dedupes on (key, date) and drops a date with two different closes, naming no key', () => {
