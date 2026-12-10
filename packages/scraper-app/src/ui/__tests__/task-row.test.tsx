@@ -388,3 +388,66 @@ describe('TaskRow — account warnings', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 });
+
+describe('TaskRow — rewritten price histories to review', () => {
+  // Invented keys and prices.
+  const priceState = {
+    status: 'restatements-pending',
+    restatementsKind: 'security-prices',
+    pendingRestatements: [
+      {
+        id: '99000001',
+        title: 'Security 99000001',
+        note: '1 date up to 2026-11-18, new ÷ stored ≈ 0.5 (looks like a 2-for-1 split)',
+        changedFields: [{ field: '2026-11-18', oldValue: '40', newValue: '20' }],
+      },
+    ],
+  } as TaskState;
+
+  it('names the security, its ratio and the changed dates, and sends its key', async () => {
+    const sent: string[][] = [];
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={priceState}
+        onSubmitRestatements={ids => sent.push(ids)}
+      />,
+    );
+
+    expect(screen.getByText(/rewrote the price history of a security/i)).toBeTruthy();
+    expect(screen.getByText('Security 99000001')).toBeTruthy();
+    expect(screen.getByText(/looks like a 2-for-1 split/)).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Stored' })).toBeTruthy();
+    expect(screen.getByText('2026-11-18')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /apply \(1 to update\)/i }));
+    expect(sent).toEqual([['99000001']]);
+  });
+});
+
+describe('TaskRow — source step warnings', () => {
+  it('lists the warnings of a source step next to the account ones, in a Steps table', () => {
+    const stepState = {
+      status: 'done',
+      inserted: 0,
+      skipped: 0,
+      accountSteps: [
+        {
+          accountId: '600-100000',
+          securityBalances: { phase: 'done', inserted: 0, skipped: 0, warning: 'NOT uploaded' },
+        },
+      ],
+      monthSteps: [{ month: 'security prices', phase: 'uploaded', inserted: 4, skipped: 1 }],
+      stepWarnings: [
+        { step: 'security prices', message: '1 date came back with two different closes' },
+      ],
+    } as TaskState;
+    render(<TaskRow sourceId="poalim-1" nickname="Poalim" state={stepState} />);
+
+    expect(screen.getByRole('button', { name: /steps \(1\)/i })).toBeTruthy();
+    expect(screen.getByText('⚠ 600-100000 · Holdings: NOT uploaded')).toBeTruthy();
+    expect(
+      screen.getByText('⚠ security prices: 1 date came back with two different closes'),
+    ).toBeTruthy();
+  });
+});
