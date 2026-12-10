@@ -31,7 +31,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * as the time it took a per-owner lock, not as now(), which is the start of the transaction and
  * can run backwards across two overlapping uploads. So the restatements an upload records and
  * the prices it writes carry the same time, and detection order is the order of first_detected_at.
- * The column defaults are a fallback only.
+ * The column defaults are a fallback only. created_at and updated_at deliberately stay on now():
+ * they record the row's own history, not the order of uploads.
  *
  * The unique constraint also serves the read the table exists for, the last price of a security
  * on or before a date (an index scan on owner, key and date, backwards). It leads with owner_id,
