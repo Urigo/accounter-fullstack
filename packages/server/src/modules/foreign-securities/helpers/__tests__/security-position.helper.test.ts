@@ -68,6 +68,28 @@ describe('calculateSecurityPosition', () => {
     expect(position.quantity).toBe(9);
   });
 
+  it('counts the units a forward split credits as a deposit transfer', () => {
+    const position = calculateSecurityPosition([
+      execution({ trade_date: '2024-03-04', nv: '100', net_value_trade_currency: '-3000' }),
+      execution({
+        trade_date: '2024-04-15',
+        nv: '0',
+        trade_type: 'דבידנד תשלום',
+        net_value_trade_currency: '12',
+      }),
+      // 3-for-1: twice the units held, at no price
+      execution({
+        trade_date: '2024-08-19',
+        nv: '200',
+        trade_type: 'העברה לזכות הפקדון',
+        net_value_trade_currency: '0',
+      }),
+    ]);
+
+    expect(position.quantity).toBe(300);
+    expect(position.totalBought).toBe(3000);
+  });
+
   it('counts a redemption as leaving the holding, and as proceeds', () => {
     const position = calculateSecurityPosition([
       execution({ nv: '10' }),

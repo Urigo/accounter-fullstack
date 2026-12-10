@@ -146,6 +146,16 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
 
 export * from './zod-schemas/types.js';
 export { HapoalimOptions } from './scrapers/hapoalim.js';
+export type {
+  HapoalimSecurityPricesResult,
+  SecurityHistoryResult,
+  SecurityPriceEnvelope,
+  SecurityPriceTarget,
+  SecurityTableResult,
+} from './scrapers/hapoalim-security-prices.js';
+// Thrown by the Hapoalim mytrade getters: the SPA never made the API call that carries its session
+// (after the boot retry), or a session died during `getSecurityPrices`.
+export { MytradeSessionEndedError, MytradeSessionTimeoutError } from './utils/fetch.js';
 export type * from './scrapers/leumi/index.js';
 export {
   LeumiLoginError,

@@ -11,7 +11,6 @@ import {
 } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { FinancialBankAccountsProvider } from '../../financial-accounts/providers/financial-bank-accounts.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
@@ -22,7 +21,11 @@ import {
   type AccountTuple,
   type MatchableTransaction,
 } from '../helpers/match-security-executions.helper.js';
-import { accountTupleKey } from '../helpers/security-account.helper.js';
+import {
+  bankAccountTuple,
+  ownedAccountKey,
+  type OwnedAccountTuple,
+} from '../helpers/security-account.helper.js';
 import { tradeTypeToRaw } from '../helpers/security-execution-enums.helper.js';
 import { extractTransactionSecurityKeys } from '../helpers/security-key.helper.js';
 import type {
@@ -34,6 +37,7 @@ import type {
   IGetSecurityExecutionsByChargeIdsQuery,
   IGetSecurityExecutionsQuery,
   PaginatedSecurityExecutionsProto,
+  SecurityBusinessRow,
   SecurityExecutionRow,
   SecurityExecutionsFilterInput,
   SecurityHistoryExecutionProto,
@@ -411,7 +415,6 @@ export class ForeignSecuritiesProvider {
   constructor(
     private db: TenantAwareDBClient,
     private transactionsProvider: TransactionsProvider,
-    private financialAccountsProvider: FinancialAccountsProvider,
     private financialBankAccountsProvider: FinancialBankAccountsProvider,
     private securityBusinessesProvider: SecurityBusinessesProvider,
   ) {}
@@ -452,74 +455,53 @@ export class ForeignSecuritiesProvider {
   );
 
   /**
-   * The Poalim identity (bank/branch/account) of each account the given transactions touch.
+   * The Poalim identity (bank/branch/account) of each account the given transactions touch, with
+   * the owner it belongs to.
    * `financial_accounts.account_number` is text while the poalim_* tables store it as an
    * integer, so non-numeric account numbers (and non-bank accounts, which have no
    * financial_bank_accounts row) simply drop out — they can never match an execution.
    */
-  public async getAccountTuples(accountIds: readonly string[]): Promise<Map<string, AccountTuple>> {
-    const tuples = new Map<string, AccountTuple>();
+  public async getAccountTuples(
+    accountIds: readonly string[],
+  ): Promise<Map<string, OwnedAccountTuple>> {
+    const accounts =
+      await this.financialBankAccountsProvider.getOwnedBankAccountByIdLoader.loadMany(accountIds);
 
-    await Promise.all(
-      accountIds.map(async accountId => {
-        const [account, bankAccount] = await Promise.all([
-          this.financialAccountsProvider.getFinancialAccountByAccountIDLoader.load(accountId),
-          this.financialBankAccountsProvider.getFinancialBankAccountByIdLoader.load(accountId),
-        ]);
-        if (!account || !bankAccount) {
-          return;
-        }
-
-        const accountNumber = Number(account.account_number);
-        if (!Number.isInteger(accountNumber)) {
-          return;
-        }
-
-        tuples.set(accountId, {
-          bankNumber: bankAccount.bank_number,
-          branchNumber: bankAccount.branch_number,
-          accountNumber,
-        });
-      }),
-    );
-
+    const tuples = new Map<string, OwnedAccountTuple>();
+    for (const account of accounts) {
+      if (!account || account instanceof Error) {
+        continue;
+      }
+      const tuple = bankAccountTuple(account);
+      if (tuple) {
+        tuples.set(account.id, tuple);
+      }
+    }
     return tuples;
   }
 
   /**
-   * The reverse of {@link getAccountTuples}: which financial account each Poalim
-   * bank/branch/account triple belongs to, keyed by `accountTupleKey`. Built from every account
-   * the tenant can see, with the same rule — only bank accounts with a numeric account number can
+   * The reverse of {@link getAccountTuples}: which financial account each owner's Poalim
+   * bank/branch/account triple belongs to, keyed by `ownedAccountKey`. Built from every account
+   * the request can see, with the same rule — only bank accounts with a numeric account number can
    * stand for an execution's account.
+   *
+   * Keyed by owner as well because a read scope can span several businesses (a user with access
+   * to more than one, or an "all businesses" read), and two of them can each have an account with
+   * the same bank, branch and number. Keyed by the triple alone, the later would overwrite the
+   * earlier, and a security's account could resolve to another business's account.
    */
-  public async getFinancialAccountIdsByTuple(): Promise<Map<string, string>> {
-    const [accounts, bankAccounts] = await Promise.all([
-      this.financialAccountsProvider.getAllFinancialAccounts(),
-      this.financialBankAccountsProvider.getAllFinancialBankAccounts(),
-    ]);
-    const accountById = new Map(accounts.map(account => [account.id, account]));
+  public async getFinancialAccountIdsByOwnedTuple(): Promise<Map<string, string>> {
+    const accounts = await this.financialBankAccountsProvider.getAllOwnedBankAccounts();
 
-    const accountIdByTuple = new Map<string, string>();
-    for (const bankAccount of bankAccounts) {
-      const account = accountById.get(bankAccount.id);
-      if (!account) {
-        continue;
+    const accountIdByOwnedTuple = new Map<string, string>();
+    for (const account of accounts) {
+      const tuple = bankAccountTuple(account);
+      if (tuple) {
+        accountIdByOwnedTuple.set(ownedAccountKey(tuple.ownerId, tuple), account.id);
       }
-      const accountNumber = Number(account.account_number);
-      if (!Number.isInteger(accountNumber)) {
-        continue;
-      }
-      accountIdByTuple.set(
-        accountTupleKey({
-          bankNumber: bankAccount.bank_number,
-          branchNumber: bankAccount.branch_number,
-          accountNumber,
-        }),
-        account.id,
-      );
     }
-
-    return accountIdByTuple;
+    return accountIdByOwnedTuple;
   }
 
   /**
@@ -824,7 +806,7 @@ export class ForeignSecuritiesProvider {
     const cacheKey = `${ownerId}:${securityBusiness.id}`;
     let cached = this.ownerTransactionsCache.get(cacheKey);
     if (!cached) {
-      cached = this.getSecurityBusinessHistory(securityBusiness.id, ownerId).then(
+      cached = this.getSecurityBusinessHistory(securityBusiness).then(
         ({ transactionByExecutionId }) => transactionByExecutionId,
       );
       this.ownerTransactionsCache.set(cacheKey, cached);
@@ -839,13 +821,20 @@ export class ForeignSecuritiesProvider {
    * The candidate transactions are the security business's own — which is what the counterparty
    * now is for a resolved trade — so this reads the same pairing the charge view shows, from
    * the other end. Fees are left out, as on the charge side.
+   *
+   * The transactions are read in the security's own owner's books, taken from the row rather than
+   * from the caller: in a read scope that spans several businesses, the request's write target is
+   * not necessarily the security's owner, and pairing with its transactions would leave the
+   * executions unpaired.
    */
-  public async getSecurityBusinessHistory(businessId: string, ownerId: string) {
+  public async getSecurityBusinessHistory(
+    securityBusiness: Pick<SecurityBusinessRow, 'id' | 'owner_id'>,
+  ) {
     const [executions, transactions] = await Promise.all([
-      getSecurityExecutionsByBusinessIds.run({ businessIds: [businessId] }, this.db),
+      getSecurityExecutionsByBusinessIds.run({ businessIds: [securityBusiness.id] }, this.db),
       this.transactionsProvider.getTransactionsByFilters({
-        businessIDs: [businessId],
-        ownerIDs: [ownerId],
+        businessIDs: [securityBusiness.id],
+        ownerIDs: [securityBusiness.owner_id],
       }),
     ]);
 
@@ -916,9 +905,9 @@ export class ForeignSecuritiesProvider {
    * is not a security business of this tenant resolves to nothing instead of reaching the
    * executions feed.
    */
-  private async resolveFilterSecurityBusinessIds(
+  private async resolveFilterSecurityBusinesses(
     filters: SecurityExecutionsFilterInput,
-  ): Promise<string[]> {
+  ): Promise<SecurityBusinessRow[]> {
     const securityBusinesses = await this.securityBusinessesProvider.getAllSecurityBusinesses();
 
     const requestedIds = new Set(filters.securityBusinessIds?.filter(Boolean) ?? []);
@@ -929,18 +918,16 @@ export class ForeignSecuritiesProvider {
     );
 
     if (requestedIds.size === 0 && requestedIsins.size === 0 && requestedSymbols.size === 0) {
-      return securityBusinesses.map(securityBusiness => securityBusiness.id);
+      return securityBusinesses;
     }
 
-    return securityBusinesses
-      .filter(
-        securityBusiness =>
-          requestedIds.has(securityBusiness.id) ||
-          requestedIsins.has(securityBusiness.isin) ||
-          (securityBusiness.symbol != null &&
-            requestedSymbols.has(securityBusiness.symbol.toLowerCase())),
-      )
-      .map(securityBusiness => securityBusiness.id);
+    return securityBusinesses.filter(
+      securityBusiness =>
+        requestedIds.has(securityBusiness.id) ||
+        requestedIsins.has(securityBusiness.isin) ||
+        (securityBusiness.symbol != null &&
+          requestedSymbols.has(securityBusiness.symbol.toLowerCase())),
+    );
   }
 
   /**
@@ -960,9 +947,8 @@ export class ForeignSecuritiesProvider {
     page: number;
     limit: number;
     includeCharges: boolean;
-    ownerId: string;
   }): Promise<PaginatedSecurityExecutionsProto> {
-    const { filters, page, limit, includeCharges, ownerId } = params;
+    const { filters, page, limit, includeCharges } = params;
     const empty: PaginatedSecurityExecutionsProto = {
       nodes: [],
       totalRecords: 0,
@@ -970,18 +956,18 @@ export class ForeignSecuritiesProvider {
       pageSize: limit,
     };
 
-    const businessIds = await this.resolveFilterSecurityBusinessIds(filters);
-    if (businessIds.length === 0) {
+    const securityBusinesses = await this.resolveFilterSecurityBusinesses(filters);
+    if (securityBusinesses.length === 0) {
       return empty;
     }
 
     if (includeCharges) {
-      if (businessIds.length > MAX_CHARGE_LINK_SECURITIES) {
+      if (securityBusinesses.length > MAX_CHARGE_LINK_SECURITIES) {
         throw new GraphQLError(
-          `includeCharges resolves to ${businessIds.length} securities, more than the ${MAX_CHARGE_LINK_SECURITIES} it can pair at once — narrow securityBusinessIds, isins or symbols, or drop includeCharges.`,
+          `includeCharges resolves to ${securityBusinesses.length} securities, more than the ${MAX_CHARGE_LINK_SECURITIES} it can pair at once — narrow securityBusinessIds, isins or symbols, or drop includeCharges.`,
         );
       }
-      return this.chargeLinkedExecutionsPage(businessIds, filters, page, limit, ownerId);
+      return this.chargeLinkedExecutionsPage(securityBusinesses, filters, page, limit);
     }
 
     const rawTradeTypes = filters.rawTradeTypes?.filter(Boolean) ?? [];
@@ -989,7 +975,7 @@ export class ForeignSecuritiesProvider {
 
     const rows = await getFilteredSecurityExecutions.run(
       {
-        businessIds: [...businessIds],
+        businessIds: securityBusinesses.map(securityBusiness => securityBusiness.id),
         isTradeTypes: rawTradeTypes.length ? 1 : 0,
         isTransactionTypes: rawTransactionTypes.length ? 1 : 0,
         // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
@@ -1026,14 +1012,13 @@ export class ForeignSecuritiesProvider {
    * done in SQL.
    */
   private async chargeLinkedExecutionsPage(
-    businessIds: readonly string[],
+    securityBusinesses: readonly SecurityBusinessRow[],
     filters: SecurityExecutionsFilterInput,
     page: number,
     limit: number,
-    ownerId: string,
   ): Promise<PaginatedSecurityExecutionsProto> {
     const histories = await Promise.all(
-      businessIds.map(businessId => this.getSecurityBusinessHistory(businessId, ownerId)),
+      securityBusinesses.map(securityBusiness => this.getSecurityBusinessHistory(securityBusiness)),
     );
 
     const rawTradeTypes = new Set(filters.rawTradeTypes?.filter(Boolean) ?? []);
@@ -1041,7 +1026,7 @@ export class ForeignSecuritiesProvider {
 
     const matched: SecurityHistoryExecutionProto[] = [];
     for (const [index, { executions, transactionByExecutionId }] of histories.entries()) {
-      const securityBusinessId = businessIds[index]!;
+      const securityBusinessId = securityBusinesses[index]!.id;
       for (const execution of executions) {
         const tradeDate = execution.trade_date;
         if (filters.fromTradeDate && tradeDate < filters.fromTradeDate) {

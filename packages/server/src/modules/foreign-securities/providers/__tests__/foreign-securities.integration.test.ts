@@ -6,7 +6,6 @@ import { dropRlsRole, ensureRlsRole, runAsRlsRole } from '../../../../__tests__/
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
-import type { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
 import type { FinancialBankAccountsProvider } from '../../../financial-accounts/providers/financial-bank-accounts.provider.js';
 import type { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { SecurityTradeType } from '../../../../shared/enums.js';
@@ -87,6 +86,8 @@ type StubTransaction = {
   debit_date_override?: TimelessDateString | null;
   account_id?: string;
   is_fee?: boolean;
+  /** Whose books the transaction is in; a transaction without one is in every owner's. */
+  owner_id?: string;
 };
 
 /** The day the fixtures settle on: execution value date and transaction debit date alike. */
@@ -104,9 +105,13 @@ function createStubTransactionsProvider(transactions: StubTransaction[]): Transa
       load: (chargeId: string) => Promise.resolve(transactions.map(row => withDefaults(chargeId, row))),
     },
     // The reverse direction, used by `getSecurityBusinessHistory`: the candidate cash
-    // movements are the security business's own transactions.
-    getTransactionsByFilters: () =>
-      Promise.resolve(transactions.map(row => withDefaults(CHARGE_ID, row))),
+    // movements are the security business's own transactions, in the books it asks for.
+    getTransactionsByFilters: ({ ownerIDs }: { ownerIDs?: string[] }) =>
+      Promise.resolve(
+        transactions
+          .filter(row => !row.owner_id || !ownerIDs || ownerIDs.includes(row.owner_id))
+          .map(row => withDefaults(CHARGE_ID, row)),
+      ),
   } as unknown as TransactionsProvider;
 }
 
@@ -127,23 +132,22 @@ function withDefaults(chargeId: string, transaction: StubTransaction) {
  * suite off the financial_accounts fixtures while still exercising the tuple resolution
  * (text account_number → integer) the provider does.
  */
-function createStubFinancialAccountsProvider(accountNumber = String(ACCOUNT_NUMBER)) {
+function createStubFinancialBankAccountsProvider(accountNumber = String(ACCOUNT_NUMBER)) {
   return {
-    getFinancialAccountByAccountIDLoader: {
-      load: (id: string) =>
-        Promise.resolve(id === ACCOUNT_ID ? { id, account_number: accountNumber } : undefined),
-    },
-  } as unknown as FinancialAccountsProvider;
-}
-
-function createStubFinancialBankAccountsProvider() {
-  return {
-    getFinancialBankAccountByIdLoader: {
-      load: (id: string) =>
+    getOwnedBankAccountByIdLoader: {
+      loadMany: (ids: readonly string[]) =>
         Promise.resolve(
-          id === ACCOUNT_ID
-            ? { id, bank_number: BANK_NUMBER, branch_number: BRANCH_NUMBER }
-            : undefined,
+          ids.map(id =>
+            id === ACCOUNT_ID
+              ? {
+                  id,
+                  owner_id: TEST_OWNER_ID,
+                  account_number: accountNumber,
+                  bank_number: BANK_NUMBER,
+                  branch_number: BRANCH_NUMBER,
+                }
+              : undefined,
+          ),
         ),
     },
   } as unknown as FinancialBankAccountsProvider;
@@ -159,8 +163,7 @@ function createProvider(
   return new ForeignSecuritiesProvider(
     dbClient,
     createStubTransactionsProvider(transactions),
-    createStubFinancialAccountsProvider(accountNumber),
-    createStubFinancialBankAccountsProvider(),
+    createStubFinancialBankAccountsProvider(accountNumber),
     // The holdings path reads security businesses and their identifiers, so this one has to be
     // real. Only `db` is exercised: the four remaining constructor deps drive the create path,
     // which these cases seed around by inserting the rows directly.
@@ -977,7 +980,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 50,
       includeCharges: false,
-      ownerId: TEST_OWNER_ID,
       ...overrides,
       filters: { isins: [APPLE_ISIN, MSFT_ISIN], ...overrides.filters },
     });
@@ -1003,7 +1005,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 50,
       includeCharges: false,
-      ownerId: TEST_OWNER_ID,
     });
 
     expect(result.nodes).toEqual([]);
@@ -1019,7 +1020,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 500,
       includeCharges: false,
-      ownerId: TEST_OWNER_ID,
     });
 
     // Containment, not equality: with no identity filter and no RLS under a
@@ -1072,7 +1072,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 50,
       includeCharges: false,
-      ownerId: TEST_OWNER_ID,
     });
 
     expect(result.totalRecords).toBe(2);
@@ -1087,7 +1086,6 @@ describe('getSecurityExecutionsPage', () => {
         page: 0,
         limit: 500,
         includeCharges: false,
-        ownerId: TEST_OWNER_ID,
       });
       return new Set(result.nodes.map(node => node.securityBusinessId));
     };
@@ -1108,7 +1106,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 50,
       includeCharges: false,
-      ownerId: TEST_OWNER_ID,
     });
 
     expect(result.totalRecords).toBe(0);
@@ -1165,7 +1162,6 @@ describe('getSecurityExecutionsPage', () => {
         page: 0,
         limit: 50,
         includeCharges: true,
-        ownerId: TEST_OWNER_ID,
       }),
     ).rejects.toThrow(/more than the \d+ it can pair at once/);
   });
@@ -1178,7 +1174,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 50,
       includeCharges: true,
-      ownerId: TEST_OWNER_ID,
     });
 
     expect(result.totalRecords).toBe(1);
@@ -1200,7 +1195,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 50,
       includeCharges: true,
-      ownerId: TEST_OWNER_ID,
     });
 
     expect(matched.nodes.map(node => node.id)).toEqual(pushdown.nodes.map(node => node.id));
@@ -1219,7 +1213,6 @@ describe('getSecurityExecutionsPage', () => {
       page: 0,
       limit: 50,
       includeCharges: true,
-      ownerId: TEST_OWNER_ID,
     });
 
     expect(result.totalRecords).toBe(1);
@@ -1288,7 +1281,6 @@ describe('two businesses trading the same security', () => {
       page: 0,
       limit: 50,
       includeCharges: false,
-      ownerId: TEST_OWNER_ID,
     });
 
     expect(result.totalRecords).toBe(1);
@@ -1297,13 +1289,34 @@ describe('two businesses trading the same security', () => {
   });
 
   it("keeps one business's history out of the other's", async () => {
-    const { executions } = await createProvider([]).getSecurityBusinessHistory(
-      MSFT_BUSINESS_ID,
-      OTHER_OWNER_ID,
-    );
+    const { executions } = await createProvider([]).getSecurityBusinessHistory({
+      id: MSFT_BUSINESS_ID,
+      owner_id: OTHER_OWNER_ID,
+    });
 
     expect(executions).toHaveLength(1);
     expect(executions[0]!.owner_id).toBe(OTHER_OWNER_ID);
+  });
+
+  it("pairs each business's executions in its own owner's books, whatever the write target", async () => {
+    // Each owner booked its purchase in its own books. The request writes to TEST_OWNER_ID, but its
+    // scope covers both businesses.
+    const description = `ניע"ז קניה ${SHARED_KEY.padStart(10, '0')}`;
+    const result = await createProvider([
+      { id: 'mine', owner_id: TEST_OWNER_ID, source_description: description },
+      { id: 'theirs', owner_id: OTHER_OWNER_ID, source_description: description },
+    ]).getSecurityExecutionsPage({
+      filters: { securityBusinessIds: [APPLE_BUSINESS_ID, MSFT_BUSINESS_ID] },
+      page: 0,
+      limit: 50,
+      includeCharges: true,
+    });
+
+    expect(
+      Object.fromEntries(
+        result.nodes.map(node => [node.securityBusinessId, node.transaction?.id ?? null]),
+      ),
+    ).toEqual({ [APPLE_BUSINESS_ID]: 'mine', [MSFT_BUSINESS_ID]: 'theirs' });
   });
 
   it('resolves the reference details per owner', async () => {

@@ -300,6 +300,10 @@ describe('deny-prod-copy-access hook', () => {
       // Only a drop on its own is let through, so a query cannot ride along with one.
       'yarn db:fetch-prod drop accounter_prod_20261202_1309 && psql -d accounter_prod_20261202_1309',
       'yarn db:fetch-prod drop accounter_prod_20261202_1309\npsql -d accounter_prod_20261202_1309',
+      // Locking down or migrating a copy connects to it and reports what it finds; the person runs
+      // those.
+      'yarn db:fetch-prod lockdown accounter_prod_20261202_1309',
+      'yarn db:fetch-prod migrate accounter_prod_20261202_1309',
     ];
 
     for (const command of commands) {
