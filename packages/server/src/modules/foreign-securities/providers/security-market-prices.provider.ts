@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { addDaysToTimelessDate } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
@@ -18,8 +19,12 @@ import {
   adjustStoredPrice,
   detectSecuritySplits,
   planSplitAdjustments,
+  planTelAvivSplitAdjustments,
+  SPLIT_EFFECTIVE_WINDOW_DAYS,
   type KeySplitAdjustments,
   type PriceRestatement,
+  type SecuritySplit,
+  type SplitClose,
 } from '../helpers/security-splits.helper.js';
 import type {
   IGetLatestSecurityHistoryWritesQuery,
@@ -342,15 +347,51 @@ export class SecurityMarketPricesProvider {
     { cacheKeyFn: key => ownedKey(key.ownerId, key.securityKey) },
   );
 
+  /**
+   * A key's stored HISTORY closes before each of its splits' bookings: the window its effective day
+   * is looked for in, and as many days again before it, for the close the window's first day is
+   * compared with
+   */
+  private async getClosesBeforeBookings(
+    ownerId: string,
+    securityKey: string,
+    splits: readonly SecuritySplit[],
+  ): Promise<SplitClose[]> {
+    const histories = await this.priceHistoryLoader.loadMany(
+      splits
+        .filter(split => split.securityKey === securityKey)
+        .map(split => ({
+          ownerId,
+          securityKey,
+          from: addDaysToTimelessDate(split.date, -2 * SPLIT_EFFECTIVE_WINDOW_DAYS),
+          to: addDaysToTimelessDate(split.date, -1),
+        })),
+    );
+    const closes = new Map<string, SplitClose>();
+    for (const history of histories) {
+      if (history instanceof Error) {
+        throw history;
+      }
+      for (const price of history) {
+        if (price.source === 'HISTORY') {
+          closes.set(price.date, { date: price.date, closePrice: price.closePrice });
+        }
+      }
+    }
+    return [...closes.values()];
+  }
+
   /** Memo for {@link getSplitAdjustment}; the provider lives for one operation */
   private splitAdjustmentCache = new Map<string, Promise<KeySplitAdjustments | null>>();
 
   /**
-   * The splits to undo in a Poalim key's stored prices, with what is known of the bank's rewrite of
-   * the history for each, or null when its prices are real.
+   * How a Poalim key's stored prices relate to its splits, or null when where it trades is not
+   * known.
    *
-   * Only a foreign security's history is rewritten by the bank after a split; a Tel Aviv price is
-   * real on both sides of it. Foreign is the bank's `IsForeign` flag of the key, from its newest
+   * A foreign security's history is rewritten by the bank after a split
+   * (`planSplitAdjustments`). A Tel Aviv price is real on both sides of it, so only the lag between
+   * the split taking effect and its booking matters (`planTelAvivSplitAdjustments`, reading the
+   * closes before each booking). Foreign is the bank's `IsForeign` flag of the key, from its newest
    * reference row (`poalim_securities.is_foreign`), not `SecurityBusiness.isForeign`, which is the
    * issuer's country against the tenant's and so is wrong for a dual listing or a local company
    * listed only abroad. That the bank's flag means where the security trades, not where its issuer
@@ -376,19 +417,29 @@ export class SecurityMarketPricesProvider {
           ownerId,
           securityKey,
         });
-        if (reference?.is_foreign !== true) {
+        const isForeign = reference?.is_foreign;
+        if (isForeign == null) {
           return null;
         }
-        const [executions, restatements, latestHistoryWrittenAt] = await Promise.all([
-          this.foreignSecuritiesProvider.executionsBySecurityBusinessIdLoader.load(
+        const executions =
+          await this.foreignSecuritiesProvider.executionsBySecurityBusinessIdLoader.load(
             securityBusiness.id,
-          ),
+          );
+        const splits = detectSecuritySplits(executions.filter(row => row.owner_id === ownerId));
+        if (!isForeign) {
+          return planTelAvivSplitAdjustments({
+            securityKey,
+            splits,
+            closes: await this.getClosesBeforeBookings(ownerId, securityKey, splits),
+          });
+        }
+        const [restatements, latestHistoryWrittenAt] = await Promise.all([
           this.restatementsLoader.load({ ownerId, securityKey }),
           this.latestHistoryWriteLoader.load({ ownerId, securityKey }),
         ]);
         return planSplitAdjustments({
           securityKey,
-          splits: detectSecuritySplits(executions.filter(row => row.owner_id === ownerId)),
+          splits,
           restatements,
           latestHistoryWrittenAt,
         });
@@ -420,6 +471,11 @@ export class SecurityMarketPricesProvider {
    * split from its own booking of it, so the factor differs from `price.splitFactor` between two
    * accounts' bookings of one split, and when the price is older than a split booked by the date.
    * The accounts are those the executions were traded in.
+   *
+   * Each share carries whether its factor is settled. That is the price's own
+   * `splitAdjustmentConfirmed`, except where the account traded between a split taking effect and
+   * its booking: from the trade to the booking its units mix both bases
+   * (`SplitBooking.unitsUncertainFrom`).
    */
   public async getMarketValue(
     securityBusiness: SecurityBusinessRow,
@@ -431,22 +487,22 @@ export class SecurityMarketPricesProvider {
     if (!price) {
       return {
         price,
-        shares: [...quantities.values()].map(quantity => ({ quantity, splitFactor: 1 })),
+        shares: [...quantities.values()].map(quantity => ({
+          quantity,
+          splitFactor: 1,
+          confirmed: true,
+        })),
       };
     }
     const plan = await this.getSplitAdjustment(securityBusiness, price.securityKey);
     return {
       price,
-      // Only the factor is kept. Whether it is settled does not depend on the account or the
-      // valuation date: it is whether the price's basis is known for every split, and whether an
-      // unexplained rewrite covers its date, both read off the price alone. So it is the same as
-      // `price.splitAdjustmentConfirmed`.
-      shares: [...quantities].map(([accountKey, quantity]) => ({
-        quantity,
-        splitFactor: plan
-          ? adjustPriceForHolding(plan, price, date, accountKey).splitFactor
-          : price.splitFactor,
-      })),
+      shares: [...quantities].map(([accountKey, quantity]) => {
+        const { splitFactor, confirmed } = plan
+          ? adjustPriceForHolding(plan, price, date, accountKey)
+          : { splitFactor: price.splitFactor, confirmed: price.splitAdjustmentConfirmed };
+        return { quantity, splitFactor, confirmed };
+      }),
     };
   }
 

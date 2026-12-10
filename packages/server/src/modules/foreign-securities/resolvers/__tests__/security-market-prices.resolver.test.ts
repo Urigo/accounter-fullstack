@@ -69,13 +69,14 @@ const marketValue = (currencyCode: string): SecurityMarketValueProto => ({
   date: DATE,
   quantity: 10,
   price: price(currencyCode),
-  shares: [{ quantity: 10, splitFactor: 1 }],
+  shares: [{ quantity: 10, splitFactor: 1, confirmed: true }],
 });
 
 type Amount = { raw: number; currency: Currency } | null;
 
 const resolvers = securityMarketPricesResolvers as unknown as {
   SecurityMarketValue: {
+    splitAdjustmentConfirmed: (parent: SecurityMarketValueProto) => boolean;
     localValue: (
       parent: SecurityMarketValueProto,
       args: object,
@@ -125,6 +126,19 @@ describe('SecurityMarketValue.localValue', () => {
 
   it('lets any other error through', async () => {
     await expect(localValue('JPY')).rejects.toThrow('the database is down');
+  });
+});
+
+describe('SecurityMarketValue.splitAdjustmentConfirmed', () => {
+  it('is false when any account share is not settled', () => {
+    const shares = (...confirmed: boolean[]) => ({
+      ...marketValue('USD'),
+      shares: confirmed.map(settled => ({ quantity: 10, splitFactor: 1, confirmed: settled })),
+    });
+
+    expect(resolvers.SecurityMarketValue.splitAdjustmentConfirmed(shares(true, true))).toBe(true);
+    expect(resolvers.SecurityMarketValue.splitAdjustmentConfirmed(shares(true, false))).toBe(false);
+    expect(resolvers.SecurityMarketValue.splitAdjustmentConfirmed(shares())).toBe(true);
   });
 });
 

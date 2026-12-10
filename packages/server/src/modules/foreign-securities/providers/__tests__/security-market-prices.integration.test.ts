@@ -465,19 +465,58 @@ describe('getMarketPrice', () => {
     ]);
   });
 
-  it('leaves a Tel Aviv security, and one with no reference row, unadjusted', async () => {
+  it('multiplies a Tel Aviv close from the day it dropped by the ratio to the booking', async () => {
+    // halved on 2026-06-02; the bank books the 2-for-1 split on 2026-06-10
+    for (const [date, closePrice] of [
+      ['2026-05-28', 101],
+      ['2026-06-01', 100],
+      ['2026-06-02', 50],
+      ['2026-06-08', 52],
+    ] as const) {
+      await storePrice({ date, closePrice, currencyCode: 'ILS' });
+    }
+    isForeignByKey.set(KEY_A, false);
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    const history = await provider.getMarketPriceHistory(
+      SECURITY_BUSINESS,
+      '2026-05-28',
+      '2026-06-30',
+    );
+    expect(
+      history.map(price => [price.date, price.splitFactor, price.splitAdjustmentConfirmed]),
+    ).toEqual([
+      ['2026-05-28', 1, true],
+      ['2026-06-01', 1, true],
+      ['2026-06-02', 2, true],
+      ['2026-06-08', 2, true],
+    ]);
+    // valued after the booking: the real close of the 20 units after the split
+    const after = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, '2026-06-30');
+    expect(marketValueOf(after.shares, after.price)?.amount).toBe(20 * 52);
+    expect(after.shares.every(share => share.confirmed)).toBe(true);
+  });
+
+  it('leaves a Tel Aviv close before the booking unconfirmed when no close dropped by the ratio', async () => {
+    await storePrice({ date: '2026-06-01', closePrice: 50 });
+    ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
+    isForeignByKey.set(KEY_A, false);
+
+    expect(await createProvider().getMarketPrice(SECURITY_BUSINESS, '2026-06-05')).toMatchObject({
+      splitFactor: 1,
+      splitAdjustmentConfirmed: false,
+    });
+  });
+
+  it('leaves a security with no reference row unadjusted', async () => {
     await storePrice({ date: '2026-06-01', closePrice: 50 });
     ownerExecutions = [buy('2026-01-05', 10), splitBooking('2026-06-10', 10)];
 
-    isForeignByKey.set(KEY_A, false);
-    expect(
-      (await createProvider().getMarketPrice(SECURITY_BUSINESS, '2026-06-05'))?.splitFactor,
-    ).toBe(1);
-
-    isForeignByKey.delete(KEY_A);
-    expect(
-      (await createProvider().getMarketPrice(SECURITY_BUSINESS, '2026-06-05'))?.splitFactor,
-    ).toBe(1);
+    expect(await createProvider().getMarketPrice(SECURITY_BUSINESS, '2026-06-05')).toMatchObject({
+      splitFactor: 1,
+      splitAdjustmentConfirmed: true,
+    });
   });
 });
 
@@ -586,6 +625,28 @@ describe('getMarketValue', () => {
     expect(marketValueOf(before.shares, before.price)?.amount).toBe(30 * 100);
     const after = await provider.getMarketValue(SECURITY_BUSINESS, ownerExecutions, '2026-06-30');
     expect(marketValueOf(after.shares, after.price)?.amount).toBe(60 * 52);
+  });
+
+  it('leaves the value unconfirmed from a trade between the split and its booking to the booking', async () => {
+    await storePrice({ date: '2026-06-01', closePrice: 50, fetchedAt: '2026-06-20T00:00:00Z' });
+    await storePrice({ date: '2026-06-08', closePrice: 52, fetchedAt: '2026-06-20T00:00:00Z' });
+    isForeignByKey.set(KEY_A, true);
+    // held 10; 2 bought after the split took effect; +10 booked: still 2 for 1
+    ownerExecutions = [buy('2026-01-05', 10), buy('2026-06-05', 2), splitBooking('2026-06-10', 10)];
+    const provider = createProvider();
+
+    const valueOn = async (date: TimelessDateString) => {
+      const { price, shares } = await provider.getMarketValue(
+        SECURITY_BUSINESS,
+        ownerExecutions,
+        date,
+      );
+      return [marketValueOf(shares, price)?.amount, shares.every(share => share.confirmed)];
+    };
+    expect(await valueOn('2026-06-04')).toEqual([10 * 100, true]);
+    // 12 units, mixing both bases: valued as if all from before the split, and unconfirmed
+    expect(await valueOn('2026-06-08')).toEqual([12 * 104, false]);
+    expect(await valueOn('2026-06-30')).toEqual([22 * 52, true]);
   });
 });
 

@@ -52,6 +52,7 @@ export const securityMarketPricesResolvers: ForeignSecuritiesModule.Resolvers = 
     },
   },
   SecurityMarketValue: {
+    splitAdjustmentConfirmed: marketValue => marketValue.shares.every(share => share.confirmed),
     value: marketValue => {
       const value = marketValueOf(marketValue.shares, marketValue.price);
       return value ? formatFinancialAmount(value.amount, value.currency) : null;

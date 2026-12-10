@@ -127,6 +127,8 @@ export default gql`
     value: FinancialAmount
     " The value in the local currency at the exchange rate of the date. Null without a value, or when no exchange rate is stored for the price's currency by then "
     localValue: FinancialAmount
+    " False while value may be off across a split: the price's own split adjustment is not settled (see SecurityMarketPrice.splitAdjustmentConfirmed), or an account bought or sold units between a split taking effect and the bank booking it, so its units mix the units before and after the split until the booking "
+    splitAdjustmentConfirmed: Boolean!
   }
 
   " Where a stored market price comes from "
@@ -152,11 +154,11 @@ export default gql`
     currencyDivider: Int!
     " The bank's currency code for the price, as it sends it "
     currencyCode: String
-    " What closePrice is multiplied by to undo the bank's split adjustment: the product of the ratios of the splits booked in the owner's executions after the date that this stored price is adjusted for. A price stored before the bank rewrote the history, and kept, is real and not multiplied. Always 1 for a Tel Aviv security and for a last known price, which are real, and when the bank does not say whether the security is foreign "
+    " What closePrice is multiplied by to give the price of one unit as the owner's executions count units on the date: a split counts from the bank's booking of it, a few trading days after it takes effect. The product of the ratios of the splits booked after the date that this price is already on the basis after: for a foreign security, the bank's rewrite of its past prices after a split (a price stored before the rewrite, and kept, is not multiplied); for any real price (every Tel Aviv price, and a last known one), only a price from between the day the split took effect and its booking. 1 when the bank does not say whether the security is foreign "
     splitFactor: Float!
-    " False while it is not known whether this stored price was rewritten by the bank, which rewrites a foreign security's past prices after a split. Such a split is left out of splitFactor. With no scrape since the split's booking, the next scrape settles it. When the bank rewrote only after the booking, it settles once the user applies that restatement of the history. When the bank's rewrite contradicts the split's ratio, or is one no split explains (all prices up to the last one it changed), it stays false. Always true for a Tel Aviv security and for a last known price, which are real prices "
+    " False while it is not known whether this stored price was rewritten by the bank, which rewrites a foreign security's past prices after a split. Such a split is left out of splitFactor. With no scrape since the split's booking, the next scrape settles it. When the bank rewrote only after the booking, it settles once the user applies that restatement of the history. When the bank's rewrite contradicts the split's ratio, or is one no split explains (all prices up to the last one it changed), it stays false. For a Tel Aviv security, whose prices are real, false for a price in the 14 days before a split's booking when no close in them dropped by the split's ratio, so the day the split took effect is not known "
     splitAdjustmentConfirmed: Boolean!
-    " The real price of one unit on the date: closePrice × splitFactor ÷ currencyDivider. Its raw amount is exact; its formatted amount is rounded for display. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
+    " The price of one unit on the date, in the units the owner's executions count then: closePrice × splitFactor ÷ currencyDivider. Its raw amount is exact; its formatted amount is rounded for display. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
     unitPrice: FinancialAmount
   }
 

@@ -142,12 +142,13 @@ export function quantitiesByAccountOnDate(
 }
 
 /**
- * One account's part of a position's value: its units, and the split factor the stored price
- * takes for that account (see `adjustStoredPrice`)
+ * One account's part of a position's value: its units, the split factor the stored price takes
+ * for that account (see `adjustPriceForHolding`), and whether that factor is settled
  */
 export type MarketValueShare = {
   quantity: number;
   splitFactor: number;
+  confirmed: boolean;
 };
 
 /**
@@ -155,7 +156,7 @@ export type MarketValueShare = {
  * price's currency. Null without a price, or when its currency is not one we know.
  */
 export function marketValueOf(
-  shares: readonly MarketValueShare[],
+  shares: readonly Pick<MarketValueShare, 'quantity' | 'splitFactor'>[],
   price: Pick<MarketPrice, 'closePrice' | 'currencyDivider' | 'currencyCode'> | null,
 ): { amount: number; currency: Currency } | null {
   const currency = price ? marketPriceCurrency(price.currencyCode) : null;
