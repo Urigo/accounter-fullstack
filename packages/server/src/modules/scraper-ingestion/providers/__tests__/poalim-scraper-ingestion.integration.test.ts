@@ -1239,6 +1239,140 @@ describe('uploadPoalimDepositTaxEvents', () => {
     ).rejects.toThrow(/Missing actionTypeDescription/);
   });
 
+  describe('event detail', () => {
+    // Synthetic values only: a dollar deposit, 1,250 USD of interest at 3.5 = 4,375 ILS
+    const detail: NonNullable<PoalimDepositTaxEventInput['detail']> = {
+      referenceNumber: '1001',
+      valueDate: '2025-11-19',
+      formattedValueDate: '2025-11-19T00:00:00.000Z',
+      productId: '00000000001',
+      fullProductName: 'פיקדון דו מטבעי',
+      exemptionTypeDescription: 'פטור אישי לחשבון',
+      payingBankNumber: 912,
+      payingBranchNumber: 615,
+      payingAccountNumber: 100000,
+      taxCalculationMethodDescription: 'ריאלי',
+      currencyShortedDescription: 'דולר',
+      eventAmount: 50000,
+      exchangeRate: 3.5,
+      collectionMethodDescription: 'מט"ח',
+      fieldBlockTypeCode: 2,
+      eventActionDate: '2025-11-19',
+      eventActionTaxEventAmount: 1250,
+      eventActionNisTaxEventAmount: 4375,
+      eventActionEventsTaxPercent: 0,
+      eventActionCollectedTaxAmount: 0,
+      eventActionNisPaidTaxAmount: 0,
+    };
+    const detailed: PoalimDepositTaxEventInput = { ...baseEvent, detail };
+
+    const readDetail = async () => {
+      const { rows } = await pool.query(
+        `SELECT reference_number::text AS reference_number, value_date::text AS value_date,
+                product_id, currency_shorted_description, event_amount, exchange_rate,
+                action_event_date::text AS action_event_date, action_tax_event_amount,
+                action_nis_tax_event_amount, exemption_type_description
+         FROM accounter_schema.poalim_deposit_tax_events
+         WHERE owner_id = $1`,
+        [TEST_OWNER_ID],
+      );
+      expect(rows).toHaveLength(1);
+      return rows[0];
+    };
+
+    it('stores the detail on the row', async () => {
+      const result = await provider.uploadPoalimDepositTaxEvents([detailed]);
+      expect(result.inserted).toBe(1);
+
+      const row = await readDetail();
+      expect(row.reference_number).toBe('1001');
+      expect(row.value_date).toBe('2025-11-19');
+      expect(row.product_id).toBe('00000000001');
+      expect(row.currency_shorted_description).toBe('דולר');
+      expect(Number(row.event_amount)).toBe(50000);
+      expect(Number(row.exchange_rate)).toBe(3.5);
+      expect(row.action_event_date).toBe('2025-11-19');
+      expect(Number(row.action_tax_event_amount)).toBe(1250);
+      expect(Number(row.action_nis_tax_event_amount)).toBe(4375);
+      expect(row.exemption_type_description).toBe('פטור אישי לחשבון');
+    });
+
+    it('leaves the detail columns null for a row uploaded without one', async () => {
+      await provider.uploadPoalimDepositTaxEvents([baseEvent]);
+      const row = await readDetail();
+      expect(row.product_id).toBeNull();
+      expect(row.event_amount).toBeNull();
+    });
+
+    it('is idempotent with a detail', async () => {
+      await provider.uploadPoalimDepositTaxEvents([detailed]);
+      const result = await provider.uploadPoalimDepositTaxEvents([detailed]);
+      expect(result.inserted).toBe(0);
+      expect(result.skipped).toBe(1);
+      expect(result.changedTransactions).toEqual([]);
+    });
+
+    it('keeps a stored detail when a re-upload carries none', async () => {
+      await provider.uploadPoalimDepositTaxEvents([detailed]);
+      const result = await provider.uploadPoalimDepositTaxEvents([baseEvent]);
+      expect(result.skipped).toBe(1);
+      expect(result.changedTransactions).toEqual([]);
+
+      const row = await readDetail();
+      expect(row.product_id).toBe('00000000001');
+      expect(Number(row.event_amount)).toBe(50000);
+    });
+
+    it('reports a detail added to a stored row as a change', async () => {
+      await provider.uploadPoalimDepositTaxEvents([baseEvent]);
+      const result = await provider.uploadPoalimDepositTaxEvents([detailed]);
+      expect(result.inserted).toBe(0);
+      expect(result.changedTransactions).toHaveLength(1);
+      expect(result.changedTransactions[0].changedFields).toContainEqual({
+        field: 'product_id',
+        oldValue: 'null',
+        newValue: '00000000001',
+      });
+
+      const row = await readDetail();
+      expect(row.product_id).toBe('00000000001');
+    });
+
+    it('replaces a restated detail as a whole', async () => {
+      await provider.uploadPoalimDepositTaxEvents([detailed]);
+      const result = await provider.uploadPoalimDepositTaxEvents([
+        { ...baseEvent, detail: { ...detail, eventAmount: 40000, exemptionTypeDescription: null } },
+      ]);
+      expect(result.changedTransactions).toHaveLength(1);
+      expect(result.changedTransactions[0].changedFields).toEqual([
+        {
+          field: 'exemption_type_description',
+          oldValue: 'פטור אישי לחשבון',
+          newValue: 'null',
+        },
+        { field: 'event_amount', oldValue: '50000', newValue: '40000' },
+      ]);
+
+      const row = await readDetail();
+      expect(Number(row.event_amount)).toBe(40000);
+      expect(row.exemption_type_description).toBeNull();
+    });
+
+    it.each([
+      ['referenceNumber', { referenceNumber: '12a' }, /Invalid referenceNumber/],
+      ['valueDate', { valueDate: '2025-02-30' }, /Invalid valueDate/],
+      ['eventActionDate', { eventActionDate: '19/11/2025' }, /Invalid eventActionDate/],
+      ['productId', { productId: '  ' }, /Missing productId/],
+      ['eventAmount', { eventAmount: Number.POSITIVE_INFINITY }, /Invalid eventAmount/],
+    ])('rejects an invalid %s', async (_field, override, error) => {
+      await expect(
+        provider.uploadPoalimDepositTaxEvents([
+          { ...baseEvent, detail: { ...detail, ...override } },
+        ]),
+      ).rejects.toThrow(error);
+    });
+  });
+
   it('returns empty result for empty input', async () => {
     const result = await provider.uploadPoalimDepositTaxEvents([]);
     expect(result).toEqual({

@@ -933,6 +933,46 @@ export default gql`
     " Tax credited (bank's spelling) "
     crditAmount: Float!
     additionalInformationExistenceSwitch: Int
+    " The event's detail, when the scraper fetched it; a stored detail is kept when this is absent "
+    detail: PoalimDepositTaxEventDetailInput
+  }
+
+  # The bank's eventActions[] is flattened into the eventAction* fields: every response seen so far
+  # has exactly one action, and the scraper sums the amounts of several.
+  " The detail of a Poalim deposits tax event: the product (deposit) it belongs to, the bank's reference, the principal and currency, and the tax treatment "
+  input PoalimDepositTaxEventDetailInput {
+    " The bank's reference for the event (digits) "
+    referenceNumber: String!
+    " Value date, YYYY-MM-DD "
+    valueDate: String!
+    formattedValueDate: String
+    " The product (deposit) the event belongs to "
+    productId: String!
+    fullProductName: String
+    " e.g. 'פטור אישי לחשבון' (the account is exempt from withholding) "
+    exemptionTypeDescription: String
+    payingBankNumber: Int
+    payingBranchNumber: Int
+    payingAccountNumber: Int
+    " 'נומינלי' (nominal) or 'ריאלי' (real) "
+    taxCalculationMethodDescription: String
+    " The deposit currency in Hebrew, e.g. 'דולר' "
+    currencyShortedDescription: String
+    " The principal the interest was realized on, deposit currency "
+    eventAmount: Float!
+    " Shekels per deposit-currency unit (0 on a shekel deposit) "
+    exchangeRate: Float!
+    collectionMethodDescription: String
+    fieldBlockTypeCode: Int
+    " Event date of the action, YYYY-MM-DD "
+    eventActionDate: String
+    " Realized interest, deposit currency (0 on a shekel deposit) "
+    eventActionTaxEventAmount: Float
+    " Realized interest, shekels "
+    eventActionNisTaxEventAmount: Float
+    eventActionEventsTaxPercent: Float
+    eventActionCollectedTaxAmount: Float
+    eventActionNisPaidTaxAmount: Float
   }
 
   # ── Account set-up check ─────────────────────────────────────────────────────
