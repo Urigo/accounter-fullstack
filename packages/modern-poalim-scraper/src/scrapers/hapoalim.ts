@@ -78,7 +78,7 @@ import {
   SwiftTransactionsStrictSchema,
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
-import { validateTwoTier } from '../zod-schemas/two-tier.js';
+import { issueLines, summariseLines, validateTwoTier } from '../zod-schemas/two-tier.js';
 import {
   clampForeignTransactionsStart,
   FOREIGN_TRANSACTIONS_HISTORY_MONTHS,
@@ -865,15 +865,15 @@ export async function hapoalim(
       }
       return { data, isValid: null };
     },
+    /**
+     * The account's deposits, checked against the strict schema only: no data when it fails, and one
+     * readable line per change in `errors`.
+     */
     getDeposits: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimDeposits | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimDeposits>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const depositsUrl = `${apiSiteUrl}/deposits-and-savings/deposits?accountId=${fullAccountNumber}&view=details&lang=he`;
       const getDepositsFunction = fetchGetWithinPage<HapoalimDeposits>(page, depositsUrl);
@@ -890,7 +890,7 @@ export async function hapoalim(
         return {
           data: validation.data ?? null,
           isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
+          errors: validation.success ? null : summariseLines(issueLines(validation.error.issues)),
         };
       }
 
@@ -934,15 +934,15 @@ export async function hapoalim(
         HapoalimDepositsTaxCollectionCoreSchema,
       );
     },
+    /**
+     * The account's foreign-currency deposits, checked against the strict schema only: no data when it fails, and one
+     * readable line per change in `errors`.
+     */
     getForeignDeposits: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimForeignDeposits | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimForeignDeposits>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const depositsUrl = `${apiSiteUrl}/foreign-currency/revaluedDeposit?accountId=${fullAccountNumber}&lang=he`;
       const getDepositsFunction = fetchGetWithinPage<HapoalimForeignDeposits>(page, depositsUrl);
@@ -952,7 +952,7 @@ export async function hapoalim(
         return {
           data: validation.data ?? null,
           isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
+          errors: validation.success ? null : summariseLines(issueLines(validation.error.issues)),
         };
       }
 

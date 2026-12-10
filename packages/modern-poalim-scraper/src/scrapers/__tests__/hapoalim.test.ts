@@ -934,6 +934,28 @@ describe('hapoalim: two-tier REST getters', () => {
       'transactions: Invalid input: expected array, received string',
     );
   });
+  it('returns the unreachable error body of transfer orders and beneficiaries as no data', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+    const unreachable = {
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    };
+
+    await expect(scraper.getForeignTransferOrder(account, 101)).resolves.toEqual(unreachable);
+    await expect(scraper.getForeignTransferBeneficiaries(account)).resolves.toEqual(unreachable);
+  });
+
+  it('returns readable lines when the deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
 });
 
 describe('hapoalim: mytrade securities', () => {
