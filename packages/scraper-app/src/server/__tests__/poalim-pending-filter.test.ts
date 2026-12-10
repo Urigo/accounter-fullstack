@@ -415,6 +415,47 @@ describe('Poalim pending transaction filter', () => {
     });
   });
 
+  describe('ILS warnings', () => {
+    const ofType = (msgs: unknown[], type: string) =>
+      msgs.filter(
+        (m: unknown) =>
+          (m as Record<string, unknown>)['type'] === type &&
+          (m as Record<string, unknown>)['txnType'] === 'ils',
+      ) as Array<Record<string, unknown>>;
+
+    it('emits the ILS warning, then still uploads the statement', async () => {
+      const warning = 'Poalim account list changed shape; the accounts were still read: [0].newField: unrecognized key';
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, { ilsWarning: warning });
+
+      const warnings = ofType(msgs, 'task-account-warning');
+      expect(warnings).toEqual([
+        expect.objectContaining({ sourceId: 'src-1', txnType: 'ils', message: warning }),
+      ]);
+      const done = ofType(msgs, 'task-account-txns-done');
+      expect(done).toEqual([expect.objectContaining({ inserted: 1 })]);
+      expect(msgs.indexOf(warnings[0])).toBeLessThan(msgs.indexOf(done[0]));
+      expect(capturedIlsPayload?.transactions).toHaveLength(1);
+    });
+
+    it('ends the ILS step, after its warning, when there is no statement to upload', async () => {
+      const warning = 'The Poalim ILS transactions were NOT uploaded';
+      const msgs = await runScrape(null, null, { ilsWarning: warning });
+
+      const warnings = ofType(msgs, 'task-account-warning');
+      const done = ofType(msgs, 'task-account-txns-done');
+      expect(done).toEqual([expect.objectContaining({ inserted: 0, skipped: 0 })]);
+      expect(msgs.indexOf(warnings[0])).toBeLessThan(msgs.indexOf(done[0]));
+      expect(capturedIlsPayload).toBeNull();
+    });
+
+    it('emits no ILS warning and no ILS step without a statement or a warning', async () => {
+      const msgs = await runScrape(null, null);
+
+      expect(ofType(msgs, 'task-account-warning')).toEqual([]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([]);
+    });
+  });
+
   describe('Securities transactions', () => {
     const options = STUB_VAULT.poalimAccounts[0]!.options as Record<string, unknown>;
     beforeEach(() => {

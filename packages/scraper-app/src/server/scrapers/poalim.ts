@@ -102,6 +102,26 @@ function isBrowserGone(error: unknown): boolean {
   );
 }
 
+/** What one Poalim account brings back: a payload per statement, null when there is nothing to upload. */
+export type PoalimAccountScrape = {
+  ils: HapoalimILSTransactions | null;
+  /** About the ILS statement, and about the account list (which has no step of its own). */
+  ilsWarning?: string;
+  foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
+  foreignWarning?: string;
+  swift: DecoratedSwiftTransactions | null;
+  transferOrders: DecoratedTransferOrders | null;
+  transferOrdersWarning?: string;
+  transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
+  securitiesInfo: PoalimSecuritiesInfoPayload | null;
+  securitiesInfoWarning?: string;
+  securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
+  securitiesTransactionsWarning?: string;
+  depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
+  depositTaxEventsWarning?: string;
+  bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
+};
+
 /** Local-calendar YYYYMMDD as a number, comparable with the bank's `executingDate`. */
 function toYyyymmdd(date: Date): number {
   return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
@@ -116,24 +136,7 @@ export async function scrapePoalim(
   emit: (msg: ServerMessage) => void,
   /** Holds the scrape while accounts need approving; without one, unknown accounts block it. */
   gate?: SourceGate,
-): Promise<
-  {
-    ils: HapoalimILSTransactions | null;
-    foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
-    foreignWarning?: string;
-    swift: DecoratedSwiftTransactions | null;
-    transferOrders: DecoratedTransferOrders | null;
-    transferOrdersWarning?: string;
-    transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
-    securitiesInfo: PoalimSecuritiesInfoPayload | null;
-    securitiesInfoWarning?: string;
-    securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
-    securitiesTransactionsWarning?: string;
-    depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
-    depositTaxEventsWarning?: string;
-    bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
-  }[]
-> {
+): Promise<PoalimAccountScrape[]> {
   const otpCallback = () => otpManager.waitForOtp(creds.id, emit, OTP_TIMEOUT_MS);
 
   const { hapoalim: hapoalimFn, close } = await init({ headless });
@@ -168,10 +171,15 @@ export async function scrapePoalim(
       isValid: accountsValid,
       errors: accountsErrors,
     } = await scraper.getAccountsData();
+    // A list whose shape changed is still read; only a list with no usable accounts fails.
+    let accountsWarning: string | undefined;
     if (accountsValid === false) {
-      throw new Error(
-        `Poalim accounts data failed schema validation: ${describeValidationError(accountsErrors)}`,
-      );
+      if (!accounts) {
+        throw new Error(
+          `Poalim accounts data failed schema validation: ${describeValidationError(accountsErrors)}`,
+        );
+      }
+      accountsWarning = `Poalim account list changed shape; the accounts were still read: ${describeValidationError(accountsErrors)}`;
     }
     if (!accounts || accounts.length === 0) {
       return [];
@@ -232,28 +240,15 @@ export async function scrapePoalim(
       if (!isIgnored) acceptedAccounts.push(account);
     }
 
-    const accountsData: {
-      ils: HapoalimILSTransactions | null;
-      foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
-      foreignWarning?: string;
-      swift: DecoratedSwiftTransactions | null;
-      transferOrders: DecoratedTransferOrders | null;
-      transferOrdersWarning?: string;
-      transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
-      securitiesInfo: PoalimSecuritiesInfoPayload | null;
-      securitiesInfoWarning?: string;
-      securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
-      securitiesTransactionsWarning?: string;
-      depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
-      depositTaxEventsWarning?: string;
-      bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
-    }[] = [];
+    const accountsData: PoalimAccountScrape[] = [];
     const isBusiness = creds.options?.isBusinessAccount ?? false;
     const fetchSecurities = creds.options?.fetchSecurities ?? false;
     const fetchDepositsTaxEvents = creds.options?.fetchDepositsTaxEvents ?? false;
 
     for (const account of acceptedAccounts) {
       let ils: HapoalimILSTransactions | null = null;
+      // The account list has no step of its own: its warning goes with every account's first one.
+      const ilsWarning = accountsWarning;
       let foreign:
         HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null = null;
       let swift: DecoratedSwiftTransactions | null = null;
@@ -567,6 +562,7 @@ export async function scrapePoalim(
 
       accountsData.push({
         ils,
+        ...(ilsWarning ? { ilsWarning } : {}),
         foreign,
         ...(foreignWarning ? { foreignWarning } : {}),
         swift,

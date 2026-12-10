@@ -6,7 +6,7 @@ import {
   HapoalimForeignTransactionsPersonal,
 } from '@accounter/modern-poalim-scraper';
 import type { SourceType } from '../shared/source-types.js';
-import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
+import { ClientMessageSchema, type ServerMessage, type TxnType } from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
 import type { ValidatedPayload } from './check-accounts.js';
 import { dropIgnored } from './filter-payload.js';
@@ -554,9 +554,35 @@ function buildTask(
           const insertedTransactions: InsertedTransactionSummary[] = [];
           const changedTransactions: ChangedTransaction[] = [];
 
+          /**
+           * Ends a step that has nothing to upload, so its cell does not keep showing it as in
+           * progress. Its warning (emitted before) says whether that is because the response
+           * could not be read.
+           */
+          const endSkippedStep = (accountId: string, txnType: TxnType) =>
+            emit({
+              type: 'task-account-txns-done',
+              sourceId: src.id,
+              accountId,
+              txnType,
+              inserted: 0,
+              skipped: 0,
+            });
+
           for (const accountData of accountsData) {
             const accountId = `${accountData.bankAccount.branchNumber}-${accountData.bankAccount.accountNumber}`;
 
+            // Before the upload, and whether or not anything uploads: a statement that could not
+            // be read leaves no payload but still has to be reported.
+            if (accountData.ilsWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'ils',
+                message: accountData.ilsWarning,
+              });
+            }
             const ilsPayload = accountData.ils;
             if (ilsPayload) {
               const pendingIlsTxns =
@@ -597,6 +623,9 @@ function buildTask(
               allIds.push(...r.insertedIds);
               insertedTransactions.push(...(r.insertedTransactions ?? []));
               changedTransactions.push(...(r.changedTransactions ?? []));
+            } else if (accountData.ilsWarning) {
+              // A statement that could not be read: its step ends, with the warning saying why
+              endSkippedStep(accountId, 'ils');
             }
 
             if (accountData.foreignWarning) {

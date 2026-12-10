@@ -419,6 +419,55 @@ describe('scrapePoalim — securities info', () => {
   });
 });
 
+describe('scrapePoalim — account list', () => {
+  it('keeps the accounts of a list whose shape changed, and warns on each account', async () => {
+    const accounts = [
+      { ...VALID_ACCOUNTS[0], newField: 1 },
+      { bankNumber: 12, branchNumber: 600, accountNumber: 100_001 },
+    ];
+    const scraper = makeScraper({
+      getAccountsData: vi.fn().mockResolvedValue({
+        data: accounts,
+        isValid: false,
+        errors: ['[0].newField: unrecognized key'],
+      }),
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(scraper),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const { getVault } = await import('../../vault-store.js');
+    vi.mocked(getVault).mockReturnValueOnce({
+      accountRecords: [
+        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted' },
+        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted' },
+      ],
+    } as unknown as ReturnType<typeof getVault>);
+
+    const result = await scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(result.map(r => r.bankAccount.accountNumber)).toEqual([100_000, 100_001]);
+    for (const account of result) {
+      expect(account.ilsWarning).toBe(
+        'Poalim account list changed shape; the accounts were still read: [0].newField: unrecognized key',
+      );
+    }
+  });
+
+  it('has no account list warning when the list is valid', async () => {
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(makeScraper()),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const result = await scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(result[0]).not.toHaveProperty('ilsWarning');
+  });
+});
+
 describe('scrapePoalim — securities transactions', () => {
   const SECURITIES_CREDS = { ...CREDS, options: { fetchSecurities: true } };
   const EXECUTIONS = { Account: { Execution: [], PageState: null } };
