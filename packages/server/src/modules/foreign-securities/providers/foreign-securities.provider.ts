@@ -37,6 +37,7 @@ import type {
   IGetSecurityExecutionsByChargeIdsQuery,
   IGetSecurityExecutionsQuery,
   PaginatedSecurityExecutionsProto,
+  SecurityBusinessRow,
   SecurityExecutionRow,
   SecurityExecutionsFilterInput,
   SecurityHistoryExecutionProto,
@@ -805,7 +806,7 @@ export class ForeignSecuritiesProvider {
     const cacheKey = `${ownerId}:${securityBusiness.id}`;
     let cached = this.ownerTransactionsCache.get(cacheKey);
     if (!cached) {
-      cached = this.getSecurityBusinessHistory(securityBusiness.id, ownerId).then(
+      cached = this.getSecurityBusinessHistory(securityBusiness).then(
         ({ transactionByExecutionId }) => transactionByExecutionId,
       );
       this.ownerTransactionsCache.set(cacheKey, cached);
@@ -820,13 +821,20 @@ export class ForeignSecuritiesProvider {
    * The candidate transactions are the security business's own — which is what the counterparty
    * now is for a resolved trade — so this reads the same pairing the charge view shows, from
    * the other end. Fees are left out, as on the charge side.
+   *
+   * The transactions are read in the security's own owner's books, taken from the row rather than
+   * from the caller: in a read scope that spans several businesses, the request's write target is
+   * not necessarily the security's owner, and pairing with its transactions would leave the
+   * executions unpaired.
    */
-  public async getSecurityBusinessHistory(businessId: string, ownerId: string) {
+  public async getSecurityBusinessHistory(
+    securityBusiness: Pick<SecurityBusinessRow, 'id' | 'owner_id'>,
+  ) {
     const [executions, transactions] = await Promise.all([
-      getSecurityExecutionsByBusinessIds.run({ businessIds: [businessId] }, this.db),
+      getSecurityExecutionsByBusinessIds.run({ businessIds: [securityBusiness.id] }, this.db),
       this.transactionsProvider.getTransactionsByFilters({
-        businessIDs: [businessId],
-        ownerIDs: [ownerId],
+        businessIDs: [securityBusiness.id],
+        ownerIDs: [securityBusiness.owner_id],
       }),
     ]);
 
@@ -897,9 +905,9 @@ export class ForeignSecuritiesProvider {
    * is not a security business of this tenant resolves to nothing instead of reaching the
    * executions feed.
    */
-  private async resolveFilterSecurityBusinessIds(
+  private async resolveFilterSecurityBusinesses(
     filters: SecurityExecutionsFilterInput,
-  ): Promise<string[]> {
+  ): Promise<SecurityBusinessRow[]> {
     const securityBusinesses = await this.securityBusinessesProvider.getAllSecurityBusinesses();
 
     const requestedIds = new Set(filters.securityBusinessIds?.filter(Boolean) ?? []);
@@ -910,18 +918,16 @@ export class ForeignSecuritiesProvider {
     );
 
     if (requestedIds.size === 0 && requestedIsins.size === 0 && requestedSymbols.size === 0) {
-      return securityBusinesses.map(securityBusiness => securityBusiness.id);
+      return securityBusinesses;
     }
 
-    return securityBusinesses
-      .filter(
-        securityBusiness =>
-          requestedIds.has(securityBusiness.id) ||
-          requestedIsins.has(securityBusiness.isin) ||
-          (securityBusiness.symbol != null &&
-            requestedSymbols.has(securityBusiness.symbol.toLowerCase())),
-      )
-      .map(securityBusiness => securityBusiness.id);
+    return securityBusinesses.filter(
+      securityBusiness =>
+        requestedIds.has(securityBusiness.id) ||
+        requestedIsins.has(securityBusiness.isin) ||
+        (securityBusiness.symbol != null &&
+          requestedSymbols.has(securityBusiness.symbol.toLowerCase())),
+    );
   }
 
   /**
@@ -941,9 +947,8 @@ export class ForeignSecuritiesProvider {
     page: number;
     limit: number;
     includeCharges: boolean;
-    ownerId: string;
   }): Promise<PaginatedSecurityExecutionsProto> {
-    const { filters, page, limit, includeCharges, ownerId } = params;
+    const { filters, page, limit, includeCharges } = params;
     const empty: PaginatedSecurityExecutionsProto = {
       nodes: [],
       totalRecords: 0,
@@ -951,18 +956,18 @@ export class ForeignSecuritiesProvider {
       pageSize: limit,
     };
 
-    const businessIds = await this.resolveFilterSecurityBusinessIds(filters);
-    if (businessIds.length === 0) {
+    const securityBusinesses = await this.resolveFilterSecurityBusinesses(filters);
+    if (securityBusinesses.length === 0) {
       return empty;
     }
 
     if (includeCharges) {
-      if (businessIds.length > MAX_CHARGE_LINK_SECURITIES) {
+      if (securityBusinesses.length > MAX_CHARGE_LINK_SECURITIES) {
         throw new GraphQLError(
-          `includeCharges resolves to ${businessIds.length} securities, more than the ${MAX_CHARGE_LINK_SECURITIES} it can pair at once — narrow securityBusinessIds, isins or symbols, or drop includeCharges.`,
+          `includeCharges resolves to ${securityBusinesses.length} securities, more than the ${MAX_CHARGE_LINK_SECURITIES} it can pair at once — narrow securityBusinessIds, isins or symbols, or drop includeCharges.`,
         );
       }
-      return this.chargeLinkedExecutionsPage(businessIds, filters, page, limit, ownerId);
+      return this.chargeLinkedExecutionsPage(securityBusinesses, filters, page, limit);
     }
 
     const rawTradeTypes = filters.rawTradeTypes?.filter(Boolean) ?? [];
@@ -970,7 +975,7 @@ export class ForeignSecuritiesProvider {
 
     const rows = await getFilteredSecurityExecutions.run(
       {
-        businessIds: [...businessIds],
+        businessIds: securityBusinesses.map(securityBusiness => securityBusiness.id),
         isTradeTypes: rawTradeTypes.length ? 1 : 0,
         isTransactionTypes: rawTransactionTypes.length ? 1 : 0,
         // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
@@ -1007,14 +1012,13 @@ export class ForeignSecuritiesProvider {
    * done in SQL.
    */
   private async chargeLinkedExecutionsPage(
-    businessIds: readonly string[],
+    securityBusinesses: readonly SecurityBusinessRow[],
     filters: SecurityExecutionsFilterInput,
     page: number,
     limit: number,
-    ownerId: string,
   ): Promise<PaginatedSecurityExecutionsProto> {
     const histories = await Promise.all(
-      businessIds.map(businessId => this.getSecurityBusinessHistory(businessId, ownerId)),
+      securityBusinesses.map(securityBusiness => this.getSecurityBusinessHistory(securityBusiness)),
     );
 
     const rawTradeTypes = new Set(filters.rawTradeTypes?.filter(Boolean) ?? []);
@@ -1022,7 +1026,7 @@ export class ForeignSecuritiesProvider {
 
     const matched: SecurityHistoryExecutionProto[] = [];
     for (const [index, { executions, transactionByExecutionId }] of histories.entries()) {
-      const securityBusinessId = businessIds[index]!;
+      const securityBusinessId = securityBusinesses[index]!.id;
       for (const execution of executions) {
         const tradeDate = execution.trade_date;
         if (filters.fromTradeDate && tradeDate < filters.fromTradeDate) {

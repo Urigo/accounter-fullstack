@@ -2,14 +2,13 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import {
   filterExecutionsByAccount,
   ownedExecutionAccountKey,
-  type AccountedExecution,
+  type OwnedAccountedExecution,
 } from '../helpers/security-account.helper.js';
 import {
   tradeTypeToRaw,
@@ -31,10 +30,9 @@ const DEFAULT_SECURITY_EXECUTIONS_LIMIT = 100;
 const positionAmount = (value: number | null, currency: string | null) =>
   value == null || currency == null ? null : formatFinancialAmount(value, currency);
 
-/** Narrows one security's executions to the picked account, if any. */
-type ExecutionAccountFilter = <T extends AccountedExecution>(
+/** Narrows executions to the picked account, if any. */
+type ExecutionAccountFilter = <T extends OwnedAccountedExecution>(
   executions: readonly T[],
-  securityOwnerId: string,
 ) => readonly T[];
 
 /**
@@ -42,9 +40,9 @@ type ExecutionAccountFilter = <T extends AccountedExecution>(
  * account that cannot stand for an execution's account (unknown, not a bank account, a
  * non-numeric number) narrows to nothing rather than erroring — it simply holds nothing here.
  *
- * Only a security of the account's own owner can have been traded in it. An execution carries a
- * bare bank/branch/account triple, and in a read scope that spans several businesses another
- * business can have an account with the same triple: its securities narrow to nothing.
+ * An execution is the account's only when it is of the account's own owner as well. Its bank,
+ * branch and account number alone do not say so: in a read scope that spans several businesses,
+ * another business can have an account with the same three.
  */
 async function executionAccountFilter(
   injector: Injector,
@@ -59,32 +57,30 @@ async function executionAccountFilter(
   if (!tuple) {
     return () => [];
   }
-  return (executions, securityOwnerId) =>
-    securityOwnerId === tuple.ownerId ? filterExecutionsByAccount(executions, tuple) : [];
+  return executions =>
+    filterExecutionsByAccount(
+      executions.filter(execution => execution.owner_id === tuple.ownerId),
+      tuple,
+    );
 }
 
-/** Executions of one owner's securities, to resolve against that owner's accounts. */
-type OwnedExecutions = {
-  ownerId: string;
-  executions: Iterable<AccountedExecution>;
-};
-
 /**
- * The financial accounts the executions were traded in, by name. Each group resolves against its
- * own owner's accounts only: an execution carries a bare bank/branch/account triple, and in a read
- * scope that spans several businesses another owner can have an account with the same triple.
+ * The financial accounts the executions were traded in, by name. Each execution resolves against
+ * its own owner's accounts only: in a read scope that spans several businesses, another owner can
+ * have an account with the same bank, branch and number.
  */
-async function accountsOfExecutions(injector: Injector, groups: Iterable<OwnedExecutions>) {
+async function accountsOfExecutions(
+  injector: Injector,
+  executions: Iterable<OwnedAccountedExecution>,
+) {
   const accountIdByOwnedTuple = await injector
     .get(ForeignSecuritiesProvider)
     .getFinancialAccountIdsByOwnedTuple();
   const accountIds = new Set<string>();
-  for (const { ownerId, executions } of groups) {
-    for (const execution of executions) {
-      const accountId = accountIdByOwnedTuple.get(ownedExecutionAccountKey(ownerId, execution));
-      if (accountId) {
-        accountIds.add(accountId);
-      }
+  for (const execution of executions) {
+    const accountId = accountIdByOwnedTuple.get(ownedExecutionAccountKey(execution));
+    if (accountId) {
+      accountIds.add(accountId);
     }
   }
 
@@ -127,10 +123,7 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
 
       const holdings: SecurityHoldingProto[] = [];
       for (const securityBusiness of securityBusinesses) {
-        const executions = byAccount(
-          executionsByBusinessId.get(securityBusiness.id) ?? [],
-          securityBusiness.owner_id,
-        );
+        const executions = byAccount(executionsByBusinessId.get(securityBusiness.id) ?? []);
         const position = { id: securityBusiness.id, ...calculateSecurityPosition(executions) };
 
         // Closed positions are the bulk of a long-lived portfolio, so the screen asks for them
@@ -153,17 +146,10 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
       );
     },
     securityAccounts: async (_, __, { injector }) => {
-      const [securityBusinesses, executionsByBusinessId] = await Promise.all([
-        injector.get(SecurityBusinessesProvider).getAllSecurityBusinesses(),
-        injector.get(ForeignSecuritiesProvider).getExecutionsBySecurityBusiness(),
-      ]);
-      return accountsOfExecutions(
-        injector,
-        securityBusinesses.map(securityBusiness => ({
-          ownerId: securityBusiness.owner_id,
-          executions: executionsByBusinessId.get(securityBusiness.id) ?? [],
-        })),
-      );
+      const executionsByBusinessId = await injector
+        .get(ForeignSecuritiesProvider)
+        .getExecutionsBySecurityBusiness();
+      return accountsOfExecutions(injector, [...executionsByBusinessId.values()].flat());
     },
     securityBusinessHistory: async (_, { businessId, financialAccountId }, { injector }) => {
       const securityBusiness = await injector
@@ -173,17 +159,14 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         throw new GraphQLError(`Business ID="${businessId}" is not a security`);
       }
 
-      // The security's own owner, not the request's write target: in a read scope that spans
-      // several businesses those can differ, and the security's cash moved in its owner's books.
-      const ownerId = securityBusiness.owner_id;
       const [{ executions: allExecutions, transactionByExecutionId }, byAccount] =
         await Promise.all([
-          injector.get(ForeignSecuritiesProvider).getSecurityBusinessHistory(businessId, ownerId),
+          injector.get(ForeignSecuritiesProvider).getSecurityBusinessHistory(securityBusiness),
           executionAccountFilter(injector, financialAccountId),
         ]);
       // Narrowed only after the pairing: the match is greedy over the security's whole history,
       // so an account's executions keep exactly the charges the unfiltered view gives them.
-      const executions = byAccount(allExecutions, ownerId);
+      const executions = byAccount(allExecutions);
 
       return {
         id: businessId,
@@ -198,11 +181,8 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         })),
       };
     },
-    securityExecutions: async (_, { filters, page, limit, includeCharges }, { injector }) => {
-      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-      return injector.get(ForeignSecuritiesProvider).getSecurityExecutionsPage({
-        ownerId,
+    securityExecutions: async (_, { filters, page, limit, includeCharges }, { injector }) =>
+      injector.get(ForeignSecuritiesProvider).getSecurityExecutionsPage({
         page: page ?? 0,
         limit: limit ?? DEFAULT_SECURITY_EXECUTIONS_LIMIT,
         includeCharges: includeCharges ?? false,
@@ -219,8 +199,7 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
             transactionType => transactionTypeToRaw[transactionType],
           ),
         },
-      });
-    },
+      }),
   },
   Mutation: {
     updateSecurityBusinessTradability: async (_, { businessId, isTradable }, { injector }) => {
@@ -273,10 +252,7 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     },
   },
   SecurityBusinessHistory: {
-    accounts: (history, _, { injector }) =>
-      accountsOfExecutions(injector, [
-        { ownerId: history.security.owner_id, executions: history.allExecutions },
-      ]),
+    accounts: (history, _, { injector }) => accountsOfExecutions(injector, history.allExecutions),
   },
   SecurityPosition: {
     id: position => position.id,

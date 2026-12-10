@@ -59,10 +59,10 @@ describe('filterExecutionsByAccount', () => {
 describe('owned account keys', () => {
   const tuple = { bankNumber: 12, branchNumber: 615, accountNumber: 100_000 };
 
-  it('keys a tuple and an execution of the same owner and account alike', () => {
-    expect(ownedExecutionAccountKey('owner-a', execution('a', 615, 100_000))).toBe(
-      ownedAccountKey('owner-a', tuple),
-    );
+  it("keys an execution under its own owner, alike with that owner's tuple", () => {
+    expect(
+      ownedExecutionAccountKey({ ...execution('a', 615, 100_000), owner_id: 'owner-a' }),
+    ).toBe(ownedAccountKey('owner-a', tuple));
   });
 
   it('tells apart the same account under another owner', () => {

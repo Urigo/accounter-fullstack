@@ -1,6 +1,5 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
-import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
 import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../providers/security-businesses.provider.js';
@@ -28,8 +27,15 @@ const tuples: Record<
   [KIDS]: { ownerId: OWNER, bankNumber: 12, branchNumber: 615, accountNumber: 200_000 },
 };
 
-const execution = (id: string, accountNumber: number, tradeType: string, nv: string) => ({
+const execution = (
+  id: string,
+  accountNumber: number,
+  tradeType: string,
+  nv: string,
+  ownerId: string = OWNER,
+) => ({
   id,
+  owner_id: ownerId,
   bank_number: 12,
   branch_number: 615,
   account_number: accountNumber,
@@ -98,9 +104,6 @@ const injector = {
             ids.map(id => financialAccounts.find(account => account.id === id)),
         },
       };
-    }
-    if (token === AdminContextProvider) {
-      return { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) };
     }
     throw new Error(`Unexpected provider token: ${String(token)}`);
   },
@@ -248,8 +251,8 @@ describe('accounts across owners in one read scope', () => {
     { id: SECURITY_B, owner_id: OWNER_B, isin: 'ZZ0000000012', eng_name: 'Security B' },
   ];
   const executionsByBusinessId = new Map([
-    [SECURITY_A, [execution('a-buy', 100_000, BUY, '1')]],
-    [SECURITY_B, [execution('b-buy', 100_000, BUY, '2')]],
+    [SECURITY_A, [execution('a-buy', 100_000, BUY, '1', OWNER_A)]],
+    [SECURITY_B, [execution('b-buy', 100_000, BUY, '2', OWNER_B)]],
   ]);
   const accounts = [
     { id: ACCOUNT_A, account_name: 'Owner A brokerage', account_number: '100000' },
@@ -278,10 +281,10 @@ describe('accounts across owners in one read scope', () => {
       if (token === ForeignSecuritiesProvider) {
         return {
           getExecutionsBySecurityBusiness: async () => executionsByBusinessId,
-          getSecurityBusinessHistory: async (businessId: string, ownerId: string) => {
-            historyOwners.push(ownerId);
+          getSecurityBusinessHistory: async (securityBusiness: { id: string; owner_id: string }) => {
+            historyOwners.push(securityBusiness.owner_id);
             return {
-              executions: executionsByBusinessId.get(businessId) ?? [],
+              executions: executionsByBusinessId.get(securityBusiness.id) ?? [],
               transactionByExecutionId: new Map(),
             };
           },

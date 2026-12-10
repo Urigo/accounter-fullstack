@@ -62,9 +62,15 @@ export function filterExecutionsByAccount<T extends AccountedExecution>(
   return executions.filter(execution => executionAccountKey(execution) === key);
 }
 
-/** The account an execution was traded in, keyed by `ownedAccountKey` under the given owner */
-export const ownedExecutionAccountKey = (ownerId: string, execution: AccountedExecution): string =>
-  ownedAccountKey(ownerId, {
+/** An execution row with the owner of the account it was scraped for */
+export type OwnedAccountedExecution = AccountedExecution & { owner_id: string };
+
+/**
+ * The account an execution was traded in, keyed by `ownedAccountKey` under the execution's own
+ * owner — the owner of the account it was scraped for.
+ */
+export const ownedExecutionAccountKey = (execution: OwnedAccountedExecution): string =>
+  ownedAccountKey(execution.owner_id, {
     bankNumber: execution.bank_number,
     branchNumber: execution.branch_number,
     accountNumber: execution.account_number,
