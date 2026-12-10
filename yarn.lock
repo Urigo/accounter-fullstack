@@ -252,6 +252,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@accounter/masav-generator@workspace:packages/masav-generator":
+  version: 0.0.0-use.local
+  resolution: "@accounter/masav-generator@workspace:packages/masav-generator"
+  dependencies:
+    bob-the-bundler: "npm:7.0.1"
+    eslint: "npm:10.16.0"
+    typescript: "npm:6.0.3"
+    vitest: "npm:5.1.1"
+  languageName: unknown
+  linkType: soft
+
 "@accounter/mcp-server@workspace:packages/mcp-server":
   version: 0.0.0-use.local
   resolution: "@accounter/mcp-server@workspace:packages/mcp-server"

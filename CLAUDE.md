@@ -23,7 +23,8 @@ Yarn Berry (v4) monorepo with 22 packages under `packages/`:
   `yoga-plugin-agent-api` (GraphQL Yoga plugins that open a GraphQL API to AI agents; generic, no
   Accounter imports; built with the tools and consumed by `server`)
 - **Generators**: `pcn874-generator`, `opcn1214-generator`, `shaam6111-generator`,
-  `shaam-uniform-format-generator`
+  `shaam-uniform-format-generator`, `masav-generator` (MASAV bank credit-transfer files, e.g.
+  salaries)
 - **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI; replaces
   `scraper-local-app`)
 - **Deprecated**: `scraper-local-app` (legacy CLI scrape runner; superseded by `scraper-app` — kept
