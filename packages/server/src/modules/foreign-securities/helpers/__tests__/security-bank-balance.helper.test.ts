@@ -14,8 +14,8 @@ import type { PositionExecution } from '../security-position.helper.js';
 
 // Made-up values only, never taken from a real bank response.
 const OWNER_ID = '00000000-0000-0000-0000-00000000b5b6';
-const ACCOUNT = { bankNumber: 12, branchNumber: 600, accountNumber: 100001 };
-const OTHER_ACCOUNT = { bankNumber: 12, branchNumber: 600, accountNumber: 100002 };
+const ACCOUNT = { bankNumber: 12, branchNumber: 999, accountNumber: 900001 };
+const OTHER_ACCOUNT = { bankNumber: 12, branchNumber: 998, accountNumber: 900002 };
 
 const date = (value: string) => value as TimelessDateString;
 
@@ -86,21 +86,34 @@ describe('buildBankBalanceSnapshots', () => {
       [
         row({ as_of_date: date('2026-03-09'), units: '35' }),
         row(),
-        row({ account_number: OTHER_ACCOUNT.accountNumber, units: '5' }),
+        row({
+          branch_number: OTHER_ACCOUNT.branchNumber,
+          account_number: OTHER_ACCOUNT.accountNumber,
+          units: '5',
+        }),
       ],
       noLatestDates,
     );
 
     expect(snapshots.map(s => [s.account.accountNumber, s.asOfDate, s.units])).toEqual([
-      [ACCOUNT.accountNumber, '2026-03-10', 40],
       [OTHER_ACCOUNT.accountNumber, '2026-03-10', 5],
+      [ACCOUNT.accountNumber, '2026-03-10', 40],
     ]);
-    expect(snapshots[0]).toMatchObject({ listed: true, lastRate: 25, valueIls: 3600 });
+    expect(snapshots[1]).toMatchObject({ listed: true, lastRate: 25, valueIls: 3600 });
   });
 
-  it('adds up keys that name the same security, dropping per-unit figures', () => {
+  it('adds up keys that name the same security, dropping per-unit figures they disagree on', () => {
     const [combined] = buildBankBalanceSnapshots(
-      [row(), row({ security_key: '99000002', units: '2', morning_units: '2', value: '50' })],
+      [
+        row(),
+        row({
+          security_key: '99000002',
+          units: '2',
+          morning_units: '2',
+          value: '50',
+          last_rate: '2500',
+        }),
+      ],
       noLatestDates,
     );
 
@@ -109,8 +122,25 @@ describe('buildBankBalanceSnapshots', () => {
       morningUnits: 42,
       value: 1050,
       lastRate: null,
-      averagePrice: null,
+      averagePrice: 20,
       currencyCode: 'USD',
+    });
+  });
+
+  it('adds up two sub-accounts of one security, keeping the per-unit figures they share', () => {
+    // The loader returns one row per key and sub-account; these two differ in sub-account only.
+    const [combined] = buildBankBalanceSnapshots(
+      [row(), row({ units: '4', morning_units: '4', value: '100', value_ils: '360' })],
+      noLatestDates,
+    );
+
+    expect(combined).toMatchObject({
+      units: 44,
+      morningUnits: 44,
+      value: 1100,
+      valueIls: 3960,
+      lastRate: 25,
+      averagePrice: 20,
     });
   });
 
@@ -148,6 +178,26 @@ describe('buildBankBalanceSnapshots', () => {
 
   it('is empty without rows', () => {
     expect(buildBankBalanceSnapshots([], noLatestDates)).toEqual([]);
+  });
+
+  it('reports a scraped account the holding was traded in but never listed in as held at zero', () => {
+    const latestDates = new Map([[ownedAccountKey(OWNER_ID, OTHER_ACCOUNT), date('2026-03-12')]]);
+    const snapshots = buildBankBalanceSnapshots([row()], latestDates, [
+      { ownerId: OWNER_ID, account: ACCOUNT },
+      { ownerId: OWNER_ID, account: OTHER_ACCOUNT },
+      { ownerId: OWNER_ID, account: OTHER_ACCOUNT },
+    ]);
+
+    expect(snapshots.map(s => [s.account.accountNumber, s.listed, s.units, s.asOfDate])).toEqual([
+      [OTHER_ACCOUNT.accountNumber, false, 0, '2026-03-12'],
+      [ACCOUNT.accountNumber, true, 40, '2026-03-10'],
+    ]);
+  });
+
+  it('leaves out an account the holding was traded in that was never scraped', () => {
+    expect(
+      buildBankBalanceSnapshots([], noLatestDates, [{ ownerId: OWNER_ID, account: ACCOUNT }]),
+    ).toEqual([]);
   });
 });
 
@@ -190,6 +240,35 @@ describe('reconcileBankBalance', () => {
 
     expect(reconciled.derivedQuantity).toBe(40);
     expect(reconciled.unitsMatch).toBe(true);
+  });
+
+  it('matches a split booked as a transfer on the day itself, already in the morning units', () => {
+    const splitOnTheDay = { ...splitTransferIn, trade_date: date('2026-03-10') };
+    const reconciled = reconcileBankBalance(snapshot(), [execution(), splitOnTheDay]);
+
+    expect(reconciled.derivedQuantity).toBe(40);
+    expect(reconciled.unitsMatch).toBe(true);
+  });
+
+  it('still matches the plain start of day when the bank books the split only later', () => {
+    const splitOnTheDay = { ...splitTransferIn, trade_date: date('2026-03-10') };
+    const reconciled = reconcileBankBalance(snapshot({ morningUnits: 10 }), [
+      execution(),
+      splitOnTheDay,
+    ]);
+
+    expect(reconciled.derivedQuantity).toBe(10);
+    expect(reconciled.unitsMatch).toBe(true);
+  });
+
+  it('does not count a buy on the day itself towards the morning units', () => {
+    const reconciled = reconcileBankBalance(snapshot({ morningUnits: 15 }), [
+      execution(),
+      execution({ trade_date: date('2026-03-10'), nv: '5', net_value_trade_currency: '-125' }),
+    ]);
+
+    expect(reconciled.derivedQuantity).toBe(10);
+    expect(reconciled.unitsMatch).toBe(false);
   });
 
   it('falls back to the current units through the day without morning units', () => {

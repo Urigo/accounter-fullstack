@@ -1,6 +1,8 @@
+import { SecurityTradeType } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AccountTuple } from './match-security-executions.helper.js';
 import { accountTupleKey } from './security-account.helper.js';
+import { toSecurityTradeType } from './security-execution-enums.helper.js';
 import { calculateSecurityPosition, type PositionExecution } from './security-position.helper.js';
 
 /**
@@ -57,7 +59,11 @@ export type BankBalanceSnapshot = {
 
 /** A snapshot with the units the executions add up to as of its day, and whether they agree. */
 export type ReconciledBankBalance = BankBalanceSnapshot & {
-  /** What the executions add up to: at the start of `asOfDate` when compared with morning units, otherwise at its end */
+  /**
+   * What the executions add up to: at the start of `asOfDate` when compared with morning units
+   * (with that day's transfers and stock distributions too, when that is the cut that matches),
+   * otherwise at its end
+   */
   derivedQuantity: number;
   unitsMatch: boolean;
 };
@@ -87,12 +93,17 @@ function sumOrNull(rows: readonly BankBalanceRow[], pick: (row: BankBalanceRow) 
   return total;
 }
 
-/** A per-unit figure means something only for a single key: two keys' prices cannot be added. */
-function singleOrNull(
+/**
+ * A per-unit figure cannot be added up across rows (two keys, or two sub-accounts of one key), so
+ * it is reported only when every row gives the same one.
+ */
+function agreedOrNull(
   rows: readonly BankBalanceRow[],
   pick: (row: BankBalanceRow) => string | null,
 ) {
-  return rows.length === 1 ? toNumber(pick(rows[0])) : null;
+  const values = rows.map(row => toNumber(pick(row)));
+  const [first] = values;
+  return first != null && values.every(value => value === first) ? first : null;
 }
 
 function commonCurrency(rows: readonly BankBalanceRow[]): string | null {
@@ -107,15 +118,19 @@ function commonCurrency(rows: readonly BankBalanceRow[]): string | null {
  * The bank's latest figures for one security business, one snapshot per account.
  *
  * `rows` are the business's rows on each account's latest day for it, possibly under several
- * Poalim keys (several keys can name one security); those are added up. `accountLatestDates`
- * holds each account's latest scraped day across every holding, keyed by `ownedAccountKey`.
- * Every upload carries an account's full list, so a holding whose latest day is older than its
- * account's was no longer listed on the account's latest day: it is reported as held at zero
- * on that day.
+ * Poalim keys (several keys can name one security) and sub-accounts; those are added up.
+ * `accountLatestDates` holds each account's latest recorded scrape day, keyed by
+ * `ownedAccountKey`, including scrapes that listed nothing.
+ *
+ * Every upload carries an account's full list, so a holding is reported as held at zero on its
+ * account's latest scraped day when that scrape did not list it: when its latest row is older,
+ * and when it has no row in an account it was traded in (`tradedAccounts`) that was scraped. An
+ * account that was never scraped is left out: the bank said nothing about it.
  */
 export function buildBankBalanceSnapshots(
   rows: readonly BankBalanceRow[],
   accountLatestDates: ReadonlyMap<string, TimelessDateString>,
+  tradedAccounts: readonly { ownerId: string; account: AccountTuple }[] = [],
 ): BankBalanceSnapshot[] {
   const byAccount = new Map<string, BankBalanceRow[]>();
   for (const row of rows) {
@@ -132,8 +147,42 @@ export function buildBankBalanceSnapshots(
     }
   }
 
+  const unlisted = (
+    ownerId: string,
+    account: AccountTuple,
+    asOfDate: TimelessDateString,
+  ): BankBalanceSnapshot => ({
+    ownerId,
+    account,
+    asOfDate,
+    scrapedAt: null,
+    listed: false,
+    units: 0,
+    morningUnits: null,
+    lastRate: null,
+    averagePrice: null,
+    value: null,
+    valueIls: null,
+    averagePriceValue: null,
+    currencyCode: null,
+  });
+
   const snapshots: BankBalanceSnapshot[] = [];
+  for (const { ownerId, account } of tradedAccounts) {
+    const key = ownedAccountKey(ownerId, account);
+    const accountLatestDate = accountLatestDates.get(key);
+    if (byAccount.has(key) || !accountLatestDate) {
+      continue;
+    }
+    // Several executions name the same account: one snapshot for it.
+    byAccount.set(key, []);
+    snapshots.push(unlisted(ownerId, account, accountLatestDate));
+  }
+
   for (const [key, accountRows] of byAccount) {
+    if (accountRows.length === 0) {
+      continue;
+    }
     // The latest day only, in case the caller passed more than that.
     const asOfDate = accountRows.reduce<TimelessDateString>(
       (latest, row) => (row.as_of_date > latest ? row.as_of_date : latest),
@@ -150,21 +199,7 @@ export function buildBankBalanceSnapshots(
 
     const accountLatestDate = accountLatestDates.get(key);
     if (accountLatestDate && accountLatestDate > asOfDate) {
-      snapshots.push({
-        ownerId,
-        account,
-        asOfDate: accountLatestDate,
-        scrapedAt: null,
-        listed: false,
-        units: 0,
-        morningUnits: null,
-        lastRate: null,
-        averagePrice: null,
-        value: null,
-        valueIls: null,
-        averagePriceValue: null,
-        currencyCode: null,
-      });
+      snapshots.push(unlisted(ownerId, account, accountLatestDate));
       continue;
     }
 
@@ -176,8 +211,8 @@ export function buildBankBalanceSnapshots(
       listed: true,
       units: sumOrNull(dayRows, row => row.units) ?? 0,
       morningUnits: sumOrNull(dayRows, row => row.morning_units),
-      lastRate: singleOrNull(dayRows, row => row.last_rate),
-      averagePrice: singleOrNull(dayRows, row => row.average_price),
+      lastRate: agreedOrNull(dayRows, row => row.last_rate),
+      averagePrice: agreedOrNull(dayRows, row => row.average_price),
       value: sumOrNull(dayRows, row => row.value),
       valueIls: sumOrNull(dayRows, row => row.value_ils),
       averagePriceValue: sumOrNull(dayRows, row => row.average_price_value),
@@ -191,38 +226,82 @@ export function buildBankBalanceSnapshots(
 }
 
 /**
+ * Executions that move units without a trade: a split or a consolidation is booked as one of
+ * these, and the bank may already count it in the morning units of the day it is dated.
+ */
+const UNIT_ADJUSTMENT_TYPES = new Set<SecurityTradeType>([
+  SecurityTradeType.TransferIn,
+  SecurityTradeType.TransferOut,
+  SecurityTradeType.TransferInTwoSided,
+  SecurityTradeType.TransferOutTwoSided,
+  SecurityTradeType.StockDistribution,
+]);
+
+/**
  * The units the executions add up to as of a day: before it (`startOfDay`) or through it. The
- * executions must already be the one account's.
+ * executions must already be the one account's. `withDayAdjustments` adds, to the start of the
+ * day, that day's transfers and stock distributions.
  */
 export function derivedQuantityAsOf(
   executions: readonly PositionExecution[],
   date: TimelessDateString,
   startOfDay: boolean,
+  withDayAdjustments = false,
 ): number {
   return calculateSecurityPosition(
-    executions.filter(execution =>
-      startOfDay ? execution.trade_date < date : execution.trade_date <= date,
-    ),
+    executions.filter(execution => {
+      if (execution.trade_date < date) {
+        return true;
+      }
+      if (execution.trade_date > date) {
+        return false;
+      }
+      return (
+        !startOfDay ||
+        (withDayAdjustments && UNIT_ADJUSTMENT_TYPES.has(toSecurityTradeType(execution.trade_type)))
+      );
+    }),
   ).quantity;
 }
 
+const unitsAgree = (bankUnits: number, derived: number) =>
+  Math.abs(bankUnits - derived) <= BANK_UNITS_TOLERANCE;
+
 /**
- * Compares the bank's units with the executions'. The bank's start-of-day units are compared with
- * every execution before the day: a trade later that day, or not ingested yet, cannot make them
- * differ. Without them, the current units are compared with every execution through the day.
+ * Compares the bank's units with the executions'.
+ *
+ * The bank's start-of-day units are compared with every execution before the day: a trade later
+ * that day, or not ingested yet, cannot make them differ. A split booked as a transfer dated on
+ * the day itself may already be in the bank's morning units, though, so the morning units also
+ * match when they equal the executions before the day plus that day's transfers and stock
+ * distributions. `derivedQuantity` is the cut that matched, or the plain start of day when
+ * neither did.
+ *
+ * Without morning units, the current units are compared with every execution through the day.
  */
 export function reconcileBankBalance(
   snapshot: BankBalanceSnapshot,
   accountExecutions: readonly PositionExecution[],
 ): ReconciledBankBalance {
-  const startOfDay = snapshot.morningUnits != null;
-  const bankUnits = snapshot.morningUnits ?? snapshot.units;
-  const derivedQuantity = derivedQuantityAsOf(accountExecutions, snapshot.asOfDate, startOfDay);
-  return {
-    ...snapshot,
-    derivedQuantity,
-    unitsMatch: Math.abs(bankUnits - derivedQuantity) <= BANK_UNITS_TOLERANCE,
-  };
+  const { asOfDate, morningUnits } = snapshot;
+  if (morningUnits == null) {
+    const derivedQuantity = derivedQuantityAsOf(accountExecutions, asOfDate, false);
+    return {
+      ...snapshot,
+      derivedQuantity,
+      unitsMatch: unitsAgree(snapshot.units, derivedQuantity),
+    };
+  }
+
+  const startOfDay = derivedQuantityAsOf(accountExecutions, asOfDate, true);
+  if (unitsAgree(morningUnits, startOfDay)) {
+    return { ...snapshot, derivedQuantity: startOfDay, unitsMatch: true };
+  }
+  const withDayAdjustments = derivedQuantityAsOf(accountExecutions, asOfDate, true, true);
+  if (unitsAgree(morningUnits, withDayAdjustments)) {
+    return { ...snapshot, derivedQuantity: withDayAdjustments, unitsMatch: true };
+  }
+  return { ...snapshot, derivedQuantity: startOfDay, unitsMatch: false };
 }
 
 /** Whether every account agrees; null when the bank reported nothing to compare with. */
