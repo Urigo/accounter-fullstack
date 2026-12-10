@@ -2,7 +2,6 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import type {
-  IGetBusinessIdsWithPoalimKeyQuery,
   IGetLatestBankBalancesByBusinessIdsQuery,
   IGetLatestBankBalancesByBusinessIdsResult,
   IGetSecurityBalanceAccountLatestDatesQuery,
@@ -78,25 +77,7 @@ const getSecurityBalanceAccountLatestDates = sql<IGetSecurityBalanceAccountLates
   GROUP BY owner_id, bank_number, branch_number, account_number;
 `;
 
-/** The security businesses, of these, the bank's rows can be found for: those with a Poalim key. */
-const getBusinessIdsWithPoalimKey = sql<IGetBusinessIdsWithPoalimKeyQuery>`
-  SELECT DISTINCT business_id
-  FROM accounter_schema.security_identifiers
-  WHERE identifier_type = 'POALIM_SECURITY_KEY'
-    AND business_id = ANY($businessIds!);
-`;
-
 export type LatestBankBalanceRow = IGetLatestBankBalancesByBusinessIdsResult;
-
-/** A security business's latest bank rows, and whether its rows could be found at all. */
-export type SecurityBankBalanceRows = {
-  rows: LatestBankBalanceRow[];
-  /**
-   * Whether the business has a Poalim key. Without one its rows are never found, so their absence
-   * says nothing about what the bank holds.
-   */
-  hasPoalimKey: boolean;
-};
 
 /**
  * The bank's own per-holding figures of Poalim securities accounts (`poalim_security_balances`),
@@ -111,13 +92,11 @@ export class SecurityBankBalancesProvider {
 
   private async batchLatestBalancesByBusinessIds(
     businessIds: readonly string[],
-  ): Promise<SecurityBankBalanceRows[]> {
-    const uniqueIds = [...new Set(businessIds)];
-    const [rows, keyed] = await Promise.all([
-      getLatestBankBalancesByBusinessIds.run({ businessIds: uniqueIds }, this.db),
-      getBusinessIdsWithPoalimKey.run({ businessIds: uniqueIds }, this.db),
-    ]);
-    const keyedIds = new Set(keyed.map(row => row.business_id));
+  ): Promise<LatestBankBalanceRow[][]> {
+    const rows = await getLatestBankBalancesByBusinessIds.run(
+      { businessIds: [...new Set(businessIds)] },
+      this.db,
+    );
     const byBusinessId = new Map<string, LatestBankBalanceRow[]>();
     for (const row of rows) {
       const group = byBusinessId.get(row.security_business_id);
@@ -127,13 +106,10 @@ export class SecurityBankBalancesProvider {
         byBusinessId.set(row.security_business_id, [row]);
       }
     }
-    return businessIds.map(businessId => ({
-      rows: byBusinessId.get(businessId) ?? [],
-      hasPoalimKey: keyedIds.has(businessId),
-    }));
+    return businessIds.map(businessId => byBusinessId.get(businessId) ?? []);
   }
 
-  /** A security business's rows on each account's latest day for it, and whether it has a Poalim key. */
+  /** A security business's rows on each account's latest day for it. */
   public latestBalancesByBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
     this.batchLatestBalancesByBusinessIds(businessIds),
   );

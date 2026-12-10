@@ -70,11 +70,9 @@ async function computeBankBalances(
   injector: Injector,
 ): Promise<SecurityBankBalanceProto[]> {
   const bankBalancesProvider = injector.get(SecurityBankBalancesProvider);
-  const { rows, hasPoalimKey } = await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(
-    position.id,
-  );
-  // Without a Poalim key the bank's rows cannot be found, so no account can be judged unlisted.
-  const traded = hasPoalimKey ? tradedAccounts(position) : [];
+  const rows = await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(position.id);
+  // No key check: executions are found only through the Poalim key, so a keyless business has none.
+  const traded = tradedAccounts(position);
   if (rows.length === 0 && traded.length === 0) {
     return [];
   }

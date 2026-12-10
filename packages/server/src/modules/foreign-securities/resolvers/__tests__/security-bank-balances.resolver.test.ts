@@ -1,20 +1,18 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
+import { ownedAccountKey } from '../../helpers/security-bank-balance.helper.js';
 import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
 import {
   SecurityBankBalancesProvider,
   type LatestBankBalanceRow,
 } from '../../providers/security-bank-balances.provider.js';
-import { ownedAccountKey } from '../../helpers/security-bank-balance.helper.js';
 import type { SecurityBankBalanceProto, SecurityPositionWithIdProto } from '../../types.js';
 import { securityBankBalancesResolvers } from '../security-bank-balances.resolver.js';
 
 // Made-up values only, never taken from a real bank response.
 const OWNER_ID = 'owner';
 const FUND = 'business-fund';
-/** A security with no Poalim key: the bank's rows for it can never be found. */
-const UNKEYED = 'business-unkeyed';
 const MAIN = { bankNumber: 12, branchNumber: 999, accountNumber: 900_001 };
 const KIDS = { bankNumber: 12, branchNumber: 998, accountNumber: 900_002 };
 /** Scraped, but its latest scrape did not list the fund the account traded in. */
@@ -106,10 +104,7 @@ const injector = {
     if (token === SecurityBankBalancesProvider) {
       return {
         latestBalancesByBusinessIdLoader: {
-          load: async (id: string) => ({
-            rows: id === FUND ? rows : [],
-            hasPoalimKey: id !== UNKEYED,
-          }),
+          load: async (id: string) => (id === FUND ? rows : []),
         },
         getAccountLatestDates: async () =>
           new Map([
@@ -169,9 +164,9 @@ describe('SecurityPosition.bankBalances', () => {
 
     expect(sold).toMatchObject({ listed: false, units: 0, asOfDate: '2026-03-10' });
     // Traded in, but never scraped: the bank said nothing about it.
-    expect(balances.some(balance => balance.account.accountNumber === UNSCRAPED.accountNumber)).toBe(
-      false,
-    );
+    expect(
+      balances.some(balance => balance.account.accountNumber === UNSCRAPED.accountNumber),
+    ).toBe(false);
   });
 
   it('keeps only the account the position was narrowed to', async () => {
@@ -200,17 +195,9 @@ describe('SecurityPosition.bankBalances', () => {
     expect(await positionFields.bankBalances(other, {}, { injector })).toEqual([]);
     expect(await positionFields.bankUnitsMatch(other, {}, { injector })).toBeNull();
   });
-});
 
-describe('SecurityPosition.bankBalances without a Poalim key', () => {
-  it('judges no account unlisted, since the rows cannot be found', async () => {
-    const unkeyed = { ...position(), id: UNKEYED };
-    expect(await positionFields.bankBalances(unkeyed, {}, { injector })).toEqual([]);
-    expect(await positionFields.bankUnitsMatch(unkeyed, {}, { injector })).toBeNull();
-  });
-
-  it('still reports the unlisted account of a keyed security without rows', async () => {
-    const keyedWithoutRows = { ...position(), id: 'business-keyed-without-rows' };
+  it('reports each scraped account as unlisted when the bank listed the security nowhere', async () => {
+    const keyedWithoutRows = { ...position(), id: 'business-without-rows' };
     const balances = await positionFields.bankBalances(keyedWithoutRows, {}, { injector });
     expect(balances.map(balance => [balance.account.accountNumber, balance.listed])).toEqual([
       [KIDS.accountNumber, false],

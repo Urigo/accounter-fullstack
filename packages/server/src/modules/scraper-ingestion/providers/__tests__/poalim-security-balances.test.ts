@@ -12,7 +12,9 @@ import {
 const OWNER_ID = '00000000-0000-0000-0000-00000000b5b7';
 const NOW = new Date('2026-03-10T08:00:00Z');
 
-const balance = (overrides: Partial<PoalimSecurityBalanceInput> = {}): PoalimSecurityBalanceInput => ({
+const balance = (
+  overrides: Partial<PoalimSecurityBalanceInput> = {},
+): PoalimSecurityBalanceInput => ({
   securityKey: '99000001',
   units: 10,
   ...overrides,
@@ -32,9 +34,9 @@ const account = (
 describe('preparePoalimSecurityBalancesAccount', () => {
   it('refuses a scrapedAt more than an hour ahead of now', () => {
     const tooLate = new Date(NOW.getTime() + MAX_SCRAPED_AT_LEAD_MS + 1000);
-    expect(() => preparePoalimSecurityBalancesAccount(account([balance()], tooLate), OWNER_ID, NOW)).toThrow(
-      /in the future/,
-    );
+    expect(() =>
+      preparePoalimSecurityBalancesAccount(account([balance()], tooLate), OWNER_ID, NOW),
+    ).toThrow(/in the future/);
   });
 
   it('accepts a scrapedAt within the hour of leeway', () => {
