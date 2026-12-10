@@ -169,8 +169,8 @@ export default gql`
     dividendWithholdingTaxBusinessId: UUID
     dividendTaxCategoryId: UUID
     salaryExcessExpensesTaxCategoryId: UUID
-    " the ledger lock date (YYYY-MM-DD): charges dated on or before it are locked and their ledger is not regenerated. Any date is accepted, earlier or later than the current one; null does not remove the lock "
-    ledgerLock: TimelessDate
+    " the ledger lock date (YYYY-MM-DD). Not settable here: a value is refused. Move the lock with lockLedgerRecords (forward) or unlockLedger (back, with a reason) "
+    ledgerLock: TimelessDate @deprecated(reason: "Use lockLedgerRecords or unlockLedger")
     foreignSecuritiesBusinessId: UUID
       @deprecated(reason: "Use updateSecuritiesContext(input: { foreignSecuritiesBusinessId })")
     foreignSecuritiesFeesCategoryId: UUID
