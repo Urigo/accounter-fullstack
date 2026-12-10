@@ -119,6 +119,37 @@ describe('poalimTransferOrdersVars', () => {
     });
   });
 
+  it('maps an order whose optional fields and detail parts are missing', () => {
+    const bare = {
+      orderNumber: 4242,
+      foreignTradeEventStatusCode: '06',
+      beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH',
+      referenceNumber: 'INV-0001',
+      eventAmount: 1500.25,
+      currencySwiftCode: 'EUR',
+    } as Order['summary'];
+    const [order] = rows(
+      poalimTransferOrdersVars(
+        { orders: [{ summary: bare, details: { orderDetailsData: {} } }] },
+        bankAccount,
+      ),
+    );
+
+    expect(order).toMatchObject({
+      orderNumber: 4242,
+      statusCode: '06',
+      statusDescription: null,
+      beneficiaryName: 'EXAMPLE SUPPLIER GMBH',
+      transferPurpose: null,
+      beneficiaryBankId: null,
+      beneficiaryBankSwift: null,
+      lastUpdatedAt: null,
+      eventId: null,
+      beneficiaryId: null,
+      beneficiaryAccount: null,
+    });
+  });
+
   it('drops a debit date that is not yyyyMMdd', () => {
     const odd = {
       ...details,

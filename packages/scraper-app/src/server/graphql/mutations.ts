@@ -724,17 +724,18 @@ export function poalimTransferOrdersVars(
       accountNumber: bankAccount.accountNumber,
       orderNumber: summary.orderNumber,
       statusCode: order?.foreignTradeEventStatusCode ?? summary.foreignTradeEventStatusCode,
-      statusDescription: order?.foreignTradeEventStatusDesc ?? summary.foreignTradeEventStatusDesc,
+      statusDescription:
+        order?.foreignTradeEventStatusDesc ?? summary.foreignTradeEventStatusDesc ?? null,
       beneficiaryName:
         joinText([beneficiary?.beneficiaryName], '') ?? summary.beneficiaryEnglishName,
       reference: summary.referenceNumber,
       amount: summary.eventAmount,
       currency: summary.currencySwiftCode,
-      transferPurpose: summary.foreignTradeTransferEssenceDescription,
-      beneficiaryBankId: summary.foreignTradeBankId,
-      lastUpdatedAt: summary.formattedLastUpdatingDateTime,
+      transferPurpose: summary.foreignTradeTransferEssenceDescription ?? null,
+      beneficiaryBankId: summary.foreignTradeBankId ?? null,
+      lastUpdatedAt: summary.formattedLastUpdatingDateTime ?? null,
       eventSerialId: order?.foreignTradeEventSerialId ?? null,
-      eventId: order ? String(order.eventId) : null,
+      eventId: order?.eventId == null ? null : String(order.eventId),
       debitDate: poalimDateToIso(order?.debitDate),
       debitCurrency: order?.debitCurrencySwiftDescription ?? null,
       debitAccountType: order?.debitDetailedAccountTypeDescription ?? null,
@@ -753,7 +754,7 @@ export function poalimTransferOrdersVars(
         ],
         '\n',
       ),
-      beneficiaryId: details?.beneficiaryIdentifierData.foreignTradeBeneficiaryId ?? null,
+      beneficiaryId: details?.beneficiaryIdentifierData?.foreignTradeBeneficiaryId ?? null,
       beneficiaryType: order?.beneficiaryTypeDescription ?? null,
       beneficiaryStreet: joinText(
         [beneficiary?.streetName ?? beneficiary?.beneficiaryEnglishStreetName1],
@@ -775,7 +776,7 @@ export function poalimTransferOrdersVars(
       beneficiaryAccount: joinText([bank?.accountNumber], ''),
       beneficiaryBankName: joinText([bank?.englishBankName], ''),
       beneficiaryBankSwift:
-        joinText([bank?.catenatedSwiftBankCode], '') ?? summary.foreignTradeBankId,
+        joinText([bank?.catenatedSwiftBankCode], '') ?? summary.foreignTradeBankId ?? null,
       beneficiaryBankAddress: joinText(
         [bank?.bankEnglishStreetName, bank?.bankEnglishCityName],
         ', ',

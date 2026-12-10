@@ -110,6 +110,19 @@ function shapeChangedWarning(what: string, accountId: string, errors: unknown): 
 }
 
 /**
+ * The distinct changes found in the details of several items. One change in the bank's details
+ * shows up on every item, so each kind is listed once: indices (`[3]`, `[0,7]`, `[*]`) and repeat
+ * counts (`(×2)`) are left out of the comparison.
+ */
+function distinctDetailChanges(errorLists: readonly unknown[]): string {
+  const lines = errorLists.flatMap(errors =>
+    Array.isArray(errors) ? errors.map(String) : [describeValidationError(errors)],
+  );
+  const kinds = lines.map(line => line.replaceAll(/\[[\d,*]+\]/g, '[*]').replace(/ \(×\d+\)$/, ''));
+  return [...new Set(kinds)].join(', ');
+}
+
+/**
  * A warning for a response that could not be read at all: none of it uploads. It says so plainly,
  * so an empty step is not read as "no transactions", and that the next scrape asks for the same
  * range again (nothing records how far a scrape got).
@@ -358,8 +371,7 @@ export async function scrapePoalim(
       if (swiftResult.data) {
         const validated = validatePayload('poalim-swift', swiftResult.data);
         const decoratedSwiftsList: DecoratedSwiftTransactions['swiftsList'] = [];
-        const changedDetails: string[] = [];
-        let changedTransfers = 0;
+        const changedDetails: unknown[] = [];
         let unreadable: { id: string; errors: unknown } | undefined;
         for (const transaction of validated.swiftsList) {
           const extendedTransaction = await scraper.getForeignSwiftTransaction(
@@ -375,8 +387,7 @@ export async function scrapePoalim(
             break;
           }
           if (extendedTransaction.isValid === false) {
-            changedTransfers += 1;
-            changedDetails.push(describeValidationError(extendedTransaction.errors));
+            changedDetails.push(extendedTransaction.errors);
           }
           decoratedSwiftsList.push({ ...transaction, details: extendedTransaction.data });
         }
@@ -391,17 +402,13 @@ export async function scrapePoalim(
           );
         } else {
           swift = { ...validated, swiftsList: decoratedSwiftsList };
-          if (changedTransfers > 0) {
-            // One change in the bank's details shows up on every transfer: list each kind once
-            const changes = [
-              ...new Set(changedDetails.map(line => line.replace(/\[\d+\]/g, '[*]'))),
-            ];
+          if (changedDetails.length > 0) {
             swiftWarning = joinWarnings(
               swiftWarning,
               shapeChangedWarning(
-                `SWIFT transfer details (${changedTransfers} of ${validated.swiftsList.length} transfers)`,
+                `SWIFT transfer details (${changedDetails.length} of ${validated.swiftsList.length} transfers)`,
                 accountId,
-                changes.join(', '),
+                distinctDetailChanges(changedDetails),
               ),
             );
           }
@@ -427,34 +434,50 @@ export async function scrapePoalim(
           fromDate: dateFrom,
           toDate: dateTo,
         });
-        if (ordersValid === false) {
-          transferOrdersWarning = `Transfer orders could not be read for account ${accountId}: ${describeValidationError(ordersErrors)}`;
-        } else if (ordersData) {
+        const ordersResult = { data: ordersData, isValid: ordersValid, errors: ordersErrors };
+        const ordersValidationWarning = validationWarning(
+          'transfer orders',
+          accountId,
+          ordersResult,
+        );
+        if (ordersData) {
           const validated = validatePayload('poalim-transfer-orders', ordersData);
           const orders: DecoratedTransferOrders['orders'] = [];
           const failedDetails: number[] = [];
+          // the errors of details that were read but changed shape: they are still used
+          const changedDetails: unknown[] = [];
           for (const summary of validated.transfersStatus) {
             let details: HapoalimForeignTransferOrder | null = null;
             if (summary.foreignTradeEventStatusCode === EXECUTED_TRANSFER_ORDER_STATUS) {
               const order = await scraper.getForeignTransferOrder(accountRef, summary.orderNumber);
-              if (order.isValid === false || !order.data) {
-                failedDetails.push(summary.orderNumber);
-              } else {
+              if (order.data) {
                 details = order.data;
+                if (order.isValid === false) {
+                  changedDetails.push(order.errors);
+                }
+              } else {
+                failedDetails.push(summary.orderNumber);
               }
             }
             orders.push({ summary, details });
           }
           transferOrders = { orders };
-          const warnings = [
+          transferOrdersWarning = joinWarnings(
+            ordersValidationWarning,
             ordersTruncated,
             failedDetails.length > 0
               ? `the details of ${failedDetails.length} transfer order(s) could not be read (${failedDetails.join(', ')}); they upload without beneficiary address and account`
               : undefined,
-          ].filter(Boolean);
-          if (warnings.length > 0) {
-            transferOrdersWarning = warnings.join('; ');
-          }
+            changedDetails.length > 0
+              ? shapeChangedWarning(
+                  `transfer order details (${changedDetails.length} of ${orders.length} orders)`,
+                  accountId,
+                  distinctDetailChanges(changedDetails),
+                )
+              : undefined,
+          );
+        } else {
+          transferOrdersWarning = ordersValidationWarning;
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

@@ -580,6 +580,95 @@ describe('scrapePoalim — SWIFT transfers', () => {
   });
 });
 
+describe('scrapePoalim — transfer orders', () => {
+  // Synthetic fixtures only — never lifted from a real bank capture.
+  const order = (orderNumber: number) => ({
+    orderNumber,
+    beneficiaryEnglishName: 'Example Supplier GmbH',
+    referenceNumber: 'EXAMPLE SUPPLIER 1',
+    eventAmount: 1000,
+    currencySwiftCode: 'EUR',
+    foreignTradeEventStatusCode: '06',
+  });
+  const ORDERS = { transfersStatus: [order(101), order(102)] };
+  const DETAILS = {
+    beneficiaryIdentifierData: { foreignTradeBeneficiaryId: 'EXAMPLE SUPPLIER' },
+    orderDetailsData: { eventId: 99_000_001 },
+  };
+  const getters = (list: unknown, details: unknown) => ({
+    getForeignTransferOrders: vi.fn().mockResolvedValue(list),
+    getForeignTransferOrder: vi.fn().mockResolvedValue(details),
+    getForeignTransferBeneficiaries: vi
+      .fn()
+      .mockResolvedValue({ data: { beneficiariesData: [] }, isValid: true, errors: null }),
+  });
+
+  it('uploads a list whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: ORDERS, isValid: false, errors: ['transfersStatus[0].newField: unrecognized key'] },
+        { data: DETAILS, isValid: true, errors: null },
+      ),
+    );
+
+    expect(result.transferOrders?.orders).toHaveLength(2);
+    expect(result.transferOrders?.orders[0]?.details).toEqual(DETAILS);
+    expect(result.transferOrdersWarning).toBe(
+      'Poalim transfer orders changed shape for account 600-100000; the data still uploads: transfersStatus[0].newField: unrecognized key',
+    );
+  });
+
+  it('skips a list that could not be read, says it was not uploaded, and goes on', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: null, isValid: false, errors: ['transfersStatus: Invalid input'] },
+        { data: DETAILS, isValid: true, errors: null },
+      ),
+    );
+
+    expect(result.transferOrders).toBeNull();
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.transferOrdersWarning).toBe(
+      "Poalim transfer orders for account 600-100000 were NOT uploaded: the bank's response could not be read (transfersStatus: Invalid input). The next scrape fetches them again.",
+    );
+  });
+
+  it('uses details whose shape changed, listing each kind of change once', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: ORDERS, isValid: true, errors: null },
+        {
+          data: DETAILS,
+          isValid: false,
+          errors: [
+            'orderDetailsData.invoiceData[0,7].newField: unrecognized key (×2)',
+            'bankExtraData: Invalid input',
+          ],
+        },
+      ),
+    );
+
+    expect(result.transferOrders?.orders.map(o => o.details)).toEqual([DETAILS, DETAILS]);
+    expect(result.transferOrdersWarning).toBe(
+      'Poalim transfer order details (2 of 2 orders) changed shape for account 600-100000; the data still uploads: orderDetailsData.invoiceData[*].newField: unrecognized key, bankExtraData: Invalid input',
+    );
+  });
+
+  it('uploads an order without details when its details could not be read', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: ORDERS, isValid: true, errors: null },
+        { data: null, isValid: false, errors: ['orderDetailsData: Invalid input'] },
+      ),
+    );
+
+    expect(result.transferOrders?.orders.map(o => o.details)).toEqual([null, null]);
+    expect(result.transferOrdersWarning).toBe(
+      'the details of 2 transfer order(s) could not be read (101, 102); they upload without beneficiary address and account',
+    );
+  });
+});
+
 describe('scrapePoalim — securities transactions', () => {
   const SECURITIES_CREDS = { ...CREDS, options: { fetchSecurities: true } };
   const EXECUTIONS = { Account: { Execution: [], PageState: null } };

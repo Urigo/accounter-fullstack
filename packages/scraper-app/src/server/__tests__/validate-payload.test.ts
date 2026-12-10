@@ -210,6 +210,29 @@ describe('validatePayload — valid fixtures', () => {
     );
   });
 
+  const TRANSFER_ORDER = {
+    orderNumber: 101,
+    beneficiaryEnglishName: 'Example Supplier GmbH',
+    referenceNumber: 'EXAMPLE SUPPLIER 1',
+    eventAmount: 1000,
+    currencySwiftCode: 'EUR',
+    foreignTradeEventStatusCode: '06',
+  };
+
+  it('accepts a poalim-transfer-orders row without the optional uploaded fields', () => {
+    const result = validatePayload('poalim-transfer-orders', {
+      transfersStatus: [{ ...TRANSFER_ORDER, foreignTradeBankId: null }],
+    });
+    expect(result.transfersStatus).toHaveLength(1);
+  });
+
+  it('rejects a poalim-transfer-orders row without its order number', () => {
+    const { orderNumber: _omitted, ...row } = TRANSFER_ORDER;
+    expect(() => validatePayload('poalim-transfer-orders', { transfersStatus: [row] })).toThrow(
+      PayloadValidationError,
+    );
+  });
+
   it('accepts a minimal poalim-securities-info payload', () => {
     const result = validatePayload('poalim-securities-info', {
       View: { Meta: { '-AsOfDate': '2024-01-15T10:00:00.000+02:00', Security: [] } },
