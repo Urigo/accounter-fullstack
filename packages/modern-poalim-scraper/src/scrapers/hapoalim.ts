@@ -10,6 +10,7 @@ import {
   fetchPoalimXSRFGetWithinPage,
   fetchPoalimXSRFWithinPage,
   MytradeSessionTimeoutError,
+  type MytradeSession,
 } from '../utils/fetch.js';
 import { openScraperTab } from '../utils/playwright-browser.js';
 import {
@@ -85,6 +86,9 @@ type ForeignTransactionsSchema<T extends boolean> = T extends true
   : T extends false
     ? HapoalimForeignTransactionsPersonal
     : never;
+
+/** One call on a mytrade session, from the tab that holds it. */
+type MytradeCall = <TResult>(url: string, method: 'GET' | 'POST') => Promise<TResult | null>;
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 declare namespace window {
@@ -417,52 +421,65 @@ export async function hapoalim(
     `${String(date.getDate()).padStart(2, '0')}${String(date.getMonth() + 1).padStart(2, '0')}${date.getFullYear()}`;
 
   /**
-   * Runs a "mytrade" API call from a short-lived sibling tab.
+   * Opens a sibling tab on the "mytrade" SPA, runs `work` with a `call` that fetches from that tab
+   * on its session, and closes the tab when `work` settles, whichever way.
    *
-   * That API is only served to callers running on the mytrade SPA's own page, and
-   * the session key it wants is minted server-side when the SPA boots — so the tab
-   * has to load the SPA and the key has to be listened for before navigating (see
-   * captureMytradeSession). Both securities endpoints need this, so it lives here.
+   * That API is only served to callers running on the mytrade SPA's own page, and the session key
+   * it wants is minted server-side when the SPA boots — so the tab has to load the SPA and the key
+   * has to be listened for before navigating (see captureMytradeSession). Booting costs a tab and
+   * a page load, so a caller that makes many calls makes them all inside one `work`.
+   *
+   * Only the boot is retried, in a fresh tab, and only when the SPA made no API call in time. A
+   * failure inside `work` is never retried.
    */
-  async function fetchFromMytrade<TResult>(
-    url: string,
-    method: 'GET' | 'POST',
-  ): Promise<TResult | null> {
+  async function withMytradeSession<T>(work: (call: MytradeCall) => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       // A tab of the logged-in context, so it shares the session cookies. `openScraperTab` returns
       // it with its user-agent override sent, so the SPA's first request is not headless.
       const tradePage = await openScraperTab(page.context());
       try {
-        // The listener is attached before navigating. The real signal that the SPA is up is the
-        // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
-        // Both start together, so neither can reject unobserved if the other fails first.
-        const [mytradeSession] = await Promise.all([
-          captureMytradeSession(tradePage),
-          // Same origin as every other call; only the REST context is dropped, since the
-          // SPA is served from the site root rather than under it.
-          tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
-            waitUntil: 'domcontentloaded',
-            timeout: GOTO_TIMEOUT_MS,
-          }),
-        ]);
-        return await fetchPoalimMytradeWithinPage<TResult>(tradePage, url, mytradeSession, method);
-      } catch (error) {
-        if (!(error instanceof MytradeSessionTimeoutError)) throw error;
-        // Where the tab ended up tells a slow SPA from a redirect (to a login page, say).
-        const location = describeTabLocation(tradePage);
-        if (attempt >= MYTRADE_BOOT_ATTEMPTS) {
-          throw new MytradeSessionTimeoutError(
-            `${error.message} Tried ${attempt} tabs; the last one was at ${location}.`,
-            { cause: error },
+        let mytradeSession: MytradeSession;
+        try {
+          // The listener is attached before navigating. The real signal that the SPA is up is the
+          // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
+          // Both start together, so neither can reject unobserved if the other fails first.
+          [mytradeSession] = await Promise.all([
+            captureMytradeSession(tradePage),
+            // Same origin as every other call; only the REST context is dropped, since the
+            // SPA is served from the site root rather than under it.
+            tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
+              waitUntil: 'domcontentloaded',
+              timeout: GOTO_TIMEOUT_MS,
+            }),
+          ]);
+        } catch (error) {
+          if (!(error instanceof MytradeSessionTimeoutError)) throw error;
+          // Where the tab ended up tells a slow SPA from a redirect (to a login page, say).
+          const location = describeTabLocation(tradePage);
+          if (attempt >= MYTRADE_BOOT_ATTEMPTS) {
+            throw new MytradeSessionTimeoutError(
+              `${error.message} Tried ${attempt} tabs; the last one was at ${location}.`,
+              { cause: error },
+            );
+          }
+          console.warn(
+            `The mytrade SPA made no API call in time (tab at ${location}); trying a fresh tab.`,
           );
+          continue;
         }
-        console.warn(
-          `The mytrade SPA made no API call in time (tab at ${location}); trying a fresh tab.`,
+        const session = mytradeSession;
+        return await work(<TResult>(url: string, method: 'GET' | 'POST') =>
+          fetchPoalimMytradeWithinPage<TResult>(tradePage, url, session, method),
         );
       } finally {
         await tradePage.close();
       }
     }
+  }
+
+  /** Runs one "mytrade" API call from a short-lived sibling tab of its own. */
+  function fetchFromMytrade<TResult>(url: string, method: 'GET' | 'POST'): Promise<TResult | null> {
+    return withMytradeSession(call => call<TResult>(url, method));
   }
 
   /**
