@@ -130,15 +130,29 @@ split.
 
 ### 6. Splits: from the execution records, effective on the booking date
 
+- **Which basis:** the bank's own `is_foreign` flag on the security's reference row decides whether
+  a Poalim key follows the Tel Aviv or the foreign rules below. The issuer's country is not used: a
+  dual listing would land under the wrong rules. A key with no reference row is of unknown market
+  (below).
 - **Tel Aviv:** the stored price is the real price on both sides of a split, so the bank's history
   needs no adjustment. The booking lag below still does: between the day a split takes effect and
   the day the bank books it, the price is already post-split while the quantity derived from
   executions is not. For a Tel Aviv split, find the effective day E in the 14 days before the
   booking as the one day-over-day change of the close closest to 1 ÷ the ratio, and within 10% of
-  it. Prices dated from E up to the booking are multiplied by the ratio. If no such day is found,
-  values on those 14 days are unconfirmed.
+  it. Each split is searched in its own window only, and a change counts only when the close it is
+  measured from is at most 7 calendar days earlier and no more than 28 days before the booking. A
+  tie, or a drop on the booking day itself, gives no E. Every real price dated from E up to the
+  booking is multiplied by the ratio. If no E is found, prices and values on those 14 days are
+  unconfirmed.
 - **Foreign:** after a split, a stored `HISTORY` price is either on the bank's **split-adjusted
-  basis** (the real price divided by the ratio) or real. `LAST_KNOWN` prices are always real.
+  basis** (the real price divided by the ratio) or real. `LAST_KNOWN` prices are always real. For a
+  split matched to a restatement (below), E is the day after the restatement's `last_changed_date`,
+  for the first split of a matched run only; the later splits of a run have no E. A `LAST_KNOWN`
+  price dated from E up to the booking is multiplied by the ratio. With no E, a `LAST_KNOWN` price
+  dated in the 14 days before the booking is unconfirmed.
+- **Unknown market:** a key with no reference row, or no `is_foreign` flag. Its splits are still
+  detected, but no price is multiplied. Every price dated before a booking, and every value taken at
+  one, is unconfirmed. From the booking on, prices are post-split.
 - **Matching splits to restatements.** Take the security's splits in booking order and its
   restatements in detection order. Each restatement matches a contiguous run of the earliest
   unmatched splits, all booked after its `last_changed_date`, whose ratios multiply to within 2% of
@@ -160,11 +174,13 @@ split.
   - **S matched no restatement, and some `HISTORY` price of the security was written on or after
     B:** a scrape after the booking saw the bank's history without restating anything, so the bank
     had rewritten for S before it. This doesn't hold, and S is unconfirmed, when a restatement that
-    matched nothing and looks like a split was detected on or after B. A price is adjusted for S if
-    it was written on or after B, or was written under no restatement.
+    matched nothing and looks like a split was detected on or after B, or when S's ratio is not
+    validated (see where a split is known from). A price is adjusted for S if it was written on or
+    after B, or was written under no restatement.
   - **A restatement that matched nothing** and changed prices by more than 10% may be a split the
     execution records don't show as one, such as a 3-for-2. Every `HISTORY` price dated on or before
-    its `last_changed_date` is unconfirmed until it is understood.
+    its `last_changed_date` is unconfirmed until it is understood. This holds for every security,
+    Tel Aviv and unknown market included, with or without a detected split.
 - **Otherwise S is unconfirmed:** the price is not multiplied, and the read side says the split's
   adjustment is unconfirmed. The next scrape usually settles it.
 - **The real price on a date** is the stored price multiplied by the ratio of every split booked
@@ -174,20 +190,38 @@ split.
   The ratio is (held + new) ÷ held, where held is the units on the split's record date. Units bought
   or sold between the split and its booking are on the post-split basis, so the units held at the
   booking may not give a whole multiple. Then try the units held before each change in the 14 days
-  before the booking, latest first, and take the first that does. A split found that way is used,
-  but values between that change and the booking are unconfirmed rather than exact.
+  before the booking, latest first, and take the first that does.
+  - **A trade in those 14 days makes the ratio uncertain,** even when it comes out whole. Values
+    from the earliest such trade up to the booking are unconfirmed. The ratio itself counts as
+    validated only by a Tel Aviv E found for it, by a restatement it matches, or by an account with
+    no trade in those 14 days that reads the same ratio, every account agreeing. Otherwise the split
+    is unresolved.
+  - **An unresolved split:** a booking that looks like a split but gives no whole multiple (a
+    3-for-2, a bonus issue), accounts that disagree on the ratio, one account booking twice within
+    30 days, or a ratio nothing validates. It is not applied, and nothing about it is confirmed: for
+    a Tel Aviv security, prices in the 14 days before the booking are unconfirmed; for a foreign or
+    unknown-market one, every price before the booking is; and every value at a date before an
+    account's booking is.
+  - **A split under another key of the same business,** such as a dual listing, makes values that
+    use a price from a different key unconfirmed before that booking, as for a key of unknown
+    market.
 - **Effective date: the date the bank booked it,** a few days after the split took effect. That is
   deliberate. The quantity derived from executions also changes only on the booking date, so between
   the two dates the pre-split quantity meets a price multiplied back to the pre-split basis: for a
   foreign security by the restatement rules above, for a Tel Aviv one from its effective day. The
   value comes out exact unless units changed in between (see where a split is known from). Only the
   per-unit price shown is off for those few days.
+- **The read side** reports, per market value, whether every account's share of it is confirmed
+  (`splitAdjustmentConfirmed`). An unconfirmed value is an acceptable answer; a value marked
+  confirmed that is wrong is not, so every doubtful case above falls to unconfirmed.
 - **Rejected:**
   - detecting splits from the price series: the bank leaves no marker, only side effects too
     unreliable to trust. Finding the effective day of a split already known from its booking is a
     narrower search, in a 14-day window for a known ratio;
   - a table of splits entered by hand: it would always lag, and the bank already records every split
-    that matters, because it only matters for a held security.
+    that matters, because it only matters for a held security;
+  - accepting ratios that are not whole multiples: a bonus issue or a transfer at price 0 would be
+    read as a split. Such bookings are unresolved, so nothing is confirmed across them.
 - The same detection fixes cost basis: today an unpaired transfer in gets an unknown cost, when a
   split should spread the existing cost over the new units. That is a separate change, sharing the
   same helper.
