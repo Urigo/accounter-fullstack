@@ -13,8 +13,12 @@ import { securityBankBalancesResolvers } from '../security-bank-balances.resolve
 // Made-up values only, never taken from a real bank response.
 const OWNER_ID = 'owner';
 const FUND = 'business-fund';
-const MAIN = { bankNumber: 12, branchNumber: 615, accountNumber: 100_000 };
-const KIDS = { bankNumber: 12, branchNumber: 615, accountNumber: 200_000 };
+const MAIN = { bankNumber: 12, branchNumber: 999, accountNumber: 900_001 };
+const KIDS = { bankNumber: 12, branchNumber: 998, accountNumber: 900_002 };
+/** Scraped, but its latest scrape did not list the fund the account traded in. */
+const SOLD = { bankNumber: 12, branchNumber: 999, accountNumber: 900_003 };
+/** Traded in, never scraped. */
+const UNSCRAPED = { bankNumber: 12, branchNumber: 999, accountNumber: 900_004 };
 
 const date = (value: string) => value as TimelessDateString;
 
@@ -42,17 +46,30 @@ function row(overrides: Partial<LatestBankBalanceRow> = {}): LatestBankBalanceRo
 
 const rows = [
   row(),
-  row({ account_number: KIDS.accountNumber, units: '3', morning_units: '3', currency_code: 'ZZZ' }),
+  row({
+    branch_number: KIDS.branchNumber,
+    account_number: KIDS.accountNumber,
+    units: '3',
+    morning_units: '3',
+    currency_code: 'ZZZ',
+  }),
 ];
 
-const execution = (id: string, accountNumber: number, nv: string) =>
+const execution = (
+  id: string,
+  account: typeof MAIN,
+  nv: string,
+  tradeType = 'קניה',
+  tradeDate = '2026-01-05',
+) =>
   ({
     id,
-    bank_number: 12,
-    branch_number: 615,
-    account_number: accountNumber,
-    trade_date: '2026-01-05',
-    trade_type: 'קניה',
+    owner_id: OWNER_ID,
+    bank_number: account.bankNumber,
+    branch_number: account.branchNumber,
+    account_number: account.accountNumber,
+    trade_date: tradeDate,
+    trade_type: tradeType,
     nv,
     net_value_trade_currency: '-1000.00',
     trade_currency: 'דולר ארה"ב',
@@ -71,7 +88,13 @@ function position(
     historyStartDate: null,
     lastExecutionDate: null,
     // The kids' account is missing an execution: the bank holds 3 there, the executions 2.
-    executions: [execution('main-buy', MAIN.accountNumber, '10'), execution('kids-buy', KIDS.accountNumber, '2')],
+    executions: [
+      execution('main-buy', MAIN, '10'),
+      execution('kids-buy', KIDS, '2'),
+      execution('sold-buy', SOLD, '7'),
+      execution('sold-sell', SOLD, '7', 'מכירה', '2026-03-01'),
+      execution('unscraped-buy', UNSCRAPED, '1'),
+    ],
     includesAccount,
   };
 }
@@ -87,12 +110,13 @@ const injector = {
           new Map([
             [ownedAccountKey(OWNER_ID, MAIN), date('2026-03-10')],
             [ownedAccountKey(OWNER_ID, KIDS), date('2026-03-10')],
+            [ownedAccountKey(OWNER_ID, SOLD), date('2026-03-10')],
           ]),
       };
     }
     if (token === ForeignSecuritiesProvider) {
       return {
-        getFinancialAccountIdsByTuple: async () => new Map([['12-615-100000', 'account-main']]),
+        getFinancialAccountIdsByTuple: async () => new Map([['12-999-900001', 'account-main']]),
       };
     }
     throw new Error(`Unexpected provider token: ${String(token)}`);
@@ -127,10 +151,22 @@ describe('SecurityPosition.bankBalances', () => {
         balance.financialAccountId,
       ]),
     ).toEqual([
-      [MAIN.accountNumber, 10, 10, true, 'account-main'],
       [KIDS.accountNumber, 3, 2, false, null],
+      [MAIN.accountNumber, 10, 10, true, 'account-main'],
+      [SOLD.accountNumber, 0, 0, true, null],
     ]);
-    expect(new Set(balances.map(balance => balance.id)).size).toBe(2);
+    expect(new Set(balances.map(balance => balance.id)).size).toBe(3);
+  });
+
+  it('reports a scraped account the security was traded in but not listed in as held at zero', async () => {
+    const balances = await positionFields.bankBalances(position(), {}, { injector });
+    const sold = balances.find(balance => balance.account.accountNumber === SOLD.accountNumber);
+
+    expect(sold).toMatchObject({ listed: false, units: 0, asOfDate: '2026-03-10' });
+    // Traded in, but never scraped: the bank said nothing about it.
+    expect(balances.some(balance => balance.account.accountNumber === UNSCRAPED.accountNumber)).toBe(
+      false,
+    );
   });
 
   it('keeps only the account the position was narrowed to', async () => {
@@ -155,7 +191,7 @@ describe('SecurityPosition.bankBalances', () => {
   });
 
   it('is empty, and the overall match null, when the bank reported nothing', async () => {
-    const other = { ...position(), id: 'business-other' };
+    const other = { ...position(), id: 'business-other', executions: [] };
     expect(await positionFields.bankBalances(other, {}, { injector })).toEqual([]);
     expect(await positionFields.bankUnitsMatch(other, {}, { injector })).toBeNull();
   });
@@ -163,7 +199,7 @@ describe('SecurityPosition.bankBalances', () => {
 
 describe('SecurityBankBalance amounts', () => {
   it('reports a value in a known currency, and null for an unknown one', async () => {
-    const [main, kids] = await positionFields.bankBalances(position(), {}, { injector });
+    const [kids, main] = await positionFields.bankBalances(position(), {}, { injector });
 
     expect(await balanceFields.value(main, {}, { injector })).toMatchObject({
       raw: 1000,

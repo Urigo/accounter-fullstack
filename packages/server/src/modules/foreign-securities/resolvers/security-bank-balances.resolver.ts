@@ -2,10 +2,12 @@ import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { formatCurrency, formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
+import type { AccountTuple } from '../helpers/match-security-executions.helper.js';
 import { accountTupleKey, filterExecutionsByAccount } from '../helpers/security-account.helper.js';
 import {
   allBankUnitsMatch,
   buildBankBalanceSnapshots,
+  ownedAccountKey,
   reconcileBankBalance,
 } from '../helpers/security-bank-balance.helper.js';
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
@@ -38,13 +40,30 @@ export function bankBalancesOf(
   return balances;
 }
 
+/** The accounts the position's executions were traded in, one entry per account. */
+function tradedAccounts(position: SecurityPositionWithIdProto) {
+  const accounts = new Map<string, { ownerId: string; account: AccountTuple }>();
+  for (const execution of position.executions) {
+    const account: AccountTuple = {
+      bankNumber: execution.bank_number,
+      branchNumber: execution.branch_number,
+      accountNumber: execution.account_number,
+    };
+    accounts.set(ownedAccountKey(execution.owner_id, account), {
+      ownerId: execution.owner_id,
+      account,
+    });
+  }
+  return [...accounts.values()];
+}
+
 async function computeBankBalances(
   position: SecurityPositionWithIdProto,
   injector: Injector,
 ): Promise<SecurityBankBalanceProto[]> {
   const bankBalancesProvider = injector.get(SecurityBankBalancesProvider);
   const rows = await bankBalancesProvider.latestBalancesByBusinessIdLoader.load(position.id);
-  if (rows.length === 0) {
+  if (rows.length === 0 && position.executions.length === 0) {
     return [];
   }
 
@@ -53,7 +72,7 @@ async function computeBankBalances(
     injector.get(ForeignSecuritiesProvider).getFinancialAccountIdsByTuple(),
   ]);
 
-  return buildBankBalanceSnapshots(rows, accountLatestDates)
+  return buildBankBalanceSnapshots(rows, accountLatestDates, tradedAccounts(position))
     .filter(snapshot => position.includesAccount(snapshot.account))
     .map(snapshot => {
       const accountKey = accountTupleKey(snapshot.account);

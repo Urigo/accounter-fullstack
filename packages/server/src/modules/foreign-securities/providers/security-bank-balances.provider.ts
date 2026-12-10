@@ -65,7 +65,7 @@ const getLatestBankBalancesByBusinessIds = sql<IGetLatestBankBalancesByBusinessI
   WHERE ranked.day_rank = 1;
 `;
 
-/** Each account's latest scraped day, across every holding it had. */
+/** Each account's latest recorded scrape day, including scrapes that listed no holding. */
 const getSecurityBalanceAccountLatestDates = sql<IGetSecurityBalanceAccountLatestDatesQuery>`
   SELECT
     owner_id,
@@ -73,7 +73,7 @@ const getSecurityBalanceAccountLatestDates = sql<IGetSecurityBalanceAccountLates
     branch_number,
     account_number,
     max(as_of_date) AS latest_as_of_date
-  FROM accounter_schema.poalim_security_balances
+  FROM accounter_schema.poalim_security_balance_scrapes
   GROUP BY owner_id, bank_number, branch_number, account_number;
 `;
 
@@ -85,6 +85,7 @@ export type LatestBankBalanceRow = IGetLatestBankBalancesByBusinessIdsResult;
  */
 @Injectable({
   scope: Scope.Operation,
+  global: true,
 })
 export class SecurityBankBalancesProvider {
   constructor(private db: TenantAwareDBClient) {}
@@ -115,7 +116,10 @@ export class SecurityBankBalancesProvider {
 
   private accountLatestDatesPromise: Promise<Map<string, TimelessDateString>> | null = null;
 
-  /** Each account's latest scraped day, keyed by `ownedAccountKey`. Cached per request. */
+  /**
+   * Each account's latest recorded scrape day, keyed by `ownedAccountKey`, also when that scrape
+   * listed nothing. Cached per request.
+   */
   public getAccountLatestDates(): Promise<Map<string, TimelessDateString>> {
     this.accountLatestDatesPromise ??= getSecurityBalanceAccountLatestDates
       .run(undefined, this.db)
