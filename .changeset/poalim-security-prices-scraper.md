@@ -2,11 +2,17 @@
 '@accounter/modern-poalim-scraper': minor
 ---
 
-Hapoalim: `getSecurityPrices(targets, { toDate })` fetches the market prices of securities from the
-mytrade market data API: each target's daily history from its `fromDate` (`market/history`), and the
+Hapoalim securities: security prices, and two-tier validation of the mytrade responses. This entry
+covers all four parts the change was split into: #5559 (two-tier validation), #5560 (two-tier
+`getSecuritiesInfo`), #5561 (one mytrade session for several calls) and #5541 (security prices).
+The `@accounter/scraper-app` side of #5560 has its own entry.
+
+`getSecurityPrices(targets, { toDate })` fetches the market prices of securities from the mytrade
+market data API: each target's daily history from its `fromDate` (`market/history`), and the
 latest known price of all of them in batches (`market/table/page`). Every call runs on one mytrade
 tab and session, one at a time, and each response comes back in its own `{ data, isValid, errors }`,
-so a failure on one security does not hide the others.
+so a failure on one security does not hide the others. The other mytrade getters work as before,
+one session per call, on the same session code.
 
 `getSecuritiesInfo` now types `View.Account` and the account's holdings
 (`View.Account.AccountPosition.Balance[]`).
@@ -17,7 +23,9 @@ never boots, so callers can tell them apart.
 
 `getSecurityPrices` and `getSecuritiesInfo` validate in two tiers. `isValid` and `errors` report
 every difference from a strict schema that models every field the bank sends, including every field
-of a holding and of a `View.Meta` security, as readable `path: message` lines. `data` is returned
+of a holding and of a `View.Meta` security, as readable `path: message` lines. The same issue on
+several list items is one line naming their indices and a count (`Entry[0,7].NewField: … (×2)`),
+and the list is cut at 50 lines, the last saying how many more there were. `data` is returned
 whenever the fields callers use are intact, even when `isValid` is false, so a response that only
 gained a field, or changed one that is not used, keeps its data.
 
