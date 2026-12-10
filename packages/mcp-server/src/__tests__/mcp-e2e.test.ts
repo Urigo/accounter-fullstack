@@ -178,7 +178,7 @@ function upstreamData(query: string, authorization?: string): unknown {
             exchange: 'NASDAQ',
             currencyCode: 'USD',
             isEtf: false,
-            identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '1177423' }],
+            identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '1100001' }],
           },
           position: {
             quantity: 400,

@@ -34,7 +34,8 @@ Steps performed (transactional recommended for tests):
 2. Ensure financial entity for Admin Business.
 3. Ensure authority businesses (VAT, Tax, Social Security).
 4. Ensure general & cross-year tax categories.
-5. Upsert `user_context` with defaults (local currency ILS).
+5. Set the admin context on the admin business's `businesses_admin` row, with defaults (local
+   currency ILS), unless it already has one.
 
 Idempotency: All helpers perform `SELECT` checks before `INSERT` or rely on
 `ON CONFLICT DO NOTHING`.
@@ -83,7 +84,7 @@ Deferred: `clearData()` utility (not critical due to transaction isolation strat
 Avoids full GraphQL application boot:
 
 - Instantiates only needed providers.
-- Builds `adminContext` from DB (`user_context` + entities) rather than env.
+- Builds `adminContext` from DB (`businesses_admin` + entities) rather than env.
 - Supports exchange rate mocking via `mockExchangeRate` injection.
 
 Usage Pattern:

@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import cardLinks from '../actions/2026-12-14T12-00-00.charges-missing-info-card-links.js';
+import cardLinks from '../actions/2026-12-15T12-00-00.charges-missing-info-card-links.js';
 import { MIGRATIONS } from '../run-pg-migrations.js';
 
-/** The migration `2026-12-14T12-00-00.charges-missing-info-card-links` copies its body from. */
-const REBUILT_FROM = '2026-12-13T12-00-00.documents-allocation-status-function.sql';
+/** The migration `2026-12-15T12-00-00.charges-missing-info-card-links` copies its body from. */
+const REBUILT_FROM = '2026-12-14T12-00-00.admin-context-on-businesses-admin.sql';
 
 const ACTIONS_DIR = new URL('../actions/', import.meta.url);
 

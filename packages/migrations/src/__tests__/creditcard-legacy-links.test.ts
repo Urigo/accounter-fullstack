@@ -1,6 +1,7 @@
 import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
+import { ADMIN_CONTEXT_COLUMNS } from '../actions/2026-12-14T12-00-00.admin-context-on-businesses-admin.js';
 import legacyLinks, {
   CREDITCARD_LEGACY_LINKS_TABLES,
 } from '../actions/2026-11-19T13-00-00.creditcard-legacy-links.js';
@@ -12,12 +13,12 @@ import { MIGRATIONS } from '../run-pg-migrations.js';
 
 /** Every table the migration lifts FORCE RLS on, and must restore it on */
 const RLS_TABLES = [
+  'businesses_admin',
   'businesses_securities',
   'creditcard_statement_links',
   'documents',
   'financial_accounts',
   'transactions',
-  'user_context',
 ];
 
 const TEST_DB_NAME = `accounter_migration_test_cc_legacy_links_${Date.now()}`;
@@ -218,29 +219,23 @@ describe('credit card legacy links migration', () => {
           )
         `);
       }
-      // the issuer is one of the owner's wallets; the other required columns get a filler id
-      const requiredColumns = await connection.anyFirst(
-        sql.type(z.object({ column_name: z.string() }))`
-          SELECT column_name::text
-          FROM information_schema.columns
-          WHERE table_schema = 'accounter_schema'
-            AND table_name = 'user_context'
-            AND is_nullable = 'NO'
-            AND column_default IS NULL
-            AND data_type = 'uuid'
-            AND column_name <> 'owner_id'
-        `,
+      // the issuer is one of the owner's wallets. The admin context lives on businesses_admin,
+      // whose required settings are all set or all empty: they get a filler (FKs are skipped)
+      const requiredColumns = ADMIN_CONTEXT_COLUMNS.filter(column => column.required).map(
+        column => column.name,
       );
       for (const ownerId of [OWNER_ID, OTHER_OWNER_ID]) {
         await connection.query(sql.unsafe`
-          INSERT INTO accounter_schema.user_context (
-            owner_id, isracard_business_id, ${sql.join(
+          INSERT INTO accounter_schema.businesses_admin (
+            id, owner_id, isracard_business_id, ${sql.join(
               requiredColumns.map(column => sql.identifier([column])),
               sql.fragment`, `,
             )}
           ) VALUES (
-            ${ownerId}, ${ISSUER_ID}, ${sql.join(
-              requiredColumns.map(() => sql.fragment`${nextId()}`),
+            ${ownerId}, ${ownerId}, ${ISSUER_ID}, ${sql.join(
+              requiredColumns.map(column =>
+                column === 'locality' ? sql.fragment`'ISR'` : sql.fragment`${nextId()}`,
+              ),
               sql.fragment`, `,
             )}
           )

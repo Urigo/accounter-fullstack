@@ -3,8 +3,9 @@ import { type MigrationExecutor } from '../pg-migrator.js';
 /**
  * Card debits linked to their card statements, in `charges_missing_info`.
  *
- * `charges_missing_info` is recreated as `2026-12-13T12-00-00.documents-allocation-status-function`
- * left it, with two additions that mirror the server's charge type and ledger:
+ * `charges_missing_info` is recreated as `2026-12-14T12-00-00.admin-context-on-businesses-admin`
+ * left it (reading the admin context from `businesses_admin`), with two additions that mirror the
+ * server's charge type and ledger:
  *
  * - A charge that holds a bank transaction with a stored link in `creditcard_statement_links` (of
  *   the charge's own owner) is a card debit (`CREDITCARD_BANK`), next to the card-issuer rule. This
@@ -14,20 +15,20 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   tax category: the ledger books it against the linked card accounts. Its counterparty (the
  *   debit's business) is still required.
  *
- * Rebuilt from: `2026-12-13T12-00-00.documents-allocation-status-function`, the newest definition
- * of charges_missing_info when this was written. Everything else in the function is copied from
- * it unchanged. This migration runs after it and replaces the whole function, so a newer
- * replacement of charges_missing_info that lands on main before this one would be silently
- * undone: before merging, re-diff this body against main's newest definition and rebuild it from
- * that one if the function changed. The conflict check cannot tie the allow below to one base
- * migration, so the reason names it, and `__tests__/charges-missing-info-card-links.test.ts` fails
- * when another definition of the function runs between that one and this.
+ * Rebuilt from: `2026-12-14T12-00-00.admin-context-on-businesses-admin`, the newest definition of
+ * charges_missing_info when this was written. Everything else in the function is copied from it
+ * unchanged. This migration runs after it and replaces the whole function, so a newer replacement
+ * of charges_missing_info that lands on main before this one would be silently undone: before
+ * merging, re-diff this body against main's newest definition and rebuild it from that one if the
+ * function changed. The conflict check cannot tie the allow below to one base migration, so the
+ * reason names it, and `__tests__/charges-missing-info-card-links.test.ts` fails when another
+ * definition of the function runs between that one and this.
  *
- * This replaces the 2026-12-13 definition of charges_missing_info on purpose:
- * migration-conflict-allow: accounter_schema.charges_missing_info because it is rebuilt from 2026-12-13T12-00-00.documents-allocation-status-function only, adding the card link rules
+ * This replaces the 2026-12-14 definition of charges_missing_info on purpose:
+ * migration-conflict-allow: accounter_schema.charges_missing_info because it is rebuilt from 2026-12-14T12-00-00.admin-context-on-businesses-admin only, adding the card link rules
  */
 export default {
-  name: '2026-12-14T12-00-00.charges-missing-info-card-links.sql',
+  name: '2026-12-15T12-00-00.charges-missing-info-card-links.sql',
   run: ({ sql }) => sql`
     CREATE OR REPLACE FUNCTION accounter_schema.charges_missing_info(
       charge_ids UUID[],
@@ -253,7 +254,8 @@ export default {
           CASE WHEN NOT r.tax_category_is_fine THEN 'TAX_CATEGORY' END
         ]::TEXT[], NULL) AS missing_info
       FROM mi_charges c
-      JOIN accounter_schema.user_context uc ON uc.owner_id = c.owner_id
+      JOIN accounter_schema.businesses_admin ac
+        ON ac.id = c.owner_id AND ac.default_tax_category_id IS NOT NULL
       LEFT JOIN mi_transactions tx ON tx.charge_id = c.id
       LEFT JOIN mi_businesses mb ON mb.charge_id = c.id
       LEFT JOIN mi_executions mx ON mx.charge_id = c.id
@@ -324,31 +326,31 @@ export default {
       CROSS JOIN LATERAL (
         SELECT COALESCE(c.type, CASE
           WHEN trip.charge_id IS NOT NULL THEN 'BUSINESS_TRIP'
-          WHEN uc.bank_deposit_business_id IS NOT NULL
-            AND (biz.main_business_id = uc.bank_deposit_business_id
-                 OR uc.bank_deposit_business_id = ANY (cand.all_business_ids)) THEN 'BANK_DEPOSIT'
+          WHEN ac.bank_deposit_business_id IS NOT NULL
+            AND (biz.main_business_id = ac.bank_deposit_business_id
+                 OR ac.bank_deposit_business_id = ANY (cand.all_business_ids)) THEN 'BANK_DEPOSIT'
           WHEN biz.main_business_id = ANY (cand.security_ids)
             OR cand.all_business_ids && cand.security_ids
-            OR lower(uc.securities_context ->> 'foreignSecuritiesBusinessId')
+            OR lower(ac.securities_context ->> 'foreignSecuritiesBusinessId')
               = ANY ((cand.all_business_ids || biz.main_business_id)::TEXT[])
             THEN 'FOREIGN_SECURITIES'
           WHEN COALESCE(tx.accounts_count, 0) > 1 THEN 'INTERNAL'
           WHEN cand.all_business_ids && (
-            ARRAY[uc.dividend_withholding_tax_business_id] || dividend_payment_business_ids
+            ARRAY[ac.dividend_withholding_tax_business_id] || dividend_payment_business_ids
           ) THEN 'DIVIDEND'
-          WHEN biz.main_business_id = uc.vat_business_id THEN 'VAT'
+          WHEN biz.main_business_id = ac.vat_business_id THEN 'VAT'
           WHEN biz.main_business_id = ANY (ARRAY[
-            uc.isracard_business_id,
-            uc.amex_business_id,
-            uc.cal_business_id,
-            uc.otsar_hahayal_credit_card_business_id
+            ac.isracard_business_id,
+            ac.amex_business_id,
+            ac.cal_business_id,
+            ac.otsar_hahayal_credit_card_business_id
           ])
             -- a card debit linked to its card statement(s), whatever its counterparty
             OR card_link.charge_id IS NOT NULL
             THEN 'CREDITCARD_BANK'
           ELSE 'COMMON'
         END::accounter_schema.charge_type) AS charge_type,
-        COALESCE(tc.tax_category_id = uc.general_fee_tax_category_id, FALSE) AS is_general_fees
+        COALESCE(tc.tax_category_id = ac.general_fee_tax_category_id, FALSE) AS is_general_fees
         OFFSET 0
       ) ct
       CROSS JOIN LATERAL (
@@ -421,7 +423,7 @@ export default {
               AND (
                 c.optional_vat IS TRUE
                 OR (b.id IS NOT NULL AND (
-                  b.country IS DISTINCT FROM uc.locality
+                  b.country IS DISTINCT FROM ac.locality
                   OR b.exempt_dealer IS TRUE
                   OR b.optional_vat IS TRUE
                 ))

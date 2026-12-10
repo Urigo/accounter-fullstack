@@ -1,5 +1,6 @@
 export type * from './__generated__/types.js';
 export type { Json, pcn874_record_type } from './__generated__/businesses.types.js';
+export type { currency } from './__generated__/tax-categories.types.js';
 export type * from './__generated__/businesses.types.js';
 export type * from './__generated__/businesses-usage.types.js';
 export type * from './__generated__/entity-ensure.types.js';

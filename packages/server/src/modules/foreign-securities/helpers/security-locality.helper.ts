@@ -16,7 +16,7 @@ const asCountryCode = (value: string | null | undefined): string | null => {
  * still a local fund. Falls back to the ISIN's country prefix when the issuer country is missing.
  * Null when neither is readable — unknown is not the same as foreign.
  *
- * `locality` is the tenant's own country as stored (`user_context.locality`, alpha-3).
+ * `locality` is the tenant's own country as stored (`businesses_admin.locality`, alpha-3).
  */
 export function getSecurityLocality(
   security: { issuer_country_code?: string | null; isin?: string | null },
