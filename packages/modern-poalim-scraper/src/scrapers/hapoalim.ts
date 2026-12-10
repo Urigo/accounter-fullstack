@@ -51,7 +51,8 @@ import {
   type HapoalimForeignTransferOrders,
 } from '../zod-schemas/hapoalim-foreign-transfer-orders-schema.js';
 import {
-  HapoalimILSTransactionsSchema,
+  HapoalimILSTransactionsCoreSchema,
+  HapoalimILSTransactionsStrictSchema,
   type HapoalimILSTransactions,
 } from '../zod-schemas/hapoalim-ils-checking-transactions-schema.js';
 import { MARKET_TABLE_FIELDS } from '../zod-schemas/hapoalim-market-table-schema.js';
@@ -114,6 +115,15 @@ export type HapoalimResult<T> = {
   isValid: boolean | null;
   errors?: string[] | null;
 };
+
+/** The message for the REST API's "unreachable" error body. */
+const UNREACHABLE_MESSAGE = 'Data seems unreachable. Is the account active?';
+
+/** Whether a REST response is the bank's "unreachable" error body (messageCode 0, severity E). */
+function isUnreachableBody(data: unknown): boolean {
+  const record = data as Record<string, unknown> | null;
+  return record?.['messageCode'] === 0 && record['severity'] === 'E';
+}
 
 /** One call on a mytrade session, from the tab that holds it. */
 type MytradeCall = <TResult>(url: string, method: 'GET' | 'POST') => Promise<TResult | null>;
@@ -553,15 +563,16 @@ export async function hapoalim(
       }
       return validateTwoTier(data, HapoalimAccountDataStrictSchema, HapoalimAccountDataCoreSchema);
     },
+    /**
+     * The ILS current account statement. Validated in two tiers (see `HapoalimResult`): the whole
+     * statement is one unit, so a transaction the core cannot read costs the statement, never just
+     * that row.
+     */
     getILSTransactions: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimILSTransactions | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimILSTransactions>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const ILSCheckingTransactionsUrl = `${apiSiteUrl}/current-account/transactions?accountId=${fullAccountNumber}&numItemsPerPage=200&retrievalEndDate=${endDateString}&retrievalStartDate=${startDateString}&sortCode=1`;
       const getIlsTransactionsFunction = fetchPoalimXSRFWithinPage<HapoalimILSTransactions>(
@@ -603,12 +614,14 @@ export async function hapoalim(
             isValid: true,
           };
         }
-        const validation = HapoalimILSTransactionsSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
-        };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+        }
+        return validateTwoTier(
+          data,
+          HapoalimILSTransactionsStrictSchema,
+          HapoalimILSTransactionsCoreSchema,
+        );
       }
 
       return { data: await getIlsTransactionsFunction, isValid: null };

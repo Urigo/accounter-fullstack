@@ -889,6 +889,41 @@ describe('hapoalim: data calls', () => {
   });
 });
 
+describe('hapoalim: two-tier REST getters', () => {
+  const login = async (dataResponse: unknown) => {
+    const { page } = fakePage({ dataResponse });
+    const scraper = await hapoalim(page, credentials, {
+      ...business,
+      otpCallback: async () => '1',
+      validateSchema: true,
+    });
+    if (scraper === 'Unknown Error') throw new Error('unexpected');
+    return scraper;
+  };
+
+  it('returns no data for the unreachable error body of the ILS statement, describing it', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    await expect(scraper.getILSTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
+  it('returns no data and readable lines for an ILS statement the core cannot read', async () => {
+    const scraper = await login({ transactions: 'none' });
+
+    const result = await scraper.getILSTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors).toContain(
+      'transactions: Invalid input: expected array, received string',
+    );
+  });
+});
+
 describe('hapoalim: mytrade securities', () => {
   const login = async (fake: ReturnType<typeof fakePage>, options = {}) => {
     const scraper = await hapoalim(fake.page, credentials, {
