@@ -7,12 +7,19 @@ import type {
 } from '@accounter/modern-poalim-scraper';
 import type {
   ApplyOtsarHahayalCreditCardRestatementsMutation,
+  ApplyPoalimSecurityPriceRestatementsMutation,
   OtsarHahayalCreditCardRestatementInput,
+  PoalimSecurityBalancesAccountInput,
+  PoalimSecurityPriceInput,
+  PoalimSecurityPriceRestatementInput,
+  PoalimSecurityPriceTargetsQuery,
   ScraperAccountInput,
   ScraperAccountSource,
   ScraperAccountsSetUpQuery,
   UploadOtsarHahayalCreditCardTransactionsMutation,
   UploadPoalimIlsTransactionsMutation,
+  UploadPoalimSecurityBalancesMutation,
+  UploadPoalimSecurityPricesMutation,
 } from '../gql/index.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
@@ -31,6 +38,7 @@ import type { DecoratedSwiftTransactions, DecoratedTransferOrders } from '../scr
 import {
   amexVars,
   APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
+  APPLY_POALIM_SECURITY_PRICE_RESTATEMENTS,
   calVars,
   discountVars,
   isracardVars,
@@ -42,6 +50,7 @@ import {
   otsarForeignVars,
   otsarIlsVars,
   payoneerVars,
+  POALIM_SECURITY_PRICE_TARGETS,
   poalimDepositTaxEventsVars,
   poalimForeignVars,
   poalimIlsVars,
@@ -68,6 +77,8 @@ import {
   UPLOAD_POALIM_ILS,
   UPLOAD_POALIM_SECURITIES,
   UPLOAD_POALIM_SECURITIES_TRANSACTIONS,
+  UPLOAD_POALIM_SECURITY_BALANCES,
+  UPLOAD_POALIM_SECURITY_PRICES,
   UPLOAD_POALIM_SWIFT,
   UPLOAD_POALIM_TRANSFER_BENEFICIARIES,
   UPLOAD_POALIM_TRANSFER_ORDERS,
@@ -101,6 +112,17 @@ export type PendingRestatement = {
 
 export type { ScraperUploadResult, InsertedTransactionSummary, ChangedTransaction };
 
+export type PoalimSecurityPriceTarget =
+  PoalimSecurityPriceTargetsQuery['poalimSecurityPriceTargets'][number];
+export type PoalimSecurityPriceUploadResult =
+  UploadPoalimSecurityPricesMutation['uploadPoalimSecurityPrices'];
+export type PoalimSecurityPriceRestatement =
+  PoalimSecurityPriceUploadResult['pendingRestatements'][number];
+export type PoalimSecurityPricesApplyResult =
+  ApplyPoalimSecurityPriceRestatementsMutation['applyPoalimSecurityPriceRestatements'];
+export type PoalimSecurityBalancesUploadResult =
+  UploadPoalimSecurityBalancesMutation['uploadPoalimSecurityBalances'];
+
 export function createUploadClient(serverUrl: string, apiKey: string) {
   const gql = new GraphQLClient(serverUrl, {
     headers: { 'X-API-Key': apiKey },
@@ -118,6 +140,23 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
       throw toUploadError(error, key, serverUrl);
     }
     return extractResult(data, key);
+  }
+
+  /** One request whose answer is not a `ScraperUploadResult`; errors become `UploadError`s. */
+  async function call<T, K extends keyof T & string>(
+    doc: string,
+    vars: Record<string, unknown>,
+    key: K,
+  ): Promise<T[K]> {
+    let data: T;
+    try {
+      data = await gql.request<T>(doc, vars);
+    } catch (error) {
+      throw toUploadError(error, key, serverUrl);
+    }
+    const result = data?.[key];
+    if (result == null) throw new Error(`GraphQL response missing field: ${key}`);
+    return result;
   }
 
   return {
@@ -218,6 +257,54 @@ export function createUploadClient(serverUrl: string, apiKey: string) {
         UPLOAD_POALIM_DEPOSIT_TAX_EVENTS,
         poalimDepositTaxEventsVars(payload, bankAccount),
         'uploadPoalimDepositTaxEvents',
+      );
+    },
+
+    /** The securities to fetch market prices for, each with the first day to fetch. */
+    async poalimSecurityPriceTargets(): Promise<PoalimSecurityPriceTarget[]> {
+      return call<PoalimSecurityPriceTargetsQuery, 'poalimSecurityPriceTargets'>(
+        POALIM_SECURITY_PRICE_TARGETS,
+        {},
+        'poalimSecurityPriceTargets',
+      );
+    },
+
+    /**
+     * Differing history closes are not written: the answer lists every open restatement of the
+     * business, for the user to decide on.
+     */
+    async uploadPoalimSecurityPrices(
+      prices: PoalimSecurityPriceInput[],
+    ): Promise<PoalimSecurityPriceUploadResult> {
+      return call<UploadPoalimSecurityPricesMutation, 'uploadPoalimSecurityPrices'>(
+        UPLOAD_POALIM_SECURITY_PRICES,
+        { prices },
+        'uploadPoalimSecurityPrices',
+      );
+    },
+
+    /** All or nothing: a refusal for one security refuses the whole call. */
+    async applyPoalimSecurityPriceRestatements(
+      restatements: PoalimSecurityPriceRestatementInput[],
+    ): Promise<PoalimSecurityPricesApplyResult> {
+      return call<
+        ApplyPoalimSecurityPriceRestatementsMutation,
+        'applyPoalimSecurityPriceRestatements'
+      >(
+        APPLY_POALIM_SECURITY_PRICE_RESTATEMENTS,
+        { restatements },
+        'applyPoalimSecurityPriceRestatements',
+      );
+    },
+
+    /** Each account item is that account's full list of holdings at its scrape time. */
+    async uploadPoalimSecurityBalances(
+      accounts: PoalimSecurityBalancesAccountInput[],
+    ): Promise<PoalimSecurityBalancesUploadResult> {
+      return call<UploadPoalimSecurityBalancesMutation, 'uploadPoalimSecurityBalances'>(
+        UPLOAD_POALIM_SECURITY_BALANCES,
+        { accounts },
+        'uploadPoalimSecurityBalances',
       );
     },
 
