@@ -78,7 +78,7 @@ function holdingsPayload() {
           exchange: 'NASDAQ',
           currencyCode: 'USD',
           isEtf: false,
-          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '5129523' }],
+          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '9900001' }],
         },
         position: {
           quantity: 12,

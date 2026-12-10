@@ -2,7 +2,7 @@ import { normalizeNumericReference } from '../../../shared/helpers/numeric-refer
 
 /**
  * Poalim embeds the traded security's key in the transaction description, zero-padded:
- * `ניע"ז מכירה 0005129523` carries key `5129523`, `ניע"ז קניה 0077774297` carries `77774297`.
+ * `ניע"ז מכירה 0009900001` carries key `9900001`, `ניע"ז קניה 0077774297` carries `77774297`.
  * The padded form is what distinguishes a security key from the other digit runs that show
  * up in descriptions (amounts, dates, rates), so the leading zero is required rather than
  * incidental.

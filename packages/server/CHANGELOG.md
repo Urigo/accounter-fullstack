@@ -114,15 +114,15 @@
   
   `accounter_schema.poalim_securities` has held Poalim's static securities reference list since the
   ingestion work landed, but nothing read it. Expanding a `FOREIGN_SECURITIES` charge showed
-  transactions with opaque descriptions like `ניע"ז מכירה 0005129523` and nothing about _which_ paper
+  transactions with opaque descriptions like `ניע"ז מכירה 0009900001` and nothing about _which_ paper
   was traded. This adds the first read path out of that table: a "Foreign Securities" accordion item
   under charge extended info, peer to Bank Deposit and CreditCard Transactions.
   
   `server` gains a `foreign-securities` module exposing `ForeignSecuritiesCharge.securities`, a list of
   `ChargeSecurity` — the security key each of the charge's transactions references, the matching
   `Security` reference details, and the transactions that resolved to that key. The key is parsed out
-  of `transactions.source_description`, where Poalim embeds it zero-padded (`0005129523` → security key
-  `5129523`). The padding is what makes the key distinguishable from the other digit runs descriptions
+  of `transactions.source_description`, where Poalim embeds it zero-padded (`0009900001` → security key
+  `9900001`). The padding is what makes the key distinguishable from the other digit runs descriptions
   carry, so a leading zero is required rather than incidental; the normalization rule is now shared
   with the `cron-jobs` reference-merge helper that already relied on it.
   

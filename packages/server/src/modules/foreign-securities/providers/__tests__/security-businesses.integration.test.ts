@@ -289,7 +289,7 @@ describe('ensureSecurityBusiness', () => {
     await createProvider(TEST_OWNER_ID).linkIdentifier(
       security.id,
       'POALIM_SECURITY_KEY',
-      '5129523',
+      '9900001',
     );
 
     const client = await pool.connect();
@@ -323,12 +323,12 @@ describe('linkIdentifier', () => {
     const provider = createProvider();
     const security = await provider.ensureSecurityBusiness(APPLE);
 
-    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '9900001');
 
     const found = await provider.getSecurityBusinessByIdentifierLoader.load({
       ownerId: TEST_OWNER_ID,
       type: 'POALIM_SECURITY_KEY',
-      value: '5129523',
+      value: '9900001',
     });
     expect(found?.id).toBe(security.id);
   });
@@ -337,13 +337,13 @@ describe('linkIdentifier', () => {
     const provider = createProvider();
     const security = await provider.ensureSecurityBusiness(APPLE);
 
-    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
-    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '9900001');
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '9900001');
     await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '7654321');
 
     const identifiers = await provider.getIdentifiersByBusinessIdLoader.load(security.id);
     expect(identifiers.map(identifier => identifier.identifier_value)).toEqual([
-      '5129523',
+      '9900001',
       '7654321',
     ]);
   });
@@ -380,11 +380,11 @@ describe('tradability', () => {
   it('finds the security of an execution by its Poalim key, then by its ISIN', async () => {
     const provider = createProvider();
     const security = await provider.ensureSecurityBusiness(APPLE);
-    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '5129523');
+    await provider.linkIdentifier(security.id, 'POALIM_SECURITY_KEY', '9900001');
     await provider.linkIdentifier(security.id, 'ISIN', APPLE.isin);
 
     const byKey = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {
-      security: '5129523',
+      security: '9900001',
       isin: null,
     });
     const byIsin = await provider.getSecurityBusinessOfExecution(TEST_OWNER_ID, {

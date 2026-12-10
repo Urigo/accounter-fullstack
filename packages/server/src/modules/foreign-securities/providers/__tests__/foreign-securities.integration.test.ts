@@ -371,16 +371,16 @@ async function deleteSecurityBusinesses() {
 
 describe('getChargeSecurities', () => {
   it('resolves a key from a transaction description to its ingested security', async () => {
-    await insertSecurity({ securityKey: '5129523', engName: 'Example Corp' });
+    await insertSecurity({ securityKey: '9900001', engName: 'Example Corp' });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז מכירה 0005129523' },
+      { id: 't1', source_description: 'ניע"ז מכירה 0009900001' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
 
     expect(securities).toHaveLength(1);
-    expect(securities[0].securityKey).toBe('5129523');
-    expect(securities[0].id).toBe(`${CHARGE_ID}-5129523`);
+    expect(securities[0].securityKey).toBe('9900001');
+    expect(securities[0].id).toBe(`${CHARGE_ID}-9900001`);
     expect(securities[0].details?.eng_name).toBe('Example Corp');
     expect(securities[0].transactionIds).toEqual(['t1']);
   });
@@ -399,10 +399,10 @@ describe('getChargeSecurities', () => {
   });
 
   it('groups every transaction carrying the same key under one entry', async () => {
-    await insertSecurity({ securityKey: '5129523' });
+    await insertSecurity({ securityKey: '9900001' });
     const provider = createProvider([
-      { id: 'trade', source_description: 'ניע"ז קניה 0005129523' },
-      { id: 'fee', source_description: 'ניע"ז עמ קניה 0005129523' },
+      { id: 'trade', source_description: 'ניע"ז קניה 0009900001' },
+      { id: 'fee', source_description: 'ניע"ז עמ קניה 0009900001' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
@@ -412,7 +412,7 @@ describe('getChargeSecurities', () => {
   });
 
   it('returns an empty array when no description carries a key', async () => {
-    await insertSecurity({ securityKey: '5129523' });
+    await insertSecurity({ securityKey: '9900001' });
     const provider = createProvider([
       { id: 't1', source_description: 'ניעז עמ תשלום fsec pymnt fee' },
       { id: 't2', source_description: null },
@@ -422,39 +422,39 @@ describe('getChargeSecurities', () => {
   });
 
   it('returns one entry per distinct key on a merged charge', async () => {
-    await insertSecurity({ securityKey: '5129523', engName: 'Example Corp' });
+    await insertSecurity({ securityKey: '9900001', engName: 'Example Corp' });
     await insertSecurity({
       securityKey: '77774297',
       engName: 'Other Corp',
       accountNumber: 100001,
     });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז מכירה 0005129523' },
+      { id: 't1', source_description: 'ניע"ז מכירה 0009900001' },
       { id: 't2', source_description: 'ניע"ז קניה 0077774297' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
 
-    expect(securities.map(s => s.securityKey)).toEqual(['5129523', '77774297']);
-    expect(securities.map(s => s.details?.eng_name)).toEqual(['Example Corp', 'Other Corp']);
+    expect(securities.map(s => s.securityKey)).toEqual(['77774297', '9900001']);
+    expect(securities.map(s => s.details?.eng_name)).toEqual(['Other Corp', 'Example Corp']);
   });
 
   it('picks the freshest row when one tenant holds the key in several accounts', async () => {
     // The dedup index is (owner_id, bank, branch, account, key), so this is reachable.
     await insertSecurity({
-      securityKey: '5129523',
+      securityKey: '9900001',
       accountNumber: 100000,
       engName: 'Stale Name',
       asOfDate: '2024-01-15T10:00:00.000+02:00',
     });
     await insertSecurity({
-      securityKey: '5129523',
+      securityKey: '9900001',
       accountNumber: 100001,
       engName: 'Fresh Name',
       asOfDate: '2024-06-30T10:00:00.000+02:00',
     });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז מכירה 0005129523' },
+      { id: 't1', source_description: 'ניע"ז מכירה 0009900001' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
@@ -470,7 +470,7 @@ describe('getChargeSecurities', () => {
    * the boundary the server actually operates behind.
    */
   it("does not expose another tenant's securities under the tenant_isolation policy", async () => {
-    await insertSecurity({ ownerId: OTHER_OWNER_ID, securityKey: '5129523' });
+    await insertSecurity({ ownerId: OTHER_OWNER_ID, securityKey: '9900001' });
 
     const client = await pool.connect();
     try {
@@ -482,7 +482,7 @@ describe('getChargeSecurities', () => {
         const result = await client.query(
           `SELECT security_key FROM accounter_schema.poalim_securities
            WHERE security_key = ANY($1)`,
-          [['5129523']],
+          [['9900001']],
         );
         return result.rows;
       });
@@ -497,10 +497,10 @@ describe('getChargeSecurities', () => {
 
 describe('getChargeSecurities — matched executions', () => {
   it('attaches the execution behind the charge transaction', async () => {
-    await insertSecurity({ securityKey: '5129523' });
-    await insertExecution({ security: '5129523', netValueTradeCurrency: '1000.00' });
+    await insertSecurity({ securityKey: '9900001' });
+    await insertExecution({ security: '9900001', netValueTradeCurrency: '1000.00' });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז קניה 0005129523', amount: '-1000.00' },
+      { id: 't1', source_description: 'ניע"ז קניה 0009900001', amount: '-1000.00' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
@@ -511,15 +511,15 @@ describe('getChargeSecurities — matched executions', () => {
   });
 
   it('picks the same-day execution whose amount matches the transaction', async () => {
-    await insertSecurity({ securityKey: '5129523' });
-    await insertExecution({ security: '5129523', netValueTradeCurrency: '1000.00' });
+    await insertSecurity({ securityKey: '9900001' });
+    await insertExecution({ security: '9900001', netValueTradeCurrency: '1000.00' });
     await insertExecution({
-      security: '5129523',
+      security: '9900001',
       netValueTradeCurrency: '2500.50',
       tradeType: 'מכירה',
     });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז מכירה 0005129523', amount: '2500.50' },
+      { id: 't1', source_description: 'ניע"ז מכירה 0009900001', amount: '2500.50' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
@@ -528,10 +528,10 @@ describe('getChargeSecurities — matched executions', () => {
   });
 
   it('excludes an execution booked in another account', async () => {
-    await insertSecurity({ securityKey: '5129523' });
-    await insertExecution({ security: '5129523', accountNumber: 100001 });
+    await insertSecurity({ securityKey: '9900001' });
+    await insertExecution({ security: '9900001', accountNumber: 100001 });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז קניה 0005129523', amount: '-1000.00' },
+      { id: 't1', source_description: 'ניע"ז קניה 0009900001', amount: '-1000.00' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
@@ -540,10 +540,10 @@ describe('getChargeSecurities — matched executions', () => {
   });
 
   it('excludes an execution whose amount does not match', async () => {
-    await insertSecurity({ securityKey: '5129523' });
-    await insertExecution({ security: '5129523', netValueTradeCurrency: '4321.00' });
+    await insertSecurity({ securityKey: '9900001' });
+    await insertExecution({ security: '9900001', netValueTradeCurrency: '4321.00' });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז קניה 0005129523', amount: '-1000.00' },
+      { id: 't1', source_description: 'ניע"ז קניה 0009900001', amount: '-1000.00' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
@@ -552,10 +552,10 @@ describe('getChargeSecurities — matched executions', () => {
   });
 
   it('excludes an execution that settles on another day', async () => {
-    await insertSecurity({ securityKey: '5129523' });
-    await insertExecution({ security: '5129523', valueDate: '2024-01-05' });
+    await insertSecurity({ securityKey: '9900001' });
+    await insertExecution({ security: '9900001', valueDate: '2024-01-05' });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז קניה 0005129523', amount: '-1000.00' },
+      { id: 't1', source_description: 'ניע"ז קניה 0009900001', amount: '-1000.00' },
     ]);
 
     const securities = await provider.getChargeSecurities(CHARGE_ID, TEST_OWNER_ID);
@@ -564,10 +564,10 @@ describe('getChargeSecurities — matched executions', () => {
   });
 
   it('returns no executions when the account number is not a Poalim integer', async () => {
-    await insertSecurity({ securityKey: '5129523' });
-    await insertExecution({ security: '5129523' });
+    await insertSecurity({ securityKey: '9900001' });
+    await insertExecution({ security: '9900001' });
     const provider = createProvider(
-      [{ id: 't1', source_description: 'ניע"ז קניה 0005129523', amount: '-1000.00' }],
+      [{ id: 't1', source_description: 'ניע"ז קניה 0009900001', amount: '-1000.00' }],
       TEST_OWNER_ID,
       'IL12-3456',
     );
@@ -578,7 +578,7 @@ describe('getChargeSecurities — matched executions', () => {
   });
 
   it("does not expose another tenant's executions under the tenant_isolation policy", async () => {
-    await insertExecution({ ownerId: OTHER_OWNER_ID, security: '5129523' });
+    await insertExecution({ ownerId: OTHER_OWNER_ID, security: '9900001' });
 
     const client = await pool.connect();
     try {
@@ -589,7 +589,7 @@ describe('getChargeSecurities — matched executions', () => {
         const result = await client.query(
           `SELECT security FROM accounter_schema.poalim_securities_transactions
            WHERE security = ANY($1)`,
-          [['5129523']],
+          [['9900001']],
         );
         return result.rows;
       });
@@ -609,15 +609,15 @@ describe('getChargeExecutionsByTransactionId', () => {
 
   it('maps each matched transaction to the execution behind it', async () => {
     await insertExecution({
-      security: '5129523',
+      security: '9900001',
       tradeType: DIVIDEND,
       transactionType: CORPORATE_ACTIONS,
       netValueTradeCurrency: '50.00',
       nv: '0',
     });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז תשלומים 0005129523', amount: '50.00' },
-      { id: 't2', source_description: 'ניע"ז תשלומים 0005129523', amount: '75.00' },
+      { id: 't1', source_description: 'ניע"ז תשלומים 0009900001', amount: '50.00' },
+      { id: 't2', source_description: 'ניע"ז תשלומים 0009900001', amount: '75.00' },
     ]);
 
     const executions = await provider.getChargeExecutionsByTransactionId(CHARGE_ID, TEST_OWNER_ID);
@@ -630,7 +630,7 @@ describe('getChargeExecutionsByTransactionId', () => {
 
   it('leaves fees out of the pairing, so one cannot take the real cash leg', async () => {
     await insertExecution({
-      security: '5129523',
+      security: '9900001',
       tradeType: DIVIDEND,
       transactionType: CORPORATE_ACTIONS,
       netValueTradeCurrency: '50.00',
@@ -639,11 +639,11 @@ describe('getChargeExecutionsByTransactionId', () => {
     const provider = createProvider([
       {
         id: 'fee',
-        source_description: 'fee 0005129523',
+        source_description: 'fee 0009900001',
         amount: '50.00',
         is_fee: true,
       },
-      { id: 't1', source_description: 'ניע"ז תשלומים 0005129523', amount: '50.00' },
+      { id: 't1', source_description: 'ניע"ז תשלומים 0009900001', amount: '50.00' },
     ]);
 
     const executions = await provider.getChargeExecutionsByTransactionId(CHARGE_ID, TEST_OWNER_ID);
@@ -654,14 +654,14 @@ describe('getChargeExecutionsByTransactionId', () => {
   it("ignores another owner's execution of the same key", async () => {
     await insertExecution({
       ownerId: OTHER_OWNER_ID,
-      security: '5129523',
+      security: '9900001',
       tradeType: DIVIDEND,
       transactionType: CORPORATE_ACTIONS,
       netValueTradeCurrency: '50.00',
       nv: '0',
     });
     const provider = createProvider([
-      { id: 't1', source_description: 'ניע"ז תשלומים 0005129523', amount: '50.00' },
+      { id: 't1', source_description: 'ניע"ז תשלומים 0009900001', amount: '50.00' },
     ]);
 
     const executions = await provider.getChargeExecutionsByTransactionId(CHARGE_ID, TEST_OWNER_ID);
@@ -689,15 +689,15 @@ describe('getSecurityAccountHistory', () => {
     await insertSecurityBusiness({
       id: APPLE_BUSINESS_ID,
       isin: 'ZZ0000000101',
-      securityKeys: ['5129523', '5129524'],
+      securityKeys: ['9900001', '9900002'],
     });
-    await insertExecution({ security: '5129523', tradeDate: '2024-05-01', nv: '3' });
-    await insertExecution({ security: '5129524', tradeDate: '2024-01-01', nv: '7' });
+    await insertExecution({ security: '9900001', tradeDate: '2024-05-01', nv: '3' });
+    await insertExecution({ security: '9900002', tradeDate: '2024-01-01', nv: '7' });
     // the same security in another of the tenant's portfolios
-    await insertExecution({ security: '5129523', tradeDate: '2024-02-01', accountNumber: 100001 });
+    await insertExecution({ security: '9900001', tradeDate: '2024-02-01', accountNumber: 100001 });
 
     const history = await createProvider([]).getSecurityAccountHistory(
-      { security: '5129523', ...ACCOUNT },
+      { security: '9900001', ...ACCOUNT },
       TEST_OWNER_ID,
     );
 
@@ -708,10 +708,10 @@ describe('getSecurityAccountHistory', () => {
   });
 
   it('is empty when the key belongs to no security business', async () => {
-    await insertExecution({ security: '5129523' });
+    await insertExecution({ security: '9900001' });
 
     const history = await createProvider([]).getSecurityAccountHistory(
-      { security: '5129523', ...ACCOUNT },
+      { security: '9900001', ...ACCOUNT },
       TEST_OWNER_ID,
     );
 
