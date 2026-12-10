@@ -786,6 +786,46 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
     ]);
   });
 
+  it.each([
+    ['the connection drops', () => new Error('Connection terminated unexpectedly')],
+    [
+      'Postgres answers 08007',
+      () => Object.assign(new Error('transaction resolution unknown'), { code: '08007' }),
+    ],
+  ])('keeps the uploaded file when COMMIT fails and %s, as the documents may be stored', async (_case, commitError) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { provider, discardUploads, queryFn } = makeProvider(VALID_GRANT_WITH_BUSINESS, [
+      { rows: [], rowCount: 0 }, // early idempotency miss
+      { rows: [], rowCount: 0 }, // document-by-hash miss (prepare tx, pre-upload)
+      ...prepareContextRows(), // prepareDocuments: businesses + admin locality
+      { rows: [], rowCount: 0 }, // idempotency miss
+      { rows: [], rowCount: 0 }, // dedup fingerprint miss
+      { rows: [{ id: 'charge-1' }], rowCount: 1 }, // charge insert
+      { rows: [{ id: 'doc-1' }], rowCount: 1 }, // document insert
+      { rows: [idemRow], rowCount: 1 }, // idempotency insert
+      { rows: [dedupRow], rowCount: 1 }, // dedup insert
+    ]);
+    const serveQuery = queryFn.getMockImplementation()!;
+    let documentsInserted = false;
+    queryFn.mockImplementation((text: unknown, values?: unknown) => {
+      // the COMMIT of the write transaction, once it has inserted the documents
+      if (typeof text === 'string' && text.includes('INTO accounter_schema.documents')) {
+        documentsInserted = true;
+      }
+      if (text === 'COMMIT' && documentsInserted) {
+        return Promise.reject(commitError());
+      }
+      return serveQuery(text, values);
+    });
+
+    await expect(provider.performIngest(inputWithContent, ocrInjector)).rejects.toThrow();
+
+    expect(discardUploads).not.toHaveBeenCalled();
+    expect(consoleError.mock.calls.flat().map(String).join('\n')).toContain(
+      'Possibly orphaned cloudinary files',
+    );
+  });
+
   it('deletes the uploaded file when the email turns out to be a duplicate', async () => {
     const { provider, discardUploads, dataCalls } = makeProvider(VALID_GRANT_WITH_BUSINESS, [
       { rows: [], rowCount: 0 }, // early idempotency miss

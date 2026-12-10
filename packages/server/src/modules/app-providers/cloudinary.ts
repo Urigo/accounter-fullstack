@@ -156,16 +156,33 @@ export async function settleWithUpload<U extends CloudinaryUpload, R extends rea
  * fails. Cloudinary cannot take part in the transaction, so removing the files is the rollback of
  * the upload: the transaction rolls back the rows, and this removes the files they would have
  * pointed to.
+ *
+ * `shouldDiscard` lets a caller keep the files for a failure that may not have rolled back, such
+ * as a connection lost while `COMMIT` was in flight. The two mistakes are not alike: a file kept
+ * needlessly is an orphan, while a stored document whose file was deleted has lost its data. The
+ * files kept are logged as possibly orphaned.
  */
 export async function discardUploadsOnFailure<T>(
   cloudinary: UploadDiscarder,
   uploads: ReadonlyArray<CloudinaryUpload | null | undefined>,
   work: () => Promise<T>,
+  { shouldDiscard }: { shouldDiscard?: (error: unknown) => boolean } = {},
 ): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    await cloudinary.discardUploads(uploads);
+    if (shouldDiscard && !shouldDiscard(error)) {
+      const kept = uploads.filter(upload => upload?.publicId);
+      if (kept.length > 0) {
+        console.error(
+          `Possibly orphaned cloudinary files, kept because the operation may have stored them: ${kept
+            .map(upload => `[${upload!.publicId}] (${upload!.resourceType})`)
+            .join(', ')}`,
+        );
+      }
+    } else {
+      await cloudinary.discardUploads(uploads);
+    }
     throw error;
   }
 }

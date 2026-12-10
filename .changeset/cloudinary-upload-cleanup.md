@@ -9,4 +9,6 @@ email turns out to be a duplicate or its grant is rejected. This covers app uplo
 batch, from files, URLs and Google Drive), email ingestion (legacy and v2 gateway), Green Invoice
 (sync and issuing) and Deel. Green Invoice previously wrote the charge, the document and its
 issued-document record as separate commits; they now commit together, with the closing of linked
-documents when a document is issued. A file that cannot be deleted is logged as orphaned.
+documents when a document is issued. A file that cannot be deleted is logged as orphaned. When v2
+email ingestion loses its connection while committing, so the documents may have been stored, their
+files are kept and logged as possibly orphaned instead of being deleted.

@@ -60,6 +60,18 @@ export class UnknownCommitOutcomeError extends Error {
 }
 
 /**
+ * True when a tenant transaction failed in a way that leaves its outcome unknown: the connection
+ * was lost while COMMIT was in flight, or Postgres answered COMMIT with 08007. The transaction may
+ * have committed, so work that depends on its rows (such as the files they point to) must be kept.
+ */
+export function isUnknownCommitOutcome(err: unknown): boolean {
+  return (
+    err instanceof UnknownCommitOutcomeError ||
+    (err instanceof Error && (err as NodeJS.ErrnoException).code === TRANSACTION_RESOLUTION_UNKNOWN)
+  );
+}
+
+/**
  * True when the failure is the connection dying rather than the statement being
  * rejected. A statement error (constraint violation, syntax, RLS) must never be
  * retried; a dead socket can be, because nothing it carried was committed.
