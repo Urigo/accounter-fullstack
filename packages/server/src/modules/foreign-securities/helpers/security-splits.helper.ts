@@ -553,7 +553,8 @@ export type UnresolvedSplitReason =
   | 'OTHER_KEY';
 
 /**
- * A split whose ratio is not known for certain, or that was booked under another key. Nothing is
+ * A split whose ratio is not known for certain, or that was booked under another key and is not
+ * the same event as a resolved split of this one (see `settleSplits`). Nothing is
  * converted for it: a value is confirmed only where the price and the account's units are known
  * to be on the same side of it. A price is after it from its earliest booking, before it until
  * `priceBasisUnknownFrom`, and on no known basis between.
@@ -578,18 +579,60 @@ type UnresolvableSplit = Pick<SecuritySplit, 'securityKey' | 'date'> & {
 };
 
 /**
- * The unresolved splits of a key's plan: its own rejected splits and those whose ratio was not
- * confirmed, and every split and rejected split booked under another key of the security
- * (`OTHER_KEY`), as for a key whose market is unknown.
+ * A split booked under another key of the security is the same event as one of the key's own
+ * resolved splits when its ratio is within this share of the own split's ratio...
  */
-function unresolvedSplitsOf(params: {
+export const OTHER_KEY_SPLIT_RATIO_TOLERANCE = 0.02;
+
+/** ...and its earliest booking is within this many days of the own split's */
+export const OTHER_KEY_SPLIT_BOOKING_DAYS = 14;
+
+/** Whether another key's split is the same event as a resolved split of the key (a dual listing) */
+const isSameEvent = (other: SecuritySplit, own: SecuritySplit) =>
+  Math.abs(other.ratio - own.ratio) <= OTHER_KEY_SPLIT_RATIO_TOLERANCE * own.ratio &&
+  Math.abs(differenceInTimelessDays(other.date, own.date)) <= OTHER_KEY_SPLIT_BOOKING_DAYS;
+
+/**
+ * The splits of a key's plan, resolved and unresolved.
+ *
+ * Resolved: the key's own splits whose ratio is known (`resolved`). A split booked under another
+ * key of the security that is the same event as one of them (`isSameEvent`: a dual listing whose
+ * keys both book the split) joins it: the accounts that booked it under the other key count it
+ * from their own booking, as the accounts of one key do. An account that booked it under both keys
+ * keeps its booking under this one.
+ *
+ * Unresolved: the key's own rejected splits and those whose ratio was not confirmed, and every
+ * other split and rejected split booked under another key (`OTHER_KEY`), as for a key whose
+ * market is unknown.
+ */
+function settleSplits(params: {
   securityKey: string;
   basis: SplitPriceBasis;
+  resolved: readonly SplitAdjustment[];
   unconfirmedRatios: readonly UnresolvableSplit[];
   splits: readonly SecuritySplit[];
   rejected: readonly RejectedSplit[];
-}): UnresolvedSplit[] {
+}): Pick<KeySplitAdjustments, 'splits' | 'unresolvedSplits'> {
   const { securityKey, basis } = params;
+  const joined = new Set<SecuritySplit>();
+  const splits = params.resolved.map(own => {
+    const sameEvent = params.splits.filter(
+      other => other.securityKey !== securityKey && !joined.has(other) && isSameEvent(other, own),
+    );
+    if (sameEvent.length === 0) {
+      return own;
+    }
+    const bookings = [...own.bookings];
+    for (const other of sameEvent) {
+      joined.add(other);
+      for (const booking of other.bookings) {
+        if (!bookings.some(existing => existing.accountKey === booking.accountKey)) {
+          bookings.push(booking);
+        }
+      }
+    }
+    return { ...own, bookings };
+  });
   const unknownFrom = (date: TimelessDateString, ownKey: boolean) =>
     ownKey && basis === 'TEL_AVIV'
       ? addDaysToTimelessDate(date, -SPLIT_EFFECTIVE_WINDOW_DAYS)
@@ -604,15 +647,16 @@ function unresolvedSplitsOf(params: {
       priceBasisUnknownFrom: unknownFrom(split.date, ownKey),
     };
   };
-  return [
+  const unresolvedSplits = [
     ...params.unconfirmedRatios
       .filter(split => split.securityKey === securityKey)
       .map(split => of(split, 'RATIO_NOT_CONFIRMED')),
     ...params.rejected.map(rejected => of(rejected, rejected.reason)),
     ...params.splits
-      .filter(split => split.securityKey !== securityKey)
+      .filter(split => split.securityKey !== securityKey && !joined.has(split))
       .map(split => of(split, 'OTHER_KEY')),
   ].sort((a, b) => compareTimelessDates(a.date, b.date));
+  return { splits, unresolvedSplits };
 }
 
 /**
@@ -765,12 +809,12 @@ const canRelate = (
  *
  * A split whose ratio was read off a holding traded in the lag (`ratioReadCleanly` false) counts
  * only when a restatement matched it, on time or late. Otherwise it is unresolved, like a rejected
- * split and a split booked under another key: every price before its booking is unconfirmed
- * (`unresolvedSplits`).
+ * split and a split booked under another key that is not the same event as a resolved split of
+ * this one (see `settleSplits`): every price before its booking is unconfirmed (`unresolvedSplits`).
  */
 export function planSplitAdjustments(params: {
   securityKey: string;
-  /** The security's splits, of every key: those of other keys are unresolved (`OTHER_KEY`) */
+  /** The security's splits, of every key: another key's joins a split of this one or is unresolved */
   splits: readonly SecuritySplit[];
   /** The security's rejected splits, of every key */
   rejected?: readonly RejectedSplit[];
@@ -896,16 +940,16 @@ export function planSplitAdjustments(params: {
   return {
     securityKey,
     basis: 'FOREIGN',
-    splits: adjustments.filter(ratioConfirmed),
-    restatementOrder: new Map(restatements.map((restatement, index) => [restatement.id, index])),
-    unexplainedRestatements: leftAfterLate.filter(isUnexplainedRewrite),
-    unresolvedSplits: unresolvedSplitsOf({
+    ...settleSplits({
       securityKey,
       basis: 'FOREIGN',
+      resolved: adjustments.filter(ratioConfirmed),
       unconfirmedRatios: adjustments.filter(adjustment => !ratioConfirmed(adjustment)),
       splits: params.splits,
       rejected: params.rejected ?? [],
     }),
+    restatementOrder: new Map(restatements.map((restatement, index) => [restatement.id, index])),
+    unexplainedRestatements: leftAfterLate.filter(isUnexplainedRewrite),
     timeZone,
   };
 }
@@ -991,7 +1035,7 @@ export function findSplitEffectiveDate(
  */
 export function planTelAvivSplitAdjustments(params: {
   securityKey: string;
-  /** The security's splits, of every key: those of other keys are unresolved (`OTHER_KEY`) */
+  /** The security's splits, of every key: another key's joins a split of this one or is unresolved */
   splits: readonly SecuritySplit[];
   /** The security's rejected splits, of every key */
   rejected?: readonly RejectedSplit[];
@@ -1016,16 +1060,16 @@ export function planTelAvivSplitAdjustments(params: {
   return {
     securityKey,
     basis: 'TEL_AVIV',
-    splits: adjustments.filter(ratioConfirmed),
-    restatementOrder: new Map(),
-    unexplainedRestatements: unexplainedOf(params.restatements, securityKey),
-    unresolvedSplits: unresolvedSplitsOf({
+    ...settleSplits({
       securityKey,
       basis: 'TEL_AVIV',
+      resolved: adjustments.filter(ratioConfirmed),
       unconfirmedRatios: adjustments.filter(adjustment => !ratioConfirmed(adjustment)),
       splits: params.splits,
       rejected: params.rejected ?? [],
     }),
+    restatementOrder: new Map(),
+    unexplainedRestatements: unexplainedOf(params.restatements, securityKey),
   };
 }
 
@@ -1039,7 +1083,7 @@ export function planTelAvivSplitAdjustments(params: {
  */
 export function planUnknownSplitAdjustments(params: {
   securityKey: string;
-  /** The security's splits, of every key: those of other keys are unresolved (`OTHER_KEY`) */
+  /** The security's splits, of every key: another key's joins a split of this one or is unresolved */
   splits: readonly SecuritySplit[];
   /** The security's rejected splits, of every key */
   rejected?: readonly RejectedSplit[];
@@ -1057,16 +1101,16 @@ export function planUnknownSplitAdjustments(params: {
   return {
     securityKey,
     basis: 'UNKNOWN',
-    splits: adjustments.filter(adjustment => adjustment.ratioReadCleanly),
-    restatementOrder: new Map(),
-    unexplainedRestatements: unexplainedOf(params.restatements, securityKey),
-    unresolvedSplits: unresolvedSplitsOf({
+    ...settleSplits({
       securityKey,
       basis: 'UNKNOWN',
+      resolved: adjustments.filter(adjustment => adjustment.ratioReadCleanly),
       unconfirmedRatios: adjustments.filter(adjustment => !adjustment.ratioReadCleanly),
       splits: params.splits,
       rejected: params.rejected ?? [],
     }),
+    restatementOrder: new Map(),
+    unexplainedRestatements: unexplainedOf(params.restatements, securityKey),
   };
 }
 

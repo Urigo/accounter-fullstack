@@ -1261,6 +1261,57 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     });
   });
 
+  describe('a dual listing: the same split booked under another key', () => {
+    const otherKeySplit = (date: TimelessDateString, ratio: number): SecuritySplit => ({
+      ...split(date, ratio, [{ accountKey: 'account-b', date }]),
+      securityKey: OTHER_KEY,
+    });
+
+    it('joins the resolved split of the key: each account counts it from its own booking', () => {
+      const keyPlan = plan([SPLIT, otherKeySplit('2026-06-12', 2)], [REWRITE], LATER_SCRAPE);
+
+      expect(keyPlan.unresolvedSplits).toEqual([]);
+      expect(keyPlan.splits[0].bookings.map(({ accountKey, date }) => [accountKey, date])).toEqual([
+        ['account-a', '2026-06-10'],
+        ['account-b', '2026-06-12'],
+      ]);
+      // account B still holds the units from before the split until its own booking
+      const rewritten = history('2026-05-01', 'r1');
+      expect(adjustPriceForHolding(keyPlan, rewritten, '2026-06-11', 'account-b')).toEqual({
+        splitFactor: 2,
+        confirmed: true,
+      });
+      expect(adjustPriceForHolding(keyPlan, rewritten, '2026-06-30', 'account-b')).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+    });
+
+    it('stays unresolved when its ratio or its booking is too far off, or the own split is not resolved', () => {
+      const unresolvedReasons = (keyPlan: KeySplitAdjustments) =>
+        keyPlan.unresolvedSplits.map(({ securityKey, reason }) => [securityKey, reason]);
+
+      // a ratio more than 2% off
+      expect(
+        unresolvedReasons(plan([SPLIT, otherKeySplit('2026-06-12', 3)], [REWRITE], LATER_SCRAPE)),
+      ).toEqual([[OTHER_KEY, 'OTHER_KEY']]);
+      // booked more than 14 days apart
+      expect(
+        unresolvedReasons(plan([SPLIT, otherKeySplit('2026-06-25', 2)], [REWRITE], LATER_SCRAPE)),
+      ).toEqual([[OTHER_KEY, 'OTHER_KEY']]);
+      // the own split's ratio is not confirmed
+      const traded = split('2026-06-10', 2, [
+        { accountKey: 'account-a', date: '2026-06-10', unitsUncertainFrom: '2026-06-05' },
+      ]);
+      expect(
+        unresolvedReasons(plan([traded, otherKeySplit('2026-06-12', 2)], [], LATER_SCRAPE)),
+      ).toEqual([
+        [KEY, 'RATIO_NOT_CONFIRMED'],
+        [OTHER_KEY, 'OTHER_KEY'],
+      ]);
+    });
+  });
+
   describe('a Tel Aviv security', () => {
     const close = (date: TimelessDateString, closePrice: number) => ({ date, closePrice });
     /** Halved on 02/06, a 2-for-1 split the bank books on 10/06 */

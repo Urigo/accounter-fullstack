@@ -15,4 +15,6 @@ the local currency, valuing each account's units with a split counted from that 
 booking of it. Its `splitAdjustmentConfirmed` says whether that value is settled. A split whose
 ratio cannot be read for certain (not a whole multiple, accounts disagreeing, or read off a holding
 traded in the booking lag with nothing to confirm it), and a split booked under another of the
-security's keys, convert nothing and leave unconfirmed every value that may lie across them.
+security's keys, convert nothing and leave unconfirmed every value that may lie across them. A
+split another key books as the same event as a resolved split of the key (a dual listing) joins
+it instead, each account counting it from its own booking.
