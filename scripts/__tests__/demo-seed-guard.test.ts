@@ -431,7 +431,6 @@ describe('resetDemoSeedTables', () => {
       'tags',
       'tax_categories',
       'businesses',
-      'user_context',
       'financial_entities',
     ]);
   });
