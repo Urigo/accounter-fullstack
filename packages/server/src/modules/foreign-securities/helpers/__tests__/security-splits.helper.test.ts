@@ -4,7 +4,9 @@ import {
   adjustPriceForHolding,
   adjustStoredPrice,
   detectSecuritySplits,
+  findSplitEffectiveDate,
   planSplitAdjustments,
+  planTelAvivSplitAdjustments,
   type AdjustablePrice,
   type KeySplitAdjustments,
   type PriceRestatement,
@@ -103,7 +105,7 @@ describe('detectSecuritySplits', () => {
         date: '2026-06-10',
         ratio: 4,
         executionIds: [booking.id],
-        bookings: [{ accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10' }],
+        bookings: [{ accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10', unitsUncertainFrom: null }],
       },
     ]);
   });
@@ -195,8 +197,8 @@ describe('detectSecuritySplits', () => {
         ratio: 2,
         executionIds: [inA.id, inB.id],
         bookings: [
-          { accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10' },
-          { accountKey: `12-600-${ACCOUNT_B}`, date: '2026-06-12' },
+          { accountKey: `12-600-${ACCOUNT_A}`, date: '2026-06-10', unitsUncertainFrom: null },
+          { accountKey: `12-600-${ACCOUNT_B}`, date: '2026-06-12', unitsUncertainFrom: null },
         ],
       },
     ]);
@@ -313,13 +315,15 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
   const split = (
     date: TimelessDateString,
     ratio: number,
-    bookings: SecuritySplit['bookings'] = [{ accountKey: 'account-a', date }],
+    bookings: { accountKey: string; date: TimelessDateString; unitsUncertainFrom?: TimelessDateString }[] = [
+      { accountKey: 'account-a', date },
+    ],
   ): SecuritySplit => ({
     securityKey: KEY,
     date,
     ratio,
     executionIds: bookings.map(booking => `split-${booking.accountKey}-${booking.date}`),
-    bookings,
+    bookings: bookings.map(booking => ({ unitsUncertainFrom: null, ...booking })),
   });
 
   const restatement = (
@@ -687,7 +691,7 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     });
   });
 
-  it('never multiplies a last known price', () => {
+  it('takes a last known price from before the split took effect as is, whatever its tag', () => {
     const unconfirmed = plan([SPLIT], [], '2026-06-08T00:00:00Z');
     const lastKnown: AdjustablePrice = { ...history('2026-05-01', 'r1'), source: 'LAST_KNOWN' };
 
@@ -815,20 +819,24 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     });
   });
 
-  it('a last known price after the rewrite and before the booking is post-split, never multiplied', () => {
+  it('a last known price in the booking lag is post-split: times the ratio until the booking', () => {
     const keyPlan = plan([SPLIT], [REWRITE], LATER_SCRAPE);
     const lastKnown = (date: TimelessDateString): AdjustablePrice => ({
       ...history(date),
       source: 'LAST_KNOWN',
     });
 
-    // after the last changed date: the split had taken effect, so valued after the booking as is
+    // the split took effect the day after the last changed date
+    expect(keyPlan.splits[0].effectiveDate).toBe('2026-06-05');
+    // on its own date the account still held the units from before the split
+    for (const date of ['2026-06-05', '2026-06-06'] as const) {
+      expect(adjustStoredPrice(keyPlan, lastKnown(date))).toEqual({
+        splitFactor: 2,
+        confirmed: true,
+      });
+    }
+    // valued after the booking, as is
     expect(adjustPriceForHolding(keyPlan, lastKnown('2026-06-06'), '2026-06-30')).toEqual({
-      splitFactor: 1,
-      confirmed: true,
-    });
-    // and not multiplied up on its own date
-    expect(adjustStoredPrice(keyPlan, lastKnown('2026-06-06'))).toEqual({
       splitFactor: 1,
       confirmed: true,
     });
@@ -1000,6 +1008,142 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
           'account-a',
         ),
       ).toEqual({ splitFactor: 0.5, confirmed: true });
+    });
+  });
+
+  describe('units traded between the split taking effect and its booking', () => {
+    const ACCOUNT = `12-600-${ACCOUNT_A}`;
+
+    it('reads the ratio off the holding before the trade, and leaves the gap unconfirmed', () => {
+      // held 10; 2 bought after the split took effect (post-split units); +10 booked: 2 for 1
+      const splits = detectSecuritySplits([
+        buy('2026-01-05', 10),
+        buy('2026-06-05', 2),
+        splitIn('2026-06-10', 10),
+      ]);
+      expect(splits.map(({ ratio, bookings }) => [ratio, bookings])).toEqual([
+        [2, [{ accountKey: ACCOUNT, date: '2026-06-10', unitsUncertainFrom: '2026-06-05' }]],
+      ]);
+
+      const keyPlan = plan(splits, [REWRITE], LATER_SCRAPE);
+      // from the trade to the booking the units mix both bases
+      expect(adjustPriceForHolding(keyPlan, history('2026-06-07'), '2026-06-07', ACCOUNT)).toEqual({
+        splitFactor: 2,
+        confirmed: false,
+      });
+      // before the trade, and from the booking on, exact
+      expect(
+        adjustPriceForHolding(keyPlan, history('2026-06-01', 'r1'), '2026-06-04', ACCOUNT),
+      ).toEqual({ splitFactor: 2, confirmed: true });
+      expect(adjustPriceForHolding(keyPlan, history('2026-06-07'), '2026-06-30', ACCOUNT)).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+      // the price itself is settled: only a holding is not
+      expect(adjustStoredPrice(keyPlan, history('2026-06-07'))).toEqual({
+        splitFactor: 2,
+        confirmed: true,
+      });
+    });
+
+    it('reads no split when no holding in the window gives a whole multiple', () => {
+      expect(
+        detectSecuritySplits([buy('2026-01-05', 10), buy('2026-06-05', 3), splitIn('2026-06-10', 7)]),
+      ).toEqual([]);
+      // a trade more than 14 days before the booking is not tried
+      expect(
+        detectSecuritySplits([buy('2026-01-05', 10), buy('2026-05-20', 2), splitIn('2026-06-10', 10)]),
+      ).toEqual([]);
+    });
+  });
+
+  describe('a Tel Aviv security', () => {
+    const close = (date: TimelessDateString, closePrice: number) => ({ date, closePrice });
+    /** Halved on 02/06, a 2-for-1 split the bank books on 10/06 */
+    const DROP = [
+      close('2026-05-20', 100),
+      close('2026-05-28', 101),
+      close('2026-06-01', 100),
+      close('2026-06-02', 50.5),
+      close('2026-06-03', 51),
+      close('2026-06-08', 52),
+    ];
+    const lastKnown = (date: TimelessDateString): AdjustablePrice => ({
+      ...history(date),
+      source: 'LAST_KNOWN',
+    });
+
+    it('multiplies real prices from the day the close dropped to the booking, confirmed', () => {
+      const keyPlan = planTelAvivSplitAdjustments({ securityKey: KEY, splits: [SPLIT], closes: DROP });
+
+      expect(keyPlan.splits[0]).toMatchObject({ effectiveDate: '2026-06-02', confirmed: true });
+      for (const price of [history('2026-06-02'), history('2026-06-08'), lastKnown('2026-06-03')]) {
+        expect(adjustStoredPrice(keyPlan, price)).toEqual({ splitFactor: 2, confirmed: true });
+        // valued after the booking, as is
+        expect(adjustPriceForHolding(keyPlan, price, '2026-06-30')).toEqual({
+          splitFactor: 1,
+          confirmed: true,
+        });
+      }
+      // before the drop: the real price before the split, whatever its tag
+      expect(adjustStoredPrice(keyPlan, history('2026-06-01', 'r1'))).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+      expect(adjustPriceForHolding(keyPlan, history('2026-06-01'), '2026-06-30')).toEqual({
+        splitFactor: 0.5,
+        confirmed: true,
+      });
+    });
+
+    it('leaves the 14 days before the booking unconfirmed when no close dropped by the ratio', () => {
+      const flat = [
+        close('2026-05-20', 100),
+        close('2026-05-28', 101),
+        close('2026-06-01', 99),
+        close('2026-06-08', 100),
+      ];
+      const keyPlan = planTelAvivSplitAdjustments({ securityKey: KEY, splits: [SPLIT], closes: flat });
+
+      expect(keyPlan.splits[0]).toMatchObject({ effectiveDate: null, confirmed: false });
+      expect(adjustStoredPrice(keyPlan, history('2026-06-01'))).toEqual({
+        splitFactor: 1,
+        confirmed: false,
+      });
+      expect(adjustPriceForHolding(keyPlan, history('2026-06-01'), '2026-06-30')).toEqual({
+        splitFactor: 1,
+        confirmed: false,
+      });
+      // before the window: the real price before the split
+      expect(adjustStoredPrice(keyPlan, history('2026-05-26'))).toEqual({
+        splitFactor: 1,
+        confirmed: true,
+      });
+      expect(adjustPriceForHolding(keyPlan, history('2026-05-26'), '2026-06-30')).toEqual({
+        splitFactor: 0.5,
+        confirmed: true,
+      });
+    });
+
+    it('finds the drop closest to the ratio, within 10% of it, and none on a tie', () => {
+      const dropTo = (changes: number[]) =>
+        findSplitEffectiveDate(
+          SPLIT,
+          changes.reduce(
+            (closes, change, index) => [
+              ...closes,
+              close(`2026-06-0${index + 2}` as TimelessDateString, closes.at(-1)!.closePrice * change),
+            ],
+            [close('2026-06-01', 100)],
+          ),
+        );
+
+      expect(dropTo([0.54])).toBe('2026-06-02');
+      expect(dropTo([0.56])).toBeNull();
+      expect(dropTo([0.6, 0.52])).toBe('2026-06-03');
+      expect(dropTo([0.5, 1, 0.5])).toBeNull();
+      // a drop on the booking date itself is after the split
+      expect(findSplitEffectiveDate(SPLIT, [close('2026-06-09', 100), close('2026-06-10', 50)])).toBeNull();
     });
   });
 
