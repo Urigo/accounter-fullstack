@@ -140,7 +140,30 @@ does:
 4. Click **Run**. The scraper runs in the background; task rows show live status.
 5. If a Poalim account requires an OTP, a dialog will appear — enter the code and submit. A Payoneer
    source opens a browser window for its verification code instead (see [Payoneer](#payoneer)).
-6. When the run completes, a summary shows total new / skipped transactions.
+6. If the bank restated data Accounter already has, the task pauses with **Needs review**. This
+   covers Otsar HaHayal card deals with a new date, name or notes, and Poalim securities whose price
+   history the bank rewrote, as it does after a split. Choose **Update** or **Skip** for each entry,
+   then **Apply**. A skipped entry, or one left unanswered for 15 minutes, is offered again on the
+   next scrape.
+7. When the run completes, a summary shows total new / skipped transactions. Warnings stay listed
+   under each task; one about something left out says it was NOT uploaded.
+
+### Poalim securities
+
+Turn on **Fetch securities portfolio** for a Poalim source to also read its securities. Each account then gets
+these extra cells:
+
+- **Securities**: the bank's reference data;
+- **Sec. txns**: executions;
+- **Holdings**: the bank's own list of holdings.
+
+After the accounts, a **security prices** step asks Accounter which securities to price. It fetches
+their daily closes from the bank's trading app, or the last known price for securities with no
+market history (bonds, non-traded funds), and uploads them. The browser stays open until this step
+ends.
+
+A change in the bank's responses is reported as a warning, and whatever is still readable uploads. A
+step with nothing usable is skipped with a warning, and the rest of the scrape goes on.
 
 ## Environment variables
 
