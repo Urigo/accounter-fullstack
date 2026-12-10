@@ -8,13 +8,18 @@ holdings the server derives from executions.
 The new `uploadPoalimSecurityBalances` mutation (scraper role) takes each securities account's full
 holdings list at a scrape: units, start-of-day units, rates, value in the holding's currency and in
 shekels, the bank's average cost, currency, source and sub-account. The server keeps one row per
-holding per day in `poalim_security_balances`, the day's latest scrape: an older scrape never
-overwrites a newer one, and a holding a newer scrape of the same day no longer lists is removed.
-Earlier days are never touched. It returns inserted, updated, unchanged and deleted counts.
+holding (security key and sub-account) per day in `poalim_security_balances`, the day's latest
+scrape, and records each account's latest scrape of the day in `poalim_security_balance_scrapes`,
+also when it listed nothing. The day is the scrape's calendar day in the tenant timezone constant.
+An account item no newer than the recorded scrape is skipped whole; a newer one replaces the day's
+holdings and removes those it no longer lists. Concurrent uploads of one account and day run one
+after the other. Earlier days are never touched. It returns inserted, updated, unchanged and
+deleted counts.
 
-`SecurityPosition.bankBalances` gives the bank's latest figures for a holding in each account,
-with the units the account's executions add up to by that day and whether they agree within 0.0001
-units (start-of-day units against the executions before the day when the bank reports them).
-`SecurityPosition.bankUnitsMatch` is false when any account disagrees, which points to a missing or
-misread execution such as a split booked in an unusual way. A holding the account's latest scrape no
-longer lists is reported as held at zero.
+`SecurityPosition.bankBalances` gives the bank's latest figures for a holding in each account it
+was listed or traded in, with the units the account's executions add up to by that day and whether
+they agree within 0.0001 units. Start-of-day units are compared with the executions before the day,
+or with those plus the day's transfers and stock distributions, so a split booked on the day is no
+mismatch. `SecurityPosition.bankUnitsMatch` is false when any account disagrees, which points to a
+missing or misread execution such as a split booked in an unusual way. A holding an account's latest
+scrape does not list is reported as held at zero; an account never scraped is left out.

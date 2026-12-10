@@ -155,7 +155,7 @@ describe('uploadPoalimSecurityBalances', () => {
     expect(result).toEqual({ inserted: 0, updated: 0, unchanged: 0, deleted: 0 });
   });
 
-  it('inserts each holding for the tenant day of the scrape, stamped with the owner', async () => {
+  it('inserts each holding for the day of the scrape, stamped with the owner', async () => {
     const result = await provider.uploadPoalimSecurityBalances([
       account(MORNING, [balance(), balance({ securityKey: '99000002', units: 12.5 })]),
     ]);
@@ -169,7 +169,7 @@ describe('uploadPoalimSecurityBalances', () => {
     expect(rows.every(row => row.owner_id === TEST_OWNER_ID)).toBe(true);
   });
 
-  it("takes the day in the tenant's timezone, not UTC", async () => {
+  it('takes the day in the tenant timezone constant, not UTC', async () => {
     await provider.uploadPoalimSecurityBalances([account(LATE_EVENING_UTC, [balance()])]);
     const [row] = await storedRows();
     expect(row.as_of_date).toBe('2026-03-11');
