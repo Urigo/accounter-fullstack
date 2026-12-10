@@ -682,6 +682,33 @@ describe('restatements', () => {
       ).toEqual({ ...EMPTY_UPLOAD, unchanged: 4 });
     });
 
+    it('keeps a later close an upload stored while the history was being fetched', async () => {
+      const { restatement } = await firstRewrite();
+      // The scraper fetches the full history up to NEXT_DATE; meanwhile an upload stores the
+      // next day's close. It is a new date, so no restatement.
+      const meanwhile = await provider.uploadPoalimSecurityPrices([
+        price({ date: '2026-01-09', closePrice: 52 }),
+      ]);
+      expect(meanwhile).toMatchObject({ inserted: 1, pendingRestatements: [{ id: restatement.id }] });
+      const kept = (await stamps())['2026-01-09'];
+
+      const result = await apply(restatement.id, [
+        ...series(50),
+        price({ date: NEXT_DATE, closePrice: 51 }),
+      ]);
+
+      expect(result).toEqual({ inserted: 0, updated: 3, unchanged: 1, removed: 0 });
+      expect(await storedPrices()).toMatchObject([
+        { price_date: '2026-01-05', close_price: '50' },
+        { price_date: '2026-01-06', close_price: '50' },
+        { price_date: '2026-01-07', close_price: '50' },
+        { price_date: NEXT_DATE, close_price: '51' },
+        { price_date: '2026-01-09', close_price: '52' },
+      ]);
+      // Left exactly as the upload wrote it.
+      expect((await stamps())['2026-01-09']).toEqual(kept);
+    });
+
     it('refuses a stale fetch: the bank rewrote again after the restatement offered', async () => {
       const { restatement: offered } = await firstRewrite();
       await provider.uploadPoalimSecurityPrices([price({ date: NEXT_DATE, closePrice: 25.5 })]);
