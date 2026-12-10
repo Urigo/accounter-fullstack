@@ -5,9 +5,12 @@ import { LeumiScraperIngestionProvider } from './providers/leumi-scraper-ingesti
 import { OtsarHahayalScraperIngestionProvider } from './providers/otsar-hahayal-scraper-ingestion.provider.js';
 import { PayoneerScraperIngestionProvider } from './providers/payoneer-scraper-ingestion.provider.js';
 import { PoalimScraperIngestionProvider } from './providers/poalim-scraper-ingestion.provider.js';
+import { PoalimSecurityBalancesProvider } from './providers/poalim-security-balances.provider.js';
 import { PoalimSecurityPricesProvider } from './providers/poalim-security-prices.provider.js';
 import { ScraperIngestionProvider } from './providers/scraper-ingestion.provider.js';
+import { poalimSecurityBalancesResolvers } from './resolvers/poalim-security-balances.resolver.js';
 import { scraperIngestionResolvers } from './resolvers/scraper-ingestion.resolver.js';
+import poalimSecurityBalances from './typeDefs/poalim-security-balances.graphql.js';
 import scraperIngestion from './typeDefs/scraper-ingestion.graphql.js';
 
 const __dirname = import.meta.dirname;
@@ -15,8 +18,8 @@ const __dirname = import.meta.dirname;
 export const scraperIngestionModule = createModule({
   id: 'scraperIngestion',
   dirname: __dirname,
-  typeDefs: [scraperIngestion],
-  resolvers: [scraperIngestionResolvers],
+  typeDefs: [scraperIngestion, poalimSecurityBalances],
+  resolvers: [scraperIngestionResolvers, poalimSecurityBalancesResolvers],
   providers: () => [
     ScraperAccountSetupProvider,
     ScraperIngestionProvider,
@@ -26,5 +29,6 @@ export const scraperIngestionModule = createModule({
     OtsarHahayalScraperIngestionProvider,
     LeumiScraperIngestionProvider,
     PayoneerScraperIngestionProvider,
+    PoalimSecurityBalancesProvider,
   ],
 });
