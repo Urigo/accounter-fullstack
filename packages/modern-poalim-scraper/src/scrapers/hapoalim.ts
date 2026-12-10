@@ -23,7 +23,8 @@ import {
   type HapoalimDeposits,
 } from '../zod-schemas/hapoalim-deposits-schema.js';
 import {
-  HapoalimDepositsTaxCollectionSchema,
+  HapoalimDepositsTaxCollectionCoreSchema,
+  HapoalimDepositsTaxCollectionStrictSchema,
   type HapoalimDepositsTaxCollection,
 } from '../zod-schemas/hapoalim-deposits-tax-collection-schema.js';
 import {
@@ -898,7 +899,8 @@ export async function hapoalim(
     /**
      * Deposits tax events (interest realized per deposit event, paid out or capitalized,
      * and the tax charged / credited on it) from the deposits tax-collection screen.
-     * Rows carry no account: callers stamp the requested account onto them.
+     * Rows carry no account: callers stamp the requested account onto them. Validated in two
+     * tiers (see `HapoalimResult`).
      */
     getDepositsTaxCollection: async (
       account: {
@@ -907,11 +909,7 @@ export async function hapoalim(
         accountNumber: number;
       },
       range?: { fromDate: Date; toDate: Date },
-    ): Promise<{
-      data: HapoalimDepositsTaxCollection | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimDepositsTaxCollection>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const url = `${apiSiteUrl}/deposits-and-savings/taxCollection?view=savingsAndCurrentProducts&accountId=${fullAccountNumber}&startDate=${toYyyymmdd(range?.fromDate ?? startDate)}&endDate=${toYyyymmdd(range?.toDate ?? now)}&lang=he`;
       const data = await fetchPoalimXSRFGetWithinPage<HapoalimDepositsTaxCollection>(
@@ -927,12 +925,14 @@ export async function hapoalim(
         // 204: no deposit tax events in the window
         return { data, isValid: true };
       }
-      const validation = HapoalimDepositsTaxCollectionSchema.safeParse(data);
-      return {
-        data: validation.data ?? null,
-        isValid: validation.success,
-        errors: validation.success ? null : validation.error.issues,
-      };
+      if (isUnreachableBody(data)) {
+        return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+      }
+      return validateTwoTier(
+        data,
+        HapoalimDepositsTaxCollectionStrictSchema,
+        HapoalimDepositsTaxCollectionCoreSchema,
+      );
     },
     getForeignDeposits: async (account: {
       bankNumber: number;

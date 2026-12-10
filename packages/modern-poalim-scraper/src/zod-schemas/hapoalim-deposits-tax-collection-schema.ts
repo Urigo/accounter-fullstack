@@ -12,7 +12,7 @@ import { z } from 'zod';
  * Rows carry no account or deposit id; `eventSerialNumber` restarts every day.
  * `actionTypeDescription` is a free string so unseen action types still load.
  */
-const PoalimDepositTaxEventSchema = z.strictObject({
+const PoalimDepositTaxEventStrictSchema = z.strictObject({
   eventSerialNumber: z.number().int(),
   executingDate: z.number().int(),
   formattedExecutingDate: z.string().nullable(),
@@ -32,10 +32,41 @@ const PoalimMessageSchema = z.strictObject({
   messageTypeCode: z.string(),
 });
 
-export const HapoalimDepositsTaxCollectionSchema = z.strictObject({
-  savingsAndCurrentProductsTaxEvents: z.array(PoalimDepositTaxEventSchema).default([]),
+/** The tax-collection report: the strict schema (see `two-tier.ts`). */
+export const HapoalimDepositsTaxCollectionStrictSchema = z.strictObject({
+  savingsAndCurrentProductsTaxEvents: z.array(PoalimDepositTaxEventStrictSchema).default([]),
   messages: z.array(PoalimMessageSchema).optional(),
 });
 
-export type HapoalimDepositsTaxCollection = z.infer<typeof HapoalimDepositsTaxCollectionSchema>;
-export type PoalimDepositTaxEvent = z.infer<typeof PoalimDepositTaxEventSchema>;
+/**
+ * The fields of a tax event that the upload uses, checked; everything else is passed through as
+ * sent. The required ones are what the server requires; the other uploaded fields may be missing
+ * or null.
+ */
+const PoalimDepositTaxEventCoreSchema = z.looseObject({
+  eventSerialNumber: z.number().int(),
+  executingDate: z.number().int(),
+  actionTypeDescription: z.string(),
+  taxEventAmount: z.number(),
+  debitAmount: z.number(),
+  crditAmount: z.number(),
+  formattedExecutingDate: z.string().nullish(),
+  shortProductName: z.string().nullish(),
+  taxActionTypeDescription: z.string().nullish(),
+  debitCurrencyShortedDescription: z.string().nullish(),
+  additionalInformationExistenceSwitch: z.number().int().nullish(),
+});
+
+/** The core schema of the tax-collection report (see `two-tier.ts`). */
+export const HapoalimDepositsTaxCollectionCoreSchema = z.looseObject({
+  savingsAndCurrentProductsTaxEvents: z.array(PoalimDepositTaxEventCoreSchema).default([]),
+});
+
+/** The report as `getDepositsTaxCollection` returns it: core fields typed, the rest as sent. */
+export type HapoalimDepositsTaxCollection = z.infer<typeof HapoalimDepositsTaxCollectionCoreSchema>;
+export type PoalimDepositTaxEvent = z.infer<typeof PoalimDepositTaxEventCoreSchema>;
+/** The report when it passed the strict schema (`isValid: true`). */
+export type HapoalimDepositsTaxCollectionStrict = z.infer<
+  typeof HapoalimDepositsTaxCollectionStrictSchema
+>;
+export type PoalimDepositTaxEventStrict = z.infer<typeof PoalimDepositTaxEventStrictSchema>;

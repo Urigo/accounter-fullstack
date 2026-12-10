@@ -41,7 +41,9 @@ export type {
 } from './hapoalim-securities-transactions-schema.js';
 export type {
   HapoalimDepositsTaxCollection,
+  HapoalimDepositsTaxCollectionStrict,
   PoalimDepositTaxEvent,
+  PoalimDepositTaxEventStrict,
 } from './hapoalim-deposits-tax-collection-schema.js';
 export type {
   HapoalimForeignTransferOrders,
