@@ -321,8 +321,22 @@ split.
   - **Holdings: unreadable is never empty.** A missing holdings key means the account could not be
     read, and nothing is uploaded for it. Only an explicit `null`, `''` or `[]` means no holdings,
     since an empty list makes the server zero every holding.
-  - **A fetch error in the securities info or transactions is skipped with a warning,** except a
-    closed browser, which still fails the scrape because every later step would fail too.
+  - **A per-account fetch error is skipped with a warning,** except a closed browser, which still
+    fails the scrape because every later step would fail too. Only the login and the account list
+    still fail it: with no accounts there is nothing to scrape.
+- **The older Poalim getters work the same way (PR 6):** ILS, foreign and SWIFT statements, deposits
+  tax events, saved beneficiaries, transfer orders and the securities transactions. Each has a
+  strict and a core schema, and the upload check mirrors the core; a test changes every field of
+  every example both ways to prove the two agree.
+  - **A field the server overwrites or matches on must be present,** though it may be null. A
+    renamed one makes the response unusable, so it is NOT uploaded rather than written as null.
+  - **A missing list is empty only when nothing else came back with it.** Otherwise the response is
+    unreadable, and an unreadable later page of executions marks the fetch as incomplete.
+  - **An account the list can't read is skipped, named by its position,** and the others are
+    scraped.
+  - **Warnings never show the value the bank sent,** except a short code or a bank-wide label for a
+    closed set (a status, a trade type, a currency), so a developer can see what to add. Amounts,
+    dates, names and numbers are described by type, sign and length only.
 
 ### 8. The bank's own holdings: a snapshot table and reconciliation
 
@@ -370,7 +384,8 @@ price, value, value in shekels and average cost.
 
 PRs 1, 2 and 5 were independent and went in parallel. PR 1 was split in four. #5562 added the
 account view's new holding fields to the strict schema after the first live scrape. Uploads are open
-to the scraper role only, not to AI agents.
+to the scraper role only, not to AI agents. PRs 3 and 6 both change the Poalim scrape and its upload
+loop; whichever merges second carries the other's changes over (PR 6's description says how).
 
 ## Open items
 
@@ -430,5 +445,11 @@ to the scraper role only, not to AI agents.
     asked twice and the second apply is refused;
   - a scrape can't be cancelled from the app yet, and a pending prompt holds the bank session for up
     to its timeout.
+- **Identifiers in older warnings and logs.** The values the bank sent are kept out of the new
+  warnings, but warnings still name the branch and account, and some older lines go further: the
+  scraper app logs pending ILS transactions with their description, amount and account, the trade
+  account number is logged, and SWIFT and transfer-order warnings name the transfer or order. A
+  fetch warning also repeats the error message, which for a response that can't be parsed can hold a
+  few characters of it.
 - **Deciding outside the scraper app.** Restatements are offered only while a scrape runs, as
   restated transactions are. An open restatement could also be shown in the web app.
