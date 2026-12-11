@@ -409,6 +409,10 @@ found, and merges last.
   `LastKnownRateDate` UTC warning ever fires; and whether, after a long gap in scraping, a late
   rewrite lands in the window before a later split of the same ratio (decision 6 then leaves both
   unconfirmed until that split's own rewrite arrives).
+- **A stray row for a key in another batch.** When a market table batch returns a row for a key it
+  wasn't asked for, and that key was asked for in another batch, the key is treated as sent twice
+  and NOT uploaded. If that stray row can't be read, only the batch's warning names it, and the key
+  uploads from its own batch. Telling the app which keys each batch returned would close it.
 - **Request rate.** One request at a time and 50 securities per table request are provisional.
 - **Accrued interest.** Bond prices are clean prices; a valuation that needs the dirty price has to
   add accrued interest separately.
