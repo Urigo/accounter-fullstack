@@ -408,10 +408,10 @@ closes the browser on every path:
    session), then `uploadPoalimSecurityPrices` (`src/server/poalim-security-prices.ts`).
    - Every `isValid: false` response adds its issue lines as warnings; usable data is still used.
    - Rows the server would refuse, which would sink the whole upload, are dropped and counted in a
-     NOT uploaded warning: closes that are null or not positive; a date with two different closes; a
-     key with no currency divider of 1 or 100 (null would read as 1), or with no currency code (null
-     would overwrite the stored one when the same close is sent again). A key in an unreadable batch
-     of latest prices, or listed twice, is counted once.
+     NOT uploaded warning: dates whose closes are all null or not positive; a date with two
+     different closes; a key with no currency divider of 1 or 100 (null would read as 1), or with no
+     currency code (null would overwrite the stored one when the same close is sent again). A key in
+     an unreadable batch of latest prices, or listed twice, is counted once.
    - `LAST_KNOWN` goes to keys whose history was readable and empty in the range.
 3. **`security price restatements`**: when the upload reports open restatements, the task asks the
    user, then for the approved securities fetches the full history and calls
@@ -423,7 +423,9 @@ closes the browser on every path:
    - The server deletes every stored close up to the last applied date that the history does not
      bring back. So a security whose history has any date in range with no usable close (null, not
      positive, or two different closes) is not applied at all: "NOT applied: the bank's full history
-     has N dates with no usable close. It is offered again on the next scrape."
+     has N dates with no usable close. It is offered again on the next scrape, and stays NOT applied
+     until the bank publishes a close for those dates." A null the bank keeps on an old date blocks
+     the rewrite until then.
    - A refusal reads "NOT applied: Accounter refused it: <the server's reason>. It is offered again
      on the next scrape."
    - An apply that removed stored closes (the bank's new history lacks their dates) says how many,

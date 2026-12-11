@@ -299,7 +299,7 @@ export function planSecurityPriceUpload(
   // On an apply, the caller reports these per security: such a history is not applied at all.
   if (!apply && noCloseDates > 0) {
     warnings.push(
-      `${noCloseDates} ${plural(noCloseDates, 'close was', 'closes were')} null or not positive and ${plural(noCloseDates, 'was', 'were')} NOT uploaded.`,
+      `${noCloseDates} ${plural(noCloseDates, 'date had', 'dates had')} no usable close (null or not positive) and ${plural(noCloseDates, 'was', 'were')} NOT uploaded.`,
     );
   }
   if (!apply && conflictingDates > 0) {
@@ -571,7 +571,7 @@ async function applyApprovedRestatements(
     const unusable = plan.unusableDates.get(review.securityKey) ?? 0;
     if (unusable > 0) {
       warn(
-        `The rewritten price history of security ${review.securityKey} was NOT applied: the bank's full history has ${unusable} ${plural(unusable, 'date', 'dates')} with no usable close. ${offeredAgain}`,
+        `The rewritten price history of security ${review.securityKey} was NOT applied: the bank's full history has ${unusable} ${plural(unusable, 'date', 'dates')} with no usable close. It is offered again on the next scrape, and stays NOT applied until the bank publishes a close for ${plural(unusable, 'that date', 'those dates')}.`,
       );
       continue;
     }

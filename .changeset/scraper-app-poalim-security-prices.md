@@ -16,17 +16,17 @@ and closes it on every path. After its accounts upload:
 - A "security prices" step asks Accounter which securities to price (`poalimSecurityPriceTargets`).
   It fetches their daily closes, and the last known price of securities whose history is empty in
   the range, on one trading-app session, and uploads them with `uploadPoalimSecurityPrices`. Rows
-  the server would refuse are dropped and counted in NOT uploaded warnings: a missing or
-  non-positive close, a date with two different closes, or a security without a currency code or a
-  currency divider of 1 or 100.
+  the server would refuse are dropped and counted in NOT uploaded warnings: a date with no usable
+  close (null or not positive), a date with two different closes, or a security without a currency
+  code or a currency divider of 1 or 100.
 - When the upload reports that the bank rewrote a security's price history (as after a split), the
   task pauses for review like Otsar HaHayal's restated deals. There is one entry per security, with
   the implied ratio and the changed dates. An approved security's full history, up to today, is
   fetched again and applied with `applyPoalimSecurityPriceRestatements`, one security per call. A
   history with any date that has no usable close is not applied, since the apply would delete that
-  date's stored close. An apply that removed stored closes says how many. A refusal (shown with the
-  server's reason), a skip, the timeout or a closed window leaves it to be offered again on the
-  next scrape.
+  date's stored close; it stays NOT applied until the bank publishes a close for that date. An apply
+  that removed stored closes says how many. A refusal (shown with the server's reason), a skip, the
+  timeout or a closed window leaves it to be offered again on the next scrape.
 
 A response the bank changed adds its issue lines to the task's warnings, and its readable data
 still uploads. A failure in any of these steps is a warning saying what was NOT uploaded, and the

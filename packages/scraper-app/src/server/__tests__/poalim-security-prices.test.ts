@@ -196,7 +196,7 @@ describe('planSecurityPriceUpload', () => {
     );
     expect(plan.prices.map(p => p.date)).toEqual(['2026-11-04']);
     expect(plan.rangeStats).toMatchObject({ entriesBeforeFrom: 1, entriesAfterTo: 1, startOnFromDate: 1 });
-    expect(plan.warnings).toEqual(['2 closes were null or not positive and were NOT uploaded.']);
+    expect(plan.warnings).toEqual(['2 dates had no usable close (null or not positive) and were NOT uploaded.']);
     expect(plan.unusableDates).toEqual(new Map([['99000001', 2]]));
   });
 
@@ -254,7 +254,7 @@ describe('planSecurityPriceUpload', () => {
       { includeLastKnown: true },
     );
     expect(plan.prices).toEqual([]);
-    expect(plan.warnings).toEqual(['1 close was null or not positive and was NOT uploaded.']);
+    expect(plan.warnings).toEqual(['1 date had no usable close (null or not positive) and was NOT uploaded.']);
   });
 
   it('gives no LAST_KNOWN when asked for history only, or when the history is unreadable', () => {
@@ -765,7 +765,7 @@ describe('runPoalimSecurityPrices', () => {
       [[expect.objectContaining({ securityKey: '99000002' })]],
     ]);
     expect(warningsOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
-      "The rewritten price history of security 99000001 was NOT applied: the bank's full history has 1 date with no usable close. It is offered again on the next scrape.",
+      "The rewritten price history of security 99000001 was NOT applied: the bank's full history has 1 date with no usable close. It is offered again on the next scrape, and stays NOT applied until the bank publishes a close for that date.",
     ]);
     expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toHaveLength(1);
   });
