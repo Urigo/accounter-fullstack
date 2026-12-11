@@ -191,17 +191,19 @@ export const SwiftTransactionStrictSchema = z
 
 /**
  * The fields of a SWIFT transfer's details that the upload uses, checked; everything else is
- * passed through as sent. Every one of them is optional in the upload, so each may be missing or
- * null; the message lines are read by their tag, whatever tags the bank sends.
+ * passed through as sent. Every one of them may be null. The beneficiary's street, city and
+ * country keys must be there: they refresh the address stored with a transfer, and a key the bank
+ * renamed would overwrite the stored street or city with null. The message lines are read by their
+ * tag, whatever tags the bank sends.
  */
 export const SwiftTransactionCoreSchema = z.looseObject({
   swiftBankDetails: z.looseObject({
     swiftIsnSerialNumber: z.string().nullish(),
     swiftBankCode: z.string().nullish(),
     orderCustomerName: z.string().nullish(),
-    beneficiaryEnglishStreetName1: z.string().nullish(),
-    beneficiaryEnglishCityName1: z.string().nullish(),
-    beneficiaryEnglishCountryName: z.string().nullish(),
+    beneficiaryEnglishStreetName1: z.string().nullable(),
+    beneficiaryEnglishCityName1: z.string().nullable(),
+    beneficiaryEnglishCountryName: z.string().nullable(),
   }),
   swiftTransferDetailsList: z.array(
     z.looseObject({

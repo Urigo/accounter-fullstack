@@ -89,11 +89,23 @@ describe('deposits tax collection: two tiers', () => {
     ]);
   });
 
-  it('keeps the events when an optional uploaded field is missing', () => {
-    const { shortProductName: _name, ...withoutName } = capitalized;
-    const result = validate({ savingsAndCurrentProductsTaxEvents: [withoutName] });
+  it('keeps the events when a field the upload overwrites is null', () => {
+    const result = validate({
+      savingsAndCurrentProductsTaxEvents: [{ ...capitalized, shortProductName: null }],
+    });
     expect(result.data?.savingsAndCurrentProductsTaxEvents).toHaveLength(1);
-    expect(result.isValid).toBe(false);
+  });
+
+  it('gives no data when a field the upload overwrites is renamed', () => {
+    // The server overwrites a stored event's fields: a missing key would null the stored value.
+    const { shortProductName, ...rest } = capitalized;
+    const result = validate({
+      savingsAndCurrentProductsTaxEvents: [{ ...rest, productShortName: shortProductName }],
+    });
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors).toContain(
+      'savingsAndCurrentProductsTaxEvents[0].shortProductName: Invalid input: expected string, received undefined',
+    );
   });
 
   it('returns no data when an amount is not a number', () => {

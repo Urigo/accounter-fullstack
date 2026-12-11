@@ -52,8 +52,10 @@ describe('HapoalimForeignTransferBeneficiariesStrictSchema', () => {
       foreignTradeBeneficiaryExtensionId: null,
     };
     expect(
-      HapoalimForeignTransferBeneficiariesStrictSchema.safeParse({ ...list, beneficiariesData: [sparse] })
-        .success,
+      HapoalimForeignTransferBeneficiariesStrictSchema.safeParse({
+        ...list,
+        beneficiariesData: [sparse],
+      }).success,
     ).toBe(true);
   });
 
@@ -104,11 +106,27 @@ describe('saved beneficiaries: two tiers', () => {
     expect(result.isValid).toBe(false);
   });
 
-  it('keeps the list when an optional uploaded field is missing', () => {
-    const { accountNumber: _account, ...withoutAccount } = beneficiary;
-    const result = validate({ ...list, beneficiariesData: [withoutAccount] });
+  it('keeps the list when a field the upload overwrites is null', () => {
+    const result = validate({ ...list, beneficiariesData: [{ ...beneficiary, accountNumber: null }] });
     expect(result.data?.beneficiariesData[0]?.foreignTradeBeneficiaryId).toBe('000123');
-    expect(result.isValid).toBe(false);
+  });
+
+  it('gives no data when a field the upload overwrites is renamed', () => {
+    // The server overwrites a stored beneficiary: a missing key would null the stored value.
+    const { accountNumber, ...rest } = beneficiary;
+    const result = validate({ ...list, beneficiariesData: [{ ...rest, iban: accountNumber }] });
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors).toContain(
+      'beneficiariesData[0].accountNumber: Invalid input: expected string, received undefined',
+    );
+  });
+
+  it('returns no data when a beneficiary id is empty', () => {
+    const result = validate({
+      ...list,
+      beneficiariesData: [{ ...beneficiary, foreignTradeBeneficiaryId: '' }],
+    });
+    expect(result).toMatchObject({ data: null, isValid: false });
   });
 
   it('returns no data when a beneficiary has no id', () => {

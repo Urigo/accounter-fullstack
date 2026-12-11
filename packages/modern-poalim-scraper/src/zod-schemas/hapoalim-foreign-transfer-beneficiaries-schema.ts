@@ -57,24 +57,27 @@ export const HapoalimForeignTransferBeneficiariesStrictSchema = z
 /**
  * The fields of a saved beneficiary that the upload uses, checked; everything else is passed
  * through as sent (the whole beneficiary is also uploaded as JSON). The id and the name are what
- * the server requires; the other uploaded fields may be missing or null.
+ * the server requires, and an empty id is refused. The other uploaded fields may be null, but their
+ * keys must be there: the server overwrites a stored beneficiary with what is uploaded (and keys it
+ * on the extension id), so a key the bank renamed would null stored data. A missing key makes the
+ * list unusable.
  */
 const HapoalimForeignTransferBeneficiaryCoreSchema = z.looseObject({
-  foreignTradeBeneficiaryId: z.string(),
+  foreignTradeBeneficiaryId: z.string().min(1),
   beneficiaryEnglishName: z.string(),
-  foreignTradeBeneficiaryExtensionId: z.string().nullish(),
-  beneficiaryTypeCode: z.number().int().nullish(),
-  beneficiaryTypeDescription: z.string().nullish(),
-  beneficiaryCorporationRelationshipTypeCode: z.number().int().nullish(),
-  beneficiaryCorporationRelationshipTypeDesc: z.string().nullish(),
-  beneficiaryEnglishCountryDescription: z.string().nullish(),
-  accountNumber: z.string().nullish(),
-  englishBankName: z.string().nullish(),
-  catenatedSwiftBankCode: z.string().nullish(),
-  foreignTradeBankId: z.string().nullish(),
-  bankEnglishCountryDescription: z.string().nullish(),
+  foreignTradeBeneficiaryExtensionId: z.string().nullable(),
+  beneficiaryTypeCode: z.number().int().nullable(),
+  beneficiaryTypeDescription: z.string().nullable(),
+  beneficiaryCorporationRelationshipTypeCode: z.number().int().nullable(),
+  beneficiaryCorporationRelationshipTypeDesc: z.string().nullable(),
+  beneficiaryEnglishCountryDescription: z.string().nullable(),
+  accountNumber: z.string().nullable(),
+  englishBankName: z.string().nullable(),
+  catenatedSwiftBankCode: z.string().nullable(),
+  foreignTradeBankId: z.string().nullable(),
+  bankEnglishCountryDescription: z.string().nullable(),
   /** yyyyMMdd */
-  lastTransferDate: z.number().int().nullish(),
+  lastTransferDate: z.number().int().nullable(),
 });
 
 /** The core schema of the `beneficiaries` response (see `two-tier.ts`). */

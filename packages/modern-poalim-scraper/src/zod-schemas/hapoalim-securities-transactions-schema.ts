@@ -108,8 +108,8 @@ function isCalendarDate(value: string): boolean {
 
 /**
  * A Poalim timestamp: the bank's full format, on a real calendar day. The core schema checks the
- * same, because the server stores these in `TIMESTAMPTZ` columns: a value Postgres cannot parse
- * would fail the upload, and one it reads differently would store the wrong instant.
+ * same, because the server stores the date off these strings in `DATE` columns: a value Postgres
+ * cannot parse would fail the upload, and one it reads differently would store the wrong day.
  */
 function poalimDateTime(field: string) {
   return z
@@ -554,14 +554,16 @@ export const HapoalimSecuritiesTransactionsStrictSchema = z.strictObject({
 
 // ── The core schema ───────────────────────────────────────────────────────────
 
-const coreText = z.string().nullish();
-const coreNumber = z.number().nullish();
+const coreText = z.string().nullable();
+const coreNumber = z.number().nullable();
 
 /**
  * The fields of an execution that the upload uses, checked; everything else is passed through as
  * sent. `Security`, `TradeDate`, `TradeType` and `TransactionType` are what the server requires
  * (no closed sets: an unknown trade type still uploads, and the strict schema reports it); every
- * other uploaded field may be missing or null, with the type the server takes. Timestamps are
+ * other uploaded field may be null, with the type the server takes, but its key must be there:
+ * the server overwrites a stored execution's value with what is uploaded (or keys the row on it),
+ * so a key the bank renamed would null stored data. A missing key makes the executions unusable. Timestamps are
  * checked in full, as the strict schema checks them (see `poalimDateTime`). Of the strict
  * invariants only the payment block is kept, because the upload's dedup key is built from it.
  */
@@ -571,13 +573,13 @@ const PoalimSecurityTransactionCoreSchema = z
     TradeDate: poalimDateTime('TradeDate'),
     TradeType: z.string().min(1),
     TransactionType: z.string().min(1),
-    ValueDate: poalimDateTime('ValueDate').nullish(),
-    SettlementDate: poalimDateTime('SettlementDate').nullish(),
-    PaymentDate: poalimDateTime('PaymentDate').nullish(),
-    ExDate: poalimDateTime('ExDate').nullish(),
-    CancelDate: poalimDateTime('CancelDate').nullish(),
-    ExecutionDate: poalimDateTime('ExecutionDate').nullish(),
-    LastTranactionDate: poalimDateTime('LastTranactionDate').nullish(),
+    ValueDate: poalimDateTime('ValueDate').nullable(),
+    SettlementDate: poalimDateTime('SettlementDate').nullable(),
+    PaymentDate: poalimDateTime('PaymentDate').nullable(),
+    ExDate: poalimDateTime('ExDate').nullable(),
+    CancelDate: poalimDateTime('CancelDate').nullable(),
+    ExecutionDate: poalimDateTime('ExecutionDate').nullable(),
+    LastTranactionDate: poalimDateTime('LastTranactionDate').nullable(),
     PaymentType: coreText,
     NV: coreNumber,
     TradePrice: coreNumber,
@@ -602,7 +604,7 @@ const PoalimSecurityTransactionCoreSchema = z
     ExchangeCountry: coreText,
     IsTradable: coreText,
     IsUSEquity: coreText,
-    IsJumbo: z.boolean().nullish(),
+    IsJumbo: z.boolean().nullable(),
     ImpliedAssetMult: coreNumber,
     ExpiryDate: coreText,
     TradeCurrency: coreText,

@@ -299,14 +299,14 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
     const payload = response([{ ...buy, SomeNewBankField: 'whatever' }]);
     const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(payload);
     expect(result.success).toBe(false);
-    expect(validate(payload).errors?.join('\n')).toContain(
-      'SomeNewBankField',
-    );
+    expect(validate(payload).errors?.join('\n')).toContain('SomeNewBankField');
   });
 
   it('rejects an execution missing a required identity field', () => {
     const { TradeDate: _omitted, ...withoutTradeDate } = buy;
-    const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(response([withoutTradeDate]));
+    const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
+      response([withoutTradeDate]),
+    );
     expect(result.success).toBe(false);
   });
 
@@ -352,19 +352,18 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
     ['not starting with two letters', '1S0000000001'],
     ['ending in a letter', 'US000000000A'],
   ])('rejects an ISIN that is %s', (_label, isin) => {
-    const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(response([{ ...buy, ISIN: isin }]));
+    const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
+      response([{ ...buy, ISIN: isin }]),
+    );
     expect(result.success).toBe(false);
   });
 
-  it.each([['12345'], ['123456789'], ['ABC1234']])(
-    'rejects the security number %s',
-    security => {
-      const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
-        response([{ ...buy, Security: security }]),
-      );
-      expect(result.success).toBe(false);
-    },
-  );
+  it.each([['12345'], ['123456789'], ['ABC1234']])('rejects the security number %s', security => {
+    const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
+      response([{ ...buy, Security: security }]),
+    );
+    expect(result.success).toBe(false);
+  });
 
   it('rejects an empty security name', () => {
     const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
@@ -388,9 +387,7 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
     const payload = response([{ ...buy, [field]: value }]);
     const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(payload);
     expect(result.success).toBe(false);
-    expect(validate(payload).errors?.join('\n')).toContain(
-      'Known values are',
-    );
+    expect(validate(payload).errors?.join('\n')).toContain('Known values are');
   });
 
   // ── ranges ─────────────────────────────────────────────────────────────────
@@ -479,9 +476,9 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
   // Whether a transfer carries a payment block is the bank's choice; only
   // consistency within the block is asserted.
   it('accepts a transfer with or without a payment block', () => {
-    expect(
-      HapoalimSecuritiesTransactionsStrictSchema.safeParse(response([transfer])).success,
-    ).toBe(true);
+    expect(HapoalimSecuritiesTransactionsStrictSchema.safeParse(response([transfer])).success).toBe(
+      true,
+    );
     expect(
       HapoalimSecuritiesTransactionsStrictSchema.safeParse(
         response([
@@ -592,14 +589,22 @@ describe('securities transactions: two tiers', () => {
 
   it('does not repeat the field name after the path', () => {
     const result = validate(response([{ ...buy, NV: -1 }]));
-    expect(result.errors).toEqual(['Account.Execution[0].NV: expected a value of 0 or more, got -1.']);
+    expect(result.errors).toEqual([
+      'Account.Execution[0].NV: expected a value of 0 or more, got -1.',
+    ]);
   });
 
-  it('keeps executions whose optional uploaded field is missing', () => {
-    const { ISIN: _isin, ...withoutIsin } = buy;
-    const result = validate(response([withoutIsin]));
+  it('keeps executions whose uploaded field is null', () => {
+    const result = validate(response([{ ...buy, ISIN: null }]));
     expect(result.data?.Account.Execution).toHaveLength(1);
-    expect(result.isValid).toBe(false);
+  });
+
+  it('gives no data when a field the upload overwrites is renamed', () => {
+    // The server overwrites a stored execution's fields: a missing key would null the stored value.
+    const { ISIN, ...rest } = buy;
+    const result = validate(response([{ ...rest, Isin: ISIN }]));
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors?.join('\n')).toContain('Account.Execution[0].ISIN');
   });
 
   it('returns no data when a required field is missing', () => {
@@ -631,11 +636,23 @@ describe('securities transactions: two tiers', () => {
 
 describe('dropRepeatedFieldName', () => {
   it.each([
-    ['Account.Execution[3].TradeType: TradeType: unexpected value', 'Account.Execution[3].TradeType: unexpected value'],
-    ['Account.Execution[*].NV: NV: expected a value (×2)', 'Account.Execution[*].NV: expected a value (×2)'],
+    [
+      'Account.Execution[3].TradeType: TradeType: unexpected value',
+      'Account.Execution[3].TradeType: unexpected value',
+    ],
+    [
+      'Account.Execution[*].NV: NV: expected a value (×2)',
+      'Account.Execution[*].NV: expected a value (×2)',
+    ],
     ['Account.Execution[0,4].NV: NV: x', 'Account.Execution[0,4].NV: x'],
-    ['Account.Execution[0].NewField: unrecognized key', 'Account.Execution[0].NewField: unrecognized key'],
-    ['Account.Execution[0].HebName: HebName "A" differs', 'Account.Execution[0].HebName: HebName "A" differs'],
+    [
+      'Account.Execution[0].NewField: unrecognized key',
+      'Account.Execution[0].NewField: unrecognized key',
+    ],
+    [
+      'Account.Execution[0].HebName: HebName "A" differs',
+      'Account.Execution[0].HebName: HebName "A" differs',
+    ],
   ])('%s', (line, expected) => {
     expect(dropRepeatedFieldName(line)).toBe(expected);
   });

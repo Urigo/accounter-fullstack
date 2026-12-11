@@ -8,9 +8,11 @@ import { z } from 'zod';
  * `__tests__/validate-payload.test.ts` covers this copy.
  *
  * `Security`, `TradeDate`, `TradeType` and `TransactionType` are what the server requires; every
- * other uploaded field may be missing or null. Timestamps go into `TIMESTAMPTZ` columns, so they
- * are checked in full, on a real calendar day. The payment block is checked because the upload's
- * dedup key is built from it.
+ * other uploaded field may be null but must be there: the server overwrites a stored execution's
+ * value with what is uploaded, so a key the bank renamed would null stored data. A missing key
+ * makes the executions unusable, and nothing uploads. Timestamps are checked in full, on a real
+ * calendar day, as the scraper's core checks them; the server keeps their date. The payment block
+ * is checked because the upload's dedup key is built from it.
  *
  * Field names are the bank's own, misspellings included (`IsraeTaxValue`, `PeymentPecentage`,
  * `TradeCurrnecyRate`, `LastTranactionDate`, `FundPlusAccumulatedInerestValue`).
@@ -35,8 +37,8 @@ const timestamp = z
   .string()
   .regex(POALIM_DATE_TIME_RE, { error: 'not a Poalim timestamp' })
   .refine(isCalendarDate, { error: 'not a real calendar date' });
-const text = z.string().nullish();
-const num = z.number().nullish();
+const text = z.string().nullable();
+const num = z.number().nullable();
 
 const ExecutionItemSchema = z
   .looseObject({
@@ -44,13 +46,13 @@ const ExecutionItemSchema = z
     TradeDate: timestamp,
     TradeType: z.string().min(1),
     TransactionType: z.string().min(1),
-    ValueDate: timestamp.nullish(),
-    SettlementDate: timestamp.nullish(),
-    PaymentDate: timestamp.nullish(),
-    ExDate: timestamp.nullish(),
-    CancelDate: timestamp.nullish(),
-    ExecutionDate: timestamp.nullish(),
-    LastTranactionDate: timestamp.nullish(),
+    ValueDate: timestamp.nullable(),
+    SettlementDate: timestamp.nullable(),
+    PaymentDate: timestamp.nullable(),
+    ExDate: timestamp.nullable(),
+    CancelDate: timestamp.nullable(),
+    ExecutionDate: timestamp.nullable(),
+    LastTranactionDate: timestamp.nullable(),
     PaymentType: text,
     NV: num,
     TradePrice: num,
@@ -75,7 +77,7 @@ const ExecutionItemSchema = z
     ExchangeCountry: text,
     IsTradable: text,
     IsUSEquity: text,
-    IsJumbo: z.boolean().nullish(),
+    IsJumbo: z.boolean().nullable(),
     ImpliedAssetMult: num,
     ExpiryDate: text,
     TradeCurrency: text,

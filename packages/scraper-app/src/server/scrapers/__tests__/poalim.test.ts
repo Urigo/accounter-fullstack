@@ -210,6 +210,11 @@ describe('scrapePoalim — deposits tax events', () => {
     taxEventAmount: 10,
     debitAmount: 2.5,
     crditAmount: 0,
+    formattedExecutingDate: null,
+    shortProductName: null,
+    taxActionTypeDescription: null,
+    debitCurrencyShortedDescription: null,
+    additionalInformationExistenceSwitch: null,
   });
   const taxCollection = (result: unknown) => ({
     getDepositsTaxCollection: vi.fn().mockResolvedValue(result),
@@ -620,6 +625,10 @@ describe('scrapePoalim — transfer orders', () => {
     eventAmount: 1000,
     currencySwiftCode: 'EUR',
     foreignTradeEventStatusCode: '06',
+    foreignTradeEventStatusDesc: null,
+    foreignTradeTransferEssenceDescription: null,
+    foreignTradeBankId: null,
+    formattedLastUpdatingDateTime: null,
   });
   const ORDERS = { transfersStatus: [order(101), order(102)] };
   const DETAILS = {
@@ -687,7 +696,22 @@ describe('scrapePoalim — transfer orders', () => {
 
   const BENEFICIARIES = {
     beneficiariesData: [
-      { foreignTradeBeneficiaryId: '000123', beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH' },
+      {
+        foreignTradeBeneficiaryId: '000123',
+        beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH',
+        foreignTradeBeneficiaryExtensionId: null,
+        beneficiaryTypeCode: null,
+        beneficiaryTypeDescription: null,
+        beneficiaryCorporationRelationshipTypeCode: null,
+        beneficiaryCorporationRelationshipTypeDesc: null,
+        beneficiaryEnglishCountryDescription: null,
+        accountNumber: null,
+        englishBankName: null,
+        catenatedSwiftBankCode: null,
+        foreignTradeBankId: null,
+        bankEnglishCountryDescription: null,
+        lastTransferDate: null,
+      },
     ],
   };
   const withBeneficiaries = (result: unknown) => ({

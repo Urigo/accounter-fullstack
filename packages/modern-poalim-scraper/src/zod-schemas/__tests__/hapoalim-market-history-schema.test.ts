@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { HapoalimMarketHistoryCoreSchema, HapoalimMarketHistoryStrictSchema } from '../hapoalim-market-history-schema.js';
+import {
+  HapoalimMarketHistoryCoreSchema,
+  HapoalimMarketHistoryStrictSchema,
+} from '../hapoalim-market-history-schema.js';
 import { issueLines, summariseLines } from '../two-tier.js';
 
 /** The readable lines of a strict failure; [] when it passes. */
@@ -135,7 +138,9 @@ describe('HapoalimMarketHistoryCoreSchema', () => {
   });
 
   it('ignores the type of a field it does not use', () => {
-    const raw = response({ Entry: [{ ...entry('2026-01-05T00:00:00+02:00', 100), AvgRate: 'n/a' }] });
+    const raw = response({
+      Entry: [{ ...entry('2026-01-05T00:00:00+02:00', 100), AvgRate: 'n/a' }],
+    });
     expect(HapoalimMarketHistoryCoreSchema.safeParse(raw).success).toBe(true);
   });
 
@@ -170,11 +175,14 @@ describe('HapoalimMarketHistoryCoreSchema', () => {
     expect(HapoalimMarketHistoryCoreSchema.safeParse(raw).success).toBe(false);
   });
 
-  it.each([['2024-13-01'], ['2024-02-30']])('rejects the impossible date %s in both tiers', date => {
-    const raw = response({ Entry: [entry(`${date}T00:00:00+02:00`, 100)] });
-    expect(HapoalimMarketHistoryCoreSchema.safeParse(raw).success).toBe(false);
-    expect(strictLines(raw)).toEqual([`History.Entry[0].Date: ${date} is not a calendar date`]);
-  });
+  it.each([['2024-13-01'], ['2024-02-30']])(
+    'rejects the impossible date %s in both tiers',
+    date => {
+      const raw = response({ Entry: [entry(`${date}T00:00:00+02:00`, 100)] });
+      expect(HapoalimMarketHistoryCoreSchema.safeParse(raw).success).toBe(false);
+      expect(strictLines(raw)).toEqual([`History.Entry[0].Date: ${date} is not a calendar date`]);
+    },
+  );
 
   it('accepts 29 February in a leap year', () => {
     const raw = response({ Entry: [entry('2024-02-29T00:00:00+02:00', 100)] });

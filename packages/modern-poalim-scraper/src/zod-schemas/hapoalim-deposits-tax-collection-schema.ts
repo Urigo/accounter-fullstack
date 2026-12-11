@@ -40,8 +40,9 @@ export const HapoalimDepositsTaxCollectionStrictSchema = z.strictObject({
 
 /**
  * The fields of a tax event that the upload uses, checked; everything else is passed through as
- * sent. The required ones are what the server requires; the other uploaded fields may be missing
- * or null.
+ * sent. The required ones are what the server requires. The other uploaded fields may be null, but
+ * their keys must be there: the server overwrites a stored event with what is uploaded, so a key
+ * the bank renamed would null stored data. A missing key makes the report unusable.
  */
 const PoalimDepositTaxEventCoreSchema = z.looseObject({
   eventSerialNumber: z.number().int(),
@@ -50,11 +51,11 @@ const PoalimDepositTaxEventCoreSchema = z.looseObject({
   taxEventAmount: z.number(),
   debitAmount: z.number(),
   crditAmount: z.number(),
-  formattedExecutingDate: z.string().nullish(),
-  shortProductName: z.string().nullish(),
-  taxActionTypeDescription: z.string().nullish(),
-  debitCurrencyShortedDescription: z.string().nullish(),
-  additionalInformationExistenceSwitch: z.number().int().nullish(),
+  formattedExecutingDate: z.string().nullable(),
+  shortProductName: z.string().nullable(),
+  taxActionTypeDescription: z.string().nullable(),
+  debitCurrencyShortedDescription: z.string().nullable(),
+  additionalInformationExistenceSwitch: z.number().int().nullable(),
 });
 
 /** The core schema of the tax-collection report (see `two-tier.ts`). */

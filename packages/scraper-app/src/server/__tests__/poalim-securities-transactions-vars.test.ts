@@ -241,18 +241,12 @@ describe('poalimSecuritiesTransactionsVars', () => {
     expect(rows(vars)[0]?.isJumbo).toBe(false);
   });
 
-  it('maps an execution with only the fields the server requires, the rest as null', () => {
-    const vars = poalimSecuritiesTransactionsVars(
-      payload([
-        {
-          Security: buy.Security,
-          TradeDate: buy.TradeDate,
-          TradeType: buy.TradeType,
-          TransactionType: buy.TransactionType,
-        },
-      ]),
-      bankAccount,
+  it('maps an execution with only the fields the server requires set, the rest as null', () => {
+    const required = ['Security', 'TradeDate', 'TradeType', 'TransactionType'];
+    const execution = Object.fromEntries(
+      Object.entries(buy).map(([key, value]) => [key, required.includes(key) ? value : null]),
     );
+    const vars = poalimSecuritiesTransactionsVars(payload([execution]), bankAccount);
     expect(rows(vars)[0]).toMatchObject({
       security: buy.Security,
       tradeDate: buy.TradeDate,

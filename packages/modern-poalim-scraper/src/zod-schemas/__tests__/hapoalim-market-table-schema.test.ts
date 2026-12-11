@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { HapoalimMarketTableCoreSchema, HapoalimMarketTableStrictSchema } from '../hapoalim-market-table-schema.js';
+import {
+  HapoalimMarketTableCoreSchema,
+  HapoalimMarketTableStrictSchema,
+} from '../hapoalim-market-table-schema.js';
 import { issueLines, summariseLines } from '../two-tier.js';
 
 /** The readable lines of a strict failure; [] when it passes. */
@@ -111,12 +114,13 @@ describe('HapoalimMarketTableStrictSchema', () => {
     },
   );
 
-  it.each([['2026-01-08T00:00:00+00:00'], ['2026-01-08T00:00:01.5+00:00'], ['2026-01-08T14:30:00+01:00']])(
-    'accepts %s: midnight at offset 0, or an intraday time at another offset',
-    date => {
-      expect(strictLines(response([{ ...foreign, LastKnownRateDate: date }]))).toEqual([]);
-    },
-  );
+  it.each([
+    ['2026-01-08T00:00:00+00:00'],
+    ['2026-01-08T00:00:01.5+00:00'],
+    ['2026-01-08T14:30:00+01:00'],
+  ])('accepts %s: midnight at offset 0, or an intraday time at another offset', date => {
+    expect(strictLines(response([{ ...foreign, LastKnownRateDate: date }]))).toEqual([]);
+  });
 
   it('rejects an unknown key on the table', () => {
     const result = HapoalimMarketTableStrictSchema.safeParse(response([foreign], { NewField: 1 }));
@@ -182,7 +186,8 @@ describe('HapoalimMarketTableCoreSchema', () => {
     const { '-Total': _dropped, ...withoutTotal } = raw.Table;
     expect(HapoalimMarketTableCoreSchema.safeParse({ Table: withoutTotal }).success).toBe(true);
     expect(
-      HapoalimMarketTableCoreSchema.safeParse({ Table: { ...withoutTotal, '-Total': 'x' } }).success,
+      HapoalimMarketTableCoreSchema.safeParse({ Table: { ...withoutTotal, '-Total': 'x' } })
+        .success,
     ).toBe(true);
   });
 

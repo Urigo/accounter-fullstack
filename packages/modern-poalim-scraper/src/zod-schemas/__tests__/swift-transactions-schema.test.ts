@@ -45,7 +45,9 @@ describe('SwiftTransactionsStrictSchema', () => {
   });
 
   it.each([null, 'x', 1.5])('rejects documentTypeCode %j', documentTypeCode => {
-    const result = SwiftTransactionsStrictSchema.safeParse(response([{ ...swiftItem, documentTypeCode }]));
+    const result = SwiftTransactionsStrictSchema.safeParse(
+      response([{ ...swiftItem, documentTypeCode }]),
+    );
     expect(result.success).toBe(false);
   });
 
@@ -129,6 +131,22 @@ describe('SWIFT details: two tiers', () => {
     expect(result.data).toEqual(raw);
     expect(result.isValid).toBe(false);
     expect(result.errors).not.toBeNull();
+  });
+
+  it('gives no data when a field the upload overwrites is renamed', () => {
+    // The beneficiary's address refreshes the one stored with the transfer: a missing street key
+    // would overwrite the stored street with null.
+    const raw = details([senderRef]);
+    const { beneficiaryEnglishStreetName1, ...bank } = raw.swiftBankDetails;
+    const result = validate({
+      ...raw,
+      swiftBankDetails: { ...bank, beneficiaryEnglishStreetName: beneficiaryEnglishStreetName1 },
+    });
+
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors).toContain(
+      'swiftBankDetails.beneficiaryEnglishStreetName1: Invalid input: expected string, received undefined',
+    );
   });
 
   it('has no data when the bank details are missing', () => {

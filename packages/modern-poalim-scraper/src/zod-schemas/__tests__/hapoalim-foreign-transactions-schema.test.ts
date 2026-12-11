@@ -111,9 +111,7 @@ describe('foreign transactions: two tiers', () => {
   });
 
   it('keeps a statement with a new field and a new currency code, naming both', () => {
-    const raw = statement([
-      currency([{ ...transaction, contraCurrencyCode: 999, newField: 1 }]),
-    ]);
+    const raw = statement([currency([{ ...transaction, contraCurrencyCode: 999, newField: 1 }])]);
 
     const result = validate(raw);
 
@@ -140,7 +138,11 @@ describe('foreign transactions: two tiers', () => {
     } = transaction;
     const raw = { balancesAndLimitsDataList: [{ currencyCode: 19, transactions: [personalRow] }] };
 
-    const result = validateTwoTier(raw, HapoalimForeignTransactionsCoreSchema, HapoalimForeignTransactionsCoreSchema);
+    const result = validateTwoTier(
+      raw,
+      HapoalimForeignTransactionsCoreSchema,
+      HapoalimForeignTransactionsCoreSchema,
+    );
 
     expect(result).toEqual({ data: raw, isValid: true, errors: null });
   });

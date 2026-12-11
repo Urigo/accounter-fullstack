@@ -243,10 +243,18 @@ const ordersPage = (rows: unknown[]) => ({
 });
 
 const validateOrders = (raw: unknown) =>
-  validateTwoTier(raw, HapoalimForeignTransferOrdersStrictSchema, HapoalimForeignTransferOrdersCoreSchema);
+  validateTwoTier(
+    raw,
+    HapoalimForeignTransferOrdersStrictSchema,
+    HapoalimForeignTransferOrdersCoreSchema,
+  );
 
 const validateOrder = (raw: unknown) =>
-  validateTwoTier(raw, HapoalimForeignTransferOrderStrictSchema, HapoalimForeignTransferOrderCoreSchema);
+  validateTwoTier(
+    raw,
+    HapoalimForeignTransferOrderStrictSchema,
+    HapoalimForeignTransferOrderCoreSchema,
+  );
 
 describe('transfer orders list: two tiers', () => {
   it('is valid when the page matches the strict schema', () => {
@@ -265,11 +273,21 @@ describe('transfer orders list: two tiers', () => {
   });
 
   it('keeps the orders when a non-core field goes missing or changes type', () => {
-    const { foreignTradeBankId: _bank, ...withoutBank } = summary;
-    const result = validateOrders(ordersPage([{ ...withoutBank, lastUpdatingTime: '101500' }]));
+    const { uetrSwitch: _uetr, ...withoutUetr } = summary;
+    const result = validateOrders(ordersPage([{ ...withoutUetr, lastUpdatingTime: '101500' }]));
     expect(result.isValid).toBe(false);
     expect(result.data?.transfersStatus).toHaveLength(1);
     expect(result.errors?.length).toBe(2);
+  });
+
+  it('gives no data when a field the upload overwrites is renamed', () => {
+    // The server overwrites a stored order's bank: a missing key would null the stored value.
+    const { foreignTradeBankId, ...rest } = summary;
+    const result = validateOrders(ordersPage([{ ...rest, beneficiaryBankId: foreignTradeBankId }]));
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors).toContain(
+      'transfersStatus[0].foreignTradeBankId: Invalid input: expected string, received undefined',
+    );
   });
 
   it('returns no data when a core field is missing', () => {
