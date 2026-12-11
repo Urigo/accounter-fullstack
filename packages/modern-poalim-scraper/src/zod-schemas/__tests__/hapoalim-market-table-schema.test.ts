@@ -219,6 +219,32 @@ describe('HapoalimMarketTableCoreSchema', () => {
     expect(strictLines(response([{ ...foreign, LastKnownRateDate: '00010101' }]))).toHaveLength(1);
   });
 
+  it('refuses a year-1 value that is not exactly the no-date value, in both tiers', () => {
+    const raw = response([{ ...foreign, LastKnownRateDate: '0001-01-01Tgarbage' }]);
+    expect(strictLines(raw)).toEqual([
+      'Table.Security[0].LastKnownRateDate: expected a timestamp like 2024-01-15T00:00:00+02:00, got 0001-01-01Tgarbage',
+    ]);
+    expect(HapoalimMarketTableCoreSchema.safeParse(raw).data?.Table.Security).toEqual([]);
+  });
+
+  it.each([
+    ['0001-01-02T00:00:00+02:00', '0001-01-02'],
+    ['0000-12-31T22:00:00-02:00', '0000-12-31'],
+    ['1899-12-31T00:00:00+02:00', '1899-12-31'],
+    ['3000-01-01T00:00:00+02:00', '3000-01-01'],
+  ])(
+    'refuses the price date %s, outside the years 1900-2999, in both tiers',
+    (date, day) => {
+      const raw = response([{ ...foreign, LastKnownRateDate: date }, bond]);
+      expect(strictLines(raw)).toEqual([
+        `Table.Security[0].LastKnownRateDate: ${day} is outside the years 1900-2999`,
+      ]);
+      expect(
+        HapoalimMarketTableCoreSchema.safeParse(raw).data?.Table.Security.map(row => row['-Key']),
+      ).toEqual([bond['-Key']]);
+    },
+  );
+
   it('checks only the date part of a price date', () => {
     const ok = HapoalimMarketTableCoreSchema.safeParse(
       response([{ ...foreign, LastKnownRateDate: '2026-01-08' }]),

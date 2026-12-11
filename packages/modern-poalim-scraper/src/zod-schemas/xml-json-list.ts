@@ -34,9 +34,10 @@ export function xmlJsonListOfReadable<T extends z.ZodType>(item: T) {
 /**
  * Whether a string starts with a `YYYY-MM-DD` that is a real calendar day (no `2024-13-45`), in
  * any year. `Date.UTC` reads years 0–99 as 1900–1999, so the year is set with `setUTCFullYear`,
- * which takes it as given (`0001-01-01` is a calendar day).
+ * which takes it as given (`0001-01-01` is a calendar day). Whether the year is plausible is
+ * `isInDateWindow`'s question.
  */
-function isCalendarDay(value: string): boolean {
+export function isCalendarDay(value: string): boolean {
   const [year, month, day] = value.slice(0, 10).split('-').map(Number) as [number, number, number];
   const date = new Date(0);
   date.setUTCFullYear(year, month - 1, day);
@@ -45,23 +46,55 @@ function isCalendarDay(value: string): boolean {
   );
 }
 
+/** The years a mytrade date may fall in. */
+export const MYTRADE_YEARS = { first: 1900, last: 2999 } as const;
+
 /**
- * The bank's "no date": .NET's `DateTime.MinValue`, `0001-01-01T00:00:00.0000000`, which mytrade
- * sends in a date field that has no value (seen on a latest price, Dec 2026, with no offset). Any
- * time, fraction or offset after the date part counts; only the year-1 date does, so any other
- * malformed date is still reported and refused.
+ * Whether a string's `YYYY` year is in `MYTRADE_YEARS`. 1900 is well before any exchange history
+ * read here; 2999 is the last year the server's `TimelessDate` accepts, so an absurd date is
+ * refused here, as one row, rather than failing the whole price upload on the server.
  */
-export function isMytradeNoDate(value: unknown): boolean {
-  return typeof value === 'string' && /^0001-01-01(?:$|T)/.test(value);
+export function isInDateWindow(value: string): boolean {
+  const year = Number(value.slice(0, 4));
+  return year >= MYTRADE_YEARS.first && year <= MYTRADE_YEARS.last;
 }
 
-/** A string that matches `pattern` (else `formError`) and starts with a real calendar day. */
+/**
+ * The bank's "no date": .NET's `DateTime.MinValue`, `0001-01-01T00:00:00.0000000`, which mytrade
+ * sends in a date field that has no value (seen on a latest price, Dec 2026, with no offset). It
+ * counts with or without the midnight time, a zero fraction and an offset; anything else is a
+ * malformed date and is still reported and refused.
+ *
+ * It is read as "no date" only in the market table's `LastKnownRateDate`. Every date schema here
+ * refuses it, with its own message, so in any other field it is reported and unreadable.
+ */
+export function isMytradeNoDate(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    /^0001-01-01(T00:00:00(\.0+)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value)
+  );
+}
+
+/**
+ * A string that matches `pattern` (else `formError`), is not the bank's "no date"
+ * (`isMytradeNoDate`), and starts with a real calendar day in `MYTRADE_YEARS`. Each check stops
+ * at the first that fails, so a value gets one message.
+ */
 function datedString(pattern: RegExp, formError: (input: string) => string) {
   return z
     .string()
     .regex(pattern, { error: issue => formError(String(issue.input)), abort: true })
+    .refine(value => !isMytradeNoDate(value), {
+      error: issue => `${String(issue.input)} is the bank's "no date", where a date is required`,
+      abort: true,
+    })
     .refine(isCalendarDay, {
       error: issue => `${String(issue.input).slice(0, 10)} is not a calendar date`,
+      abort: true,
+    })
+    .refine(isInDateWindow, {
+      error: issue =>
+        `${String(issue.input).slice(0, 10)} is outside the years ${MYTRADE_YEARS.first}-${MYTRADE_YEARS.last}`,
     });
 }
 
