@@ -67,9 +67,7 @@ function response(securities: unknown[], extra: Record<string, unknown> = {}) {
 
 /** A response with no `View.Account` at all. */
 function withoutAccount(securities: unknown[]) {
-  const {
-    View: { Account: _dropped, ...view },
-  } = response(securities);
+  const { View: { Account: _dropped, ...view } } = response(securities);
   return { View: view };
 }
 
@@ -257,10 +255,7 @@ describe('HapoalimSecuritiesInfoStrictSchema and validateSecuritiesInfo', () => 
     });
 
     it.each([
-      [
-        'a numeric EquityNumber',
-        { AccountPosition: { Balance: [{ ...balance, EquityNumber: 99000001 }] } },
-      ],
+      ['a numeric EquityNumber', { AccountPosition: { Balance: [{ ...balance, EquityNumber: 99000001 }] } }],
       ['Account: a string', 'x'],
       ['AccountPosition: a number', { AccountPosition: 5 }],
       ['Balance: [5]', { AccountPosition: { Balance: [5] } }],
@@ -295,16 +290,8 @@ describe('HapoalimSecuritiesInfoStrictSchema and validateSecuritiesInfo', () => 
     });
 
     it.each([
-      [
-        'a used field of another type',
-        [{ ...equity, EngName: 5 }],
-        'View.Meta.Security[0].EngName: Invalid input: expected string, received number',
-      ],
-      [
-        'a Security that is not a list of objects',
-        5,
-        'View.Meta.Security[0]: Invalid input: expected object, received number',
-      ],
+      ['a used field of another type', [{ ...equity, EngName: 5 }], 'View.Meta.Security[0].EngName: Invalid input: expected string, received number'],
+      ['a Security that is not a list of objects', 5, 'View.Meta.Security[0]: Invalid input: expected object, received number'],
     ])('drops the whole response when Meta fails its core: %s', (_label, security, line) => {
       const raw = {
         View: {
@@ -347,10 +334,7 @@ describe('HapoalimSecuritiesInfoStrictSchema and validateSecuritiesInfo', () => 
       expect(result.isValid).toBe(false);
       expect(result.data?.View.Account).toBeNull();
       expect(result.data?.View.Meta.Security).toHaveLength(1);
-      expect(result.errors).toEqual([
-        'View.Account: the holdings could not be read, so View.Account is null and this response carries no holdings.',
-        line,
-      ]);
+      expect(result.errors).toEqual(['View.Account: the holdings could not be read, so View.Account is null and this response carries no holdings.', line]);
     });
 
     it.each([
@@ -418,9 +402,7 @@ describe('HapoalimSecuritiesInfoStrictSchema and validateSecuritiesInfo', () => 
       );
       expect(result.success).toBe(true);
       expect(
-        result.data?.View.Account?.AccountPosition.Balance.map(
-          (row: { EquityNumber: string }) => row.EquityNumber,
-        ),
+        result.data?.View.Account?.AccountPosition.Balance.map((row: { EquityNumber: string }) => row.EquityNumber),
       ).toEqual(['99000001', '99000002', '99000003']);
     });
 
@@ -430,9 +412,7 @@ describe('HapoalimSecuritiesInfoStrictSchema and validateSecuritiesInfo', () => 
       );
       expect(result.success).toBe(true);
       expect(
-        result.data?.View.Account?.AccountPosition.Balance.map(
-          (row: { EquityNumber: string }) => row.EquityNumber,
-        ),
+        result.data?.View.Account?.AccountPosition.Balance.map((row: { EquityNumber: string }) => row.EquityNumber),
       ).toEqual(['99000001']);
     });
 
@@ -486,9 +466,7 @@ describe('HapoalimSecuritiesInfoStrictSchema and validateSecuritiesInfo', () => 
     it.each([['x'], [5]])(
       'nulls View.Account for a malformed position (%s) in the core too, naming it',
       position => {
-        const result = twoTier(
-          withAccount({ AccountPosition: [{ Balance: [balance] }, position] }),
-        );
+        const result = twoTier(withAccount({ AccountPosition: [{ Balance: [balance] }, position] }));
         expect(result.data?.View.Account).toBeNull();
         expect(result.errors).toContain(
           `View.Account.AccountPosition[1]: Invalid input: expected a position object, received ${typeof position}`,
