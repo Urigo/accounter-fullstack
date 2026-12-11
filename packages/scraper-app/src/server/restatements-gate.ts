@@ -25,10 +25,13 @@ export type RestatementsAsk = {
  */
 export class RestatementsGate {
   private readonly pending = new Map<string, (updateIds: string[]) => void>();
+  /** Set when the app's window went away: nobody can answer any more, so nothing waits. */
+  private closed = false;
 
   /**
    * Emits `task-restatements-pending` and resolves with the ids the user chose to update: only
-   * ids that were offered, each once. An empty list means skip them all.
+   * ids that were offered, each once. An empty list means skip them all. Once the window has gone
+   * away it skips at once, rather than hold the task (and its bank session) until the timeout.
    */
   ask({
     sourceId,
@@ -37,7 +40,7 @@ export class RestatementsGate {
     kind,
     timeoutMs = RESTATEMENTS_GATE_TIMEOUT_MS,
   }: RestatementsAsk): Promise<string[]> {
-    if (restatements.length === 0) return Promise.resolve([]);
+    if (restatements.length === 0 || this.closed) return Promise.resolve([]);
 
     this.cancel(sourceId);
     const offered = new Set(restatements.map(r => r.id));
@@ -69,8 +72,12 @@ export class RestatementsGate {
     this.submit(sourceId, []);
   }
 
-  /** Skips for every paused task, as when the app's window goes away mid-run. */
+  /**
+   * Skips for every paused task, as when the app's window goes away mid-run, and every later ask:
+   * the run's tasks go on, but nobody is there to answer.
+   */
   cancelAll(): void {
+    this.closed = true;
     // Each settle deletes its own entry, which a Map's iteration allows.
     for (const settle of this.pending.values()) settle([]);
   }

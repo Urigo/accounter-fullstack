@@ -72,6 +72,17 @@ describe('RestatementsGate', () => {
     expect(gate.hasPending('a') || gate.hasPending('b')).toBe(false);
   });
 
+  it('skips a later ask at once, asking nothing, after the window went away', async () => {
+    vi.useFakeTimers();
+    const gate = new RestatementsGate();
+    gate.cancelAll();
+    // Resolves without the timeout running: no timer advances here.
+    await expect(gate.ask({ sourceId: 's', emit, restatements })).resolves.toEqual([]);
+    expect(emitted).toEqual([]);
+    expect(gate.hasPending('s')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('ignores an answer when nothing is waiting, and a second answer', async () => {
     const gate = new RestatementsGate();
     gate.submit('s', ['r1']);
