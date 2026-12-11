@@ -1,12 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { RawData, WebSocket } from 'ws';
 import websocketPlugin from '@fastify/websocket';
-import {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
-} from '@accounter/modern-poalim-scraper';
+import { HapoalimForeignTransactions } from '@accounter/modern-poalim-scraper';
 import type { SourceType } from '../shared/source-types.js';
-import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
+import { ClientMessageSchema, type ServerMessage, type TxnType } from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
 import type { ValidatedPayload } from './check-accounts.js';
 import { dropIgnored } from './filter-payload.js';
@@ -54,9 +51,6 @@ function send(socket: WebSocket, msg: ServerMessage): void {
 }
 
 type SourceRef = { id: string; type: SourceType };
-
-type HapoalimForeignTransactions =
-  HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness;
 
 function collectSourceRefs(vault: Vault): SourceRef[] {
   return [
@@ -554,9 +548,35 @@ function buildTask(
           const insertedTransactions: InsertedTransactionSummary[] = [];
           const changedTransactions: ChangedTransaction[] = [];
 
+          /**
+           * Ends a step that has nothing to upload, so its cell does not keep showing it as in
+           * progress. Its warning (emitted before) says whether that is because the response
+           * could not be read.
+           */
+          const endSkippedStep = (accountId: string, txnType: TxnType) =>
+            emit({
+              type: 'task-account-txns-done',
+              sourceId: src.id,
+              accountId,
+              txnType,
+              inserted: 0,
+              skipped: 0,
+            });
+
           for (const accountData of accountsData) {
             const accountId = `${accountData.bankAccount.branchNumber}-${accountData.bankAccount.accountNumber}`;
 
+            // Before the upload, and whether or not anything uploads: a statement that could not
+            // be read leaves no payload but still has to be reported.
+            if (accountData.ilsWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'ils',
+                message: accountData.ilsWarning,
+              });
+            }
             const ilsPayload = accountData.ils;
             if (ilsPayload) {
               const pendingIlsTxns =
@@ -597,6 +617,10 @@ function buildTask(
               allIds.push(...r.insertedIds);
               insertedTransactions.push(...(r.insertedTransactions ?? []));
               changedTransactions.push(...(r.changedTransactions ?? []));
+            } else {
+              // Nothing to upload (a statement that could not be read, with the warning saying
+              // why, or no statement at all): the step still has to end.
+              endSkippedStep(accountId, 'ils');
             }
 
             if (accountData.foreignWarning) {
@@ -659,8 +683,19 @@ function buildTask(
               allIds.push(...rf.insertedIds);
               insertedTransactions.push(...(rf.insertedTransactions ?? []));
               changedTransactions.push(...(rf.changedTransactions ?? []));
+            } else {
+              endSkippedStep(accountId, 'foreign');
             }
 
+            if (accountData.swiftWarning) {
+              emit({
+                type: 'task-account-warning',
+                sourceId: src.id,
+                accountId,
+                txnType: 'swift',
+                message: accountData.swiftWarning,
+              });
+            }
             const swiftPayload = accountData.swift;
             if (swiftPayload) {
               const swiftCount =
@@ -689,6 +724,8 @@ function buildTask(
               allIds.push(...rs.insertedIds);
               insertedTransactions.push(...(rs.insertedTransactions ?? []));
               changedTransactions.push(...(rs.changedTransactions ?? []));
+            } else {
+              endSkippedStep(accountId, 'swift');
             }
 
             // After the foreign statement upload, so each order finds its statement row and links
@@ -897,6 +934,10 @@ function buildTask(
               allIds.push(...rdep.insertedIds);
               insertedTransactions.push(...(rdep.insertedTransactions ?? []));
               changedTransactions.push(...(rdep.changedTransactions ?? []));
+            } else if (creds.options?.fetchDepositsTaxEvents) {
+              // Fetched, but nothing to upload (no events in the range, or skipped with a
+              // warning): the step still has to end.
+              endSkippedStep(accountId, 'depositTaxEvents');
             }
           }
           return {

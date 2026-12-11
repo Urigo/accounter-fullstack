@@ -889,6 +889,99 @@ describe('hapoalim: data calls', () => {
   });
 });
 
+describe('hapoalim: two-tier REST getters', () => {
+  const login = async (dataResponse: unknown) => {
+    const { page } = fakePage({ dataResponse });
+    const scraper = await hapoalim(page, credentials, {
+      ...business,
+      otpCallback: async () => '1',
+      validateSchema: true,
+    });
+    if (scraper === 'Unknown Error') throw new Error('unexpected');
+    return scraper;
+  };
+
+  it('returns no data for the unreachable error body of the ILS statement, describing it', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    await expect(scraper.getILSTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
+  it('returns no data for the unreachable error body of the foreign statement, keeping its history note', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
+  it('returns no data and readable lines for an ILS statement the core cannot read', async () => {
+    const scraper = await login({ transactions: 'none' });
+
+    const result = await scraper.getILSTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors).toContain(
+      'transactions: Invalid input: expected array, received string',
+    );
+  });
+  it('returns the unreachable error body of transfer orders and beneficiaries as no data', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+    const unreachable = {
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    };
+
+    await expect(scraper.getForeignTransferOrder(account, 101)).resolves.toEqual(unreachable);
+    await expect(scraper.getForeignTransferBeneficiaries(account)).resolves.toEqual(unreachable);
+  });
+
+  it('returns no data for a foreign statement with no content, saying so', async () => {
+    const scraper = await login(null);
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['the bank returned no content'],
+    });
+  });
+
+  it('returns readable lines when the foreign deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getForeignDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(Array.isArray(result.errors)).toBe(true);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
+
+  it('returns readable lines when the deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
+});
+
 describe('hapoalim: mytrade securities', () => {
   const login = async (fake: ReturnType<typeof fakePage>, options = {}) => {
     const scraper = await hapoalim(fake.page, credentials, {
@@ -1140,6 +1233,59 @@ describe('hapoalim: mytrade securities', () => {
         errors: ['Poalim mytrade error (SomeException): demo'],
       });
     });
+  });
+
+  it('returns no data for an error page of the executions, describing it', async () => {
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Exception: { '-ExceptionType': 'SomeException', Message: 'demo' } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    await expect(scraper.getSecuritiesTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Poalim mytrade error (SomeException): demo'],
+    });
+  });
+
+  it('returns no data for executions missing a required field, in readable lines', async () => {
+    const execution = { Security: '99000001', TradeDate: '2026-01-05T00:00:00.0000000+02:00' };
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Account: { Execution: [execution], PageState: null } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.some(line => line.includes('TradeType: '))).toBe(true);
+    expect(result.errors?.some(line => /(\w+): \1: /.test(line))).toBe(false);
+  });
+
+  it.each([
+    ['renamed', { Executions: [], PageState: null }],
+    ['not a list', { Execution: { Row: {} }, PageState: null }],
+  ])(
+    'returns no data, rather than an empty list, when the execution list is %s',
+    async (_label, firstAccount) => {
+      const fake = fakePage({ tabs: [fakeTab({ response: { Account: firstAccount } })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesTransactions(account);
+
+      expect(result.data).toBeNull();
+      expect(result.isValid).toBe(false);
+    },
+  );
+
+  it('reads a first page with nothing but its cursor as no activity', async () => {
+    const fake = fakePage({ tabs: [fakeTab({ response: { Account: { PageState: null } } })] });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result).toMatchObject({ data: { Account: { Execution: [] } }, isValid: true });
   });
 
   it('opens one tab per page of executions, GETs each, and closes each', async () => {

@@ -99,7 +99,11 @@ const SwiftStatusCodeSchema = z
   })
   .strict();
 
-export const SwiftTransactionsSchema = z
+/**
+ * The `foreign-trade/swiftTransactions` list: the strict schema (see `two-tier.ts`), every field
+ * the bank sends with its exact type.
+ */
+export const SwiftTransactionsStrictSchema = z
   .object({
     metadata: MetadataSchema,
     trailersCounter: z.number().int(),
@@ -112,4 +116,33 @@ export const SwiftTransactionsSchema = z
   })
   .strict();
 
-export type SwiftTransactions = z.infer<typeof SwiftTransactionsSchema>;
+/**
+ * The fields of a SWIFT transfer that the upload uses, checked; everything else is passed through
+ * as sent. `transferCatenatedId` and `dataOriginCode` address the transfer's details call. The
+ * rest of the required fields are what the upload has always required; the other uploaded fields
+ * may be missing or null. The status is any string here: a new status is a change to report.
+ */
+const SwiftItemCoreSchema = z.looseObject({
+  startDate: z.number().int(),
+  formattedStartDate: z.string().nullish(),
+  swiftStatusCode: z.string(),
+  swiftStatusDesc: z.string().nullish(),
+  amount: z.number(),
+  currencyCodeCatenatedKey: z.string(),
+  currencyLongDescription: z.string().nullish(),
+  chargePartyName: z.string(),
+  referenceNumber: z.string(),
+  transferCatenatedId: z.string(),
+  dataOriginCode: z.number().int(),
+  documentTypeCode: z.number().int(),
+});
+
+/** The core schema of the `foreign-trade/swiftTransactions` list (see `two-tier.ts`). */
+export const SwiftTransactionsCoreSchema = z.looseObject({
+  swiftsList: z.array(SwiftItemCoreSchema),
+});
+
+/** The SWIFT list as `getForeignSwiftTransactions` returns it: core fields typed, the rest as sent. */
+export type SwiftTransactions = z.infer<typeof SwiftTransactionsCoreSchema>;
+/** The SWIFT list when it passed the strict schema (`isValid: true`). */
+export type SwiftTransactionsStrict = z.infer<typeof SwiftTransactionsStrictSchema>;

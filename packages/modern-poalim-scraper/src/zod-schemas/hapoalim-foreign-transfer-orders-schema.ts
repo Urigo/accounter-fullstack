@@ -28,7 +28,7 @@ const MessageSchema = z
   })
   .strict();
 
-export const HapoalimForeignTransferOrderSummarySchema = z
+const HapoalimForeignTransferOrderSummaryStrictSchema = z
   .object({
     trailersCounter: z.number().int(),
     /** The order's number within the account; addresses the order details endpoint */
@@ -68,7 +68,8 @@ export const HapoalimForeignTransferOrderSummarySchema = z
   })
   .strict();
 
-export const HapoalimForeignTransferOrdersSchema = z
+/** The `transfersStatus` response: the strict schema (see `two-tier.ts`). */
+export const HapoalimForeignTransferOrdersStrictSchema = z
   .object({
     metadata: z
       .object({
@@ -80,12 +81,46 @@ export const HapoalimForeignTransferOrdersSchema = z
           .strict(),
       })
       .strict(),
-    transfersStatus: z.array(HapoalimForeignTransferOrderSummarySchema),
+    transfersStatus: z.array(HapoalimForeignTransferOrderSummaryStrictSchema),
     messages: z.array(MessageSchema),
   })
   .strict();
 
-export type HapoalimForeignTransferOrders = z.infer<typeof HapoalimForeignTransferOrdersSchema>;
+/**
+ * The fields of an order row that the upload uses, checked; everything else is passed through as
+ * sent (the whole row is also uploaded as JSON). The required ones are what the upload has always
+ * required. The other uploaded fields may be null, but their keys must be there: the server
+ * overwrites a stored order's status, purpose, bank and update time with what is uploaded, so a
+ * key the bank renamed would null stored data. A missing key makes the list unusable.
+ */
+const HapoalimForeignTransferOrderSummaryCoreSchema = z.looseObject({
+  orderNumber: z.number().int(),
+  beneficiaryEnglishName: z.string(),
+  referenceNumber: z.string(),
+  eventAmount: z.number(),
+  currencySwiftCode: z.string().length(3),
+  /** `06` = executed: only those have details and a statement row */
+  foreignTradeEventStatusCode: z.string(),
+  foreignTradeEventStatusDesc: z.string().nullable(),
+  foreignTradeTransferEssenceDescription: z.string().nullable(),
+  foreignTradeBankId: z.string().nullable(),
+  formattedLastUpdatingDateTime: z.string().nullable(),
+});
+
+/** The core schema of the `transfersStatus` response (see `two-tier.ts`). */
+export const HapoalimForeignTransferOrdersCoreSchema = z.looseObject({
+  transfersStatus: z.array(HapoalimForeignTransferOrderSummaryCoreSchema),
+});
+
+/** The orders as `getForeignTransferOrders` returns them: core fields typed, the rest as sent. */
+export type HapoalimForeignTransferOrders = z.infer<typeof HapoalimForeignTransferOrdersCoreSchema>;
 export type HapoalimForeignTransferOrderSummary = z.infer<
-  typeof HapoalimForeignTransferOrderSummarySchema
+  typeof HapoalimForeignTransferOrderSummaryCoreSchema
+>;
+/** The orders when they passed the strict schema (`isValid: true`). */
+export type HapoalimForeignTransferOrdersStrict = z.infer<
+  typeof HapoalimForeignTransferOrdersStrictSchema
+>;
+export type HapoalimForeignTransferOrderSummaryStrict = z.infer<
+  typeof HapoalimForeignTransferOrderSummaryStrictSchema
 >;

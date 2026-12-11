@@ -14,7 +14,7 @@ import {
 } from '../utils/fetch.js';
 import { openScraperTab } from '../utils/playwright-browser.js';
 import {
-  HapoalimAccountDataSchema,
+  validateAccountList,
   type HapoalimAccountData,
 } from '../zod-schemas/hapoalim-account-data-schema.js';
 import {
@@ -22,35 +22,39 @@ import {
   type HapoalimDeposits,
 } from '../zod-schemas/hapoalim-deposits-schema.js';
 import {
-  HapoalimDepositsTaxCollectionSchema,
+  HapoalimDepositsTaxCollectionCoreSchema,
+  HapoalimDepositsTaxCollectionStrictSchema,
   type HapoalimDepositsTaxCollection,
 } from '../zod-schemas/hapoalim-deposits-tax-collection-schema.js';
 import {
   HapoalimForeignDepositsSchema,
   type HapoalimForeignDeposits,
 } from '../zod-schemas/hapoalim-foreign-deposits-schema.js';
+import { HapoalimForeignTransactionsBusinessStrictSchema } from '../zod-schemas/hapoalim-foreign-transactions-business-schema.js';
+import { HapoalimForeignTransactionsPersonalStrictSchema } from '../zod-schemas/hapoalim-foreign-transactions-personal-schema.js';
 import {
-  HapoalimForeignTransactionsBusinessSchema,
-  type HapoalimForeignTransactionsBusiness,
-} from '../zod-schemas/hapoalim-foreign-transactions-business-schema.js';
+  HapoalimForeignTransactionsCoreSchema,
+  type HapoalimForeignTransactions,
+} from '../zod-schemas/hapoalim-foreign-transactions-schema.js';
 import {
-  HapoalimForeignTransactionsPersonalSchema,
-  type HapoalimForeignTransactionsPersonal,
-} from '../zod-schemas/hapoalim-foreign-transactions-personal-schema.js';
-import {
-  HapoalimForeignTransferBeneficiariesSchema,
+  HapoalimForeignTransferBeneficiariesCoreSchema,
+  HapoalimForeignTransferBeneficiariesStrictSchema,
   type HapoalimForeignTransferBeneficiaries,
 } from '../zod-schemas/hapoalim-foreign-transfer-beneficiaries-schema.js';
 import {
-  HapoalimForeignTransferOrderSchema,
+  HapoalimForeignTransferOrderCoreSchema,
+  HapoalimForeignTransferOrderStrictSchema,
   type HapoalimForeignTransferOrder,
 } from '../zod-schemas/hapoalim-foreign-transfer-order-schema.js';
 import {
-  HapoalimForeignTransferOrdersSchema,
+  HapoalimForeignTransferOrdersCoreSchema,
+  HapoalimForeignTransferOrdersStrictSchema,
   type HapoalimForeignTransferOrders,
+  type HapoalimForeignTransferOrdersStrict,
 } from '../zod-schemas/hapoalim-foreign-transfer-orders-schema.js';
 import {
-  HapoalimILSTransactionsSchema,
+  HapoalimILSTransactionsCoreSchema,
+  HapoalimILSTransactionsStrictSchema,
   type HapoalimILSTransactions,
 } from '../zod-schemas/hapoalim-ils-checking-transactions-schema.js';
 import { MARKET_TABLE_FIELDS } from '../zod-schemas/hapoalim-market-table-schema.js';
@@ -59,18 +63,23 @@ import {
   type HapoalimSecuritiesInfo,
 } from '../zod-schemas/hapoalim-securities-info-schema.js';
 import {
-  describeSecuritiesTransactionsError,
-  HapoalimSecuritiesTransactionsSchema,
+  dropRepeatedFieldName,
+  executionsListReadable,
+  HapoalimSecuritiesTransactionsCoreSchema,
+  HapoalimSecuritiesTransactionsStrictSchema,
   type HapoalimSecuritiesTransactions,
 } from '../zod-schemas/hapoalim-securities-transactions-schema.js';
 import {
-  SwiftTransactionSchema,
+  SwiftTransactionCoreSchema,
+  SwiftTransactionStrictSchema,
   type SwiftTransaction,
 } from '../zod-schemas/swift-transaction-schema.js';
 import {
-  SwiftTransactionsSchema,
+  SwiftTransactionsCoreSchema,
+  SwiftTransactionsStrictSchema,
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
+import { issueLines, summariseLines, validateTwoTier } from '../zod-schemas/two-tier.js';
 import {
   clampForeignTransactionsStart,
   FOREIGN_TRANSACTIONS_HISTORY_MONTHS,
@@ -87,11 +96,37 @@ import {
   TRANSFER_ORDERS_HISTORY_YEARS,
 } from './hapoalim-transfer-orders-paging.js';
 
-type ForeignTransactionsSchema<T extends boolean> = T extends true
-  ? HapoalimForeignTransactionsBusiness
-  : T extends false
-    ? HapoalimForeignTransactionsPersonal
-    : never;
+/**
+ * What a getter returns. With `validateSchema` the response is validated in two tiers (see
+ * `two-tier.ts`):
+ *
+ * - `isValid` is the strict verdict: false for any difference from the strict schema (a new field,
+ *   a missing one, a changed type), for a core failure, and for an error body.
+ * - `data` is the core-parsed response whenever the core schema passes, even when the strict one
+ *   failed, so a change elsewhere in the response does not cost its data. It is null when the core
+ *   failed or the body is an error. A response is one unit: a list is never returned with rows
+ *   dropped.
+ * - `errors` lists every issue as a readable line, or null when valid.
+ *
+ * Without `validateSchema`, `data` is the response as sent and `isValid` is null.
+ */
+export type HapoalimResult<T> = {
+  data: T | null;
+  isValid: boolean | null;
+  errors?: string[] | null;
+};
+
+/** The message for the REST API's "unreachable" error body. */
+const UNREACHABLE_MESSAGE = 'Data seems unreachable. Is the account active?';
+
+/** The message for a response with no body (a 204) where a statement was expected. */
+const NO_CONTENT_MESSAGE = 'the bank returned no content';
+
+/** Whether a REST response is the bank's "unreachable" error body (messageCode 0, severity E). */
+function isUnreachableBody(data: unknown): boolean {
+  const record = data as Record<string, unknown> | null;
+  return record?.['messageCode'] === 0 && record['severity'] === 'E';
+}
 
 /** One call on a mytrade session, from the tab that holds it. */
 type MytradeCall = <TResult>(url: string, method: 'GET' | 'POST') => Promise<TResult | null>;
@@ -522,34 +557,32 @@ export async function hapoalim(
   }
 
   return {
-    getAccountsData: async (): Promise<{
-      data: HapoalimAccountData | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    /** The accounts of the login. Validated in two tiers (see `HapoalimResult`). */
+    /**
+     * The accounts of the login. Validated in two tiers one account at a time (see
+     * `validateAccountList`): an account that cannot be read is left out, its index in
+     * `unreadableRows`, and the rest are returned.
+     */
+    getAccountsData: async (): Promise<
+      HapoalimResult<HapoalimAccountData> & { unreadableRows?: number[] }
+    > => {
       const accountDataUrl = `${apiSiteUrl}/general/accounts`;
-      const getAccountsFunction = fetchGetWithinPage<HapoalimAccountData>(page, accountDataUrl);
-      if (options?.validateSchema) {
-        const data = await getAccountsFunction;
-        const validation = HapoalimAccountDataSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
-        };
+      const data = await fetchGetWithinPage<HapoalimAccountData>(page, accountDataUrl);
+      if (!options?.validateSchema) {
+        return { data, isValid: null };
       }
-
-      return { data: await getAccountsFunction, isValid: null };
+      return validateAccountList(data);
     },
+    /**
+     * The ILS current account statement. Validated in two tiers (see `HapoalimResult`): the whole
+     * statement is one unit, so a transaction the core cannot read costs the statement, never just
+     * that row.
+     */
     getILSTransactions: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimILSTransactions | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimILSTransactions>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const ILSCheckingTransactionsUrl = `${apiSiteUrl}/current-account/transactions?accountId=${fullAccountNumber}&numItemsPerPage=200&retrievalEndDate=${endDateString}&retrievalStartDate=${startDateString}&sortCode=1`;
       const getIlsTransactionsFunction = fetchPoalimXSRFWithinPage<HapoalimILSTransactions>(
@@ -591,30 +624,36 @@ export async function hapoalim(
             isValid: true,
           };
         }
-        const validation = HapoalimILSTransactionsSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
-        };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+        }
+        return validateTwoTier(
+          data,
+          HapoalimILSTransactionsStrictSchema,
+          HapoalimILSTransactionsCoreSchema,
+        );
       }
 
       return { data: await getIlsTransactionsFunction, isValid: null };
     },
-    getForeignTransactions: async <T extends boolean>(
+    /**
+     * The foreign currency statement, in the business or the personal view. Validated in two
+     * tiers (see `HapoalimResult`) against that view's strict schema and one core schema for
+     * both: the whole statement, every currency of it, is one unit.
+     */
+    getForeignTransactions: async (
       account: {
         bankNumber: number;
         branchNumber: number;
         accountNumber: number;
       },
-      isBusiness: T = true as T,
-    ): Promise<{
-      data: HapoalimForeignTransactionsBusiness | HapoalimForeignTransactionsPersonal | null;
-      isValid: boolean | null;
-      errors?: unknown;
-      /** Set when the window was cut to what the bank serves, saying what was not read */
-      historyNote?: string;
-    }> => {
+      isBusiness: boolean = true,
+    ): Promise<
+      HapoalimResult<HapoalimForeignTransactions> & {
+        /** Set when the window was cut to what the bank serves, saying what was not read */
+        historyNote?: string;
+      }
+    > => {
       /**
        * The URL includes optional "type" query param.
        * Setting it to "business" changes the response type.
@@ -634,53 +673,41 @@ export async function hapoalim(
         isBusiness ? '&type=business' : ''
       }&view=details&retrievalEndDate=${endDateString}&retrievalStartDate=${foreignStartString}&currencyCodeList=19,27,51,100,140,248&detailedAccountTypeCodeList=142&lang=he`;
       const note = historyNote ? { historyNote } : {};
-      const getForeignTransactionsFunction = fetchGetWithinPage<ForeignTransactionsSchema<T>>(
+      const getForeignTransactionsFunction = fetchGetWithinPage<HapoalimForeignTransactions>(
         page,
         foreignTransactionsUrl,
       );
       if (options?.validateSchema) {
         const data = await getForeignTransactionsFunction;
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-            ...note,
-          };
+        // The statement always has a body, even with no transactions: an empty one is not "no
+        // transactions", and nothing is there to upload
+        if (data == null) {
+          return { data: null, isValid: false, errors: [NO_CONTENT_MESSAGE], ...note };
         }
-        if (isBusiness) {
-          const validation = HapoalimForeignTransactionsBusinessSchema.safeParse(data);
-          return {
-            data: validation.data ?? null,
-            isValid: validation.success,
-            errors: validation.success ? null : validation.error.issues,
-            ...note,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE], ...note };
         }
-        const validation = HapoalimForeignTransactionsPersonalSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
-          ...note,
-        };
+        const validation = validateTwoTier(
+          data,
+          isBusiness
+            ? HapoalimForeignTransactionsBusinessStrictSchema
+            : HapoalimForeignTransactionsPersonalStrictSchema,
+          HapoalimForeignTransactionsCoreSchema,
+        );
+        return { ...validation, ...note };
       }
 
       return { data: await getForeignTransactionsFunction, isValid: null, ...note };
     },
+    /**
+     * The account's incoming SWIFT transfers. Validated in two tiers (see `HapoalimResult`): the
+     * list is one unit.
+     */
     getForeignSwiftTransactions: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: SwiftTransactions | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<SwiftTransactions>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const foreignSwiftTransactionsUrl = `${apiSiteUrl}/foreign-trade/swiftTransactions?accountId=${fullAccountNumber}&endDate=${endDateString}&startDate=20190501`;
       const getForeignSwiftTransactionsFunction = fetchGetWithinPage<SwiftTransactions>(
@@ -689,27 +716,19 @@ export async function hapoalim(
       );
       if (options?.validateSchema) {
         const data = await getForeignSwiftTransactionsFunction;
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
         }
-        const validation = SwiftTransactionsSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        return validateTwoTier(data, SwiftTransactionsStrictSchema, SwiftTransactionsCoreSchema);
       }
 
       return { data: await getForeignSwiftTransactionsFunction, isValid: null };
     },
+    /**
+     * One incoming SWIFT transfer in full: the bank details and the message lines. Validated in
+     * two tiers (see `HapoalimResult`); a message tag the strict schema does not know is a change
+     * to report, and the details are still returned.
+     */
     getForeignSwiftTransaction: async (
       account: {
         bankNumber: number;
@@ -718,11 +737,7 @@ export async function hapoalim(
       },
       transferCatenatedId: string,
       dataOriginCode: number,
-    ): Promise<{
-      data: SwiftTransaction | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    ): Promise<HapoalimResult<SwiftTransaction>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const foreignSwiftTransactionUrl = `${apiSiteUrl}/foreign-trade/swiftTransactions/${transferCatenatedId}?accountId=${fullAccountNumber}&dataOriginCode=${dataOriginCode}&lang=he`;
       const getForeignSwiftTransactionFunction = fetchGetWithinPage<SwiftTransaction>(
@@ -731,23 +746,10 @@ export async function hapoalim(
       );
       if (options?.validateSchema) {
         const data = await getForeignSwiftTransactionFunction;
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
         }
-        const validation = SwiftTransactionSchema.safeParse(data);
-        return {
-          data,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        return validateTwoTier(data, SwiftTransactionStrictSchema, SwiftTransactionCoreSchema);
       }
 
       return { data: await getForeignSwiftTransactionFunction, isValid: null };
@@ -756,7 +758,8 @@ export async function hapoalim(
      * Outgoing foreign-currency transfer orders sent from the account in the date window, with
      * the beneficiary's name. The statement row of a transfer carries only the reference typed
      * when it was sent; this list (and `getForeignTransferOrder` for one order in full) is where
-     * the bank says who was paid.
+     * the bank says who was paid. Validated in two tiers (see `HapoalimResult`): the merged pages
+     * are one unit.
      */
     getForeignTransferOrders: async (
       account: {
@@ -765,12 +768,7 @@ export async function hapoalim(
         accountNumber: number;
       },
       range?: { fromDate: Date; toDate: Date },
-    ): Promise<{
-      data: HapoalimForeignTransferOrders | null;
-      isValid: boolean | null;
-      errors?: unknown;
-      truncated?: string;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimForeignTransferOrders> & { truncated?: string }> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const window = range ? clampTransferOrdersWindow(range.fromDate, range.toDate) : null;
       const from = window ? toYyyymmdd(window.fromDate) : startDateString;
@@ -786,14 +784,14 @@ export async function hapoalim(
 
       const fetched = await fetchAllTransferOrders(params => {
         if (!params) {
-          return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, firstPageUrl);
+          return fetchGetWithinPage<HapoalimForeignTransferOrdersStrict>(page, firstPageUrl);
         }
         const url = new URL(firstPageUrl);
         url.searchParams.set('offset', params.offset);
         if (params.limit) {
           url.searchParams.set('limit', params.limit);
         }
-        return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, url.toString());
+        return fetchGetWithinPage<HapoalimForeignTransferOrdersStrict>(page, url.toString());
       });
       const { firstPage, orders } = fetched;
       // what was left unread: pages the bank did not serve, or years it no longer keeps
@@ -805,29 +803,22 @@ export async function hapoalim(
             ...firstPage,
             metadata: { ...firstPage.metadata, links: {} },
             transfersStatus: orders,
-          } as HapoalimForeignTransferOrders)
+          } as HapoalimForeignTransferOrdersStrict)
         : null;
 
       if (options?.validateSchema) {
-        if (
-          data &&
-          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
-          (data as unknown as Record<string, unknown>)['severity'] === 'E'
-        ) {
-          return {
-            data,
-            errors: 'Data seems unreachable. Is the account active?',
-            isValid: false,
-          };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
         }
         if (!data) {
           return { data: null, isValid: true, ...(truncated ? { truncated } : {}) };
         }
-        const validation = HapoalimForeignTransferOrdersSchema.safeParse(data);
         return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
+          ...validateTwoTier(
+            data,
+            HapoalimForeignTransferOrdersStrictSchema,
+            HapoalimForeignTransferOrdersCoreSchema,
+          ),
           ...(truncated ? { truncated } : {}),
         };
       }
@@ -837,6 +828,7 @@ export async function hapoalim(
     /**
      * One outgoing foreign-currency transfer order in full: the beneficiary's address, bank, SWIFT
      * and account (IBAN), the payment details sent with it, the debit account and the fee terms.
+     * Validated in two tiers (see `HapoalimResult`).
      */
     getForeignTransferOrder: async (
       account: {
@@ -845,37 +837,32 @@ export async function hapoalim(
         accountNumber: number;
       },
       orderNumber: number,
-    ): Promise<{
-      data: HapoalimForeignTransferOrder | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimForeignTransferOrder>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const orderUrl = `${apiSiteUrl}/foreign-trade/v3/orders/${orderNumber}?accountId=${fullAccountNumber}&lang=he`;
       const data = await fetchGetWithinPage<HapoalimForeignTransferOrder>(page, orderUrl);
       if (options?.validateSchema) {
-        const validation = HapoalimForeignTransferOrderSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+        }
+        return validateTwoTier(
+          data,
+          HapoalimForeignTransferOrderStrictSchema,
+          HapoalimForeignTransferOrderCoreSchema,
+        );
       }
       return { data, isValid: null };
     },
     /**
      * The account's saved foreign-transfer beneficiaries (`foreign-trade/beneficiaries`). The list
-     * is not paged and has no date window. No content means no beneficiaries are saved.
+     * is not paged and has no date window. No content means no beneficiaries are saved. Validated
+     * in two tiers (see `HapoalimResult`).
      */
     getForeignTransferBeneficiaries: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimForeignTransferBeneficiaries | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimForeignTransferBeneficiaries>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const url = `${apiSiteUrl}/foreign-trade/beneficiaries?accountId=${fullAccountNumber}&lang=he`;
       const data = await fetchGetWithinPage<HapoalimForeignTransferBeneficiaries>(page, url);
@@ -883,24 +870,26 @@ export async function hapoalim(
         if (!data) {
           return { data: null, isValid: true };
         }
-        const validation = HapoalimForeignTransferBeneficiariesSchema.safeParse(data);
-        return {
-          data: validation.data ?? null,
-          isValid: validation.success,
-          errors: validation.error,
-        };
+        if (isUnreachableBody(data)) {
+          return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+        }
+        return validateTwoTier(
+          data,
+          HapoalimForeignTransferBeneficiariesStrictSchema,
+          HapoalimForeignTransferBeneficiariesCoreSchema,
+        );
       }
       return { data, isValid: null };
     },
+    /**
+     * The account's deposits, checked against the strict schema only: no data when it fails, and one
+     * readable line per change in `errors`.
+     */
     getDeposits: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimDeposits | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimDeposits>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const depositsUrl = `${apiSiteUrl}/deposits-and-savings/deposits?accountId=${fullAccountNumber}&view=details&lang=he`;
       const getDepositsFunction = fetchGetWithinPage<HapoalimDeposits>(page, depositsUrl);
@@ -917,7 +906,9 @@ export async function hapoalim(
         return {
           data: validation.data ?? null,
           isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
+          errors: validation.success
+            ? null
+            : summariseLines(issueLines(validation.error.issues, [], data)),
         };
       }
 
@@ -926,7 +917,8 @@ export async function hapoalim(
     /**
      * Deposits tax events (interest realized per deposit event, paid out or capitalized,
      * and the tax charged / credited on it) from the deposits tax-collection screen.
-     * Rows carry no account: callers stamp the requested account onto them.
+     * Rows carry no account: callers stamp the requested account onto them. Validated in two
+     * tiers (see `HapoalimResult`).
      */
     getDepositsTaxCollection: async (
       account: {
@@ -935,11 +927,7 @@ export async function hapoalim(
         accountNumber: number;
       },
       range?: { fromDate: Date; toDate: Date },
-    ): Promise<{
-      data: HapoalimDepositsTaxCollection | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimDepositsTaxCollection>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const url = `${apiSiteUrl}/deposits-and-savings/taxCollection?view=savingsAndCurrentProducts&accountId=${fullAccountNumber}&startDate=${toYyyymmdd(range?.fromDate ?? startDate)}&endDate=${toYyyymmdd(range?.toDate ?? now)}&lang=he`;
       const data = await fetchPoalimXSRFGetWithinPage<HapoalimDepositsTaxCollection>(
@@ -955,22 +943,24 @@ export async function hapoalim(
         // 204: no deposit tax events in the window
         return { data, isValid: true };
       }
-      const validation = HapoalimDepositsTaxCollectionSchema.safeParse(data);
-      return {
-        data: validation.data ?? null,
-        isValid: validation.success,
-        errors: validation.success ? null : validation.error.issues,
-      };
+      if (isUnreachableBody(data)) {
+        return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE] };
+      }
+      return validateTwoTier(
+        data,
+        HapoalimDepositsTaxCollectionStrictSchema,
+        HapoalimDepositsTaxCollectionCoreSchema,
+      );
     },
+    /**
+     * The account's foreign-currency deposits, checked against the strict schema only: no data when it fails, and one
+     * readable line per change in `errors`.
+     */
     getForeignDeposits: async (account: {
       bankNumber: number;
       branchNumber: number;
       accountNumber: number;
-    }): Promise<{
-      data: HapoalimForeignDeposits | null;
-      isValid: boolean | null;
-      errors?: unknown;
-    }> => {
+    }): Promise<HapoalimResult<HapoalimForeignDeposits>> => {
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
       const depositsUrl = `${apiSiteUrl}/foreign-currency/revaluedDeposit?accountId=${fullAccountNumber}&lang=he`;
       const getDepositsFunction = fetchGetWithinPage<HapoalimForeignDeposits>(page, depositsUrl);
@@ -980,7 +970,9 @@ export async function hapoalim(
         return {
           data: validation.data ?? null,
           isValid: validation.success,
-          errors: validation.success ? null : validation.error.issues,
+          errors: validation.success
+            ? null
+            : summariseLines(issueLines(validation.error.issues, [], data)),
         };
       }
 
@@ -1076,6 +1068,9 @@ export async function hapoalim(
      * with the window's ceiling pulled back to the oldest day that page reached,
      * until a short page proves the window is exhausted. The pages are merged into
      * one response, deduplicated on the ceiling day the rounds share.
+     *
+     * Validated in two tiers (see `HapoalimResult`): the merged executions are one unit. A
+     * mytrade error page, on any round, returns no data with the bank's error.
      */
     getSecuritiesTransactions: async (
       account: {
@@ -1084,12 +1079,7 @@ export async function hapoalim(
         accountNumber: number;
       },
       range?: { fromDate: Date; toDate: Date },
-    ): Promise<{
-      data: HapoalimSecuritiesTransactions | null;
-      isValid: boolean | null;
-      errors?: unknown;
-      truncated?: string;
-    }> => {
+    ): Promise<HapoalimResult<HapoalimSecuritiesTransactions> & { truncated?: string }> => {
       const tradeAccountNumber = `${account.branchNumber}-${account.accountNumber}`;
 
       const { firstPage, failedPage, executions, truncated } =
@@ -1114,9 +1104,12 @@ export async function hapoalim(
       // round-1 cursor, long spent — the merged object is not a page, so it is nulled
       // out; `truncated` is what says whether anything was left unfetched. A page with
       // no `Account` at all — an error payload — is passed through verbatim, for the
-      // error branches below to report on.
+      // error branches below to report on. So is a first page whose execution list
+      // cannot be read (not a list, or missing next to keys an empty account does not
+      // carry, as when the list is renamed): merging would replace it with an empty
+      // list that passes for "no activity", and the core schema is what refuses it.
       const data =
-        firstPage && 'Account' in firstPage
+        firstPage && 'Account' in firstPage && executionsListReadable(firstPage.Account)
           ? ({
               ...firstPage,
               Account: { ...firstPage.Account, Execution: executions, PageState: null },
@@ -1137,22 +1130,20 @@ export async function hapoalim(
       const reportedPage = failedPage ?? firstPage;
       const error = describeMytradeError(reportedPage);
       if (error) {
-        return { data: reportedPage, errors: error, isValid: false };
+        return { data: null, errors: [error], isValid: false };
       }
 
-      const validation = HapoalimSecuritiesTransactionsSchema.safeParse(data);
+      const result = validateTwoTier(
+        data,
+        HapoalimSecuritiesTransactionsStrictSchema,
+        HapoalimSecuritiesTransactionsCoreSchema,
+      );
       return {
-        data: validation.data ?? null,
-        isValid: validation.success,
+        ...result,
+        errors: result.errors?.map(dropRepeatedFieldName) ?? null,
         // Paging that stopped early is not a validation failure — the rows fetched are
         // real and ingest is idempotent, so they upload and a later run backfills.
         ...(truncated ? { truncated } : {}),
-        // The schema is strict enough that a raw issue list is unreadable: it
-        // points at Account.Execution.37.TradeType without saying which row that
-        // is. The helper names the security and trade date per issue.
-        errors: validation.success
-          ? null
-          : describeSecuritiesTransactionsError(data, validation.error),
       };
     },
     /**

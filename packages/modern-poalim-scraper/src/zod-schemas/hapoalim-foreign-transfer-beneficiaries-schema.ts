@@ -15,7 +15,7 @@ import { z } from 'zod';
 
 const nullableText = z.string().nullable();
 
-export const HapoalimForeignTransferBeneficiarySchema = z
+const HapoalimForeignTransferBeneficiaryStrictSchema = z
   .object({
     beneficiaryEnglishName: z.string(),
     beneficiaryTypeCode: z.number().int().nullable(),
@@ -42,20 +42,60 @@ export const HapoalimForeignTransferBeneficiarySchema = z
   })
   .strict();
 
-export const HapoalimForeignTransferBeneficiariesSchema = z
+/** The `beneficiaries` response: the strict schema (see `two-tier.ts`). */
+export const HapoalimForeignTransferBeneficiariesStrictSchema = z
   .object({
     outputRecordsCounter: z.number().int(),
     beneficiaryManagementBlockSwitch: z.number().int(),
     occasionalPartyMaxAmount: z.number(),
-    beneficiariesData: z.array(HapoalimForeignTransferBeneficiarySchema),
+    beneficiariesData: z.array(HapoalimForeignTransferBeneficiaryStrictSchema),
     countries: z.array(z.unknown()),
     states: z.array(z.unknown()),
   })
   .strict();
 
+/**
+ * The fields of a saved beneficiary that the upload uses, checked; everything else is passed
+ * through as sent (the whole beneficiary is also uploaded as JSON). The id and the name are what
+ * the server requires, and an empty id is refused. The other uploaded fields may be null, but their
+ * keys must be there: the server overwrites a stored beneficiary with what is uploaded (and keys it
+ * on the extension id), so a key the bank renamed would null stored data. A missing key makes the
+ * list unusable.
+ */
+const HapoalimForeignTransferBeneficiaryCoreSchema = z.looseObject({
+  foreignTradeBeneficiaryId: z.string().min(1),
+  beneficiaryEnglishName: z.string(),
+  foreignTradeBeneficiaryExtensionId: z.string().nullable(),
+  beneficiaryTypeCode: z.number().int().nullable(),
+  beneficiaryTypeDescription: z.string().nullable(),
+  beneficiaryCorporationRelationshipTypeCode: z.number().int().nullable(),
+  beneficiaryCorporationRelationshipTypeDesc: z.string().nullable(),
+  beneficiaryEnglishCountryDescription: z.string().nullable(),
+  accountNumber: z.string().nullable(),
+  englishBankName: z.string().nullable(),
+  catenatedSwiftBankCode: z.string().nullable(),
+  foreignTradeBankId: z.string().nullable(),
+  bankEnglishCountryDescription: z.string().nullable(),
+  /** yyyyMMdd */
+  lastTransferDate: z.number().int().nullable(),
+});
+
+/** The core schema of the `beneficiaries` response (see `two-tier.ts`). */
+export const HapoalimForeignTransferBeneficiariesCoreSchema = z.looseObject({
+  beneficiariesData: z.array(HapoalimForeignTransferBeneficiaryCoreSchema),
+});
+
+/** The beneficiaries as `getForeignTransferBeneficiaries` returns them: core fields typed. */
 export type HapoalimForeignTransferBeneficiaries = z.infer<
-  typeof HapoalimForeignTransferBeneficiariesSchema
+  typeof HapoalimForeignTransferBeneficiariesCoreSchema
 >;
 export type HapoalimForeignTransferBeneficiary = z.infer<
-  typeof HapoalimForeignTransferBeneficiarySchema
+  typeof HapoalimForeignTransferBeneficiaryCoreSchema
+>;
+/** The beneficiaries when they passed the strict schema (`isValid: true`). */
+export type HapoalimForeignTransferBeneficiariesStrict = z.infer<
+  typeof HapoalimForeignTransferBeneficiariesStrictSchema
+>;
+export type HapoalimForeignTransferBeneficiaryStrict = z.infer<
+  typeof HapoalimForeignTransferBeneficiaryStrictSchema
 >;

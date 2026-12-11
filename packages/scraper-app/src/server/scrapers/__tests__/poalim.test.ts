@@ -1,24 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OtpManager } from '../../otp-manager.js';
+import { makePoalimIlsPayload } from '../../__tests__/fixtures/poalim.js';
 import { scrapePoalim } from '../poalim.js';
 
 const VALID_ACCOUNTS = [{ bankNumber: 12, branchNumber: 600, accountNumber: 100_000 }];
 
-const VALID_ILS_DATA = {
-  transactions: [
-    {
-      activityDescription: 'Credit',
-      activityTypeCode: 1,
-      eventAmount: 1000,
-      eventDate: 20_240_101,
-      serialNumber: 1,
-      transactionType: 'REGULAR',
-      currentBalance: 5000,
-      referenceNumber: 12_345,
-    },
-  ],
-  retrievalTransactionData: { accountNumber: 100_000, branchNumber: 600, bankNumber: 12 },
-};
+const VALID_ILS_DATA = makePoalimIlsPayload(100_000, 600);
 
 const VALID_FOREIGN_DATA = {
   balancesAndLimitsDataList: [
@@ -167,63 +154,6 @@ describe('scrapePoalim — schema validation failures are surfaced', () => {
     ).rejects.toThrow('accounts data failed schema validation');
   });
 
-  it('throws when ILS data fails schema validation', async () => {
-    const scraper = makeScraper({
-      getILSTransactions: vi.fn().mockResolvedValue({
-        data: null,
-        isValid: false,
-        errors: [{ message: 'transactions: expected array' }],
-      }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
-
-    await expect(
-      scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('ILS transactions failed schema validation');
-  });
-
-  it('throws when foreign data is unreachable / fails schema validation', async () => {
-    const scraper = makeScraper({
-      getForeignTransactions: vi.fn().mockResolvedValue({
-        data: null,
-        isValid: false,
-        errors: 'Data seems unreachable. Is the account active?',
-      }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
-
-    await expect(
-      scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('foreign transactions failed schema validation');
-  });
-
-  it('throws when SWIFT data fails schema validation', async () => {
-    const scraper = makeScraper({
-      getForeignSwiftTransactions: vi.fn().mockResolvedValue({
-        data: null,
-        isValid: false,
-        errors: [{ message: 'swiftsList: expected array' }],
-      }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
-
-    await expect(
-      scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('SWIFT transactions failed schema validation');
-  });
-
   it('calls close() when a schema validation error is thrown', async () => {
     const close = vi.fn().mockResolvedValue(undefined);
     const scraper = makeScraper({
@@ -268,25 +198,61 @@ describe('scrapePoalim — deposits tax events', () => {
     expect(result[0].ils).not.toBeNull();
     expect(result[0].depositTaxEvents).toBeNull();
     expect(result[0].depositTaxEventsWarning).toMatch(
-      /^Deposits tax events could not be fetched for account .+: HTTP 404$/,
+      /^Poalim deposits tax events could not be fetched for account .+ and were NOT uploaded: HTTP 404$/,
     );
   });
 
-  it('still fails the scrape when the tax-collection response fails schema validation', async () => {
-    const scraper = makeScraper({
-      getDepositsTaxCollection: vi
-        .fn()
-        .mockResolvedValue({ data: {}, isValid: false, errors: [] }),
-    });
-    const initMock = await getInitMock();
-    initMock.mockResolvedValue({
-      hapoalim: vi.fn().mockResolvedValue(scraper),
-      close: vi.fn().mockResolvedValue(undefined),
-    });
+  // Synthetic fixtures only — never lifted from a real bank capture.
+  const taxEvent = (executingDate: number) => ({
+    eventSerialNumber: 1,
+    executingDate,
+    actionTypeDescription: 'משיכה',
+    taxEventAmount: 10,
+    debitAmount: 2.5,
+    crditAmount: 0,
+    formattedExecutingDate: null,
+    shortProductName: null,
+    taxActionTypeDescription: null,
+    debitCurrencyShortedDescription: null,
+    additionalInformationExistenceSwitch: null,
+  });
+  const taxCollection = (result: unknown) => ({
+    getDepositsTaxCollection: vi.fn().mockResolvedValue(result),
+  });
 
-    await expect(
-      scrapePoalim(DEPOSITS_CREDS, new Date(), new Date(), true, new OtpManager(), noop),
-    ).rejects.toThrow('failed schema validation');
+  it('skips a tax-collection response that could not be read, says it was not uploaded, and goes on', async () => {
+    const [result] = await runWith(
+      taxCollection({
+        data: null,
+        isValid: false,
+        errors: ['savingsAndCurrentProductsTaxEvents: Invalid input'],
+      }),
+      DEPOSITS_CREDS,
+    );
+
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.depositTaxEvents).toBeNull();
+    expect(result.depositTaxEventsWarning).toBe(
+      "Poalim deposits tax events for account 600-100000 were NOT uploaded: the bank's response could not be read (savingsAndCurrentProductsTaxEvents: Invalid input). The next scrape fetches them again.",
+    );
+  });
+
+  it('uploads settled events whose shape changed, and joins the warnings', async () => {
+    const [result] = await runWith(
+      taxCollection({
+        data: { savingsAndCurrentProductsTaxEvents: [taxEvent(20_260_101), taxEvent(29_991_231)] },
+        isValid: false,
+        errors: ['savingsAndCurrentProductsTaxEvents[0].newField: unrecognized key'],
+      }),
+      DEPOSITS_CREDS,
+    );
+
+    expect(result.depositTaxEvents?.savingsAndCurrentProductsTaxEvents).toEqual([
+      taxEvent(20_260_101),
+    ]);
+    expect(result.depositTaxEventsWarning).toBe(
+      'Poalim deposits tax events changed shape for account 600-100000; the data still uploads: savingsAndCurrentProductsTaxEvents[0].newField: unrecognized key; 1 deposit tax event(s) dated today or later were skipped; they upload on the next scrape',
+    );
   });
 });
 
@@ -361,7 +327,7 @@ describe('scrapePoalim — securities info', () => {
     expect(result).toHaveLength(1);
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0].securitiesInfoWarning).toBe(
-      'Poalim securities info could not be read for account 600-100000 and was skipped: View.Meta: Invalid input',
+      'Poalim securities info could not be read for account 600-100000 and was NOT uploaded: View.Meta: Invalid input',
     );
     expect(result[0].ils).not.toBeNull();
   });
@@ -375,7 +341,7 @@ describe('scrapePoalim — securities info', () => {
 
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0].securitiesInfoWarning).toMatch(
-      /^Poalim securities info could not be read for account 600-100000 and was skipped: /,
+      /^Poalim securities info could not be read for account 600-100000 and was NOT uploaded: /,
     );
   });
 
@@ -393,7 +359,7 @@ describe('scrapePoalim — securities info', () => {
     expect(result).toHaveLength(1);
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0].securitiesInfoWarning).toBe(
-      `Poalim securities info could not be fetched for account 600-100000 and was not uploaded: ${error.message}`,
+      `Poalim securities info could not be fetched for account 600-100000 and was NOT uploaded: ${error.message}`,
     );
     expect(result[0].ils).not.toBeNull();
   });
@@ -416,6 +382,593 @@ describe('scrapePoalim — securities info', () => {
 
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0]).not.toHaveProperty('securitiesInfoWarning');
+  });
+});
+
+describe('scrapePoalim — account list', () => {
+  it('keeps the accounts of a list whose shape changed, and warns on each account', async () => {
+    const accounts = [
+      { ...VALID_ACCOUNTS[0], newField: 1 },
+      { bankNumber: 12, branchNumber: 600, accountNumber: 100_001 },
+    ];
+    const scraper = makeScraper({
+      getAccountsData: vi.fn().mockResolvedValue({
+        data: accounts,
+        isValid: false,
+        errors: ['[0].newField: unrecognized key'],
+      }),
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(scraper),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+    const { getVault } = await import('../../vault-store.js');
+    vi.mocked(getVault).mockReturnValueOnce({
+      accountRecords: [
+        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted' },
+        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted' },
+      ],
+    } as unknown as ReturnType<typeof getVault>);
+
+    const result = await scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(result.map(r => r.bankAccount.accountNumber)).toEqual([100_000, 100_001]);
+    for (const account of result) {
+      expect(account.ilsWarning).toBe(
+        'Poalim account list changed shape; the accounts that could be read were scraped: [0].newField: unrecognized key',
+      );
+    }
+  });
+
+  it('scrapes the accounts that could be read, and names the others by index as NOT scraped', async () => {
+    const scraper = makeScraper({
+      getAccountsData: vi.fn().mockResolvedValue({
+        data: VALID_ACCOUNTS,
+        isValid: false,
+        errors: ['[1].accountNumber: Invalid input: expected number, received string'],
+        unreadableRows: [1],
+      }),
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(scraper),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const result = await scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(result.map(r => r.bankAccount.accountNumber)).toEqual([100_000]);
+    expect(result[0].ils).toEqual(VALID_ILS_DATA);
+    expect(result[0].ilsWarning).toBe(
+      "Poalim account list: the account(s) at index 1 of the bank's list could not be read and were NOT scraped; Poalim account list changed shape; the accounts that could be read were scraped: [1].accountNumber: Invalid input: expected number, received string",
+    );
+  });
+
+  it('has no account list warning when the list is valid', async () => {
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(makeScraper()),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const result = await scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(result[0]).not.toHaveProperty('ilsWarning');
+  });
+});
+
+/** Runs a scrape of one account with the getters given, the rest valid. */
+async function runWith(overrides: Record<string, unknown>, creds: typeof CREDS = CREDS) {
+  const initMock = await getInitMock();
+  initMock.mockResolvedValue({
+    hapoalim: vi.fn().mockResolvedValue(makeScraper(overrides)),
+    close: vi.fn().mockResolvedValue(undefined),
+  });
+  return scrapePoalim(creds, new Date(), new Date(), true, new OtpManager(), noop);
+}
+
+describe('scrapePoalim — a statement fetch that fails', () => {
+  // An error page that is not JSON (or a moved endpoint) makes the fetch throw. That costs the one
+  // step: the account's other steps, and the other accounts, go on.
+  const TWO_ACCOUNTS = [...VALID_ACCOUNTS, { bankNumber: 12, branchNumber: 600, accountNumber: 100_001 }];
+  const NOT_JSON = `Unexpected token '<', "<!DOCTYPE "... is not valid JSON`;
+  const failsFirst = (result: unknown) =>
+    vi.fn().mockRejectedValueOnce(new SyntaxError(NOT_JSON)).mockResolvedValue(result);
+
+  async function runForTwoAccounts(overrides: Record<string, unknown>) {
+    const { getVault } = await import('../../vault-store.js');
+    vi.mocked(getVault).mockReturnValueOnce({
+      accountRecords: [
+        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted' },
+        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted' },
+      ],
+    } as unknown as ReturnType<typeof getVault>);
+    return runWith({
+      getAccountsData: vi.fn().mockResolvedValue({ data: TWO_ACCOUNTS, isValid: true }),
+      ...overrides,
+    });
+  }
+
+  it.each([
+    ['ILS transactions', 'getILSTransactions', { data: VALID_ILS_DATA, isValid: true }, 'ils', 'ilsWarning'],
+    [
+      'foreign transactions',
+      'getForeignTransactions',
+      { data: VALID_FOREIGN_DATA, isValid: true },
+      'foreign',
+      'foreignWarning',
+    ],
+    [
+      'SWIFT transactions',
+      'getForeignSwiftTransactions',
+      { data: VALID_SWIFT_DATA, isValid: true },
+      'swift',
+      'swiftWarning',
+    ],
+  ] as const)(
+    'skips %s that cannot be fetched, saying they were NOT uploaded, and goes on',
+    async (what, getter, result, key, warningKey) => {
+      const [first, second] = await runForTwoAccounts({ [getter]: failsFirst(result) });
+
+      expect(first[key]).toBeNull();
+      expect(first[warningKey]).toBe(
+        `Poalim ${what} could not be fetched for account 600-100000 and were NOT uploaded: ${NOT_JSON}`,
+      );
+      // The account's other steps go on
+      for (const other of (['ils', 'foreign', 'swift'] as const).filter(name => name !== key)) {
+        expect(first[other]).not.toBeNull();
+      }
+      // And so does the next account
+      expect(second.bankAccount.accountNumber).toBe(100_001);
+      expect(second[key]).not.toBeNull();
+      expect(second[warningKey] ?? '').not.toContain('NOT uploaded');
+    },
+  );
+
+  it("skips the SWIFT list when a transfer's details cannot be fetched, and goes on", async () => {
+    // Synthetic fixtures only — never lifted from a real bank capture.
+    const swiftList = {
+      swiftsList: [
+        {
+          startDate: 20_260_101,
+          swiftStatusCode: '0Y',
+          amount: 100,
+          currencyCodeCatenatedKey: '19',
+          chargePartyName: 'EXAMPLE PAYER',
+          referenceNumber: 'REF0000000001',
+          transferCatenatedId: '0001',
+          dataOriginCode: 1,
+          documentTypeCode: 1,
+        },
+      ],
+    };
+    const [first, second] = await runForTwoAccounts({
+      getForeignSwiftTransactions: vi
+        .fn()
+        .mockResolvedValueOnce({ data: swiftList, isValid: true })
+        .mockResolvedValue({ data: VALID_SWIFT_DATA, isValid: true }),
+      getForeignSwiftTransaction: vi.fn().mockRejectedValue(new SyntaxError(NOT_JSON)),
+    });
+
+    expect(first.swift).toBeNull();
+    expect(first.swiftWarning).toBe(
+      `Poalim SWIFT transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (the details of transfer 0001 could not be read: ${NOT_JSON}). The next scrape fetches them again.`,
+    );
+    expect(first.ils).not.toBeNull();
+    expect(second.swift).toEqual(VALID_SWIFT_DATA);
+  });
+
+  it.each(['getILSTransactions', 'getForeignTransactions', 'getForeignSwiftTransactions'])(
+    'still fails the scrape when the browser is gone during %s',
+    async getter => {
+      const gone = Object.assign(new Error('Target page, context or browser has been closed'), {
+        name: 'TargetClosedError',
+      });
+
+      await expect(runWith({ [getter]: vi.fn().mockRejectedValue(gone) })).rejects.toThrow(
+        'has been closed',
+      );
+    },
+  );
+});
+
+describe('scrapePoalim — a payload the upload check refuses', () => {
+  // The upload's payload schemas are copies of the scraper's core schemas, so data the scraper
+  // vouched for should pass them. If the two ever disagree, the step is skipped with a warning and
+  // the scrape goes on: a refused payload never fails the whole scrape.
+  const unreadable = vi.fn().mockResolvedValue({ data: 'unreadable', isValid: true, errors: null });
+  const listOk = (data: unknown) => vi.fn().mockResolvedValue({ data, isValid: true, errors: null });
+
+  it.each([
+    ['ILS transactions', 'poalim-ils', { getILSTransactions: unreadable }, CREDS, 'ils', 'ilsWarning'],
+    [
+      'foreign transactions',
+      'poalim-foreign',
+      { getForeignTransactions: unreadable },
+      CREDS,
+      'foreign',
+      'foreignWarning',
+    ],
+    [
+      'SWIFT transactions',
+      'poalim-swift',
+      { getForeignSwiftTransactions: unreadable },
+      CREDS,
+      'swift',
+      'swiftWarning',
+    ],
+    [
+      'transfer orders',
+      'poalim-transfer-orders',
+      {
+        getForeignTransferOrders: unreadable,
+        getForeignTransferBeneficiaries: listOk({ beneficiariesData: [] }),
+      },
+      CREDS,
+      'transferOrders',
+      'transferOrdersWarning',
+    ],
+    [
+      'saved beneficiaries',
+      'poalim-transfer-beneficiaries',
+      {
+        getForeignTransferOrders: listOk({ transfersStatus: [] }),
+        getForeignTransferBeneficiaries: unreadable,
+      },
+      CREDS,
+      'transferBeneficiaries',
+      'transferOrdersWarning',
+    ],
+    [
+      'deposits tax events',
+      'poalim-deposits-tax-events',
+      { getDepositsTaxCollection: unreadable },
+      { ...CREDS, options: { fetchDepositsTaxEvents: true } },
+      'depositTaxEvents',
+      'depositTaxEventsWarning',
+    ],
+  ] as const)(
+    'skips %s with a NOT-uploaded warning, and goes on',
+    async (what, type, overrides, creds, dataKey, warningKey) => {
+      const [result] = await runWith(overrides, creds);
+
+      expect(result[dataKey]).toBeNull();
+      expect(result[warningKey]).toContain(
+        `Poalim ${what} for account 600-100000 were NOT uploaded: the bank's response could not be read ([${type}] payload validation failed`,
+      );
+      expect(result[warningKey]).not.toContain('still uploads');
+      if (dataKey !== 'ils') expect(result.ils).toEqual(VALID_ILS_DATA);
+    },
+  );
+});
+
+describe('scrapePoalim — ILS statement', () => {
+  it('uploads a statement whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith({
+      getILSTransactions: vi.fn().mockResolvedValue({
+        data: VALID_ILS_DATA,
+        isValid: false,
+        errors: ['transactions[0].newField: unrecognized key'],
+      }),
+    });
+
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.ilsWarning).toBe(
+      'Poalim ILS transactions changed shape for account 600-100000; the data still uploads: transactions[0].newField: unrecognized key',
+    );
+  });
+
+  it('skips a statement that could not be read, says it was not uploaded, and goes on', async () => {
+    const result = await runWith({
+      getILSTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['transactions[0].textCode: Invalid input: expected number, received undefined'],
+      }),
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].ils).toBeNull();
+    expect(result[0].foreign).toEqual(VALID_FOREIGN_DATA);
+    expect(result[0].ilsWarning).toBe(
+      "Poalim ILS transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (transactions[0].textCode: Invalid input: expected number, received undefined). The next scrape fetches them again.",
+    );
+  });
+
+  it('joins the account list warning and the statement warning', async () => {
+    const [result] = await runWith({
+      getAccountsData: vi.fn().mockResolvedValue({
+        data: VALID_ACCOUNTS,
+        isValid: false,
+        errors: ['[0].newField: unrecognized key'],
+      }),
+      getILSTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['transactions: Invalid input'],
+      }),
+    });
+
+    expect(result.ilsWarning).toMatch(
+      /^Poalim account list changed shape; the accounts that could be read were scraped: \[0\]\.newField: unrecognized key; Poalim ILS transactions for account 600-100000 were NOT uploaded: /,
+    );
+  });
+
+  it('has no warning and no statement for an account with no ILS statement (no content)', async () => {
+    const [result] = await runWith({
+      getILSTransactions: vi.fn().mockResolvedValue({ data: null, isValid: true }),
+    });
+
+    expect(result.ils).toBeNull();
+    expect(result).not.toHaveProperty('ilsWarning');
+  });
+});
+
+describe('scrapePoalim — foreign statement', () => {
+  it('uploads a statement whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith({
+      getForeignTransactions: vi.fn().mockResolvedValue({
+        data: VALID_FOREIGN_DATA,
+        isValid: false,
+        errors: ['balancesAndLimitsDataList[0].newField: unrecognized key'],
+      }),
+    });
+
+    expect(result.foreign).toEqual(VALID_FOREIGN_DATA);
+    expect(result.foreignWarning).toMatch(
+      /^Poalim foreign transactions changed shape for account 600-100000; the data still uploads: balancesAndLimitsDataList\[0\]\.newField: unrecognized key; The bank's foreign currency statement for account 600-100000 /,
+    );
+  });
+
+  it('skips an unreachable statement with only the not-uploaded warning, and goes on', async () => {
+    const [result] = await runWith({
+      getForeignTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['Data seems unreachable. Is the account active?'],
+      }),
+    });
+
+    expect(result.foreign).toBeNull();
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.foreignWarning).toBe(
+      "Poalim foreign transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (Data seems unreachable. Is the account active?). The next scrape fetches them again.",
+    );
+  });
+
+  it('skips a statement the bank returned no content for, saying it was NOT uploaded', async () => {
+    // What the getter returns for a 204
+    const [result] = await runWith({
+      getForeignTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['the bank returned no content'],
+      }),
+    });
+
+    expect(result.foreign).toBeNull();
+    expect(result.foreignWarning).toBe(
+      "Poalim foreign transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (the bank returned no content). The next scrape fetches them again.",
+    );
+  });
+});
+
+describe('scrapePoalim — SWIFT transfers', () => {
+  // Synthetic fixtures only — never lifted from a real bank capture.
+  const swiftItem = (id: string) => ({
+    startDate: 20_260_101,
+    swiftStatusCode: '0Y',
+    amount: 100,
+    currencyCodeCatenatedKey: '19',
+    chargePartyName: 'EXAMPLE PAYER',
+    referenceNumber: 'REF0000000001',
+    transferCatenatedId: id,
+    dataOriginCode: 1,
+    documentTypeCode: 1,
+  });
+  const SWIFT_LIST = { swiftsList: [swiftItem('0001'), swiftItem('0002')] };
+  const DETAILS = {
+    swiftBankDetails: { swiftBankCode: 'EXAMPLEXXXX' },
+    swiftTransferDetailsList: [
+      { swiftTransferAttributeCode: ':20:', swiftTransferAttributeValue: 'REF0000000001' },
+    ],
+  };
+  const list = (result: unknown) => ({
+    getForeignSwiftTransactions: vi.fn().mockResolvedValue(result),
+  });
+
+  it('uploads details whose shape changed, listing each kind of change once', async () => {
+    const [result] = await runWith({
+      ...list({ data: SWIFT_LIST, isValid: true, errors: null }),
+      getForeignSwiftTransaction: vi.fn().mockResolvedValue({
+        data: DETAILS,
+        isValid: false,
+        errors: ['swiftTransferDetailsList[0].swiftTransferAttributeCode: Invalid input'],
+      }),
+    });
+
+    expect(result.swift?.swiftsList).toHaveLength(2);
+    expect(result.swiftWarning).toBe(
+      'Poalim SWIFT transfer details (2 of 2 transfers) changed shape for account 600-100000; the data still uploads: swiftTransferDetailsList[*].swiftTransferAttributeCode: Invalid input',
+    );
+  });
+
+  it('skips the whole list when one transfer has no readable details, and goes on', async () => {
+    const [result] = await runWith({
+      ...list({ data: SWIFT_LIST, isValid: false, errors: ['swiftsList[0].newField: unrecognized key'] }),
+      getForeignSwiftTransaction: vi
+        .fn()
+        .mockResolvedValueOnce({ data: DETAILS, isValid: true, errors: null })
+        .mockResolvedValueOnce({ data: null, isValid: false, errors: ['swiftBankDetails: Invalid input'] }),
+    });
+
+    expect(result.swift).toBeNull();
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.swiftWarning).toBe(
+      "Poalim SWIFT transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (the details of transfer 0002 could not be read: swiftBankDetails: Invalid input). The next scrape fetches them again.; the SWIFT list also changed shape: swiftsList[0].newField: unrecognized key",
+    );
+  });
+
+  it('skips an unreadable list with a warning', async () => {
+    const [result] = await runWith(
+      list({ data: null, isValid: false, errors: ['swiftsList: Invalid input'] }),
+    );
+
+    expect(result.swift).toBeNull();
+    expect(result.swiftWarning).toMatch(
+      /^Poalim SWIFT transactions for account 600-100000 were NOT uploaded: /,
+    );
+  });
+});
+
+describe('scrapePoalim — transfer orders', () => {
+  // Synthetic fixtures only — never lifted from a real bank capture.
+  const order = (orderNumber: number) => ({
+    orderNumber,
+    beneficiaryEnglishName: 'Example Supplier GmbH',
+    referenceNumber: 'EXAMPLE SUPPLIER 1',
+    eventAmount: 1000,
+    currencySwiftCode: 'EUR',
+    foreignTradeEventStatusCode: '06',
+    foreignTradeEventStatusDesc: null,
+    foreignTradeTransferEssenceDescription: null,
+    foreignTradeBankId: null,
+    formattedLastUpdatingDateTime: null,
+  });
+  const ORDERS = { transfersStatus: [order(101), order(102)] };
+  const DETAILS = {
+    beneficiaryIdentifierData: { foreignTradeBeneficiaryId: 'EXAMPLE SUPPLIER' },
+    orderDetailsData: { eventId: 99_000_001 },
+  };
+  const getters = (list: unknown, details: unknown) => ({
+    getForeignTransferOrders: vi.fn().mockResolvedValue(list),
+    getForeignTransferOrder: vi.fn().mockResolvedValue(details),
+    getForeignTransferBeneficiaries: vi
+      .fn()
+      .mockResolvedValue({ data: { beneficiariesData: [] }, isValid: true, errors: null }),
+  });
+
+  it('uploads a list whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: ORDERS, isValid: false, errors: ['transfersStatus[0].newField: unrecognized key'] },
+        { data: DETAILS, isValid: true, errors: null },
+      ),
+    );
+
+    expect(result.transferOrders?.orders).toHaveLength(2);
+    expect(result.transferOrders?.orders[0]?.details).toEqual(DETAILS);
+    expect(result.transferOrdersWarning).toBe(
+      'Poalim transfer orders changed shape for account 600-100000; the data still uploads: transfersStatus[0].newField: unrecognized key',
+    );
+  });
+
+  it('skips a list that could not be read, says it was not uploaded, and goes on', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: null, isValid: false, errors: ['transfersStatus: Invalid input'] },
+        { data: DETAILS, isValid: true, errors: null },
+      ),
+    );
+
+    expect(result.transferOrders).toBeNull();
+    expect(result.ils).toEqual(VALID_ILS_DATA);
+    expect(result.transferOrdersWarning).toBe(
+      "Poalim transfer orders for account 600-100000 were NOT uploaded: the bank's response could not be read (transfersStatus: Invalid input). The next scrape fetches them again.",
+    );
+  });
+
+  it('uses details whose shape changed, listing each kind of change once', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: ORDERS, isValid: true, errors: null },
+        {
+          data: DETAILS,
+          isValid: false,
+          errors: [
+            'orderDetailsData.invoiceData[0,7].newField: unrecognized key (×2)',
+            'bankExtraData: Invalid input',
+          ],
+        },
+      ),
+    );
+
+    expect(result.transferOrders?.orders.map(o => o.details)).toEqual([DETAILS, DETAILS]);
+    expect(result.transferOrdersWarning).toBe(
+      'Poalim transfer order details (2 of 2 orders) changed shape for account 600-100000; the data still uploads: orderDetailsData.invoiceData[*].newField: unrecognized key, bankExtraData: Invalid input',
+    );
+  });
+
+  const BENEFICIARIES = {
+    beneficiariesData: [
+      {
+        foreignTradeBeneficiaryId: '000123',
+        beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH',
+        foreignTradeBeneficiaryExtensionId: null,
+        beneficiaryTypeCode: null,
+        beneficiaryTypeDescription: null,
+        beneficiaryCorporationRelationshipTypeCode: null,
+        beneficiaryCorporationRelationshipTypeDesc: null,
+        beneficiaryEnglishCountryDescription: null,
+        accountNumber: null,
+        englishBankName: null,
+        catenatedSwiftBankCode: null,
+        foreignTradeBankId: null,
+        bankEnglishCountryDescription: null,
+        lastTransferDate: null,
+      },
+    ],
+  };
+  const withBeneficiaries = (result: unknown) => ({
+    ...getters({ data: ORDERS, isValid: true, errors: null }, { data: DETAILS, isValid: true }),
+    getForeignTransferBeneficiaries: vi.fn().mockResolvedValue(result),
+  });
+
+  it('uploads saved beneficiaries whose shape changed, and warns with the changes', async () => {
+    const [result] = await runWith(
+      withBeneficiaries({
+        data: BENEFICIARIES,
+        isValid: false,
+        errors: ['beneficiariesData[0].newField: unrecognized key'],
+      }),
+    );
+
+    expect(result.transferBeneficiaries).toEqual(BENEFICIARIES);
+    expect(result.transferOrders?.orders).toHaveLength(2);
+    expect(result.transferOrdersWarning).toBe(
+      'Poalim saved beneficiaries changed shape for account 600-100000; the data still uploads: beneficiariesData[0].newField: unrecognized key',
+    );
+  });
+
+  it('skips saved beneficiaries that could not be read, and still uploads the orders', async () => {
+    const [result] = await runWith(
+      withBeneficiaries({
+        data: null,
+        isValid: false,
+        errors: ['beneficiariesData: Invalid input'],
+      }),
+    );
+
+    expect(result.transferBeneficiaries).toBeNull();
+    expect(result.transferOrders?.orders).toHaveLength(2);
+    expect(result.transferOrdersWarning).toBe(
+      "Poalim saved beneficiaries for account 600-100000 were NOT uploaded: the bank's response could not be read (beneficiariesData: Invalid input). The next scrape fetches them again.",
+    );
+  });
+
+  it('uploads an order without details when its details could not be read', async () => {
+    const [result] = await runWith(
+      getters(
+        { data: ORDERS, isValid: true, errors: null },
+        { data: null, isValid: false, errors: ['orderDetailsData: Invalid input'] },
+      ),
+    );
+
+    expect(result.transferOrders?.orders.map(o => o.details)).toEqual([null, null]);
+    expect(result.transferOrdersWarning).toBe(
+      'the details of 2 transfer order(s) could not be read (101, 102); they upload without beneficiary address and account',
+    );
   });
 });
 
@@ -455,7 +1008,7 @@ describe('scrapePoalim — securities transactions', () => {
     expect(result).toHaveLength(1);
     expect(result[0].securitiesTransactions).toBeNull();
     expect(result[0].securitiesTransactionsWarning).toBe(
-      `Poalim securities transactions could not be fetched for account 600-100000 and were not uploaded: ${error.message}`,
+      `Poalim securities transactions could not be fetched for account 600-100000 and were NOT uploaded: ${error.message}`,
     );
     expect(result[0].ils).not.toBeNull();
   });
@@ -480,19 +1033,43 @@ describe('scrapePoalim — securities transactions', () => {
     await expect(run(gone)).rejects.toThrow('has been closed');
   });
 
-  it('skips a response that failed validation, uploading none of it, and goes on', async () => {
-    // An error body comes back as the data, flagged invalid: it must not upload.
+  it('skips a response that could not be read, says it was NOT uploaded, and goes on', async () => {
+    // A mytrade error page, or executions the core cannot vouch for, come back with no data.
     const result = await run({
-      data: { Exception: { '-ExceptionType': 'SomeException' } },
+      data: null,
       isValid: false,
-      errors: 'Poalim mytrade error (SomeException): demo',
+      errors: ['Poalim mytrade error (SomeException): demo'],
     });
 
     expect(result[0].securitiesTransactions).toBeNull();
     expect(result[0].securitiesTransactionsWarning).toBe(
-      'Poalim securities transactions could not be read for account 600-100000 and were not uploaded: Poalim mytrade error (SomeException): demo',
+      "Poalim securities transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (Poalim mytrade error (SomeException): demo). The next scrape fetches them again.",
     );
     expect(result[0].ils).not.toBeNull();
+  });
+
+  it('uploads executions whose shape changed, and joins the changes with the paging note', async () => {
+    const truncated = 'Paging stopped early; a later run fetches the rest.';
+    const result = await run({
+      data: EXECUTIONS,
+      isValid: false,
+      errors: ['Account.Execution[0].TradeType: unrecognized key'],
+      truncated,
+    });
+
+    expect(result[0].securitiesTransactions).toEqual(EXECUTIONS);
+    expect(result[0].securitiesTransactionsWarning).toBe(
+      `Poalim securities transactions changed shape for account 600-100000; the data still uploads: Account.Execution[0].TradeType: unrecognized key; ${truncated}`,
+    );
+  });
+
+  it('skips data the payload check refuses, saying it was NOT uploaded', async () => {
+    const result = await run({ data: { Exception: { '-ExceptionType': 'Demo' } }, isValid: null });
+
+    expect(result[0].securitiesTransactions).toBeNull();
+    expect(result[0].securitiesTransactionsWarning).toMatch(
+      /^Poalim securities transactions for account 600-100000 were NOT uploaded: the bank's response could not be read \(\[poalim-securities-transactions\] payload validation failed/,
+    );
   });
 
   it('uploads a truncated window, saying so', async () => {

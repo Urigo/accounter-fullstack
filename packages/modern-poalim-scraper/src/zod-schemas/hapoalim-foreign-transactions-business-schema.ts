@@ -154,7 +154,8 @@ const BalancesAndLimitsItemSchema = z
   })
   .strict();
 
-export const HapoalimForeignTransactionsBusinessSchema = z
+/** The business view of the `foreign-currency/transactions` response: the strict schema (see `two-tier.ts`). */
+export const HapoalimForeignTransactionsBusinessStrictSchema = z
   .object({
     balancesAndLimitsDataList: z.array(BalancesAndLimitsItemSchema),
     balancesAndTransactionsCurrencyCombo: z.object({ currencyCode: z.null() }).strict(),
@@ -174,5 +175,5 @@ export const HapoalimForeignTransactionsBusinessSchema = z
   .strict();
 
 export type HapoalimForeignTransactionsBusiness = z.infer<
-  typeof HapoalimForeignTransactionsBusinessSchema
+  typeof HapoalimForeignTransactionsBusinessStrictSchema
 >;
