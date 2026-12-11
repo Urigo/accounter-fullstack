@@ -222,6 +222,7 @@ import migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables from './acti
 import migration_2026_11_18T12_00_00_poalim_swift_document_type_code from './actions/2026-11-18T12-00-00.poalim-swift-document-type-code.js';
 import migration_2026_11_19T12_00_00_creditcard_statement_links from './actions/2026-11-19T12-00-00.creditcard-statement-links.js';
 import migration_2026_11_19T13_00_00_creditcard_legacy_links from './actions/2026-11-19T13-00-00.creditcard-legacy-links.js';
+import migration_2026_11_19T14_00_00_bank_transaction_card_hints_view from './actions/2026-11-19T14-00-00.bank-transaction-card-hints-view.js';
 import migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table from './actions/2026-11-22T12-00-00.add-poalim-deposit-tax-events-table.js';
 import migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category from './actions/2026-11-22T13-00-00.bank-deposit-withholding-tax-category.js';
 import migration_2026_11_22T14_00_00_depreciation_disposals from './actions/2026-11-22T14-00-00.depreciation-disposals.js';
@@ -518,6 +519,7 @@ export const MIGRATIONS = [
   migration_2026_11_19T12_00_00_creditcard_statement_links,
   migration_2026_11_19T13_00_00_creditcard_legacy_links,
   migration_2026_12_15T12_00_00_charges_missing_info_card_links,
+  migration_2026_11_19T14_00_00_bank_transaction_card_hints_view,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

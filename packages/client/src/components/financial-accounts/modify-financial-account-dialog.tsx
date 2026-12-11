@@ -36,6 +36,7 @@ import { useCreateFinancialAccount } from '@/hooks/use-create-financial-account.
 import { useUpdateFinancialAccount } from '@/hooks/use-update-financial-account.js';
 import { TaxCategorySelect } from '../common/index.js';
 import type { AccountPrefill } from './account-prefill-params.js';
+import { SettlementAccountSuggestion } from './settlement-account-suggestion.js';
 import type { FinancialAccount } from './types.js';
 import { getAccountTypeLabel } from './utils.js';
 
@@ -221,7 +222,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
       mode: 'onBlur',
     });
 
-    const { control, handleSubmit: rhfHandleSubmit, watch, reset } = form;
+    const { control, handleSubmit: rhfHandleSubmit, watch, reset, setValue } = form;
 
     const handleOpenModal = (account?: FinancialAccount, prefill?: AccountPrefill): void => {
       if (account) {
@@ -495,6 +496,19 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                       </FormItem>
                     )}
                   />
+                  {editingAccount?.suggestedSettlementAccount &&
+                    watch('settlementAccountId') === NO_SETTLEMENT_ACCOUNT &&
+                    // only an account the picker offers, so "Use" always shows in it
+                    bankAccounts.some(
+                      account => account.id === editingAccount.suggestedSettlementAccount?.id,
+                    ) && (
+                      <SettlementAccountSuggestion
+                        suggestion={editingAccount.suggestedSettlementAccount}
+                        onUse={bankAccountId =>
+                          setValue('settlementAccountId', bankAccountId, { shouldDirty: true })
+                        }
+                      />
+                    )}
                 </div>
               )}
 
