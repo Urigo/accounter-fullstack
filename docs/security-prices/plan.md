@@ -25,9 +25,13 @@ below depends on, is in [mytrade-api.md](./mytrade-api.md).
   table re-buildable by fetching again, and keeps the unit conversion in one place.
 - `currency_code` is the bank's raw code as text, not the currency enum, so an unfamiliar code can't
   fail an upload.
-- **A price goes up only with its divider** (1 or 100) from the market table. A missing divider
-  would read as 1, storing a price quoted in agorot or cents 100 times too high, so a key without
-  one is not uploaded, with a warning.
+- **A price goes up only with its divider** (1 or 100) **and its currency code** from the market
+  table. A missing divider would read as 1, storing a price quoted in agorot or cents 100 times too
+  high. A missing code would be written as null over the stored one, because the upload writes the
+  code and divider even when the close is unchanged. So a key without both is not uploaded, with a
+  warning, and that holds for a rewritten history too.
+- **A close that is null or not positive is not uploaded.** The scraper counts the dates it drops in
+  a warning.
 - **Rejected:** storing `LockRate` and `ExMultiplier` as well. Nothing needs them: Tel Aviv
   adjustments are already undone in `OrgLockRate`, and foreign splits come from execution records
   (decision 6).
@@ -128,9 +132,20 @@ split.
     after the fetched history are kept only when they were written under the restatement being
     applied: an upload stored them while the fetch was running, and since no newer restatement
     exists they are already on the basis the user approved. Every close written since the rewrite
-    is, by the stale check, so the scraper fetches the history up to today.
+    is, by the stale check, so the scraper fetches the history up to today, reading "today" after
+    the user answers.
+  - **The scraper applies nothing for a security whose fetched history has a date with no usable
+    close** (every close on it null or not positive, or two different closes). Dropping that date
+    would make the apply delete the close stored for it, and if it were the newest date, the server
+    would refuse the apply on every scrape. The warning says the rewrite was NOT applied and is
+    offered again. A null the bank keeps on an old date therefore keeps the rewrite unapplied until
+    the bank publishes a close for it.
+  - **Closes the apply removed are reported.** When the bank's new history simply has no entry for a
+    stored date, the apply deletes that close, and the scraper says how many it removed. Nothing can
+    refuse that in advance yet (see Open items).
   - **Skipped**, which also covers no answer before the timeout and the window closing: nothing
-    changes, and the restatement is offered again on the next scrape.
+    changes, and the restatement is offered again on the next scrape. Once the window has closed,
+    the prompt is skipped at once, so the bank session isn't held open for the timeout.
 - **What the apply refuses:**
   - a security with no open restatement, so it can't overwrite prices in general;
   - a payload with no `HISTORY` rows, or one starting after the oldest stored `HISTORY` date, so it
@@ -140,8 +155,9 @@ split.
     its restatement closed, so the next upload's re-detection would update nothing and the
     difference would never be reported again;
   - a stale fetch, as above.
-- **A refused apply is a warning for that security, not a failed scrape.** Nothing changes, and the
-  restatement is offered again on the next scrape.
+- **A refused apply is a warning for that security, not a failed scrape.** The warning gives the
+  server's reason. Nothing changes, the other securities still apply, and the restatement is offered
+  again on the next scrape.
 - **Not restatements:** a `HISTORY` price replacing a `LAST_KNOWN` one (decision 3), and a
   `LAST_KNOWN` price that differs from the one stored for its date, which replaces it as before.
 - **Why:** a rewritten history changes figures the books may already rely on, such as a year-end
@@ -319,6 +335,16 @@ price, value, value in shekels and average cost.
   marked as not listed, with its scrape time moved to the latest scrape that left it out. A later
   scrape that lists it again marks it listed. An older or replayed upload never overwrites what a
   newer scrape stored.
+- **A field the bank renames never blanks a stored figure.** A later upload overwrites every stored
+  column, so a holding with a stored field missing, or of another type, means no snapshot for that
+  account. The warning names the field and the holding's position only, and says the account's
+  holdings stay NOT uploaded until the scraper app is updated. That is the accepted cost: a stored
+  figure is never overwritten with null by mistake. A field the bank sends as an explicit `null`
+  still uploads as null.
+- **The sub-account must be text.** It is part of the row's key, so a null one would start a second
+  row for the same holding, and the day's start-of-day units would be counted twice.
+- **The scraper reports holdings as written, unchanged or zeroed,** counting zeroed holdings as
+  written.
 - **Reconciliation:** each security position shows, per account, the bank's latest figures next to
   the units derived from executions on that date, and whether they match. The bank's start-of-day
   units are compared with executions from before that day, so executions of the same day that aren't
@@ -383,5 +409,26 @@ to the scraper role only, not to AI agents.
     the first;
   - matching is computed on read, so a newly ingested split or restatement can change it, and with
     it past valuations.
+- **An apply that refuses to remove stored closes.** Today a rewritten history that leaves a stored
+  date out deletes its close, and the scraper reports it afterwards. A server mode that refuses, or
+  previews, removals would make that a question for the user, and would let the scraper drop its own
+  guard against dates with no usable close (decision 5).
+- **A changed divider or currency code on an unchanged close** is written over the stored one with
+  no restatement. A divider moving from 100 to 1 would rescale every past valuation of the security
+  100 times. It should be treated like a changed close.
+- **Live checks on the holdings snapshot:**
+  - the scraper reads the bank's own `Account: null`, `''`, or a null entry in the positions list as
+    "no holdings", and the snapshot then zeroes what is stored. A live run should confirm the bank
+    only sends these for an empty account;
+  - a blank sub-account (`''`) is stored as none, so a holding whose sub-account flips between a
+    value and blank within a day would count its start-of-day units twice. Whether the bank ever
+    sends a blank one is still to see.
+- **The restatement prompt:**
+  - it defaults every entry to "Update". Defaulting to "Skip" when the implied ratio doesn't look
+    like a split is to decide;
+  - two Poalim sources of one business are each asked about every open restatement, so the user is
+    asked twice and the second apply is refused;
+  - a scrape can't be cancelled from the app yet, and a pending prompt holds the bank session for up
+    to its timeout.
 - **Deciding outside the scraper app.** Restatements are offered only while a scrape runs, as
   restated transactions are. An open restatement could also be shown in the web app.
