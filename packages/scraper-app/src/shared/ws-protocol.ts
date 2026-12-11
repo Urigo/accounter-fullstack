@@ -381,6 +381,17 @@ export const TaskAccountWarningSchema = z.object({
   message: z.string(),
 });
 
+/**
+ * Something about the whole source the user should know, shown in its section of the run: for
+ * example, that the bank serves less history than the run asked for, so it was read from a
+ * later date.
+ */
+export const TaskNoticeSchema = z.object({
+  type: z.literal('task-notice'),
+  sourceId: z.string(),
+  message: z.string(),
+});
+
 export const ServerMessageSchema = z.discriminatedUnion('type', [
   ConnectedSchema,
   PongSchema,
@@ -408,6 +419,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TaskAccountTxnsUploadingSchema,
   TaskAccountTxnsDoneSchema,
   TaskAccountWarningSchema,
+  TaskNoticeSchema,
 ]);
 
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

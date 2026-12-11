@@ -208,6 +208,17 @@ function AccountWarnings({ steps }: { steps: AccountStep[] }) {
   );
 }
 
+/** What the source as a whole reported, such as a range its bank could not serve in full. */
+function TaskNotices({ notices }: { notices: string[] }) {
+  return (
+    <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: '0.82em', color: '#b45309' }}>
+      {notices.map(notice => (
+        <li key={notice}>{`⚠ ${notice}`}</li>
+      ))}
+    </ul>
+  );
+}
+
 function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82em' }}>
@@ -531,6 +542,7 @@ export function TaskRow({
         )}
       </div>
 
+      {(state.notices?.length ?? 0) > 0 && <TaskNotices notices={state.notices!} />}
       {(state.accountSteps?.length ?? 0) > 0 && (
         <CollapsibleSection
           label="Accounts"

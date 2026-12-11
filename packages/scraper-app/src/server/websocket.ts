@@ -5,6 +5,7 @@ import {
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
 } from '@accounter/modern-poalim-scraper';
+import { clampToSourceHistory } from '../shared/source-history.js';
 import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
 import { AccountsGate } from './accounts-gate.js';
@@ -98,7 +99,7 @@ function buildTask(
   accountsGate: AccountsGate,
   restatementsGate: RestatementsGate,
   uploadClient: UploadClient | null,
-  dateFrom: Date,
+  requestedDateFrom: Date,
   dateTo: Date,
 ): ScrapeTask {
   return {
@@ -106,6 +107,12 @@ function buildTask(
     nickname: src.id,
     type: src.type,
     run: async () => {
+      // Each source is read as far back as its bank allows; the run's range is not capped for
+      // all of them by the one with the shortest history.
+      const { dateFrom, notice: historyNotice } = clampToSourceHistory(src.type, requestedDateFrom);
+      if (historyNotice) {
+        emit({ type: 'task-notice', sourceId: src.id, message: historyNotice });
+      }
       const headless = !vault.settings.showBrowser;
       // Checks the accounts a scrape found and holds the task while any need the user, instead
       // of failing it. A scraper that checks before reading keeps its browser session open

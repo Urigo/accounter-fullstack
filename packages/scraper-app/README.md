@@ -136,7 +136,10 @@ does:
 
 1. Go to the **Run** tab.
 2. Select the sources you want to scrape (all are selected by default).
-3. Set the date range — either "Last N months" or a custom from/to range.
+3. Set the date range — either "Last N months" (it starts from the default in **Settings**) or a
+   custom from/to range. There is no cap here: a source whose bank serves less history reads as far
+   back as it can, and its task says from which date it read (`src/shared/source-history.ts` lists
+   those limits).
 4. Click **Run**. The scraper runs in the background; task rows show live status.
 5. If a Poalim account requires an OTP, a dialog will appear — enter the code and submit. A Payoneer
    source opens a browser window for its verification code instead (see [Payoneer](#payoneer)).
