@@ -495,22 +495,47 @@ describe('Poalim pending transaction filter', () => {
     });
   });
 
-  describe('deposits tax events warnings', () => {
-    it('ends the deposits tax events step, after its warning, when nothing was uploaded', async () => {
+  describe('Deposits tax events', () => {
+    const options = STUB_VAULT.poalimAccounts[0]!.options as Record<string, unknown>;
+    beforeEach(() => {
+      options['fetchDepositsTaxEvents'] = true;
+    });
+    afterEach(() => {
+      delete options['fetchDepositsTaxEvents'];
+    });
+
+    const ofType = (msgs: unknown[], type: string) =>
+      msgs.filter(
+        (m: unknown) =>
+          (m as Record<string, unknown>)['type'] === type &&
+          (m as Record<string, unknown>)['txnType'] === 'depositTaxEvents',
+      );
+
+    it('ends the step, after its warning, when nothing was uploaded', async () => {
       const warning = 'Poalim deposits tax events for account 600-123456 were NOT uploaded';
       const msgs = await runScrape(null, null, { depositTaxEventsWarning: warning });
-      const ofType = (type: string) =>
-        msgs.filter(
-          (m: unknown) =>
-            (m as Record<string, unknown>)['type'] === type &&
-            (m as Record<string, unknown>)['txnType'] === 'depositTaxEvents',
-        );
 
-      const [warned] = ofType('task-account-warning');
-      const done = ofType('task-account-txns-done');
+      const [warned] = ofType(msgs, 'task-account-warning');
+      const done = ofType(msgs, 'task-account-txns-done');
       expect(warned).toMatchObject({ message: warning });
       expect(done).toEqual([expect.objectContaining({ inserted: 0, skipped: 0 })]);
       expect(msgs.indexOf(warned)).toBeLessThan(msgs.indexOf(done[0]));
+    });
+
+    it('ends the step with no warning when there was nothing in the range', async () => {
+      const msgs = await runScrape(null, null);
+
+      expect(ofType(msgs, 'task-account-warning')).toEqual([]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
+    });
+
+    it('has no step for an account that does not fetch deposits tax events', async () => {
+      delete options['fetchDepositsTaxEvents'];
+      const msgs = await runScrape(null, null);
+
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([]);
     });
   });
 

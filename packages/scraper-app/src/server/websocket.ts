@@ -933,7 +933,9 @@ function buildTask(
               allIds.push(...rdep.insertedIds);
               insertedTransactions.push(...(rdep.insertedTransactions ?? []));
               changedTransactions.push(...(rdep.changedTransactions ?? []));
-            } else if (accountData.depositTaxEventsWarning) {
+            } else if (creds.options?.fetchDepositsTaxEvents) {
+              // Fetched, but nothing to upload (no events in the range, or skipped with a
+              // warning): the step still has to end.
               endSkippedStep(accountId, 'depositTaxEvents');
             }
           }
