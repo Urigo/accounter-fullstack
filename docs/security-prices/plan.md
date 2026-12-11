@@ -379,13 +379,13 @@ price, value, value in shekels and average cost.
 | 2   | Server: `poalim_security_prices` and its restatements, upload and apply, fetch targets  | —          | #5542 (merged)                      |
 | 5   | Server: `poalim_security_balances`, its upload mutation, reconciliation fields          | —          | #5543 (merged)                      |
 | 4   | Server: price lookups, split adjustment, holding value in GraphQL                       | 2          | #5546 (merged)                      |
-| 3   | scraper-app: fetch, upload, ask the user about restatements, upload balances            | 1, 2 and 5 | #5556                               |
+| 3   | scraper-app: fetch, upload, ask the user about restatements, upload balances            | 1, 2, 5, 6 | #5556 (stacked on #5550)            |
 | 6   | Scraper and scraper-app: the older Poalim getters warn and go on, as PR 1's do          | 1          | #5550                               |
 
 PRs 1, 2 and 5 were independent and went in parallel. PR 1 was split in four. #5562 added the
 account view's new holding fields to the strict schema after the first live scrape. Uploads are open
-to the scraper role only, not to AI agents. PRs 3 and 6 both change the Poalim scrape and its upload
-loop; whichever merges second carries the other's changes over (PR 6's description says how).
+to the scraper role only, not to AI agents. PR 3 is stacked on PR 6, since both change the Poalim
+scrape and its upload loop; PR 6 merges first.
 
 ## Open items
 
