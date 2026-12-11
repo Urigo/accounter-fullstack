@@ -198,7 +198,7 @@ describe('scrapePoalim — deposits tax events', () => {
     expect(result[0].ils).not.toBeNull();
     expect(result[0].depositTaxEvents).toBeNull();
     expect(result[0].depositTaxEventsWarning).toMatch(
-      /^Deposits tax events could not be fetched for account .+: HTTP 404$/,
+      /^Poalim deposits tax events could not be fetched for account .+ and were NOT uploaded: HTTP 404$/,
     );
   });
 
@@ -327,7 +327,7 @@ describe('scrapePoalim — securities info', () => {
     expect(result).toHaveLength(1);
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0].securitiesInfoWarning).toBe(
-      'Poalim securities info could not be read for account 600-100000 and was skipped: View.Meta: Invalid input',
+      'Poalim securities info could not be read for account 600-100000 and was NOT uploaded: View.Meta: Invalid input',
     );
     expect(result[0].ils).not.toBeNull();
   });
@@ -341,7 +341,7 @@ describe('scrapePoalim — securities info', () => {
 
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0].securitiesInfoWarning).toMatch(
-      /^Poalim securities info could not be read for account 600-100000 and was skipped: /,
+      /^Poalim securities info could not be read for account 600-100000 and was NOT uploaded: /,
     );
   });
 
@@ -359,7 +359,7 @@ describe('scrapePoalim — securities info', () => {
     expect(result).toHaveLength(1);
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0].securitiesInfoWarning).toBe(
-      `Poalim securities info could not be fetched for account 600-100000 and was not uploaded: ${error.message}`,
+      `Poalim securities info could not be fetched for account 600-100000 and was NOT uploaded: ${error.message}`,
     );
     expect(result[0].ils).not.toBeNull();
   });
@@ -443,6 +443,76 @@ async function runWith(overrides: Record<string, unknown>, creds: typeof CREDS =
   });
   return scrapePoalim(creds, new Date(), new Date(), true, new OtpManager(), noop);
 }
+
+describe('scrapePoalim — a payload the upload check refuses', () => {
+  // The upload's payload schemas are copies of the scraper's core schemas, so data the scraper
+  // vouched for should pass them. If the two ever disagree, the step is skipped with a warning and
+  // the scrape goes on: a refused payload never fails the whole scrape.
+  const unreadable = vi.fn().mockResolvedValue({ data: 'unreadable', isValid: true, errors: null });
+  const listOk = (data: unknown) => vi.fn().mockResolvedValue({ data, isValid: true, errors: null });
+
+  it.each([
+    ['ILS transactions', 'poalim-ils', { getILSTransactions: unreadable }, CREDS, 'ils', 'ilsWarning'],
+    [
+      'foreign transactions',
+      'poalim-foreign',
+      { getForeignTransactions: unreadable },
+      CREDS,
+      'foreign',
+      'foreignWarning',
+    ],
+    [
+      'SWIFT transactions',
+      'poalim-swift',
+      { getForeignSwiftTransactions: unreadable },
+      CREDS,
+      'swift',
+      'swiftWarning',
+    ],
+    [
+      'transfer orders',
+      'poalim-transfer-orders',
+      {
+        getForeignTransferOrders: unreadable,
+        getForeignTransferBeneficiaries: listOk({ beneficiariesData: [] }),
+      },
+      CREDS,
+      'transferOrders',
+      'transferOrdersWarning',
+    ],
+    [
+      'saved beneficiaries',
+      'poalim-transfer-beneficiaries',
+      {
+        getForeignTransferOrders: listOk({ transfersStatus: [] }),
+        getForeignTransferBeneficiaries: unreadable,
+      },
+      CREDS,
+      'transferBeneficiaries',
+      'transferOrdersWarning',
+    ],
+    [
+      'deposits tax events',
+      'poalim-deposits-tax-events',
+      { getDepositsTaxCollection: unreadable },
+      { ...CREDS, options: { fetchDepositsTaxEvents: true } },
+      'depositTaxEvents',
+      'depositTaxEventsWarning',
+    ],
+  ] as const)(
+    'skips %s with a NOT-uploaded warning, and goes on',
+    async (what, type, overrides, creds, dataKey, warningKey) => {
+      const [result] = await runWith(overrides, creds);
+
+      expect(result[dataKey]).toBeNull();
+      expect(result[warningKey]).toContain(
+        `Poalim ${what} for account 600-100000 were NOT uploaded: the bank's response could not be read ([${type}] payload validation failed`,
+      );
+      expect(result[warningKey]).not.toContain('still uploads');
+      if (dataKey !== 'ils') expect(result.ils).toEqual(VALID_ILS_DATA);
+    },
+  );
+});
 
 describe('scrapePoalim — ILS statement', () => {
   it('uploads a statement whose shape changed, and warns with the changes', async () => {
@@ -862,7 +932,7 @@ describe('scrapePoalim — securities transactions', () => {
 
     expect(result[0].securitiesTransactions).toBeNull();
     expect(result[0].securitiesTransactionsWarning).toMatch(
-      /^Poalim securities transactions could not be read for account 600-100000 and were NOT uploaded: /,
+      /^Poalim securities transactions for account 600-100000 were NOT uploaded: the bank's response could not be read \(\[poalim-securities-transactions\] payload validation failed/,
     );
   });
 

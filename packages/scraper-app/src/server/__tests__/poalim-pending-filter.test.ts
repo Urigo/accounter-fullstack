@@ -371,9 +371,9 @@ describe('Poalim pending transaction filter', () => {
       expect(capturedSecuritiesInfoPayload).toEqual(SECURITIES_INFO);
     });
 
-    it('ends the step as done with nothing inserted when the securities info was skipped', async () => {
+    it('ends the step as done with nothing inserted when the securities info was NOT uploaded', async () => {
       const skipped =
-        'Poalim securities info could not be read for account 600-123456 and was skipped: View.Meta: Invalid input';
+        'Poalim securities info could not be read for account 600-123456 and was NOT uploaded: View.Meta: Invalid input';
       const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, {
         securitiesInfo: null,
         securitiesInfoWarning: skipped,

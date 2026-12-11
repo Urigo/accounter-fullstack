@@ -145,6 +145,16 @@ export async function init({ headless = true, userAgent }: ScraperBrowserSetting
 }
 
 export * from './zod-schemas/types.js';
+// The core schemas of the Poalim responses a consumer uploads: what decides whether a response is
+// usable (see `zod-schemas/two-tier.ts`). Exported so a consumer that keeps its own copy of one can
+// check that the two agree.
+export { HapoalimILSTransactionsCoreSchema } from './zod-schemas/hapoalim-ils-checking-transactions-schema.js';
+export { HapoalimForeignTransactionsCoreSchema } from './zod-schemas/hapoalim-foreign-transactions-schema.js';
+export { SwiftTransactionsCoreSchema } from './zod-schemas/swift-transactions-schema.js';
+export { HapoalimForeignTransferOrdersCoreSchema } from './zod-schemas/hapoalim-foreign-transfer-orders-schema.js';
+export { HapoalimForeignTransferBeneficiariesCoreSchema } from './zod-schemas/hapoalim-foreign-transfer-beneficiaries-schema.js';
+export { HapoalimDepositsTaxCollectionCoreSchema } from './zod-schemas/hapoalim-deposits-tax-collection-schema.js';
+export { HapoalimSecuritiesTransactionsCoreSchema } from './zod-schemas/hapoalim-securities-transactions-schema.js';
 export { HapoalimOptions } from './scrapers/hapoalim.js';
 export type { HapoalimResult } from './scrapers/hapoalim.js';
 export type {
