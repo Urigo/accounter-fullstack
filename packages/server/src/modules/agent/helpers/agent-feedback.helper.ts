@@ -112,6 +112,7 @@ export function agentClientOfContext(context: unknown): string | null {
 export function toAgentFeedback(row: IGetAgentFeedbackResult): AgentFeedback {
   return {
     id: row.id,
+    businessId: row.owner_id,
     // Text columns whose CHECK constraints list exactly the values of the two GraphQL enums.
     kind: row.kind as AgentFeedbackKind,
     status: row.status as AgentFeedbackStatus,
