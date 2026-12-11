@@ -191,6 +191,27 @@ const EXECUTION: Record<string, unknown> = {
   ),
 };
 
+/** An execution with every key the upload reads filled, so a wrong value is checked by type. */
+const FILLED_EXECUTION: Record<string, unknown> = {
+  ...EXECUTION,
+  ValueDate: '2026-01-07T00:00:00.0000000+02:00',
+  SettlementDate: '2026-01-07T00:00:00.0000000+02:00',
+  ExecutionDate: '0001-01-01T00:00:00.0000000',
+  LastTranactionDate: '2026-01-05T00:00:00.0000000+02:00',
+  NV: 10,
+  TradePrice: 100,
+  NetValueTradeCurrency: -1000,
+  ISIN: 'XX0000000001',
+  Symbol: 'EXMP',
+  EngName: 'EXAMPLE CORP',
+  HebName: 'דוגמה',
+  TradeCurrency: 'דולר',
+  IsJumbo: false,
+  TradeGrossValueNIS: 3500,
+  NetValueNIS: -3500,
+  PersonalCurrencyRate: -1,
+};
+
 /** A copy of `row` with `key` taken out: a field the bank renamed or dropped. */
 function without(row: Record<string, unknown>, key: string): Record<string, unknown> {
   const { [key]: _removed, ...rest } = row;
@@ -199,12 +220,21 @@ function without(row: Record<string, unknown>, key: string): Record<string, unkn
 
 const ilsRow = makePoalimIlsTransaction() as unknown as Record<string, unknown>;
 
+/** One object of a fixture, and how to build a response around a changed copy of it. */
+type Part = {
+  name: string;
+  row: Record<string, unknown>;
+  place: (row: Record<string, unknown>) => unknown;
+};
+
 type Case = {
   type: PayloadType;
   core: z.ZodType;
   valid: unknown;
   changed: unknown;
   unreadable: Record<string, unknown>;
+  /** Every object of the valid response whose keys are changed one at a time. */
+  parts: Part[];
 };
 
 const CASES: Case[] = [
@@ -220,6 +250,18 @@ const CASES: Case[] = [
       },
       'the list is not a list': { transactions: 'x', retrievalTransactionData: RETRIEVAL },
     },
+    parts: [
+      {
+        name: 'transaction',
+        row: ilsRow,
+        place: row => ({ transactions: [row], retrievalTransactionData: RETRIEVAL }),
+      },
+      {
+        name: 'retrieval data',
+        row: RETRIEVAL,
+        place: row => ({ transactions: [ilsRow], retrievalTransactionData: row }),
+      },
+    ],
   },
   {
     type: 'poalim-foreign',
@@ -237,6 +279,18 @@ const CASES: Case[] = [
         ],
       },
     },
+    parts: [
+      {
+        name: 'transaction',
+        row: FOREIGN_ROW,
+        place: row => ({ balancesAndLimitsDataList: [{ currencyCode: 19, transactions: [row] }] }),
+      },
+      {
+        name: 'currency',
+        row: { currencyCode: 19, transactions: [FOREIGN_ROW] },
+        place: row => ({ balancesAndLimitsDataList: [row] }),
+      },
+    ],
   },
   {
     type: 'poalim-swift',
@@ -248,6 +302,7 @@ const CASES: Case[] = [
         swiftsList: [without(SWIFT_ITEM, 'dataOriginCode')],
       },
     },
+    parts: [{ name: 'transfer', row: SWIFT_ITEM, place: row => ({ swiftsList: [row] }) }],
   },
   {
     type: 'poalim-transfer-orders',
@@ -262,6 +317,7 @@ const CASES: Case[] = [
         transfersStatus: [without(ORDER, 'foreignTradeBankId')],
       },
     },
+    parts: [{ name: 'order', row: ORDER, place: row => ({ transfersStatus: [row] }) }],
   },
   {
     type: 'poalim-transfer-beneficiaries',
@@ -274,6 +330,9 @@ const CASES: Case[] = [
         beneficiariesData: [without(BENEFICIARY, 'accountNumber')],
       },
     },
+    parts: [
+      { name: 'beneficiary', row: BENEFICIARY, place: row => ({ beneficiariesData: [row] }) },
+    ],
   },
   {
     type: 'poalim-deposits-tax-events',
@@ -289,6 +348,13 @@ const CASES: Case[] = [
       },
       'the list is renamed': { messages: [], savingsTaxEvents: [TAX_EVENT] },
     },
+    parts: [
+      {
+        name: 'tax event',
+        row: TAX_EVENT,
+        place: row => ({ savingsAndCurrentProductsTaxEvents: [row] }),
+      },
+    ],
   },
   {
     type: 'poalim-securities-transactions',
@@ -309,8 +375,46 @@ const CASES: Case[] = [
       },
       'the list is renamed': { Account: { Executions: [EXECUTION], PageState: null } },
     },
+    parts: [
+      {
+        name: 'execution',
+        row: EXECUTION,
+        place: row => ({ Account: { Execution: [row], PageState: null } }),
+      },
+      {
+        name: 'filled execution',
+        row: FILLED_EXECUTION,
+        place: row => ({ Account: { Execution: [row], PageState: null } }),
+      },
+      {
+        name: 'account',
+        row: { Execution: [EXECUTION], PageState: null },
+        place: row => ({ Account: row }),
+      },
+    ],
   },
 ];
+
+/** A value of another type than `value`: one no field of the payload takes in its place. */
+function wrongType(value: unknown): unknown {
+  if (typeof value === 'string') return 12_345;
+  if (value === null || Array.isArray(value) || typeof value === 'object') return 'not an object';
+  return 'not a number';
+}
+
+/** Every key of `row` dropped, set to null and set to a value of the wrong type, one at a time. */
+function mutations(row: Record<string, unknown>): [string, Record<string, unknown>][] {
+  return Object.keys(row).flatMap(key => [
+    [`${key} is missing`, without(row, key)] as [string, Record<string, unknown>],
+    ...(row[key] === null
+      ? []
+      : [[`${key} is null`, { ...row, [key]: null }] as [string, Record<string, unknown>]]),
+    [`${key} has the wrong type`, { ...row, [key]: wrongType(row[key]) }] as [
+      string,
+      Record<string, unknown>,
+    ],
+  ]);
+}
 
 /** Whether the upload's payload check takes the data. */
 function payloadAccepts(type: PayloadType, data: unknown): boolean {
@@ -324,7 +428,7 @@ function payloadAccepts(type: PayloadType, data: unknown): boolean {
 }
 
 describe('Poalim core schemas and their payload copies agree', () => {
-  describe.each(CASES)('$type', ({ type, core, valid, changed, unreadable }) => {
+  describe.each(CASES)('$type', ({ type, core, valid, changed, unreadable, parts }) => {
     it('both take a valid response', () => {
       expect(core.safeParse(valid).success).toBe(true);
       expect(payloadAccepts(type, valid)).toBe(true);
@@ -339,5 +443,20 @@ describe('Poalim core schemas and their payload copies agree', () => {
       expect(core.safeParse(data).success).toBe(false);
       expect(payloadAccepts(type, data)).toBe(false);
     });
+
+    // Not hand-picked: every key of every object of the fixture, so a field the copy reads
+    // differently (optional in one, required in the other; a type it takes that the other does
+    // not) shows up whichever field it is.
+    for (const { name, row, place } of parts) {
+      it(`both take the ${name} as the fixture has it`, () => {
+        expect(core.safeParse(place(row)).success).toBe(true);
+        expect(payloadAccepts(type, place(row))).toBe(true);
+      });
+
+      it.each(mutations(row))(`give the same verdict when the ${name}'s %s`, (_label, changed) => {
+        const data = place(changed);
+        expect(payloadAccepts(type, data)).toBe(core.safeParse(data).success);
+      });
+    }
   });
 });
