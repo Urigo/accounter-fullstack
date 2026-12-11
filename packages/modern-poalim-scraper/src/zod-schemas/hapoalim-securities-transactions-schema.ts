@@ -28,6 +28,17 @@ function describeInput(input: unknown): string {
   return typeof input;
 }
 
+/**
+ * Describes an unexpected value without showing it: for the fields that identify an account, a
+ * person or a security (numbers, names, ISIN), whose values must never reach a warning.
+ */
+function describeShape(input: unknown): string {
+  if (typeof input === 'string') return `a string of ${input.length} characters`;
+  if (typeof input === 'number') return 'a number';
+  if (typeof input === 'boolean') return 'a boolean';
+  return describeInput(input);
+}
+
 const quoted = (values: readonly string[]) => values.map(value => `"${value}"`).join(', ');
 
 /**
@@ -47,9 +58,10 @@ function poalimEnum<const T extends readonly [string, ...string[]]>(
 }
 
 /** `z.number()` already rejects NaN and Infinity, so a plain number is finite. */
-function poalimNumber(field: string) {
+function poalimNumber(field: string, { identifying = false } = {}) {
+  const describe = identifying ? describeShape : describeInput;
   return z.number({
-    error: issue => `${field}: expected a finite number, got ${describeInput(issue.input)}.`,
+    error: issue => `${field}: expected a finite number, got ${describe(issue.input)}.`,
   });
 }
 
@@ -73,10 +85,11 @@ function percentNumber(field: string) {
     });
 }
 
-function nonEmptyString(field: string, description: string) {
+function nonEmptyString(field: string, description: string, { identifying = false } = {}) {
+  const describe = identifying ? describeShape : describeInput;
   return z
     .string({
-      error: issue => `${field}: expected ${description}, got ${describeInput(issue.input)}.`,
+      error: issue => `${field}: expected ${description}, got ${describe(issue.input)}.`,
     })
     .min(1, { error: `${field}: expected ${description}, got an empty string.` });
 }
@@ -217,10 +230,13 @@ const PoalimSecurityTransactionFields = z.strictObject({
    * Poalim's security number; joins to the reference feed's `-Key`. TASE-listed
    * securities carry their TASE number, which is 6 digits for older shares.
    */
-  Security: nonEmptyString('Security', "the bank's security number").regex(/^\d{6,8}$/, {
-    error: issue =>
-      `Security: expected a 6- to 8-digit Poalim security number, got ${describeInput(issue.input)}.`,
-  }),
+  Security: nonEmptyString('Security', "the bank's security number", { identifying: true }).regex(
+    /^\d{6,8}$/,
+    {
+      error: issue =>
+        `Security: expected a 6- to 8-digit Poalim security number, got ${describeShape(issue.input)}.`,
+    },
+  ),
   TradeDate: poalimDateTime('TradeDate'),
   ValueDate: poalimDateTime('ValueDate').nullable(),
   SettlementDate: poalimDateTime('SettlementDate').nullable(),
@@ -237,71 +253,79 @@ const PoalimSecurityTransactionFields = z.strictObject({
   CancelDate: poalimDateTime('CancelDate').nullable(),
 
   // ── account ─────────────────────────────────────────────────────────────────
-  Branch: poalimNumber('Branch')
+  Branch: poalimNumber('Branch', { identifying: true })
     .int()
     .positive({
       error: issue =>
-        `Branch: expected a positive branch number, got ${describeInput(issue.input)}.`,
+        `Branch: expected a positive branch number, got ${describeShape(issue.input)}.`,
     }),
-  Account: poalimNumber('Account')
+  Account: poalimNumber('Account', { identifying: true })
     .int()
     .positive({
       error: issue =>
-        `Account: expected a positive account number, got ${describeInput(issue.input)}.`,
+        `Account: expected a positive account number, got ${describeShape(issue.input)}.`,
     }),
-  AccountName: nonEmptyString('AccountName', "the account holder's name").nullable(),
+  AccountName: nonEmptyString('AccountName', "the account holder's name", {
+    identifying: true,
+  }).nullable(),
   /** The branch that executed the order — often a trading desk, not the account's. */
-  ExecutingBranch: nonEmptyString('ExecutingBranch', 'a numeric branch string')
+  ExecutingBranch: nonEmptyString('ExecutingBranch', 'a numeric branch string', {
+    identifying: true,
+  })
     .regex(/^\d+$/, {
-      error: issue => `ExecutingBranch: expected digits only, got ${describeInput(issue.input)}.`,
+      error: issue => `ExecutingBranch: expected digits only, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
-  FinancialAccountBranch: nonEmptyString('FinancialAccountBranch', 'a numeric branch string')
+  FinancialAccountBranch: nonEmptyString('FinancialAccountBranch', 'a numeric branch string', {
+    identifying: true,
+  })
     .regex(/^\d+$/, {
       error: issue =>
-        `FinancialAccountBranch: expected digits only, got ${describeInput(issue.input)}.`,
+        `FinancialAccountBranch: expected digits only, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
-  FinancialAccountNumber: nonEmptyString('FinancialAccountNumber', 'a numeric account string')
+  FinancialAccountNumber: nonEmptyString('FinancialAccountNumber', 'a numeric account string', {
+    identifying: true,
+  })
     .regex(/^\d+$/, {
       error: issue =>
-        `FinancialAccountNumber: expected digits only, got ${describeInput(issue.input)}.`,
+        `FinancialAccountNumber: expected digits only, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
 
   // ── security descriptors ────────────────────────────────────────────────────
   /** ISO 6166: 2-letter prefix, 9 alphanumerics, check digit. */
-  ISIN: nonEmptyString('ISIN', 'an ISIN')
+  ISIN: nonEmptyString('ISIN', 'an ISIN', { identifying: true })
     .regex(/^[A-Z]{2}[A-Z0-9]{9}\d$/, {
       error: issue =>
-        `ISIN: ${describeInput(issue.input)} is not a 12-character ISIN (2 letters, 9 alphanumerics, 1 check digit).`,
+        `ISIN: ${describeShape(issue.input)} is not a 12-character ISIN (2 letters, 9 alphanumerics, 1 check digit).`,
     })
     .nullable(),
-  Symbol: nonEmptyString('Symbol', 'a ticker symbol').max(30, {
-    error: issue => `Symbol: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+  Symbol: nonEmptyString('Symbol', 'a ticker symbol', { identifying: true }).max(30, {
+    error: issue => `Symbol: expected at most 30 characters, got ${describeShape(issue.input)}.`,
   }),
-  SymbolOSI: nonEmptyString('SymbolOSI', 'an exchange-qualified ticker')
+  SymbolOSI: nonEmptyString('SymbolOSI', 'an exchange-qualified ticker', { identifying: true })
     .max(30, {
       error: issue =>
-        `SymbolOSI: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+        `SymbolOSI: expected at most 30 characters, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
   // The bank truncates the short names to 30 characters and sends the same text
   // for the Hebrew and English variants (see the cross-field check below). The
   // *Full variants are not truncated: long fund names run past 30.
-  EngName: nonEmptyString('EngName', 'a security name').max(30, {
-    error: issue => `EngName: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+  EngName: nonEmptyString('EngName', 'a security name', { identifying: true }).max(30, {
+    error: issue => `EngName: expected at most 30 characters, got ${describeShape(issue.input)}.`,
   }),
-  HebName: nonEmptyString('HebName', 'a security name').max(30, {
-    error: issue => `HebName: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+  HebName: nonEmptyString('HebName', 'a security name', { identifying: true }).max(30, {
+    error: issue => `HebName: expected at most 30 characters, got ${describeShape(issue.input)}.`,
   }),
-  EngNameFull: nonEmptyString('EngNameFull', 'a security name').max(100, {
+  EngNameFull: nonEmptyString('EngNameFull', 'a security name', { identifying: true }).max(100, {
     error: issue =>
-      `EngNameFull: expected at most 100 characters, got ${describeInput(issue.input)}.`,
+      `EngNameFull: expected at most 100 characters, got ${describeShape(issue.input)}.`,
   }),
-  HebNameFull: nonEmptyString('HebNameFull', 'a security name').max(100, {
+  HebNameFull: nonEmptyString('HebNameFull', 'a security name', { identifying: true }).max(100, {
     error: issue =>
-      `HebNameFull: expected at most 100 characters, got ${describeInput(issue.input)}.`,
+      `HebNameFull: expected at most 100 characters, got ${describeShape(issue.input)}.`,
   }),
   SecurityGroup: poalimEnum('SecurityGroup', SECURITY_GROUPS, 'SECURITY_GROUPS'),
   SecuritySubGroup: alwaysNull('SecuritySubGroup'),
@@ -479,14 +503,14 @@ const PoalimSecurityTransactionSchema = PoalimSecurityTransactionFields.superRef
     ctx.addIssue({
       code: 'custom',
       path: ['FinancialAccountBranch'],
-      message: `FinancialAccountBranch "${row.FinancialAccountBranch}" does not match Branch ${row.Branch}.`,
+      message: 'FinancialAccountBranch does not match Branch.',
     });
   }
   if (row.FinancialAccountNumber !== null && Number(row.FinancialAccountNumber) !== row.Account) {
     ctx.addIssue({
       code: 'custom',
       path: ['FinancialAccountNumber'],
-      message: `FinancialAccountNumber "${row.FinancialAccountNumber}" does not match Account ${row.Account}.`,
+      message: 'FinancialAccountNumber does not match Account.',
     });
   }
 
@@ -513,7 +537,8 @@ const PoalimSecurityTransactionSchema = PoalimSecurityTransactionFields.superRef
     ctx.addIssue({
       code: 'custom',
       path: ['HebName'],
-      message: `HebName "${row.HebName}" differs from EngName "${row.EngName}" — the bank has started sending genuinely localised names.`,
+      message:
+        'HebName differs from EngName — the bank has started sending genuinely localised names.',
     });
   }
 

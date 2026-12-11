@@ -521,6 +521,44 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  it.each([
+    [
+      'its field checks',
+      { Security: '9X9', ISIN: 'XX99', AccountName: 77, Symbol: 'Z'.repeat(31) },
+      ['9X9', 'XX99', '77', 'ZZZZ'],
+    ],
+    [
+      'its cross-field checks',
+      { FinancialAccountBranch: '991', FinancialAccountNumber: '999999', HebName: 'SECRET NAME' },
+      ['991', '999999', 'SECRET NAME'],
+    ],
+  ])(
+    'never shows, in %s, a value that identifies an account, a person or a security',
+    (_label, changes, values) => {
+      const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
+        response([{ ...buy, ...changes }]),
+      );
+      const text = result.error?.issues.map(issue => issue.message).join('\n') ?? '';
+
+      expect(result.success).toBe(false);
+      for (const value of values) {
+        expect(text).not.toContain(value);
+      }
+    },
+  );
+
+  it('says what differs in the cross-field checks, without the values', () => {
+    const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
+      response([{ ...buy, FinancialAccountBranch: '991', FinancialAccountNumber: '999999' }]),
+    );
+    expect(result.error?.issues.map(issue => issue.message)).toEqual(
+      expect.arrayContaining([
+        'FinancialAccountBranch does not match Branch.',
+        'FinancialAccountNumber does not match Account.',
+      ]),
+    );
+  });
+
   // The portfolio holds non-US listings; the bank quotes those in their own
   // currency, spelled out in Hebrew.
   it.each(['אירו', 'לירה שטרלינג', 'ין יפני'])('accepts an execution priced in %s', currency => {
@@ -607,7 +645,8 @@ describe('securities transactions: two tiers', () => {
     const text = result.errors?.join('\n');
     expect(text).toContain('Account.Execution[0].SomeNewBankField: unrecognized key');
     expect(text).toContain('Account.Execution[0].TradeType: unexpected value "קניה בהמרה"');
-    expect(text).toContain('Account.Execution[1].HebName: HebName "OTHER NAME" differs');
+    expect(text).toContain('Account.Execution[1].HebName: HebName differs from EngName');
+    expect(text).not.toContain('OTHER NAME');
   });
 
   it('does not repeat the field name after the path', () => {
@@ -673,8 +712,8 @@ describe('dropRepeatedFieldName', () => {
       'Account.Execution[0].NewField: unrecognized key',
     ],
     [
-      'Account.Execution[0].HebName: HebName "A" differs',
-      'Account.Execution[0].HebName: HebName "A" differs',
+      'Account.Execution[0].HebName: HebName differs from EngName',
+      'Account.Execution[0].HebName: HebName differs from EngName',
     ],
   ])('%s', (line, expected) => {
     expect(dropRepeatedFieldName(line)).toBe(expected);
