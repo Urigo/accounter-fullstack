@@ -196,6 +196,8 @@ describe('planSecurityPriceUpload', () => {
     );
     expect(plan.prices.map(p => p.date)).toEqual(['2026-11-04']);
     expect(plan.rangeStats).toMatchObject({ entriesBeforeFrom: 1, entriesAfterTo: 1, startOnFromDate: 1 });
+    expect(plan.warnings).toEqual(['2 closes were null or not positive and were NOT uploaded.']);
+    expect(plan.unusableDates).toEqual(new Map([['99000001', 2]]));
   });
 
   it('dedupes on (key, date) and drops a date with two different closes, naming no key', () => {
@@ -252,6 +254,7 @@ describe('planSecurityPriceUpload', () => {
       { includeLastKnown: true },
     );
     expect(plan.prices).toEqual([]);
+    expect(plan.warnings).toEqual(['1 close was null or not positive and was NOT uploaded.']);
   });
 
   it('gives no LAST_KNOWN when asked for history only, or when the history is unreadable', () => {
@@ -286,6 +289,50 @@ describe('planSecurityPriceUpload', () => {
     expect(plan.warnings).toEqual(
       expect.arrayContaining([expect.stringMatching(/listed 1 security more than once/)]),
     );
+  });
+
+  it('reports a key of an unreadable batch, or listed twice, once, not again for its divider', () => {
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 12 }]),
+          history('99000003', [{ date: '2026-11-04', close: 12 }]),
+        ],
+        [
+          table(['99000001'], null),
+          table(['99000002', '99000003'], [usd('99000002'), usd('99000002'), usd('99000003')]),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000003']);
+    expect(plan.warnings).toEqual([
+      '1 batch of latest prices could not be read; the securities in it have no currency divider and were NOT uploaded.',
+      'The bank listed 1 security more than once in its latest prices; its prices were NOT uploaded.',
+    ]);
+  });
+
+  it('says NOT applied on an apply, and leaves dates with no usable close to the caller', () => {
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [
+            { date: '2026-11-03', close: 11 },
+            { date: '2026-11-04', close: null },
+            { date: '2026-11-05', close: 12 },
+            { date: '2026-11-05', close: 13 },
+          ]),
+          history('99000002', [{ date: '2026-11-04', close: 12 }]),
+        ],
+        [table(['99000001', '99000002'], [usd('99000001'), usd('99000002', { CurrencyDivider: 10 })])],
+      ),
+      { includeLastKnown: false, purpose: 'apply' },
+    );
+    expect(plan.unusableDates).toEqual(new Map([['99000001', 2]]));
+    expect(plan.warnings).toEqual([
+      '1 security has no currency code, or no currency divider of 1 or 100, from the bank, so its prices were NOT applied.',
+    ]);
   });
 
   it("reports the scraper's issue lines, and still uses the data", () => {
@@ -681,10 +728,71 @@ describe('runPoalimSecurityPrices', () => {
       [[expect.objectContaining({ securityKey: '99000002' })]],
     ]);
     expect(warningsOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
-      expect.stringMatching(/^1 security has no currency code, .* NOT uploaded\.$/),
+      expect.stringMatching(/^1 security has no currency code, .* NOT applied\.$/),
       expect.stringMatching(/^The rewritten price history of security 99000001 was NOT applied: .* offered again/),
     ]);
     expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toHaveLength(1);
+  });
+
+  it('applies nothing for a security whose full history has a date with no usable close', async () => {
+    const d = deps();
+    d.uploadClient.uploadPoalimSecurityPrices.mockResolvedValueOnce({
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      pendingRestatements: [restatement('r-1', '99000001'), restatement('r-3', '99000002')],
+    });
+    d.restatementsGate.ask.mockResolvedValueOnce(['99000001', '99000002']);
+    d.getSecurityPrices
+      .mockImplementationOnce(async targets => priceResult(targets.map(t => t.key)))
+      .mockImplementationOnce(async () =>
+        result(
+          [
+            history('99000001', [
+              { date: '2026-11-03', close: 11 },
+              { date: '2026-11-04', close: null },
+              { date: '2026-11-05', close: 12 },
+            ]),
+            history('99000002', [{ date: '2026-11-04', close: 13 }]),
+          ],
+          [table(['99000001', '99000002'], [usd('99000001'), usd('99000002')])],
+        ),
+      );
+    await runPoalimSecurityPrices(d.all);
+
+    // Applying 99000001 would delete its stored close of the dropped date.
+    expect(d.uploadClient.applyPoalimSecurityPriceRestatements.mock.calls).toEqual([
+      [[expect.objectContaining({ securityKey: '99000002' })]],
+    ]);
+    expect(warningsOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
+      "The rewritten price history of security 99000001 was NOT applied: the bank's full history has 1 date with no usable close. It is offered again on the next scrape.",
+    ]);
+    expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toHaveLength(1);
+  });
+
+  it('says how many stored closes an apply removed', async () => {
+    const d = deps();
+    d.uploadClient.uploadPoalimSecurityPrices.mockResolvedValueOnce({
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      pendingRestatements: [restatement('r-1', '99000001')],
+    });
+    d.restatementsGate.ask.mockResolvedValueOnce(['99000001']);
+    d.uploadClient.applyPoalimSecurityPriceRestatements.mockResolvedValueOnce({
+      inserted: 0,
+      updated: 4,
+      unchanged: 1,
+      removed: 2,
+    });
+    await runPoalimSecurityPrices(d.all);
+
+    expect(warningsOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
+      "Applying the rewritten price history of security 99000001 removed 2 stored closes: the bank's new history has no close on those dates.",
+    ]);
+    expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
+      expect.objectContaining({ inserted: 4, skipped: 1 }),
+    ]);
   });
 
   it('fetches and applies nothing when the user skips', async () => {

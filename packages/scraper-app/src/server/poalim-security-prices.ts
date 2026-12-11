@@ -55,6 +55,21 @@ export type SecurityPriceUploadPlan = {
   /** For the user: what changed in the bank's responses, and what was NOT uploaded. No prices. */
   warnings: string[];
   rangeStats: HistoryRangeStats;
+  /**
+   * Per key, the dates in range with no usable close: every close null or not positive, or two
+   * different closes. Only keys that have any, and only of keys whose prices are in `prices`.
+   */
+  unusableDates: Map<string, number>;
+};
+
+export type SecurityPricePlanOptions = {
+  includeLastKnown: boolean;
+  /**
+   * `upload` (the default): the routine upload, whose warnings count what was NOT uploaded.
+   * `apply`: an approved history, whose warnings say NOT applied; the dates with no usable close
+   * are left to the caller, per security, in `unusableDates`.
+   */
+  purpose?: 'upload' | 'apply';
 };
 
 type TableInfo = {
@@ -87,8 +102,10 @@ function issueWarnings(lines: string[]): string[] {
  * - every `isValid: false` response reports its issue lines; its `data` is still used when present;
  * - a history uses only its entries inside the range asked for, skips an entry whose close
  *   (`OrgLockRate`) is null or not positive, and keeps one close per (key, date): identical closes
- *   collapse, and a date with two different closes is dropped;
+ *   collapse, and a date with two different closes is dropped. Dates left with no usable close are
+ *   counted, in the warnings and per key in `unusableDates`;
  * - a table batch uses only rows of keys it asked for, and skips a key with more than one row;
+ *   a key is reported once, for an unreadable batch or a repeated row before a missing divider;
  * - a key's prices go up only with its currency divider from the table, 1 or 100, and its currency
  *   code. A missing divider reads as 1 on the server, which would store a price quoted in agorot or
  *   cents 100 times too high; a missing currency code would overwrite the stored one with null
@@ -102,9 +119,12 @@ function issueWarnings(lines: string[]): string[] {
  */
 export function planSecurityPriceUpload(
   result: HapoalimSecurityPricesResult,
-  options: { includeLastKnown: boolean },
+  options: SecurityPricePlanOptions,
 ): SecurityPriceUploadPlan {
+  const apply = options.purpose === 'apply';
+  const notDone = apply ? 'NOT applied' : 'NOT uploaded';
   const warnings: string[] = [];
+  const unusableDates = new Map<string, number>();
   const issueLines: string[] = [];
   const rangeStats: HistoryRangeStats = {
     startOnFromDate: 0,
@@ -117,6 +137,8 @@ export function planSecurityPriceUpload(
 
   // ── Latest prices, currency and divider, from the table batches ──
   const tableRows = new Map<string, TableInfo[]>();
+  /** Keys already reported: in an unreadable batch, or listed twice. */
+  const reportedKeys = new Set<string>();
   let unreadableBatches = 0;
   for (const batch of result.table) {
     if (batch.isValid === false && batch.errors?.length) {
@@ -124,6 +146,7 @@ export function planSecurityPriceUpload(
     }
     if (!batch.data) {
       unreadableBatches++;
+      for (const key of batch.keys) reportedKeys.add(key);
       continue;
     }
     const asked = new Set(batch.keys);
@@ -145,6 +168,7 @@ export function planSecurityPriceUpload(
   for (const [key, rows] of tableRows) {
     if (rows.length > 1) {
       repeatedTableKeys++;
+      reportedKeys.add(key);
     } else {
       table.set(key, rows[0]!);
     }
@@ -155,6 +179,7 @@ export function planSecurityPriceUpload(
   let unreadableHistories = 0;
   let noDivider = 0; // no divider of 1 or 100, or no currency code
   let conflictingDates = 0;
+  let noCloseDates = 0;
   for (const history of result.history) {
     if (history.isValid === false && history.errors?.length) {
       issueLines.push(...history.errors.map(line => `Price history: ${line}`));
@@ -167,6 +192,7 @@ export function planSecurityPriceUpload(
     const from = isoDay(history.fromDate);
     const to = isoDay(history.toDate);
     const closes = new Map<string, number | null>(); // null: two different closes, dropped
+    const inRangeDates = new Set<string>();
     let inRange = 0;
     let first: string | undefined;
     for (const entry of history.data.History.Entry) {
@@ -180,6 +206,7 @@ export function planSecurityPriceUpload(
         continue;
       }
       inRange++;
+      inRangeDates.add(date);
       if (first === undefined || date < first) first = date;
       const close = entry.OrgLockRate;
       if (!isPrice(close)) continue;
@@ -204,9 +231,10 @@ export function planSecurityPriceUpload(
       typeof currencyCode === 'string' &&
       currencyCode.trim() !== '';
     const rows: PoalimSecurityPriceInput[] = [];
+    let conflicts = 0;
     for (const [date, close] of closes) {
       if (close === null) {
-        conflictingDates++;
+        conflicts++;
         continue;
       }
       rows.push({
@@ -234,41 +262,52 @@ export function planSecurityPriceUpload(
         source: 'LAST_KNOWN',
       });
     }
-    if (rows.length === 0) continue;
+    // Dates in range whose every close was null or not positive.
+    const noClose = inRangeDates.size - closes.size;
+    if (rows.length === 0 && conflicts === 0 && noClose === 0) continue;
     if (!usable) {
-      noDivider++;
+      if (!reportedKeys.has(history.key)) noDivider++;
       continue;
     }
+    if (conflicts + noClose > 0) unusableDates.set(history.key, conflicts + noClose);
+    conflictingDates += conflicts;
+    noCloseDates += noClose;
     prices.push(...rows);
   }
 
   warnings.push(...issueWarnings(issueLines));
   if (unreadableHistories > 0) {
     warnings.push(
-      `${unreadableHistories} ${plural(unreadableHistories, "security's price history", "securities' price histories")} could not be read and ${plural(unreadableHistories, 'was', 'were')} NOT uploaded.`,
+      `${unreadableHistories} ${plural(unreadableHistories, "security's price history", "securities' price histories")} could not be read and ${plural(unreadableHistories, 'was', 'were')} ${notDone}.`,
     );
   }
   if (unreadableBatches > 0) {
     warnings.push(
-      `${unreadableBatches} ${plural(unreadableBatches, 'batch', 'batches')} of latest prices could not be read; the securities in ${plural(unreadableBatches, 'it', 'them')} have no currency divider and were NOT uploaded.`,
+      `${unreadableBatches} ${plural(unreadableBatches, 'batch', 'batches')} of latest prices could not be read; the securities in ${plural(unreadableBatches, 'it', 'them')} have no currency divider and were ${notDone}.`,
     );
   }
   if (repeatedTableKeys > 0) {
     warnings.push(
-      `The bank listed ${repeatedTableKeys} ${plural(repeatedTableKeys, 'security', 'securities')} more than once in its latest prices; ${plural(repeatedTableKeys, 'its', 'their')} prices were NOT uploaded.`,
+      `The bank listed ${repeatedTableKeys} ${plural(repeatedTableKeys, 'security', 'securities')} more than once in its latest prices; ${plural(repeatedTableKeys, 'its', 'their')} prices were ${notDone}.`,
     );
   }
   if (noDivider > 0) {
     warnings.push(
-      `${noDivider} ${plural(noDivider, 'security has', 'securities have')} no currency code, or no currency divider of 1 or 100, from the bank, so ${plural(noDivider, 'its', 'their')} prices were NOT uploaded.`,
+      `${noDivider} ${plural(noDivider, 'security has', 'securities have')} no currency code, or no currency divider of 1 or 100, from the bank, so ${plural(noDivider, 'its', 'their')} prices were ${notDone}.`,
     );
   }
-  if (conflictingDates > 0) {
+  // On an apply, the caller reports these per security: such a history is not applied at all.
+  if (!apply && noCloseDates > 0) {
+    warnings.push(
+      `${noCloseDates} ${plural(noCloseDates, 'close was', 'closes were')} null or not positive and ${plural(noCloseDates, 'was', 'were')} NOT uploaded.`,
+    );
+  }
+  if (!apply && conflictingDates > 0) {
     warnings.push(
       `${conflictingDates} ${plural(conflictingDates, 'date', 'dates')} came back with two different closes for one security; ${plural(conflictingDates, 'it was', 'they were')} NOT uploaded.`,
     );
   }
-  return { prices, warnings, rangeStats };
+  return { prices, warnings, rangeStats, unusableDates };
 }
 
 /**
@@ -513,7 +552,7 @@ async function applyApprovedRestatements(
     return;
   }
 
-  const plan = planSecurityPriceUpload(result, { includeLastKnown: false });
+  const plan = planSecurityPriceUpload(result, { includeLastKnown: false, purpose: 'apply' });
   for (const message of plan.warnings) warn(message);
   emit({ type: 'task-month-fetched', sourceId, month: step, transactionCount: plan.prices.length });
   emit({
@@ -526,6 +565,16 @@ async function applyApprovedRestatements(
   let written = 0;
   let unchanged = 0;
   for (const review of approved) {
+    // The server deletes every stored close up to the last applied date that the history does
+    // not bring back, so a date dropped here would lose a stored close, or, as the newest date,
+    // be refused on every scrape. Such a history is not applied at all.
+    const unusable = plan.unusableDates.get(review.securityKey) ?? 0;
+    if (unusable > 0) {
+      warn(
+        `The rewritten price history of security ${review.securityKey} was NOT applied: the bank's full history has ${unusable} ${plural(unusable, 'date', 'dates')} with no usable close. ${offeredAgain}`,
+      );
+      continue;
+    }
     const prices = plan.prices.filter(
       price => price.securityKey === review.securityKey && price.source === 'HISTORY',
     );
@@ -545,6 +594,12 @@ async function applyApprovedRestatements(
       ]);
       written += applied.inserted + applied.updated;
       unchanged += applied.unchanged;
+      if (applied.removed > 0) {
+        // Legitimate when the bank's new history lacks a date; the user should still see it.
+        warn(
+          `Applying the rewritten price history of security ${review.securityKey} removed ${applied.removed} stored ${plural(applied.removed, 'close', 'closes')}: the bank's new history has no close on ${plural(applied.removed, 'that date', 'those dates')}.`,
+        );
+      }
     } catch (error) {
       warn(
         `The rewritten price history of security ${review.securityKey} was NOT applied: ${applyFailure(error)} ${offeredAgain}`,
