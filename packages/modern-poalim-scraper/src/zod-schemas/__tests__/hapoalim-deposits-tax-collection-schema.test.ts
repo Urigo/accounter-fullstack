@@ -74,6 +74,20 @@ const validate = (raw: unknown) =>
   );
 
 describe('deposits tax collection: two tiers', () => {
+  it('reads a report with nothing but its messages as no events', () => {
+    const result = validate({ messages: [] });
+    expect(result).toMatchObject({ data: { savingsAndCurrentProductsTaxEvents: [] }, isValid: true });
+  });
+
+  it('gives no data when the events list is renamed', () => {
+    const result = validate({ messages: [], savingsTaxEvents: [capitalized] });
+
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors).toContain(
+      'savingsAndCurrentProductsTaxEvents: missing while the report has savingsTaxEvents: the list may have been renamed, so the events cannot be read.',
+    );
+  });
+
   it('is valid when the report matches the strict schema', () => {
     const raw = { savingsAndCurrentProductsTaxEvents: [capitalized, paidOut] };
     expect(validate(raw)).toEqual({ data: raw, isValid: true, errors: null });

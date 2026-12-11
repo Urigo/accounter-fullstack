@@ -58,10 +58,35 @@ const PoalimDepositTaxEventCoreSchema = z.looseObject({
   additionalInformationExistenceSwitch: z.number().int().nullable(),
 });
 
-/** The core schema of the tax-collection report (see `two-tier.ts`). */
-export const HapoalimDepositsTaxCollectionCoreSchema = z.looseObject({
-  savingsAndCurrentProductsTaxEvents: z.array(PoalimDepositTaxEventCoreSchema).default([]),
-});
+/** The keys of the report other than its events that the bank sends, which may come on their own. */
+const TAX_EVENTS_SIBLING_KEYS: ReadonlySet<string> = new Set(['messages']);
+
+/**
+ * The core schema of the tax-collection report (see `two-tier.ts`). A missing events list is an
+ * empty one only when the report carries nothing else: next to other keys the list was most likely
+ * renamed, and an empty list would pass for "no events".
+ */
+export const HapoalimDepositsTaxCollectionCoreSchema = z
+  .looseObject({
+    savingsAndCurrentProductsTaxEvents: z.array(PoalimDepositTaxEventCoreSchema).optional(),
+  })
+  .superRefine((report, ctx) => {
+    if (report.savingsAndCurrentProductsTaxEvents !== undefined) return;
+    const others = Object.keys(report).filter(
+      key => key !== 'savingsAndCurrentProductsTaxEvents' && !TAX_EVENTS_SIBLING_KEYS.has(key),
+    );
+    if (others.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['savingsAndCurrentProductsTaxEvents'],
+        message: `missing while the report has ${others.join(', ')}: the list may have been renamed, so the events cannot be read.`,
+      });
+    }
+  })
+  .transform(report => ({
+    ...report,
+    savingsAndCurrentProductsTaxEvents: report.savingsAndCurrentProductsTaxEvents ?? [],
+  }));
 
 /** The report as `getDepositsTaxCollection` returns it: core fields typed, the rest as sent. */
 export type HapoalimDepositsTaxCollection = z.infer<typeof HapoalimDepositsTaxCollectionCoreSchema>;

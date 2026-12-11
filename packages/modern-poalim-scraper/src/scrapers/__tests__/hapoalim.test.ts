@@ -1239,6 +1239,31 @@ describe('hapoalim: mytrade securities', () => {
     expect(result.errors?.some(line => /(\w+): \1: /.test(line))).toBe(false);
   });
 
+  it.each([
+    ['renamed', { Executions: [], PageState: null }],
+    ['not a list', { Execution: { Row: {} }, PageState: null }],
+  ])(
+    'returns no data, rather than an empty list, when the execution list is %s',
+    async (_label, firstAccount) => {
+      const fake = fakePage({ tabs: [fakeTab({ response: { Account: firstAccount } })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesTransactions(account);
+
+      expect(result.data).toBeNull();
+      expect(result.isValid).toBe(false);
+    },
+  );
+
+  it('reads a first page with nothing but its cursor as no activity', async () => {
+    const fake = fakePage({ tabs: [fakeTab({ response: { Account: { PageState: null } } })] });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result).toMatchObject({ data: { Account: { Execution: [] } }, isValid: true });
+  });
+
   it('opens one tab per page of executions, GETs each, and closes each', async () => {
     const first = fakeTab({
       response: { Account: { Execution: [], PageState: 'cursor+/=' } },

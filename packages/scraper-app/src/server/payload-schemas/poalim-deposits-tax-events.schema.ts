@@ -22,8 +22,26 @@ const DepositTaxEventSchema = z.looseObject({
   additionalInformationExistenceSwitch: z.number().int().nullable(),
 });
 
-export const PoalimDepositsTaxEventsPayloadSchema = z.looseObject({
-  savingsAndCurrentProductsTaxEvents: z.array(DepositTaxEventSchema).default([]),
-});
+// A missing list is an empty one only when the report carries nothing but its messages: next to
+// other keys it was most likely renamed, and an empty list would pass for no events.
+export const PoalimDepositsTaxEventsPayloadSchema = z
+  .looseObject({
+    savingsAndCurrentProductsTaxEvents: z.array(DepositTaxEventSchema).optional(),
+  })
+  .superRefine((report, ctx) => {
+    if (report.savingsAndCurrentProductsTaxEvents !== undefined) return;
+    const others = Object.keys(report).filter(key => key !== 'messages');
+    if (others.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['savingsAndCurrentProductsTaxEvents'],
+        message: `missing while the report has ${others.join(', ')}`,
+      });
+    }
+  })
+  .transform(report => ({
+    ...report,
+    savingsAndCurrentProductsTaxEvents: report.savingsAndCurrentProductsTaxEvents ?? [],
+  }));
 
 export type PoalimDepositsTaxEventsPayload = z.infer<typeof PoalimDepositsTaxEventsPayloadSchema>;

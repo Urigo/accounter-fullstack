@@ -567,6 +567,29 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
 });
 
 describe('securities transactions: two tiers', () => {
+  it('reads an account with nothing but its cursor as no activity', () => {
+    expect(validate({ Account: { PageState: null } })).toMatchObject({
+      data: { Account: { Execution: [] } },
+      isValid: true,
+    });
+  });
+
+  it('gives no data when the execution list is renamed', () => {
+    const result = validate({ Account: { PageState: null, Executions: [buy] } });
+
+    expect(result).toMatchObject({ data: null, isValid: false });
+    expect(result.errors).toContain('Account.Executions: unrecognized key');
+    expect(result.errors).toContain(
+      'Account.Execution: missing while the account has Executions: the list may have been renamed, so the executions cannot be read.',
+    );
+  });
+
+  it('gives no data when the execution list is not a list', () => {
+    const result = validate({ Account: { PageState: null, Execution: { Row: buy } } });
+
+    expect(result).toMatchObject({ data: null, isValid: false });
+  });
+
   it('is valid when every execution matches the strict schema', () => {
     const payload = response([buy, dividend]);
     expect(validate(payload)).toEqual({ data: payload, isValid: true, errors: null });

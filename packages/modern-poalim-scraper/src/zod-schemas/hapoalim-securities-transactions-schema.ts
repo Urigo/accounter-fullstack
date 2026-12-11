@@ -671,11 +671,56 @@ const PoalimSecurityTransactionCoreSchema = z
     }
   });
 
-/** The core schema of the executions history (see `two-tier.ts`). */
+/**
+ * The keys of an `Account` other than `Execution` that the bank sends, which an account with no
+ * executions in the range may carry on their own.
+ */
+const EXECUTIONS_SIBLING_KEYS: ReadonlySet<string> = new Set(['PageState']);
+
+/**
+ * The keys of an `Account` with no `Execution` list that are not ones it may carry on its own.
+ * Empty for an account with no activity in the range; otherwise the list was most likely renamed,
+ * and the executions cannot be read: an empty list would pass for "no activity".
+ */
+export function unexpectedExecutionsSiblings(account: object): string[] {
+  return Object.keys(account).filter(
+    key => key !== 'Execution' && !EXECUTIONS_SIBLING_KEYS.has(key),
+  );
+}
+
+/**
+ * Whether a raw `Account`'s execution list can be read: a list, or missing from an account that
+ * carries nothing else (no activity in the range). The scraper checks the first page with this
+ * before merging the pages, so a list it could not read is not merged into an empty one.
+ */
+export function executionsListReadable(account: unknown): boolean {
+  if (account === null || typeof account !== 'object') return false;
+  const executions = (account as { Execution?: unknown }).Execution;
+  if (executions === undefined) return unexpectedExecutionsSiblings(account).length === 0;
+  return Array.isArray(executions);
+}
+
+/**
+ * The core schema of the executions history (see `two-tier.ts`). A missing `Execution` list is
+ * an empty one only when the `Account` carries nothing else.
+ */
 export const HapoalimSecuritiesTransactionsCoreSchema = z.looseObject({
-  Account: z.looseObject({
-    Execution: z.array(PoalimSecurityTransactionCoreSchema).default([]),
-  }),
+  Account: z
+    .looseObject({
+      Execution: z.array(PoalimSecurityTransactionCoreSchema).optional(),
+    })
+    .superRefine((account, ctx) => {
+      if (account.Execution !== undefined) return;
+      const others = unexpectedExecutionsSiblings(account);
+      if (others.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['Execution'],
+          message: `missing while the account has ${others.join(', ')}: the list may have been renamed, so the executions cannot be read.`,
+        });
+      }
+    })
+    .transform(account => ({ ...account, Execution: account.Execution ?? [] })),
 });
 
 /** The executions as `getSecuritiesTransactions` returns them: core fields typed, the rest as sent. */

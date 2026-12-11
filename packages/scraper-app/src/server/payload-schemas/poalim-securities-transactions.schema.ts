@@ -144,9 +144,24 @@ const ExecutionItemSchema = z
   });
 
 export const PoalimSecuritiesTransactionsPayloadSchema = z.looseObject({
-  Account: z.looseObject({
-    Execution: z.array(ExecutionItemSchema).default([]),
-  }),
+  // A missing list is an empty one only when the account carries nothing but its paging cursor:
+  // next to other keys it was most likely renamed, and an empty list would pass for no activity.
+  Account: z
+    .looseObject({
+      Execution: z.array(ExecutionItemSchema).optional(),
+    })
+    .superRefine((account, ctx) => {
+      if (account.Execution !== undefined) return;
+      const others = Object.keys(account).filter(key => key !== 'PageState');
+      if (others.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['Execution'],
+          message: `missing while the account has ${others.join(', ')}`,
+        });
+      }
+    })
+    .transform(account => ({ ...account, Execution: account.Execution ?? [] })),
 });
 
 export type PoalimSecuritiesTransactionsPayload = z.infer<

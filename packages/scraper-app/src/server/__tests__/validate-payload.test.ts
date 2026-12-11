@@ -450,6 +450,25 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toEqual([]);
   });
 
+  it('rejects a poalim-securities-transactions payload whose Execution list was renamed', () => {
+    expect(() =>
+      validatePayload('poalim-securities-transactions', {
+        Account: { PageState: null, Executions: [] },
+      }),
+    ).toThrow(PayloadValidationError);
+  });
+
+  it('rejects a poalim-deposits-tax-events payload whose events list was renamed', () => {
+    expect(() =>
+      validatePayload('poalim-deposits-tax-events', { messages: [], savingsTaxEvents: [] }),
+    ).toThrow(PayloadValidationError);
+  });
+
+  it('defaults a poalim-deposits-tax-events payload with only messages to no events', () => {
+    const result = validatePayload('poalim-deposits-tax-events', { messages: [] });
+    expect(result.savingsAndCurrentProductsTaxEvents).toEqual([]);
+  });
+
   it('rejects a poalim-securities-transactions payload with no Account', () => {
     expect(() => validatePayload('poalim-securities-transactions', { View: {} })).toThrow();
   });

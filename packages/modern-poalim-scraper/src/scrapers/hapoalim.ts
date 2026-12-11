@@ -65,6 +65,7 @@ import {
 } from '../zod-schemas/hapoalim-securities-info-schema.js';
 import {
   dropRepeatedFieldName,
+  executionsListReadable,
   HapoalimSecuritiesTransactionsCoreSchema,
   HapoalimSecuritiesTransactionsStrictSchema,
   type HapoalimSecuritiesTransactions,
@@ -1085,9 +1086,12 @@ export async function hapoalim(
       // round-1 cursor, long spent — the merged object is not a page, so it is nulled
       // out; `truncated` is what says whether anything was left unfetched. A page with
       // no `Account` at all — an error payload — is passed through verbatim, for the
-      // error branches below to report on.
+      // error branches below to report on. So is a first page whose execution list
+      // cannot be read (not a list, or missing next to keys an empty account does not
+      // carry, as when the list is renamed): merging would replace it with an empty
+      // list that passes for "no activity", and the core schema is what refuses it.
       const data =
-        firstPage && 'Account' in firstPage
+        firstPage && 'Account' in firstPage && executionsListReadable(firstPage.Account)
           ? ({
               ...firstPage,
               Account: { ...firstPage.Account, Execution: executions, PageState: null },
