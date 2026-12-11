@@ -1,5 +1,6 @@
 import { IngestOutcome } from '../contracts.js';
 import { EmailIngestionIngestProvider } from '../providers/email-ingestion-ingest.provider.js';
+import { EmailIngestionLogWriterProvider } from '../providers/email-ingestion-log-writer.provider.js';
 import type { EmailIngestionModule } from '../types.js';
 
 const OUTCOME_MAP: Record<IngestOutcome, EmailIngestionModule.IngestOutcome> = {
@@ -42,6 +43,22 @@ const ingestEmail: EmailIngestionModule.MutationResolvers['ingestEmail'] = async
       injector,
     );
 
+    // Complete the email log row control wrote for this grant. Best effort, it never throws.
+    await injector.get(EmailIngestionLogWriterProvider).recordIngest({
+      tenantId: input.tenantId,
+      grantJti: input.grantJti,
+      outcome: result.outcome,
+      reasonCode: 'reasonCode' in result ? result.reasonCode : null,
+      documentCount: input.extractedDocuments.length,
+      chargeCandidateId:
+        'ingestId' in result
+          ? result.ingestId
+          : 'existingIngestId' in result
+            ? result.existingIngestId
+            : null,
+      treatment: input.treatment,
+    });
+
     const outcome = OUTCOME_MAP[result.outcome];
 
     return {
@@ -65,6 +82,13 @@ const ingestEmail: EmailIngestionModule.MutationResolvers['ingestEmail'] = async
       }, messageId: ${input.messageId}):`,
       error,
     );
+    await injector.get(EmailIngestionLogWriterProvider).recordIngest({
+      tenantId: input.tenantId,
+      grantJti: input.grantJti,
+      outcome: null,
+      documentCount: input.extractedDocuments.length,
+      treatment: input.treatment,
+    });
     return {
       __typename: 'CommonError',
       message: 'Failed to process email ingest request',

@@ -2,6 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Injector } from 'graphql-modules';
 import { emailIngestionIngestResolver } from '../resolvers/email-ingestion-ingest.resolver.js';
 import { EmailIngestionIngestProvider } from '../providers/email-ingestion-ingest.provider.js';
+import { EmailIngestionLogWriterProvider } from '../providers/email-ingestion-log-writer.provider.js';
+
+/** The email log writer is best effort and never throws; its own tests are in email-ingestion-log.provider.test.ts. */
+const logWriter = {
+  recordControl: vi.fn().mockResolvedValue(true),
+  recordIngest: vi.fn().mockResolvedValue(true),
+};
 import { IngestOutcome, IngestReasonCode } from '../contracts.js';
 
 // ---------------------------------------------------------------------------
@@ -26,6 +33,7 @@ function makeInjector(ingestResult: Awaited<ReturnType<EmailIngestionIngestProvi
   return {
     get: <T>(token: unknown): T => {
       if (token === EmailIngestionIngestProvider) return ingestProvider as unknown as T;
+      if (token === EmailIngestionLogWriterProvider) return logWriter as unknown as T;
       throw new Error(`Unexpected provider: ${String(token)}`);
     },
   } as unknown as Injector;
@@ -170,6 +178,7 @@ describe('Mutation.ingestEmail', () => {
     const injector: Injector = {
       get: <T>(token: unknown): T => {
         if (token === EmailIngestionIngestProvider) return ingestProvider as unknown as T;
+      if (token === EmailIngestionLogWriterProvider) return logWriter as unknown as T;
         throw new Error(`Unexpected provider: ${String(token)}`);
       },
     } as unknown as Injector;
@@ -196,6 +205,7 @@ describe('Mutation.ingestEmail', () => {
     const injector: Injector = {
       get: <T>(token: unknown): T => {
         if (token === EmailIngestionIngestProvider) return { performIngest } as unknown as T;
+        if (token === EmailIngestionLogWriterProvider) return logWriter as unknown as T;
         throw new Error(`Unexpected provider: ${String(token)}`);
       },
     } as unknown as Injector;
@@ -214,5 +224,85 @@ describe('Mutation.ingestEmail', () => {
       // the resolver forwards its operation injector so the provider can run OCR
       injector,
     );
+  });
+
+  it('completes the email log row with the outcome, document count, charge and treatment', async () => {
+    logWriter.recordIngest.mockClear();
+    const injector = makeInjector({
+      outcome: IngestOutcome.INSERTED,
+      ingestId: 'charge-uuid-1',
+      auditId: 'audit-uuid-1',
+    });
+    const treatment = { body: 'RENDERED' as const };
+
+    await resolver(
+      {} as never,
+      { input: { ...BASE_INPUT, treatment } },
+      { injector } as never,
+      {} as never,
+    );
+
+    expect(logWriter.recordIngest).toHaveBeenCalledWith({
+      tenantId: 'tenant-uuid-a',
+      grantJti: 'jti-uuid',
+      outcome: IngestOutcome.INSERTED,
+      reasonCode: null,
+      documentCount: 1,
+      chargeCandidateId: 'charge-uuid-1',
+      treatment,
+    });
+  });
+
+  it('links a duplicate to the charge of its first delivery and records the reason code', async () => {
+    logWriter.recordIngest.mockClear();
+    const duplicate = makeInjector({
+      outcome: IngestOutcome.DUPLICATE,
+      existingIngestId: 'charge-uuid-0',
+      auditId: 'audit',
+    });
+    await resolver({} as never, { input: BASE_INPUT }, { injector: duplicate } as never, {} as never);
+    expect(logWriter.recordIngest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outcome: IngestOutcome.DUPLICATE, chargeCandidateId: 'charge-uuid-0' }),
+    );
+
+    const quarantined = makeInjector({
+      outcome: IngestOutcome.QUARANTINED,
+      auditId: 'audit',
+      reasonCode: IngestReasonCode.NO_DOCUMENTS,
+    });
+    await resolver(
+      {} as never,
+      { input: { ...BASE_INPUT, extractedDocuments: [] } },
+      { injector: quarantined } as never,
+      {} as never,
+    );
+    expect(logWriter.recordIngest).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        outcome: IngestOutcome.QUARANTINED,
+        reasonCode: IngestReasonCode.NO_DOCUMENTS,
+        documentCount: 0,
+        chargeCandidateId: null,
+      }),
+    );
+  });
+
+  it('records a null outcome when ingest throws', async () => {
+    logWriter.recordIngest.mockClear();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ingestProvider = { performIngest: vi.fn().mockRejectedValue(new Error('boom')) };
+    const injector = {
+      get: <T>(token: unknown): T => {
+        if (token === EmailIngestionIngestProvider) return ingestProvider as unknown as T;
+        if (token === EmailIngestionLogWriterProvider) return logWriter as unknown as T;
+        throw new Error(`Unexpected provider: ${String(token)}`);
+      },
+    } as unknown as Injector;
+
+    await resolver({} as never, { input: BASE_INPUT }, { injector } as never, {} as never);
+
+    expect(logWriter.recordIngest).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: null, grantJti: 'jti-uuid' }),
+    );
+    errorSpy.mockRestore();
   });
 });

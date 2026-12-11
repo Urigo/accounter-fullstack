@@ -204,6 +204,31 @@ export async function readCappedBody(response: Response, maxBytes: number): Prom
   return Buffer.concat(chunks);
 }
 
+/** What fetching one configured internal link pattern gave; see {@link fetchInternalLink}. */
+export type InternalLinkStatus =
+  | 'FETCHED'
+  | 'NOT_FOUND'
+  | 'INVALID_URL'
+  | 'BLOCKED'
+  | 'FETCH_FAILED'
+  | 'HTTP_ERROR'
+  | 'UNSUPPORTED_CONTENT'
+  | 'TOO_LARGE'
+  | 'EMPTY';
+
+export interface InternalLinkFetchResult {
+  documents: ExtractedDocument[];
+  status: InternalLinkStatus;
+  /** HTTP status of the response, set for `HTTP_ERROR`. */
+  httpStatus?: number;
+}
+
+function noDocuments(status: InternalLinkStatus, httpStatus?: number): InternalLinkFetchResult {
+  return httpStatus === undefined
+    ? { documents: [], status }
+    : { documents: [], status, httpStatus };
+}
+
 /** Where a click-tracking link redirects to, or null when it does not answer with a redirect. */
 export type ResolveRedirect = (url: URL) => Promise<string | null>;
 
@@ -306,28 +331,41 @@ export async function findDocumentLink(
  * the document only as a URL — a post-recognition treatment artifact. The URL
  * may sit behind a known invoice-platform tracking link (see {@link findDocumentLink}).
  *
+ * Returns the documents together with a status that says why there are none, for
+ * the treatment summary the business's email log shows (e.g. `NOT_FOUND`: no link
+ * in the body matches the pattern, which is what an outdated pattern looks like).
+ *
  * SSRF hardening: the host/path allowlist (via {@link getLinkFromBody}), a
  * private/loopback host block plus a resolved-IP check, http(s)-only, redirects
  * disabled, a content-type allowlist, and a streamed response size cap.
  */
-export async function fetchInternalLinkDocuments(
+export async function fetchInternalLink(
   body: string,
   internalLink: string,
   deps: InternalLinkDeps = {},
-): Promise<ExtractedDocument[]> {
+): Promise<InternalLinkFetchResult> {
+  try {
+    new URL(internalLink);
+  } catch {
+    return noDocuments('INVALID_URL');
+  }
+
   const link = await findDocumentLink(body, internalLink, deps);
   if (!link) {
-    return [];
+    return noDocuments('NOT_FOUND');
   }
 
   let url: URL;
   try {
     url = new URL(link);
   } catch {
-    return [];
+    return noDocuments('INVALID_URL');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return noDocuments('INVALID_URL');
   }
   if (!(await (deps.isFetchable ?? isFetchableUrl)(url))) {
-    return [];
+    return noDocuments('BLOCKED');
   }
 
   let response: Response;
@@ -337,42 +375,60 @@ export async function fetchInternalLinkDocuments(
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch {
-    return [];
+    return noDocuments('FETCH_FAILED');
   }
   if (!response.ok) {
-    return [];
+    return noDocuments('HTTP_ERROR', response.status);
   }
 
   const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
   if (!ALLOWED_CONTENT_TYPES.some(type => contentType.includes(type))) {
-    return [];
+    return noDocuments('UNSUPPORTED_CONTENT');
   }
   const declaredLength = Number(response.headers.get('content-length') ?? '0');
   if (declaredLength > MAX_FETCH_BYTES) {
-    return [];
+    return noDocuments('TOO_LARGE');
   }
 
   // content-length may be absent (chunked) or spoofed, so it is never trusted on
   // its own — stream the body and abort once the cap is exceeded. This bounds
   // memory and prevents an OOM DoS from an oversized (or lying) response.
   const buf = await readCappedBody(response, MAX_FETCH_BYTES);
-  if (!buf || buf.length === 0) {
-    return [];
+  if (!buf) {
+    // null is either an over-cap body or a read failure; both leave nothing to keep.
+    return noDocuments('TOO_LARGE');
+  }
+  if (buf.length === 0) {
+    return noDocuments('EMPTY');
   }
 
   if (contentType.includes('text/html')) {
     const pdf = await renderHtmlToPdf(buf.toString('utf8')).catch(() => null);
-    return pdf ? [{ ...pdf, filename: 'external.pdf' }] : [];
+    return pdf
+      ? { documents: [{ ...pdf, filename: 'external.pdf' }], status: 'FETCHED' }
+      : noDocuments('EMPTY');
   }
 
   // application/pdf
-  return [
-    {
-      filename: 'external.pdf',
-      mimeType: 'application/pdf',
-      content: buf,
-      size: buf.length,
-      sha256: createHash('sha256').update(buf).digest('hex'),
-    },
-  ];
+  return {
+    documents: [
+      {
+        filename: 'external.pdf',
+        mimeType: 'application/pdf',
+        content: buf,
+        size: buf.length,
+        sha256: createHash('sha256').update(buf).digest('hex'),
+      },
+    ],
+    status: 'FETCHED',
+  };
+}
+
+/** {@link fetchInternalLink} without the status: the documents only. */
+export async function fetchInternalLinkDocuments(
+  body: string,
+  internalLink: string,
+  deps: InternalLinkDeps = {},
+): Promise<ExtractedDocument[]> {
+  return (await fetchInternalLink(body, internalLink, deps)).documents;
 }
