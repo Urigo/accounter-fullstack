@@ -12,48 +12,63 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
  * its own: it is linked to its charge in `charges_securities_executions`. A row that is in neither
  * (a SWIFT message, a security's reference data, a row whose charge is not created yet) has none.
  *
- * Every source column of `transactions_raw_list` is listed: each has a unique index, so the
- * lookup stays an index scan. A source table added there has to be added here as well.
+ * Every source column of `transactions_raw_list` is listed, each in a branch of its own: one
+ * condition per branch lets each use that column's index, where a single OR across all of them
+ * reads the whole table. `transactions.source_id` is indexed for the join. A source table added
+ * to `transactions_raw_list` has to be added here as well.
  */
 const getChargeIdsByScrapedRowIds = sql<IGetChargeIdsByScrapedRowIdsQuery>`
-  SELECT
-    COALESCE(
-      rl.creditcard_id,
-      rl.poalim_ils_id,
-      rl.poalim_foreign_id,
-      rl.poalim_swift_id,
-      rl.amex_id,
-      rl.cal_id,
-      rl.max_creditcard_id,
-      rl.bank_discount_id,
-      rl.etherscan_id,
-      rl.otsar_hahayal_ils_id,
-      rl.otsar_hahayal_foreign_id,
-      rl.otsar_hahayal_creditcard_id,
-      rl.leumi_ils_id,
-      rl.leumi_foreign_id,
-      rl.leumi_creditcard_id,
-      rl.payoneer_id
-    ) AS "row_id!",
-    t.charge_id AS "charge_id!"
-  FROM accounter_schema.transactions_raw_list rl
+  SELECT rl.row_id AS "row_id!", t.charge_id AS "charge_id!"
+  FROM (
+    SELECT id, creditcard_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE creditcard_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, poalim_ils_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE poalim_ils_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, poalim_foreign_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE poalim_foreign_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, poalim_swift_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE poalim_swift_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, amex_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE amex_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, cal_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE cal_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, max_creditcard_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE max_creditcard_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, bank_discount_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE bank_discount_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, etherscan_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE etherscan_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, otsar_hahayal_ils_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE otsar_hahayal_ils_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, otsar_hahayal_foreign_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE otsar_hahayal_foreign_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, otsar_hahayal_creditcard_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE otsar_hahayal_creditcard_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, leumi_ils_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE leumi_ils_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, leumi_foreign_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE leumi_foreign_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, leumi_creditcard_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE leumi_creditcard_id = ANY($rowIds!::UUID[])
+    UNION ALL
+    SELECT id, payoneer_id AS row_id FROM accounter_schema.transactions_raw_list
+    WHERE payoneer_id = ANY($rowIds!::UUID[])
+  ) rl
   JOIN accounter_schema.transactions t ON t.source_id = rl.id
-  WHERE rl.creditcard_id = ANY($rowIds!::UUID[])
-    OR rl.poalim_ils_id = ANY($rowIds!::UUID[])
-    OR rl.poalim_foreign_id = ANY($rowIds!::UUID[])
-    OR rl.poalim_swift_id = ANY($rowIds!::UUID[])
-    OR rl.amex_id = ANY($rowIds!::UUID[])
-    OR rl.cal_id = ANY($rowIds!::UUID[])
-    OR rl.max_creditcard_id = ANY($rowIds!::UUID[])
-    OR rl.bank_discount_id = ANY($rowIds!::UUID[])
-    OR rl.etherscan_id = ANY($rowIds!::UUID[])
-    OR rl.otsar_hahayal_ils_id = ANY($rowIds!::UUID[])
-    OR rl.otsar_hahayal_foreign_id = ANY($rowIds!::UUID[])
-    OR rl.otsar_hahayal_creditcard_id = ANY($rowIds!::UUID[])
-    OR rl.leumi_ils_id = ANY($rowIds!::UUID[])
-    OR rl.leumi_foreign_id = ANY($rowIds!::UUID[])
-    OR rl.leumi_creditcard_id = ANY($rowIds!::UUID[])
-    OR rl.payoneer_id = ANY($rowIds!::UUID[])
   UNION ALL
   SELECT l.execution_id, l.charge_id
   FROM accounter_schema.charges_securities_executions l

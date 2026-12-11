@@ -253,6 +253,7 @@ import migration_2026_12_13T12_00_00_documents_allocation_status_function from '
 import migration_2026_12_14T12_00_00_admin_context_on_businesses_admin from './actions/2026-12-14T12-00-00.admin-context-on-businesses-admin.js';
 import migration_2026_12_15T10_00_00_add_poalim_security_prices_table from './actions/2026-12-15T10-00-00.add-poalim-security-prices-table.js';
 import migration_2026_12_15T11_00_00_add_poalim_security_balances_table from './actions/2026-12-15T11-00-00.add-poalim-security-balances-table.js';
+import migration_2026_12_16T09_00_00_index_scraped_row_lookups from './actions/2026-12-16T09-00-00.index-scraped-row-lookups.js';
 import migration_2026_12_16T10_00_00_poalim_securities_seen_equity_sub_types from './actions/2026-12-16T10-00-00.poalim-securities-seen-equity-sub-types.js';
 import { runMigrations } from './pg-migrator.js';
 
@@ -511,6 +512,7 @@ export const MIGRATIONS = [
   migration_2026_12_14T12_00_00_admin_context_on_businesses_admin,
   migration_2026_12_15T10_00_00_add_poalim_security_prices_table,
   migration_2026_12_15T11_00_00_add_poalim_security_balances_table,
+  migration_2026_12_16T09_00_00_index_scraped_row_lookups,
   migration_2026_12_16T10_00_00_poalim_securities_seen_equity_sub_types,
 ] as const;
 
