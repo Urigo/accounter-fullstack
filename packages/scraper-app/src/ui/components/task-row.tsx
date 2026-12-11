@@ -94,14 +94,18 @@ function Badge({
   );
 }
 
-function MonthStepsTable({ steps }: { steps: MonthStep[] }) {
+/**
+ * A source's month steps, or (`sourceSteps`) the steps of a source with accounts, which are its
+ * Poalim security prices and price restatements, counted in prices.
+ */
+function MonthStepsTable({ steps, sourceSteps }: { steps: MonthStep[]; sourceSteps: boolean }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82em' }}>
       <thead>
         <tr style={{ color: '#6b7280', textAlign: 'left' }}>
-          <th style={{ padding: '2px 8px 2px 0' }}>Month</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>{sourceSteps ? 'Step' : 'Month'}</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Status</th>
-          <th style={{ padding: '2px 8px 2px 0' }}>Transactions</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>{sourceSteps ? 'Prices' : 'Transactions'}</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Inserted</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Skipped</th>
           <th style={{ padding: '2px 0' }}>Error</th>
@@ -598,7 +602,10 @@ export function TaskRow({
           count={state.monthSteps!.length}
           status={state.status}
         >
-          <MonthStepsTable steps={state.monthSteps!} />
+          <MonthStepsTable
+            steps={state.monthSteps!}
+            sourceSteps={(state.accountSteps?.length ?? 0) > 0}
+          />
         </CollapsibleSection>
       )}
       <StepWarnings

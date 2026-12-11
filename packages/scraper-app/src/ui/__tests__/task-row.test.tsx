@@ -426,7 +426,7 @@ describe('TaskRow — rewritten price histories to review', () => {
 });
 
 describe('TaskRow — source step warnings', () => {
-  it('lists the warnings of a source step next to the account ones, in a Steps table', () => {
+  it('lists the warnings of a source step next to the account ones, in a Steps table', async () => {
     const stepState = {
       status: 'done',
       inserted: 0,
@@ -449,5 +449,12 @@ describe('TaskRow — source step warnings', () => {
     expect(
       screen.getByText('⚠ security prices: 1 date came back with two different closes'),
     ).toBeTruthy();
+
+    // The price steps are steps counted in prices, not months of transactions.
+    await userEvent.click(screen.getByRole('button', { name: /steps \(1\)/i }));
+    const headings = screen.getAllByRole('columnheader').map(th => th.textContent);
+    expect(headings).toEqual(expect.arrayContaining(['Step', 'Prices']));
+    expect(headings).not.toContain('Month');
+    expect(headings).not.toContain('Transactions');
   });
 });
