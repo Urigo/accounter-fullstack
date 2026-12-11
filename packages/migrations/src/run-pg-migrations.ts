@@ -252,6 +252,7 @@ import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from
 import migration_2026_12_13T12_00_00_documents_allocation_status_function from './actions/2026-12-13T12-00-00.documents-allocation-status-function.js';
 import migration_2026_12_14T12_00_00_admin_context_on_businesses_admin from './actions/2026-12-14T12-00-00.admin-context-on-businesses-admin.js';
 import migration_2026_12_15T10_00_00_add_poalim_security_prices_table from './actions/2026-12-15T10-00-00.add-poalim-security-prices-table.js';
+import migration_2026_12_15T11_00_00_add_poalim_security_balances_table from './actions/2026-12-15T11-00-00.add-poalim-security-balances-table.js';
 import migration_2026_12_15T14_00_00_add_email_ingestion_log from './actions/2026-12-15T14-00-00.add-email-ingestion-log.js';
 import { runMigrations } from './pg-migrator.js';
 
@@ -509,6 +510,7 @@ export const MIGRATIONS = [
   migration_2026_12_13T12_00_00_documents_allocation_status_function,
   migration_2026_12_14T12_00_00_admin_context_on_businesses_admin,
   migration_2026_12_15T10_00_00_add_poalim_security_prices_table,
+  migration_2026_12_15T11_00_00_add_poalim_security_balances_table,
   migration_2026_12_15T14_00_00_add_email_ingestion_log,
 ] as const;
 
