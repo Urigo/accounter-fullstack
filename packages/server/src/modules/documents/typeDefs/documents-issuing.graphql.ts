@@ -1,6 +1,11 @@
 import { gql } from 'graphql-modules';
 
 export default gql`
+  extend type Client {
+    " the VAT type to issue documents to this client with, deduced the same way as for document drafts: MIXED for a client in the business's own country that is not an exempt dealer, EXEMPT for any other client (such as a client abroad) "
+    defaultDocumentVatType: DocumentVatType!
+  }
+
   extend type Query {
     " A draft of the next document to issue for a charge, built from its bank transactions and its open issued documents. Nothing is issued or stored. The type is deduced: a receipt for an open invoice, an invoice-receipt for an open proforma or for transactions with no issued document, otherwise a proforma. The charge's counterparty must be a client with a Green Invoice id. Review the draft, then pass it to previewDocument or issueGreenInvoiceDocument. "
     newDocumentDraftByCharge(chargeId: UUID!): DocumentDraft!
