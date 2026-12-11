@@ -22,6 +22,8 @@ export type InsertedTransactionSummary = {
   description?: string | null | undefined;
   amount?: string | null | undefined;
   account?: string | null | undefined;
+  /** The Accounter charge the row is in, when it has one. */
+  chargeId?: string | null | undefined;
 };
 
 export type ChangedTransaction = {
@@ -31,6 +33,8 @@ export type ChangedTransaction = {
     oldValue?: string | null | undefined;
     newValue?: string | null | undefined;
   }[];
+  /** The Accounter charge the row is in, when it has one. */
+  chargeId?: string | null | undefined;
 };
 
 export type MonthStepPhase = 'fetching' | 'fetched' | 'error' | 'uploading' | 'uploaded';
