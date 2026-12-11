@@ -83,6 +83,8 @@ export type TaskState = {
   status: TaskStatus;
   inserted?: number;
   skipped?: number;
+  /** How long the task took, once done. */
+  durationMs?: number;
   error?: string;
   /** The original error in full. Not shown: it is logged to the developer console. */
   technical?: string;
@@ -199,6 +201,7 @@ export function useRunSocket(): UseRunSocketResult {
             next.set(msg.sourceId, {
               ...get(msg.sourceId),
               status: 'done',
+              durationMs: msg.durationMs,
               inserted: msg.inserted,
               skipped: msg.skipped,
               insertedTransactions: msg.insertedTransactions,

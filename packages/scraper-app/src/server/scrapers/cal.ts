@@ -5,6 +5,7 @@ import type { ServerMessage } from '../../shared/ws-protocol.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import { validatePayload } from '../validate-payload.js';
 import type { CalAccountSchema } from '../vault.js';
+import { pauseBeforeMonth } from './pace.js';
 
 export type CalCreds = z.infer<typeof CalAccountSchema>;
 
@@ -40,9 +41,8 @@ export async function scrapeCal(
     const months = buildMonthList(dateFrom, dateTo);
     const results: CalPayload = [];
 
-    for (const month of months) {
-      // delay for 2-5 seconds, so we can avoid being blocked by Cal
-      await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 3000));
+    for (const [index, month] of months.entries()) {
+      await pauseBeforeMonth(index);
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });

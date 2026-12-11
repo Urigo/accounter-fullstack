@@ -44,7 +44,20 @@ export type {
   IGetPoalimSecurityPriceTargetFactsResult,
   IGetPoalimSecurityPriceTargetFactsQuery,
 } from './__generated__/poalim-security-prices.types.js';
-export type * from './__generated__/isracard-amex-scraper-ingestion.types.js';
+export type {
+  IFetchIsracardByCardsParams,
+  IFetchIsracardByCardsResult,
+  IFetchIsracardByCardsQuery,
+  IUploadIsracardTransactionsParams,
+  IUploadIsracardTransactionsResult,
+  IUploadIsracardTransactionsQuery,
+  IFetchAmexByCardsParams,
+  IFetchAmexByCardsResult,
+  IFetchAmexByCardsQuery,
+  IUploadAmexTransactionsParams,
+  IUploadAmexTransactionsResult,
+  IUploadAmexTransactionsQuery,
+} from './__generated__/isracard-amex-scraper-ingestion.types.js';
 export type {
   IFetchOtsarHahayalIlsByKeysParams,
   IFetchOtsarHahayalIlsByKeysResult,

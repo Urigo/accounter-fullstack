@@ -5,6 +5,7 @@ import type { ServerMessage } from '../../shared/ws-protocol.js';
 import type { DiscountPayload } from '../payload-schemas/discount.schema.js';
 import { validatePayload } from '../validate-payload.js';
 import type { DiscountAccountSchema } from '../vault.js';
+import { pauseBeforeMonth } from './pace.js';
 
 export type DiscountCreds = z.infer<typeof DiscountAccountSchema>;
 
@@ -45,9 +46,8 @@ export async function scrapeDiscount(
     const months = buildMonthList(dateFrom, dateTo);
     const results: DiscountPayload = [];
 
-    for (const month of months) {
-      // delay for 2-5 seconds, so we can avoid being blocked by Discount
-      await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 3000));
+    for (const [index, month] of months.entries()) {
+      await pauseBeforeMonth(index);
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });

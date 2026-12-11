@@ -4,6 +4,7 @@ import { init, type IsracardCardsTransactionsList } from '@accounter/modern-poal
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { validatePayload } from '../validate-payload.js';
 import type { IsracardAmexAccountSchema } from '../vault.js';
+import { pauseBeforeMonth } from './pace.js';
 
 export type IsracardCreds = z.infer<typeof IsracardAmexAccountSchema>;
 
@@ -78,9 +79,8 @@ export async function scrapeIsracard(
     const months = buildMonthList(dateFrom, dateTo);
     const results: MonthlyIsracardPayload[] = [];
 
-    for (const month of months) {
-      // delay for 2-5 seconds, so we can avoid being blocked by Isracard
-      await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 3000));
+    for (const [index, month] of months.entries()) {
+      await pauseBeforeMonth(index);
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
