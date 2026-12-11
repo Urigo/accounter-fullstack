@@ -371,6 +371,26 @@ describe('planSecurityPriceUpload', () => {
     ]);
   });
 
+  it('reports a key of an unreadable batch once, even when another batch returned a row for it', () => {
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 13 }]),
+        ],
+        [
+          table(['99000001'], null),
+          table(['99000002'], [usd('99000002'), usd('99000001', { CurrencyDivider: 100 })]),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000002']);
+    expect(plan.warnings).toEqual([
+      '1 batch of latest prices could not be read; the securities in it have no currency divider and were NOT uploaded.',
+    ]);
+  });
+
   it('reports a key of an unreadable batch, or listed twice, once, not again for its divider', () => {
     const plan = planSecurityPriceUpload(
       result(
