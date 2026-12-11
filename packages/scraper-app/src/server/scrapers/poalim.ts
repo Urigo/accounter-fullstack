@@ -243,8 +243,11 @@ export async function scrapePoalim(
       data: accounts,
       isValid: accountsValid,
       errors: accountsErrors,
+      unreadableRows,
     } = await scraper.getAccountsData();
-    // A list whose shape changed is still read; only a list with no usable accounts fails.
+    // A list whose shape changed is still read, one account at a time: an account that cannot be
+    // read is left out and said so (by its index only), and the others are scraped. Only a list
+    // with no usable account fails the scrape.
     let accountsWarning: string | undefined;
     if (accountsValid === false) {
       if (!accounts) {
@@ -252,7 +255,12 @@ export async function scrapePoalim(
           `Poalim accounts data failed schema validation: ${describeValidationError(accountsErrors)}`,
         );
       }
-      accountsWarning = `Poalim account list changed shape; the accounts were still read: ${describeValidationError(accountsErrors)}`;
+      accountsWarning = joinWarnings(
+        unreadableRows?.length
+          ? `Poalim account list: the account(s) at index ${unreadableRows.join(', ')} of the bank's list could not be read and were NOT scraped`
+          : undefined,
+        `Poalim account list changed shape; the accounts that could be read were scraped: ${describeValidationError(accountsErrors)}`,
+      );
     }
     if (!accounts || accounts.length === 0) {
       return [];

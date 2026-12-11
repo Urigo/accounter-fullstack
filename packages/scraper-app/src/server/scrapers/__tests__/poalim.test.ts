@@ -416,9 +416,33 @@ describe('scrapePoalim — account list', () => {
     expect(result.map(r => r.bankAccount.accountNumber)).toEqual([100_000, 100_001]);
     for (const account of result) {
       expect(account.ilsWarning).toBe(
-        'Poalim account list changed shape; the accounts were still read: [0].newField: unrecognized key',
+        'Poalim account list changed shape; the accounts that could be read were scraped: [0].newField: unrecognized key',
       );
     }
+  });
+
+  it('scrapes the accounts that could be read, and names the others by index as NOT scraped', async () => {
+    const scraper = makeScraper({
+      getAccountsData: vi.fn().mockResolvedValue({
+        data: VALID_ACCOUNTS,
+        isValid: false,
+        errors: ['[1].accountNumber: Invalid input: expected number, received string'],
+        unreadableRows: [1],
+      }),
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({
+      hapoalim: vi.fn().mockResolvedValue(scraper),
+      close: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const result = await scrapePoalim(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(result.map(r => r.bankAccount.accountNumber)).toEqual([100_000]);
+    expect(result[0].ils).toEqual(VALID_ILS_DATA);
+    expect(result[0].ilsWarning).toBe(
+      "Poalim account list: the account(s) at index 1 of the bank's list could not be read and were NOT scraped; Poalim account list changed shape; the accounts that could be read were scraped: [1].accountNumber: Invalid input: expected number, received string",
+    );
   });
 
   it('has no account list warning when the list is valid', async () => {
@@ -562,7 +586,7 @@ describe('scrapePoalim — ILS statement', () => {
     });
 
     expect(result.ilsWarning).toMatch(
-      /^Poalim account list changed shape; the accounts were still read: \[0\]\.newField: unrecognized key; Poalim ILS transactions for account 600-100000 were NOT uploaded: /,
+      /^Poalim account list changed shape; the accounts that could be read were scraped: \[0\]\.newField: unrecognized key; Poalim ILS transactions for account 600-100000 were NOT uploaded: /,
     );
   });
 

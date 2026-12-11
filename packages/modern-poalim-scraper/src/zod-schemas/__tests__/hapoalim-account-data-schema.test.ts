@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  HapoalimAccountDataCoreSchema,
-  HapoalimAccountDataStrictSchema,
-} from '../hapoalim-account-data-schema.js';
-import { validateTwoTier } from '../two-tier.js';
-
-const validate = (raw: unknown) =>
-  validateTwoTier(raw, HapoalimAccountDataStrictSchema, HapoalimAccountDataCoreSchema);
+import { validateAccountList as validate } from '../hapoalim-account-data-schema.js';
 
 // Synthetic fixtures only — never lifted from a real bank capture.
 const account = {
@@ -56,6 +49,35 @@ describe('account data: two tiers', () => {
     expect(result.errors).toContain(
       '[0].accountNumber: Invalid input: expected number, received string',
     );
+  });
+
+  it('keeps the accounts that can be read, and names the others by index only', () => {
+    const other = { ...account, accountNumber: 100_001 };
+    const unreadable = { ...account, accountNumber: '600-999999' };
+
+    const result = validate([account, unreadable, other]);
+
+    expect(result.data).toEqual([account, other]);
+    expect(result.isValid).toBe(false);
+    expect(result.unreadableRows).toEqual([1]);
+    expect(result.errors).toEqual([
+      '[1].accountNumber: Invalid input: expected number, received string',
+    ]);
+    expect(result.errors?.join('\n')).not.toContain('999999');
+  });
+
+  it('has no data when no account can be read', () => {
+    const result = validate([{ ...account, branchNumber: null }]);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+  });
+
+  it('has no data when the response is not a list', () => {
+    const result = validate({ accounts: [account] });
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
   });
 
   it('has no data for an empty list: there is nothing to scrape', () => {

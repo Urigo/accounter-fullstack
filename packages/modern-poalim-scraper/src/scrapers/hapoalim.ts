@@ -14,8 +14,7 @@ import {
 } from '../utils/fetch.js';
 import { openScraperTab } from '../utils/playwright-browser.js';
 import {
-  HapoalimAccountDataCoreSchema,
-  HapoalimAccountDataStrictSchema,
+  validateAccountList,
   type HapoalimAccountData,
 } from '../zod-schemas/hapoalim-account-data-schema.js';
 import {
@@ -556,13 +555,20 @@ export async function hapoalim(
 
   return {
     /** The accounts of the login. Validated in two tiers (see `HapoalimResult`). */
-    getAccountsData: async (): Promise<HapoalimResult<HapoalimAccountData>> => {
+    /**
+     * The accounts of the login. Validated in two tiers one account at a time (see
+     * `validateAccountList`): an account that cannot be read is left out, its index in
+     * `unreadableRows`, and the rest are returned.
+     */
+    getAccountsData: async (): Promise<
+      HapoalimResult<HapoalimAccountData> & { unreadableRows?: number[] }
+    > => {
       const accountDataUrl = `${apiSiteUrl}/general/accounts`;
       const data = await fetchGetWithinPage<HapoalimAccountData>(page, accountDataUrl);
       if (!options?.validateSchema) {
         return { data, isValid: null };
       }
-      return validateTwoTier(data, HapoalimAccountDataStrictSchema, HapoalimAccountDataCoreSchema);
+      return validateAccountList(data);
     },
     /**
      * The ILS current account statement. Validated in two tiers (see `HapoalimResult`): the whole

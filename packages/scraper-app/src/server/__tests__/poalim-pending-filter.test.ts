@@ -424,7 +424,7 @@ describe('Poalim pending transaction filter', () => {
       ) as Array<Record<string, unknown>>;
 
     it('emits the ILS warning, then still uploads the statement', async () => {
-      const warning = 'Poalim account list changed shape; the accounts were still read: [0].newField: unrecognized key';
+      const warning = 'Poalim account list changed shape; the accounts that could be read were scraped: [0].newField: unrecognized key';
       const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, { ilsWarning: warning });
 
       const warnings = ofType(msgs, 'task-account-warning');
