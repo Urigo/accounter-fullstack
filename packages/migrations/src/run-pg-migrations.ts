@@ -251,7 +251,8 @@ import migration_2026_12_12T12_00_00_one_business_start_date from './actions/202
 import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from './actions/2026-12-12T18-00-00.business-address-suggestion-dismissals.js';
 import migration_2026_12_13T12_00_00_documents_allocation_status_function from './actions/2026-12-13T12-00-00.documents-allocation-status-function.js';
 import migration_2026_12_14T12_00_00_admin_context_on_businesses_admin from './actions/2026-12-14T12-00-00.admin-context-on-businesses-admin.js';
-import migration_2026_12_14T13_00_00_fiat_exchange_rates from './actions/2026-12-14T13-00-00.fiat-exchange-rates.js';
+import migration_2026_12_15T10_00_00_add_poalim_security_prices_table from './actions/2026-12-15T10-00-00.add-poalim-security-prices-table.js';
+import migration_2026_12_15T11_00_00_fiat_exchange_rates from './actions/2026-12-15T11-00-00.fiat-exchange-rates.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -507,7 +508,8 @@ export const MIGRATIONS = [
   migration_2026_12_12T18_00_00_business_address_suggestion_dismissals,
   migration_2026_12_13T12_00_00_documents_allocation_status_function,
   migration_2026_12_14T12_00_00_admin_context_on_businesses_admin,
-  migration_2026_12_14T13_00_00_fiat_exchange_rates,
+  migration_2026_12_15T10_00_00_add_poalim_security_prices_table,
+  migration_2026_12_15T11_00_00_fiat_exchange_rates,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

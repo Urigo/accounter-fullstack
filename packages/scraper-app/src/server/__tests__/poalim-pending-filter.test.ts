@@ -13,6 +13,7 @@ const ACCOUNT_REF = { bankNumber: 12, branchNumber: 600, accountNumber: 123456 }
 
 let capturedIlsPayload: HapoalimILSTransactions | null = null;
 let capturedForeignPayload: HapoalimForeignTransactionsPersonal | null = null;
+let capturedSecuritiesInfoPayload: unknown = null;
 
 const UPLOAD_RESULT = {
   inserted: 0,
@@ -37,6 +38,10 @@ vi.mock('../graphql/client.js', () => ({
       return { ...UPLOAD_RESULT, inserted: count };
     },
     uploadPoalimSwift: async () => UPLOAD_RESULT,
+    uploadPoalimSecuritiesInfo: async (payload: unknown) => {
+      capturedSecuritiesInfoPayload = payload;
+      return UPLOAD_RESULT;
+    },
   }),
 }));
 
@@ -196,6 +201,7 @@ let app: FastifyInstance;
 beforeEach(async () => {
   capturedIlsPayload = null;
   capturedForeignPayload = null;
+  capturedSecuritiesInfoPayload = null;
   app = Fastify({ logger: false });
   await registerWebSocketRoute(app);
   await app.ready();
@@ -208,9 +214,16 @@ afterEach(async () => {
 async function runScrape(
   ilsPayload: HapoalimILSTransactions | null,
   foreignPayload: HapoalimForeignTransactionsPersonal | null,
+  accountExtras: Record<string, unknown> = {},
 ): Promise<unknown[]> {
   scrapePoalimImpl = async () => [
-    { ils: ilsPayload, foreign: foreignPayload, swift: null, bankAccount: ACCOUNT_REF },
+    {
+      ils: ilsPayload,
+      foreign: foreignPayload,
+      swift: null,
+      bankAccount: ACCOUNT_REF,
+      ...accountExtras,
+    },
   ];
 
   const client = makeClient();
@@ -317,6 +330,138 @@ describe('Poalim pending transaction filter', () => {
           (m as Record<string, unknown>)['txnType'] === 'transferOrders',
       ) as Record<string, unknown> | undefined;
       expect(done).toMatchObject({ inserted: 0, skipped: 0 });
+    });
+  });
+
+  describe('Securities info', () => {
+    const options = STUB_VAULT.poalimAccounts[0]!.options as Record<string, unknown>;
+    beforeEach(() => {
+      options['fetchSecurities'] = true;
+    });
+    afterEach(() => {
+      delete options['fetchSecurities'];
+    });
+
+    // Synthetic: a response whose holdings could not be read still uploads its Meta.
+    const SECURITIES_INFO = {
+      View: { Meta: { '-AsOfDate': '2026-01-08T18:00:00+02:00', Security: [] }, Account: null },
+    };
+    const WARNING =
+      'Poalim securities info changed shape for account 600-123456; the data still uploads: View.Account: the holdings could not be read';
+    const ofType = (msgs: unknown[], type: string) =>
+      msgs.filter(
+        (m: unknown) =>
+          (m as Record<string, unknown>)['type'] === type &&
+          (m as Record<string, unknown>)['txnType'] === 'securitiesInfo',
+      ) as Array<Record<string, unknown>>;
+
+    it('emits the securities info warning, then still uploads the data', async () => {
+      const msgs = await runScrape(null, null, {
+        securitiesInfo: SECURITIES_INFO,
+        securitiesInfoWarning: WARNING,
+      });
+
+      const warnings = ofType(msgs, 'task-account-warning');
+      expect(warnings).toEqual([
+        expect.objectContaining({ sourceId: 'src-1', txnType: 'securitiesInfo', message: WARNING }),
+      ]);
+      const done = ofType(msgs, 'task-account-txns-done');
+      expect(done).toHaveLength(1);
+      expect(msgs.indexOf(warnings[0])).toBeLessThan(msgs.indexOf(done[0]));
+      expect(capturedSecuritiesInfoPayload).toEqual(SECURITIES_INFO);
+    });
+
+    it('ends the step as done with nothing inserted when the securities info was skipped', async () => {
+      const skipped =
+        'Poalim securities info could not be read for account 600-123456 and was skipped: View.Meta: Invalid input';
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, {
+        securitiesInfo: null,
+        securitiesInfoWarning: skipped,
+      });
+
+      expect(ofType(msgs, 'task-account-warning')).toEqual([
+        expect.objectContaining({ txnType: 'securitiesInfo', message: skipped }),
+      ]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
+      expect(capturedSecuritiesInfoPayload).toBeNull();
+      // The bank transactions still upload.
+      expect(capturedIlsPayload?.transactions).toHaveLength(1);
+    });
+
+    it('ends the step as done with nothing inserted for an empty response', async () => {
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, { securitiesInfo: null });
+
+      expect(ofType(msgs, 'task-account-warning')).toEqual([]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
+      expect(capturedSecuritiesInfoPayload).toBeNull();
+    });
+
+    it('has no securities info step for an account that does not fetch securities', async () => {
+      delete options['fetchSecurities'];
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, { securitiesInfo: null });
+
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([]);
+    });
+
+    it('emits no warning for valid securities info', async () => {
+      const msgs = await runScrape(null, null, { securitiesInfo: SECURITIES_INFO });
+
+      expect(ofType(msgs, 'task-account-warning')).toEqual([]);
+      expect(ofType(msgs, 'task-account-txns-done')).toHaveLength(1);
+    });
+  });
+
+  describe('Securities transactions', () => {
+    const options = STUB_VAULT.poalimAccounts[0]!.options as Record<string, unknown>;
+    beforeEach(() => {
+      options['fetchSecurities'] = true;
+    });
+    afterEach(() => {
+      delete options['fetchSecurities'];
+    });
+
+    const ofType = (msgs: unknown[], type: string) =>
+      msgs.filter(
+        (m: unknown) =>
+          (m as Record<string, unknown>)['type'] === type &&
+          (m as Record<string, unknown>)['txnType'] === 'securitiesTransactions',
+      ) as Array<Record<string, unknown>>;
+
+    it('ends the step, after its warning, when the executions were skipped', async () => {
+      const skipped =
+        'Poalim securities transactions could not be fetched for account 600-123456 and were not uploaded: mytrade did not start';
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null, {
+        securitiesTransactions: null,
+        securitiesTransactionsWarning: skipped,
+      });
+
+      const warnings = ofType(msgs, 'task-account-warning');
+      const done = ofType(msgs, 'task-account-txns-done');
+      expect(warnings).toEqual([expect.objectContaining({ message: skipped })]);
+      expect(done).toEqual([expect.objectContaining({ inserted: 0, skipped: 0 })]);
+      expect(msgs.indexOf(warnings[0])).toBeLessThan(msgs.indexOf(done[0]));
+      // The bank transactions still upload.
+      expect(capturedIlsPayload?.transactions).toHaveLength(1);
+    });
+
+    it('ends the step with no warning when there was nothing in the range', async () => {
+      const msgs = await runScrape(null, null, { securitiesTransactions: null });
+
+      expect(ofType(msgs, 'task-account-warning')).toEqual([]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
+    });
+
+    it('has no step for an account that does not fetch securities', async () => {
+      delete options['fetchSecurities'];
+      const msgs = await runScrape(null, null, { securitiesTransactions: null });
+
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([]);
     });
   });
 });
