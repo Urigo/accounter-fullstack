@@ -1,0 +1,271 @@
+import { useState, type ReactElement } from 'react';
+import { format } from 'date-fns';
+import { RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useQuery } from 'urql';
+import { Badge } from '@/components/ui/badge.js';
+import { Button } from '@/components/ui/button.js';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { Label } from '@/components/ui/label.js';
+import { Switch } from '@/components/ui/switch.js';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table.js';
+import { EmailIngestionLogDocument, type EmailIngestionLogQuery } from '@/gql/graphql.js';
+import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
+import { ROUTES } from '@/router/routes.js';
+import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
+import {
+  describeEmailLogEntry,
+  isEmailLogProblem,
+  type EmailLogOutcome,
+} from './email-log-reason.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query EmailIngestionLog(
+    $businessId: UUID!
+    $filter: EmailIngestionLogFilter
+    $limit: Int
+    $offset: Int
+  ) {
+    emailIngestionLog(businessId: $businessId, filter: $filter, limit: $limit, offset: $offset) {
+      totalCount
+      items {
+        id
+        correlationId
+        receivedAt
+        fromAddress
+        fromName
+        subject
+        outcome
+        reasonCode
+        documentCount
+        chargeId
+        business {
+          id
+          name
+        }
+        treatment {
+          skipped
+          unreadable
+          attachments {
+            kept
+            dropped
+            droppedTypes
+            skipped
+            skippedTypes
+          }
+          body
+          internalLinks {
+            pattern
+            status
+            httpStatus
+            documents
+          }
+          stripe {
+            invoicesFound
+            added
+            failed
+          }
+        }
+      }
+    }
+  }
+`;
+
+const PAGE_SIZE = 25;
+
+type LogEntry = EmailIngestionLogQuery['emailIngestionLog']['items'][number];
+
+const OUTCOME_BADGE: Record<
+  EmailLogOutcome,
+  {
+    label: string;
+    variant: 'default' | 'secondary' | 'destructive' | 'outline';
+    className?: string;
+  }
+> = {
+  INSERTED: {
+    label: 'Charge created',
+    variant: 'secondary',
+    className: 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-50',
+  },
+  DUPLICATE: { label: 'Duplicate', variant: 'outline' },
+  IGNORED: { label: 'Skipped', variant: 'outline' },
+  QUARANTINED: { label: 'Not processed', variant: 'destructive' },
+  REJECTED: { label: 'Rejected', variant: 'destructive' },
+};
+
+function OutcomeBadge({ entry }: { entry: LogEntry }): ReactElement {
+  if (entry.reasonCode === 'SERVER_ERROR') {
+    return <Badge variant="destructive">Failed</Badge>;
+  }
+  if (!entry.outcome) {
+    return isEmailLogProblem(entry) ? (
+      <Badge variant="destructive">Stuck</Badge>
+    ) : (
+      <Badge variant="outline">Processing</Badge>
+    );
+  }
+  const badge = OUTCOME_BADGE[entry.outcome];
+  return (
+    <Badge variant={badge.variant} className={badge.className}>
+      {badge.label}
+    </Badge>
+  );
+}
+
+/**
+ * What happened to each email sent to the business's ingest address: whether it became a charge
+ * and, when it did not, why. Kept for 180 days.
+ */
+export function EmailLogCard({ businessId }: { businessId: string }): ReactElement {
+  const [problemsOnly, setProblemsOnly] = useState(false);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+
+  const [{ data, fetching, error }, refetch] = useQuery({
+    query: EmailIngestionLogDocument,
+    variables: { businessId, filter: { problemsOnly }, limit, offset: 0 },
+  });
+  useQueryErrorToast(error, 'email log');
+
+  const items = data?.emailIngestionLog.items ?? [];
+  const totalCount = data?.emailIngestionLog.totalCount ?? 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Emails</CardTitle>
+        <CardDescription>
+          What happened to each email sent to this business&apos;s ingest address in the last 180
+          days: whether it became a charge and, when it did not, why.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Switch
+              id="email-log-problems-only"
+              checked={problemsOnly}
+              onCheckedChange={checked => {
+                setProblemsOnly(checked);
+                setLimit(PAGE_SIZE);
+              }}
+            />
+            <Label htmlFor="email-log-problems-only">Problems only</Label>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Refresh the email log"
+            onClick={() => refetch({ requestPolicy: 'network-only' })}
+          >
+            <RefreshCw className="size-4" />
+          </Button>
+        </div>
+
+        {fetching && !data ? (
+          <div className="flex justify-center p-4">
+            <AccounterBarSpinner />
+          </div>
+        ) : items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {problemsOnly ? 'No problems with recent emails.' : 'No emails received yet.'}
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="whitespace-nowrap">Received</TableHead>
+                <TableHead>From</TableHead>
+                <TableHead>Subject</TableHead>
+                <TableHead>Outcome</TableHead>
+                <TableHead>What happened</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map(entry => (
+                <TableRow key={entry.id}>
+                  <TableCell className="whitespace-nowrap text-sm">
+                    <div>{format(new Date(entry.receivedAt), 'dd/MM/yyyy')}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {format(new Date(entry.receivedAt), 'HH:mm')}
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-w-40 text-sm">
+                    <div className="truncate" title={entry.fromAddress ?? undefined}>
+                      {entry.fromName ?? entry.fromAddress ?? '—'}
+                    </div>
+                    {entry.fromName && entry.fromAddress ? (
+                      <div className="truncate text-xs text-muted-foreground">
+                        {entry.fromAddress}
+                      </div>
+                    ) : null}
+                    {entry.business ? (
+                      <div className="truncate text-xs text-muted-foreground">
+                        Recognised as{' '}
+                        <Link
+                          to={ROUTES.BUSINESSES.DETAIL(entry.business.id)}
+                          className="text-primary underline-offset-4 hover:underline"
+                          title="The supplier whose email settings were used"
+                        >
+                          {entry.business.name}
+                        </Link>
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="max-w-56 min-w-32 text-sm whitespace-normal">
+                    <div
+                      className="line-clamp-2 wrap-anywhere"
+                      dir="auto"
+                      title={entry.subject ?? undefined}
+                    >
+                      {entry.subject ?? '—'}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col items-start gap-1">
+                      <OutcomeBadge entry={entry} />
+                      {entry.chargeId ? (
+                        <Link
+                          to={ROUTES.CHARGES.DETAIL(entry.chargeId)}
+                          className="text-xs text-primary underline-offset-4 hover:underline"
+                        >
+                          Open charge
+                        </Link>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell
+                    className="min-w-40 text-sm whitespace-normal wrap-anywhere"
+                    title={entry.correlationId ? `Reference: ${entry.correlationId}` : undefined}
+                  >
+                    {describeEmailLogEntry(entry)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+
+        {items.length < totalCount ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={fetching}
+            onClick={() => setLimit(current => current + PAGE_SIZE)}
+          >
+            Show more ({totalCount - items.length} older)
+          </Button>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
