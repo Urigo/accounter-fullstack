@@ -143,7 +143,7 @@ describe('EmailIngestionLogWriterProvider.recordIngest', () => {
     );
     expect(calls[0].params).toContainEqual({
       body: 'RENDERED',
-      attachments: { kept: 1, dropped: 0, droppedTypes: null },
+      attachments: { kept: 1, dropped: 0, droppedTypes: null, skippedTypes: null },
       internalLinks: null,
     });
   });
@@ -246,5 +246,21 @@ describe('parseEmailTreatmentSummary', () => {
   it('returns null for missing or malformed input', () => {
     expect(parseEmailTreatmentSummary(null)).toBeNull();
     expect(parseEmailTreatmentSummary({ attachments: { kept: -1, dropped: 0 } })).toBeNull();
+    expect(parseEmailTreatmentSummary({ unreadable: 'SOMETHING_ELSE' })).toBeNull();
+  });
+
+  it('keeps why an email was unreadable and the attachments skipped before treatment', () => {
+    const parsed = parseEmailTreatmentSummary({
+      unreadable: 'OVERSIZE_MESSAGE',
+      attachments: { kept: 0, dropped: 0, skipped: 2, skippedTypes: ['xlsx', 'text/calendar'] },
+    });
+    expect(parsed?.unreadable).toBe('OVERSIZE_MESSAGE');
+    expect(parsed?.attachments).toMatchObject({ skipped: 2, skippedTypes: ['xlsx', 'text/calendar'] });
+  });
+
+  it('accepts a summary from a gateway that does not report skipped attachments', () => {
+    const parsed = parseEmailTreatmentSummary({ attachments: { kept: 1, dropped: 0 } });
+    expect(parsed?.attachments).toMatchObject({ kept: 1, skippedTypes: null });
+    expect(parsed?.unreadable).toBeUndefined();
   });
 });

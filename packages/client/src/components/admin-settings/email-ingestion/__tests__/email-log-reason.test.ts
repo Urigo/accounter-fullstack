@@ -43,6 +43,66 @@ describe('describeEmailLogEntry', () => {
     );
   });
 
+  it('names attachments that were not a PDF or an image instead of saying there were none', () => {
+    const quarantined = {
+      receivedAt: OLD,
+      outcome: 'QUARANTINED' as const,
+      reasonCode: 'NO_DOCUMENTS',
+      documentCount: 0,
+    };
+    expect(
+      describeEmailLogEntry(
+        {
+          ...quarantined,
+          treatment: {
+            attachments: { kept: 0, dropped: 0, skipped: 1, skippedTypes: ['xlsx'] },
+            body: 'NOT_REQUESTED',
+          },
+        },
+        NOW,
+      ),
+    ).toBe(
+      'No documents found: 1 attachment was not a PDF or an image (xlsx), so Accounter does not read it; ' +
+        "the supplier's settings do not keep the email body.",
+    );
+    expect(
+      describeEmailLogEntry(
+        {
+          ...quarantined,
+          treatment: {
+            attachments: {
+              kept: 0,
+              dropped: 1,
+              droppedTypes: ['image/png'],
+              skipped: 2,
+              skippedTypes: ['docx', 'xlsx'],
+            },
+          },
+        },
+        NOW,
+      ),
+    ).toBe(
+      "No documents found: 1 attachment was of a type this supplier's settings do not keep (image/png); " +
+        '2 attachments were not a PDF or an image (docx, xlsx), so Accounter does not read them.',
+    );
+  });
+
+  it('says when the email itself could not be read', () => {
+    const unreadable = (reason: 'PARSE_ERROR' | 'OVERSIZE_MESSAGE') =>
+      describeEmailLogEntry(
+        {
+          receivedAt: OLD,
+          outcome: 'QUARANTINED',
+          reasonCode: 'NO_DOCUMENTS',
+          documentCount: 0,
+          treatment: { unreadable: reason, attachments: { kept: 0, dropped: 0 }, body: 'EMPTY' },
+        },
+        NOW,
+      );
+    expect(unreadable('OVERSIZE_MESSAGE')).toMatch(/^This email is too large to process/);
+    expect(unreadable('PARSE_ERROR')).toMatch(/^This email could not be read: it is malformed/);
+  });
+
   it('falls back to a generic sentence without a treatment summary', () => {
     expect(
       describeEmailLogEntry(
