@@ -92,6 +92,11 @@ describe('HapoalimMarketHistoryStrictSchema', () => {
     ).toEqual(['History.Entry[0].NewField: unrecognized key']);
   });
 
+  it('accepts an entry without an average price, which the bank leaves out of some entries', () => {
+    const { AvgRate: _dropped, ...withoutAverage } = entry('2026-01-05T00:00:00+02:00', 100);
+    expect(strictLines(response({ Entry: [withoutAverage] }))).toEqual([]);
+  });
+
   it('rejects an entry missing a price', () => {
     const { OrgLockRate: _dropped, ...withoutClose } = entry('2026-01-05T00:00:00+02:00', 100);
     expect(strictLines(response({ Entry: [withoutClose] }))).toEqual([
@@ -175,6 +180,29 @@ describe('HapoalimMarketHistoryCoreSchema', () => {
     expect(HapoalimMarketHistoryCoreSchema.safeParse(raw).success).toBe(false);
     expect(strictLines(raw)).toEqual([`History.Entry[0].Date: ${date} is not a calendar date`]);
   });
+
+  it.each([
+    ['0001-01-01T00:00:00+02:00', '0001-01-01T00:00:00+02:00'],
+    ['0001-01-01', '0001-01-01T00:00:00+02:00'],
+  ])('rejects the bank\'s "no date" %s as an entry date, in both tiers', (coreDate, strictDate) => {
+    expect(
+      HapoalimMarketHistoryCoreSchema.safeParse(response({ Entry: [entry(coreDate, 100)] })).success,
+    ).toBe(false);
+    expect(strictLines(response({ Entry: [entry(strictDate, 100)] }))).toEqual([
+      `History.Entry[0].Date: ${strictDate} is the bank's "no date", where a date is required`,
+    ]);
+  });
+
+  it.each([['1899-12-31'], ['3000-01-01']])(
+    'rejects the entry date %s, outside the years 1900-2999, in both tiers',
+    date => {
+      const raw = response({ Entry: [entry(`${date}T00:00:00+02:00`, 100)] });
+      expect(HapoalimMarketHistoryCoreSchema.safeParse(raw).success).toBe(false);
+      expect(strictLines(raw)).toEqual([
+        `History.Entry[0].Date: ${date} is outside the years 1900-2999`,
+      ]);
+    },
+  );
 
   it('accepts 29 February in a leap year', () => {
     const raw = response({ Entry: [entry('2024-02-29T00:00:00+02:00', 100)] });

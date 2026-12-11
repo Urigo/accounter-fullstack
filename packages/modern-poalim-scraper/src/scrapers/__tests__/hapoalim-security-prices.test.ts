@@ -362,15 +362,55 @@ describe('fetchSecurityPrices', () => {
       expect(only).toMatchObject({ isValid: true, errors: null });
     });
 
-    it('marks entries outside the range invalid, naming their dates and keeping the data', async () => {
-      const entries = [entry('2025-12-31', 100), entry('2026-01-05', 100), entry('2026-01-09', 100)];
+    it('accepts one entry before the range: the latest close before it', async () => {
+      const entries = [entry('2025-12-29', 100), entry('2026-01-05', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: true, errors: null });
+      expect(only?.data?.History.Entry).toHaveLength(2);
+    });
+
+    it('accepts the prior close together with an entry on the first day of the range', async () => {
+      const entries = [entry('2025-12-31', 100), entry('2026-01-01', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: true, errors: null });
+    });
+
+    it('marks two entries before the range invalid, naming both and keeping the data', async () => {
+      const entries = [entry('2025-12-30', 100), entry('2025-12-31', 100), entry('2026-01-05', 100)];
 
       const [only] = (await run(entries)).history;
 
       expect(only).toMatchObject({ isValid: false });
       expect(only?.data?.History.Entry).toHaveLength(3);
       expect(only?.errors).toEqual([
-        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2025-12-31, 2026-01-09.`,
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2025-12-30, 2025-12-31.`,
+      ]);
+    });
+
+    it('marks an entry after the range invalid, even with no entry before it', async () => {
+      const entries = [entry('2026-01-05', 100), entry('2026-01-09', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: false });
+      expect(only?.data?.History.Entry).toHaveLength(2);
+      expect(only?.errors).toEqual([
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2026-01-09.`,
+      ]);
+    });
+
+    it('names only the entry after the range when the one before is the expected prior close', async () => {
+      const entries = [entry('2025-12-31', 100), entry('2026-01-05', 100), entry('2026-01-09', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: false });
+      expect(only?.errors).toEqual([
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2026-01-09.`,
       ]);
     });
 
@@ -396,12 +436,13 @@ describe('fetchSecurityPrices', () => {
         { ...entry('2025-12-31', 100), NewField: 1 },
         entry('2026-01-05', 100),
         entry('2026-01-05', 100),
+        entry('2026-01-09', 100),
       ];
 
       const [only] = (await run(entries)).history;
 
       expect(only?.errors).toEqual([
-        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2025-12-31; more than one entry for dates 2026-01-05.`,
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2026-01-09; more than one entry for dates 2026-01-05.`,
         'History.Entry[0].NewField: unrecognized key',
       ]);
     });
@@ -508,6 +549,25 @@ describe('fetchSecurityPrices', () => {
     ]);
   });
 
+  describe('history dates', () => {
+    it('drops a history whose only entry before the range has the bank\'s "no date"', async () => {
+      // The bank's "no date" counts only in the table's LastKnownRateDate: as an entry date it
+      // must not pass as the prior close.
+      const entries = [
+        { ...entry('2026-01-05', 100), Date: '0001-01-01T00:00:00+02:00' },
+        entry('2026-01-05', 100),
+      ];
+      const { run } = setup({ fetchHistory: async ({ key }) => history(key, entries) });
+
+      const [only] = (await run([{ key: KEY_A, fromDate: from }])).history;
+
+      expect(only).toMatchObject({ data: null, isValid: false });
+      expect(only?.errors).toContain(
+        'History.Entry[0].Date: 0001-01-01T00:00:00+02:00 is the bank\'s "no date", where a date is required',
+      );
+    });
+  });
+
   describe('table batch completeness', () => {
     const KEY_C = '99000003';
     const targets = [
@@ -591,7 +651,7 @@ describe('fetchSecurityPrices', () => {
       });
     });
 
-    it('marks a batch with more than one row for a key invalid, naming it', async () => {
+    it('marks a batch with more than one row for a key invalid, naming it and taking out its rows', async () => {
       const repeated = page([KEY_A, KEY_B, KEY_B]);
       const { run } = setup({ fetchTable: async () => repeated });
 
@@ -599,7 +659,7 @@ describe('fetchSecurityPrices', () => {
 
       expect(batch).toEqual({
         keys: [KEY_A, KEY_B],
-        data: repeated,
+        data: { Table: { ...repeated.Table, Security: [repeated.Table.Security[0]] } },
         isValid: false,
         errors: [`Poalim mytrade latest prices for keys ${KEY_A}..${KEY_B}: more than one row for keys ${KEY_B}.`],
       });
@@ -622,30 +682,116 @@ describe('fetchSecurityPrices', () => {
       });
     });
 
-    it('drops the data of a batch whose price has the wrong type, and carries on', async () => {
-      const { run } = setup(
-        {
-          fetchTable: async keys => {
-            const body = page(keys);
-            if (keys[0] === KEY_A) {
-              body.Table.Security = [{ '-Key': KEY_A, LastKnownRate: '100', CurrencyDivider: 1 }] as never;
-            }
-            return body;
-          },
+    it('drops only the row whose price has the wrong type, and keeps the rest of the batch', async () => {
+      const { run } = setup({
+        fetchTable: async keys => {
+          const body = page(keys);
+          body.Table.Security[0] = { '-Key': KEY_A, LastKnownRate: '100', CurrencyDivider: 1 } as never;
+          return body;
         },
-        { batchSize: 1 },
-      );
+      });
 
       const result = await run(targets);
 
-      expect(result.table[0]).toEqual({
-        keys: [KEY_A],
-        data: null,
+      expect(result.table).toHaveLength(1);
+      expect(result.table[0]).toMatchObject({
+        keys: [KEY_A, KEY_B],
         isValid: false,
-        errors: ['Table.Security[0].LastKnownRate: Invalid input: expected number, received string'],
+        errors: [
+          `Poalim mytrade latest prices for keys ${KEY_A}..${KEY_B}: no row for keys ${KEY_A}.`,
+          'Table.Security[0].LastKnownRate: Invalid input: expected number, received string',
+        ],
       });
-      expect(result.table[1]).toMatchObject({ keys: [KEY_B], isValid: true, errors: null });
-      expect(result.table[1]?.data?.Table.Security).toHaveLength(1);
+      expect(result.table[0]?.data?.Table.Security.map(row => row['-Key'])).toEqual([KEY_B]);
+    });
+
+    it('takes out every row of a key sent twice, even when the core dropped one of them', async () => {
+      // The second row of A is unreadable (a price of the wrong type) and has another divider and
+      // currency: had it been dropped quietly, A's first row would have looked certain.
+      const KEY_D = '99000004';
+      const body = {
+        Table: {
+          '-AsOfDate': '2026-01-08T13:52:00+02:00',
+          '-Total': 4,
+          Security: [
+            { '-Key': KEY_A, LastKnownRate: 100, CurrencyDivider: 1, CurrencyCode: 'USD' },
+            { '-Key': KEY_A, LastKnownRate: '5', CurrencyDivider: 100, CurrencyCode: 'ILS' },
+            { '-Key': KEY_C, LastKnownRate: 100, CurrencyDivider: 1, CurrencyCode: 'USD' },
+            { '-Key': KEY_D, LastKnownRate: 100, CurrencyDivider: 1, CurrencyCode: 'USD' },
+          ],
+        },
+      };
+      const { run } = setup({ fetchTable: async () => body });
+
+      const [batch] = (
+        await run([
+          { key: KEY_A, fromDate: from },
+          { key: KEY_C, fromDate: from },
+          { key: KEY_D, fromDate: from },
+        ])
+      ).table;
+
+      expect(batch).toMatchObject({ isValid: false });
+      expect(batch?.errors).toEqual([
+        `Poalim mytrade latest prices for keys ${KEY_A}..${KEY_D}: more than one row for keys ${KEY_A}.`,
+        'Table.Security[1].LastKnownRate: Invalid input: expected number, received string',
+      ]);
+      expect(batch?.data?.Table.Security.map(row => row['-Key'])).toEqual([KEY_C, KEY_D]);
+    });
+
+    it('drops the whole batch when a row has no readable -Key', async () => {
+      const { run } = setup({
+        fetchTable: async keys => {
+          const body = page(keys);
+          body.Table.Security[1] = { ...body.Table.Security[1], '-Key': 99_000_002 } as never;
+          return body;
+        },
+      });
+
+      const [batch] = (await run(targets)).table;
+
+      expect(batch).toMatchObject({ data: null, isValid: false });
+      expect(batch?.errors?.[0]).toBe(
+        `Poalim mytrade latest prices for keys ${KEY_A}..${KEY_B}: a row has no readable -Key, so no row of the batch is used.`,
+      );
+    });
+
+    it('names a key not asked for even when its row was dropped', async () => {
+      const { run } = setup({
+        fetchTable: async keys => {
+          const body = page([...keys, KEY_C]);
+          body.Table.Security[2] = { '-Key': KEY_C, LastKnownRate: '100', CurrencyDivider: 1 } as never;
+          return body;
+        },
+      });
+
+      const [batch] = (await run(targets)).table;
+
+      expect(batch?.errors?.[0]).toBe(
+        `Poalim mytrade latest prices for keys ${KEY_A}..${KEY_B}: rows for keys not asked for: ${KEY_C}.`,
+      );
+      expect(batch?.data?.Table.Security.map(row => row['-Key'])).toEqual([KEY_A, KEY_B]);
+    });
+
+    it("keeps a batch whose row has the bank's no-date value, as a row with no latest price", async () => {
+      const { run } = setup({
+        fetchTable: async keys => {
+          const body = page(keys);
+          body.Table.Security[0] = {
+            ...body.Table.Security[0],
+            LastKnownRateDate: '0001-01-01T00:00:00.0000000',
+          } as never;
+          return body;
+        },
+      });
+
+      const result = await run(targets);
+
+      expect(result.table[0]).toMatchObject({ isValid: true, errors: null });
+      expect(result.table[0]?.data?.Table.Security[0]).toMatchObject({
+        '-Key': KEY_A,
+        LastKnownRateDate: null,
+      });
     });
 
     it('lists the batch problems, then the strict issues', async () => {

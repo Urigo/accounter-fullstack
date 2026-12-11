@@ -17,22 +17,84 @@ export function xmlJsonList<T extends z.ZodType>(item: T) {
   return z.preprocess(toXmlList, z.array(item));
 }
 
-/** Whether a string starts with a `YYYY-MM-DD` that is a real calendar day (no `2024-13-45`). */
-function isCalendarDay(value: string): boolean {
+/**
+ * `xmlJsonList` for a core schema whose rows stand on their own: a row that `item` cannot read is
+ * dropped and the others are kept, so one odd row does not cost the whole list. The strict tier
+ * still reports that row. Only for lists where a missing row is noticed and harmless (a latest
+ * prices batch, checked against the keys it asked for), never where a missing row would read as
+ * data (a holding no longer held, a day with no price).
+ */
+export function xmlJsonListOfReadable<T extends z.ZodType>(item: T) {
+  return z.preprocess(
+    value => toXmlList(value).filter(row => item.safeParse(row).success),
+    z.array(item),
+  );
+}
+
+/**
+ * Whether a string starts with a `YYYY-MM-DD` that is a real calendar day (no `2024-13-45`), in
+ * any year. `Date.UTC` reads years 0–99 as 1900–1999, so the year is set with `setUTCFullYear`,
+ * which takes it as given (`0001-01-01` is a calendar day). Whether the year is plausible is
+ * `isInDateWindow`'s question.
+ */
+export function isCalendarDay(value: string): boolean {
   const [year, month, day] = value.slice(0, 10).split('-').map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   return (
     date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   );
 }
 
-/** A string that matches `pattern` (else `formError`) and starts with a real calendar day. */
+/** The years a mytrade date may fall in. */
+export const MYTRADE_YEARS = { first: 1900, last: 2999 } as const;
+
+/**
+ * Whether a string's `YYYY` year is in `MYTRADE_YEARS`. 1900 is well before any exchange history
+ * read here. The server's `TimelessDate` refuses some dates after 2999 (the 29th to the 31st of a
+ * month), so an absurd date is refused here, as one row, rather than failing the whole price
+ * upload on the server.
+ */
+export function isInDateWindow(value: string): boolean {
+  const year = Number(value.slice(0, 4));
+  return year >= MYTRADE_YEARS.first && year <= MYTRADE_YEARS.last;
+}
+
+/**
+ * The bank's "no date": .NET's `DateTime.MinValue`, `0001-01-01T00:00:00.0000000`, which mytrade
+ * sends in a date field that has no value (seen on a latest price, Dec 2026, with no offset). It
+ * counts with or without the midnight time, a zero fraction and an offset; anything else is a
+ * malformed date and is still reported and refused.
+ *
+ * It is read as "no date" only in the market table's `LastKnownRateDate`. Every date schema here
+ * refuses it, with its own message, so in any other field it is reported and unreadable.
+ */
+export function isMytradeNoDate(value: unknown): boolean {
+  return (
+    typeof value === 'string' && /^0001-01-01(T00:00:00(\.0+)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value)
+  );
+}
+
+/**
+ * A string that matches `pattern` (else `formError`), is not the bank's "no date"
+ * (`isMytradeNoDate`), and starts with a real calendar day in `MYTRADE_YEARS`. Each check stops
+ * at the first that fails, so a value gets one message.
+ */
 function datedString(pattern: RegExp, formError: (input: string) => string) {
   return z
     .string()
     .regex(pattern, { error: issue => formError(String(issue.input)), abort: true })
+    .refine(value => !isMytradeNoDate(value), {
+      error: issue => `${String(issue.input)} is the bank's "no date", where a date is required`,
+      abort: true,
+    })
     .refine(isCalendarDay, {
       error: issue => `${String(issue.input).slice(0, 10)} is not a calendar date`,
+      abort: true,
+    })
+    .refine(isInDateWindow, {
+      error: issue =>
+        `${String(issue.input).slice(0, 10)} is outside the years ${MYTRADE_YEARS.first}-${MYTRADE_YEARS.last}`,
     });
 }
 

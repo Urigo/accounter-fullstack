@@ -40,7 +40,7 @@ export type HistoryRangeStats = {
   startOnFromDate: number;
   /** First entry later than `fromDate` (a non-trading day, or a late start). */
   startLater: number;
-  /** Entries dated before `fromDate`, dropped: see the TODO in `planSecurityPriceUpload`. */
+  /** Entries dated before `fromDate`, dropped: normally the one prior close the bank adds. */
   entriesBeforeFrom: number;
   /** Entries dated after `toDate`, dropped. */
   entriesAfterTo: number;
@@ -104,8 +104,14 @@ function issueWarnings(lines: string[]): string[] {
  *   (`OrgLockRate`) is null or not positive, and keeps one close per (key, date): identical closes
  *   collapse, and a date with two different closes is dropped. Dates left with no usable close are
  *   counted, in the warnings and per key in `unusableDates`;
- * - a table batch uses only rows of keys it asked for, and skips a key with more than one row;
- *   a key is reported once, for an unreadable batch or a repeated row before a missing divider;
+ * - a table batch uses only rows of keys it asked for, and skips a key with more than one row,
+ *   counting a row another batch returned for it unasked (rows of keys nobody asked for are
+ *   ignored);
+ *   a readable batch's key with no row (the scraper drops an unreadable row, and every row of a
+ *   key it got twice) is reported whether or not it has a history: without a row it has no
+ *   divider, and no LAST_KNOWN. Among the latest-prices lines a key is reported once: for an
+ *   unreadable batch, a repeated row, no row, or a latest price with no date, before a missing
+ *   divider (it may also be on the unreadable-history line, or, on an apply, the caller's own);
  * - a key's prices go up only with its currency divider from the table, 1 or 100, and its currency
  *   code. A missing divider reads as 1 on the server, which would store a price quoted in agorot or
  *   cents 100 times too high; a missing currency code would overwrite the stored one with null
@@ -113,7 +119,9 @@ function issueWarnings(lines: string[]): string[] {
  * - `LAST_KNOWN` (with `includeLastKnown`): for a key whose history was readable and had no entry
  *   in the range, the table's last known price, dated by its `LastKnownRateDate`. Bonds and
  *   non-traded funds never have a history. A traded security bought today (an empty range) gets
- *   one too; its close replaces it on a later scrape, never the other way round.
+ *   one too; its close replaces it on a later scrape, never the other way round. A last known
+ *   price with no date (the scraper reads the bank's "no date" as null) is reported, NOT
+ *   uploaded; a row with no price is not reported.
  *
  * The warnings give counts, never keys or prices; the issue lines are the scraper's own.
  */
@@ -137,9 +145,13 @@ export function planSecurityPriceUpload(
 
   // ── Latest prices, currency and divider, from the table batches ──
   const tableRows = new Map<string, TableInfo[]>();
-  /** Keys already reported: in an unreadable batch, or listed twice. */
+  /** Keys already on a latest-prices line: unreadable batch, listed twice, no row, no date. */
   const reportedKeys = new Set<string>();
   let unreadableBatches = 0;
+  // Every key some batch asked for. A row for one of them in a batch that did not ask for it makes
+  // the key repeated: two batches may disagree on its divider, and neither can be trusted.
+  const targetKeys = new Set(result.table.flatMap(batch => batch.keys));
+  const strayKeys = new Set<string>();
   for (const batch of result.table) {
     if (batch.isValid === false && batch.errors?.length) {
       issueLines.push(...batch.errors.map(line => `Latest prices: ${line}`));
@@ -152,7 +164,10 @@ export function planSecurityPriceUpload(
     const asked = new Set(batch.keys);
     for (const row of batch.data.Table.Security) {
       const key = row['-Key'];
-      if (!asked.has(key)) continue;
+      if (!asked.has(key)) {
+        if (targetKeys.has(key)) strayKeys.add(key);
+        continue;
+      }
       const rows = tableRows.get(key) ?? [];
       rows.push({
         currencyCode: row.CurrencyCode ?? null,
@@ -165,19 +180,30 @@ export function planSecurityPriceUpload(
   }
   const table = new Map<string, TableInfo>();
   let repeatedTableKeys = 0;
-  for (const [key, rows] of tableRows) {
-    if (rows.length > 1) {
-      repeatedTableKeys++;
+  for (const key of new Set([...tableRows.keys(), ...strayKeys])) {
+    const rows = tableRows.get(key) ?? [];
+    if (rows.length > 1 || strayKeys.has(key)) {
+      if (!reportedKeys.has(key)) repeatedTableKeys++;
       reportedKeys.add(key);
     } else {
       table.set(key, rows[0]!);
     }
   }
+  // Keys a readable batch asked for and came back without a row (as the scraper hands them on).
+  const noRowKeys = new Set<string>();
+  for (const batch of result.table) {
+    if (!batch.data) continue;
+    for (const key of batch.keys) {
+      if (!tableRows.has(key) && !reportedKeys.has(key)) noRowKeys.add(key);
+    }
+  }
+  for (const key of noRowKeys) reportedKeys.add(key);
 
   // ── Daily closes, one history per key ──
   const prices: PoalimSecurityPriceInput[] = [];
   let unreadableHistories = 0;
   let noDivider = 0; // no divider of 1 or 100, or no currency code
+  let undatedLastKnownKeys = 0;
   let conflictingDates = 0;
   let noCloseDates = 0;
   for (const history of result.history) {
@@ -216,9 +242,9 @@ export function planSecurityPriceUpload(
         closes.set(date, null);
       }
     }
-    // TODO(first live run): check whether the bank's `fromDate` is inclusive, and whether a
-    // history ever starts the day before it. Such entries are dropped above and counted in
-    // `entriesBeforeFrom`, which the run logs; nothing is padded until a live run says so.
+    // The first live run (Dec 2026) showed that the bank adds the latest close before `fromDate`
+    // as one extra entry. Like any entry outside the range asked for, it is dropped above and
+    // counted in `entriesBeforeFrom`; nothing is padded.
     if (first === undefined) rangeStats.empty++;
     else if (first === from) rangeStats.startOnFromDate++;
     else rangeStats.startLater++;
@@ -246,21 +272,21 @@ export function planSecurityPriceUpload(
         source: 'HISTORY',
       });
     }
-    if (
-      options.includeLastKnown &&
-      inRange === 0 &&
-      info &&
-      isPrice(info.lastKnownRate) &&
-      info.lastKnownDate
-    ) {
-      rows.push({
-        securityKey: history.key,
-        date: info.lastKnownDate,
-        closePrice: info.lastKnownRate,
-        currencyCode: currencyCode ?? null,
-        currencyDivider: divider ?? null,
-        source: 'LAST_KNOWN',
-      });
+    if (options.includeLastKnown && inRange === 0 && info && isPrice(info.lastKnownRate)) {
+      if (info.lastKnownDate) {
+        rows.push({
+          securityKey: history.key,
+          date: info.lastKnownDate,
+          closePrice: info.lastKnownRate,
+          currencyCode: currencyCode ?? null,
+          currencyDivider: divider ?? null,
+          source: 'LAST_KNOWN',
+        });
+      } else if (!reportedKeys.has(history.key)) {
+        // A latest price the bank gave no date for (its "no date"): it cannot be stored by date.
+        undatedLastKnownKeys++;
+        reportedKeys.add(history.key);
+      }
     }
     // Dates in range whose every close was null or not positive.
     const noClose = inRangeDates.size - closes.size;
@@ -289,6 +315,18 @@ export function planSecurityPriceUpload(
   if (repeatedTableKeys > 0) {
     warnings.push(
       `The bank listed ${repeatedTableKeys} ${plural(repeatedTableKeys, 'security', 'securities')} more than once in its latest prices; ${plural(repeatedTableKeys, 'its', 'their')} prices were ${notDone}.`,
+    );
+  }
+  if (noRowKeys.size > 0) {
+    const count = noRowKeys.size;
+    warnings.push(
+      `${count} ${plural(count, 'security', 'securities')} had no single readable row in the bank's latest prices; ${plural(count, 'its', 'their')} prices were ${notDone}.`,
+    );
+  }
+  if (undatedLastKnownKeys > 0) {
+    const count = undatedLastKnownKeys;
+    warnings.push(
+      `${count} ${plural(count, 'security', 'securities')} had a latest price with no date from the bank; ${plural(count, 'it was', 'they were')} ${notDone}.`,
     );
   }
   if (noDivider > 0) {

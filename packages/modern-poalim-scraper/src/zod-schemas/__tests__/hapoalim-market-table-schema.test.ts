@@ -170,11 +170,13 @@ describe('HapoalimMarketTableCoreSchema', () => {
     expect(result.data?.Table.Security).toEqual([foreign, odd]);
   });
 
-  it('rejects a price of the wrong type', () => {
-    const result = HapoalimMarketTableCoreSchema.safeParse(
-      response([{ ...foreign, LastKnownRate: '100' }]),
-    );
-    expect(result.success).toBe(false);
+  it('drops a row with a price of the wrong type, and keeps the rest of the batch', () => {
+    const raw = response([{ ...foreign, LastKnownRate: '100' }, bond]);
+    const result = HapoalimMarketTableCoreSchema.safeParse(raw);
+    expect(result.success).toBe(true);
+    expect(result.data?.Table.Security).toEqual([bond]);
+    // The strict tier still says why.
+    expect(strictLines(raw)).toHaveLength(1);
   });
 
   it('lets a missing or odd -Total through, for the batch check to report', () => {
@@ -186,13 +188,62 @@ describe('HapoalimMarketTableCoreSchema', () => {
     ).toBe(true);
   });
 
-  it('rejects an impossible price date in both tiers', () => {
+  it('drops a row with an impossible price date, which the strict tier reports', () => {
     const raw = response([{ ...foreign, LastKnownRateDate: '2026-13-45T10:30:00+02:00' }]);
-    expect(HapoalimMarketTableCoreSchema.safeParse(raw).success).toBe(false);
+    expect(HapoalimMarketTableCoreSchema.safeParse(raw).data?.Table.Security).toEqual([]);
     expect(strictLines(raw)).toEqual([
       'Table.Security[0].LastKnownRateDate: 2026-13-45 is not a calendar date',
     ]);
   });
+
+  it.each([
+    '0001-01-01T00:00:00.0000000',
+    '0001-01-01T00:00:00',
+    '0001-01-01T00:00:00+02:00',
+    '0001-01-01',
+  ])("reads the bank's no-date value %s as no date, keeping the divider and currency", noDate => {
+    const raw = response([{ ...foreign, LastKnownRateDate: noDate }]);
+    expect(strictLines(raw)).toEqual([]);
+    const result = HapoalimMarketTableCoreSchema.safeParse(raw);
+    expect(result.data?.Table.Security[0]).toMatchObject({
+      LastKnownRateDate: null,
+      CurrencyDivider: 1,
+      CurrencyCode: 'USD',
+    });
+  });
+
+  it('still refuses a malformed date that is not the no-date value', () => {
+    expect(strictLines(response([{ ...foreign, LastKnownRateDate: '0002-01-01T00:00:00' }]))).toEqual([
+      'Table.Security[0].LastKnownRateDate: expected a timestamp like 2024-01-15T00:00:00+02:00, got 0002-01-01T00:00:00',
+    ]);
+    expect(strictLines(response([{ ...foreign, LastKnownRateDate: '00010101' }]))).toHaveLength(1);
+  });
+
+  it('refuses a year-1 value that is not exactly the no-date value, in both tiers', () => {
+    const raw = response([{ ...foreign, LastKnownRateDate: '0001-01-01Tgarbage' }]);
+    expect(strictLines(raw)).toEqual([
+      'Table.Security[0].LastKnownRateDate: expected a timestamp like 2024-01-15T00:00:00+02:00, got 0001-01-01Tgarbage',
+    ]);
+    expect(HapoalimMarketTableCoreSchema.safeParse(raw).data?.Table.Security).toEqual([]);
+  });
+
+  it.each([
+    ['0001-01-02T00:00:00+02:00', '0001-01-02'],
+    ['0000-12-31T22:00:00-02:00', '0000-12-31'],
+    ['1899-12-31T00:00:00+02:00', '1899-12-31'],
+    ['3000-01-01T00:00:00+02:00', '3000-01-01'],
+  ])(
+    'refuses the price date %s, outside the years 1900-2999, in both tiers',
+    (date, day) => {
+      const raw = response([{ ...foreign, LastKnownRateDate: date }, bond]);
+      expect(strictLines(raw)).toEqual([
+        `Table.Security[0].LastKnownRateDate: ${day} is outside the years 1900-2999`,
+      ]);
+      expect(
+        HapoalimMarketTableCoreSchema.safeParse(raw).data?.Table.Security.map(row => row['-Key']),
+      ).toEqual([bond['-Key']]);
+    },
+  );
 
   it('checks only the date part of a price date', () => {
     const ok = HapoalimMarketTableCoreSchema.safeParse(
@@ -201,7 +252,7 @@ describe('HapoalimMarketTableCoreSchema', () => {
     const bad = HapoalimMarketTableCoreSchema.safeParse(
       response([{ ...foreign, LastKnownRateDate: '08/01/2026' }]),
     );
-    expect(ok.success).toBe(true);
-    expect(bad.success).toBe(false);
+    expect(ok.data?.Table.Security).toHaveLength(1);
+    expect(bad.data?.Table.Security).toEqual([]);
   });
 });

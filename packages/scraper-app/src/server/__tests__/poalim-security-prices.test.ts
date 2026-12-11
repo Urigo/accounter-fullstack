@@ -150,7 +150,8 @@ describe('planSecurityPriceUpload', () => {
     );
     expect(plan.prices).toEqual([]);
     expect(plan.warnings).toEqual([
-      expect.stringMatching(/^3 securities have no currency code, or no currency divider .* NOT uploaded/),
+      "1 security had no single readable row in the bank's latest prices; its prices were NOT uploaded.",
+      expect.stringMatching(/^2 securities have no currency code, or no currency divider .* NOT uploaded/),
     ]);
   });
 
@@ -257,6 +258,52 @@ describe('planSecurityPriceUpload', () => {
     expect(plan.warnings).toEqual(['1 date had no usable close (null or not positive) and was NOT uploaded.']);
   });
 
+  it('uploads the history of a row with no latest-price date, and gives it no LAST_KNOWN', () => {
+    // The scraper reads the bank's no-date value as null and keeps the row's currency and divider.
+    const noDate = { LastKnownRateDate: null };
+    const plan = planSecurityPriceUpload(
+      result(
+        [history('99000001', [{ date: '2026-11-04', close: 12 }])],
+        [table(['99000001'], [usd('99000001', noDate)])],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices).toEqual([
+      {
+        securityKey: '99000001',
+        date: '2026-11-04',
+        closePrice: 12,
+        currencyCode: 'USD',
+        currencyDivider: 1,
+        source: 'HISTORY',
+      },
+    ]);
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it('reports a latest price with no date, of a key with no history in range, as NOT uploaded', () => {
+    // Bonds: 99000006 has a latest price the bank gave no date for; 99000007 has no price at all.
+    const plan = planSecurityPriceUpload(
+      result(
+        [history('99000006', []), history('99000007', [])],
+        [
+          table(
+            ['99000006', '99000007'],
+            [
+              usd('99000006', { LastKnownRate: 77, LastKnownRateDate: null }),
+              usd('99000007', { LastKnownRate: null, LastKnownRateDate: null }),
+            ],
+          ),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices).toEqual([]);
+    expect(plan.warnings).toEqual([
+      '1 security had a latest price with no date from the bank; it was NOT uploaded.',
+    ]);
+  });
+
   it('gives no LAST_KNOWN when asked for history only, or when the history is unreadable', () => {
     const histories = [history('99000006', []), history('99000007', null)];
     const tables = [table(['99000006', '99000007'], [usd('99000006'), usd('99000007')])];
@@ -270,7 +317,61 @@ describe('planSecurityPriceUpload', () => {
     ]);
   });
 
-  it('uses only table rows of keys asked for, and skips a key listed twice', () => {
+  it('ignores rows of keys nobody asked for, and skips a key listed twice', () => {
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 13 }]),
+          history('99000003', [{ date: '2026-11-04', close: 14 }]),
+        ],
+        [
+          // 99000009 is no target: its rows are ignored.
+          table(['99000001'], [usd('99000001'), usd('99000009')]),
+          table(['99000002'], [usd('99000002')]),
+          table(['99000002', '99000003'], [usd('99000002'), usd('99000003'), usd('99000009')]),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000001', '99000003']);
+    expect(plan.warnings).toEqual([
+      'The bank listed 1 security more than once in its latest prices; its prices were NOT uploaded.',
+    ]);
+  });
+
+  it('skips a key that another batch returned a row for unasked, even with no row of its own', () => {
+    // 99000001's own batch says divider 1, 99000002's batch adds a row for it with divider 100.
+    // 99000003's own batch has no row for it, and 99000002's batch adds one: it is not used either.
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 13 }]),
+          history('99000003', [{ date: '2026-11-04', close: 14 }]),
+        ],
+        [
+          table(['99000001'], [usd('99000001')]),
+          table(
+            ['99000002'],
+            [
+              usd('99000002'),
+              usd('99000001', { CurrencyDivider: 100 }),
+              usd('99000003', { CurrencyDivider: 100 }),
+            ],
+          ),
+          table(['99000003'], []),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000002']);
+    expect(plan.warnings).toEqual([
+      'The bank listed 2 securities more than once in its latest prices; their prices were NOT uploaded.',
+    ]);
+  });
+
+  it('reports a key of an unreadable batch once, even when another batch returned a row for it', () => {
     const plan = planSecurityPriceUpload(
       result(
         [
@@ -278,17 +379,16 @@ describe('planSecurityPriceUpload', () => {
           history('99000002', [{ date: '2026-11-04', close: 13 }]),
         ],
         [
-          table(['99000001'], [usd('99000001'), usd('99000002')]),
-          table(['99000002'], [usd('99000002')]),
-          table(['99000001'], [usd('99000001')]),
+          table(['99000001'], null),
+          table(['99000002'], [usd('99000002'), usd('99000001', { CurrencyDivider: 100 })]),
         ],
       ),
       { includeLastKnown: true },
     );
     expect(plan.prices.map(p => p.securityKey)).toEqual(['99000002']);
-    expect(plan.warnings).toEqual(
-      expect.arrayContaining([expect.stringMatching(/listed 1 security more than once/)]),
-    );
+    expect(plan.warnings).toEqual([
+      '1 batch of latest prices could not be read; the securities in it have no currency divider and were NOT uploaded.',
+    ]);
   });
 
   it('reports a key of an unreadable batch, or listed twice, once, not again for its divider', () => {
@@ -309,6 +409,93 @@ describe('planSecurityPriceUpload', () => {
     expect(plan.prices.map(p => p.securityKey)).toEqual(['99000003']);
     expect(plan.warnings).toEqual([
       '1 batch of latest prices could not be read; the securities in it have no currency divider and were NOT uploaded.',
+      'The bank listed 1 security more than once in its latest prices; its prices were NOT uploaded.',
+    ]);
+  });
+
+  it('reports each key a readable batch has no row for once, with a history or without one', () => {
+    // As the scraper hands it on: it dropped 99000001's unreadable row. 99000006 is a bond with no
+    // history in range, which would have had a LAST_KNOWN.
+    const batch = table(['99000001', '99000002', '99000006'], [usd('99000002')], {
+      isValid: false,
+      errors: ['Poalim mytrade latest prices for keys 99000001..99000006: no row for keys 99000001, 99000006.'],
+    });
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 13 }]),
+          history('99000006', []),
+        ],
+        [batch],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000002']);
+    expect(plan.warnings).toEqual([
+      'Latest prices: Poalim mytrade latest prices for keys 99000001..99000006: no row for keys 99000001, 99000006.',
+      "2 securities had no single readable row in the bank's latest prices; their prices were NOT uploaded.",
+    ]);
+  });
+
+  it('reports a key the scraper took out for being sent twice on the no-row line, naming the reason', () => {
+    // A plain duplicate: both rows were readable, and the scraper took both out.
+    const batch = table(['99000001', '99000002'], [usd('99000002')], {
+      isValid: false,
+      errors: ['Poalim mytrade latest prices for keys 99000001..99000002: more than one row for keys 99000001.'],
+    });
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 13 }]),
+        ],
+        [batch],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000002']);
+    expect(plan.warnings).toEqual([
+      'Latest prices: Poalim mytrade latest prices for keys 99000001..99000002: more than one row for keys 99000001.',
+      "1 security had no single readable row in the bank's latest prices; its prices were NOT uploaded.",
+    ]);
+  });
+
+  it('reports a batch with a row of no readable key as unreadable, so none of its keys upload', () => {
+    // As the scraper hands it on: no data, and its check line.
+    const batch = table(['99000001', '99000002'], null, {
+      isValid: false,
+      errors: [
+        'Poalim mytrade latest prices for keys 99000001..99000002: a row has no readable -Key, so no row of the batch is used.',
+      ],
+    });
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', []),
+        ],
+        [batch],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices).toEqual([]);
+    expect(plan.warnings).toEqual([
+      'Latest prices: Poalim mytrade latest prices for keys 99000001..99000002: a row has no readable -Key, so no row of the batch is used.',
+      '1 batch of latest prices could not be read; the securities in it have no currency divider and were NOT uploaded.',
+    ]);
+  });
+
+  it('still skips a key listed twice when the scraper did not check the batch (validation off)', () => {
+    const plan = planSecurityPriceUpload(
+      result(
+        [history('99000001', [{ date: '2026-11-04', close: 12 }])],
+        [table(['99000001'], [usd('99000001'), usd('99000001', { CurrencyDivider: 100 })], { isValid: null })],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices).toEqual([]);
+    expect(plan.warnings).toEqual([
       'The bank listed 1 security more than once in its latest prices; its prices were NOT uploaded.',
     ]);
   });

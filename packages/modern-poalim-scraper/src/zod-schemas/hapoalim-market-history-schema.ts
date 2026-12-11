@@ -40,7 +40,8 @@ const PoalimMarketHistoryEntryStrictSchema = z.strictObject({
   DailyVolatility: z.number(),
   // The bank's own spelling.
   PeriodPrecentageChange: z.number(),
-  AvgRate: z.number(),
+  /** Unused (see above). The bank leaves it out of some entries (seen Dec 2026). */
+  AvgRate: z.number().optional(),
   Change: z.number(),
 });
 

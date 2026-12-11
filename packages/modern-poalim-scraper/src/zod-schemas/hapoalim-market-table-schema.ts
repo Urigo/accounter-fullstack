@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { mytradeDate, mytradeTimestamp, xmlJsonList } from './xml-json-list.js';
+import {
+  isMytradeNoDate,
+  mytradeDate,
+  mytradeTimestamp,
+  xmlJsonList,
+  xmlJsonListOfReadable,
+} from './xml-json-list.js';
 
 /**
  * The fields the scraper asks `market/table/page` for. The response carries exactly these (those
@@ -33,13 +39,20 @@ const PoalimMarketTableSecurityStrictSchema = z.strictObject({
    * only its date part, so intraday prices are used. An intraday time at a zero offset is reported
    * here, though: it may mean the bank switched to UTC, which could move a price's day. Open item:
    * tighten after the first live run.
+   *
+   * The bank's "no date" (`0001-01-01T00:00:00.0000000`, see `isMytradeNoDate`) is its observed
+   * way of saying the field has no value, not an API change: it passes, as if the field were
+   * absent. This is the only field where it does; every other date refuses it.
    */
-  LastKnownRateDate: mytradeTimestamp
-    .refine(value => !INTRADAY_AT_UTC.test(value), {
-      error: issue =>
-        `last known rate time is at UTC offset 0; if the bank switched to UTC the day may be off (got ${String(issue.input)})`,
-    })
-    .optional(),
+  LastKnownRateDate: z.preprocess(
+    value => (isMytradeNoDate(value) ? undefined : value),
+    mytradeTimestamp
+      .refine(value => !INTRADAY_AT_UTC.test(value), {
+        error: issue =>
+          `last known rate time is at UTC offset 0; if the bank switched to UTC the day may be off (got ${String(issue.input)})`,
+      })
+      .optional(),
+  ),
   /**
    * 1, or 100 when the price is quoted in hundredths of the currency (cents, pence, agorot) or in
    * percent of face value.
@@ -73,7 +86,11 @@ export const HapoalimMarketTableStrictSchema = z.strictObject({
 const PoalimMarketTableSecurityCoreSchema = z.looseObject({
   '-Key': z.string(),
   LastKnownRate: z.number().nullish(),
-  LastKnownRateDate: mytradeDate.nullish(),
+  /** The bank's "no date" (`isMytradeNoDate`) reads as null: the row has no latest price. */
+  LastKnownRateDate: z.preprocess(
+    value => (isMytradeNoDate(value) ? null : value),
+    mytradeDate.nullish(),
+  ),
   CurrencyDivider: z.number().nullish(),
   CurrencyCode: z.string().nullish(),
 });
@@ -86,7 +103,12 @@ export const HapoalimMarketTableCoreSchema = z.looseObject({
      * here: a missing or non-numeric count is a problem of the batch check, which keeps the data.
      */
     '-Total': z.unknown().optional(),
-    Security: xmlJsonList(PoalimMarketTableSecurityCoreSchema),
+    /**
+     * A row the core cannot read (a price of the wrong type, an impossible date) is dropped, and
+     * the rest of the batch is kept: the batch check then reports its key as having no row, and
+     * the strict tier reports why.
+     */
+    Security: xmlJsonListOfReadable(PoalimMarketTableSecurityCoreSchema),
   }),
 });
 
