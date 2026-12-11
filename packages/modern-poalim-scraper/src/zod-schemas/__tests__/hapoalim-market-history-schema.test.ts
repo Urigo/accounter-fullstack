@@ -92,6 +92,11 @@ describe('HapoalimMarketHistoryStrictSchema', () => {
     ).toEqual(['History.Entry[0].NewField: unrecognized key']);
   });
 
+  it('accepts an entry without an average price, which the bank leaves out of some entries', () => {
+    const { AvgRate: _dropped, ...withoutAverage } = entry('2026-01-05T00:00:00+02:00', 100);
+    expect(strictLines(response({ Entry: [withoutAverage] }))).toEqual([]);
+  });
+
   it('rejects an entry missing a price', () => {
     const { OrgLockRate: _dropped, ...withoutClose } = entry('2026-01-05T00:00:00+02:00', 100);
     expect(strictLines(response({ Entry: [withoutClose] }))).toEqual([
