@@ -5,7 +5,9 @@ import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import type { AccountTuple } from '../helpers/match-security-executions.helper.js';
 import {
+  accountTupleKey,
   filterExecutionsByAccount,
   ownedExecutionAccountKey,
   type OwnedAccountedExecution,
@@ -18,7 +20,11 @@ import { calculateSecurityPosition, isOpenPosition } from '../helpers/security-p
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../providers/security-execution-charges.provider.js';
-import type { ForeignSecuritiesModule, SecurityHoldingProto } from '../types.js';
+import type {
+  ForeignSecuritiesModule,
+  SecurityHoldingProto,
+  SecurityPositionWithIdProto,
+} from '../types.js';
 
 /**
  * Falls back to the schema default, which graphql-js applies for an omitted argument but not for
@@ -30,10 +36,12 @@ const DEFAULT_SECURITY_EXECUTIONS_LIMIT = 100;
 const positionAmount = (value: number | null, currency: string | null) =>
   value == null || currency == null ? null : formatFinancialAmount(value, currency);
 
-/** Narrows executions to the picked account, if any. */
-type ExecutionAccountFilter = <T extends OwnedAccountedExecution>(
-  executions: readonly T[],
-) => readonly T[];
+type AccountFilter = {
+  /** The executions of the account asked for; all of them when none is */
+  filter: <T extends OwnedAccountedExecution>(executions: readonly T[]) => readonly T[];
+  /** Whether an account is the one asked for; every account is when none is */
+  includesAccount: (account: AccountTuple) => boolean;
+};
 
 /**
  * Narrows executions to one financial account, or leaves them be when none is asked for. An
@@ -47,21 +55,25 @@ type ExecutionAccountFilter = <T extends OwnedAccountedExecution>(
 async function executionAccountFilter(
   injector: Injector,
   financialAccountId: string | null | undefined,
-): Promise<ExecutionAccountFilter> {
+): Promise<AccountFilter> {
   if (!financialAccountId) {
-    return executions => executions;
+    return { filter: executions => executions, includesAccount: () => true };
   }
   const tuple = (
     await injector.get(ForeignSecuritiesProvider).getAccountTuples([financialAccountId])
   ).get(financialAccountId);
   if (!tuple) {
-    return () => [];
+    return { filter: () => [], includesAccount: () => false };
   }
-  return executions =>
-    filterExecutionsByAccount(
-      executions.filter(execution => execution.owner_id === tuple.ownerId),
-      tuple,
-    );
+  const key = accountTupleKey(tuple);
+  return {
+    filter: executions =>
+      filterExecutionsByAccount(
+        executions.filter(execution => execution.owner_id === tuple.ownerId),
+        tuple,
+      ),
+    includesAccount: account => accountTupleKey(account) === key,
+  };
 }
 
 /**
@@ -123,8 +135,13 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
 
       const holdings: SecurityHoldingProto[] = [];
       for (const securityBusiness of securityBusinesses) {
-        const executions = byAccount(executionsByBusinessId.get(securityBusiness.id) ?? []);
-        const position = { id: securityBusiness.id, ...calculateSecurityPosition(executions) };
+        const executions = byAccount.filter(executionsByBusinessId.get(securityBusiness.id) ?? []);
+        const position: SecurityPositionWithIdProto = {
+          id: securityBusiness.id,
+          ...calculateSecurityPosition(executions),
+          executions,
+          includesAccount: byAccount.includesAccount,
+        };
 
         // Closed positions are the bulk of a long-lived portfolio, so the screen asks for them
         // explicitly. Across every account, a security with nothing ingested against it reads as
@@ -166,12 +183,17 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         ]);
       // Narrowed only after the pairing: the match is greedy over the security's whole history,
       // so an account's executions keep exactly the charges the unfiltered view gives them.
-      const executions = byAccount(allExecutions);
+      const executions = byAccount.filter(allExecutions);
 
       return {
         id: businessId,
         security: securityBusiness,
-        position: { id: businessId, ...calculateSecurityPosition(executions) },
+        position: {
+          id: businessId,
+          ...calculateSecurityPosition(executions),
+          executions,
+          includesAccount: byAccount.includesAccount,
+        },
         allExecutions,
         executions: executions.map(execution => ({
           id: execution.id,
