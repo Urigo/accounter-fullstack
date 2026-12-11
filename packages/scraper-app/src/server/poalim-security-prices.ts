@@ -104,7 +104,9 @@ function issueWarnings(lines: string[]): string[] {
  *   (`OrgLockRate`) is null or not positive, and keeps one close per (key, date): identical closes
  *   collapse, and a date with two different closes is dropped. Dates left with no usable close are
  *   counted, in the warnings and per key in `unusableDates`;
- * - a table batch uses only rows of keys it asked for, and skips a key with more than one row;
+ * - a table batch uses only rows of keys it asked for, and skips a key with more than one row,
+ *   counting a row another batch returned for it unasked (rows of keys nobody asked for are
+ *   ignored);
  *   a readable batch's key with no row (the scraper drops an unreadable row, and every row of a
  *   key it got twice) is reported whether or not it has a history: without a row it has no
  *   divider, and no LAST_KNOWN. Among the latest-prices lines a key is reported once: for an
@@ -146,6 +148,10 @@ export function planSecurityPriceUpload(
   /** Keys already on a latest-prices line: unreadable batch, listed twice, no row, no date. */
   const reportedKeys = new Set<string>();
   let unreadableBatches = 0;
+  // Every key some batch asked for. A row for one of them in a batch that did not ask for it makes
+  // the key repeated: two batches may disagree on its divider, and neither can be trusted.
+  const targetKeys = new Set(result.table.flatMap(batch => batch.keys));
+  const strayKeys = new Set<string>();
   for (const batch of result.table) {
     if (batch.isValid === false && batch.errors?.length) {
       issueLines.push(...batch.errors.map(line => `Latest prices: ${line}`));
@@ -158,7 +164,10 @@ export function planSecurityPriceUpload(
     const asked = new Set(batch.keys);
     for (const row of batch.data.Table.Security) {
       const key = row['-Key'];
-      if (!asked.has(key)) continue;
+      if (!asked.has(key)) {
+        if (targetKeys.has(key)) strayKeys.add(key);
+        continue;
+      }
       const rows = tableRows.get(key) ?? [];
       rows.push({
         currencyCode: row.CurrencyCode ?? null,
@@ -171,9 +180,10 @@ export function planSecurityPriceUpload(
   }
   const table = new Map<string, TableInfo>();
   let repeatedTableKeys = 0;
-  for (const [key, rows] of tableRows) {
-    if (rows.length > 1) {
-      repeatedTableKeys++;
+  for (const key of new Set([...tableRows.keys(), ...strayKeys])) {
+    const rows = tableRows.get(key) ?? [];
+    if (rows.length > 1 || strayKeys.has(key)) {
+      if (!reportedKeys.has(key)) repeatedTableKeys++;
       reportedKeys.add(key);
     } else {
       table.set(key, rows[0]!);

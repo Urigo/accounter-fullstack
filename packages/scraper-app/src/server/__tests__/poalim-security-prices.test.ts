@@ -317,25 +317,58 @@ describe('planSecurityPriceUpload', () => {
     ]);
   });
 
-  it('uses only table rows of keys asked for, and skips a key listed twice', () => {
+  it('ignores rows of keys nobody asked for, and skips a key listed twice', () => {
     const plan = planSecurityPriceUpload(
       result(
         [
           history('99000001', [{ date: '2026-11-04', close: 12 }]),
           history('99000002', [{ date: '2026-11-04', close: 13 }]),
+          history('99000003', [{ date: '2026-11-04', close: 14 }]),
         ],
         [
-          table(['99000001'], [usd('99000001'), usd('99000002')]),
+          // 99000009 is no target: its rows are ignored.
+          table(['99000001'], [usd('99000001'), usd('99000009')]),
           table(['99000002'], [usd('99000002')]),
+          table(['99000002', '99000003'], [usd('99000002'), usd('99000003'), usd('99000009')]),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000001', '99000003']);
+    expect(plan.warnings).toEqual([
+      'The bank listed 1 security more than once in its latest prices; its prices were NOT uploaded.',
+    ]);
+  });
+
+  it('skips a key that another batch returned a row for unasked, even with no row of its own', () => {
+    // 99000001's own batch says divider 1, 99000002's batch adds a row for it with divider 100.
+    // 99000003's own batch has no row for it, and 99000002's batch adds one: it is not used either.
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 13 }]),
+          history('99000003', [{ date: '2026-11-04', close: 14 }]),
+        ],
+        [
           table(['99000001'], [usd('99000001')]),
+          table(
+            ['99000002'],
+            [
+              usd('99000002'),
+              usd('99000001', { CurrencyDivider: 100 }),
+              usd('99000003', { CurrencyDivider: 100 }),
+            ],
+          ),
+          table(['99000003'], []),
         ],
       ),
       { includeLastKnown: true },
     );
     expect(plan.prices.map(p => p.securityKey)).toEqual(['99000002']);
-    expect(plan.warnings).toEqual(
-      expect.arrayContaining([expect.stringMatching(/listed 1 security more than once/)]),
-    );
+    expect(plan.warnings).toEqual([
+      'The bank listed 2 securities more than once in its latest prices; their prices were NOT uploaded.',
+    ]);
   });
 
   it('reports a key of an unreadable batch, or listed twice, once, not again for its divider', () => {
