@@ -70,8 +70,7 @@ export function isInDateWindow(value: string): boolean {
  */
 export function isMytradeNoDate(value: unknown): boolean {
   return (
-    typeof value === 'string' &&
-    /^0001-01-01(T00:00:00(\.0+)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value)
+    typeof value === 'string' && /^0001-01-01(T00:00:00(\.0+)?(Z|[+-]\d{2}:\d{2})?)?$/.test(value)
   );
 }
 

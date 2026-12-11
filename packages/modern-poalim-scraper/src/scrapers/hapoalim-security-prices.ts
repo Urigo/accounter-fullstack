@@ -348,7 +348,9 @@ export async function fetchSecurityPrices({
     // more certain than it was.
     const sentRows = toXmlList((raw as { Table?: { Security?: unknown } } | null)?.Table?.Security);
     const sentKeys = sentRows.map(row =>
-      row !== null && typeof row === 'object' ? (row as Record<string, unknown>)['-Key'] : undefined,
+      row !== null && typeof row === 'object'
+        ? (row as Record<string, unknown>)['-Key']
+        : undefined,
     );
     // A row that cannot be told apart could be any key's second row: no row can be trusted.
     if (sentKeys.some(key => typeof key !== 'string')) {
