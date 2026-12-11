@@ -823,6 +823,17 @@ const canRelate = (
  *    `RESTATEMENT_RATIO_TOLERANCE` of 1 ÷ its implied ratio (the bank divides the earlier prices by
  *    the ratio). That is one split, or several when one gap between scrapes spans them. There is no
  *    upper time window, so a long gap still matches.
+ *
+ *    That reading is not trusted when the restatement would also be a late rewrite (pass 2) of
+ *    splits booked by its last changed date, and it did not change prices up to the
+ *    `SPLIT_EFFECTIVE_WINDOW_DAYS` before the later split's booking (which would make it that
+ *    split's own rewrite). After a long gap in scraping, a late rewrite of an earlier split can be
+ *    first detected just before a later split of the same ratio is booked. Such a restatement is
+ *    set aside until the others are matched, then decided again: when the later split was taken
+ *    meanwhile (by its own rewrite) it goes on to pass 2; when only the forward run still fits it
+ *    matches it; when both still fit it is given to neither, and every split of both runs gets it
+ *    as its conflicting restatement and is unconfirmed. It then counts as a split-like rewrite
+ *    that matched nothing.
  * 2. **A late rewrite.** A restatement left over whose `lastChangedDate` is on or after a split's
  *    booking means the bank rewrote after the booking. It is matched by the product of a run too,
  *    anchored at the latest unassigned split booked on or before its last changed date (the split
@@ -902,6 +913,28 @@ export function planSplitAdjustments(params: {
   );
   const takenByRejected = new Set<PriceRestatement>();
 
+  // The run a restatement would take in pass 2, as a late rewrite of splits booked by its last
+  // changed date
+  const lateRun = (restatement: PriceRestatement) => {
+    const onOrBefore = (split: SecuritySplit) =>
+      bookedOnOrBefore(split, restatement.lastChangedDate) &&
+      canRelate(restatement, split, timeZone);
+    return fittingRun(splits, assigned(), restatement, lastUnassigned(onOrBefore), -1, onOrBefore);
+  };
+  // A rewrite that changed prices up to the window before a split's booking is that split's own,
+  // not a late rewrite of an earlier one
+  const changedUpToBooking = (restatement: PriceRestatement, split: SecuritySplit) =>
+    restatement.lastChangedDate != null &&
+    compareTimelessDates(
+      restatement.lastChangedDate,
+      addDaysToTimelessDate(split.date, -SPLIT_EFFECTIVE_WINDOW_DAYS),
+    ) >= 0;
+  // Restatements that fit a later split and, as a late rewrite, an earlier one too: decided once
+  // pass 1 has given out the rest, since a later split's own rewrite may settle which it is
+  const setAside: PriceRestatement[] = [];
+  // Those still fitting both ways: given to neither, and every split of both runs is unconfirmed
+  const ambiguous = new Set<PriceRestatement>();
+
   const leftAfterMatching: PriceRestatement[] = [];
   for (const restatement of restatements) {
     const after = (split: Pick<SecuritySplit, 'date'>) =>
@@ -917,10 +950,36 @@ export function planSplitAdjustments(params: {
       continue;
     }
     const run = fittingRun(splits, assigned(), restatement, start, 1, after);
+    if (
+      run.length > 0 &&
+      !changedUpToBooking(restatement, splits[run[0]]) &&
+      lateRun(restatement).length > 0
+    ) {
+      setAside.push(restatement);
+      continue;
+    }
     for (const index of run) {
       matched[index] = restatement;
     }
     if (run.length === 0) {
+      leftAfterMatching.push(restatement);
+    }
+  }
+  for (const restatement of setAside) {
+    const after = (split: Pick<SecuritySplit, 'date'>) =>
+      bookedAfter(split, restatement.lastChangedDate) && canRelate(restatement, split, timeZone);
+    const forward = fittingRun(splits, assigned(), restatement, firstUnassigned(after), 1, after);
+    const backward = lateRun(restatement);
+    if (forward.length > 0 && backward.length > 0) {
+      ambiguous.add(restatement);
+      for (const index of [...forward, ...backward]) {
+        conflicting[index] = restatement;
+      }
+    } else if (forward.length > 0) {
+      for (const index of forward) {
+        matched[index] = restatement;
+      }
+    } else {
       leftAfterMatching.push(restatement);
     }
   }
@@ -947,11 +1006,12 @@ export function planSplitAdjustments(params: {
   }
   // what matched no split, in detection order: a rejected split's rewrite among it
   const leftAfterLate = restatements.filter(
-    restatement => notLate.has(restatement) || takenByRejected.has(restatement),
+    restatement =>
+      notLate.has(restatement) || takenByRejected.has(restatement) || ambiguous.has(restatement),
   );
 
   for (const restatement of leftAfterLate) {
-    if (!isSplitLike(restatement)) {
+    if (!isSplitLike(restatement) || ambiguous.has(restatement)) {
       continue;
     }
     const index = firstUnassigned(

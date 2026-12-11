@@ -723,6 +723,88 @@ describe('planSplitAdjustments and adjustStoredPrice', () => {
     expect(adjustStoredPrice(unconfirmed, lastKnown)).toEqual({ splitFactor: 1, confirmed: true });
   });
 
+  describe('a late rewrite first detected just before a later split of the same ratio', () => {
+    const EARLIER = split('2026-03-10', 2);
+    const LATER = split('2026-09-10', 2);
+    // the bank rewrote for the earlier split after its booking; after a gap in scraping, the
+    // rewrite is first seen in the 14 days before the later booking
+    const LATE_FOR_EARLIER = restatement('r1', '2026-09-01T00:00:00Z', 0.5, '2026-03-12');
+    const OWN_OF_LATER = restatement('r2', '2026-09-15T00:00:00Z', 0.5, '2026-09-04');
+    const SCRAPED = '2026-09-20T00:00:00Z';
+    /** A close between the two splits, written by the scrape that detected r1 */
+    const between = (basisRestatementId: string | null) =>
+      history('2026-07-01', basisRestatementId, '2026-09-01T00:00:00Z');
+    const summary = (keyPlan: KeySplitAdjustments) =>
+      keyPlan.splits.map(adjustment => ({
+        restatement: adjustment.restatement?.id ?? null,
+        lateRewrite: adjustment.lateRewrite?.id ?? null,
+        conflictingRestatement: adjustment.conflictingRestatement?.id ?? null,
+        confirmed: adjustment.confirmed,
+      }));
+
+    it('is given to neither split, and leaves both unconfirmed', () => {
+      const keyPlan = plan([EARLIER, LATER], [LATE_FOR_EARLIER], SCRAPED);
+
+      expect(summary(keyPlan)).toEqual([
+        { restatement: null, lateRewrite: null, conflictingRestatement: 'r1', confirmed: false },
+        { restatement: null, lateRewrite: null, conflictingRestatement: 'r1', confirmed: false },
+      ]);
+      expect(keyPlan.unexplainedRestatements.map(({ id }) => id)).toEqual(['r1']);
+      for (const tag of [null, 'r1']) {
+        // not multiplied across the later split, and valued after it not taken as confirmed
+        expect(adjustStoredPrice(keyPlan, between(tag))).toEqual({
+          splitFactor: 1,
+          confirmed: false,
+        });
+        expect(adjustPriceForHolding(keyPlan, between(tag), '2026-09-20')).toMatchObject({
+          confirmed: false,
+        });
+      }
+    });
+
+    it("is the earlier split's late rewrite once the later split's own rewrite arrives", () => {
+      const keyPlan = plan([EARLIER, LATER], [LATE_FOR_EARLIER, OWN_OF_LATER], SCRAPED);
+
+      expect(summary(keyPlan)).toEqual([
+        { restatement: null, lateRewrite: 'r1', conflictingRestatement: null, confirmed: false },
+        { restatement: 'r2', lateRewrite: null, conflictingRestatement: null, confirmed: true },
+      ]);
+      for (const tag of [null, 'r1']) {
+        expect(adjustStoredPrice(keyPlan, between(tag))).toEqual({
+          splitFactor: 1,
+          confirmed: true,
+        });
+        expect(adjustPriceForHolding(keyPlan, between(tag), '2026-09-20')).toEqual({
+          splitFactor: 0.5,
+          confirmed: true,
+        });
+      }
+    });
+
+    it("a later split's own rewrite still matches when the earlier split was never restated", () => {
+      const keyPlan = plan([EARLIER, LATER], [OWN_OF_LATER], SCRAPED);
+
+      expect(summary(keyPlan)).toEqual([
+        { restatement: null, lateRewrite: null, conflictingRestatement: null, confirmed: true },
+        { restatement: 'r2', lateRewrite: null, conflictingRestatement: null, confirmed: true },
+      ]);
+    });
+
+    it('each split still matches its own rewrite', () => {
+      const ownOfEarlier = restatement('r0', '2026-03-05T00:00:00Z', 0.5, '2026-03-04');
+      const keyPlan = plan([EARLIER, LATER], [ownOfEarlier, OWN_OF_LATER], SCRAPED);
+
+      expect(summary(keyPlan)).toEqual([
+        { restatement: 'r0', lateRewrite: null, conflictingRestatement: null, confirmed: true },
+        { restatement: 'r2', lateRewrite: null, conflictingRestatement: null, confirmed: true },
+      ]);
+      expect(adjustPriceForHolding(keyPlan, between(null), '2026-09-20')).toEqual({
+        splitFactor: 0.5,
+        confirmed: true,
+      });
+    });
+  });
+
   it('a late rewrite is anchored at the latest split it covers, not an old one before it', () => {
     // an old 4-for-1 split, rewritten and confirmed long ago, then a 2-for-1 one the bank rewrote
     // only after booking it

@@ -18,3 +18,6 @@ traded in the booking lag with nothing to confirm it), and a split booked under 
 security's keys, convert nothing and leave unconfirmed every value that may lie across them. A
 split another key books as the same event as a resolved split of the key (a dual listing) joins
 it instead, each account counting it from its own booking.
+A rewrite of the bank's history that fits a later split and, read as a late rewrite, an earlier split
+of the same ratio too is given to neither until a later rewrite settles it: both splits stay
+unconfirmed meanwhile.
