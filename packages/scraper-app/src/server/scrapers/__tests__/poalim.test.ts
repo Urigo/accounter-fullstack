@@ -487,8 +487,9 @@ describe('scrapePoalimSession', () => {
   });
 
   it('closes the browser itself when the scrape throws', async () => {
+    // A statement that fails is only a warning now; the account list failing still throws.
     const { close } = await setUp({
-      getILSTransactions: vi.fn().mockRejectedValue(new Error('boom')),
+      getAccountsData: vi.fn().mockRejectedValue(new Error('boom')),
     });
 
     await expect(
