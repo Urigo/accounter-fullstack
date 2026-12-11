@@ -39,25 +39,51 @@ function valueAt(root: unknown, path: readonly PropertyKey[]): unknown {
   return value;
 }
 
-/** Field names whose values identify an account, a person or a security: never shown. */
-const IDENTIFYING_FIELD = /account|branch|name|isin|security|symbol|beneficiar|iban|swiftbank/i;
+/**
+ * Field names whose values are never shown: they identify an account, a person or a security, or
+ * they hold an amount, a date or a rate. A second guard: a closed-set field normally has neither.
+ */
+const HIDDEN_FIELD =
+  /account|branch|name|isin|security|symbol|beneficiar|iban|swiftbank|amount|balance|limit|date|rate|value|sum|price/i;
+
+/**
+ * Names of the fields whose received value may be shown: codes, switches, indications and types,
+ * by the bank's own naming (`eventActivityTypeCode`, `commentExistenceSwitch`, Hebrew `kod…`), and
+ * the few enum fields named otherwise. A schema may pin any field to a literal, an amount
+ * included (a foreign statement's balances are `0`), so the issue's code alone does not make a
+ * field a code.
+ */
+const CODE_FIELD = /(Code|Switch|Indication|Type)$|^kod[A-Z]/;
+const ENUM_FIELDS = new Set(['Source', 'Status', 'severity', 'source']);
+
+/** A value that reads as a code: a small integer, a boolean or a short token (`'1C'`, `':56A:'`). */
+function codeValue(value: unknown): string | undefined {
+  if (typeof value === 'boolean') return String(value);
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && Math.abs(value) < 10_000 ? String(value) : undefined;
+  }
+  if (typeof value === 'string' && /^[\w:-]{1,8}$/.test(value) && !/\d{5}/.test(value)) {
+    return JSON.stringify(value);
+  }
+  return undefined;
+}
 
 /**
  * The received value of a closed-set field (a code or an enum: a literal, an enum or a union of
- * them), to show next to zod's own message, which does not say what came instead. Only a code is
- * shown: a number, a boolean, or a short token with no spaces (`'1C'`, `':56A:'`). Never free text,
- * and never the value of a field that identifies an account, a person or a security.
+ * them), to show next to zod's own message, which does not say what came instead. It is shown only
+ * when the field is named as a code (`CODE_FIELD`, `ENUM_FIELDS`) and not as anything that must
+ * stay hidden (`HIDDEN_FIELD`), and the value reads as a code (`codeValue`). Never free text, an
+ * amount, a date, or the value of a field that identifies an account, a person or a security.
  */
 function receivedCode(issue: z.core.$ZodIssue, root: unknown): string | undefined {
   if (issue.code !== 'invalid_value' && issue.code !== 'invalid_union') return undefined;
   // A message of our own already says what came, or chose not to
   if (!/^Invalid (input|option)/.test(issue.message)) return undefined;
   const field = issue.path.at(-1);
-  if (typeof field === 'string' && IDENTIFYING_FIELD.test(field)) return undefined;
-  const value = valueAt(root, issue.path);
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (typeof value === 'string' && /^[\w:.-]{1,12}$/.test(value)) return JSON.stringify(value);
-  return undefined;
+  if (typeof field !== 'string') return undefined;
+  if (!CODE_FIELD.test(field) && !ENUM_FIELDS.has(field)) return undefined;
+  if (HIDDEN_FIELD.test(field)) return undefined;
+  return codeValue(valueAt(root, issue.path));
 }
 
 /**

@@ -28,6 +28,10 @@ describe('issueLines', () => {
       statusDesc: z.literal('בוצעה'),
       accountNumber: z.union([z.literal(1), z.literal(2)]),
       free: z.enum(['A']),
+      currentBalance: z.literal(0),
+      validityDate: z.literal(0),
+      reasonCode: z.literal(0),
+      noteType: z.enum(['A']),
     });
     const raw = {
       eventActivityTypeCode: 3,
@@ -35,6 +39,10 @@ describe('issueLines', () => {
       statusDesc: 'סטטוס חדש לגמרי',
       accountNumber: 600_100_000,
       free: 'some free text',
+      currentBalance: 4321.5,
+      validityDate: 20_261_211,
+      reasonCode: 123_456,
+      noteType: '2026-12-11',
     };
     const lines = (root?: unknown) => {
       const result = schema.safeParse(raw);
@@ -56,6 +64,31 @@ describe('issueLines', () => {
       expect(text).not.toContain('סטטוס');
       expect(text).not.toContain('600100000');
       expect(text).not.toContain('some free text');
+    });
+
+    it('never appends an amount or a date, even where a schema pins it to a literal', () => {
+      const shown = lines(raw);
+
+      expect(shown).toEqual(
+        expect.arrayContaining([
+          'currentBalance: Invalid input: expected 0',
+          'validityDate: Invalid input: expected 0',
+        ]),
+      );
+      expect(shown.join('\n')).not.toContain('4321');
+      expect(shown.join('\n')).not.toContain('20261211');
+    });
+
+    it('appends only a value that reads as a code, on a field named as a code', () => {
+      const shown = lines(raw);
+
+      expect(shown).toEqual(
+        expect.arrayContaining([
+          'reasonCode: Invalid input: expected 0',
+          'noteType: Invalid input: expected "A"',
+          'free: Invalid input: expected "A"',
+        ]),
+      );
     });
 
     it('appends nothing without the parsed value', () => {

@@ -123,6 +123,20 @@ describe('foreign transactions: two tiers', () => {
     ]);
   });
 
+  it('names a filled balance and date without their values', () => {
+    const raw = statement([
+      { ...currency([transaction]), currentBalance: 4321.5, lastEventDate: 20_261_211 },
+    ]);
+
+    const result = validate(raw);
+
+    expect(result.data).toEqual(raw);
+    expect(result.errors).toEqual([
+      'balancesAndLimitsDataList[0].currentBalance: Invalid input: expected 0',
+      'balancesAndLimitsDataList[0].lastEventDate: Invalid input: expected 0',
+    ]);
+  });
+
   it('keeps a personal-style row, which lacks the business-only fields', () => {
     const {
       accountName: _a,
