@@ -317,12 +317,16 @@ split.
     part with no time-zone conversion. A UTC conversion would move every price a day, and converting
     to Israel time would move foreign exchanges' days. Any other time makes the response unreadable,
     so it is skipped with a warning.
-  - **Every date is checked against the calendar,** so an impossible date is rejected. The bank's
-    "no date", `0001-01-01`, is the one exception, and only in the market table's
-    `LastKnownRateDate`: the row is used, with no last known price.
+  - **Every date is checked against the calendar and must fall in the years 1900–2999,** so an
+    impossible or absurd date is rejected rather than sent to the server, which would refuse the
+    whole upload for it. The bank's "no date", `0001-01-01`, is the one exception, and only in the
+    market table's `LastKnownRateDate`: the row is used, with no last known price. Anywhere else it
+    is refused, so a history entry with no date is never taken for a close.
   - **A market table row that can't be read is dropped alone,** and its key reported as NOT
-    uploaded; the rest of its batch of 50 is used. Histories and holdings are still read whole,
-    since a partly read history or holdings list would delete stored closes or zero holdings.
+    uploaded; the rest of its batch of 50 is used. A key the bank sends more than once has all its
+    rows dropped, readable or not, since a dropped row might be the right one. A row whose key can't
+    be read makes the whole batch unreadable. Histories and holdings are still read whole, since a
+    partly read history or holdings list would delete stored closes or zero holdings.
   - **Holdings: unreadable is never empty.** A missing holdings key means the account could not be
     read, and nothing is uploaded for it. Only an explicit `null`, `''` or `[]` means no holdings,
     since an empty list makes the server zero every holding.

@@ -178,9 +178,11 @@ GET market/table/page?securities=99000001,99000002&fields=LastKnownRate,LastKnow
   a close. The scraper takes its date part, whatever the time.
 - **"No date" is `0001-01-01T00:00:00.0000000`,** .NET's minimum date. A row can carry it in
   `LastKnownRateDate`. The scraper reads it as no last known price; the row's divider and currency
-  still count. No other field has been seen with it, and in any other date it is still refused.
+  still count, and a price sent with it is reported as NOT uploaded. No other field has been seen
+  with it, and in any other date it is still refused.
 - **One unreadable row doesn't spoil its batch.** The scraper drops that row alone and reports its
-  key as NOT uploaded; the other rows of the request are used.
+  key as NOT uploaded; the other rows of the request are used. A key with more than one row, even
+  one that couldn't be read, has all its rows dropped: which one is right can't be told.
 - **`ItemType`** was `"Equity"` for bonds as well. It can't be used to classify.
 - **Batch size:** the web app sends many keys in one request. The scraper uses 50.
 - **Funds with late prices:** non-traded and private funds can show a month-end price weeks after
