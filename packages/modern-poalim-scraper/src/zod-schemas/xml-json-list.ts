@@ -18,6 +18,20 @@ export function xmlJsonList<T extends z.ZodType>(item: T) {
 }
 
 /**
+ * `xmlJsonList` for a core schema whose rows stand on their own: a row that `item` cannot read is
+ * dropped and the others are kept, so one odd row does not cost the whole list. The strict tier
+ * still reports that row. Only for lists where a missing row is noticed and harmless (a latest
+ * prices batch, checked against the keys it asked for), never where a missing row would read as
+ * data (a holding no longer held, a day with no price).
+ */
+export function xmlJsonListOfReadable<T extends z.ZodType>(item: T) {
+  return z.preprocess(
+    value => toXmlList(value).filter(row => item.safeParse(row).success),
+    z.array(item),
+  );
+}
+
+/**
  * Whether a string starts with a `YYYY-MM-DD` that is a real calendar day (no `2024-13-45`), in
  * any year. `Date.UTC` reads years 0–99 as 1900–1999, so the year is set with `setUTCFullYear`,
  * which takes it as given (`0001-01-01` is a calendar day).

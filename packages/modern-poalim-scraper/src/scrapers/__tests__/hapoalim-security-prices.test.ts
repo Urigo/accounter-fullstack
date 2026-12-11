@@ -622,30 +622,48 @@ describe('fetchSecurityPrices', () => {
       });
     });
 
-    it('drops the data of a batch whose price has the wrong type, and carries on', async () => {
-      const { run } = setup(
-        {
-          fetchTable: async keys => {
-            const body = page(keys);
-            if (keys[0] === KEY_A) {
-              body.Table.Security = [{ '-Key': KEY_A, LastKnownRate: '100', CurrencyDivider: 1 }] as never;
-            }
-            return body;
-          },
+    it('drops only the row whose price has the wrong type, and keeps the rest of the batch', async () => {
+      const { run } = setup({
+        fetchTable: async keys => {
+          const body = page(keys);
+          body.Table.Security[0] = { '-Key': KEY_A, LastKnownRate: '100', CurrencyDivider: 1 } as never;
+          return body;
         },
-        { batchSize: 1 },
-      );
+      });
 
       const result = await run(targets);
 
-      expect(result.table[0]).toEqual({
-        keys: [KEY_A],
-        data: null,
+      expect(result.table).toHaveLength(1);
+      expect(result.table[0]).toMatchObject({
+        keys: [KEY_A, KEY_B],
         isValid: false,
-        errors: ['Table.Security[0].LastKnownRate: Invalid input: expected number, received string'],
+        errors: [
+          `Poalim mytrade latest prices for keys ${KEY_A}..${KEY_B}: no row for keys ${KEY_A}.`,
+          'Table.Security[0].LastKnownRate: Invalid input: expected number, received string',
+        ],
       });
-      expect(result.table[1]).toMatchObject({ keys: [KEY_B], isValid: true, errors: null });
-      expect(result.table[1]?.data?.Table.Security).toHaveLength(1);
+      expect(result.table[0]?.data?.Table.Security.map(row => row['-Key'])).toEqual([KEY_B]);
+    });
+
+    it("keeps a batch whose row has the bank's no-date value, as a row with no latest price", async () => {
+      const { run } = setup({
+        fetchTable: async keys => {
+          const body = page(keys);
+          body.Table.Security[0] = {
+            ...body.Table.Security[0],
+            LastKnownRateDate: '0001-01-01T00:00:00.0000000',
+          } as never;
+          return body;
+        },
+      });
+
+      const result = await run(targets);
+
+      expect(result.table[0]).toMatchObject({ isValid: true, errors: null });
+      expect(result.table[0]?.data?.Table.Security[0]).toMatchObject({
+        '-Key': KEY_A,
+        LastKnownRateDate: null,
+      });
     });
 
     it('lists the batch problems, then the strict issues', async () => {

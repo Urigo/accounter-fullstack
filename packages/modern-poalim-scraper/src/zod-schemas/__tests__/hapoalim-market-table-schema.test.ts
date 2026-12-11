@@ -170,11 +170,13 @@ describe('HapoalimMarketTableCoreSchema', () => {
     expect(result.data?.Table.Security).toEqual([foreign, odd]);
   });
 
-  it('rejects a price of the wrong type', () => {
-    const result = HapoalimMarketTableCoreSchema.safeParse(
-      response([{ ...foreign, LastKnownRate: '100' }]),
-    );
-    expect(result.success).toBe(false);
+  it('drops a row with a price of the wrong type, and keeps the rest of the batch', () => {
+    const raw = response([{ ...foreign, LastKnownRate: '100' }, bond]);
+    const result = HapoalimMarketTableCoreSchema.safeParse(raw);
+    expect(result.success).toBe(true);
+    expect(result.data?.Table.Security).toEqual([bond]);
+    // The strict tier still says why.
+    expect(strictLines(raw)).toHaveLength(1);
   });
 
   it('lets a missing or odd -Total through, for the batch check to report', () => {
@@ -186,9 +188,9 @@ describe('HapoalimMarketTableCoreSchema', () => {
     ).toBe(true);
   });
 
-  it('rejects an impossible price date in both tiers', () => {
+  it('drops a row with an impossible price date, which the strict tier reports', () => {
     const raw = response([{ ...foreign, LastKnownRateDate: '2026-13-45T10:30:00+02:00' }]);
-    expect(HapoalimMarketTableCoreSchema.safeParse(raw).success).toBe(false);
+    expect(HapoalimMarketTableCoreSchema.safeParse(raw).data?.Table.Security).toEqual([]);
     expect(strictLines(raw)).toEqual([
       'Table.Security[0].LastKnownRateDate: 2026-13-45 is not a calendar date',
     ]);
@@ -224,7 +226,7 @@ describe('HapoalimMarketTableCoreSchema', () => {
     const bad = HapoalimMarketTableCoreSchema.safeParse(
       response([{ ...foreign, LastKnownRateDate: '08/01/2026' }]),
     );
-    expect(ok.success).toBe(true);
-    expect(bad.success).toBe(false);
+    expect(ok.data?.Table.Security).toHaveLength(1);
+    expect(bad.data?.Table.Security).toEqual([]);
   });
 });

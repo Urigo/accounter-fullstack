@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { isMytradeNoDate, mytradeDate, mytradeTimestamp, xmlJsonList } from './xml-json-list.js';
+import {
+  isMytradeNoDate,
+  mytradeDate,
+  mytradeTimestamp,
+  xmlJsonList,
+  xmlJsonListOfReadable,
+} from './xml-json-list.js';
 
 /**
  * The fields the scraper asks `market/table/page` for. The response carries exactly these (those
@@ -97,7 +103,12 @@ export const HapoalimMarketTableCoreSchema = z.looseObject({
      * here: a missing or non-numeric count is a problem of the batch check, which keeps the data.
      */
     '-Total': z.unknown().optional(),
-    Security: xmlJsonList(PoalimMarketTableSecurityCoreSchema),
+    /**
+     * A row the core cannot read (a price of the wrong type, an impossible date) is dropped, and
+     * the rest of the batch is kept: the batch check then reports its key as having no row, and
+     * the strict tier reports why.
+     */
+    Security: xmlJsonListOfReadable(PoalimMarketTableSecurityCoreSchema),
   }),
 });
 

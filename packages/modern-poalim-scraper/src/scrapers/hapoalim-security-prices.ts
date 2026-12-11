@@ -19,6 +19,7 @@ import {
   type HapoalimMarketTable,
 } from '../zod-schemas/hapoalim-market-table-schema.js';
 import { MAX_ISSUE_LINES, parseTwoTier, summariseLines } from '../zod-schemas/two-tier.js';
+import { toXmlList } from '../zod-schemas/xml-json-list.js';
 
 /**
  * How many securities one `market/table/page` request asks for. The bank's own web app asks for
@@ -306,6 +307,7 @@ export async function fetchSecurityPrices({
    * A batch must answer for exactly the keys it asked for, once each, and hold as many securities
    * as its `-Total` counts; otherwise some latest prices are missing, or belong to keys nobody asked
    * for. Such a batch is marked invalid and keeps its data (see `HapoalimSecurityPricesResult`).
+   * A row the core schema cannot read is dropped from the data, so its key reads as having no row.
    * An empty (204) response answers for none of its keys, so it is invalid too, with no data.
    */
   function checkTable(raw: unknown, keys: string[]): SecurityPriceEnvelope<HapoalimMarketTable> {
@@ -330,6 +332,11 @@ export async function fetchSecurityPrices({
     if (data == null) return envelope<HapoalimMarketTable>(null, false, null, lines);
     const securities = data.Table.Security;
     const total = data.Table['-Total'];
+    // `-Total` counts the rows the bank sent, including any the core could not read and dropped
+    // (each of those is reported as a key with no row).
+    const sentRows = toXmlList(
+      (raw as { Table?: { Security?: unknown } } | null)?.Table?.Security,
+    ).length;
     const rowsPerKey = new Map<string, number>();
     for (const security of securities) {
       rowsPerKey.set(security['-Key'], (rowsPerKey.get(security['-Key']) ?? 0) + 1);
@@ -343,7 +350,7 @@ export async function fetchSecurityPrices({
       ...(missing.length > 0 ? [`no row for keys ${listed(missing)}`] : []),
       ...(extra.length > 0 ? [`rows for keys not asked for: ${listed(extra)}`] : []),
       ...(repeated.length > 0 ? [`more than one row for keys ${listed(repeated)}`] : []),
-      ...totalProblems(total, securities.length),
+      ...totalProblems(total, sentRows),
     ];
     return envelope(data, isValid, problems.length > 0 ? batch(problems) : null, lines);
   }
