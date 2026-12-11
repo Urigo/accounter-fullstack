@@ -25,6 +25,9 @@ below depends on, is in [mytrade-api.md](./mytrade-api.md).
   table re-buildable by fetching again, and keeps the unit conversion in one place.
 - `currency_code` is the bank's raw code as text, not the currency enum, so an unfamiliar code can't
   fail an upload.
+- **A price goes up only with its divider** (1 or 100) from the market table. A missing divider
+  would read as 1, storing a price quoted in agorot or cents 100 times too high, so a key without
+  one is not uploaded, with a warning.
 - **Rejected:** storing `LockRate` and `ExMultiplier` as well. Nothing needs them: Tel Aviv
   adjustments are already undone in `OrgLockRate`, and foreign splits come from execution records
   (decision 6).
@@ -46,10 +49,18 @@ below depends on, is in [mytrade-api.md](./mytrade-api.md).
 ### 3. Two kinds of price: daily history, and the last known price
 
 - **`HISTORY`:** the daily closes of exchange-traded securities, from `market/history`.
-- **`LAST_KNOWN`:** for securities whose history is always empty (bonds, non-traded and private
-  funds), the market table's `LastKnownRate`, dated by its `LastKnownRateDate`. One row per date, so
-  scraping twice on a day adds nothing. These securities get prices from the first scrape onward
-  only: the bank has no history for them anywhere, including in its own app.
+- **`LAST_KNOWN`:** the market table's `LastKnownRate`, dated by its `LastKnownRateDate`, for a key
+  whose history was readable and had no entry in the range this run asked for. That covers the
+  securities whose history is always empty (bonds, non-traded and private funds), and also a
+  security bought today, whose first range has no completed trading day yet; its close replaces the
+  `LAST_KNOWN` price on a later scrape. A key whose history could not be read gets no `LAST_KNOWN`
+  price either, so a failed request never turns into a price. One row per date, so scraping twice on
+  a day adds nothing. Securities with no history get prices from the first scrape onward only: the
+  bank has no history for them anywhere, including in its own app.
+- **`LastKnownRateDate` is taken by its date part, whatever its time.** During trading hours it
+  carries the current time, so requiring midnight would drop every current price. A time other than
+  midnight at UTC offset 0 is reported as a warning: trading hours are far from midnight, so a UTC
+  conversion almost never changes the date, but the bank changing its format would show there.
 - A `HISTORY` row replaces a `LAST_KNOWN` row for the same date; never the other way round.
 - **No staleness warning.** Month-end fund prices published weeks late, and retired keys, would set
   it off on every run. Instead the read side exposes each price's date, so staleness is visible
@@ -114,13 +125,23 @@ split.
     stored `HISTORY` rows up to the last date of the fetched history, inserts the fetched ones
     tagged with that id, and closes the open restatements up to and including it. `LAST_KNOWN` rows
     are kept, except where a `HISTORY` row has the same date (decision 3). `HISTORY` rows dated
-    after the fetched history are kept too: an upload stored them while the fetch was running, and
-    since no newer restatement exists they are already on the basis the user approved.
+    after the fetched history are kept only when they were written under the restatement being
+    applied: an upload stored them while the fetch was running, and since no newer restatement
+    exists they are already on the basis the user approved. Every close written since the rewrite
+    is, by the stale check, so the scraper fetches the history up to today.
   - **Skipped**, which also covers no answer before the timeout and the window closing: nothing
     changes, and the restatement is offered again on the next scrape.
-- **What the apply refuses:** a security with no open restatement, so it can't overwrite prices in
-  general; a payload with no `HISTORY` rows, or one starting after the oldest stored `HISTORY` date,
-  so it can't wipe history by mistake; and a stale fetch, as above.
+- **What the apply refuses:**
+  - a security with no open restatement, so it can't overwrite prices in general;
+  - a payload with no `HISTORY` rows, or one starting after the oldest stored `HISTORY` date, so it
+    can't wipe history by mistake;
+  - a history that stops short: one ending before a stored `HISTORY` close written before the
+    rewrite, or under an older restatement. Keeping that close would leave it on the old basis with
+    its restatement closed, so the next upload's re-detection would update nothing and the
+    difference would never be reported again;
+  - a stale fetch, as above.
+- **A refused apply is a warning for that security, not a failed scrape.** Nothing changes, and the
+  restatement is offered again on the next scrape.
 - **Not restatements:** a `HISTORY` price replacing a `LAST_KNOWN` one (decision 3), and a
   `LAST_KNOWN` price that differs from the one stored for its date, which replaces it as before.
 - **Why:** a rewritten history changes figures the books may already rely on, such as a year-end
@@ -166,6 +187,20 @@ split.
   unconfirmed (below), not adjusted. Its run of splits ends at the latest unmatched split booked on
   or before that date and reaches back over the unmatched splits before it, so an older split that
   was never restated, such as one from before scraping began, doesn't stand in its way.
+- **A rewrite that fits both ways goes to neither.** After a gap in scraping, a late rewrite of an
+  earlier split can be first detected in the 14 days before a later split of the same ratio is
+  booked, and would then also match that later split. Matching it there would multiply prices across
+  that split and mark them confirmed: a wrong value marked as right. So a restatement whose matching
+  run fits, whose run as a late rewrite fits too, and that did not change prices up to the 14 days
+  before the later split's booking, is set aside until the other restatements are matched. A rewrite
+  that did change prices up to then is that split's own and is never set aside, so an earlier split
+  that was never restated doesn't make later rewrites ambiguous. A restatement set aside is then
+  decided again:
+  - both runs still fit: it goes to neither. The splits of both runs are unconfirmed, and it counts
+    as a restatement that matched nothing;
+  - the later split was matched by its own rewrite in the meantime: it is the earlier split's late
+    rewrite;
+  - only the matching run fits: it matches it.
 - **"Written"** means `fetched_at`, compared by date. For a split S booked on day B and a stored
   `HISTORY` price dated before B:
   - **S matched restatement R:** the price is adjusted when it was written under R or a later
@@ -231,15 +266,18 @@ split.
     that matters, because it only matters for a held security;
   - accepting ratios that are not whole multiples: a bonus issue or a transfer at price 0 would be
     read as a split. Such bookings are unresolved, so nothing is confirmed across them.
-- The same detection fixes cost basis: today an unpaired transfer in gets an unknown cost, when a
-  split should spread the existing cost over the new units. That is a separate change, sharing the
-  same helper.
+- **Cost basis** reads splits through its own detection (#5545), reverse splits included, by
+  slightly different rules. Both are kept for now; a follow-up makes one detector serve cost basis
+  and valuation, keeping the confirmation rules above and adding reverse splits to valuation. Until
+  then the two can disagree about a split, such as a reverse split or a borderline booking, so cost
+  basis and value can disagree about one security.
 
 ### 7. How the scraper fetches
 
 - `getSecurityPrices(targets, { toDate })` in `packages/modern-poalim-scraper`.
-- **One trading-app session for the whole run.** Booting the app takes a tab and a captured session;
-  doing that per request would mean a hundred boots for a hundred securities.
+- **One trading-app session for the whole run,** shared with the securities info and transactions
+  calls. Booting the app takes a tab and a captured session; doing that per request would mean a
+  hundred boots for a hundred securities.
 - **One request at a time; 50 securities per market table request** Both are single constants, to
   revisit after live runs.
 - **One `{ data, isValid, errors }` result per request,** so a delisted security or a bank-side
@@ -254,6 +292,21 @@ split.
   - **Core schema:** only the fields we use. An entry that passes it is still used.
   - An entry that fails the core schema is unusable, and that entry alone is reported as an error.
     The rest of the run goes on.
+  - Each result is `{ data, isValid, errors }`, where `errors` are readable lines, collapsed and
+    capped. Anything not uploaded is reported as "NOT uploaded".
+  - The first live scrape showed why: the bank had added eight fields to every holding row of the
+    account view, without notice. Each was reported as a warning, and the data still uploaded.
+- **Rules the schemas enforce:**
+  - **History dates are the exchange's midnight** (`T00:00:00` or `T00:00:01`), read by their date
+    part with no time-zone conversion. A UTC conversion would move every price a day, and converting
+    to Israel time would move foreign exchanges' days. Any other time makes the response unreadable,
+    so it is skipped with a warning.
+  - **Every date is checked against the calendar,** so an impossible date is rejected.
+  - **Holdings: unreadable is never empty.** A missing holdings key means the account could not be
+    read, and nothing is uploaded for it. Only an explicit `null`, `''` or `[]` means no holdings,
+    since an empty list makes the server zero every holding.
+  - **A fetch error in the securities info or transactions is skipped with a warning,** except a
+    closed browser, which still fails the scrape because every later step would fail too.
 
 ### 8. The bank's own holdings: a snapshot table and reconciliation
 
@@ -280,28 +333,38 @@ price, value, value in shekels and average cost.
 
 ## Pull requests
 
-| PR  | Scope                                                                                   | Depends on |
-| --- | --------------------------------------------------------------------------------------- | ---------- |
-| 1   | Scraper: `getSecurityPrices`, the market schemas, typing of the account view's holdings | —          |
-| 2   | Server: `poalim_security_prices` and its restatements, upload and apply, fetch targets  | —          |
-| 5   | Server: `poalim_security_balances`, its upload mutation, reconciliation fields          | —          |
-| 4   | Server: price lookups, split adjustment, holding value in GraphQL                       | 2          |
-| 3   | scraper-app: fetch, upload, ask the user about restatements, upload balances            | 1, 2 and 5 |
+| PR  | Scope                                                                                   | Depends on | GitHub                              |
+| --- | --------------------------------------------------------------------------------------- | ---------- | ----------------------------------- |
+| 1   | Scraper: `getSecurityPrices`, the market schemas, typing of the account view's holdings | —          | #5559, #5560, #5561, #5541 (merged) |
+| 2   | Server: `poalim_security_prices` and its restatements, upload and apply, fetch targets  | —          | #5542 (merged)                      |
+| 5   | Server: `poalim_security_balances`, its upload mutation, reconciliation fields          | —          | #5543 (merged)                      |
+| 4   | Server: price lookups, split adjustment, holding value in GraphQL                       | 2          | #5546 (merged)                      |
+| 3   | scraper-app: fetch, upload, ask the user about restatements, upload balances            | 1, 2 and 5 | #5556                               |
+| 6   | Scraper and scraper-app: the older Poalim getters warn and go on, as PR 1's do          | 1          | #5550                               |
 
-PRs 1, 2 and 5 are independent and go in parallel. Uploads are open to the scraper role only, not to
-AI agents.
+PRs 1, 2 and 5 were independent and went in parallel. PR 1 was split in four. #5562 added the
+account view's new holding fields to the strict schema after the first live scrape. Uploads are open
+to the scraper role only, not to AI agents.
 
 ## Open items
 
-- **A live run.** `getSecurityPrices` has only run against fakes. A run against the bank will also
-  show whether a market table request for a single key returns a lone object, and whether a session
-  expires during a long run.
+- **What live runs still have to show.** The first live scrape found only the new holding fields
+  (decision 7). Still to see: whether a market table request for a single key returns a lone object;
+  whether a session expires during a long run; whether the history's `fromDate` is inclusive;
+  whether a missing account view is normal for an account with no securities (if so, its warning can
+  go); whether the `LastKnownRateDate` UTC warning ever fires; and whether, after a long gap in
+  scraping, a late rewrite lands in the window before a later split of the same ratio (decision 6
+  then leaves both unconfirmed until that split's own rewrite arrives).
 - **Request rate.** One request at a time and 50 securities per table request are provisional.
 - **Accrued interest.** Bond prices are clean prices; a valuation that needs the dirty price has to
   add accrued interest separately.
-- **Narrowing the fetch targets** to the bank's holdings snapshot, once both tables exist (decision
-  4).
-- **Cost basis across splits** (decision 6), as its own change.
+- **Narrowing the fetch targets** to the bank's holdings snapshot (decision 4). Both tables exist
+  now.
+- **One split detector** for cost basis (#5545) and valuation (decision 6), with reverse splits.
+- **Tel Aviv or foreign from the holdings snapshot.** The snapshot's `Source` (`TA` or `FN`) is a
+  more direct signal than the reference row's `is_foreign` flag.
+- **The year-end fair value charge** keeps its own hand-entered prices. It could default to the
+  stored price.
 - **A foreign split the bank does not rewrite.** Decision 6 assumes the bank rewrites the history of
   every foreign split. A split it left alone, with prices stored from before it, would match no
   restatement and be multiplied wrongly. A live run over a real split will show whether that
@@ -309,7 +372,8 @@ AI agents.
 - **Account totals in the account view are not modelled.** The holdings rows are validated strictly,
   but the account-level and position-level fields around them are not listed yet, so changes there
   are not reported. A capture of the response's field names will settle it.
-- **Reverse splits** (units taken out) are not detected yet; their prices are left as stored.
+- **Reverse splits** (units taken out) are not detected by valuation yet; their prices are left as
+  stored. Cost basis detects them (#5545); they come to valuation with the shared detector.
 - **Limits of matching splits to restatements,** each needing an unusual sequence of events:
   - a one-off correction whose ratio happens to be within 2% of an upcoming split's ratio claims
     that split;

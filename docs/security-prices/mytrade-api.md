@@ -3,8 +3,10 @@
 What the bank's trading API gives us for valuing securities, and how it behaves. The API is
 undocumented. Everything here was learned from the bank's own trading web app, in December 2026, by
 calling its endpoints from a logged-in session and comparing the answers across securities of every
-kind. The bank can change any of it without notice; the scraper's zod schemas are strict so that a
-change shows up as a validation failure rather than as wrong numbers.
+kind. The bank can change any of it without notice. The scraper validates every response twice: a
+strict schema reports any change as a warning on the scrape, and a looser core schema keeps the
+fields we use flowing, so a change shows up as a warning rather than as wrong numbers or a failed
+scrape (see decision 7 in [plan.md](./plan.md)).
 
 All keys, prices and quantities below are made-up demo values.
 
@@ -169,7 +171,7 @@ GET market/table/page?securities=99000001,99000002&fields=LastKnownRate,LastKnow
 - **A delisted or unknown key** returns only `-Key`. An index has no divider or currency. Every
   field is optional.
 - **`LastKnownRateDate`** can be today with an intraday time, for a security trading now. It is not
-  a close.
+  a close. The scraper takes its date part, whatever the time.
 - **`ItemType`** was `"Equity"` for bonds as well. It can't be used to classify.
 - **Batch size:** the web app sends many keys in one request. The scraper uses 50.
 - **Funds with late prices:** non-traded and private funds can show a month-end price weeks after
@@ -198,9 +200,19 @@ plus `AccountPosition.Balance[]`, one row per holding.
 | `AveragePriceVL`        | The bank's total cost.                                                        |
 | `CurrencyCode`          | The security's currency.                                                      |
 | `Source`                | `TA` for a Tel Aviv security, `FN` for a foreign one.                         |
+| `SubAccount`            | The sub-account the holding sits in. One security can sit in several.         |
 | `DelayInMin`            | The quote's delay.                                                            |
 
 - The `Online*` and `Last*` figures move during the trading day.
+- **The bank adds fields without notice.** In December 2026 every holding row gained eight
+  (`BaseRateChangePercentage`, `Rating`, `RatingVL`, `SubAccountName`, the three
+  `AveragePriceProfitLoss*` fields and `OnlinePercentage`). The strict schema reported them as
+  warnings while the data still uploaded; they are typed now. Their meanings are inferred, and none
+  is stored: profit and loss, the day's change and the share of the account follow from the fields
+  above.
+- **A missing holdings list is not an empty one.** Without the `AccountPosition` or `Balance` key
+  the account could not be read, and nothing is uploaded for it; only an explicit `null`, `''` or
+  `[]` means no holdings.
 - The price here has no date of its own. For a fund it can be weeks old; its date is the market
   table's `LastKnownRateDate`.
 
