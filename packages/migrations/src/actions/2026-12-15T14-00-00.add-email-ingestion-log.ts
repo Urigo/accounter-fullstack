@@ -26,7 +26,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `DROP TABLE IF EXISTS accounter_schema.email_ingestion_log;`
  */
 export default {
-  name: '2026-12-14T14-00-00.add-email-ingestion-log.sql',
+  name: '2026-12-15T14-00-00.add-email-ingestion-log.sql',
   run: ({ sql }) => sql`
 create table if not exists accounter_schema.email_ingestion_log
 (
