@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OtpManager } from '../../otp-manager.js';
 import { makePoalimIlsPayload } from '../../__tests__/fixtures/poalim.js';
-import { scrapePoalim } from '../poalim.js';
+import { scrapePoalim, scrapePoalimSession } from '../poalim.js';
 
 const VALID_ACCOUNTS = [{ bankNumber: 12, branchNumber: 600, accountNumber: 100_000 }];
 
@@ -382,6 +382,120 @@ describe('scrapePoalim — securities info', () => {
 
     expect(result[0].securitiesInfo).toBeNull();
     expect(result[0]).not.toHaveProperty('securitiesInfoWarning');
+  });
+
+  it("reads the holdings snapshot from the scraper's View.Account", async () => {
+    const data = {
+      View: {
+        Meta: SECURITIES_INFO.View.Meta,
+        Account: {
+          AccountPosition: {
+            // Every field the server stores is there; invented figures.
+            Balance: [
+              {
+                EquityNumber: '99000001',
+                OnlineNV: 7,
+                MorningNV: 7,
+                LastRate: 100,
+                BaseRate: 99,
+                OnlineVL: 7,
+                OnlineNisVL: 7,
+                AveragePrice: 90,
+                AveragePriceVL: 6.3,
+                CurrencyCode: 'ILS',
+                Source: 'TA',
+                SubAccount: '',
+                DelayInMin: 0,
+              },
+            ],
+          },
+        },
+      },
+    };
+    const result = await run({ data, isValid: true, errors: null });
+
+    expect(result[0].securityBalances?.snapshot).toMatchObject({
+      bankNumber: 12,
+      branchNumber: 600,
+      accountNumber: 100_000,
+      balances: [{ securityKey: '99000001', units: 7 }],
+    });
+  });
+
+  it('takes no holdings snapshot when the holdings could not be read', async () => {
+    const data = { View: { Meta: SECURITIES_INFO.View.Meta, Account: null } };
+    const result = await run({ data, isValid: false, errors: ['View.Account: unreadable'] });
+
+    expect(result[0].securityBalances).toEqual({
+      snapshot: null,
+      warning: expect.stringMatching(/^Holdings snapshot NOT uploaded for account 600-100000/),
+    });
+  });
+});
+
+describe('scrapePoalimSession', () => {
+  async function setUp(scraperOverrides: Record<string, unknown> = {}) {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const scraper = makeScraper({
+      getSecuritiesInfo: vi.fn().mockResolvedValue({ data: null, isValid: true }),
+      getSecuritiesTransactions: vi.fn().mockResolvedValue({ data: null, isValid: true }),
+      getSecurityPrices: vi.fn().mockResolvedValue({ history: [], table: [] }),
+      ...scraperOverrides,
+    });
+    const initMock = await getInitMock();
+    initMock.mockResolvedValue({ hapoalim: vi.fn().mockResolvedValue(scraper), close });
+    return { close, scraper };
+  }
+
+  it('keeps the browser open until close(), which closes it once', async () => {
+    const { close } = await setUp();
+    const session = await scrapePoalimSession(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(close).not.toHaveBeenCalled();
+    await session.close();
+    await session.close();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('offers no price fetch for a source that does not fetch securities', async () => {
+    await setUp();
+    const session = await scrapePoalimSession(CREDS, new Date(), new Date(), true, new OtpManager(), noop);
+
+    expect(session.getSecurityPrices).toBeNull();
+    await session.close();
+  });
+
+  it("fetches prices on the session's own scraper when securities are on", async () => {
+    const getSecurityPrices = vi.fn().mockResolvedValue({ history: [], table: [] });
+    await setUp({ getSecurityPrices });
+    const session = await scrapePoalimSession(
+      { ...CREDS, options: { fetchSecurities: true } },
+      new Date(),
+      new Date(),
+      true,
+      new OtpManager(),
+      noop,
+    );
+    const toDate = new Date(2026, 10, 30);
+    await session.getSecurityPrices!([{ key: '99000001', fromDate: new Date(2026, 10, 2) }], { toDate });
+
+    expect(getSecurityPrices).toHaveBeenCalledWith(
+      [{ key: '99000001', fromDate: new Date(2026, 10, 2) }],
+      { toDate },
+    );
+    await session.close();
+  });
+
+  it('closes the browser itself when the scrape throws', async () => {
+    // A statement that fails is only a warning now; the account list failing still throws.
+    const { close } = await setUp({
+      getAccountsData: vi.fn().mockRejectedValue(new Error('boom')),
+    });
+
+    await expect(
+      scrapePoalimSession(CREDS, new Date(), new Date(), true, new OtpManager(), noop),
+    ).rejects.toThrow('boom');
+    expect(close).toHaveBeenCalledOnce();
   });
 });
 

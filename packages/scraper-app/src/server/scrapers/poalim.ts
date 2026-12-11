@@ -10,6 +10,8 @@ import {
   SwiftTransaction,
   SwiftTransactions,
   type HapoalimOptions,
+  type HapoalimSecurityPricesResult,
+  type SecurityPriceTarget,
 } from '@accounter/modern-poalim-scraper';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { registerDiscoveredAccounts } from '../account-discovery.js';
@@ -18,6 +20,10 @@ import type { OtpManager } from '../otp-manager.js';
 import type { PoalimDepositsTaxEventsPayload } from '../payload-schemas/poalim-deposits-tax-events.schema.js';
 import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-securities-info.schema.js';
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
+import {
+  poalimSecurityBalancesSnapshot,
+  type SecurityBalancesSnapshot,
+} from '../poalim-security-balances.js';
 import { BlockedError } from '../scrape-runner.js';
 import type { SourceGate } from '../source-gate.js';
 import { PayloadValidationError, validatePayload, type PayloadType } from '../validate-payload.js';
@@ -211,6 +217,11 @@ export type PoalimAccountScrape = {
   transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
   securitiesInfo: PoalimSecuritiesInfoPayload | null;
   securitiesInfoWarning?: string;
+  /**
+   * The account's holdings as the bank lists them, when securities are fetched: a snapshot to
+   * upload, or why there is none (never an empty list for holdings that could not be read).
+   */
+  securityBalances?: SecurityBalancesSnapshot;
   securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
   securitiesTransactionsWarning?: string;
   depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
@@ -233,9 +244,54 @@ export async function scrapePoalim(
   /** Holds the scrape while accounts need approving; without one, unknown accounts block it. */
   gate?: SourceGate,
 ): Promise<PoalimAccountScrape[]> {
+  const session = await scrapePoalimSession(
+    creds,
+    dateFrom,
+    dateTo,
+    headless,
+    otpManager,
+    emit,
+    gate,
+  );
+  await session.close();
+  return session.accounts;
+}
+
+/**
+ * A Poalim scrape whose bank session stays open: what `scrapePoalim` reads, and what still needs
+ * the session afterwards. The caller must call `close`, on every path (it is safe to call twice).
+ * On a thrown error the session is closed here.
+ */
+export type PoalimScrapeSession = {
+  accounts: PoalimAccountScrape[];
+  /**
+   * Market prices of securities, on this session's login: null when the source does not fetch
+   * securities, so a price step can never hold the session for a source without them.
+   */
+  getSecurityPrices:
+    | ((
+        targets: ReadonlyArray<SecurityPriceTarget>,
+        options: { toDate: Date },
+      ) => Promise<HapoalimSecurityPricesResult>)
+    | null;
+  close: () => Promise<void>;
+};
+
+export async function scrapePoalimSession(
+  creds: PoalimCreds,
+  dateFrom: Date,
+  dateTo: Date,
+  headless: boolean,
+  otpManager: OtpManager,
+  emit: (msg: ServerMessage) => void,
+  /** Holds the scrape while accounts need approving; without one, unknown accounts block it. */
+  gate?: SourceGate,
+): Promise<PoalimScrapeSession> {
   const otpCallback = () => otpManager.waitForOtp(creds.id, emit, OTP_TIMEOUT_MS);
 
   const { hapoalim: hapoalimFn, close } = await init({ headless });
+  let closing: Promise<void> | undefined;
+  const closeOnce = () => (closing ??= close());
 
   // calculate duration based on dateFrom and today. return number of months between the two dates, with a minimum of 1 month
   const months = Math.max(
@@ -286,7 +342,7 @@ export async function scrapePoalim(
       );
     }
     if (!accounts || accounts.length === 0) {
-      return [];
+      return { accounts: [], getSecurityPrices: null, close: closeOnce };
     }
 
     emit({
@@ -358,6 +414,7 @@ export async function scrapePoalim(
       let transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null = null;
       let securitiesInfo: PoalimSecuritiesInfoPayload | null = null;
       let securitiesInfoWarning: string | undefined;
+      let securityBalances: SecurityBalancesSnapshot | undefined;
       let securitiesTransactions: PoalimSecuritiesTransactionsPayload | null = null;
       let securitiesTransactionsWarning: string | undefined;
       let depositTaxEvents: PoalimDepositsTaxEventsPayload | null = null;
@@ -623,8 +680,12 @@ export async function scrapePoalim(
         // skipped, and the scrape goes on. Only a browser that is gone stops it, as it would stop
         // every later step anyway.
         let securitiesInfoResult: Awaited<ReturnType<typeof scraper.getSecuritiesInfo>> | undefined;
+        // When the bank answered: the holdings are its figures as of this moment. Each account
+        // gets its own time, since the server keeps the latest scrape of the day.
+        let securitiesInfoAt = new Date();
         try {
           securitiesInfoResult = await scraper.getSecuritiesInfo(accountRef);
+          securitiesInfoAt = new Date();
         } catch (error) {
           if (isBrowserGone(error)) throw error;
           const message = error instanceof Error ? error.message : String(error);
@@ -648,6 +709,13 @@ export async function scrapePoalim(
         } else if (securitiesInfoValid === false) {
           securitiesInfoWarning = `Poalim securities info could not be read for account ${accountId} and was NOT uploaded: ${describeValidationError(securitiesInfoErrors)}`;
         }
+        // Read from the scraper's own result, which types `View.Account`; the upload payload above
+        // checks `View.Meta` only.
+        securityBalances = poalimSecurityBalancesSnapshot(
+          securitiesInfoData,
+          accountRef,
+          securitiesInfoAt,
+        );
 
         emit({
           type: 'task-account-txns-fetching',
@@ -758,6 +826,7 @@ export async function scrapePoalim(
         transferBeneficiaries,
         securitiesInfo,
         ...(securitiesInfoWarning ? { securitiesInfoWarning } : {}),
+        ...(securityBalances ? { securityBalances } : {}),
         securitiesTransactions,
         ...(securitiesTransactionsWarning ? { securitiesTransactionsWarning } : {}),
         depositTaxEvents,
@@ -766,11 +835,16 @@ export async function scrapePoalim(
       });
     }
 
-    return accountsData;
+    return {
+      accounts: accountsData,
+      getSecurityPrices: fetchSecurities
+        ? (targets, priceOptions) => scraper.getSecurityPrices(targets, priceOptions)
+        : null,
+      close: closeOnce,
+    };
   } catch (error) {
     console.error('Error in scrapePoalim:', error instanceof Error ? error.stack : error);
+    await closeOnce();
     throw error;
-  } finally {
-    await close();
   }
 }

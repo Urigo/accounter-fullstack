@@ -492,6 +492,71 @@ export const APPLY_OTSAR_CREDITCARD_RESTATEMENTS = /* GraphQL */ `
   }
 `;
 
+/** The securities to fetch market prices for, each with the first day to fetch. */
+export const POALIM_SECURITY_PRICE_TARGETS = /* GraphQL */ `
+  query PoalimSecurityPriceTargets {
+    poalimSecurityPriceTargets {
+      securityKey
+      fetchFrom
+    }
+  }
+`;
+
+/**
+ * Stores market prices by date. A history close that differs from the stored one is held back:
+ * the answer lists every open restatement of the business for the user to decide on.
+ */
+export const UPLOAD_POALIM_SECURITY_PRICES = /* GraphQL */ `
+  mutation UploadPoalimSecurityPrices($prices: [PoalimSecurityPriceInput!]!) {
+    uploadPoalimSecurityPrices(prices: $prices) {
+      inserted
+      updated
+      unchanged
+      pendingRestatements {
+        id
+        securityKey
+        firstDetectedAt
+        lastDetectedAt
+        lastChangedDate
+        fetchFrom
+        impliedRatio
+        changedCount
+        changes {
+          date
+          storedPrice
+          newPrice
+        }
+      }
+    }
+  }
+`;
+
+/** Replaces a security's stored history with a full one fetched again, once the user approved. */
+export const APPLY_POALIM_SECURITY_PRICE_RESTATEMENTS = /* GraphQL */ `
+  mutation ApplyPoalimSecurityPriceRestatements(
+    $restatements: [PoalimSecurityPriceRestatementInput!]!
+  ) {
+    applyPoalimSecurityPriceRestatements(restatements: $restatements) {
+      inserted
+      updated
+      unchanged
+      removed
+    }
+  }
+`;
+
+/** Stores the bank's own holdings of securities accounts, each account's full list. */
+export const UPLOAD_POALIM_SECURITY_BALANCES = /* GraphQL */ `
+  mutation UploadPoalimSecurityBalances($accounts: [PoalimSecurityBalancesAccountInput!]!) {
+    uploadPoalimSecurityBalances(accounts: $accounts) {
+      inserted
+      updated
+      unchanged
+      zeroed
+    }
+  }
+`;
+
 // ── Variable builders ─────────────────────────────────────────────────────────
 // Each function maps a typed payload to the mutation variables object.
 // Field names match the GraphQL input types in graphql schema, which mirror

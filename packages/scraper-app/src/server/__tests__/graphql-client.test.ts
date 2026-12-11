@@ -529,6 +529,10 @@ describe('upload error messages', () => {
     expect(error.details).toBe(
       'Code: DB_PERMISSION_DENIED\nHint: The database refused the write for the current business.\nTable: charges',
     );
+    expect(error.code).toBe('DB_PERMISSION_DENIED');
+    expect(error.serverMessage).toBe(
+      'uploadPoalimIlsTransactions failed: new row violates row-level security policy for table "charges"',
+    );
     expect(error.message).not.toContain('variables');
     expect(error.stack ?? '').not.toContain('"transactions"');
     // The request travels with graphql-request's own error; a log that prints the
@@ -845,5 +849,46 @@ describe('Otsar HaHayal credit-card restatements', () => {
 
     expect(variables).toEqual({ restatements });
     expect(result).toEqual(MOCK_RESULT);
+  });
+});
+
+describe('Poalim security price restatements', () => {
+  it("keeps a refused apply's code and the server's own reason", async () => {
+    // An invented key and dates.
+    const reason =
+      'The history applied to security 99000001 ends on 2026-11-27, before its close on 2026-11-30 stored before the rewrite: applying it would keep that close on the old basis';
+    server.use(
+      graphql.link(MOCK_URL).mutation('ApplyPoalimSecurityPriceRestatements', () =>
+        HttpResponse.json({
+          data: null,
+          errors: [{ message: reason, extensions: { code: 'BAD_USER_INPUT' } }],
+        }),
+      ),
+    );
+
+    const error = await client()
+      .applyPoalimSecurityPriceRestatements([
+        {
+          securityKey: '99000001',
+          basedOnRestatementId: '00000000-0000-4000-8000-000000000001',
+          prices: [
+            {
+              securityKey: '99000001',
+              date: '2026-11-27',
+              closePrice: 12,
+              currencyCode: 'USD',
+              currencyDivider: 1,
+              source: 'HISTORY',
+            },
+          ],
+        },
+      ])
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UploadError);
+    expect(error).toMatchObject({
+      code: 'BAD_USER_INPUT',
+      serverMessage: reason,
+      message: `applyPoalimSecurityPriceRestatements failed: ${reason}`,
+    });
   });
 });

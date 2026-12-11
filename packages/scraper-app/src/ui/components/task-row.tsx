@@ -1,5 +1,12 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import type { AccountStep, ChangedTransaction, MonthStep, TaskState } from '../lib/ws.js';
+import type { RestatementEntry, RestatementKind } from '../../shared/ws-protocol.js';
+import type {
+  AccountStep,
+  ChangedTransaction,
+  MonthStep,
+  StepWarning,
+  TaskState,
+} from '../lib/ws.js';
 import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
 type Props = {
@@ -87,14 +94,18 @@ function Badge({
   );
 }
 
-function MonthStepsTable({ steps }: { steps: MonthStep[] }) {
+/**
+ * A source's month steps, or (`sourceSteps`) the steps of a source with accounts, which are its
+ * Poalim security prices and price restatements, counted in prices.
+ */
+function MonthStepsTable({ steps, sourceSteps }: { steps: MonthStep[]; sourceSteps: boolean }) {
   return (
     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82em' }}>
       <thead>
         <tr style={{ color: '#6b7280', textAlign: 'left' }}>
-          <th style={{ padding: '2px 8px 2px 0' }}>Month</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>{sourceSteps ? 'Step' : 'Month'}</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Status</th>
-          <th style={{ padding: '2px 8px 2px 0' }}>Transactions</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>{sourceSteps ? 'Prices' : 'Transactions'}</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Inserted</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Skipped</th>
           <th style={{ padding: '2px 0' }}>Error</th>
@@ -179,6 +190,7 @@ const STEP_LABELS = {
   securitiesInfo: 'Securities',
   securitiesTransactions: 'Sec. txns',
   depositTaxEvents: 'Deposit tax',
+  securityBalances: 'Holdings',
 } as const;
 
 /** Every warning of every account, spelled out: the ⚠ in a cell carries it only as a tooltip. */
@@ -193,16 +205,29 @@ export function accountStepWarnings(
   );
 }
 
-/** The warnings of a run, kept visible when the accounts table is collapsed. */
-function AccountWarnings({ steps }: { steps: AccountStep[] }) {
-  const warnings = accountStepWarnings(steps);
+/**
+ * The warnings of a run, kept visible when the steps tables are collapsed: each account's, then
+ * those of the source's own steps (such as Poalim's security prices).
+ */
+function StepWarnings({
+  accountSteps,
+  stepWarnings,
+}: {
+  accountSteps: AccountStep[];
+  stepWarnings: StepWarning[];
+}) {
+  const warnings = [
+    ...accountStepWarnings(accountSteps).map(
+      warning => `${warning.accountId} · ${warning.step}: ${warning.message}`,
+    ),
+    ...stepWarnings.map(warning => `${warning.step}: ${warning.message}`),
+  ];
   if (warnings.length === 0) return null;
   return (
     <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: '0.82em', color: '#b45309' }}>
-      {warnings.map(warning => (
-        <li key={`${warning.accountId}-${warning.step}`}>
-          {`⚠ ${warning.accountId} · ${warning.step}: ${warning.message}`}
-        </li>
+      {warnings.map((warning, index) => (
+        // Two steps can send the same line, so the position keeps the keys apart.
+        <li key={`${index}-${warning}`}>{`⚠ ${warning}`}</li>
       ))}
     </ul>
   );
@@ -221,6 +246,7 @@ function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
           <th style={{ padding: '2px 8px 2px 0' }}>Transfers</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Securities</th>
           <th style={{ padding: '2px 8px 2px 0' }}>Sec. txns</th>
+          <th style={{ padding: '2px 8px 2px 0' }}>Holdings</th>
           <th style={{ padding: '2px 0' }}>Deposit tax</th>
         </tr>
       </thead>
@@ -241,6 +267,7 @@ function AccountStepsTable({ steps }: { steps: AccountStep[] }) {
               <TxnTypeCell state={step.transferOrders} />
               <TxnTypeCell state={step.securitiesInfo} />
               <TxnTypeCell state={step.securitiesTransactions} />
+              <TxnTypeCell state={step.securityBalances} />
               <TxnTypeCell state={step.depositTaxEvents} />
             </tr>
           );
@@ -295,14 +322,27 @@ function CollapsibleSection({
   );
 }
 
-function ChangedFieldsTable({ fields }: { fields: ChangedTransaction['changedFields'] }) {
+/** The column headings of a change table: a transaction's fields, or a security's dates. */
+const CHANGE_HEADINGS: Record<RestatementKind, [string, string, string]> = {
+  transactions: ['Field', 'Old', 'New'],
+  'security-prices': ['Date', 'Stored', 'New'],
+};
+
+function ChangedFieldsTable({
+  fields,
+  kind = 'transactions',
+}: {
+  fields: ChangedTransaction['changedFields'];
+  kind?: RestatementKind;
+}) {
+  const [field, oldValue, newValue] = CHANGE_HEADINGS[kind];
   return (
     <table style={{ borderCollapse: 'collapse' }}>
       <thead>
         <tr style={{ color: '#6b7280', textAlign: 'left' }}>
-          <th style={{ padding: '1px 12px 1px 0' }}>Field</th>
-          <th style={{ padding: '1px 12px 1px 0' }}>Old</th>
-          <th style={{ padding: '1px 0' }}>New</th>
+          <th style={{ padding: '1px 12px 1px 0' }}>{field}</th>
+          <th style={{ padding: '1px 12px 1px 0' }}>{oldValue}</th>
+          <th style={{ padding: '1px 0' }}>{newValue}</th>
         </tr>
       </thead>
       <tbody>
@@ -332,9 +372,11 @@ const CHANGED_CARD_STYLE = {
  */
 function RestatementsReview({
   restatements,
+  kind = 'transactions',
   onSubmit,
 }: {
-  restatements: ChangedTransaction[];
+  restatements: RestatementEntry[];
+  kind?: RestatementKind;
   onSubmit?: (updateIds: string[]) => void;
 }) {
   const [skippedIds, setSkippedIds] = useState<ReadonlySet<string>>(new Set());
@@ -356,18 +398,30 @@ function RestatementsReview({
 
   return (
     <section
-      aria-label="Restated transactions"
+      aria-label={
+        kind === 'security-prices' ? 'Rewritten price histories' : 'Restated transactions'
+      }
       style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.9em' }}
     >
-      <p style={{ margin: 0 }}>
-        The bank restated {restatements.length === 1 ? 'a transaction' : 'transactions'} Accounter
-        already has. Choose which to update; a skipped one stays as it is and is offered again on
-        the next scrape.
-      </p>
+      {kind === 'security-prices' ? (
+        <p style={{ margin: 0 }}>
+          The bank rewrote the price history of{' '}
+          {restatements.length === 1 ? 'a security' : 'securities'} Accounter already has prices
+          for, as it does after a split. Choose which to update: an update replaces the stored
+          history with the bank&apos;s full history. A skipped one stays as it is and is offered
+          again on the next scrape.
+        </p>
+      ) : (
+        <p style={{ margin: 0 }}>
+          The bank restated {restatements.length === 1 ? 'a transaction' : 'transactions'} Accounter
+          already has. Choose which to update; a skipped one stays as it is and is offered again on
+          the next scrape.
+        </p>
+      )}
       {restatements.map(r => (
         <div key={r.id} style={CHANGED_CARD_STYLE}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-            <span style={{ color: '#6b7280', fontFamily: 'monospace' }}>{r.id}</span>
+            <span style={{ color: '#6b7280', fontFamily: 'monospace' }}>{r.title ?? r.id}</span>
             <label style={{ marginLeft: 'auto' }}>
               <input
                 type="radio"
@@ -389,7 +443,8 @@ function RestatementsReview({
               Skip
             </label>
           </div>
-          <ChangedFieldsTable fields={r.changedFields} />
+          {r.note && <div style={{ color: '#92400e', marginBottom: 4 }}>{r.note}</div>}
+          <ChangedFieldsTable fields={r.changedFields} kind={kind} />
         </div>
       ))}
       <div style={{ display: 'flex', gap: 8 }}>
@@ -540,12 +595,23 @@ export function TaskRow({
           <AccountStepsTable steps={state.accountSteps!} />
         </CollapsibleSection>
       )}
-      {(state.accountSteps?.length ?? 0) > 0 && <AccountWarnings steps={state.accountSteps!} />}
       {(state.monthSteps?.length ?? 0) > 0 && (
-        <CollapsibleSection label="Months" count={state.monthSteps!.length} status={state.status}>
-          <MonthStepsTable steps={state.monthSteps!} />
+        // A source with accounts lists its own steps here (Poalim's security prices), not months.
+        <CollapsibleSection
+          label={(state.accountSteps?.length ?? 0) > 0 ? 'Steps' : 'Months'}
+          count={state.monthSteps!.length}
+          status={state.status}
+        >
+          <MonthStepsTable
+            steps={state.monthSteps!}
+            sourceSteps={(state.accountSteps?.length ?? 0) > 0}
+          />
         </CollapsibleSection>
       )}
+      <StepWarnings
+        accountSteps={state.accountSteps ?? []}
+        stepWarnings={state.stepWarnings ?? []}
+      />
 
       {state.status === 'accounts-pending' && (
         <section
@@ -604,6 +670,7 @@ export function TaskRow({
       {state.status === 'restatements-pending' && (
         <RestatementsReview
           restatements={state.pendingRestatements ?? []}
+          kind={state.restatementsKind}
           onSubmit={onSubmitRestatements}
         />
       )}

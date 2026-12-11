@@ -1,4 +1,4 @@
-import type { ChangedTransaction, ServerMessage } from '../shared/ws-protocol.js';
+import type { RestatementEntry, RestatementKind, ServerMessage } from '../shared/ws-protocol.js';
 
 /** How long a paused task waits for the user before it skips every restatement. */
 export const RESTATEMENTS_GATE_TIMEOUT_MS = 15 * 60_000;
@@ -6,8 +6,13 @@ export const RESTATEMENTS_GATE_TIMEOUT_MS = 15 * 60_000;
 export type RestatementsAsk = {
   sourceId: string;
   emit: (msg: ServerMessage) => void;
-  /** Each is a stored transaction the bank restated, with the fields the update would change. */
-  restatements: ChangedTransaction[];
+  /**
+   * Each is a stored transaction the bank restated, with the fields the update would change, or
+   * (`kind: 'security-prices'`) a security whose price history the bank rewrote.
+   */
+  restatements: RestatementEntry[];
+  /** `transactions` when absent. */
+  kind?: RestatementKind;
   timeoutMs?: number;
 };
 
@@ -20,18 +25,22 @@ export type RestatementsAsk = {
  */
 export class RestatementsGate {
   private readonly pending = new Map<string, (updateIds: string[]) => void>();
+  /** Set when the app's window went away: nobody can answer any more, so nothing waits. */
+  private closed = false;
 
   /**
    * Emits `task-restatements-pending` and resolves with the ids the user chose to update: only
-   * ids that were offered, each once. An empty list means skip them all.
+   * ids that were offered, each once. An empty list means skip them all. Once the window has gone
+   * away it skips at once, rather than hold the task (and its bank session) until the timeout.
    */
   ask({
     sourceId,
     emit,
     restatements,
+    kind,
     timeoutMs = RESTATEMENTS_GATE_TIMEOUT_MS,
   }: RestatementsAsk): Promise<string[]> {
-    if (restatements.length === 0) return Promise.resolve([]);
+    if (restatements.length === 0 || this.closed) return Promise.resolve([]);
 
     this.cancel(sourceId);
     const offered = new Set(restatements.map(r => r.id));
@@ -44,7 +53,12 @@ export class RestatementsGate {
       };
       const timer = setTimeout(() => settle([]), timeoutMs);
       this.pending.set(sourceId, settle);
-      emit({ type: 'task-restatements-pending', sourceId, restatements });
+      emit({
+        type: 'task-restatements-pending',
+        sourceId,
+        ...(kind ? { kind } : {}),
+        restatements,
+      });
     });
   }
 
@@ -58,8 +72,12 @@ export class RestatementsGate {
     this.submit(sourceId, []);
   }
 
-  /** Skips for every paused task, as when the app's window goes away mid-run. */
+  /**
+   * Skips for every paused task, as when the app's window goes away mid-run, and every later ask:
+   * the run's tasks go on, but nobody is there to answer.
+   */
   cancelAll(): void {
+    this.closed = true;
     // Each settle deletes its own entry, which a Map's iteration allows.
     for (const settle of this.pending.values()) settle([]);
   }

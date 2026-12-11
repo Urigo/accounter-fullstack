@@ -14,6 +14,10 @@ const ACCOUNT_REF = { bankNumber: 12, branchNumber: 600, accountNumber: 123456 }
 let capturedIlsPayload: HapoalimILSTransactions | null = null;
 let capturedForeignPayload: HapoalimForeignTransactionsPersonal | null = null;
 let capturedSecuritiesInfoPayload: unknown = null;
+let capturedBalances: unknown[] | null = null;
+let balancesUploadError: Error | null = null;
+let ilsUploadError: Error | null = null;
+const priceTargets = vi.fn(async () => [] as unknown[]);
 
 const UPLOAD_RESULT = {
   inserted: 0,
@@ -26,6 +30,7 @@ const UPLOAD_RESULT = {
 vi.mock('../graphql/client.js', () => ({
   createUploadClient: () => ({
     uploadPoalimIls: async (payload: HapoalimILSTransactions) => {
+      if (ilsUploadError) throw ilsUploadError;
       capturedIlsPayload = payload;
       return { ...UPLOAD_RESULT, inserted: payload.transactions?.length ?? 0 };
     },
@@ -42,14 +47,28 @@ vi.mock('../graphql/client.js', () => ({
       capturedSecuritiesInfoPayload = payload;
       return UPLOAD_RESULT;
     },
+    uploadPoalimSecurityBalances: async (accounts: unknown[]) => {
+      if (balancesUploadError) throw balancesUploadError;
+      capturedBalances = accounts;
+      return { inserted: 2, updated: 1, unchanged: 4, zeroed: 2 };
+    },
+    poalimSecurityPriceTargets: () => priceTargets(),
   }),
 }));
 
 // scrapePoalim mock: default returns an empty array; overridden per test via scrapePoalimImpl
 let scrapePoalimImpl: () => Promise<unknown[]> = async () => [];
 
+const closeSession = vi.fn(async () => undefined);
+// What the session offers for prices: null, as for a source that does not fetch securities.
+let sessionGetSecurityPrices: unknown = null;
+
 vi.mock('../scrapers/poalim.js', () => ({
-  scrapePoalim: (...args: unknown[]) => scrapePoalimImpl(),
+  scrapePoalimSession: async () => ({
+    accounts: await scrapePoalimImpl(),
+    getSecurityPrices: sessionGetSecurityPrices,
+    close: closeSession,
+  }),
 }));
 
 vi.mock('../account-discovery.js', () => ({
@@ -106,6 +125,7 @@ vi.mock('../vault-store.js', () => ({
 
 // ── Import under test (after mocks are registered) ────────────────────────────
 
+import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
 
 // ── Payload factories ──────────────────────────────────────────────────────────
@@ -202,6 +222,12 @@ beforeEach(async () => {
   capturedIlsPayload = null;
   capturedForeignPayload = null;
   capturedSecuritiesInfoPayload = null;
+  capturedBalances = null;
+  balancesUploadError = null;
+  ilsUploadError = null;
+  sessionGetSecurityPrices = null;
+  priceTargets.mockClear();
+  closeSession.mockClear();
   app = Fastify({ logger: false });
   await registerWebSocketRoute(app);
   await app.ready();
@@ -606,6 +632,91 @@ describe('Poalim pending transaction filter', () => {
       const msgs = await runScrape(null, null, { securitiesTransactions: null });
 
       expect(ofType(msgs, 'task-account-txns-done')).toEqual([]);
+    });
+  });
+
+  describe('Holdings snapshot', () => {
+    // Invented account figures.
+    const SNAPSHOT = {
+      ...ACCOUNT_REF,
+      scrapedAt: '2026-03-04T10:15:00.000Z',
+      balances: [{ securityKey: '99000001', units: 10 }],
+    };
+    const ofType = (msgs: unknown[], type: string) =>
+      msgs.filter(
+        (m: unknown) =>
+          (m as Record<string, unknown>)['type'] === type &&
+          (m as Record<string, unknown>)['txnType'] === 'securityBalances',
+      ) as Array<Record<string, unknown>>;
+
+    it('uploads the snapshot and ends the step with its counts, zeroed holdings as written', async () => {
+      const msgs = await runScrape(null, null, { securityBalances: { snapshot: SNAPSHOT } });
+      expect(capturedBalances).toEqual([SNAPSHOT]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 5, skipped: 4 }),
+      ]);
+    });
+
+    it('uploads nothing for unreadable holdings, warns, and still ends the step', async () => {
+      const warning = 'Holdings snapshot NOT uploaded for account 600-123456: unreadable';
+      const msgs = await runScrape(null, null, {
+        securityBalances: { snapshot: null, warning },
+      });
+      expect(capturedBalances).toBeNull();
+      expect(ofType(msgs, 'task-account-warning')).toEqual([
+        expect.objectContaining({ message: warning }),
+      ]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
+    });
+
+    it('turns a refused upload into a warning and goes on', async () => {
+      balancesUploadError = new Error('refused');
+      const msgs = await runScrape(null, null, { securityBalances: { snapshot: SNAPSHOT } });
+      expect(ofType(msgs, 'task-account-warning')).toEqual([
+        expect.objectContaining({ message: 'Holdings snapshot NOT uploaded: refused' }),
+      ]);
+      expect(ofType(msgs, 'task-account-txns-done')).toHaveLength(1);
+      expect(msgs).toContainEqual(expect.objectContaining({ type: 'task-done' }));
+    });
+  });
+
+  describe('Bank session and price step', () => {
+    it('closes the bank session once the uploads are done', async () => {
+      await runScrape(makeIlsPayload(['REGULAR']), null);
+      expect(closeSession).toHaveBeenCalledOnce();
+    });
+
+    it('closes the bank session when an upload throws', async () => {
+      ilsUploadError = new UploadError('server down');
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null);
+      expect(msgs).toContainEqual(expect.objectContaining({ type: 'task-error' }));
+      expect(closeSession).toHaveBeenCalledOnce();
+    });
+
+    it('runs no price step for a source that does not fetch securities', async () => {
+      await runScrape(makeIlsPayload(['REGULAR']), null);
+      expect(priceTargets).not.toHaveBeenCalled();
+    });
+
+    it('runs the price step after the accounts, then closes the session', async () => {
+      sessionGetSecurityPrices = vi.fn();
+      const msgs = await runScrape(makeIlsPayload(['REGULAR']), null);
+      expect(priceTargets).toHaveBeenCalledOnce();
+      const priceDone = msgs.findIndex(
+        m =>
+          (m as Record<string, unknown>)['type'] === 'task-month-uploaded' &&
+          (m as Record<string, unknown>)['month'] === 'security prices',
+      );
+      const ilsDone = msgs.findIndex(
+        m =>
+          (m as Record<string, unknown>)['type'] === 'task-account-txns-done' &&
+          (m as Record<string, unknown>)['txnType'] === 'ils',
+      );
+      expect(ilsDone).toBeGreaterThan(-1);
+      expect(priceDone).toBeGreaterThan(ilsDone);
+      expect(closeSession).toHaveBeenCalledOnce();
     });
   });
 });
