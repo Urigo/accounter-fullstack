@@ -105,7 +105,10 @@ function issueWarnings(lines: string[]): string[] {
  *   collapse, and a date with two different closes is dropped. Dates left with no usable close are
  *   counted, in the warnings and per key in `unusableDates`;
  * - a table batch uses only rows of keys it asked for, and skips a key with more than one row;
- *   a key is reported once, for an unreadable batch or a repeated row before a missing divider;
+ *   a readable batch's key with no row (the scraper drops an unreadable row, and every row of a
+ *   key it got twice) is reported whether or not it has a history: without a row it has no
+ *   divider, and no LAST_KNOWN. A key is reported once: for an unreadable batch, a repeated row,
+ *   or no row, before a missing divider;
  * - a key's prices go up only with its currency divider from the table, 1 or 100, and its currency
  *   code. A missing divider reads as 1 on the server, which would store a price quoted in agorot or
  *   cents 100 times too high; a missing currency code would overwrite the stored one with null
@@ -137,7 +140,7 @@ export function planSecurityPriceUpload(
 
   // ── Latest prices, currency and divider, from the table batches ──
   const tableRows = new Map<string, TableInfo[]>();
-  /** Keys already reported: in an unreadable batch, or listed twice. */
+  /** Keys already reported: in an unreadable batch, listed twice, or with no row. */
   const reportedKeys = new Set<string>();
   let unreadableBatches = 0;
   for (const batch of result.table) {
@@ -173,6 +176,15 @@ export function planSecurityPriceUpload(
       table.set(key, rows[0]!);
     }
   }
+  // Keys a readable batch asked for and came back without a row (as the scraper hands them on).
+  const noRowKeys = new Set<string>();
+  for (const batch of result.table) {
+    if (!batch.data) continue;
+    for (const key of batch.keys) {
+      if (!tableRows.has(key) && !reportedKeys.has(key)) noRowKeys.add(key);
+    }
+  }
+  for (const key of noRowKeys) reportedKeys.add(key);
 
   // ── Daily closes, one history per key ──
   const prices: PoalimSecurityPriceInput[] = [];
@@ -289,6 +301,12 @@ export function planSecurityPriceUpload(
   if (repeatedTableKeys > 0) {
     warnings.push(
       `The bank listed ${repeatedTableKeys} ${plural(repeatedTableKeys, 'security', 'securities')} more than once in its latest prices; ${plural(repeatedTableKeys, 'its', 'their')} prices were ${notDone}.`,
+    );
+  }
+  if (noRowKeys.size > 0) {
+    const count = noRowKeys.size;
+    warnings.push(
+      `${count} ${plural(count, 'security', 'securities')} had no single readable row in the bank's latest prices; ${plural(count, 'its', 'their')} prices were ${notDone}.`,
     );
   }
   if (noDivider > 0) {
