@@ -119,6 +119,9 @@ export type HapoalimResult<T> = {
 /** The message for the REST API's "unreachable" error body. */
 const UNREACHABLE_MESSAGE = 'Data seems unreachable. Is the account active?';
 
+/** The message for a response with no body (a 204) where a statement was expected. */
+const NO_CONTENT_MESSAGE = 'the bank returned no content';
+
 /** Whether a REST response is the bank's "unreachable" error body (messageCode 0, severity E). */
 function isUnreachableBody(data: unknown): boolean {
   const record = data as Record<string, unknown> | null;
@@ -676,6 +679,11 @@ export async function hapoalim(
       );
       if (options?.validateSchema) {
         const data = await getForeignTransactionsFunction;
+        // The statement always has a body, even with no transactions: an empty one is not "no
+        // transactions", and nothing is there to upload
+        if (data == null) {
+          return { data: null, isValid: false, errors: [NO_CONTENT_MESSAGE], ...note };
+        }
         if (isUnreachableBody(data)) {
           return { data: null, isValid: false, errors: [UNREACHABLE_MESSAGE], ...note };
         }

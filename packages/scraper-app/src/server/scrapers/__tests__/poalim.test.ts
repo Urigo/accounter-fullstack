@@ -632,13 +632,20 @@ describe('scrapePoalim — foreign statement', () => {
     );
   });
 
-  it('still says the bank sent no statement when there was nothing to validate', async () => {
+  it('skips a statement the bank returned no content for, saying it was NOT uploaded', async () => {
+    // What the getter returns for a 204
     const [result] = await runWith({
-      getForeignTransactions: vi.fn().mockResolvedValue({ data: null, isValid: true }),
+      getForeignTransactions: vi.fn().mockResolvedValue({
+        data: null,
+        isValid: false,
+        errors: ['the bank returned no content'],
+      }),
     });
 
     expect(result.foreign).toBeNull();
-    expect(result.foreignWarning).toMatch(/^The bank sent no foreign currency statement/);
+    expect(result.foreignWarning).toBe(
+      "Poalim foreign transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (the bank returned no content). The next scrape fetches them again.",
+    );
   });
 });
 

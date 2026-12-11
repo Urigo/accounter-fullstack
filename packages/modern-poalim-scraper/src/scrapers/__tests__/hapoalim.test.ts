@@ -946,6 +946,30 @@ describe('hapoalim: two-tier REST getters', () => {
     await expect(scraper.getForeignTransferBeneficiaries(account)).resolves.toEqual(unreachable);
   });
 
+  it('returns no data for a foreign statement with no content, saying so', async () => {
+    const scraper = await login(null);
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['the bank returned no content'],
+    });
+  });
+
+  it('returns readable lines when the foreign deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getForeignDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(Array.isArray(result.errors)).toBe(true);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
+
   it('returns readable lines when the deposits fail their schema', async () => {
     const scraper = await login({ list: 'none' });
 
