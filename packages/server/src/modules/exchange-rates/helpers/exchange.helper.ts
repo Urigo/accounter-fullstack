@@ -61,6 +61,18 @@ export class ExchangeRateNotAvailableError extends Error {
   }
 }
 
+/**
+ * The stored exchange rates have no rate for a currency. Rates are stored per currency code since
+ * `fiat_exchange_rates`, so `getRateForCurrency` reports a missing rate as
+ * `ExchangeRateNotAvailableError` and no longer throws this; it stays for callers that catch it.
+ */
+export class UnsupportedCurrencyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsupportedCurrencyError';
+  }
+}
+
 /** ILS per one unit of `currencyCode` in the given rates; 1 for the local currency */
 export function getRateForCurrency(
   currencyCode: Currency,
