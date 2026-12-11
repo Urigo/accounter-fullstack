@@ -32,6 +32,8 @@ describe('issueLines', () => {
       validityDate: z.literal(0),
       reasonCode: z.literal(0),
       noteType: z.enum(['A']),
+      balanceInteger: z.object({ currentBalance: z.literal(0), exchangeRateCode: z.literal(0) }),
+      notACode: z.object({ originalEventKey: z.literal(0) }),
     });
     const raw = {
       eventActivityTypeCode: 3,
@@ -43,6 +45,8 @@ describe('issueLines', () => {
       validityDate: 20_261_211,
       reasonCode: 123_456,
       noteType: '2026-12-11',
+      balanceInteger: { currentBalance: 4000, exchangeRateCode: 4000 },
+      notACode: { originalEventKey: 123 },
     };
     const lines = (root?: unknown) => {
       const result = schema.safeParse(raw);
@@ -77,6 +81,22 @@ describe('issueLines', () => {
       );
       expect(shown.join('\n')).not.toContain('4321');
       expect(shown.join('\n')).not.toContain('20261211');
+    });
+
+    // Each guard on its own: a value that reads as a code, on a field one guard alone stops
+    it('never appends a value on a field named as an amount, even a small integer', () => {
+      // `exchangeRateCode` is named as a code: only the hidden-name list stops it
+      expect(lines(raw)).toEqual(
+        expect.arrayContaining([
+          'balanceInteger.currentBalance: Invalid input: expected 0',
+          'balanceInteger.exchangeRateCode: Invalid input: expected 0',
+        ]),
+      );
+    });
+
+    it('never appends a value on a field not named as a code, even a small integer', () => {
+      // `originalEventKey` is named as nothing hidden: only the code-name gate stops it
+      expect(lines(raw)).toContain('notACode.originalEventKey: Invalid input: expected 0');
     });
 
     it('appends only a value that reads as a code, on a field named as a code', () => {

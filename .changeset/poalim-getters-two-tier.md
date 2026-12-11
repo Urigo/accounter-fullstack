@@ -45,9 +45,10 @@ Hapoalim: the older getters validate in two tiers, like `getSecuritiesInfo` and
     execution, and so on) are reported by the strict schema only. The strict schema now also
     rejects a timestamp on no calendar day.
   - Its errors are plain issue lines, no longer one text block naming the security and trade date.
-    They describe a value by its shape (type, sign, length; a timestamp by its form, digits as `d`)
-    and never show it: no amount, date, name, account, ISIN or security number. Only a new label of
-    one of the bank's closed vocabularies (trade type, currency, …) is shown.
+    They describe a value by its shape (type, sign, length; a timestamp of digits and separators by
+    its form, digits as `d`) and never show it: no amount, date, name, account, ISIN or security
+    number. Only a new label of one of the bank's closed vocabularies (trade type, currency, …) is
+    shown, when it reads as one: at most 40 characters, with no run of 5 or more digits.
   - The first page's execution list is checked before the pages are merged, so a list that is not a
     list, or renamed, gives no data instead of an empty window. On a later page, it ends the paging
     with the `truncated` note, so the window is never read as complete.

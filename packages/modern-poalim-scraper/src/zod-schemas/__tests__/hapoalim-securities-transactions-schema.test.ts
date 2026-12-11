@@ -555,6 +555,9 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
     ['free text in a text field', { IssuerExchange: 77 }, ['77']],
     ['a timestamp in another format', { TradeDate: '2026-12-11' }, ['2026', '12-11']],
     ['a timestamp on no calendar day', { TradeDate: '2026-02-31T00:00:00.0000000' }, ['02-31']],
+    ['a timestamp with words in it', { TradeDate: 'PLACEHOLDER PAYEE 2026' }, ['PLACEHOLDER']],
+    ['a label with a long number in it', { TradeType: 'קניה 6001000' }, ['6001000']],
+    ['a label of more than 40 characters', { TradeType: 'סוג'.repeat(14) }, ['סוגסוג']],
   ])('never shows %s, only its shape', (_label, changes, values) => {
     const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
       response([{ ...buy, ...changes }]),
@@ -583,6 +586,15 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
     );
     expect(lines({ PaymentName: 'PLACEHOLDER PAYEE' })?.join('\n')).toContain(
       'carries a string of 17 characters',
+    );
+    expect(lines({ TradeType: 'קניה 6001000' })?.join('\n')).toContain(
+      'TradeType: unexpected value a string of 12 characters.',
+    );
+    expect(lines({ TradeType: 'סוג חדש' })?.join('\n')).toContain(
+      'TradeType: unexpected value "סוג חדש".',
+    );
+    expect(lines({ TradeDate: 'PLACEHOLDER PAYEE 2026' })?.join('\n')).toContain(
+      'TradeDate: a string of 22 characters is not a Poalim timestamp',
     );
     expect(lines({ TradeDate: '2026-12-11' })).toContain(
       'TradeDate: a string shaped "dddd-dd-dd" is not a Poalim timestamp (expected yyyy-MM-ddTHH:mm:ss.fffffff with an optional ±hh:mm offset).',

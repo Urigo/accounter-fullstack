@@ -51,13 +51,27 @@ function describeShape(input: unknown): string {
 
 /**
  * Describes a timestamp by its form, each digit shown as `d`, so a changed format can be read off
- * the line (`dddd-dd-ddTdd:dd:dd+dd:dd`) without the date itself.
+ * the line (`dddd-dd-ddTdd:dd:dd+dd:dd`) without the date itself. Only a string of digits and
+ * separators has a form shown; one with words in it is described by its shape alone.
  */
 function describeTimestamp(input: unknown): string {
-  if (typeof input === 'string' && input.length <= 40) {
+  // Only digits and separators: anything else (a word, a name) is described by its shape alone
+  if (typeof input === 'string' && input.length <= 40 && /^[\d\s:.+\-TZ/]*$/.test(input)) {
     return `a string shaped "${input.replace(/\d/g, 'd')}"`;
   }
   return describeShape(input);
+}
+
+/**
+ * A new label of a closed vocabulary: shown, as it is the bank's own word, when it reads as one
+ * (at most 40 characters, with no run of 5 or more digits, which could be an account or a
+ * security number); otherwise described by its shape.
+ */
+function describeLabel(input: unknown): string {
+  if (typeof input === 'string' && (input.length > 40 || /\d{5}/.test(input))) {
+    return describeShape(input);
+  }
+  return describeInput(input);
 }
 
 const quoted = (values: readonly string[]) => values.map(value => `"${value}"`).join(', ');
@@ -74,7 +88,7 @@ function poalimEnum<const T extends readonly [string, ...string[]]>(
 ) {
   return z.enum(values, {
     error: issue =>
-      `${field}: unexpected value ${describeInput(issue.input)}. Known values are ${quoted(values)} — if the bank started sending another, add it to ${constant}.`,
+      `${field}: unexpected value ${describeLabel(issue.input)}. Known values are ${quoted(values)} — if the bank started sending another, add it to ${constant}.`,
   });
 }
 
