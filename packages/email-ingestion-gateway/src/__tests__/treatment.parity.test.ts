@@ -3,6 +3,17 @@ import type { ExtractedDocument } from '../mime-extractor.js';
 import type { BusinessEmailConfig } from '../server-client.js';
 import { applyTreatment, type TreatmentDeps } from '../treatment.js';
 
+/** Adapt a documents-only link mock to `TreatmentDeps.fetchInternalLink`. */
+function linkFetcher(
+  fn: (body: string, pattern: string) => Promise<ExtractedDocument[] | undefined> | undefined,
+): TreatmentDeps['fetchInternalLink'] {
+  return async (body, pattern) => {
+    const documents = (await fn(body, pattern)) ?? [];
+    return { documents, status: documents.length > 0 ? 'FETCHED' : 'NOT_FOUND' };
+  };
+}
+
+
 /**
  * Behavioral parity tests for the v2 gateway treatment.
  *
@@ -58,7 +69,7 @@ function cfg(over: Partial<BusinessEmailConfig> = {}): BusinessEmailConfig {
 function makeDeps(over: Partial<TreatmentDeps> = {}): TreatmentDeps {
   return {
     renderHtmlToPdf: vi.fn().mockResolvedValue(doc('application/pdf', 'body.pdf')),
-    fetchInternalLinkDocuments: vi.fn().mockResolvedValue([]),
+    fetchInternalLink: vi.fn().mockResolvedValue({ documents: [], status: 'NOT_FOUND' }),
     fetchStripeDocuments: vi
       .fn()
       .mockResolvedValue({ documents: [], invoicesFound: 0, receiptLinksFound: 0 }),
@@ -71,13 +82,13 @@ describe('treatment parity with legacy handleMessage', () => {
     // Recognized business, attachments allowlist [PDF], emailBody off, no links.
     const renderHtmlToPdf = vi.fn();
     const fetchInternalLinkDocuments = vi.fn();
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({ attachments: ['PDF'], emailBody: false, internalEmailLinks: null }),
         body: '<p>see attached invoice</p>',
         attachments: [doc('application/pdf', 'invoice.pdf'), doc('image/png', 'logo.png')],
       },
-      makeDeps({ renderHtmlToPdf, fetchInternalLinkDocuments }),
+      makeDeps({ renderHtmlToPdf, fetchInternalLink: linkFetcher(fetchInternalLinkDocuments) }),
     );
     // legacy L467-487: logo.png filtered out; L490 body PDF skipped (businessId set,
     // emailBody !== true); L496 no links.
@@ -89,7 +100,7 @@ describe('treatment parity with legacy handleMessage', () => {
   it('body-as-PDF provider → attachments plus the rendered body PDF', async () => {
     // Recognized business that opts into emailBody.
     const renderHtmlToPdf = vi.fn().mockResolvedValue(doc('application/pdf', 'body.pdf'));
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({ attachments: null, emailBody: true, internalEmailLinks: null }),
         body: '<p>the invoice is the email body</p>',
@@ -108,7 +119,7 @@ describe('treatment parity with legacy handleMessage', () => {
     const fetchInternalLinkDocuments = vi
       .fn()
       .mockResolvedValue([doc('application/pdf', 'external.pdf')]);
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({
           attachments: null,
@@ -118,7 +129,7 @@ describe('treatment parity with legacy handleMessage', () => {
         body: '<a href="https://vendor.com/invoice/123">download</a>',
         attachments: [],
       },
-      makeDeps({ renderHtmlToPdf, fetchInternalLinkDocuments }),
+      makeDeps({ renderHtmlToPdf, fetchInternalLink: linkFetcher(fetchInternalLinkDocuments) }),
     );
     // legacy L496-503: fetch the link doc; L490 body PDF skipped (recognized, emailBody off).
     expect(out.map(d => d.filename)).toEqual(['external.pdf']);
@@ -129,7 +140,7 @@ describe('treatment parity with legacy handleMessage', () => {
   it('unrecognized sender → keeps all attachments and renders the body PDF (legacy default)', async () => {
     // No business matched → config null → legacy L490 `!businessId` branch renders body.
     const renderHtmlToPdf = vi.fn().mockResolvedValue(doc('application/pdf', 'body.pdf'));
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: null,
         body: '<p>unknown sender invoice</p>',
@@ -146,7 +157,7 @@ describe('treatment parity with legacy handleMessage', () => {
     const fetchInternalLinkDocuments = vi
       .fn()
       .mockResolvedValue([doc('application/pdf', 'external.pdf')]);
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({
           attachments: ['PDF'],
@@ -156,7 +167,7 @@ describe('treatment parity with legacy handleMessage', () => {
         body: '<a href="https://vendor.com/invoice/1">x</a>',
         attachments: [doc('application/pdf', 'invoice.pdf'), doc('image/png', 'logo.png')],
       },
-      makeDeps({ renderHtmlToPdf, fetchInternalLinkDocuments }),
+      makeDeps({ renderHtmlToPdf, fetchInternalLink: linkFetcher(fetchInternalLinkDocuments) }),
     );
     // legacy assembly order: attachments (filtered) → body PDF → link docs.
     expect(out.map(d => d.filename)).toEqual(['invoice.pdf', 'body.pdf', 'external.pdf']);
@@ -164,7 +175,7 @@ describe('treatment parity with legacy handleMessage', () => {
 
   it('no relevant documents → empty set (downstream NO_DOCUMENTS, legacy L505)', async () => {
     // Recognized business, the only attachment is filtered out, emailBody off, no links.
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({ attachments: ['PDF'], emailBody: false, internalEmailLinks: null }),
         body: '<p>nothing useful</p>',
