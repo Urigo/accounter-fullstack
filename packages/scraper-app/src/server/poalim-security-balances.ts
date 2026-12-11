@@ -15,13 +15,39 @@ export type SecurityBalancesSnapshot =
   | { snapshot: PoalimSecurityBalancesAccountInput; warning?: undefined }
   | { snapshot: null; warning: string };
 
-const numberOrNull = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
+type FieldKind = 'number' | 'integer' | 'string';
 
-const integerOrNull = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isInteger(value) ? value : null;
+const KIND_NAMES: Record<FieldKind, string> = {
+  number: 'a number',
+  integer: 'an integer',
+  string: 'text',
+};
 
-const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+const isKind = (value: unknown, kind: FieldKind): boolean =>
+  kind === 'string'
+    ? typeof value === 'string'
+    : kind === 'integer'
+      ? typeof value === 'number' && Number.isInteger(value)
+      : typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * The bank's holding fields stored on the server, apart from the key and the units, with the input
+ * field each goes to. The server writes every one of them over the day's earlier scrape, so each
+ * must be sent as the bank sent it: a value of its type, or an explicit null.
+ */
+const STORED_FIELDS = [
+  ['MorningNV', 'morningUnits', 'number'],
+  ['LastRate', 'lastRate', 'number'],
+  ['BaseRate', 'baseRate', 'number'],
+  ['OnlineVL', 'value', 'number'],
+  ['OnlineNisVL', 'valueIls', 'number'],
+  ['AveragePrice', 'averagePrice', 'number'],
+  ['AveragePriceVL', 'averagePriceValue', 'number'],
+  ['CurrencyCode', 'currencyCode', 'string'],
+  ['Source', 'source', 'string'],
+  ['SubAccount', 'subAccount', 'string'],
+  ['DelayInMin', 'delayInMin', 'integer'],
+] as const satisfies ReadonlyArray<readonly [string, keyof PoalimSecurityBalanceInput, FieldKind]>;
 
 /**
  * Maps `getSecuritiesInfo`'s `View.Account` onto one `uploadPoalimSecurityBalances` item.
@@ -31,9 +57,12 @@ const stringOrNull = (value: unknown): string | null => (typeof value === 'strin
  * - An empty `Balance` list: an empty snapshot, the account holds nothing.
  * - A holding without readable units: no snapshot for the account. Leaving that one holding out
  *   would zero it.
+ * - A stored field missing from a holding, or of another type (the bank renamed or changed it):
+ *   no snapshot for the account. Sending null would overwrite the value of the day's earlier scrape,
+ *   and leaving that one holding out would zero it. An explicit null is sent as null: the bank
+ *   saying it has none.
  *
- * The fields other than the key and the units are read as sent when they have the type the server
- * takes, and are null otherwise: the scraper's core schema checks only some of them.
+ * The warnings name the field and the holding's place in the list, never its key or figures.
  */
 export function poalimSecurityBalancesSnapshot(
   data: HapoalimSecuritiesInfo | null | undefined,
@@ -59,25 +88,26 @@ export function poalimSecurityBalancesSnapshot(
   const balances: PoalimSecurityBalanceInput[] = [];
   for (const [index, row] of account.AccountPosition.Balance.entries()) {
     const fields = row as Record<string, unknown>;
-    const units = numberOrNull(row.OnlineNV);
-    if (units === null) {
+    if (typeof row.OnlineNV !== 'number' || !Number.isFinite(row.OnlineNV)) {
       return notUploaded(`holding ${index + 1} has no readable units (OnlineNV)`);
     }
-    balances.push({
+    const balance: PoalimSecurityBalanceInput = {
       securityKey: row.EquityNumber,
-      units,
-      morningUnits: numberOrNull(fields['MorningNV']),
-      lastRate: numberOrNull(fields['LastRate']),
-      baseRate: numberOrNull(fields['BaseRate']),
-      value: numberOrNull(row.OnlineVL),
-      valueIls: numberOrNull(row.OnlineNisVL),
-      averagePrice: numberOrNull(fields['AveragePrice']),
-      averagePriceValue: numberOrNull(fields['AveragePriceVL']),
-      currencyCode: stringOrNull(row.CurrencyCode),
-      source: stringOrNull(fields['Source']),
-      subAccount: stringOrNull(fields['SubAccount']),
-      delayInMin: integerOrNull(fields['DelayInMin']),
-    });
+      units: row.OnlineNV,
+    };
+    for (const [field, input, kind] of STORED_FIELDS) {
+      if (!(field in fields)) {
+        return notUploaded(`holding ${index + 1} has no ${field} field`);
+      }
+      const value = fields[field];
+      if (value !== null && !isKind(value, kind)) {
+        return notUploaded(
+          `holding ${index + 1} has an unreadable ${field} (not ${KIND_NAMES[kind]})`,
+        );
+      }
+      (balance as Record<string, unknown>)[input] = value;
+    }
+    balances.push(balance);
   }
 
   return {

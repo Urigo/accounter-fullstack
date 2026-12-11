@@ -388,7 +388,28 @@ describe('scrapePoalim — securities info', () => {
     const data = {
       View: {
         Meta: SECURITIES_INFO.View.Meta,
-        Account: { AccountPosition: { Balance: [{ EquityNumber: '99000001', OnlineNV: 7 }] } },
+        Account: {
+          AccountPosition: {
+            // Every field the server stores is there; invented figures.
+            Balance: [
+              {
+                EquityNumber: '99000001',
+                OnlineNV: 7,
+                MorningNV: 7,
+                LastRate: 100,
+                BaseRate: 99,
+                OnlineVL: 7,
+                OnlineNisVL: 7,
+                AveragePrice: 90,
+                AveragePriceVL: 6.3,
+                CurrencyCode: 'ILS',
+                Source: 'TA',
+                SubAccount: '',
+                DelayInMin: 0,
+              },
+            ],
+          },
+        },
       },
     };
     const result = await run({ data, isValid: true, errors: null });

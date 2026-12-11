@@ -101,20 +101,61 @@ describe('poalimSecurityBalancesSnapshot', () => {
     expect(result.warning).toMatch(/NOT uploaded.*holding 2 has no readable units/);
   });
 
-  it('sends a field of an unexpected type as null', () => {
+  it('sends nothing for the account when a holding lacks a stored field, rather than null it', () => {
+    const { AveragePriceVL: _renamed, ...renamed } = HOLDING;
     const result = poalimSecurityBalancesSnapshot(
       info({
         AccountPosition: {
-          Balance: [{ ...HOLDING, LastRate: '1234.5', DelayInMin: 1.5, Source: 7 }],
+          Balance: [HOLDING, { ...renamed, EquityNumber: '99000002', AvgPriceValue: 115.5 }],
         },
       }),
       ACCOUNT,
       SCRAPED_AT,
     );
+    expect(result.snapshot).toBeNull();
+    expect(result.warning).toBe(
+      'Holdings snapshot NOT uploaded for account 600-123456: holding 2 has no AveragePriceVL field',
+    );
+  });
+
+  it.each([
+    ['LastRate', '1234.5', 'a number'],
+    ['DelayInMin', 1.5, 'an integer'],
+    ['Source', 7, 'text'],
+  ])(
+    'sends nothing for the account when a holding has a %s of another type',
+    (field, value, kind) => {
+      const result = poalimSecurityBalancesSnapshot(
+        info({ AccountPosition: { Balance: [{ ...HOLDING, [field]: value }] } }),
+        ACCOUNT,
+        SCRAPED_AT,
+      );
+      expect(result.snapshot).toBeNull();
+      expect(result.warning).toBe(
+        `Holdings snapshot NOT uploaded for account 600-123456: holding 1 has an unreadable ${field} (not ${kind})`,
+      );
+      // Neither the key nor the value is in the warning.
+      expect(result.warning).not.toContain('99000001');
+      expect(result.warning).not.toContain(String(value));
+    },
+  );
+
+  it('sends an explicit null as null: the bank saying it has none', () => {
+    const result = poalimSecurityBalancesSnapshot(
+      info({
+        AccountPosition: {
+          Balance: [{ ...HOLDING, LastRate: null, AveragePrice: null, SubAccount: null }],
+        },
+      }),
+      ACCOUNT,
+      SCRAPED_AT,
+    );
+    expect(result.warning).toBeUndefined();
     expect(result.snapshot?.balances[0]).toMatchObject({
       lastRate: null,
-      delayInMin: null,
-      source: null,
+      averagePrice: null,
+      subAccount: null,
+      baseRate: 1200,
     });
   });
 });
