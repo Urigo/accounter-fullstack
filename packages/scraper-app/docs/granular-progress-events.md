@@ -396,8 +396,10 @@ closes the browser on every path:
      with a warning: an empty or partial list would zero holdings it still has.
    - The same goes for a holding that lacks a field the server stores, or has one of another type
      (the bank renamed or changed it): sending null would overwrite the value of the day's earlier
-     scrape. The warning names the field and the holding's place in the list. An explicit null is
-     sent as null.
+     scrape. The warning names the field and the holding's place in the list, and says the account's
+     holdings will not upload until the scraper app is updated. An explicit null is sent as null.
+   - `SubAccount` identifies a holding with its key, so a null or non-text one also sends nothing: a
+     null would store the holding again as another one and zero the first.
    - An account that holds nothing sends an empty list.
    - The done event counts holdings inserted, updated and zeroed (left out of a newer scrape of the
      day) as written, and unchanged ones as skipped.
@@ -405,10 +407,11 @@ closes the browser on every path:
    count): runs `poalimSecurityPriceTargets`, then one `getSecurityPrices` call (one mytrade
    session), then `uploadPoalimSecurityPrices` (`src/server/poalim-security-prices.ts`).
    - Every `isValid: false` response adds its issue lines as warnings; usable data is still used.
-   - Rows the server would refuse, which would sink the whole upload, are dropped and counted:
-     closes that are null or not positive; a date with two different closes; a key with no currency
-     divider of 1 or 100 (null would read as 1), or with no currency code (null would overwrite the
-     stored one when the same close is sent again).
+   - Rows the server would refuse, which would sink the whole upload, are dropped and counted in a
+     NOT uploaded warning: closes that are null or not positive; a date with two different closes; a
+     key with no currency divider of 1 or 100 (null would read as 1), or with no currency code (null
+     would overwrite the stored one when the same close is sent again). A key in an unreadable batch
+     of latest prices, or listed twice, is counted once.
    - `LAST_KNOWN` goes to keys whose history was readable and empty in the range.
 3. **`security price restatements`**: when the upload reports open restatements, the task asks the
    user, then for the approved securities fetches the full history and calls
@@ -417,8 +420,15 @@ closes the browser on every path:
    - The history runs from the security's earliest `fetchFrom` to today, read after the user
      answers. The server refuses a history that starts after the oldest stored close, or stops short
      of a close stored before the rewrite.
+   - The server deletes every stored close up to the last applied date that the history does not
+     bring back. So a security whose history has any date in range with no usable close (null, not
+     positive, or two different closes) is not applied at all: "NOT applied: the bank's full history
+     has N dates with no usable close. It is offered again on the next scrape."
    - A refusal reads "NOT applied: Accounter refused it: <the server's reason>. It is offered again
      on the next scrape."
+   - An apply that removed stored closes (the bank's new history lacks their dates) says how many,
+     as a warning on the step.
+   - The other warnings of this step say NOT applied.
 
 Every failure in these steps (Accounter, the bank, an expired mytrade session, a refused upload) is
 a warning followed by the step's done event (`task-account-txns-done` or `task-month-uploaded`).
