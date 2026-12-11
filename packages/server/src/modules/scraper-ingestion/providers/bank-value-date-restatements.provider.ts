@@ -1,16 +1,16 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import type {
+  IDismissBankValueDateRestatementQuery,
+  IGetOpenBankValueDateRestatementsByChargeIdsQuery,
+  IInsertBankValueDateRestatementsQuery,
+} from '../__generated__/bank-value-date-restatements.types.js';
 import type { ChangedTransaction } from '../../../__generated__/types.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
-import type { TimelessDateString } from '../../../shared/types/index.js';
-import type {
-  IGetOpenBankValueDateRestatementsByChargeIdsQuery,
-  IInsertBankValueDateRestatementsQuery,
-  IDismissBankValueDateRestatementQuery,
-} from '../__generated__/bank-value-date-restatements.types.js';
 import { ScrapedRowChargesProvider } from './scraped-row-charges.provider.js';
 
 const insertBankValueDateRestatements = sql<IInsertBankValueDateRestatementsQuery>`

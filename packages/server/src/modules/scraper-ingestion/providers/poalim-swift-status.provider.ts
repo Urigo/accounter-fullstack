@@ -1,8 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { IGetSwiftStatusesByTransactionIdsQuery } from '../__generated__/poalim-swift-status.types.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 
 /**
  * The bank's status of the SWIFT transfer a transaction came from. Bank Hapoalim's SWIFT trigger
@@ -16,7 +16,8 @@ const getSwiftStatusesByTransactionIds = sql<IGetSwiftStatusesByTransactionIdsQu
   JOIN accounter_schema.poalim_swift_account_transactions s ON s.id = rl.poalim_swift_id
   WHERE t.id = ANY($transactionIds!::UUID[]);`;
 
-export type SwiftTransferState = 'PENDING' | 'AWAITING_FOREIGN_BANK' | 'DONE' | 'CANCELLED' | 'UNKNOWN';
+export type SwiftTransferState =
+  'PENDING' | 'AWAITING_FOREIGN_BANK' | 'DONE' | 'CANCELLED' | 'UNKNOWN';
 
 const STATES: Record<string, SwiftTransferState> = {
   '0W': 'PENDING',

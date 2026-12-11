@@ -82,21 +82,26 @@ a foreign payment is missing on the other side.
   state needs no badge), red "Cancelled" for `1C`. Hovering shows the bank's own Hebrew description.
 - **Charges list:** a filter "transfers not completed" (status other than `0Y`), useful at month
   end.
-- **Scraper app:** report a status change as one line ("Transfer: pending → done") rather than
-  a field table. A change to `1C` should stand out, since a cancelled transfer usually means a
-  payment has to be redone.
+- **Scraper app:** report a status change as one line ("Transfer: pending → done") rather than a
+  field table. A change to `1C` should stand out, since a cancelled transfer usually means a payment
+  has to be redone.
 
-### 3. Data origin code (do not expose)
+### 3. Data origin code (report it)
 
-It has no meaning for the user. Keep storing it, since the scraper needs it to fetch the detail, but
-stop reporting its change as a "changed transaction": it is noise on every run that touches an older
-transfer.
+It has no known meaning for the user yet, but a change is still something the bank did, so it is
+stored and reported like any other field. The scraper app lists it with the other changes.
 
-### 4. Security sub-type flapping (quiet it)
+### 4. Security sub-type (report every change)
 
-Do not show it in Accounter. In ingestion, stop reporting a flip back to a value the security had
-before: keep the set of values seen for each security and report a change only when the incoming
-value is new. A real reclassification still shows once.
+Every change of `equity_sub_type` is reported, a flip back to an earlier value included. If the bank
+alternates for some securities, the alternation itself is worth seeing until the bank explains it.
+
+### 5. Every upload reports what the bank changed
+
+Cal, Max, Discount, Bank Leumi and the Poalim saved beneficiaries used to skip or overwrite a row
+the bank sent again with different values, and report nothing. Each now compares the incoming row
+with the stored one and reports the difference, as Poalim, Isracard, Amex and Otsar Hahayal already
+did.
 
 ## Smaller fixes found on the way
 
@@ -114,27 +119,29 @@ A request has gone to the bank's contacts to confirm:
 - whether `0B` always ends in `0Y` or `1C`, and how long a transfer may stay in it;
 - why `equity_sub_type` alternates for some securities.
 
-The answers may change sections 3 and 4.
+The answers will explain what sections 3 and 4 report.
 
 ## What was built
 
 - **SWIFT `1C`:** `SwiftItemSchema` accepts it (`modern-poalim-scraper`).
-- **Data origin code:** `POALIM_SWIFT_DIFF_FIELDS` leaves it out. The SWIFT refresh still stores
-  it.
-- **Security sub-type:** `poalim_securities.seen_equity_sub_types` keeps the values a security had
-  before its current one; the refresh adds the value it replaces. `isKnownEquitySubTypeChange` drops
-  a change to a known value from the report, while the stored value still follows the bank.
+- **Data origin code and security sub-type:** reported on every change, as any other field.
+- **Changes in every upload:** `helpers/stored-row-changes.helper.ts` reads the stored rows an
+  upload may restate before the insert (`fetchStoredRows`, by the columns that name a bank record)
+  and reports each column that differs (`storedRowChanges`). Cal (`trn_int_id`), Discount (`urn` and
+  account), Max (`uid` and payment date: Max stores a restated amount as a new row, reported against
+  the one stored before), Leumi (the insert key of each table) and the Poalim saved beneficiaries
+  (the beneficiary's key; the upsert overwrote them silently) use it.
 - **Value date, scrape:** `ChangedTransaction.valueDateRestatement` gives the old and new dates and
   whether the row's charge has a ledger (`ledgerBuilt`) or either date is on or before the ledger
   lock (`inLockedPeriod`). The scraper app lists those rows first, open, in "Value dates restated
   after the ledger", with a sentence and a link to the charge.
 - **Value date, charge:** the securities executions upload is the one that stores a restated value
   date, so after it `BankValueDateRestatementsProvider.record` keeps the restatements that reach a
-  built or locked ledger in `bank_value_date_restatements`. `ChargeMetadata.bankValueDateRestatements`
-  lists them until a ledger record of the charge is updated after them (the ledger was regenerated)
-  or `dismissBankValueDateRestatement` hides them. The charge page shows them as a notice with a
-  Dismiss button. Rows of the bank accounts keep their stored value date, so they only show in the
-  scrape.
+  built or locked ledger in `bank_value_date_restatements`.
+  `ChargeMetadata.bankValueDateRestatements` lists them until a ledger record of the charge is
+  updated after them (the ledger was regenerated) or `dismissBankValueDateRestatement` hides them.
+  The charge page shows them as a notice with a Dismiss button. Rows of the bank accounts keep their
+  stored value date, so they only show in the scrape.
 - **SWIFT status:** `Transaction.swiftStatus` (on the fee transaction the SWIFT trigger books in the
   transfer's charge) gives the state, the bank's code and its description. The transactions table
   shows it as a badge, in All Charges too. The charges filter `withIncompleteTransfers` ("Transfers

@@ -460,12 +460,14 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(second.changedTransactions).toEqual([]);
   });
 
-  it('stores a new data origin code without reporting it as a change', async () => {
+  it('stores and reports a new data origin code', async () => {
     const sent = { ...baseSwift, transferCatenatedId: 'SWIFT-ORIGIN', dataOriginCode: '1' };
     await provider.uploadPoalimSwiftTransactions([sent]);
 
     const moved = await provider.uploadPoalimSwiftTransactions([{ ...sent, dataOriginCode: '2' }]);
-    expect(moved.changedTransactions).toEqual([]);
+    expect(moved.changedTransactions.flatMap(c => c.changedFields)).toEqual([
+      { field: 'data_origin_code', oldValue: '1', newValue: '2' },
+    ]);
 
     const { rows } = await pool.query(
       `SELECT data_origin_code FROM accounter_schema.poalim_swift_account_transactions
@@ -648,31 +650,19 @@ describe('uploadPoalimSecurities', () => {
     expect(again.changedTransactions).toEqual([]);
   });
 
-  it('reports a sub-type the security never had, and not a flip back to one it had', async () => {
+  it('reports every change of sub-type, including a flip back to an earlier one', async () => {
     const changedSubTypes = async (equitySubType: number) => {
       const result = await provider.uploadPoalimSecurities([{ ...baseSecurity, equitySubType }]);
       return result.changedTransactions.flatMap(c =>
         c.changedFields.filter(f => f.field === 'equity_sub_type').map(f => f.newValue),
       );
     };
-    const storedSubType = async () => {
-      const { rows } = await pool.query(
-        `SELECT equity_sub_type, seen_equity_sub_types FROM accounter_schema.poalim_securities
-         WHERE security_key = $1 AND owner_id = $2`,
-        [baseSecurity.securityKey, TEST_OWNER_ID],
-      );
-      return rows[0];
-    };
 
     await provider.uploadPoalimSecurities([baseSecurity]); // sub-type 1
     expect(await changedSubTypes(12)).toEqual(['12']);
-    // The bank flips back and forth between the two: stored, not reported.
-    expect(await changedSubTypes(1)).toEqual([]);
-    expect(await storedSubType()).toEqual({ equity_sub_type: 1, seen_equity_sub_types: [1, 12] });
+    expect(await changedSubTypes(1)).toEqual(['1']);
+    expect(await changedSubTypes(12)).toEqual(['12']);
     expect(await changedSubTypes(12)).toEqual([]);
-    expect(await storedSubType()).toEqual({ equity_sub_type: 12, seen_equity_sub_types: [1, 12] });
-    // A sub-type it never had is still news.
-    expect(await changedSubTypes(5)).toEqual(['5']);
   });
 
   it('does not report a change when only asOfDate moves', async () => {
@@ -1290,5 +1280,46 @@ describe('uploadPoalimDepositTaxEvents', () => {
       insertedTransactions: [],
       changedTransactions: [],
     });
+  });
+});
+
+describe('uploadPoalimForeignTransferBeneficiaries', () => {
+  beforeEach(() => truncateOwned('poalim_foreign_transfer_beneficiaries'));
+
+  const beneficiary = {
+    bankNumber: 12,
+    branchNumber: 600,
+    accountNumber: 100000,
+    beneficiaryId: 'BEN-1',
+    beneficiaryExtensionId: '0',
+    name: 'Example Supplier',
+    country: 'US',
+    bankName: 'Example Bank',
+    lastTransferDate: '2026-01-10',
+    raw: '{}',
+  };
+
+  it('reports what the bank changed in a saved beneficiary, and stores it', async () => {
+    const first = await provider.uploadPoalimForeignTransferBeneficiaries([beneficiary]);
+    expect(first).toMatchObject({ inserted: 1, changedTransactions: [] });
+
+    const again = await provider.uploadPoalimForeignTransferBeneficiaries([
+      { ...beneficiary, bankName: 'Renamed Bank', lastTransferDate: '2026-02-10', raw: '{"a":1}' },
+    ]);
+    expect(again.inserted).toBe(0);
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: [
+          { field: 'bank_name', oldValue: 'Example Bank', newValue: 'Renamed Bank' },
+          { field: 'last_transfer_date', oldValue: '2026-01-10', newValue: '2026-02-10' },
+        ],
+      },
+    ]);
+
+    const unchanged = await provider.uploadPoalimForeignTransferBeneficiaries([
+      { ...beneficiary, bankName: 'Renamed Bank', lastTransferDate: '2026-02-10' },
+    ]);
+    expect(unchanged.changedTransactions).toEqual([]);
   });
 });
