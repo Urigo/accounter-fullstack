@@ -44,8 +44,9 @@ const PoalimSecurityInfoCoreSchema = z.looseObject(PoalimSecurityInfoFields);
  * One holding of the account, from `View.Account.AccountPosition.Balance[]`: the strict schema
  * (see `two-tier.ts`), every field the bank sends with its exact type. The types of `ProfitLoss`,
  * `LienNv`, `LoanNv`, `Key`, `ExpiryDate`, `ValueDate`, `Product` and `Group`, and of the fields
- * from `BaseRateChangePercentage` on (added by the bank in December 2026), are inferred, not
- * observed; a wrong guess shows up as an issue, never as lost data.
+ * from `BaseRateChangePercentage` on (added by the bank in December 2026) apart from `Rating` and
+ * `RatingVL` (numbers, observed), are inferred, not observed; a wrong guess shows up as an issue,
+ * never as lost data.
  */
 const PoalimAccountBalanceStrictSchema = z.strictObject({
   /** The security's key, the same as `Meta.Security[]['-Key']`. */
@@ -80,9 +81,10 @@ const PoalimAccountBalanceStrictSchema = z.strictObject({
   Group: z.string().nullable(),
   /** Change of `LastRate` against `BaseRate`, in percent. */
   BaseRateChangePercentage: z.number().nullable(),
-  /** Credit rating, for bonds. */
-  Rating: z.string().nullable(),
-  RatingVL: z.string().nullable(),
+  /** Observed as a number; its meaning is not known yet. */
+  Rating: z.number().nullable(),
+  /** Observed as a number. */
+  RatingVL: z.number().nullable(),
   SubAccountName: z.string().nullable(),
   /** Profit or loss against the average cost, in the security's currency. */
   AveragePriceProfitLoss: z.number().nullable(),
