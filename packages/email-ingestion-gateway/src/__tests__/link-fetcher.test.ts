@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { getLinkFromBody, isBlockedHost, isBlockedIp } from '../link-fetcher.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  findDocumentLink,
+  getLinkFromBody,
+  isBlockedHost,
+  isBlockedIp,
+  isDocumentTrackerLink,
+  matchesInternalLink,
+  MAX_TRACKER_LINKS,
+} from '../link-fetcher.js';
 
 describe('getLinkFromBody', () => {
   it('returns the first href matching the configured host + path prefix', () => {
@@ -107,5 +115,131 @@ describe('fetchInternalLink (status for the email log)', () => {
       documents: [],
       status: 'BLOCKED',
     });
+  });
+});
+
+describe('matchesInternalLink', () => {
+  it('matches the same host on the configured path or under it', () => {
+    expect(matchesInternalLink('https://vendor.com/api/v1/x?d=1', 'https://vendor.com/api/')).toBe(
+      true,
+    );
+    expect(matchesInternalLink('https://vendor.com/api', 'https://vendor.com/api')).toBe(true);
+  });
+
+  it('rejects another host, a sibling path, or an invalid URL', () => {
+    expect(matchesInternalLink('https://evil.com/api/x', 'https://vendor.com/api/')).toBe(false);
+    expect(matchesInternalLink('https://vendor.com/apix', 'https://vendor.com/api')).toBe(false);
+    expect(matchesInternalLink('not a url', 'https://vendor.com/api')).toBe(false);
+  });
+});
+
+describe('isDocumentTrackerLink', () => {
+  it("recognizes Morning's tracking links only", () => {
+    expect(isDocumentTrackerLink('https://api.morning.co/communication/t/abc.0.xyz')).toBe(true);
+    expect(isDocumentTrackerLink('https://api.morning.co/other/abc')).toBe(false);
+    expect(isDocumentTrackerLink('https://evil.morning.co.example/communication/t/a')).toBe(false);
+  });
+
+  it('pins the exact origin: no other scheme or port', () => {
+    expect(isDocumentTrackerLink('http://api.morning.co/communication/t/abc')).toBe(false);
+    expect(isDocumentTrackerLink('https://api.morning.co:6379/communication/t/abc')).toBe(false);
+  });
+});
+
+describe('findDocumentLink', () => {
+  const GREEN_INVOICE = 'https://www.greeninvoice.co.il/api/';
+  const TARGET = 'https://www.greeninvoice.co.il/api/v1/documents/download?d=TOKEN';
+  const TRACKER_0 = 'https://api.morning.co/communication/t/doc.0.sig';
+  const TRACKER_1 = 'https://api.morning.co/communication/t/doc.1.sig';
+  const fetchable = async () => true;
+
+  it('returns a directly matching link without resolving any tracker', async () => {
+    const resolveRedirect = vi.fn(async () => TARGET);
+    const body = `<a href="${TRACKER_0}">x</a> <a href="${TARGET}">y</a>`;
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: fetchable }),
+    ).resolves.toBe(TARGET);
+    expect(resolveRedirect).not.toHaveBeenCalled();
+  });
+
+  it('follows a Morning tracking link to a target on the configured link', async () => {
+    const resolveRedirect = vi.fn(async () => TARGET);
+    const body = `<a href="${TRACKER_0}">להורדת המסמך</a>`;
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: fetchable }),
+    ).resolves.toBe(TARGET);
+    expect(resolveRedirect).toHaveBeenCalledWith(new URL(TRACKER_0));
+  });
+
+  it('ignores a tracker whose target is not on the configured link', async () => {
+    const resolveRedirect = vi.fn(async () => 'https://evil.com/api/v1/documents/download');
+    const body = `<a href="${TRACKER_0}">x</a>`;
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: fetchable }),
+    ).resolves.toBeNull();
+  });
+
+  it('tries the next tracker when one does not redirect, and each tracker once', async () => {
+    const resolveRedirect = vi.fn(async (url: URL) =>
+      url.toString() === TRACKER_1 ? TARGET : null,
+    );
+    const body = `<a href="${TRACKER_0}">a</a><a href="${TRACKER_0}">b</a><a href="${TRACKER_1}">c</a>`;
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: fetchable }),
+    ).resolves.toBe(TARGET);
+    expect(resolveRedirect).toHaveBeenCalledTimes(2);
+  });
+
+  it('never asks a link that is not a known tracker for its redirect', async () => {
+    const resolveRedirect = vi.fn(async () => TARGET);
+    const body = '<a href="https://evil.com/communication/t/doc">x</a>';
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: fetchable }),
+    ).resolves.toBeNull();
+    expect(resolveRedirect).not.toHaveBeenCalled();
+  });
+
+  it('skips a tracker that is not fetchable', async () => {
+    const resolveRedirect = vi.fn(async () => TARGET);
+    const body = `<a href="${TRACKER_0}">x</a>`;
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: async () => false }),
+    ).resolves.toBeNull();
+    expect(resolveRedirect).not.toHaveBeenCalled();
+  });
+
+  it('does not ask a tracker for a configured link its redirect cannot reach', async () => {
+    const resolveRedirect = vi.fn(async () => TARGET);
+    const body = `<a href="${TRACKER_0}">x</a>`;
+    await expect(
+      findDocumentLink(body, 'https://portal.other-vendor.com/invoices/', {
+        resolveRedirect,
+        isFetchable: fetchable,
+      }),
+    ).resolves.toBeNull();
+    expect(resolveRedirect).not.toHaveBeenCalled();
+  });
+
+  it(`asks at most ${MAX_TRACKER_LINKS} trackers per email`, async () => {
+    const resolveRedirect = vi.fn(async () => null);
+    const body = Array.from(
+      { length: MAX_TRACKER_LINKS + 5 },
+      (_, i) => `<a href="https://api.morning.co/communication/t/doc.${i}.sig">${i}</a>`,
+    ).join('');
+    await expect(
+      findDocumentLink(body, GREEN_INVOICE, { resolveRedirect, isFetchable: fetchable }),
+    ).resolves.toBeNull();
+    expect(resolveRedirect).toHaveBeenCalledTimes(MAX_TRACKER_LINKS);
+  });
+
+  it('returns null for an invalid configured link', async () => {
+    const resolveRedirect = vi.fn(async () => TARGET);
+    await expect(
+      findDocumentLink(`<a href="${TRACKER_0}">x</a>`, 'not a url', {
+        resolveRedirect,
+        isFetchable: fetchable,
+      }),
+    ).resolves.toBeNull();
+    expect(resolveRedirect).not.toHaveBeenCalled();
   });
 });

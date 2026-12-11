@@ -717,6 +717,32 @@ export class ForeignSecuritiesProvider {
     );
   }
 
+  private async batchExecutionsBySecurityBusinessIds(
+    businessIds: readonly string[],
+  ): Promise<SecurityExecutionRow[][]> {
+    const executionsByBusinessId = new Map<string, SecurityExecutionRow[]>(
+      businessIds.map(businessId => [businessId, []]),
+    );
+    // ORDER BY trade_date, id is global, so each business's slice stays chronological.
+    const executions = await getSecurityExecutionsByBusinessIds.run(
+      { businessIds: [...new Set(businessIds)] },
+      this.db,
+    );
+    for (const execution of executions) {
+      executionsByBusinessId.get(execution.security_business_id)?.push(execution);
+    }
+    return businessIds.map(businessId => executionsByBusinessId.get(businessId) ?? []);
+  }
+
+  /**
+   * Every ingested execution of a security business, of every Poalim key it is known by, oldest
+   * first. Batched: a list of securities costs one query. Reads follow the request's business
+   * scope, so narrow to an owner where it matters.
+   */
+  public executionsBySecurityBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
+    this.batchExecutionsBySecurityBusinessIds(businessIds),
+  );
+
   /** Memo for {@link getSecurityOwnerHistory}; the provider lives for one operation. */
   private ownerHistoryCache = new Map<string, Promise<SecurityExecutionRow[]>>();
 

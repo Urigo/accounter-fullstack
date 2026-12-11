@@ -200,6 +200,8 @@ const config: CodegenConfig = {
             '../modules/foreign-securities/types.js#SecurityHistoryExecutionProto',
           SecurityHolding: '../modules/foreign-securities/types.js#SecurityHoldingProto',
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
+          SecurityMarketPrice: '../modules/foreign-securities/types.js#SecurityMarketPriceProto',
+          SecurityMarketValue: '../modules/foreign-securities/types.js#SecurityMarketValueProto',
           SecurityCapitalGain: '../modules/foreign-securities/types.js#SecurityCapitalGainProto',
           SecurityCapitalGainLot:
             '../modules/foreign-securities/types.js#SecurityCapitalGainLotProto',
