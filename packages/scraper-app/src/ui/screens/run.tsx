@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { OtpModal } from '../components/otp-modal.js';
 import { SkeletonRow } from '../components/skeleton.js';
 import { TaskRow } from '../components/task-row.js';
@@ -35,6 +35,8 @@ export function Run({
   const [sourcesLoading, setSourcesLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [months, setMonths] = useState(3);
+  // Once the user types a number here, the Settings default no longer replaces it.
+  const monthsEdited = useRef(false);
   const [useCustomRange, setUseCustomRange] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -45,7 +47,14 @@ export function Run({
   useEffect(() => {
     if (!isVisible) return;
     loadSettings()
-      .then(s => setAccounterWebUrl(s.accounterWebUrl))
+      .then(s => {
+        setAccounterWebUrl(s.accounterWebUrl);
+        // "Last N months" starts from the Settings default. Without this it stayed at 3 and,
+        // since the screen always sends its own `dateFrom`, the default was never used.
+        if (!monthsEdited.current && s.defaultDateRangeMonths) {
+          setMonths(s.defaultDateRangeMonths);
+        }
+      })
       .catch(() => setError('Failed to load settings'));
   }, [isVisible]);
 
@@ -176,7 +185,10 @@ export function Run({
               min={1}
               max={24}
               value={months}
-              onChange={e => setMonths(Number(e.target.value))}
+              onChange={e => {
+                monthsEdited.current = true;
+                setMonths(Number(e.target.value));
+              }}
               style={{ width: 60, padding: '4px 6px' }}
               aria-label="months"
             />{' '}
