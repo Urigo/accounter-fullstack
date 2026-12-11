@@ -50,7 +50,7 @@ vi.mock('../graphql/client.js', () => ({
     uploadPoalimSecurityBalances: async (accounts: unknown[]) => {
       if (balancesUploadError) throw balancesUploadError;
       capturedBalances = accounts;
-      return { inserted: 2, updated: 1, unchanged: 4, zeroed: 0 };
+      return { inserted: 2, updated: 1, unchanged: 4, zeroed: 2 };
     },
     poalimSecurityPriceTargets: () => priceTargets(),
   }),
@@ -649,11 +649,11 @@ describe('Poalim pending transaction filter', () => {
           (m as Record<string, unknown>)['txnType'] === 'securityBalances',
       ) as Array<Record<string, unknown>>;
 
-    it('uploads the snapshot and ends the step with its counts', async () => {
+    it('uploads the snapshot and ends the step with its counts, zeroed holdings as written', async () => {
       const msgs = await runScrape(null, null, { securityBalances: { snapshot: SNAPSHOT } });
       expect(capturedBalances).toEqual([SNAPSHOT]);
       expect(ofType(msgs, 'task-account-txns-done')).toEqual([
-        expect.objectContaining({ inserted: 3, skipped: 4 }),
+        expect.objectContaining({ inserted: 5, skipped: 4 }),
       ]);
     });
 

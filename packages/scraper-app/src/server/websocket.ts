@@ -878,7 +878,10 @@ function buildTask(
                     const rbal = await uploadClient.uploadPoalimSecurityBalances([
                       securityBalances.snapshot,
                     ]);
-                    balancesInserted = rbal.inserted + rbal.updated;
+                    // Written: holdings stored or replaced, and those of the day this scrape no
+                    // longer lists, now stored with zero units. Skipped: unchanged, or the day
+                    // already had this scrape or a newer one.
+                    balancesInserted = rbal.inserted + rbal.updated + rbal.zeroed;
                     balancesSkipped = rbal.unchanged;
                   } catch (error) {
                     emit({
