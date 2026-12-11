@@ -317,7 +317,12 @@ split.
     part with no time-zone conversion. A UTC conversion would move every price a day, and converting
     to Israel time would move foreign exchanges' days. Any other time makes the response unreadable,
     so it is skipped with a warning.
-  - **Every date is checked against the calendar,** so an impossible date is rejected.
+  - **Every date is checked against the calendar,** so an impossible date is rejected. The bank's
+    "no date", `0001-01-01`, is the one exception, and only in the market table's
+    `LastKnownRateDate`: the row is used, with no last known price.
+  - **A market table row that can't be read is dropped alone,** and its key reported as NOT
+    uploaded; the rest of its batch of 50 is used. Histories and holdings are still read whole,
+    since a partly read history or holdings list would delete stored closes or zero holdings.
   - **Holdings: unreadable is never empty.** A missing holdings key means the account could not be
     read, and nothing is uploaded for it. Only an explicit `null`, `''` or `[]` means no holdings,
     since an empty list makes the server zero every holding.
@@ -381,21 +386,25 @@ price, value, value in shekels and average cost.
 | 4   | Server: price lookups, split adjustment, holding value in GraphQL                       | 2          | #5546 (merged)                      |
 | 3   | scraper-app: fetch, upload, ask the user about restatements, upload balances            | 1, 2, 5, 6 | #5556 (stacked on #5550)            |
 | 6   | Scraper and scraper-app: the older Poalim getters warn and go on, as PR 1's do          | 1          | #5550                               |
+| 7   | Scraper: the first live price run's findings (no-date value, prior close, `AvgRate`)    | 3          | #5564 (stacked on #5556)            |
 
 PRs 1, 2 and 5 were independent and went in parallel. PR 1 was split in four. #5562 added the
 account view's new holding fields to the strict schema after the first live scrape. Uploads are open
 to the scraper role only, not to AI agents. PR 3 is stacked on PR 6, since both change the Poalim
-scrape and its upload loop; PR 6 merges first.
+scrape and its upload loop; PR 6 merges first. PR 7 fixes what the first live run of the price step
+found, and merges last.
 
 ## Open items
 
-- **What live runs still have to show.** The first live scrape found only the new holding fields
-  (decision 7). Still to see: whether a market table request for a single key returns a lone object;
-  whether a session expires during a long run; whether the history's `fromDate` is inclusive;
-  whether a missing account view is normal for an account with no securities (if so, its warning can
-  go); whether the `LastKnownRateDate` UTC warning ever fires; and whether, after a long gap in
-  scraping, a late rewrite lands in the window before a later split of the same ratio (decision 6
-  then leaves both unconfirmed until that split's own rewrite arrives).
+- **What live runs still have to show.** The first live scrape found the new holding fields
+  (decision 7). The first run of the price step found the bank's "no date" value in the market
+  table, which made a whole batch unreadable; a history entry for the close before `fromDate`; and
+  history entries without `AvgRate` (PR 7). Still to see: whether a market table request for a
+  single key returns a lone object; whether a session expires during a long run; whether a missing
+  account view is normal for an account with no securities (if so, its warning can go); whether the
+  `LastKnownRateDate` UTC warning ever fires; and whether, after a long gap in scraping, a late
+  rewrite lands in the window before a later split of the same ratio (decision 6 then leaves both
+  unconfirmed until that split's own rewrite arrives).
 - **Request rate.** One request at a time and 50 securities per table request are provisional.
 - **Accrued interest.** Bond prices are clean prices; a valuation that needs the dirty price has to
   add accrued interest separately.
