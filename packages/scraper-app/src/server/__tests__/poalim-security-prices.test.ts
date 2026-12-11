@@ -382,8 +382,9 @@ function deps(overrides: Partial<SecurityPricesDeps> = {}) {
     })),
   };
   const restatementsGate = { ask: vi.fn(async () => [] as string[]) };
-  const getSecurityPrices = vi.fn(async (targets: ReadonlyArray<{ key: string }>) =>
-    priceResult(targets.map(t => t.key)),
+  const getSecurityPrices = vi.fn(
+    async (targets: ReadonlyArray<{ key: string }>, _options: { toDate: Date }) =>
+      priceResult(targets.map(t => t.key)),
   );
   const all: SecurityPricesDeps = {
     sourceId: 'src-1',
@@ -536,6 +537,73 @@ describe('runPoalimSecurityPrices', () => {
     ]);
     expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
       expect.objectContaining({ inserted: 3 }),
+    ]);
+  });
+
+  it('fetches an approved history up to today, read after the user answers, and applies all of it', async () => {
+    const answeredAt = new Date(2026, 11, 1, 9, 30); // the review took past midnight
+    const now = vi.fn().mockReturnValueOnce(TO).mockReturnValue(answeredAt);
+    const d = deps({ now });
+    d.uploadClient.uploadPoalimSecurityPrices.mockResolvedValueOnce({
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      pendingRestatements: [restatement('r-1', '99000001', { fetchFrom: '2026-01-05' })],
+    });
+    d.restatementsGate.ask.mockResolvedValueOnce(['99000001']);
+    d.getSecurityPrices
+      .mockImplementationOnce(async targets => priceResult(targets.map(t => t.key)))
+      .mockImplementationOnce(async (_targets, { toDate }) =>
+        result(
+          [
+            history(
+              '99000001',
+              [
+                { date: '2026-01-05', close: 20 },
+                { date: '2026-11-30', close: 21 },
+                { date: '2026-12-01', close: 22 },
+              ],
+              { fromDate: new Date(2026, 0, 5), toDate },
+            ),
+          ],
+          [table(['99000001'], [usd('99000001')])],
+        ),
+      );
+    await runPoalimSecurityPrices(d.all);
+
+    const [, options] = d.getSecurityPrices.mock.calls[1]! as unknown as [unknown, { toDate: Date }];
+    expect(options.toDate).toBe(answeredAt);
+    const [[applied]] = d.uploadClient.applyPoalimSecurityPriceRestatements.mock.calls as unknown as [
+      [Array<{ prices: Array<{ date: string }> }>],
+    ];
+    expect(applied![0]!.prices.map(p => p.date)).toEqual(['2026-01-05', '2026-11-30', '2026-12-01']);
+  });
+
+  it("warns NOT applied with the server's reason when the history stops short, and goes on", async () => {
+    const reason =
+      'The history applied to security 99000001 ends on 2026-11-04, before its close on 2026-11-27 stored before the rewrite: applying it would keep that close on the old basis';
+    const d = deps();
+    d.uploadClient.uploadPoalimSecurityPrices.mockResolvedValueOnce({
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      pendingRestatements: [restatement('r-1', '99000001'), restatement('r-3', '99000002')],
+    });
+    d.restatementsGate.ask.mockResolvedValueOnce(['99000001', '99000002']);
+    d.uploadClient.applyPoalimSecurityPriceRestatements.mockRejectedValueOnce(
+      new UploadError(`applyPoalimSecurityPriceRestatements failed: ${reason}`, 'Code: BAD_USER_INPUT', {
+        code: 'BAD_USER_INPUT',
+        serverMessage: reason,
+      }),
+    );
+    await expect(runPoalimSecurityPrices(d.all)).resolves.toBeUndefined();
+
+    expect(warningsOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
+      `The rewritten price history of security 99000001 was NOT applied: Accounter refused it: ${reason}. It is offered again on the next scrape.`,
+    ]);
+    expect(d.uploadClient.applyPoalimSecurityPriceRestatements).toHaveBeenCalledTimes(2);
+    expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
+      expect.objectContaining({ inserted: 3, skipped: 0 }),
     ]);
   });
 

@@ -9,6 +9,7 @@ import type {
   PoalimSecurityPriceTarget,
   UploadClient,
 } from './graphql/client.js';
+import { UploadError } from './graphql/upload-error.js';
 import type { RestatementsGate } from './restatements-gate.js';
 
 /** The source-level step of the routine price fetch and upload, as the task row names it. */
@@ -351,6 +352,22 @@ export type SecurityPricesDeps = {
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** A sentence ends with one full stop. */
+const sentence = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/**
+ * Why an apply of one security's history did not go through, for the user. A refusal
+ * (`BAD_USER_INPUT`) gives the server's own reason: the bank rewrote the history again since it was
+ * fetched, the history starts after the oldest stored close, or it stops short of a close stored
+ * before the rewrite. Anything else says the apply could not reach Accounter or failed there.
+ */
+function applyFailure(error: unknown): string {
+  if (error instanceof UploadError && error.code === 'BAD_USER_INPUT' && error.serverMessage) {
+    return `Accounter refused it: ${sentence(error.serverMessage)}`;
+  }
+  return `the apply failed: ${sentence(errorMessage(error))}`;
+}
+
 /**
  * The price step of a Poalim scrape, run once per source after its accounts uploaded, on the
  * scrape's open bank session: asks Accounter what to fetch, fetches it on one mytrade session,
@@ -443,6 +460,11 @@ export async function runPoalimSecurityPrices(deps: SecurityPricesDeps): Promise
 /**
  * Asks the user about every open restatement, then for the approved securities fetches the full
  * history and applies it, one security per call so that a refusal stays with its security.
+ *
+ * The history runs from the security's earliest `fetchFrom` to today, read when the user has
+ * answered: the server refuses a history that starts after the oldest stored close, or that stops
+ * short of a close stored before the rewrite, so it is never cut to a shorter range. A refusal is
+ * that security's warning, and the restatement is offered again on the next scrape.
  */
 async function applyApprovedRestatements(
   deps: SecurityPricesDeps,
@@ -520,7 +542,7 @@ async function applyApprovedRestatements(
       unchanged += applied.unchanged;
     } catch (error) {
       warn(
-        `The rewritten price history of security ${review.securityKey} was NOT applied: ${errorMessage(error)} ${offeredAgain}`,
+        `The rewritten price history of security ${review.securityKey} was NOT applied: ${applyFailure(error)} ${offeredAgain}`,
       );
     }
   }
