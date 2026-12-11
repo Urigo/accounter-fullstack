@@ -263,6 +263,31 @@ describe('applyTreatment — summary for the email log', () => {
     expect(summary.attachments).toEqual({ kept: 1, dropped: 2, droppedTypes: ['image/png'] });
   });
 
+  it('reports the attachments extraction skipped, when there were any', async () => {
+    const withSkipped = await applyTreatment(
+      {
+        config: cfg(),
+        body: 'body',
+        attachments: [],
+        skippedAttachments: { count: 2, types: ['xlsx', 'docx'] },
+      },
+      makeDeps(),
+    );
+    expect(withSkipped.summary.attachments).toEqual({
+      kept: 0,
+      dropped: 0,
+      droppedTypes: null,
+      skipped: 2,
+      skippedTypes: ['xlsx', 'docx'],
+    });
+
+    const none = await applyTreatment(
+      { config: cfg(), body: 'body', attachments: [], skippedAttachments: { count: 0, types: [] } },
+      makeDeps(),
+    );
+    expect(none.summary.attachments).toEqual({ kept: 0, dropped: 0, droppedTypes: null });
+  });
+
   it('says the body was not requested for a recognized business without emailBody', async () => {
     const { summary } = await applyTreatment(
       { config: cfg(), body: '<p>hi</p>', attachments: [] },

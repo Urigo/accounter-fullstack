@@ -231,7 +231,9 @@ export default gql`
   input EmailTreatmentSummaryInput {
     " True when treatment did nothing because the email is a copy of a document the business issued itself "
     skipped: Boolean
-    " Attachments kept and dropped by the issuer's attachment-type allowlist "
+    " Set when the gateway could not read the email at all, so it found no attachments, body or sender "
+    unreadable: EmailUnreadableReason
+    " Attachments kept and dropped by the issuer's attachment-type allowlist, and those skipped for not being a PDF or an image "
     attachments: EmailTreatmentAttachmentsInput
     " Whether the email body was rendered to a PDF document "
     body: EmailTreatmentBodyStatus
@@ -247,6 +249,10 @@ export default gql`
     dropped: Int!
     " MIME types of the dropped attachments "
     droppedTypes: [String!]
+    " Attachments skipped before treatment because they are not a PDF or an image (a spreadsheet, a Word file, a calendar invite) "
+    skipped: Int
+    " File types of the skipped attachments: the file extension, or the MIME type when the file has none "
+    skippedTypes: [String!]
   }
 
   " One internal link pattern and what fetching it gave "
@@ -280,6 +286,14 @@ export default gql`
     FAILED
     " Treatment was skipped for this email "
     SKIPPED
+  }
+
+  " Why the gateway could not read an email "
+  enum EmailUnreadableReason {
+    " The email is malformed and could not be parsed "
+    PARSE_ERROR
+    " The email is over 25 MB, has more than 10 PDF or image attachments, or its attachments add up to over 20 MB "
+    OVERSIZE_MESSAGE
   }
 
   " What fetching one internal link pattern gave "
@@ -358,6 +372,8 @@ export default gql`
   type EmailTreatmentSummary {
     " True when treatment did nothing because the email is a copy of a document the business issued itself "
     skipped: Boolean
+    " Set when the gateway could not read the email at all, so it found no attachments, body or sender "
+    unreadable: EmailUnreadableReason
     attachments: EmailTreatmentAttachments
     body: EmailTreatmentBodyStatus
     internalLinks: [EmailTreatmentInternalLink!]
@@ -370,6 +386,10 @@ export default gql`
     dropped: Int!
     " MIME types of the dropped attachments "
     droppedTypes: [String!]
+    " Attachments skipped before treatment because they are not a PDF or an image "
+    skipped: Int
+    " File types of the skipped attachments: the file extension, or the MIME type when the file has none "
+    skippedTypes: [String!]
   }
 
   " One internal link pattern and what fetching it gave "

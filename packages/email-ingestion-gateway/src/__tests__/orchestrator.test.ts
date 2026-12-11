@@ -572,4 +572,21 @@ describe('orchestrate — email log inputs', () => {
       .calls[0][0];
     expect(ingestArg.treatment).toEqual(summary);
   });
+
+  it('passes skipped attachments to treatment and adds why an email was unreadable', async () => {
+    const summary = { attachments: { kept: 0, dropped: 0 }, body: 'EMPTY' as const };
+    const applyTreatment = vi.fn().mockResolvedValue({ documents: [], summary });
+    const deps = { ...makeDeps(CONTROL_SUCCESS), applyTreatment } as unknown as OrchestratorDeps;
+    const skippedAttachments = { count: 1, types: ['xlsx'] };
+
+    await orchestrate(
+      { ...BASE_INPUT, skippedAttachments, unreadable: 'OVERSIZE_MESSAGE' },
+      deps,
+    );
+
+    expect(applyTreatment.mock.calls[0][0]).toMatchObject({ skippedAttachments });
+    const ingestArg = (deps.serverClient.requestIngest as ReturnType<typeof vi.fn>).mock
+      .calls[0][0];
+    expect(ingestArg.treatment).toEqual({ ...summary, unreadable: 'OVERSIZE_MESSAGE' });
+  });
 });

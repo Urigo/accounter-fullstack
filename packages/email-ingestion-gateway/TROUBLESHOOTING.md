@@ -130,11 +130,14 @@ Gateway log: `webhook: MIME extraction failed` with `reason`.
 - **Important:** extraction failure does **not** stop the pipeline. The gateway still calls
   orchestration with an empty document set so the server records an auditable quarantine
   (`NO_DOCUMENTS`). So a `PARSE_ERROR` email typically surfaces as a `NO_DOCUMENTS` quarantine row
-  on the server side, with the gateway log showing the real `PARSE_ERROR`/`OVERSIZE` cause. **Check
-  gateway logs, not just the quarantine table, to learn why it was empty.**
+  on the server side. The real cause is in the gateway log, and in the treatment summary's
+  `unreadable` field, which the business's email log shows as "could not be read" or "too large".
+  The quarantine table does not carry it.
 - Document detection is selective: only PDF and common image types (PNG/JPEG/GIF/TIFF/BMP/WebP),
   plus `application/octet-stream` with a `.pdf` filename, count as documents. A spreadsheet or
-  `.docx` attachment is **ignored** and won't produce a document on its own.
+  `.docx` attachment is **ignored** and won't produce a document on its own. Ignored attachments are
+  counted in the treatment summary (`attachments.skipped`, `attachments.skippedTypes`), so the email
+  log names them instead of saying the email had no attachments.
 
 ### Stage D — control / tenant resolution (`UNKNOWN_ALIAS`)
 
@@ -188,7 +191,8 @@ The treatment summary says which of these it was. It is logged with `orchestrate
 | Field           | Values                                                                                                                                                                                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `skipped`       | `true` for a `SELF_ISSUED` email: treatment did nothing.                                                                                                                                                                                                |
-| `attachments`   | `kept`, `dropped`, and the MIME types dropped by the allowlist.                                                                                                                                                                                         |
+| `unreadable`    | `PARSE_ERROR` or `OVERSIZE_MESSAGE` when extraction could not read the email (Stage C), so treatment saw no attachments, body or sender. Absent otherwise.                                                                                              |
+| `attachments`   | `kept`, `dropped`, and the MIME types dropped by the allowlist; `skipped` and `skippedTypes` (extension, else MIME type) for attachments extraction ignored for not being a PDF or an image.                                                            |
 | `body`          | `RENDERED`, `NOT_REQUESTED` (a recognized business without `emailBody`), `EMPTY`, `FAILED`, `SKIPPED`.                                                                                                                                                  |
 | `internalLinks` | Per configured pattern: `FETCHED`, `NOT_FOUND` (no link in the body matches: the usual sign of an outdated pattern), `INVALID_URL`, `BLOCKED`, `FETCH_FAILED`, `HTTP_ERROR` (with `httpStatus`), `UNSUPPORTED_CONTENT`, `TOO_LARGE`, `EMPTY`, `FAILED`. |
 | `stripe`        | Invoices and receipt links found, documents added, and whether the fetch failed. Absent when the body links to no Stripe invoice.                                                                                                                       |
@@ -288,8 +292,9 @@ LIMIT 50;
   `correlation_id`, and the row can be reprocessed once the upstream issue clears.
 - `tenant_candidate` may be `NULL` for orphaned rows; those are **invisible to tenant sessions** by
   RLS and only visible to ops tooling using the RLS-bypassing pool.
-- Join back to the gateway logs via `correlation_id` to find the upstream cause (e.g. the real
-  `PARSE_ERROR`/`OVERSIZE_MESSAGE` behind a `NO_DOCUMENTS`).
+- Join back to the gateway logs via `correlation_id` (or `email_ingestion_log.treatment`'s
+  `unreadable` field) to find the upstream cause (e.g. the real `PARSE_ERROR`/`OVERSIZE_MESSAGE`
+  behind a `NO_DOCUMENTS`).
 - `status` / `retry_count` support reprocessing workflows.
 
 ---
