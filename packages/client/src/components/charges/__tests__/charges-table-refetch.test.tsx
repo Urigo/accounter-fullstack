@@ -249,6 +249,7 @@ describe('charges table row refetch', () => {
   it('refreshes the other charges a similar-charges approval updated', async () => {
     const operations: string[] = [];
     const refetched: string[] = [];
+    const batched: string[][] = [];
     // Flipped by the batch mutation: until then the refetch answers with the pre-approval charge,
     // exactly as the server would.
     let approved = false;
@@ -304,6 +305,18 @@ describe('charges table row refetch', () => {
           }),
         };
       },
+      ChargesTableRowsRefresh: variables => {
+        const chargeIds = variables.chargeIds as string[];
+        batched.push(chargeIds);
+        return {
+          chargesByIDs: chargeIds.map(id =>
+            makeCharge({
+              id,
+              userDescription: approved ? 'Confirmed description' : 'Stale description',
+            }),
+          ),
+        };
+      },
     });
 
     await renderTable(
@@ -337,8 +350,10 @@ describe('charges table row refetch', () => {
     await click(approve!);
 
     expect(operations).toContain('BatchUpdateCharges');
-    // The approval only ever touched charge-2, so that is the row that had to be refreshed.
-    expect(refetched.filter(id => id === 'charge-2')).not.toHaveLength(0);
+    // The approval only ever touched charge-2, so that is the row that had to be refreshed: read
+    // through the table's batched refresh, not the row's own refetch.
+    expect(batched).toEqual([['charge-2']]);
+    expect(refetched).not.toContain('charge-2');
     expect(container.textContent).not.toContain('Stale description');
     // Approved, so the follow-up is done.
     expect(reviewFollowUp().textContent).toBe('0');
@@ -399,6 +414,76 @@ describe('charges table row refetch', () => {
     expect(reviewFollowUp().textContent).toBe('1');
   });
 
+  it('keeps a batched refresh over a row that refetched itself earlier', async () => {
+    const operations: string[] = [];
+    const client = makeClient(operations, {
+      UpdateCharge: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      }),
+      SimilarCharges: () => ({
+        similarCharges: [
+          {
+            id: 'charge-2',
+            __typename: 'CommonCharge',
+            counterparty: { name: 'Acme', id: 'business-1' },
+            minEventDate: '2024-01-02',
+            minDebitDate: null,
+            minDocumentsDate: null,
+            totalAmount: { raw: -50, formatted: '-50 ILS' },
+            vat: { raw: -7, formatted: '-7 ILS' },
+            userDescription: null,
+            tags: [],
+            taxCategory: { id: 'tax-1', name: 'Expenses' },
+            metadata: {
+              transactionsCount: 1,
+              documentsCount: 0,
+              ledgerCount: 0,
+              miscExpensesCount: 0,
+              depreciationRecordsCount: 0,
+            },
+          },
+        ],
+      }),
+      // The server reports charge-1 as changed too, so the batch reads it again.
+      BatchUpdateCharges: () => ({
+        batchUpdateCharges: {
+          __typename: 'BatchUpdateChargesSuccessfulResult',
+          charges: [{ id: 'charge-1' }, { id: 'charge-2' }],
+        },
+      }),
+      RefetchChargeForChargesTable: () => ({
+        charge: makeCharge({ userDescription: 'Confirmed description' }),
+      }),
+      ChargesTableRowsRefresh: variables => ({
+        chargesByIDs: (variables.chargeIds as string[]).map(id =>
+          makeCharge({ id, userDescription: `Batched ${id}` }),
+        ),
+      }),
+    });
+
+    await renderTable(
+      client,
+      makeCharge({
+        validationData: { missingInfo: ['DESCRIPTION'] },
+        missingInfoSuggestions: { description: 'Suggested description', tags: [] },
+      }),
+      makeCharge({ id: 'charge-2', userDescription: 'Stale description' }),
+    );
+
+    // charge-1 refetches itself first, which leaves that older result with its row.
+    await click(confirmButtons()[0]);
+    expect(container.textContent).toContain('Confirmed description');
+
+    const modal = dialog();
+    await click(modal!.querySelector<HTMLElement>('[role="checkbox"]')!);
+    await click(buttonByText(modal!, 'Approve selected')!);
+
+    // The batch's newer charge-1 stays: the row's own, older result is not put back over it.
+    expect(container.textContent).toContain('Batched charge-1');
+    expect(container.textContent).toContain('Batched charge-2');
+    expect(container.textContent).not.toContain('Confirmed description');
+  });
+
   it('leaves charges that are not in the table alone', async () => {
     const operations: string[] = [];
     const refetched: string[] = [];
@@ -441,6 +526,10 @@ describe('charges table row refetch', () => {
         refetched.push(String(variables.chargeId));
         return { charge: makeCharge({ userDescription: 'Confirmed description' }) };
       },
+      ChargesTableRowsRefresh: variables => {
+        refetched.push(...(variables.chargeIds as string[]));
+        return { chargesByIDs: [] };
+      },
     });
 
     await renderTable(
@@ -460,7 +549,9 @@ describe('charges table row refetch', () => {
     await click(buttonByText(modal!, 'Approve selected')!);
 
     expect(operations).toContain('BatchUpdateCharges');
-    // Only charge-1's own post-mutation refresh; the approved charge isn't rendered anywhere.
+    // Only charge-1's own post-mutation refresh; the approved charge isn't rendered anywhere, so
+    // no batched refresh is sent at all.
     expect(refetched).not.toContain('charge-elsewhere');
+    expect(operations).not.toContain('ChargesTableRowsRefresh');
   });
 });

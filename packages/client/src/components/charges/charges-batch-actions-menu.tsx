@@ -5,6 +5,7 @@ import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { AccountantStatus } from '../../gql/graphql.js';
 import { useBatchUpdateChargesAccountantApproval } from '../../hooks/use-batch-update-charges-accountant-approval.js';
 import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
+import { useRefreshCharges } from '../../providers/charge-refresh.js';
 import { ConfirmationModal } from '../common/index.js';
 import { accountantApprovalOptions } from '../common/inputs/accountant-status-menu.js';
 import { Button } from '../ui/button.js';
@@ -42,6 +43,7 @@ const STATUS_ORDER = [
 export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): ReactElement {
   const { regenerateLedgerRecords } = useRegenerateLedgerRecords();
   const { batchUpdateChargesAccountantApproval } = useBatchUpdateChargesAccountantApproval();
+  const refreshCharges = useRefreshCharges();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   // The status picked from the menu, waiting for confirmation.
@@ -52,14 +54,13 @@ export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): Rea
   const selectedCount = rows.length;
   const selectedIds = rows.map(row => row.original.id);
 
-  // Refresh each selected row so the table reflects the applied change. The rows are re-read from
-  // the table rather than closed over: this runs after an awaited mutation, by which point a row
-  // refreshed in the meantime has been swapped for a new object and the captured one's `onChange`
-  // is an inert stub.
+  // Refresh the selected rows so the table reflects the applied change. Through the table's refresh
+  // registry, not row by row: the table reads them all in a few requests, where calling each row's
+  // own refetch sent one request per charge, and a full page of them filled the server's
+  // connection pool. The selection is read again rather than closed over, since this runs after an
+  // awaited mutation.
   function refreshSelected(): void {
-    for (const row of table.getSelectedRowModel().rows) {
-      row.original.onChange();
-    }
+    refreshCharges(table.getSelectedRowModel().rows.map(row => row.original.id));
   }
 
   function onRegenerate(): void {

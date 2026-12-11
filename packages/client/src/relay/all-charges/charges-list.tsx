@@ -31,6 +31,7 @@ import {
 } from '@tanstack/react-table';
 import type { ChargeExpansion_charge$key } from '../__generated__/ChargeExpansion_charge.graphql.js';
 import type { ChargeRows_charges$key } from '../__generated__/ChargeRows_charges.graphql.js';
+import type { ChargeRowsBatchRefetchQuery } from '../__generated__/ChargeRowsBatchRefetchQuery.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
 import type { ChargeRowsRefetchQuery } from '../__generated__/ChargeRowsRefetchQuery.graphql.js';
 import type { ChargesList_query$key } from '../__generated__/ChargesList_query.graphql.js';
@@ -64,6 +65,7 @@ import { chargeExpansionQuery } from './charge-expansion.js';
 import {
   chargeRowDeferredFragment,
   chargeRowRefetchQuery,
+  chargeRowsBatchRefetchQuery,
   chargeRowsFragment,
   toChargeRow,
   writeAccountantApproval,
@@ -174,6 +176,26 @@ export function ChargesList({
         { id: chargeId, withDetails },
         { fetchPolicy: 'network-only' },
       ).subscribe({});
+    },
+    [environment],
+  );
+
+  // Several charges read again in one request, after an action on many at once (see
+  // `ChargeRefreshProvider`). Resolves once the whole response is in, deferred parts included, so
+  // the provider never has more than a few of these in flight.
+  const refreshCharges = useCallback(
+    (chargeIds: string[]) => {
+      for (const chargeId of chargeIds) {
+        forgetSent(getRequest(chargeExpansionQuery).params.name, { id: chargeId });
+      }
+      return new Promise<void>((resolve, reject) => {
+        fetchQuery<ChargeRowsBatchRefetchQuery>(
+          environment,
+          chargeRowsBatchRefetchQuery,
+          { ids: chargeIds },
+          { fetchPolicy: 'network-only' },
+        ).subscribe({ complete: resolve, error: reject });
+      });
     },
     [environment],
   );
@@ -328,7 +350,7 @@ export function ChargesList({
   );
 
   return (
-    <ChargeRefreshProvider>
+    <ChargeRefreshProvider refreshMany={refreshCharges}>
       <>
         <ExpandAllDetails
           active={isAllOpened}
