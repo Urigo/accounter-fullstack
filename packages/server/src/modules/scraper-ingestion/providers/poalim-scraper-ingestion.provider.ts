@@ -346,6 +346,14 @@ const refreshPoalimSecurity = sql<IRefreshPoalimSecurityQuery>`
     equity_type = COALESCE($equityType, equity_type),
     allowed_order_direction = COALESCE($allowedOrderDirection, allowed_order_direction),
     equity_sub_type = COALESCE($equitySubType, equity_sub_type),
+    seen_equity_sub_types = CASE
+      WHEN $equitySubType::INTEGER IS NOT NULL
+        AND equity_sub_type IS NOT NULL
+        AND equity_sub_type <> $equitySubType::INTEGER
+        AND NOT (equity_sub_type = ANY (seen_equity_sub_types))
+      THEN array_append(seen_equity_sub_types, equity_sub_type)
+      ELSE seen_equity_sub_types
+    END,
     eng_symbol = COALESCE($engSymbol, eng_symbol),
     heb_symbol = COALESCE($hebSymbol, heb_symbol),
     symbol = COALESCE($symbol, symbol),
@@ -374,6 +382,7 @@ const fetchPoalimSecuritiesByKeys = sql<IFetchPoalimSecuritiesByKeysQuery>`
     equity_type,
     allowed_order_direction,
     equity_sub_type,
+    seen_equity_sub_types,
     eng_symbol,
     heb_symbol,
     symbol,
@@ -1559,7 +1568,8 @@ const POALIM_SWIFT_DIFF_FIELDS: Array<{
   { key: 'currency_long_description', incoming: t => t.currencyLongDescription ?? null },
   { key: 'charge_party_name', incoming: t => t.chargePartyName ?? null },
   { key: 'reference_number', incoming: t => t.referenceNumber ?? null },
-  { key: 'data_origin_code', incoming: t => t.dataOriginCode ?? null },
+  // data_origin_code is left out: it says where the bank serves the transfer's detail from (it
+  // moves as the transfer ages), is still stored, and means nothing to the user.
   { key: 'document_type_code', incoming: t => t.documentTypeCode ?? null },
   { key: 'order_customer_name', incoming: t => t.orderCustomerName ?? null },
   { key: 'beneficiary_english_street_name', incoming: t => t.beneficiaryEnglishStreetName ?? null },
@@ -1644,6 +1654,20 @@ const POALIM_SECURITIES_NUMERIC_FIELDS: (keyof IFetchPoalimSecuritiesByKeysResul
   'equity_type',
   'equity_sub_type',
 ] as const;
+
+/**
+ * A change of `equity_sub_type` to a value the security has had before. For some securities the
+ * bank alternates between two sub-types from one scrape to the next with nothing changing on the
+ * security, so only a sub-type it has never had is reported.
+ */
+export function isKnownEquitySubTypeChange(
+  field: ChangedField,
+  seenEquitySubTypes: readonly number[] | null,
+): boolean {
+  if (field.field !== 'equity_sub_type' || field.newValue == null) return false;
+  const value = Number(field.newValue);
+  return Number.isFinite(value) && (seenEquitySubTypes ?? []).includes(value);
+}
 
 function diffPoalimSecurityRow(
   existing: IFetchPoalimSecuritiesByKeysResult,
@@ -2420,8 +2444,14 @@ export class PoalimScraperIngestionProvider {
       if (existingRow && !insertedIdSet.has(existingRow.id)) {
         const changedFields = diffPoalimSecurityRow(existingRow, s);
         if (changedFields.length > 0) {
-          changedTransactions.push({ id: existingRow.id, changedFields });
+          // The stored row follows the bank in any case; a sub-type it has had before is not news.
           securityRefreshes.push({ id: existingRow.id, security: s });
+          const reported = changedFields.filter(
+            f => !isKnownEquitySubTypeChange(f, existingRow.seen_equity_sub_types),
+          );
+          if (reported.length > 0) {
+            changedTransactions.push({ id: existingRow.id, changedFields: reported });
+          }
         }
       }
     }
