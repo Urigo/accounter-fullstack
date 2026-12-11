@@ -56,7 +56,7 @@ function receivedCode(issue: z.core.$ZodIssue, root: unknown): string | undefine
   if (typeof field === 'string' && IDENTIFYING_FIELD.test(field)) return undefined;
   const value = valueAt(root, issue.path);
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (typeof value === 'string' && /^[\w:.\-]{1,12}$/.test(value)) return JSON.stringify(value);
+  if (typeof value === 'string' && /^[\w:.-]{1,12}$/.test(value)) return JSON.stringify(value);
   return undefined;
 }
 
