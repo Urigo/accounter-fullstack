@@ -257,6 +257,29 @@ describe('planSecurityPriceUpload', () => {
     expect(plan.warnings).toEqual(['1 date had no usable close (null or not positive) and was NOT uploaded.']);
   });
 
+  it('uploads the history of a row with no latest-price date, and gives it no LAST_KNOWN', () => {
+    // The scraper reads the bank's no-date value as null and keeps the row's currency and divider.
+    const noDate = { LastKnownRateDate: null };
+    const plan = planSecurityPriceUpload(
+      result(
+        [history('99000001', [{ date: '2026-11-04', close: 12 }]), history('99000006', [])],
+        [table(['99000001', '99000006'], [usd('99000001', noDate), usd('99000006', noDate)])],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices).toEqual([
+      {
+        securityKey: '99000001',
+        date: '2026-11-04',
+        closePrice: 12,
+        currencyCode: 'USD',
+        currencyDivider: 1,
+        source: 'HISTORY',
+      },
+    ]);
+    expect(plan.warnings).toEqual([]);
+  });
+
   it('gives no LAST_KNOWN when asked for history only, or when the history is unreadable', () => {
     const histories = [history('99000006', []), history('99000007', null)];
     const tables = [table(['99000006', '99000007'], [usd('99000006'), usd('99000007')])];

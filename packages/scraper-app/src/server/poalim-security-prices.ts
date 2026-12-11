@@ -40,7 +40,7 @@ export type HistoryRangeStats = {
   startOnFromDate: number;
   /** First entry later than `fromDate` (a non-trading day, or a late start). */
   startLater: number;
-  /** Entries dated before `fromDate`, dropped: see the TODO in `planSecurityPriceUpload`. */
+  /** Entries dated before `fromDate`, dropped: normally the one prior close the bank adds. */
   entriesBeforeFrom: number;
   /** Entries dated after `toDate`, dropped. */
   entriesAfterTo: number;
@@ -216,9 +216,9 @@ export function planSecurityPriceUpload(
         closes.set(date, null);
       }
     }
-    // TODO(first live run): check whether the bank's `fromDate` is inclusive, and whether a
-    // history ever starts the day before it. Such entries are dropped above and counted in
-    // `entriesBeforeFrom`, which the run logs; nothing is padded until a live run says so.
+    // The first live run (Dec 2026) showed that the bank adds the latest close before `fromDate`
+    // as one extra entry. Like any entry outside the range asked for, it is dropped above and
+    // counted in `entriesBeforeFrom`; nothing is padded.
     if (first === undefined) rangeStats.empty++;
     else if (first === from) rangeStats.startOnFromDate++;
     else rangeStats.startLater++;
