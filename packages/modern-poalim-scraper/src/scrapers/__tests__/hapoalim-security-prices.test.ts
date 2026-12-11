@@ -371,6 +371,14 @@ describe('fetchSecurityPrices', () => {
       expect(only?.data?.History.Entry).toHaveLength(2);
     });
 
+    it('accepts the prior close together with an entry on the first day of the range', async () => {
+      const entries = [entry('2025-12-31', 100), entry('2026-01-01', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: true, errors: null });
+    });
+
     it('marks two entries before the range invalid, naming both and keeping the data', async () => {
       const entries = [entry('2025-12-30', 100), entry('2025-12-31', 100), entry('2026-01-05', 100)];
 

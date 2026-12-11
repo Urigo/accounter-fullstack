@@ -76,11 +76,22 @@ describe('mytrade dates', () => {
     ]);
   });
 
-  it('refuses the boundaries of the window in the trading day and the timestamp too', () => {
-    expect(mytradeTradingDay.safeParse('1900-01-01').success).toBe(true);
-    expect(mytradeTradingDay.safeParse('1899-12-31').success).toBe(false);
-    expect(mytradeTimestamp.safeParse('2999-12-31T00:00:00+02:00').success).toBe(true);
-    expect(mytradeTimestamp.safeParse('3000-01-01T00:00:00+02:00').success).toBe(false);
+  describe.each([
+    ['mytradeDate', mytradeDate],
+    ['mytradeTradingDay', mytradeTradingDay],
+    ['mytradeTimestamp', mytradeTimestamp],
+  ] as const)('%s, at the bounds of the years 1900-2999', (_, schema) => {
+    const at = (day: string) => `${day}T00:00:00+02:00`;
+
+    it.each(['1900-01-01', '2999-12-31'])('reads %s', day => {
+      expect(schema.safeParse(at(day)).success).toBe(true);
+    });
+
+    it.each(['1899-12-31', '3000-01-01'])('refuses %s', day => {
+      expect(messages(schema.safeParse(at(day)))).toEqual([
+        `${day} is outside the years 1900-2999`,
+      ]);
+    });
   });
 
   it.each([

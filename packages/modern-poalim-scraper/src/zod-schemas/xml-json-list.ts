@@ -51,8 +51,9 @@ export const MYTRADE_YEARS = { first: 1900, last: 2999 } as const;
 
 /**
  * Whether a string's `YYYY` year is in `MYTRADE_YEARS`. 1900 is well before any exchange history
- * read here; 2999 is the last year the server's `TimelessDate` accepts, so an absurd date is
- * refused here, as one row, rather than failing the whole price upload on the server.
+ * read here. The server's `TimelessDate` refuses some dates after 2999 (the 29th to the 31st of a
+ * month), so an absurd date is refused here, as one row, rather than failing the whole price
+ * upload on the server.
  */
 export function isInDateWindow(value: string): boolean {
   const year = Number(value.slice(0, 4));
