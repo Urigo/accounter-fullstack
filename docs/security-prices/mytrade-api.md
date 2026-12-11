@@ -81,6 +81,10 @@ GET market/history?key=99000001&fromDate=01112026&toDate=30112026
 - **An empty range** (a weekend, a holiday, or a security with no exchange history) has **no `Entry`
   key at all**, and the header numbers are 0. The schema normalises it to `[]`.
 - **A single day** came back as a one-item array; the schema still wraps a lone object defensively.
+- **`fromDate` can bring one earlier close.** Some histories start with one entry dated before
+  `fromDate`: the latest close before the range. The scraper accepts one such entry and still warns
+  about two or more, or about any entry after `toDate`. Consumers drop every entry outside the
+  range.
 - **`Date`** is ISO with an offset, at `T00:00:00` or `T00:00:01`. Its date part is the exchange's
   own trading date: take it as written, don't convert time zones.
 - **Every security has its own calendar.** Tel Aviv traded Sunday to Thursday until the end of 2025
@@ -101,7 +105,7 @@ GET market/history?key=99000001&fromDate=01112026&toDate=30112026
 | `OpeningRate`, `DailyHigh`, `DailyLow` | The day's range.                                                                            |
 | `Turnover`, `DailyNIS`                 | Units traded, and value traded in shekels.                                                  |
 | `CloseRate`                            | Equal to `OrgLockRate` for shares, but 0 for indexes and funds. Don't use it.               |
-| `AvgRate`                              | A constant 1000 for foreign securities. Don't use it.                                       |
+| `AvgRate`                              | A constant 1000 for foreign securities, and absent on some entries. Don't use it.           |
 
 ### Which securities have history
 
@@ -172,6 +176,11 @@ GET market/table/page?securities=99000001,99000002&fields=LastKnownRate,LastKnow
   field is optional.
 - **`LastKnownRateDate`** can be today with an intraday time, for a security trading now. It is not
   a close. The scraper takes its date part, whatever the time.
+- **"No date" is `0001-01-01T00:00:00.0000000`,** .NET's minimum date. A row can carry it in
+  `LastKnownRateDate`. The scraper reads it as no last known price; the row's divider and currency
+  still count. No other field has been seen with it, and in any other date it is still refused.
+- **One unreadable row doesn't spoil its batch.** The scraper drops that row alone and reports its
+  key as NOT uploaded; the other rows of the request are used.
 - **`ItemType`** was `"Equity"` for bonds as well. It can't be used to classify.
 - **Batch size:** the web app sends many keys in one request. The scraper uses 50.
 - **Funds with late prices:** non-traded and private funds can show a month-end price weeks after
