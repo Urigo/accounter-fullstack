@@ -83,11 +83,13 @@ export type SecurityTableResult = { keys: string[] } & SecurityPriceEnvelope<Hap
  *   strict issue, a path and a message (`History.Entry[3].NewField: unrecognized key`),
  *   summarised and cut to fit (see `two-tier.ts`). The strict issues are listed whether or not the
  *   data was usable: show them to the user.
- * - **Histories** are also checked against the range they asked for. An entry dated outside
- *   `fromDate`..`toDate`, or two entries on one date, make the history `isValid: false` but keep
- *   its `data`. Consumers must use only the entries inside the range, keep one price per
- *   (key, date) (dedupe on that pair before storing), and skip an entry whose `OrgLockRate` (the
- *   close) is null.
+ * - **Histories** are also checked against the range they asked for. The bank adds the latest
+ *   close before the range, so one entry dated before `fromDate` is expected and not a problem
+ *   (seen on the first live run, Dec 2026). Two or more entries before it, any entry after
+ *   `toDate`, or two entries on one date make the history `isValid: false` but keep its `data`.
+ *   Consumers must use only the entries inside the range (so drop that prior close too), keep one
+ *   price per (key, date) (dedupe on that pair before storing), and skip an entry whose
+ *   `OrgLockRate` (the close) is null.
  * - **Table batches** are also checked against the keys they asked for. A missing key, a row for
  *   a key not asked for, a key with more than one row, or a `-Total` that is missing, not a
  *   number, or other than the number of rows returned make the batch `isValid: false` but keep
@@ -290,7 +292,11 @@ export async function fetchSecurityPrices({
     const first = isoDay(fromDate);
     const last = isoDay(toDate);
     const dates = data.History.Entry.map(entry => entry.Date.slice(0, 10));
-    const outside = [...new Set(dates.filter(date => date < first || date > last))];
+    // The bank adds the latest close before the range (seen on the first live run, Dec 2026): one
+    // entry before `fromDate` is expected. Two or more, or any after `toDate`, are not.
+    const before = dates.filter(date => date < first);
+    const after = dates.filter(date => date > last);
+    const outside = [...new Set([...(before.length > 1 ? before : []), ...after])].sort();
     const repeated = [...new Set(dates.filter((date, index) => dates.indexOf(date) !== index))];
     const problems = [
       ...(outside.length > 0

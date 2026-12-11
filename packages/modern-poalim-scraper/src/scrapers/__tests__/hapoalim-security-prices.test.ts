@@ -362,15 +362,47 @@ describe('fetchSecurityPrices', () => {
       expect(only).toMatchObject({ isValid: true, errors: null });
     });
 
-    it('marks entries outside the range invalid, naming their dates and keeping the data', async () => {
-      const entries = [entry('2025-12-31', 100), entry('2026-01-05', 100), entry('2026-01-09', 100)];
+    it('accepts one entry before the range: the latest close before it', async () => {
+      const entries = [entry('2025-12-29', 100), entry('2026-01-05', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: true, errors: null });
+      expect(only?.data?.History.Entry).toHaveLength(2);
+    });
+
+    it('marks two entries before the range invalid, naming both and keeping the data', async () => {
+      const entries = [entry('2025-12-30', 100), entry('2025-12-31', 100), entry('2026-01-05', 100)];
 
       const [only] = (await run(entries)).history;
 
       expect(only).toMatchObject({ isValid: false });
       expect(only?.data?.History.Entry).toHaveLength(3);
       expect(only?.errors).toEqual([
-        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2025-12-31, 2026-01-09.`,
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2025-12-30, 2025-12-31.`,
+      ]);
+    });
+
+    it('marks an entry after the range invalid, even with no entry before it', async () => {
+      const entries = [entry('2026-01-05', 100), entry('2026-01-09', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: false });
+      expect(only?.data?.History.Entry).toHaveLength(2);
+      expect(only?.errors).toEqual([
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2026-01-09.`,
+      ]);
+    });
+
+    it('names only the entry after the range when the one before is the expected prior close', async () => {
+      const entries = [entry('2025-12-31', 100), entry('2026-01-05', 100), entry('2026-01-09', 100)];
+
+      const [only] = (await run(entries)).history;
+
+      expect(only).toMatchObject({ isValid: false });
+      expect(only?.errors).toEqual([
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2026-01-09.`,
       ]);
     });
 
@@ -396,12 +428,13 @@ describe('fetchSecurityPrices', () => {
         { ...entry('2025-12-31', 100), NewField: 1 },
         entry('2026-01-05', 100),
         entry('2026-01-05', 100),
+        entry('2026-01-09', 100),
       ];
 
       const [only] = (await run(entries)).history;
 
       expect(only?.errors).toEqual([
-        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2025-12-31; more than one entry for dates 2026-01-05.`,
+        `Poalim mytrade history for key ${KEY_A}: entries dated outside 2026-01-01..2026-01-08: 2026-01-09; more than one entry for dates 2026-01-05.`,
         'History.Entry[0].NewField: unrecognized key',
       ]);
     });
