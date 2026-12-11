@@ -49,7 +49,8 @@ Hapoalim: the older getters validate in two tiers, like `getSecuritiesInfo` and
     and never show it: no amount, date, name, account, ISIN or security number. Only a new label of
     one of the bank's closed vocabularies (trade type, currency, …) is shown.
   - The first page's execution list is checked before the pages are merged, so a list that is not a
-    list, or renamed, gives no data instead of an empty window.
+    list, or renamed, gives no data instead of an empty window. On a later page, it ends the paging
+    with the `truncated` note, so the window is never read as complete.
   - A mytrade error page returns `data: null` with the error as its one line, instead of the page
     as `data`.
 - `getDeposits` and `getForeignDeposits` keep their strict-only check (no data when it fails), with
