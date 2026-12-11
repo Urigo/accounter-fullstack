@@ -22,6 +22,7 @@ export const COMPLETENESS_KEYS = [
   'withoutTags',
   'withOpenDocuments',
   'withMissingCounterparty',
+  'withIncompleteTransfers',
   'unbalanced',
 ] as const;
 

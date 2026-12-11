@@ -1,6 +1,6 @@
 # Bank Hapoalim restatements: what to highlight
 
-Status: proposal. Nothing here is built yet.
+Status: built. [What was built](#what-was-built) maps each part to the code.
 
 Every Poalim scrape reports rows the bank sent again with different values. Most of those changes
 come from four fields. Today they all reach the user the same way: one entry each in the scraper
@@ -82,7 +82,7 @@ a foreign payment is missing on the other side.
   state needs no badge), red "Cancelled" for `1C`. Hovering shows the bank's own Hebrew description.
 - **Charges list:** a filter "transfers not completed" (status other than `0Y`), useful at month
   end.
-- **Scraper app:** report a status change as one line ("Transfer to X: pending → done") rather than
+- **Scraper app:** report a status change as one line ("Transfer: pending → done") rather than
   a field table. A change to `1C` should stand out, since a cancelled transfer usually means a
   payment has to be redone.
 
@@ -116,10 +116,29 @@ A request has gone to the bank's contacts to confirm:
 
 The answers may change sections 3 and 4.
 
-## Order of work
+## What was built
 
-1. Add `1C` to the SWIFT schema (small, prevents a failed scrape).
-2. Quiet `data_origin_code` and `equity_sub_type` flapping in ingestion (removes most of the noise,
-   so the rest is visible).
-3. Value-date restatement warning in ingestion, the scraper app and the charge page.
-4. SWIFT status badge and filter in Accounter.
+- **SWIFT `1C`:** `SwiftItemSchema` accepts it (`modern-poalim-scraper`).
+- **Data origin code:** `POALIM_SWIFT_DIFF_FIELDS` leaves it out. The SWIFT refresh still stores
+  it.
+- **Security sub-type:** `poalim_securities.seen_equity_sub_types` keeps the values a security had
+  before its current one; the refresh adds the value it replaces. `isKnownEquitySubTypeChange` drops
+  a change to a known value from the report, while the stored value still follows the bank.
+- **Value date, scrape:** `ChangedTransaction.valueDateRestatement` gives the old and new dates and
+  whether the row's charge has a ledger (`ledgerBuilt`) or either date is on or before the ledger
+  lock (`inLockedPeriod`). The scraper app lists those rows first, open, in "Value dates restated
+  after the ledger", with a sentence and a link to the charge.
+- **Value date, charge:** the securities executions upload is the one that stores a restated value
+  date, so after it `BankValueDateRestatementsProvider.record` keeps the restatements that reach a
+  built or locked ledger in `bank_value_date_restatements`. `ChargeMetadata.bankValueDateRestatements`
+  lists them until a ledger record of the charge is updated after them (the ledger was regenerated)
+  or `dismissBankValueDateRestatement` hides them. The charge page shows them as a notice with a
+  Dismiss button. Rows of the bank accounts keep their stored value date, so they only show in the
+  scrape.
+- **SWIFT status:** `Transaction.swiftStatus` (on the fee transaction the SWIFT trigger books in the
+  transfer's charge) gives the state, the bank's code and its description. The transactions table
+  shows it as a badge, in All Charges too. The charges filter `withIncompleteTransfers` ("Transfers
+  Not Completed" under the completeness filters) keeps charges with a transfer the bank does not
+  report as done.
+- **Scraper app:** the changed list opens with a count per kind (value date, transfer status,
+  other), and a transfer's status change is one line, in red when it was cancelled.

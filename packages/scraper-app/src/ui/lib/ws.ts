@@ -35,6 +35,16 @@ export type ChangedTransaction = {
   }[];
   /** The Accounter charge the row is in, when it has one. */
   chargeId?: string | null | undefined;
+  /** Set when the bank restated the row's value date and the row is in a charge. */
+  valueDateRestatement?:
+    | {
+        oldValueDate?: string | null | undefined;
+        newValueDate?: string | null | undefined;
+        ledgerBuilt: boolean;
+        inLockedPeriod: boolean;
+      }
+    | null
+    | undefined;
 };
 
 export type MonthStepPhase = 'fetching' | 'fetched' | 'error' | 'uploading' | 'uploaded';

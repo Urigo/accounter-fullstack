@@ -109,9 +109,19 @@ const ChangedFieldSchema = z.object({
   newValue: z.string().nullable().optional(),
 });
 
+/** What a restated value date means for the ledger of the row's charge. */
+const ValueDateRestatementSchema = z.object({
+  oldValueDate: z.string().nullable().optional(),
+  newValueDate: z.string().nullable().optional(),
+  ledgerBuilt: z.boolean(),
+  inLockedPeriod: z.boolean(),
+});
+
 const ChangedTransactionSchema = z.object({
   id: z.string(),
   changedFields: z.array(ChangedFieldSchema),
+  /** Set when the bank restated the row's value date and the row is in a charge. */
+  valueDateRestatement: ValueDateRestatementSchema.nullable().optional(),
   /** The Accounter charge the row is in, when it has one (a server before this field sends none). */
   chargeId: z.string().nullable().optional(),
 });

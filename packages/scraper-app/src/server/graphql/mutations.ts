@@ -67,6 +67,12 @@ export const UPLOAD_POALIM_ILS = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -94,6 +100,12 @@ export const UPLOAD_POALIM_FOREIGN = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -123,6 +135,12 @@ export const UPLOAD_POALIM_TRANSFER_BENEFICIARIES = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -150,6 +168,12 @@ export const UPLOAD_POALIM_TRANSFER_ORDERS = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -177,6 +201,12 @@ export const UPLOAD_POALIM_SWIFT = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -204,6 +234,12 @@ export const UPLOAD_ISRACARD = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -231,6 +267,12 @@ export const UPLOAD_AMEX = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -258,6 +300,12 @@ export const UPLOAD_CAL = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -285,6 +333,12 @@ export const UPLOAD_DISCOUNT = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -312,6 +366,12 @@ export const UPLOAD_MAX = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -339,6 +399,12 @@ export const UPLOAD_POALIM_SECURITIES = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -366,6 +432,12 @@ export const UPLOAD_POALIM_SECURITIES_TRANSACTIONS = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -393,6 +465,12 @@ export const UPLOAD_POALIM_DEPOSIT_TAX_EVENTS = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -420,6 +498,12 @@ export const UPLOAD_OTSAR_ILS = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -449,6 +533,12 @@ export const UPLOAD_OTSAR_FOREIGN = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -478,6 +568,12 @@ export const UPLOAD_OTSAR_CREDITCARD = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -517,6 +613,12 @@ export const APPLY_OTSAR_CREDITCARD_RESTATEMENTS = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1343,6 +1445,12 @@ export const UPLOAD_LEUMI_ILS = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1370,6 +1478,12 @@ export const UPLOAD_LEUMI_FOREIGN = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1397,6 +1511,12 @@ export const UPLOAD_LEUMI_CREDITCARD = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue
@@ -1643,6 +1763,12 @@ export const UPLOAD_PAYONEER = /* GraphQL */ `
       changedTransactions {
         id
         chargeId
+        valueDateRestatement {
+          oldValueDate
+          newValueDate
+          ledgerBuilt
+          inLockedPeriod
+        }
         changedFields {
           field
           oldValue

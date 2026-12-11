@@ -403,6 +403,12 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         SELECT charge_id FROM accounter_schema.ledger_records
       ))
       AND ($withInvoicePaymentCurrencyDiff::BOOLEAN IS NOT TRUE OR c.invoice_payment_currency_diff IS TRUE)
+      AND ($withIncompleteTransfers::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT t.charge_id FROM accounter_schema.transactions t
+        JOIN accounter_schema.transactions_raw_list rl ON rl.id = t.source_id
+        JOIN accounter_schema.poalim_swift_account_transactions s ON s.id = rl.poalim_swift_id
+        WHERE t.charge_id IS NOT NULL AND s.swift_status_code IS DISTINCT FROM '0Y'
+      ))
       AND ($withMissingCounterparty::BOOLEAN IS NOT TRUE OR c.id IN (
         SELECT charge_id FROM accounter_schema.transactions WHERE business_id IS NULL
         UNION
@@ -996,6 +1002,8 @@ export interface ChargesListFilters {
   withMissingCounterparty?: boolean | null;
   /** Charges with the "Invoice-Payment currency difference" switch on */
   withInvoicePaymentCurrencyDiff?: boolean | null;
+  /** Charges with a SWIFT transfer whose status at the bank is not done (0Y) */
+  withIncompleteTransfers?: boolean | null;
   sortColumn?: 'event_date' | 'event_amount' | 'abs_event_amount' | null;
   asc?: boolean | null;
   limit?: number | null;
@@ -1228,6 +1236,7 @@ export class ChargesProvider {
       withoutTags: filters.withoutTags ?? false,
       withMissingCounterparty: filters.withMissingCounterparty ?? false,
       withInvoicePaymentCurrencyDiff: filters.withInvoicePaymentCurrencyDiff ?? false,
+      withIncompleteTransfers: filters.withIncompleteTransfers ?? false,
       dividendPaymentBusinessIds: [...DIVIDEND_PAYMENT_BUSINESS_IDS],
       sortColumn: filters.sortColumn ?? 'event_date',
       asc: filters.asc ?? false,

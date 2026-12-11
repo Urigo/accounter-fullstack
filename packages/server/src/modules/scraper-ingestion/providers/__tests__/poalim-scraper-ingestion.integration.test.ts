@@ -460,6 +460,21 @@ describe('uploadPoalimSwiftTransactions', () => {
     expect(second.changedTransactions).toEqual([]);
   });
 
+  it('stores a new data origin code without reporting it as a change', async () => {
+    const sent = { ...baseSwift, transferCatenatedId: 'SWIFT-ORIGIN', dataOriginCode: '1' };
+    await provider.uploadPoalimSwiftTransactions([sent]);
+
+    const moved = await provider.uploadPoalimSwiftTransactions([{ ...sent, dataOriginCode: '2' }]);
+    expect(moved.changedTransactions).toEqual([]);
+
+    const { rows } = await pool.query(
+      `SELECT data_origin_code FROM accounter_schema.poalim_swift_account_transactions
+       WHERE transfer_catenated_id = $1`,
+      ['SWIFT-ORIGIN'],
+    );
+    expect(rows[0].data_origin_code).toBe('2');
+  });
+
   it('refuses a transfer whose fee is zero or more, for an account that is not set up', async () => {
     const missing = await unusedNumber(pool);
     await expect(
@@ -631,6 +646,33 @@ describe('uploadPoalimSecurities', () => {
       { ...baseSecurity, engName: 'Example Corporation', symbol: 'EXMC' },
     ]);
     expect(again.changedTransactions).toEqual([]);
+  });
+
+  it('reports a sub-type the security never had, and not a flip back to one it had', async () => {
+    const changedSubTypes = async (equitySubType: number) => {
+      const result = await provider.uploadPoalimSecurities([{ ...baseSecurity, equitySubType }]);
+      return result.changedTransactions.flatMap(c =>
+        c.changedFields.filter(f => f.field === 'equity_sub_type').map(f => f.newValue),
+      );
+    };
+    const storedSubType = async () => {
+      const { rows } = await pool.query(
+        `SELECT equity_sub_type, seen_equity_sub_types FROM accounter_schema.poalim_securities
+         WHERE security_key = $1 AND owner_id = $2`,
+        [baseSecurity.securityKey, TEST_OWNER_ID],
+      );
+      return rows[0];
+    };
+
+    await provider.uploadPoalimSecurities([baseSecurity]); // sub-type 1
+    expect(await changedSubTypes(12)).toEqual(['12']);
+    // The bank flips back and forth between the two: stored, not reported.
+    expect(await changedSubTypes(1)).toEqual([]);
+    expect(await storedSubType()).toEqual({ equity_sub_type: 1, seen_equity_sub_types: [1, 12] });
+    expect(await changedSubTypes(12)).toEqual([]);
+    expect(await storedSubType()).toEqual({ equity_sub_type: 12, seen_equity_sub_types: [1, 12] });
+    // A sub-type it never had is still news.
+    expect(await changedSubTypes(5)).toEqual(['5']);
   });
 
   it('does not report a change when only asOfDate moves', async () => {
