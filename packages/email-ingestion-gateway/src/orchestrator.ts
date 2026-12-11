@@ -67,6 +67,8 @@ export async function orchestrate(
     receivedAt: input.receivedAt,
     correlationId,
     senderEvidence: input.senderEvidence,
+    // Recorded in the business's email log, so the owner can tell their emails apart.
+    subject: input.subject,
   };
 
   log('info', 'orchestrate:control:start', { recipientAlias: input.recipientAlias }, correlationId);
@@ -109,7 +111,7 @@ export async function orchestrate(
   // internal-link fetch). The document set (and thus emptiness) is decided here,
   // post-recognition; the server ingest keeps a NO_DOCUMENTS quarantine backstop.
   const treat = deps.applyTreatment ?? applyTreatment;
-  const finalDocuments = await treat({
+  const { documents: finalDocuments, summary: treatment } = await treat({
     config: decision.businessEmailConfig,
     body: input.body,
     attachments: input.attachments,
@@ -125,6 +127,7 @@ export async function orchestrate(
       documentCount: finalDocuments.length,
       businessId: decision.businessEmailConfig?.businessId ?? null,
       classification: decision.classification,
+      treatment,
     },
     correlationId,
   );
@@ -161,6 +164,7 @@ export async function orchestrate(
     sender: input.senderEvidence?.from ?? undefined,
     receivedAt: input.receivedAt,
     extractedDocuments,
+    treatment,
   };
 
   const ingestResult = await serverClient.requestIngest(ingestInput);

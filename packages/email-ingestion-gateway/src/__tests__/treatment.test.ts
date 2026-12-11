@@ -3,6 +3,17 @@ import type { ExtractedDocument } from '../mime-extractor.js';
 import type { BusinessEmailConfig } from '../server-client.js';
 import { applyTreatment, type TreatmentDeps } from '../treatment.js';
 
+/** Adapt a documents-only link mock to `TreatmentDeps.fetchInternalLink`. */
+function linkFetcher(
+  fn: (body: string, pattern: string) => Promise<ExtractedDocument[] | undefined> | undefined,
+): TreatmentDeps['fetchInternalLink'] {
+  return async (body, pattern) => {
+    const documents = (await fn(body, pattern)) ?? [];
+    return { documents, status: documents.length > 0 ? 'FETCHED' : 'NOT_FOUND' };
+  };
+}
+
+
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -24,7 +35,7 @@ function cfg(over: Partial<BusinessEmailConfig> = {}): BusinessEmailConfig {
 function makeDeps(over: Partial<TreatmentDeps> = {}): TreatmentDeps {
   return {
     renderHtmlToPdf: vi.fn().mockResolvedValue(doc('application/pdf', 'body.pdf')),
-    fetchInternalLinkDocuments: vi.fn().mockResolvedValue([]),
+    fetchInternalLink: vi.fn().mockResolvedValue({ documents: [], status: 'NOT_FOUND' }),
     fetchStripeDocuments: vi
       .fn()
       .mockResolvedValue({ documents: [], invoicesFound: 0, receiptLinksFound: 0 }),
@@ -34,7 +45,7 @@ function makeDeps(over: Partial<TreatmentDeps> = {}): TreatmentDeps {
 
 describe('applyTreatment — attachment filter', () => {
   it('keeps all attachments when config has no attachments allowlist', async () => {
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: cfg({ attachments: null }), body: '', attachments: [doc('application/pdf'), doc('image/png')] },
       makeDeps(),
     );
@@ -42,7 +53,7 @@ describe('applyTreatment — attachment filter', () => {
   });
 
   it('keeps all attachments when no business is recognized (config null)', async () => {
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: null, body: '', attachments: [doc('application/pdf'), doc('image/png')] },
       makeDeps({ renderHtmlToPdf: vi.fn() }),
     );
@@ -50,7 +61,7 @@ describe('applyTreatment — attachment filter', () => {
   });
 
   it('filters attachments to the configured allowlist', async () => {
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: cfg({ attachments: ['PDF'] }), body: '', attachments: [doc('application/pdf'), doc('image/png')] },
       makeDeps(),
     );
@@ -59,7 +70,7 @@ describe('applyTreatment — attachment filter', () => {
   });
 
   it('maps image/jpeg and image/jpg to JPEG', async () => {
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({ attachments: ['JPEG'] }),
         body: '',
@@ -74,7 +85,7 @@ describe('applyTreatment — attachment filter', () => {
 describe('applyTreatment — body→PDF', () => {
   it('renders the body when no business is recognized', async () => {
     const renderHtmlToPdf = vi.fn().mockResolvedValue(doc('application/pdf', 'body.pdf'));
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: null, body: '<p>hi</p>', attachments: [] },
       makeDeps({ renderHtmlToPdf }),
     );
@@ -111,7 +122,7 @@ describe('applyTreatment — body→PDF', () => {
 
   it('swallows a render failure and keeps the other documents', async () => {
     const renderHtmlToPdf = vi.fn().mockRejectedValue(new Error('no chromium'));
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: null, body: '<p>hi</p>', attachments: [doc('application/pdf')] },
       makeDeps({ renderHtmlToPdf }),
     );
@@ -125,13 +136,13 @@ describe('applyTreatment — internal links', () => {
       .fn()
       .mockResolvedValueOnce([doc('application/pdf', 'a.pdf')])
       .mockResolvedValueOnce([doc('application/pdf', 'b.pdf')]);
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({ internalEmailLinks: ['https://x.com/a', 'https://y.com/b'] }),
         body: 'body',
         attachments: [],
       },
-      makeDeps({ fetchInternalLinkDocuments }),
+      makeDeps({ fetchInternalLink: linkFetcher(fetchInternalLinkDocuments) }),
     );
     expect(fetchInternalLinkDocuments).toHaveBeenCalledTimes(2);
     expect(out.map(d => d.filename)).toEqual(['a.pdf', 'b.pdf']);
@@ -139,13 +150,13 @@ describe('applyTreatment — internal links', () => {
 
   it('swallows a link-fetch failure and continues', async () => {
     const fetchInternalLinkDocuments = vi.fn().mockRejectedValue(new Error('network'));
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       {
         config: cfg({ internalEmailLinks: ['https://x.com/a'], attachments: null }),
         body: 'body',
         attachments: [doc('application/pdf')],
       },
-      makeDeps({ fetchInternalLinkDocuments }),
+      makeDeps({ fetchInternalLink: linkFetcher(fetchInternalLinkDocuments) }),
     );
     expect(out).toHaveLength(1);
   });
@@ -164,7 +175,7 @@ describe('applyTreatment — Stripe hosted invoices', () => {
       .mockResolvedValue(
         stripeResult([doc('application/pdf', 'stripe-invoice.pdf'), doc('application/pdf', 'stripe-receipt.pdf')]),
       );
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: cfg(), body: '<a href="https://pay.stripe.com/x">x</a>', attachments: [] },
       makeDeps({ fetchStripeDocuments }),
     );
@@ -206,7 +217,7 @@ describe('applyTreatment — Stripe hosted invoices', () => {
     const fetchStripeDocuments = vi
       .fn()
       .mockResolvedValue(stripeResult([{ ...doc('application/pdf', 'same'), filename: 'stripe-invoice.pdf' }]));
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: cfg(), body: 'b', attachments: [attached] },
       makeDeps({ fetchStripeDocuments }),
     );
@@ -223,10 +234,122 @@ describe('applyTreatment — Stripe hosted invoices', () => {
   });
 
   it('keeps the other documents when the Stripe fetch throws', async () => {
-    const out = await applyTreatment(
+    const { documents: out } = await applyTreatment(
       { config: cfg(), body: 'b', attachments: [doc('application/pdf', 'a.pdf')] },
       makeDeps({ fetchStripeDocuments: vi.fn().mockRejectedValue(new Error('boom')) }),
     );
     expect(out.map(d => d.filename)).toEqual(['a.pdf']);
+  });
+});
+
+describe('applyTreatment — summary for the email log', () => {
+  it('marks a self-issued email as skipped', async () => {
+    const { summary } = await applyTreatment(
+      { config: cfg(), body: 'body', attachments: [], classification: 'SELF_ISSUED' },
+      makeDeps(),
+    );
+    expect(summary).toEqual({ skipped: true, body: 'SKIPPED' });
+  });
+
+  it('counts kept and dropped attachments, with the dropped types', async () => {
+    const { summary } = await applyTreatment(
+      {
+        config: cfg({ attachments: ['PDF'] }),
+        body: 'body',
+        attachments: [doc('application/pdf'), doc('image/png', 'logo'), doc('IMAGE/PNG', 'x')],
+      },
+      makeDeps(),
+    );
+    expect(summary.attachments).toEqual({ kept: 1, dropped: 2, droppedTypes: ['image/png'] });
+  });
+
+  it('says the body was not requested for a recognized business without emailBody', async () => {
+    const { summary } = await applyTreatment(
+      { config: cfg(), body: '<p>hi</p>', attachments: [] },
+      makeDeps(),
+    );
+    expect(summary.body).toBe('NOT_REQUESTED');
+  });
+
+  it('reports a rendered, empty or failed body', async () => {
+    const rendered = await applyTreatment(
+      { config: null, body: '<p>hi</p>', attachments: [] },
+      makeDeps(),
+    );
+    expect(rendered.summary.body).toBe('RENDERED');
+
+    const empty = await applyTreatment({ config: null, body: '  ', attachments: [] }, makeDeps());
+    expect(empty.summary.body).toBe('EMPTY');
+
+    const failed = await applyTreatment(
+      { config: null, body: '<p>hi</p>', attachments: [] },
+      makeDeps({ renderHtmlToPdf: vi.fn().mockRejectedValue(new Error('chromium')) }),
+    );
+    expect(failed.summary.body).toBe('FAILED');
+  });
+
+  it('reports why each internal link pattern produced nothing', async () => {
+    const fetchInternalLink = vi
+      .fn()
+      .mockResolvedValueOnce({ documents: [], status: 'NOT_FOUND' })
+      .mockResolvedValueOnce({ documents: [], status: 'HTTP_ERROR', httpStatus: 404 })
+      .mockResolvedValueOnce({ documents: [doc('application/pdf', 'c.pdf')], status: 'FETCHED' })
+      .mockRejectedValueOnce(new Error('boom'));
+    const { documents, summary } = await applyTreatment(
+      {
+        config: cfg({
+          internalEmailLinks: [
+            'https://a.example/old',
+            'https://b.example/doc',
+            'https://c.example/doc',
+            'https://d.example/doc',
+          ],
+        }),
+        body: 'body',
+        attachments: [],
+      },
+      makeDeps({ fetchInternalLink }),
+    );
+    expect(documents.map(d => d.filename)).toEqual(['c.pdf']);
+    expect(summary.internalLinks).toEqual([
+      { pattern: 'https://a.example/old', status: 'NOT_FOUND', httpStatus: null, documents: 0 },
+      { pattern: 'https://b.example/doc', status: 'HTTP_ERROR', httpStatus: 404, documents: 0 },
+      { pattern: 'https://c.example/doc', status: 'FETCHED', httpStatus: null, documents: 1 },
+      { pattern: 'https://d.example/doc', status: 'FAILED', httpStatus: null, documents: 0 },
+    ]);
+  });
+
+  it('omits internal links and Stripe when there is nothing to report', async () => {
+    const { summary } = await applyTreatment(
+      { config: cfg(), body: 'body', attachments: [] },
+      makeDeps(),
+    );
+    expect(summary.internalLinks).toBeUndefined();
+    expect(summary.stripe).toBeUndefined();
+  });
+
+  it('reports Stripe documents found and added, and a Stripe failure', async () => {
+    const found = await applyTreatment(
+      { config: cfg(), body: 'body', attachments: [] },
+      makeDeps({
+        fetchStripeDocuments: vi.fn().mockResolvedValue({
+          documents: [doc('application/pdf', 'stripe-invoice.pdf')],
+          invoicesFound: 1,
+          receiptLinksFound: 1,
+        }),
+      }),
+    );
+    expect(found.summary.stripe).toEqual({
+      invoicesFound: 1,
+      receiptLinksFound: 1,
+      added: 1,
+      failed: false,
+    });
+
+    const failed = await applyTreatment(
+      { config: cfg(), body: 'body', attachments: [] },
+      makeDeps({ fetchStripeDocuments: vi.fn().mockRejectedValue(new Error('stripe')) }),
+    );
+    expect(failed.summary.stripe).toMatchObject({ failed: true });
   });
 });

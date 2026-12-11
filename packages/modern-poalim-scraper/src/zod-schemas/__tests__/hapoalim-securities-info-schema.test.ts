@@ -186,6 +186,14 @@ describe('HapoalimSecuritiesInfoStrictSchema and validateSecuritiesInfo', () => 
       ValueDate: '2026-01-08T00:00:00+02:00',
       Product: 'DEMO',
       Group: null,
+      BaseRateChangePercentage: 1,
+      Rating: 3,
+      RatingVL: 1,
+      SubAccountName: null,
+      AveragePriceProfitLoss: 115.5,
+      AveragePriceProfitLossNis: 400,
+      AveragePriceProfitLossPercentage: 12.22,
+      OnlinePercentage: 100,
     };
     const withAccount = (account: unknown) => response([equity], { Account: account });
 
