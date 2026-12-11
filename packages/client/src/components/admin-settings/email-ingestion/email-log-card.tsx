@@ -181,16 +181,18 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                 <TableHead>Subject</TableHead>
                 <TableHead>Outcome</TableHead>
                 <TableHead>What happened</TableHead>
-                <TableHead>Charge</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.map(entry => (
                 <TableRow key={entry.id}>
                   <TableCell className="whitespace-nowrap text-sm">
-                    {format(new Date(entry.receivedAt), 'dd/MM/yyyy HH:mm')}
+                    <div>{format(new Date(entry.receivedAt), 'dd/MM/yyyy')}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {format(new Date(entry.receivedAt), 'HH:mm')}
+                    </div>
                   </TableCell>
-                  <TableCell className="max-w-48 text-sm">
+                  <TableCell className="max-w-40 text-sm">
                     <div className="truncate" title={entry.fromAddress ?? undefined}>
                       {entry.fromName ?? entry.fromAddress ?? '—'}
                     </div>
@@ -200,31 +202,33 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                       </div>
                     ) : null}
                   </TableCell>
-                  <TableCell className="max-w-64 text-sm">
-                    <div className="truncate" title={entry.subject ?? undefined}>
+                  <TableCell className="max-w-56 min-w-32 text-sm whitespace-normal">
+                    <div
+                      className="line-clamp-2 wrap-anywhere"
+                      dir="auto"
+                      title={entry.subject ?? undefined}
+                    >
                       {entry.subject ?? '—'}
                     </div>
                   </TableCell>
                   <TableCell>
-                    <OutcomeBadge entry={entry} />
+                    <div className="flex flex-col items-start gap-1">
+                      <OutcomeBadge entry={entry} />
+                      {entry.chargeId ? (
+                        <Link
+                          to={ROUTES.CHARGES.DETAIL(entry.chargeId)}
+                          className="text-xs text-primary underline-offset-4 hover:underline"
+                        >
+                          Open charge
+                        </Link>
+                      ) : null}
+                    </div>
                   </TableCell>
                   <TableCell
-                    className="max-w-96 text-sm whitespace-normal"
+                    className="min-w-40 text-sm whitespace-normal wrap-anywhere"
                     title={entry.correlationId ? `Reference: ${entry.correlationId}` : undefined}
                   >
                     {describeEmailLogEntry(entry)}
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    {entry.chargeId ? (
-                      <Link
-                        to={ROUTES.CHARGES.DETAIL(entry.chargeId)}
-                        className="text-primary underline-offset-4 hover:underline"
-                      >
-                        Open
-                      </Link>
-                    ) : (
-                      '—'
-                    )}
                   </TableCell>
                 </TableRow>
               ))}
