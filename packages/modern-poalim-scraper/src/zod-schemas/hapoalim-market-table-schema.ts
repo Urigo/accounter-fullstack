@@ -42,7 +42,7 @@ const PoalimMarketTableSecurityStrictSchema = z.strictObject({
    *
    * The bank's "no date" (`0001-01-01T00:00:00.0000000`, see `isMytradeNoDate`) is its documented
    * way of saying the field has no value, not an API change: it passes, as if the field were
-   * absent.
+   * absent. This is the only field where it does; every other date refuses it.
    */
   LastKnownRateDate: z.preprocess(
     value => (isMytradeNoDate(value) ? undefined : value),
