@@ -1070,6 +1070,14 @@ describe('hapoalim: mytrade securities', () => {
       ValueDate: null,
       Product: null,
       Group: null,
+      BaseRateChangePercentage: 1,
+      Rating: null,
+      RatingVL: null,
+      SubAccountName: null,
+      AveragePriceProfitLoss: 115.5,
+      AveragePriceProfitLossNis: 400,
+      AveragePriceProfitLossPercentage: 12.22,
+      OnlinePercentage: 100,
     };
     const view = (balance: unknown) => ({
       View: { Meta: meta, Account: { AccountPosition: { Balance: [balance] } } },

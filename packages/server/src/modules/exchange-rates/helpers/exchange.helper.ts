@@ -59,6 +59,14 @@ export class ExchangeRateNotAvailableError extends Error {
   }
 }
 
+/** The stored exchange rates have no column for a currency */
+export class UnsupportedCurrencyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnsupportedCurrencyError';
+  }
+}
+
 export function getRateForCurrency(
   currencyCode: Currency,
   exchangeRates: IGetExchangeRatesByDatesResult,
@@ -90,7 +98,7 @@ export function getRateForCurrency(
     return rate;
   }
 
-  throw new Error(`New account currency ${currencyCode}`);
+  throw new UnsupportedCurrencyError(`New account currency ${currencyCode}`);
 }
 
 export function getClosestRateForDate(
