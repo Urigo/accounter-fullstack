@@ -114,7 +114,7 @@ describe('poalimSecurityBalancesSnapshot', () => {
     );
     expect(result.snapshot).toBeNull();
     expect(result.warning).toBe(
-      'Holdings snapshot NOT uploaded for account 600-123456: holding 2 has no AveragePriceVL field',
+      "Holdings snapshot NOT uploaded for account 600-123456: holding 2 has no AveragePriceVL field. The bank changed its holdings format; this account's holdings will not upload until the scraper app is updated.",
     );
   });
 
@@ -122,6 +122,8 @@ describe('poalimSecurityBalancesSnapshot', () => {
     ['LastRate', '1234.5', 'a number'],
     ['DelayInMin', 1.5, 'an integer'],
     ['Source', 7, 'text'],
+    // Part of the holding's identity: a null would store it again as another holding.
+    ['SubAccount', null, 'text'],
   ])(
     'sends nothing for the account when a holding has a %s of another type',
     (field, value, kind) => {
@@ -132,7 +134,7 @@ describe('poalimSecurityBalancesSnapshot', () => {
       );
       expect(result.snapshot).toBeNull();
       expect(result.warning).toBe(
-        `Holdings snapshot NOT uploaded for account 600-123456: holding 1 has an unreadable ${field} (not ${kind})`,
+        `Holdings snapshot NOT uploaded for account 600-123456: holding 1 has an unreadable ${field} (not ${kind}). The bank changed its holdings format; this account's holdings will not upload until the scraper app is updated.`,
       );
       // Neither the key nor the value is in the warning.
       expect(result.warning).not.toContain('99000001');
@@ -144,7 +146,7 @@ describe('poalimSecurityBalancesSnapshot', () => {
     const result = poalimSecurityBalancesSnapshot(
       info({
         AccountPosition: {
-          Balance: [{ ...HOLDING, LastRate: null, AveragePrice: null, SubAccount: null }],
+          Balance: [{ ...HOLDING, LastRate: null, AveragePrice: null, CurrencyCode: null }],
         },
       }),
       ACCOUNT,
@@ -154,7 +156,7 @@ describe('poalimSecurityBalancesSnapshot', () => {
     expect(result.snapshot?.balances[0]).toMatchObject({
       lastRate: null,
       averagePrice: null,
-      subAccount: null,
+      currencyCode: null,
       baseRate: 1200,
     });
   });

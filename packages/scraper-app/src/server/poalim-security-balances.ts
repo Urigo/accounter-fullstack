@@ -15,25 +15,39 @@ export type SecurityBalancesSnapshot =
   | { snapshot: PoalimSecurityBalancesAccountInput; warning?: undefined }
   | { snapshot: null; warning: string };
 
-type FieldKind = 'number' | 'integer' | 'string';
+/** `identity`: text, never null. */
+type FieldKind = 'number' | 'integer' | 'string' | 'identity';
 
 const KIND_NAMES: Record<FieldKind, string> = {
   number: 'a number',
   integer: 'an integer',
   string: 'text',
+  identity: 'text',
 };
 
-const isKind = (value: unknown, kind: FieldKind): boolean =>
-  kind === 'string'
-    ? typeof value === 'string'
-    : kind === 'integer'
-      ? typeof value === 'number' && Number.isInteger(value)
-      : typeof value === 'number' && Number.isFinite(value);
+/** Whether a field's value can be sent: of its type, or null where the field may be null. */
+const isKind = (value: unknown, kind: FieldKind): boolean => {
+  switch (kind) {
+    case 'identity':
+      return typeof value === 'string';
+    case 'string':
+      return value === null || typeof value === 'string';
+    case 'integer':
+      return value === null || (typeof value === 'number' && Number.isInteger(value));
+    case 'number':
+      return value === null || (typeof value === 'number' && Number.isFinite(value));
+  }
+};
+
+const FORMAT_CHANGED =
+  "The bank changed its holdings format; this account's holdings will not upload until the scraper app is updated.";
 
 /**
  * The bank's holding fields stored on the server, apart from the key and the units, with the input
  * field each goes to. The server writes every one of them over the day's earlier scrape, so each
- * must be sent as the bank sent it: a value of its type, or an explicit null.
+ * must be sent as the bank sent it: a value of its type, or an explicit null. `SubAccount` is
+ * part of the holding's identity (with the key), so it must be text: a null would store the holding
+ * a second time, as a different one, and zero the first.
  */
 const STORED_FIELDS = [
   ['MorningNV', 'morningUnits', 'number'],
@@ -45,7 +59,7 @@ const STORED_FIELDS = [
   ['AveragePriceVL', 'averagePriceValue', 'number'],
   ['CurrencyCode', 'currencyCode', 'string'],
   ['Source', 'source', 'string'],
-  ['SubAccount', 'subAccount', 'string'],
+  ['SubAccount', 'subAccount', 'identity'],
   ['DelayInMin', 'delayInMin', 'integer'],
 ] as const satisfies ReadonlyArray<readonly [string, keyof PoalimSecurityBalanceInput, FieldKind]>;
 
@@ -60,7 +74,7 @@ const STORED_FIELDS = [
  * - A stored field missing from a holding, or of another type (the bank renamed or changed it):
  *   no snapshot for the account. Sending null would overwrite the value of the day's earlier scrape,
  *   and leaving that one holding out would zero it. An explicit null is sent as null: the bank
- *   saying it has none.
+ *   saying it has none. `SubAccount`, which identifies the holding with its key, must be text.
  *
  * The warnings name the field and the holding's place in the list, never its key or figures.
  */
@@ -97,12 +111,12 @@ export function poalimSecurityBalancesSnapshot(
     };
     for (const [field, input, kind] of STORED_FIELDS) {
       if (!(field in fields)) {
-        return notUploaded(`holding ${index + 1} has no ${field} field`);
+        return notUploaded(`holding ${index + 1} has no ${field} field. ${FORMAT_CHANGED}`);
       }
       const value = fields[field];
-      if (value !== null && !isKind(value, kind)) {
+      if (!isKind(value, kind)) {
         return notUploaded(
-          `holding ${index + 1} has an unreadable ${field} (not ${KIND_NAMES[kind]})`,
+          `holding ${index + 1} has an unreadable ${field} (not ${KIND_NAMES[kind]}). ${FORMAT_CHANGED}`,
         );
       }
       (balance as Record<string, unknown>)[input] = value;
