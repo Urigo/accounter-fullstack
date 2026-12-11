@@ -36,7 +36,7 @@ describe('account data: two tiers', () => {
     expect(result.data).toEqual([changed]);
     expect(result.isValid).toBe(false);
     expect(result.errors).toEqual([
-      '[0].kodHarshaatPeilut: Invalid input',
+      '[0].kodHarshaatPeilut: Invalid input (got 7)',
       '[0].newField: unrecognized key',
     ]);
   });

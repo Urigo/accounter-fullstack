@@ -75,7 +75,7 @@ describe('SWIFT list: two tiers', () => {
     expect(result.data).toEqual(raw);
     expect(result.isValid).toBe(false);
     expect(result.errors).toEqual([
-      'swiftsList[0].swiftStatusCode: Invalid option: expected one of "0Y"|"0W"|"0B"',
+      'swiftsList[0].swiftStatusCode: Invalid option: expected one of "0Y"|"0W"|"0B" (got "9Z")',
       'swiftsList[0].newField: unrecognized key',
     ]);
   });

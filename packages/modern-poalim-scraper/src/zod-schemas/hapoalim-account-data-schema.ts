@@ -96,7 +96,7 @@ export type AccountListResult = TwoTierResult<HapoalimAccountData> & {
  */
 export function validateAccountList(raw: unknown): AccountListResult {
   const strict = HapoalimAccountDataStrictSchema.safeParse(raw);
-  const strictLines = strict.success ? [] : issueLines(strict.error.issues);
+  const strictLines = strict.success ? [] : issueLines(strict.error.issues, [], raw);
   const result = (data: HapoalimAccountData | null, coreLines: string[], valid: boolean) => {
     const lines = [...strictLines, ...coreLines.filter(line => !strictLines.includes(line))];
     return {
@@ -108,7 +108,7 @@ export function validateAccountList(raw: unknown): AccountListResult {
 
   if (!Array.isArray(raw)) {
     const core = HapoalimAccountDataCoreSchema.safeParse(raw);
-    return result(null, core.success ? [] : issueLines(core.error.issues), false);
+    return result(null, core.success ? [] : issueLines(core.error.issues, [], raw), false);
   }
   const accounts: HapoalimAccountData = [];
   const unreadableRows: number[] = [];
@@ -119,7 +119,7 @@ export function validateAccountList(raw: unknown): AccountListResult {
       accounts.push(account.data);
     } else {
       unreadableRows.push(index);
-      coreLines.push(...issueLines(account.error.issues, [index]));
+      coreLines.push(...issueLines(account.error.issues, [index], row));
     }
   }
   if (accounts.length === 0) {

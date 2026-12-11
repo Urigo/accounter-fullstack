@@ -29,21 +29,56 @@ function formatPath(path: readonly PropertyKey[]): string {
 /** How many lines a list of issues is cut to, so a warning stays readable and bounded. */
 export const MAX_ISSUE_LINES = 50;
 
+/** The value at `path` in `root`, or undefined when there is none. */
+function valueAt(root: unknown, path: readonly PropertyKey[]): unknown {
+  let value = root;
+  for (const key of path) {
+    if (value === null || typeof value !== 'object') return undefined;
+    value = (value as Record<PropertyKey, unknown>)[key];
+  }
+  return value;
+}
+
+/** Field names whose values identify an account, a person or a security: never shown. */
+const IDENTIFYING_FIELD = /account|branch|name|isin|security|symbol|beneficiar|iban|swiftbank/i;
+
+/**
+ * The received value of a closed-set field (a code or an enum: a literal, an enum or a union of
+ * them), to show next to zod's own message, which does not say what came instead. Only a code is
+ * shown: a number, a boolean, or a short token with no spaces (`'1C'`, `':56A:'`). Never free text,
+ * and never the value of a field that identifies an account, a person or a security.
+ */
+function receivedCode(issue: z.core.$ZodIssue, root: unknown): string | undefined {
+  if (issue.code !== 'invalid_value' && issue.code !== 'invalid_union') return undefined;
+  // A message of our own already says what came, or chose not to
+  if (!/^Invalid (input|option)/.test(issue.message)) return undefined;
+  const field = issue.path.at(-1);
+  if (typeof field === 'string' && IDENTIFYING_FIELD.test(field)) return undefined;
+  const value = valueAt(root, issue.path);
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'string' && /^[\w:.\-]{1,12}$/.test(value)) return JSON.stringify(value);
+  return undefined;
+}
+
 /**
  * One readable line per issue, `path: message`. An unknown key is named in the path itself
  * (`Entry[3].NewField: unrecognized key`), one line per key. `prefix` is put in front of every
- * path, for issues of a part parsed on its own.
+ * path, for issues of a part parsed on its own. With `root`, the value that was parsed (the part,
+ * when there is a prefix), a closed-set field's line also says what was received, when that is a
+ * code that is safe to show: `eventActivityTypeCode: Invalid input (got 3)`.
  */
 export function issueLines(
   issues: readonly z.core.$ZodIssue[],
   prefix: readonly PropertyKey[] = [],
+  root?: unknown,
 ): string[] {
   return issues.flatMap(issue => {
     const path = [...prefix, ...issue.path];
     if (issue.code === 'unrecognized_keys') {
       return issue.keys.map(key => `${formatPath([...path, key])}: unrecognized key`);
     }
-    return [`${formatPath(path)}: ${issue.message}`];
+    const received = root === undefined ? undefined : receivedCode(issue, root);
+    return [`${formatPath(path)}: ${issue.message}${received ? ` (got ${received})` : ''}`];
   });
 }
 
@@ -141,8 +176,8 @@ export function parseTwoTier<TCore>(
 ): TwoTierParse<TCore> {
   const strictResult = strict.safeParse(raw);
   const coreResult = core.safeParse(raw);
-  const strictLines = strictResult.success ? [] : issueLines(strictResult.error.issues);
-  const coreLines = coreResult.success ? [] : issueLines(coreResult.error.issues);
+  const strictLines = strictResult.success ? [] : issueLines(strictResult.error.issues, [], raw);
+  const coreLines = coreResult.success ? [] : issueLines(coreResult.error.issues, [], raw);
   return {
     data: coreResult.success ? coreResult.data : null,
     isValid: strictResult.success && coreResult.success,

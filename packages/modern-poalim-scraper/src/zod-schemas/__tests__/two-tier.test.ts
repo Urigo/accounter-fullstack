@@ -21,6 +21,48 @@ const core = z.looseObject({
 const row = { Key: '99000001', Price: 100, Note: 'demo' };
 
 describe('issueLines', () => {
+  describe('with the parsed value, a closed-set field says what was received', () => {
+    const schema = z.object({
+      eventActivityTypeCode: z.union([z.literal(1), z.literal(2)]),
+      lines: z.array(z.object({ swiftTransferAttributeCode: z.enum([':20:']) })),
+      statusDesc: z.literal('בוצעה'),
+      accountNumber: z.union([z.literal(1), z.literal(2)]),
+      free: z.enum(['A']),
+    });
+    const raw = {
+      eventActivityTypeCode: 3,
+      lines: [{ swiftTransferAttributeCode: ':56A:' }],
+      statusDesc: 'סטטוס חדש לגמרי',
+      accountNumber: 600_100_000,
+      free: 'some free text',
+    };
+    const lines = (root?: unknown) => {
+      const result = schema.safeParse(raw);
+      return result.success ? [] : issueLines(result.error.issues, [], root);
+    };
+
+    it('appends a received code and SWIFT tag', () => {
+      expect(lines(raw)).toEqual(
+        expect.arrayContaining([
+          'eventActivityTypeCode: Invalid input (got 3)',
+          'lines[0].swiftTransferAttributeCode: Invalid input: expected ":20:" (got ":56A:")',
+        ]),
+      );
+    });
+
+    it('never appends free text or the value of a field that identifies an account', () => {
+      const text = lines(raw).join('\n');
+
+      expect(text).not.toContain('סטטוס');
+      expect(text).not.toContain('600100000');
+      expect(text).not.toContain('some free text');
+    });
+
+    it('appends nothing without the parsed value', () => {
+      expect(lines()).toContain('eventActivityTypeCode: Invalid input');
+    });
+  });
+
   it('writes the path the way a reader would, with the message', () => {
     const result = strict.safeParse({ Rows: [row, { ...row, Price: '100' }] });
     expect(result.success).toBe(false);

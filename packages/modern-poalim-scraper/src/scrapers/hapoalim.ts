@@ -906,7 +906,9 @@ export async function hapoalim(
         return {
           data: validation.data ?? null,
           isValid: validation.success,
-          errors: validation.success ? null : summariseLines(issueLines(validation.error.issues)),
+          errors: validation.success
+            ? null
+            : summariseLines(issueLines(validation.error.issues, [], data)),
         };
       }
 
@@ -968,7 +970,9 @@ export async function hapoalim(
         return {
           data: validation.data ?? null,
           isValid: validation.success,
-          errors: validation.success ? null : summariseLines(issueLines(validation.error.issues)),
+          errors: validation.success
+            ? null
+            : summariseLines(issueLines(validation.error.issues, [], data)),
         };
       }
 

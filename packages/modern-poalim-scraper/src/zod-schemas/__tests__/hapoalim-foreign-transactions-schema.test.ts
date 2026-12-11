@@ -118,7 +118,7 @@ describe('foreign transactions: two tiers', () => {
     expect(result.data).toEqual(raw);
     expect(result.isValid).toBe(false);
     expect(result.errors).toEqual([
-      'balancesAndLimitsDataList[0].transactions[0].contraCurrencyCode: Invalid input',
+      'balancesAndLimitsDataList[0].transactions[0].contraCurrencyCode: Invalid input (got 999)',
       'balancesAndLimitsDataList[0].transactions[0].newField: unrecognized key',
     ]);
   });
