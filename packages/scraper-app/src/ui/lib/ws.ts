@@ -113,6 +113,8 @@ export type TaskState = {
   accountSteps?: AccountStep[];
   monthSteps?: MonthStep[];
   stepWarnings?: StepWarning[];
+  /** What the user should know about the source as a whole: see `task-notice`. */
+  notices?: string[];
 };
 
 export type RunStatus = 'idle' | 'running' | 'complete';
@@ -436,6 +438,12 @@ export function useRunSocket(): UseRunSocketResult {
                 { step: msg.step, message: msg.message },
               ],
             });
+            break;
+          }
+
+          case 'task-notice': {
+            const state = get(msg.sourceId);
+            next.set(msg.sourceId, { ...state, notices: [...(state.notices ?? []), msg.message] });
             break;
           }
 

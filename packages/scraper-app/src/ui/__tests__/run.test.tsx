@@ -347,6 +347,27 @@ describe('Run screen', () => {
     expect(screen.queryByRole('button', { name: /skip all/i })).toBeNull();
   });
 
+  it('task-notice → shown in the source\'s section', async () => {
+    render(<RunWithSocket />);
+    await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
+
+    push({ type: 'task-pending', sourceId: 'src-1' });
+    push({
+      type: 'task-notice',
+      sourceId: 'src-1',
+      message: 'This bank serves 36 months back at most: read from 2023-12-12 instead of 2022-01-01.',
+    });
+
+    await waitFor(() => expect(screen.getByText(/serves 36 months back at most/)).toBeTruthy());
+  });
+
+  it('"Last N months" accepts more than 24: each source applies its own limit', async () => {
+    render(<RunWithSocket />);
+    const input = (await waitFor(() => screen.getByLabelText('months'))) as HTMLInputElement;
+
+    expect(input.max).toBe('');
+  });
+
   it('task-blocked → TaskRow shows yellow with account IDs', async () => {
     render(<RunWithSocket />);
     await waitFor(() => screen.getByRole('button', { name: /^run$/i }));

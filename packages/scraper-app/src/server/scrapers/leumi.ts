@@ -1,3 +1,4 @@
+import { max as maxDate, subMonths } from 'date-fns';
 import { z } from 'zod';
 import { init } from '@accounter/modern-poalim-scraper';
 import type {
@@ -155,6 +156,53 @@ export function leumiCycleDates(from: Date, to: Date): string[] {
   return cycles;
 }
 
+/**
+ * The windows a shekel-account range is read in, newest first: a month each at most, every one
+ * sharing its first day with the next one's last (rows read twice are dropped by
+ * `mergeLeumiIlsWindows`).
+ *
+ * Leumi answers a "between dates" request for a long range with only about its last three months,
+ * and says nothing about what it left out: a 24-month run stored three months of an account two
+ * years old. Asked a month at a time, it serves the whole range.
+ */
+export function leumiIlsWindows(from: Date, to: Date): { fromDate: Date; toDate: Date }[] {
+  const windows: { fromDate: Date; toDate: Date }[] = [];
+  let toDate = to;
+  while (toDate >= from) {
+    const fromDate = maxDate([from, subMonths(toDate, 1)]);
+    windows.push({ fromDate, toDate });
+    if (fromDate <= from) break;
+    toDate = fromDate;
+  }
+  return windows;
+}
+
+/**
+ * The booked rows of every window, newest first, each once. A row is told apart the way Accounter
+ * stores it (bank reference, amount and the balance after it), so a row on the day two windows
+ * share is kept once, and two rows that only share a reference are both kept.
+ */
+export function mergeLeumiIlsWindows(windows: LeumiIlsTransaction[][]): LeumiIlsTransaction[] {
+  const seen = new Set<string>();
+  const merged: LeumiIlsTransaction[] = [];
+  for (const rows of windows) {
+    for (const row of rows) {
+      const key = `${row.FITID}|${row.Amount}|${row.RunningBalance}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(row);
+    }
+  }
+  return merged;
+}
+
+/** `27/11/24`, the foreign-currency page's own format, as a local date. */
+export function parseLeumiShortDate(text: string): Date {
+  const match = text.match(/^(\d{2})\/(\d{2})\/(\d{2})$/);
+  if (!match) throw new Error(`Not a Leumi date: "${text}"`);
+  return new Date(2000 + Number(match[3]), Number(match[2]) - 1, Number(match[1]));
+}
+
 /** A foreign-currency account's currency, from the bank's code; `null` when it isn't known. */
 export function leumiAccountCurrency(bankCode: string | null): string | null {
   if (bankCode === null) return null;
@@ -278,18 +326,20 @@ export async function scrapeLeumi(
         accountId: leumiProgressId(account.branchNumber, account.number),
         txnType: 'ils',
       });
-      const ils = unwrap(
-        'shekel transactions',
-        await scraper.getIlsTransactions(account.accountIndex, {
-          fromDate: dateFrom,
-          toDate: dateTo,
-        }),
-      );
-      // Booked transactions only: today's are not final and have no stable identity yet.
+      // A month at a time: asked for a longer range at once, the bank serves only its last months.
+      const windows: LeumiIlsTransaction[][] = [];
+      for (const window of leumiIlsWindows(dateFrom, dateTo)) {
+        const ils = unwrap(
+          'shekel transactions',
+          await scraper.getIlsTransactions(account.accountIndex, window),
+        );
+        // Booked transactions only: today's are not final and have no stable identity yet.
+        windows.push(ils.HistoryTransactionsItems ?? []);
+      }
       ilsData.push({
         accountNumber: account.number,
         branchNumber: account.branchNumber,
-        transactions: ils.HistoryTransactionsItems ?? [],
+        transactions: mergeLeumiIlsWindows(windows),
       });
     }
 
@@ -350,6 +400,18 @@ export async function scrapeLeumi(
         'foreign-currency transactions',
         await scraper.getForeignTransactions(option, { fromDate: dateFrom, toDate: dateTo }),
       );
+      // The page serves about two years back and starts later when asked for more; `fromDate` is
+      // the date it actually used.
+      const servedFrom = parseLeumiShortDate(activity.fromDate);
+      if (servedFrom > new Date(dateFrom.getFullYear(), dateFrom.getMonth(), dateFrom.getDate())) {
+        emit({
+          type: 'task-account-warning',
+          sourceId: creds.id,
+          accountId: leumiProgressId(account.branchNumber, account.number),
+          txnType: 'foreign',
+          message: `Leumi serves foreign-currency activity from ${activity.fromDate} only: earlier transactions were not read.`,
+        });
+      }
       foreignData.push({
         accountNumber: account.number,
         branchNumber: account.branchNumber,

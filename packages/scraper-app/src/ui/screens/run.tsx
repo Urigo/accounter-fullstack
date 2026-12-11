@@ -183,7 +183,6 @@ export function Run({
             <input
               type="number"
               min={1}
-              max={24}
               value={months}
               onChange={e => {
                 monthsEdited.current = true;
