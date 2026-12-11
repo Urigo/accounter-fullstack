@@ -2,7 +2,6 @@
 '@accounter/scraper-app': minor
 '@accounter/modern-poalim-scraper': minor
 '@accounter/server': patch
-'@accounter-helper/migrations': patch
 ---
 
 A scrape run takes less time.
