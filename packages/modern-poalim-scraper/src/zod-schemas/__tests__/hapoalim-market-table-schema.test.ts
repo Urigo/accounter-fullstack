@@ -194,6 +194,29 @@ describe('HapoalimMarketTableCoreSchema', () => {
     ]);
   });
 
+  it.each([
+    '0001-01-01T00:00:00.0000000',
+    '0001-01-01T00:00:00',
+    '0001-01-01T00:00:00+02:00',
+    '0001-01-01',
+  ])("reads the bank's no-date value %s as no date, keeping the divider and currency", noDate => {
+    const raw = response([{ ...foreign, LastKnownRateDate: noDate }]);
+    expect(strictLines(raw)).toEqual([]);
+    const result = HapoalimMarketTableCoreSchema.safeParse(raw);
+    expect(result.data?.Table.Security[0]).toMatchObject({
+      LastKnownRateDate: null,
+      CurrencyDivider: 1,
+      CurrencyCode: 'USD',
+    });
+  });
+
+  it('still refuses a malformed date that is not the no-date value', () => {
+    expect(strictLines(response([{ ...foreign, LastKnownRateDate: '0002-01-01T00:00:00' }]))).toEqual([
+      'Table.Security[0].LastKnownRateDate: expected a timestamp like 2024-01-15T00:00:00+02:00, got 0002-01-01T00:00:00',
+    ]);
+    expect(strictLines(response([{ ...foreign, LastKnownRateDate: '00010101' }]))).toHaveLength(1);
+  });
+
   it('checks only the date part of a price date', () => {
     const ok = HapoalimMarketTableCoreSchema.safeParse(
       response([{ ...foreign, LastKnownRateDate: '2026-01-08' }]),

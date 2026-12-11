@@ -31,6 +31,16 @@ function isCalendarDay(value: string): boolean {
   );
 }
 
+/**
+ * The bank's "no date": .NET's `DateTime.MinValue`, `0001-01-01T00:00:00.0000000`, which mytrade
+ * sends in a date field that has no value (seen on a latest price, Dec 2026, with no offset). Any
+ * time, fraction or offset after the date part counts; only the year-1 date does, so any other
+ * malformed date is still reported and refused.
+ */
+export function isMytradeNoDate(value: unknown): boolean {
+  return typeof value === 'string' && /^0001-01-01(?:$|T)/.test(value);
+}
+
 /** A string that matches `pattern` (else `formError`) and starts with a real calendar day. */
 function datedString(pattern: RegExp, formError: (input: string) => string) {
   return z
