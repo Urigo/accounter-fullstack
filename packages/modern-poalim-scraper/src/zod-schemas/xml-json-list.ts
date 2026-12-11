@@ -17,10 +17,15 @@ export function xmlJsonList<T extends z.ZodType>(item: T) {
   return z.preprocess(toXmlList, z.array(item));
 }
 
-/** Whether a string starts with a `YYYY-MM-DD` that is a real calendar day (no `2024-13-45`). */
+/**
+ * Whether a string starts with a `YYYY-MM-DD` that is a real calendar day (no `2024-13-45`), in
+ * any year. `Date.UTC` reads years 0–99 as 1900–1999, so the year is set with `setUTCFullYear`,
+ * which takes it as given (`0001-01-01` is a calendar day).
+ */
 function isCalendarDay(value: string): boolean {
   const [year, month, day] = value.slice(0, 10).split('-').map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   return (
     date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   );
