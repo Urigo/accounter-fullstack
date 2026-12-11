@@ -448,13 +448,33 @@ describe('Poalim pending transaction filter', () => {
       expect(capturedIlsPayload).toBeNull();
     });
 
-    it('emits no ILS warning and no ILS step without a statement or a warning', async () => {
+    it('ends the ILS step, with no warning, when there is neither a statement nor a warning', async () => {
       const msgs = await runScrape(null, null);
 
       expect(ofType(msgs, 'task-account-warning')).toEqual([]);
-      expect(ofType(msgs, 'task-account-txns-done')).toEqual([]);
+      expect(ofType(msgs, 'task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
     });
   });
+
+  it.each(['foreign', 'swift'])(
+    'ends the %s step, with no warning, when there is neither a payload nor a warning',
+    async txnType => {
+      const msgs = await runScrape(null, null);
+      const ofTxnType = (type: string) =>
+        msgs.filter(
+          (m: unknown) =>
+            (m as Record<string, unknown>)['type'] === type &&
+            (m as Record<string, unknown>)['txnType'] === txnType,
+        );
+
+      expect(ofTxnType('task-account-warning')).toEqual([]);
+      expect(ofTxnType('task-account-txns-done')).toEqual([
+        expect.objectContaining({ inserted: 0, skipped: 0 }),
+      ]);
+    },
+  );
 
   describe('Foreign warnings', () => {
     it('ends the foreign step, after its warning, when the statement was not uploaded', async () => {

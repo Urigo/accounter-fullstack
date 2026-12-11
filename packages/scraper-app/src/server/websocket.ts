@@ -617,8 +617,9 @@ function buildTask(
               allIds.push(...r.insertedIds);
               insertedTransactions.push(...(r.insertedTransactions ?? []));
               changedTransactions.push(...(r.changedTransactions ?? []));
-            } else if (accountData.ilsWarning) {
-              // A statement that could not be read: its step ends, with the warning saying why
+            } else {
+              // Nothing to upload (a statement that could not be read, with the warning saying
+              // why, or no statement at all): the step still has to end.
               endSkippedStep(accountId, 'ils');
             }
 
@@ -682,7 +683,7 @@ function buildTask(
               allIds.push(...rf.insertedIds);
               insertedTransactions.push(...(rf.insertedTransactions ?? []));
               changedTransactions.push(...(rf.changedTransactions ?? []));
-            } else if (accountData.foreignWarning) {
+            } else {
               endSkippedStep(accountId, 'foreign');
             }
 
@@ -723,7 +724,7 @@ function buildTask(
               allIds.push(...rs.insertedIds);
               insertedTransactions.push(...(rs.insertedTransactions ?? []));
               changedTransactions.push(...(rs.changedTransactions ?? []));
-            } else if (accountData.swiftWarning) {
+            } else {
               endSkippedStep(accountId, 'swift');
             }
 
