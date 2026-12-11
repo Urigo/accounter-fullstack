@@ -133,14 +133,15 @@ function notUploadedWarning(what: string, accountId: string, errors: unknown): s
 
 /**
  * The warning for a two-tier result that failed the strict schema: the data uploads when there is
- * any, and nothing does when there is none. Undefined for a valid result.
+ * any, and nothing does when there is none. Undefined for a valid result, or for none (a fetch
+ * that failed has a warning of its own).
  */
 function validationWarning(
   what: string,
   accountId: string,
-  result: { data: unknown; isValid: boolean | null; errors?: unknown },
+  result: { data: unknown; isValid: boolean | null; errors?: unknown } | undefined,
 ): string | undefined {
-  if (result.isValid !== false) return undefined;
+  if (result?.isValid !== false) return undefined;
   return result.data
     ? shapeChangedWarning(what, accountId, result.errors)
     : notUploadedWarning(what, accountId, result.errors);
@@ -166,6 +167,28 @@ function checkPayload<T extends PayloadType>(
   } catch (error) {
     if (!(error instanceof PayloadValidationError)) throw error;
     return { payload: null, warning: notUploadedWarning(what, accountId, [error.message]) };
+  }
+}
+
+/**
+ * Runs one of the bank's fetches. A fetch that fails (an error page that is not JSON, a moved
+ * endpoint, the network) costs only its own step: it gives a NOT-uploaded warning and the scrape
+ * goes on. Only a browser that is gone is thrown, as it would stop every later step anyway.
+ */
+async function fetchOrWarn<T>(
+  what: string,
+  accountId: string,
+  fetch: () => Promise<T>,
+): Promise<{ result: T; warning?: undefined } | { result: undefined; warning: string }> {
+  try {
+    return { result: await fetch() };
+  } catch (error) {
+    if (isBrowserGone(error)) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      result: undefined,
+      warning: `Poalim ${what} could not be fetched for account ${accountId} and were NOT uploaded: ${message}`,
+    };
   }
 }
 
@@ -349,9 +372,13 @@ export async function scrapePoalim(
       emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'ils' });
       // A statement whose shape changed still uploads; one that could not be read is skipped,
       // and the scrape goes on with the rest. Either way the step says so.
-      const ilsResult = await scraper.getILSTransactions(accountRef);
+      const { result: ilsResult, warning: ilsFetchWarning } = await fetchOrWarn(
+        'ILS transactions',
+        accountId,
+        () => scraper.getILSTransactions(accountRef),
+      );
       let ilsPayloadWarning: string | undefined;
-      if (ilsResult.data) {
+      if (ilsResult?.data) {
         ({ payload: ils, warning: ilsPayloadWarning } = checkPayload(
           'poalim-ils',
           ilsResult.data,
@@ -362,7 +389,9 @@ export async function scrapePoalim(
       // The account list has no step of its own: its warning goes with every account's first one.
       const ilsWarning = joinWarnings(
         accountsWarning,
-        ilsPayloadWarning ?? validationWarning('ILS transactions', accountId, ilsResult),
+        ilsFetchWarning ??
+          ilsPayloadWarning ??
+          validationWarning('ILS transactions', accountId, ilsResult),
       );
 
       emit({
@@ -371,10 +400,14 @@ export async function scrapePoalim(
         accountId,
         txnType: 'foreign',
       });
-      const foreignResult = await scraper.getForeignTransactions(accountRef, isBusiness);
-      const foreignHistoryNote = foreignResult.historyNote;
+      const { result: foreignResult, warning: foreignFetchWarning } = await fetchOrWarn(
+        'foreign transactions',
+        accountId,
+        () => scraper.getForeignTransactions(accountRef, isBusiness),
+      );
+      const foreignHistoryNote = foreignResult?.historyNote;
       let foreignPayloadWarning: string | undefined;
-      if (foreignResult.data) {
+      if (foreignResult?.data) {
         ({ payload: foreign, warning: foreignPayloadWarning } = checkPayload(
           'poalim-foreign',
           foreignResult.data,
@@ -382,8 +415,10 @@ export async function scrapePoalim(
           accountId,
         ));
       }
-      // Set when the statement changed shape (it still uploads) or could not be read (it does not)
+      // Set when the statement changed shape (it still uploads), or could not be fetched or read
+      // (it does not)
       const foreignValidationWarning =
+        foreignFetchWarning ??
         foreignPayloadWarning ??
         validationWarning('foreign transactions', accountId, foreignResult);
       const foreignSummary = summarizeForeignStatement(foreign, {
@@ -399,7 +434,8 @@ export async function scrapePoalim(
         foreignValidationWarning,
         // A statement that could not be read is not "a statement with no transactions": its own
         // warning says it was not uploaded
-        foreign || (!foreignPayloadWarning && foreignResult.isValid !== false)
+        foreign ||
+          (!foreignFetchWarning && !foreignPayloadWarning && foreignResult?.isValid !== false)
           ? foreignSummary.warning
           : undefined,
         months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
@@ -409,9 +445,14 @@ export async function scrapePoalim(
       // A list whose shape changed uploads. The details of every transfer are part of its upload,
       // so a transfer whose details could not be read costs the account's whole SWIFT list (never
       // a list with that transfer left out); details whose shape changed still upload.
-      const swiftResult = await scraper.getForeignSwiftTransactions(accountRef);
-      let swiftWarning = validationWarning('SWIFT transactions', accountId, swiftResult);
-      const swiftChecked = swiftResult.data
+      const { result: swiftResult, warning: swiftFetchWarning } = await fetchOrWarn(
+        'SWIFT transactions',
+        accountId,
+        () => scraper.getForeignSwiftTransactions(accountRef),
+      );
+      let swiftWarning =
+        swiftFetchWarning ?? validationWarning('SWIFT transactions', accountId, swiftResult);
+      const swiftChecked = swiftResult?.data
         ? checkPayload('poalim-swift', swiftResult.data, 'SWIFT transactions', accountId)
         : undefined;
       if (swiftChecked?.warning) swiftWarning = swiftChecked.warning;
@@ -421,11 +462,22 @@ export async function scrapePoalim(
         const changedDetails: unknown[] = [];
         let unreadable: { id: string; errors: unknown } | undefined;
         for (const transaction of validated.swiftsList) {
-          const extendedTransaction = await scraper.getForeignSwiftTransaction(
-            accountRef,
-            transaction.transferCatenatedId,
-            transaction.dataOriginCode,
-          );
+          let extendedTransaction: Awaited<ReturnType<typeof scraper.getForeignSwiftTransaction>>;
+          try {
+            extendedTransaction = await scraper.getForeignSwiftTransaction(
+              accountRef,
+              transaction.transferCatenatedId,
+              transaction.dataOriginCode,
+            );
+          } catch (error) {
+            // A failed fetch is unreadable details, like a response that cannot be read
+            if (isBrowserGone(error)) throw error;
+            unreadable = {
+              id: transaction.transferCatenatedId,
+              errors: error instanceof Error ? error.message : String(error),
+            };
+            break;
+          }
           if (!extendedTransaction.data) {
             unreadable = {
               id: transaction.transferCatenatedId,
@@ -443,7 +495,7 @@ export async function scrapePoalim(
             notUploadedWarning('SWIFT transactions', accountId, [
               `the details of transfer ${unreadable.id} could not be read: ${describeValidationError(unreadable.errors)}`,
             ]),
-            swiftResult.isValid === false
+            swiftResult?.isValid === false
               ? `the SWIFT list also changed shape: ${describeValidationError(swiftResult.errors)}`
               : undefined,
           );

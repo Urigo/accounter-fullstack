@@ -468,6 +468,111 @@ async function runWith(overrides: Record<string, unknown>, creds: typeof CREDS =
   return scrapePoalim(creds, new Date(), new Date(), true, new OtpManager(), noop);
 }
 
+describe('scrapePoalim — a statement fetch that fails', () => {
+  // An error page that is not JSON (or a moved endpoint) makes the fetch throw. That costs the one
+  // step: the account's other steps, and the other accounts, go on.
+  const TWO_ACCOUNTS = [...VALID_ACCOUNTS, { bankNumber: 12, branchNumber: 600, accountNumber: 100_001 }];
+  const NOT_JSON = `Unexpected token '<', "<!DOCTYPE "... is not valid JSON`;
+  const failsFirst = (result: unknown) =>
+    vi.fn().mockRejectedValueOnce(new SyntaxError(NOT_JSON)).mockResolvedValue(result);
+
+  async function runForTwoAccounts(overrides: Record<string, unknown>) {
+    const { getVault } = await import('../../vault-store.js');
+    vi.mocked(getVault).mockReturnValueOnce({
+      accountRecords: [
+        { id: 'rec-1', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100000', status: 'accepted' },
+        { id: 'rec-2', sourceId: 'src-1', sourceType: 'poalim', accountNumber: '600-100001', status: 'accepted' },
+      ],
+    } as unknown as ReturnType<typeof getVault>);
+    return runWith({
+      getAccountsData: vi.fn().mockResolvedValue({ data: TWO_ACCOUNTS, isValid: true }),
+      ...overrides,
+    });
+  }
+
+  it.each([
+    ['ILS transactions', 'getILSTransactions', { data: VALID_ILS_DATA, isValid: true }, 'ils', 'ilsWarning'],
+    [
+      'foreign transactions',
+      'getForeignTransactions',
+      { data: VALID_FOREIGN_DATA, isValid: true },
+      'foreign',
+      'foreignWarning',
+    ],
+    [
+      'SWIFT transactions',
+      'getForeignSwiftTransactions',
+      { data: VALID_SWIFT_DATA, isValid: true },
+      'swift',
+      'swiftWarning',
+    ],
+  ] as const)(
+    'skips %s that cannot be fetched, saying they were NOT uploaded, and goes on',
+    async (what, getter, result, key, warningKey) => {
+      const [first, second] = await runForTwoAccounts({ [getter]: failsFirst(result) });
+
+      expect(first[key]).toBeNull();
+      expect(first[warningKey]).toBe(
+        `Poalim ${what} could not be fetched for account 600-100000 and were NOT uploaded: ${NOT_JSON}`,
+      );
+      // The account's other steps go on
+      for (const other of (['ils', 'foreign', 'swift'] as const).filter(name => name !== key)) {
+        expect(first[other]).not.toBeNull();
+      }
+      // And so does the next account
+      expect(second.bankAccount.accountNumber).toBe(100_001);
+      expect(second[key]).not.toBeNull();
+      expect(second[warningKey] ?? '').not.toContain('NOT uploaded');
+    },
+  );
+
+  it("skips the SWIFT list when a transfer's details cannot be fetched, and goes on", async () => {
+    // Synthetic fixtures only — never lifted from a real bank capture.
+    const swiftList = {
+      swiftsList: [
+        {
+          startDate: 20_260_101,
+          swiftStatusCode: '0Y',
+          amount: 100,
+          currencyCodeCatenatedKey: '19',
+          chargePartyName: 'EXAMPLE PAYER',
+          referenceNumber: 'REF0000000001',
+          transferCatenatedId: '0001',
+          dataOriginCode: 1,
+          documentTypeCode: 1,
+        },
+      ],
+    };
+    const [first, second] = await runForTwoAccounts({
+      getForeignSwiftTransactions: vi
+        .fn()
+        .mockResolvedValueOnce({ data: swiftList, isValid: true })
+        .mockResolvedValue({ data: VALID_SWIFT_DATA, isValid: true }),
+      getForeignSwiftTransaction: vi.fn().mockRejectedValue(new SyntaxError(NOT_JSON)),
+    });
+
+    expect(first.swift).toBeNull();
+    expect(first.swiftWarning).toBe(
+      `Poalim SWIFT transactions for account 600-100000 were NOT uploaded: the bank's response could not be read (the details of transfer 0001 could not be read: ${NOT_JSON}). The next scrape fetches them again.`,
+    );
+    expect(first.ils).not.toBeNull();
+    expect(second.swift).toEqual(VALID_SWIFT_DATA);
+  });
+
+  it.each(['getILSTransactions', 'getForeignTransactions', 'getForeignSwiftTransactions'])(
+    'still fails the scrape when the browser is gone during %s',
+    async getter => {
+      const gone = Object.assign(new Error('Target page, context or browser has been closed'), {
+        name: 'TargetClosedError',
+      });
+
+      await expect(runWith({ [getter]: vi.fn().mockRejectedValue(gone) })).rejects.toThrow(
+        'has been closed',
+      );
+    },
+  );
+});
+
 describe('scrapePoalim — a payload the upload check refuses', () => {
   // The upload's payload schemas are copies of the scraper's core schemas, so data the scraper
   // vouched for should pass them. If the two ever disagree, the step is skipped with a warning and

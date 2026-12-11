@@ -28,8 +28,10 @@ stored. The same goes for an executions or tax events list that was renamed: it 
 empty one.
 
 Every step ends, with a 0/0 done event when nothing uploads, also when there is no warning. A
-payload the upload check refuses is a NOT-uploaded warning for its step, never a failed scrape, and a
-fetch that fails says the data was NOT uploaded.
+payload the upload check refuses is a NOT-uploaded warning for its step, never a failed scrape. So is
+a fetch that fails, for every step: the ILS, foreign and SWIFT statements and a SWIFT transfer's
+details included (an error page that is not JSON used to fail the whole scrape, for every account).
+Only a browser that is gone still stops the scrape.
 
 The Poalim payload checks before upload are copies of the scraper's core schemas, and a test runs
 the same fixtures through both. The securities transactions check no longer enforces the bank's
