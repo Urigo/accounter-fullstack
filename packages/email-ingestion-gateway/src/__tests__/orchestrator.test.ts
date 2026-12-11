@@ -67,7 +67,10 @@ function makeDeps(
       requestIngest: vi.fn().mockResolvedValue(ingestResult ?? makeIngestSuccess('INSERTED')),
     },
     // Default treatment passthrough: forward raw attachments unchanged (no Chromium/network).
-    applyTreatment: vi.fn(async (input: { attachments: unknown[] }) => input.attachments),
+    applyTreatment: vi.fn(async (input: { attachments: unknown[] }) => ({
+      documents: input.attachments,
+      summary: {},
+    })),
   } as unknown as OrchestratorDeps;
 }
 
@@ -414,7 +417,7 @@ describe('orchestrate — end-to-end flow verification', () => {
         sha256: 'c'.repeat(64),
       },
     ];
-    const applyTreatment = vi.fn().mockResolvedValue(treatedDocs);
+    const applyTreatment = vi.fn().mockResolvedValue({ documents: treatedDocs, summary: {} });
     const controlWithConfig = {
       success: true,
       decision: {
@@ -545,5 +548,45 @@ describe('orchestrate — denial diagnostics', () => {
       // No HTTP status: the server never answered.
       status: null,
     });
+  });
+});
+
+describe('orchestrate — email log inputs', () => {
+  it('sends the subject to control and the treatment summary to ingest', async () => {
+    const summary = {
+      attachments: { kept: 0, dropped: 1, droppedTypes: ['image/png'] },
+      body: 'NOT_REQUESTED' as const,
+      internalLinks: [
+        { pattern: 'https://vendor.example/doc', status: 'NOT_FOUND' as const, documents: 0 },
+      ],
+    };
+    const applyTreatment = vi.fn().mockResolvedValue({ documents: [], summary });
+    const deps = { ...makeDeps(CONTROL_SUCCESS), applyTreatment } as unknown as OrchestratorDeps;
+
+    await orchestrate({ ...BASE_INPUT, subject: 'Invoice 1001' }, deps);
+
+    const controlArg = (deps.serverClient.requestControl as ReturnType<typeof vi.fn>).mock
+      .calls[0][0];
+    expect(controlArg.subject).toBe('Invoice 1001');
+    const ingestArg = (deps.serverClient.requestIngest as ReturnType<typeof vi.fn>).mock
+      .calls[0][0];
+    expect(ingestArg.treatment).toEqual(summary);
+  });
+
+  it('passes skipped attachments to treatment and adds why an email was unreadable', async () => {
+    const summary = { attachments: { kept: 0, dropped: 0 }, body: 'EMPTY' as const };
+    const applyTreatment = vi.fn().mockResolvedValue({ documents: [], summary });
+    const deps = { ...makeDeps(CONTROL_SUCCESS), applyTreatment } as unknown as OrchestratorDeps;
+    const skippedAttachments = { count: 1, types: ['xlsx'] };
+
+    await orchestrate(
+      { ...BASE_INPUT, skippedAttachments, unreadable: 'OVERSIZE_MESSAGE' },
+      deps,
+    );
+
+    expect(applyTreatment.mock.calls[0][0]).toMatchObject({ skippedAttachments });
+    const ingestArg = (deps.serverClient.requestIngest as ReturnType<typeof vi.fn>).mock
+      .calls[0][0];
+    expect(ingestArg.treatment).toEqual({ ...summary, unreadable: 'OVERSIZE_MESSAGE' });
   });
 });
