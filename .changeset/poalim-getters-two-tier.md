@@ -27,9 +27,11 @@ Hapoalim: the older getters validate in two tiers, like `getSecuritiesInfo` and
   - A missing executions list (`Account.Execution`) or tax events list is an empty one only when its
     parent carries nothing else (`PageState`, `messages`); next to other keys it was most likely
     renamed, and `data` is `null`.
-- A closed-set (code or enum) field's line says what was received when it is a code safe to show:
-  `eventActivityTypeCode: Invalid input (got 3)`, or a new SWIFT tag. Never free text, and never a
-  value that identifies an account, a person or a security.
+- A closed-set field's line says what was received when the field is named as a code (`…Code`,
+  `…Switch`, `…Indication`, `…Type`, Hebrew `kod…`) and the value is a small integer or a short
+  token: `eventActivityTypeCode: Invalid input (got 3)`, or a new SWIFT tag. Never free text, an
+  amount, a date, or a value that identifies an account, a person or a security, even where a strict
+  schema pins an amount to a literal.
 - A foreign statement with no body (a 204) gives `data: null` and
   `errors: ['the bank returned no content']`.
 - The bank's "Data seems unreachable" error body now gives `data: null` and
@@ -42,8 +44,10 @@ Hapoalim: the older getters validate in two tiers, like `getSecuritiesInfo` and
     together. The other invariants (trade and transaction types agreeing, one currency per
     execution, and so on) are reported by the strict schema only. The strict schema now also
     rejects a timestamp on no calendar day.
-  - Its errors are plain issue lines, no longer one text block naming the security and trade date,
-    and they never show an account number, a name, an ISIN or a security number.
+  - Its errors are plain issue lines, no longer one text block naming the security and trade date.
+    They describe a value by its shape (type, sign, length; a timestamp by its form, digits as `d`)
+    and never show it: no amount, date, name, account, ISIN or security number. Only a new label of
+    one of the bank's closed vocabularies (trade type, currency, …) is shown.
   - The first page's execution list is checked before the pages are merged, so a list that is not a
     list, or renamed, gives no data instead of an empty window.
   - A mytrade error page returns `data: null` with the error as its one line, instead of the page

@@ -547,6 +547,48 @@ describe('HapoalimSecuritiesTransactionsStrictSchema', () => {
     },
   );
 
+  it.each([
+    ['a negative amount', { TradeGrossValueNIS: -4321.5 }, ['4321']],
+    ['an amount sent as text', { NetValueNIS: '4321.5' }, ['4321']],
+    ['a percentage above 100', { TradeCommissionPercent: 4321.5 }, ['4321']],
+    ['a filled field typed as null', { PaymentName: 'PLACEHOLDER PAYEE' }, ['PLACEHOLDER']],
+    ['free text in a text field', { IssuerExchange: 77 }, ['77']],
+    ['a timestamp in another format', { TradeDate: '2026-12-11' }, ['2026', '12-11']],
+    ['a timestamp on no calendar day', { TradeDate: '2026-02-31T00:00:00.0000000' }, ['02-31']],
+  ])('never shows %s, only its shape', (_label, changes, values) => {
+    const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
+      response([{ ...buy, ...changes }]),
+    );
+    const text = result.error?.issues.map(issue => issue.message).join('\n') ?? '';
+
+    expect(result.success).toBe(false);
+    for (const value of values) {
+      expect(text).not.toContain(value);
+    }
+  });
+
+  it('says what a changed value is, by its shape', () => {
+    const lines = (changes: Record<string, unknown>) =>
+      HapoalimSecuritiesTransactionsStrictSchema.safeParse(
+        response([{ ...buy, ...changes }]),
+      ).error?.issues.map(issue => issue.message);
+
+    expect(lines({ TradeGrossValueNIS: -4321.5 })).toContain(
+      'TradeGrossValueNIS: expected a value of 0 or more, got a negative number.',
+    );
+    expect(lines({ PaymentName: 'PLACEHOLDER PAYEE' })).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('PaymentName: was null in every observed response'),
+      ]),
+    );
+    expect(lines({ PaymentName: 'PLACEHOLDER PAYEE' })?.join('\n')).toContain(
+      'carries a string of 17 characters',
+    );
+    expect(lines({ TradeDate: '2026-12-11' })).toContain(
+      'TradeDate: a string shaped "dddd-dd-dd" is not a Poalim timestamp (expected yyyy-MM-ddTHH:mm:ss.fffffff with an optional ±hh:mm offset).',
+    );
+  });
+
   it('says what differs in the cross-field checks, without the values', () => {
     const result = HapoalimSecuritiesTransactionsStrictSchema.safeParse(
       response([{ ...buy, FinancialAccountBranch: '991', FinancialAccountNumber: '999999' }]),
@@ -652,7 +694,7 @@ describe('securities transactions: two tiers', () => {
   it('does not repeat the field name after the path', () => {
     const result = validate(response([{ ...buy, NV: -1 }]));
     expect(result.errors).toEqual([
-      'Account.Execution[0].NV: expected a value of 0 or more, got -1.',
+      'Account.Execution[0].NV: expected a value of 0 or more, got a negative number.',
     ]);
   });
 
