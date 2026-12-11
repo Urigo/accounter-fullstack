@@ -89,9 +89,10 @@ function issueWarnings(lines: string[]): string[] {
  *   (`OrgLockRate`) is null or not positive, and keeps one close per (key, date): identical closes
  *   collapse, and a date with two different closes is dropped;
  * - a table batch uses only rows of keys it asked for, and skips a key with more than one row;
- * - a key's prices go up only with its currency divider from the table, 1 or 100. A missing
- *   divider reads as 1 on the server, which would store a price quoted in agorot or cents 100 times
- *   too high, so such a key is not uploaded at all;
+ * - a key's prices go up only with its currency divider from the table, 1 or 100, and its currency
+ *   code. A missing divider reads as 1 on the server, which would store a price quoted in agorot or
+ *   cents 100 times too high; a missing currency code would overwrite the stored one with null
+ *   when the same close is sent again. Such a key is not uploaded at all;
  * - `LAST_KNOWN` (with `includeLastKnown`): for a key whose history was readable and had no entry
  *   in the range, the table's last known price, dated by its `LastKnownRateDate`. Bonds and
  *   non-traded funds never have a history. A traded security bought today (an empty range) gets
@@ -152,7 +153,7 @@ export function planSecurityPriceUpload(
   // ── Daily closes, one history per key ──
   const prices: PoalimSecurityPriceInput[] = [];
   let unreadableHistories = 0;
-  let noDivider = 0;
+  let noDivider = 0; // no divider of 1 or 100, or no currency code
   let conflictingDates = 0;
   for (const history of result.history) {
     if (history.isValid === false && history.errors?.length) {
@@ -197,7 +198,11 @@ export function planSecurityPriceUpload(
 
     const info = table.get(history.key);
     const divider = info?.currencyDivider;
-    const usableDivider = divider === 1 || divider === 100;
+    const currencyCode = info?.currencyCode;
+    const usable =
+      (divider === 1 || divider === 100) &&
+      typeof currencyCode === 'string' &&
+      currencyCode.trim() !== '';
     const rows: PoalimSecurityPriceInput[] = [];
     for (const [date, close] of closes) {
       if (close === null) {
@@ -208,7 +213,7 @@ export function planSecurityPriceUpload(
         securityKey: history.key,
         date,
         closePrice: close,
-        currencyCode: info?.currencyCode ?? null,
+        currencyCode: currencyCode ?? null,
         currencyDivider: divider ?? null,
         source: 'HISTORY',
       });
@@ -224,13 +229,13 @@ export function planSecurityPriceUpload(
         securityKey: history.key,
         date: info.lastKnownDate,
         closePrice: info.lastKnownRate,
-        currencyCode: info.currencyCode,
+        currencyCode: currencyCode ?? null,
         currencyDivider: divider ?? null,
         source: 'LAST_KNOWN',
       });
     }
     if (rows.length === 0) continue;
-    if (!usableDivider) {
+    if (!usable) {
       noDivider++;
       continue;
     }
@@ -255,7 +260,7 @@ export function planSecurityPriceUpload(
   }
   if (noDivider > 0) {
     warnings.push(
-      `${noDivider} ${plural(noDivider, 'security has', 'securities have')} no currency divider of 1 or 100 from the bank, so ${plural(noDivider, 'its', 'their')} prices were NOT uploaded.`,
+      `${noDivider} ${plural(noDivider, 'security has', 'securities have')} no currency code, or no currency divider of 1 or 100, from the bank, so ${plural(noDivider, 'its', 'their')} prices were NOT uploaded.`,
     );
   }
   if (conflictingDates > 0) {

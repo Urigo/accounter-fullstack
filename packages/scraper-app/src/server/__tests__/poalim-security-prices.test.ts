@@ -150,7 +150,31 @@ describe('planSecurityPriceUpload', () => {
     );
     expect(plan.prices).toEqual([]);
     expect(plan.warnings).toEqual([
-      expect.stringMatching(/^3 securities have no currency divider .* NOT uploaded/),
+      expect.stringMatching(/^3 securities have no currency code, or no currency divider .* NOT uploaded/),
+    ]);
+  });
+
+  it('does not upload a key without a currency code, so a stored code is never overwritten with null', () => {
+    const { CurrencyCode: _renamed, ...noCode } = usd('99000003');
+    const plan = planSecurityPriceUpload(
+      result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000003', [{ date: '2026-11-04', close: 20 }]),
+          history('99000004', [{ date: '2026-11-04', close: 20 }]),
+        ],
+        [
+          table(
+            ['99000001', '99000003', '99000004'],
+            [usd('99000001'), noCode, usd('99000004', { CurrencyCode: null })],
+          ),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices.map(p => p.securityKey)).toEqual(['99000001']);
+    expect(plan.warnings).toEqual([
+      '2 securities have no currency code, or no currency divider of 1 or 100, from the bank, so their prices were NOT uploaded.',
     ]);
   });
 
@@ -605,6 +629,62 @@ describe('runPoalimSecurityPrices', () => {
     expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
       expect.objectContaining({ inserted: 3, skipped: 0 }),
     ]);
+  });
+
+  it('uploads no price of a key whose latest-prices row has no currency code', async () => {
+    const d = deps();
+    d.getSecurityPrices.mockImplementationOnce(async () => {
+      const { CurrencyCode: _renamed, ...noCode } = usd('99000002');
+      return result(
+        [
+          history('99000001', [{ date: '2026-11-04', close: 12 }]),
+          history('99000002', [{ date: '2026-11-04', close: 13 }]),
+        ],
+        [table(['99000001', '99000002'], [usd('99000001'), noCode])],
+      );
+    });
+    await runPoalimSecurityPrices(d.all);
+
+    const [[uploaded]] = d.uploadClient.uploadPoalimSecurityPrices.mock.calls as unknown as [
+      [Array<{ securityKey: string }>],
+    ];
+    expect(uploaded!.map(p => p.securityKey)).toEqual(['99000001']);
+    expect(warningsOf(d.messages, SECURITY_PRICES_STEP)).toEqual([
+      expect.stringMatching(/^1 security has no currency code, .* NOT uploaded\.$/),
+    ]);
+  });
+
+  it('applies no rewritten history of a key whose latest-prices row has no currency code', async () => {
+    const d = deps();
+    d.uploadClient.uploadPoalimSecurityPrices.mockResolvedValueOnce({
+      inserted: 0,
+      updated: 0,
+      unchanged: 0,
+      pendingRestatements: [restatement('r-1', '99000001'), restatement('r-3', '99000002')],
+    });
+    d.restatementsGate.ask.mockResolvedValueOnce(['99000001', '99000002']);
+    d.getSecurityPrices
+      .mockImplementationOnce(async targets => priceResult(targets.map(t => t.key)))
+      .mockImplementationOnce(async () => {
+        const { CurrencyCode: _renamed, ...noCode } = usd('99000001');
+        return result(
+          [
+            history('99000001', [{ date: '2026-11-04', close: 12 }]),
+            history('99000002', [{ date: '2026-11-04', close: 13 }]),
+          ],
+          [table(['99000001', '99000002'], [noCode, usd('99000002')])],
+        );
+      });
+    await runPoalimSecurityPrices(d.all);
+
+    expect(d.uploadClient.applyPoalimSecurityPriceRestatements.mock.calls).toEqual([
+      [[expect.objectContaining({ securityKey: '99000002' })]],
+    ]);
+    expect(warningsOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toEqual([
+      expect.stringMatching(/^1 security has no currency code, .* NOT uploaded\.$/),
+      expect.stringMatching(/^The rewritten price history of security 99000001 was NOT applied: .* offered again/),
+    ]);
+    expect(doneOf(d.messages, SECURITY_PRICE_RESTATEMENTS_STEP)).toHaveLength(1);
   });
 
   it('fetches and applies nothing when the user skips', async () => {
