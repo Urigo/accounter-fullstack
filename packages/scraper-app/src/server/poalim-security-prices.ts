@@ -107,8 +107,9 @@ function issueWarnings(lines: string[]): string[] {
  * - a table batch uses only rows of keys it asked for, and skips a key with more than one row;
  *   a readable batch's key with no row (the scraper drops an unreadable row, and every row of a
  *   key it got twice) is reported whether or not it has a history: without a row it has no
- *   divider, and no LAST_KNOWN. A key is reported once: for an unreadable batch, a repeated row,
- *   or no row, before a missing divider;
+ *   divider, and no LAST_KNOWN. Among the latest-prices lines a key is reported once: for an
+ *   unreadable batch, a repeated row, no row, or a latest price with no date, before a missing
+ *   divider (it may also be on the unreadable-history line, or, on an apply, the caller's own);
  * - a key's prices go up only with its currency divider from the table, 1 or 100, and its currency
  *   code. A missing divider reads as 1 on the server, which would store a price quoted in agorot or
  *   cents 100 times too high; a missing currency code would overwrite the stored one with null
@@ -116,7 +117,9 @@ function issueWarnings(lines: string[]): string[] {
  * - `LAST_KNOWN` (with `includeLastKnown`): for a key whose history was readable and had no entry
  *   in the range, the table's last known price, dated by its `LastKnownRateDate`. Bonds and
  *   non-traded funds never have a history. A traded security bought today (an empty range) gets
- *   one too; its close replaces it on a later scrape, never the other way round.
+ *   one too; its close replaces it on a later scrape, never the other way round. A last known
+ *   price with no date (the scraper reads the bank's "no date" as null) is reported, NOT
+ *   uploaded; a row with no price is not reported.
  *
  * The warnings give counts, never keys or prices; the issue lines are the scraper's own.
  */
@@ -140,7 +143,7 @@ export function planSecurityPriceUpload(
 
   // ── Latest prices, currency and divider, from the table batches ──
   const tableRows = new Map<string, TableInfo[]>();
-  /** Keys already reported: in an unreadable batch, listed twice, or with no row. */
+  /** Keys already on a latest-prices line: unreadable batch, listed twice, no row, no date. */
   const reportedKeys = new Set<string>();
   let unreadableBatches = 0;
   for (const batch of result.table) {
@@ -190,6 +193,7 @@ export function planSecurityPriceUpload(
   const prices: PoalimSecurityPriceInput[] = [];
   let unreadableHistories = 0;
   let noDivider = 0; // no divider of 1 or 100, or no currency code
+  let undatedLastKnownKeys = 0;
   let conflictingDates = 0;
   let noCloseDates = 0;
   for (const history of result.history) {
@@ -258,21 +262,21 @@ export function planSecurityPriceUpload(
         source: 'HISTORY',
       });
     }
-    if (
-      options.includeLastKnown &&
-      inRange === 0 &&
-      info &&
-      isPrice(info.lastKnownRate) &&
-      info.lastKnownDate
-    ) {
-      rows.push({
-        securityKey: history.key,
-        date: info.lastKnownDate,
-        closePrice: info.lastKnownRate,
-        currencyCode: currencyCode ?? null,
-        currencyDivider: divider ?? null,
-        source: 'LAST_KNOWN',
-      });
+    if (options.includeLastKnown && inRange === 0 && info && isPrice(info.lastKnownRate)) {
+      if (info.lastKnownDate) {
+        rows.push({
+          securityKey: history.key,
+          date: info.lastKnownDate,
+          closePrice: info.lastKnownRate,
+          currencyCode: currencyCode ?? null,
+          currencyDivider: divider ?? null,
+          source: 'LAST_KNOWN',
+        });
+      } else if (!reportedKeys.has(history.key)) {
+        // A latest price the bank gave no date for (its "no date"): it cannot be stored by date.
+        undatedLastKnownKeys++;
+        reportedKeys.add(history.key);
+      }
     }
     // Dates in range whose every close was null or not positive.
     const noClose = inRangeDates.size - closes.size;
@@ -307,6 +311,12 @@ export function planSecurityPriceUpload(
     const count = noRowKeys.size;
     warnings.push(
       `${count} ${plural(count, 'security', 'securities')} had no single readable row in the bank's latest prices; ${plural(count, 'its', 'their')} prices were ${notDone}.`,
+    );
+  }
+  if (undatedLastKnownKeys > 0) {
+    const count = undatedLastKnownKeys;
+    warnings.push(
+      `${count} ${plural(count, 'security', 'securities')} had a latest price with no date from the bank; ${plural(count, 'it was', 'they were')} ${notDone}.`,
     );
   }
   if (noDivider > 0) {

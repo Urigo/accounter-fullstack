@@ -263,8 +263,8 @@ describe('planSecurityPriceUpload', () => {
     const noDate = { LastKnownRateDate: null };
     const plan = planSecurityPriceUpload(
       result(
-        [history('99000001', [{ date: '2026-11-04', close: 12 }]), history('99000006', [])],
-        [table(['99000001', '99000006'], [usd('99000001', noDate), usd('99000006', noDate)])],
+        [history('99000001', [{ date: '2026-11-04', close: 12 }])],
+        [table(['99000001'], [usd('99000001', noDate)])],
       ),
       { includeLastKnown: true },
     );
@@ -279,6 +279,29 @@ describe('planSecurityPriceUpload', () => {
       },
     ]);
     expect(plan.warnings).toEqual([]);
+  });
+
+  it('reports a latest price with no date, of a key with no history in range, as NOT uploaded', () => {
+    // Bonds: 99000006 has a latest price the bank gave no date for; 99000007 has no price at all.
+    const plan = planSecurityPriceUpload(
+      result(
+        [history('99000006', []), history('99000007', [])],
+        [
+          table(
+            ['99000006', '99000007'],
+            [
+              usd('99000006', { LastKnownRate: 77, LastKnownRateDate: null }),
+              usd('99000007', { LastKnownRate: null, LastKnownRateDate: null }),
+            ],
+          ),
+        ],
+      ),
+      { includeLastKnown: true },
+    );
+    expect(plan.prices).toEqual([]);
+    expect(plan.warnings).toEqual([
+      '1 security had a latest price with no date from the bank; it was NOT uploaded.',
+    ]);
   });
 
   it('gives no LAST_KNOWN when asked for history only, or when the history is unreadable', () => {
