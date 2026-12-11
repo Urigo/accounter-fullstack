@@ -9,6 +9,8 @@ import type {
   IGetSecurityIdentifiersByBusinessIdsResult,
   security_identifier_type,
 } from './__generated__/security-businesses.types.js';
+import type { AccountTuple } from './helpers/match-security-executions.helper.js';
+import type { ReconciledBankBalance } from './helpers/security-bank-balance.helper.js';
 import type { SecurityPositionProto } from './helpers/security-position.helper.js';
 
 export type * from './__generated__/types.js';
@@ -73,7 +75,23 @@ export type SecurityRow = IGetSecuritiesByKeysResult;
 export type SecurityExecutionRow = IGetSecurityExecutionsResult;
 
 /** The derived position, carrying the security it belongs to so clients can cache it. */
-export type SecurityPositionWithIdProto = SecurityPositionProto & { id: string };
+export type SecurityPositionWithIdProto = SecurityPositionProto & {
+  id: string;
+  /** The executions the position adds up, oldest first: what the bank's figures are compared with */
+  executions: readonly SecurityExecutionRow[];
+  /** Whether the position covers an account: every account, or only the one it was narrowed to */
+  includesAccount: (account: AccountTuple) => boolean;
+};
+
+/**
+ * The bank's figures for a holding in one account, compared with what the account's executions
+ * add up to. Keyed by the position and the account.
+ */
+export type SecurityBankBalanceProto = ReconciledBankBalance & {
+  id: string;
+  /** The bank financial account the figures are for; null when none stands for it */
+  financialAccountId: string | null;
+};
 
 /** An execution paired with the cash movement behind it, for a security's own page. */
 export type SecurityHistoryExecutionProto = {

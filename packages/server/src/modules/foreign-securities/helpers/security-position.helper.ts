@@ -39,8 +39,8 @@ export type SecurityPositionProto = {
   currency: string | null;
   /**
    * The earliest ingested execution. The position is only as complete as history from this
-   * day on, which is what the UI has to say out loud: holdings are not ingested, so anything
-   * bought before the first scraped execution is invisible here.
+   * day on, which is what the UI has to say out loud: it is derived from executions alone, so
+   * anything bought before the first scraped execution is invisible here.
    */
   historyStartDate: TimelessDateString | null;
   lastExecutionDate: TimelessDateString | null;
@@ -72,10 +72,11 @@ const toNumber = (value: string | null): number => {
 /**
  * The holding a security's ingested executions add up to, plus what was paid for it.
  *
- * Derived, not reported: the bank's own balances are not ingested. A corporate action counts only
- * as far as the bank books it as an execution row — Poalim books a split as a deposit transfer of
- * the new units, so the quantity follows it, while `averageCost` stays per unit bought. A history
- * that starts mid-life starts from zero — hence `historyStartDate`.
+ * Derived, not reported. A corporate action counts only as far as the bank books it as an
+ * execution row — Poalim books a split as a deposit transfer of the new units, so the quantity
+ * follows it, while `averageCost` stays per unit bought. A history that starts mid-life starts from
+ * zero — hence `historyStartDate`. The bank's own balances are compared with it separately (see
+ * `security-bank-balance.helper.ts`).
  */
 export function calculateSecurityPosition(
   executions: readonly PositionExecution[],
