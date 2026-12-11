@@ -24,7 +24,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * migration-conflict-allow: accounter_schema.documents_allocation_status because the rates moved to fiat_exchange_rates
  */
 export default {
-  name: '2026-12-15T11-00-00.fiat-exchange-rates.sql',
+  name: '2026-12-15T12-00-00.fiat-exchange-rates.sql',
   run: ({ sql }) => sql`
 CREATE TABLE accounter_schema.fiat_exchange_rates (
   exchange_date date NOT NULL,

@@ -90,7 +90,7 @@ export default gql`
     accounts: [FinancialAccount!]!
   }
 
-  " What the ingested executions add up to. Derived rather than reported — the bank's own holdings are not ingested, so the numbers are only as complete as the execution history behind them (see historyStartDate) "
+  " What the ingested executions add up to. Derived rather than reported, so the numbers are only as complete as the execution history behind them (see historyStartDate); bankBalances compares them with the bank's own figures "
   type SecurityPosition {
     " The security this position belongs to "
     id: UUID!
