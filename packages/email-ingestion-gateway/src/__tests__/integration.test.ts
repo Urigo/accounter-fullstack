@@ -117,7 +117,10 @@ const CONTROL_SUCCESS: ControlResult = {
 // Treatment passthrough: forward raw attachments unchanged so these
 // orchestration-focused tests never launch Chromium / hit the network.
 const passthroughTreatment = () =>
-  vi.fn(async (input: { attachments: ExtractedDocument[] }) => input.attachments);
+  vi.fn(async (input: { attachments: ExtractedDocument[] }) => ({
+    documents: input.attachments,
+    summary: {},
+  }));
 
 function makeServerClient(
   controlResult: ControlResult,

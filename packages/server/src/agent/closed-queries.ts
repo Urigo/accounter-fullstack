@@ -4,4 +4,8 @@
  * for an agent as for the user it acts for. The exception is text that other agents wrote, which
  * would reach this one as if it were instructions.
  */
-export const QUERIES_CLOSED_TO_AGENTS: ReadonlySet<string> = new Set(['agentFeedback']);
+export const QUERIES_CLOSED_TO_AGENTS: ReadonlySet<string> = new Set([
+  'agentFeedback',
+  // Subjects and sender names in the email log are written by whoever sent the email.
+  'emailIngestionLog',
+]);

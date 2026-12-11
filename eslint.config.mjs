@@ -209,6 +209,11 @@ export default [
               'DynamicReportLeafApproval',
               'DynamicReportNodeData',
               'DynamicReportSnapshotValue',
+              'EmailIngestionLogPage',
+              'EmailTreatmentAttachments',
+              'EmailTreatmentInternalLink',
+              'EmailTreatmentStripe',
+              'EmailTreatmentSummary',
               'ExchangeRateGap',
               'ExchangeRates',
               'ExchangeRateRevision',
@@ -462,6 +467,8 @@ export default [
       // throw UNAUTHENTICATED. Tenant isolation is enforced via explicit owner_id parameters.
       'packages/server/src/modules/email-ingestion/providers/email-ingestion-control.provider.ts',
       'packages/server/src/modules/email-ingestion/providers/email-ingestion-ingest.provider.ts',
+      // The email log writer runs in the same control-plane context, on a tenant-pinned client.
+      'packages/server/src/modules/email-ingestion/providers/email-ingestion-log-writer.provider.ts',
       // Exempt migrations, scripts, and tests that may need direct DB access for setup, maintenance, or testing purposes
       '**/migrations/**/*.ts',
       '**/scripts/**/*.ts',
