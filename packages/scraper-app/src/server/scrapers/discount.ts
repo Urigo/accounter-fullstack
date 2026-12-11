@@ -32,7 +32,7 @@ export async function scrapeDiscount(
    * Called after each month with what it read, so accounts the user hasn't approved stop the
    * scrape early. It may hold the scrape open until the user deals with them.
    */
-  gate?: (payload: DiscountPayload) => Promise<unknown>,
+  gate?: (payload: DiscountPayload, month: string) => Promise<unknown>,
 ): Promise<DiscountPayload> {
   const { discount: discountFn, close } = await init({ headless });
 
@@ -71,7 +71,7 @@ export async function scrapeDiscount(
         });
       }
       // Outside the try: a stop from the gate ends the scrape, not just this month.
-      if (fetched && gate) await gate([fetched]);
+      if (fetched && gate) await gate([fetched], monthStr);
     }
 
     return validatePayload('discount', results);

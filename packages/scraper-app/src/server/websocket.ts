@@ -4,6 +4,7 @@ import websocketPlugin from '@fastify/websocket';
 import {
   HapoalimForeignTransactionsBusiness,
   HapoalimForeignTransactionsPersonal,
+  type IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
 import type { SourceType } from '../shared/source-types.js';
 import { ClientMessageSchema, type ServerMessage } from '../shared/ws-protocol.js';
@@ -46,6 +47,8 @@ import { scrapeOtsarHahayal } from './scrapers/otsar-hahayal.js';
 import { PAYONEER_PROGRESS_KEY, scrapePayoneer } from './scrapers/payoneer.js';
 import { scrapePoalim } from './scrapers/poalim.js';
 import { createSourceGate, type FoundAccounts } from './source-gate.js';
+import { createUploadStream } from './upload-stream.js';
+import { validatePayload } from './validate-payload.js';
 import { getVault, isLocked } from './vault-store.js';
 import type { Vault } from './vault.js';
 
@@ -916,69 +919,163 @@ function buildTask(
       // holds the scrape after the first month rather than failing it after the last.
       const monthGate = (payload: ValidatedPayload) => gate([{ sourceType: src.type, payload }]);
 
+      // Isracard, Amex, Cal and Discount upload each month as soon as it is read and checked,
+      // while the next one is read (see upload-stream.ts). Max reads all its months in one call,
+      // so it uploads after, as before.
+      const stream = uploadClient ? createUploadStream(src.id, emit) : null;
+      const streamMonth = async (payload: ValidatedPayload, month: string) => {
+        const ignored = await monthGate(payload);
+        if (!stream || !uploadClient) return ignored;
+        const kept = dropIgnored(src.type, payload, ignored);
+        switch (src.type) {
+          case 'isracard':
+          case 'amex': {
+            const data = kept as IsracardCardsTransactionsList;
+            stream.push(month, countIsracardTransactions(data), () =>
+              src.type === 'isracard'
+                ? uploadClient.uploadIsracard([data])
+                : uploadClient.uploadAmex([data]),
+            );
+            break;
+          }
+          case 'discount': {
+            const entries = validatePayload('discount', kept as DiscountPayload);
+            const count = entries.reduce((sum, e) => sum + e.transactions.length, 0);
+            stream.push(month, count, () => uploadClient.uploadDiscount(entries));
+            break;
+          }
+          default:
+            throw new Error(`Months of ${src.type} are not uploaded as they are read`);
+        }
+        return ignored;
+      };
+      // A Cal source with card digits was checked before signing in; one without is checked
+      // month by month, as its card shows up.
+      const calCheckedUpFront = !!vault.calAccounts.find(a => a.id === src.id)?.last4Digits;
+      const uploadCalMonth = async (entry: CalPayload[number]) => {
+        if (!stream || !uploadClient) return;
+        let kept: CalPayload = [entry];
+        if (!calCheckedUpFront) {
+          kept = dropIgnored(src.type, kept, await monthGate(kept)) as CalPayload;
+        }
+        for (const month of kept) {
+          stream.push(month.month, month.transactions.length, () =>
+            uploadClient.uploadCal([month]),
+          );
+        }
+      };
+      // The months the scraper handed over as it read them; any it didn't are uploaded after.
+      const streamedMonths = new Set<string>();
+      const onIsracardMonth = async (payload: IsracardCardsTransactionsList, month: string) => {
+        streamedMonths.add(month);
+        return streamMonth(payload, month);
+      };
+      const onDiscountMonth = async (payload: DiscountPayload, month: string) => {
+        streamedMonths.add(month);
+        return streamMonth(payload, month);
+      };
+      const onCalMonth = async (entry: CalPayload[number]) => {
+        streamedMonths.add(entry.month);
+        return uploadCalMonth(entry);
+      };
+      const streamed = stream !== null && STREAMED_SOURCES.has(src.type);
+
       // isracard/amex return one payload per month; other scrapers return a single payload
       let isracardPayloads: (MonthlyIsracardPayload | MonthlyAmexPayload)[] | null = null;
       let payloads: ValidatedPayload[];
 
-      switch (src.type) {
-        case 'isracard': {
-          const creds = vault.isracardAccounts.find(a => a.id === src.id);
-          if (!creds) throw new Error(`Isracard account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeIsracard(
-            creds,
-            dateFrom,
-            dateTo,
-            emit,
-            headless,
-            monthGate,
-          );
-          payloads = isracardPayloads.map(p => p.data);
-          break;
-        }
-        case 'amex': {
-          const creds = vault.amexAccounts.find(a => a.id === src.id);
-          if (!creds) throw new Error(`Amex account ${src.id} not found in vault`);
-          isracardPayloads = await scrapeAmex(creds, dateFrom, dateTo, emit, headless, monthGate);
-          payloads = isracardPayloads.map(p => p.data);
-          break;
-        }
-        case 'cal': {
-          const creds = vault.calAccounts.find(a => a.id === src.id);
-          if (!creds) throw new Error(`Cal account ${src.id} not found in vault`);
-          // A Cal source reads the one card its settings name, so it is checked before signing in,
-          // and an ignored card isn't read at all.
-          const calIgnored = creds.last4Digits
-            ? await monthGate([
-                { card: creds.last4Digits, month: '', transactions: [] },
-              ] satisfies CalPayload)
-            : new Set<string>();
-          if (calIgnored.has(creds.last4Digits)) {
-            emit({
-              type: 'task-account-vault-checked',
-              sourceId: src.id,
-              accountId: creds.last4Digits,
-              status: 'ignored',
-            });
-            payloads = [];
+      try {
+        switch (src.type) {
+          case 'isracard': {
+            const creds = vault.isracardAccounts.find(a => a.id === src.id);
+            if (!creds) throw new Error(`Isracard account ${src.id} not found in vault`);
+            isracardPayloads = await scrapeIsracard(
+              creds,
+              dateFrom,
+              dateTo,
+              emit,
+              headless,
+              onIsracardMonth,
+            );
+            payloads = isracardPayloads.map(p => p.data);
             break;
           }
-          payloads = [await scrapeCal(creds, dateFrom, dateTo, emit, headless)];
-          break;
+          case 'amex': {
+            const creds = vault.amexAccounts.find(a => a.id === src.id);
+            if (!creds) throw new Error(`Amex account ${src.id} not found in vault`);
+            isracardPayloads = await scrapeAmex(
+              creds,
+              dateFrom,
+              dateTo,
+              emit,
+              headless,
+              onIsracardMonth,
+            );
+            payloads = isracardPayloads.map(p => p.data);
+            break;
+          }
+          case 'cal': {
+            const creds = vault.calAccounts.find(a => a.id === src.id);
+            if (!creds) throw new Error(`Cal account ${src.id} not found in vault`);
+            // A Cal source reads the one card its settings name, so it is checked before signing in,
+            // and an ignored card isn't read at all.
+            const calIgnored = creds.last4Digits
+              ? await monthGate([
+                  { card: creds.last4Digits, month: '', transactions: [] },
+                ] satisfies CalPayload)
+              : new Set<string>();
+            if (calIgnored.has(creds.last4Digits)) {
+              emit({
+                type: 'task-account-vault-checked',
+                sourceId: src.id,
+                accountId: creds.last4Digits,
+                status: 'ignored',
+              });
+              payloads = [];
+              break;
+            }
+            payloads = [await scrapeCal(creds, dateFrom, dateTo, emit, headless, onCalMonth)];
+            break;
+          }
+          case 'discount': {
+            const creds = vault.discountAccounts.find(a => a.id === src.id);
+            if (!creds) throw new Error(`Discount account ${src.id} not found in vault`);
+            payloads = [
+              await scrapeDiscount(creds, dateFrom, dateTo, emit, headless, onDiscountMonth),
+            ];
+            break;
+          }
+          case 'max': {
+            const creds = vault.maxAccounts.find(a => a.id === src.id);
+            if (!creds) throw new Error(`Max account ${src.id} not found in vault`);
+            payloads = [await scrapeMax(creds, dateFrom, dateTo, emit, headless)];
+            break;
+          }
+          default:
+            throw new Error(`Unhandled source type: ${src.type}`);
         }
-        case 'discount': {
-          const creds = vault.discountAccounts.find(a => a.id === src.id);
-          if (!creds) throw new Error(`Discount account ${src.id} not found in vault`);
-          payloads = [await scrapeDiscount(creds, dateFrom, dateTo, emit, headless, monthGate)];
-          break;
+      } catch (error) {
+        // The months already queued finish uploading before the task reports the failure.
+        await stream?.settle();
+        throw error;
+      }
+
+      if (streamed) {
+        // Months the scraper returned without handing them over are checked and queued now.
+        if (isracardPayloads) {
+          for (const { month, data } of isracardPayloads) {
+            if (!streamedMonths.has(month)) await streamMonth(data, month);
+          }
+        } else if (src.type === 'cal' || src.type === 'discount') {
+          for (const payload of payloads) {
+            for (const entry of payload as CalPayload | DiscountPayload) {
+              if (streamedMonths.has(entry.month)) continue;
+              if (src.type === 'cal') await uploadCalMonth(entry as CalPayload[number]);
+              else await streamMonth([entry as DiscountPayload[number]], entry.month);
+            }
+          }
         }
-        case 'max': {
-          const creds = vault.maxAccounts.find(a => a.id === src.id);
-          if (!creds) throw new Error(`Max account ${src.id} not found in vault`);
-          payloads = [await scrapeMax(creds, dateFrom, dateTo, emit, headless)];
-          break;
-        }
-        default:
-          throw new Error(`Unhandled source type: ${src.type}`);
+        return await stream.finish();
       }
 
       // Use the first non-empty payload to check for unknown accounts (card identifiers
@@ -1169,6 +1266,9 @@ function buildTask(
     },
   };
 }
+
+/** The sources whose months are uploaded as they are read. */
+const STREAMED_SOURCES: ReadonlySet<SourceType> = new Set(['isracard', 'amex', 'cal', 'discount']);
 
 export async function registerWebSocketRoute(app: FastifyInstance): Promise<void> {
   await app.register(websocketPlugin);

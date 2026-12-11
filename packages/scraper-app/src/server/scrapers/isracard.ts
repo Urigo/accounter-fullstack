@@ -66,7 +66,7 @@ export async function scrapeIsracard(
    * Called after each month with what it read, so accounts the user hasn't approved stop the
    * scrape early. It may hold the scrape open until the user deals with them.
    */
-  gate?: (payload: IsracardCardsTransactionsList) => Promise<unknown>,
+  gate?: (payload: IsracardCardsTransactionsList, month: string) => Promise<unknown>,
 ): Promise<MonthlyIsracardPayload[]> {
   const { isracard: isracardFn, close } = await init({ headless });
 
@@ -125,7 +125,7 @@ export async function scrapeIsracard(
         });
       }
       // Outside the try: a stop from the gate ends the scrape, not just this month.
-      if (fetched && gate) await gate(fetched);
+      if (fetched && gate) await gate(fetched, monthStr);
     }
 
     if (results.length === 0) throw new Error('All months failed to scrape');
