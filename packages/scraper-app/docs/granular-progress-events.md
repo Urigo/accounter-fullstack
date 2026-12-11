@@ -394,19 +394,31 @@ closes the browser on every path:
    - It is stamped with the time that account's response arrived.
    - If the holdings could not be read, or a holding has no units, nothing is sent for the account,
      with a warning: an empty or partial list would zero holdings it still has.
+   - The same goes for a holding that lacks a field the server stores, or has one of another type
+     (the bank renamed or changed it): sending null would overwrite the value of the day's earlier
+     scrape. The warning names the field and the holding's place in the list. An explicit null is
+     sent as null.
    - An account that holds nothing sends an empty list.
+   - The done event counts holdings inserted, updated and zeroed (left out of a newer scrape of the
+     day) as written, and unchanged ones as skipped.
 2. **`security prices`** (a source step, after every account uploaded, so this scrape's executions
    count): runs `poalimSecurityPriceTargets`, then one `getSecurityPrices` call (one mytrade
    session), then `uploadPoalimSecurityPrices` (`src/server/poalim-security-prices.ts`).
    - Every `isValid: false` response adds its issue lines as warnings; usable data is still used.
    - Rows the server would refuse, which would sink the whole upload, are dropped and counted:
      closes that are null or not positive; a date with two different closes; a key with no currency
-     divider of 1 or 100 (null would read as 1).
+     divider of 1 or 100 (null would read as 1), or with no currency code (null would overwrite the
+     stored one when the same close is sent again).
    - `LAST_KNOWN` goes to keys whose history was readable and empty in the range.
 3. **`security price restatements`**: when the upload reports open restatements, the task asks the
    user, then for the approved securities fetches the full history and calls
    `applyPoalimSecurityPriceRestatements`. This is one call per security, so a refusal stays with
    its security and becomes a warning.
+   - The history runs from the security's earliest `fetchFrom` to today, read after the user
+     answers. The server refuses a history that starts after the oldest stored close, or stops short
+     of a close stored before the rewrite.
+   - A refusal reads "NOT applied: Accounter refused it: <the server's reason>. It is offered again
+     on the next scrape."
 
 Every failure in these steps (Accounter, the bank, an expired mytrade session, a refused upload) is
 a warning followed by the step's done event (`task-account-txns-done` or `task-month-uploaded`).

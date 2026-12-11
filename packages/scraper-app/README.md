@@ -163,7 +163,10 @@ market history (bonds, non-traded funds), and uploads them. The browser stays op
 ends.
 
 A change in the bank's responses is reported as a warning, and whatever is still readable uploads. A
-step with nothing usable is skipped with a warning, and the rest of the scrape goes on.
+step with nothing usable is skipped with a warning, and the rest of the scrape goes on. One
+exception: if a holding lacks a field Accounter stores, or has one of another type, that account's
+holdings are not uploaded at all until the app is updated, so that a stored value is never
+overwritten with nothing.
 
 ## Environment variables
 
