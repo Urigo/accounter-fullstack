@@ -167,9 +167,9 @@ Accounter also publishes agent skills: written procedures your assistant follows
 work with or without Accounter connected; when it is connected, the assistant reads what it needs
 (registration ids, for example) from your books instead of asking you.
 
-| Skill             | What it does                                                                                                                                                                        |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `israeli-payroll` | After the payroll accountant's monthly report: reconcile it, prepare the salary and pension batches at the bank, pay Bituach Leumi and the income-tax withholding, and report back. |
+| Skill             | What it does                                                                                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `israeli-payroll` | From the month's payroll run in Accounter, or an outside payroll accountant's report: reconcile it, prepare the salary and pension batches at the bank, pay Bituach Leumi and the income-tax withholding, and close the month. |
 
 In Claude Code:
 
