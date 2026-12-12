@@ -33,3 +33,6 @@ packages/email-ingestion-gateway/.dev.vars
 packages/client/dist-e2e/
 packages/client/test-results/
 packages/client/playwright-report/
+
+# israeli-payroll-forms: example output of `yarn workspace @accounter/israeli-payroll-forms examples`
+packages/israeli-payroll-forms/examples-out/

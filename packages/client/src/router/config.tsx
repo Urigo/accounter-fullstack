@@ -232,6 +232,26 @@ const AnnualAudit = lazyScreen(() =>
   })),
 );
 
+// People and payroll
+const Workers = lazyScreen(() =>
+  import('../components/payroll/workers/index.js').then(m => ({ default: m.Workers })),
+);
+const WorkerScreen = lazyScreen(() =>
+  import('../components/payroll/worker/index.js').then(m => ({ default: m.WorkerScreen })),
+);
+const PayrollScreen = lazyScreen(() =>
+  import('../components/payroll/payroll-run/index.js').then(m => ({ default: m.PayrollScreen })),
+);
+const PayrollAuditScreen = lazyScreen(() =>
+  import('../components/payroll/audit/index.js').then(m => ({ default: m.PayrollAuditScreen })),
+);
+const Pensions = lazyScreen(() =>
+  import('../components/payroll/pensions/index.js').then(m => ({ default: m.Pensions })),
+);
+const MyPayroll = lazyScreen(() =>
+  import('../components/payroll/my-payroll/index.js').then(m => ({ default: m.MyPayroll })),
+);
+
 // Other
 const Salaries = lazyScreen(() =>
   import('../components/salaries/index.js').then(m => ({ default: m.Salaries })),
@@ -811,6 +831,57 @@ export const routes: RouteObject[] = [
                 path: 'salaries',
                 element: withSuspense(Salaries, <TableSkeleton />),
                 handle: { title: 'Salaries', breadcrumb: 'Salaries' },
+              },
+              // People and payroll
+              {
+                path: 'workers',
+                handle: { breadcrumb: 'Workers' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(Workers, <TableSkeleton />),
+                    handle: { title: 'Workers' },
+                  },
+                  {
+                    path: ':workerId',
+                    element: withSuspense(WorkerScreen, <TableSkeleton />),
+                    handle: { title: 'Worker', breadcrumb: 'Worker' },
+                  },
+                ],
+              },
+              {
+                path: 'payroll',
+                handle: { breadcrumb: 'Payroll' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(PayrollScreen, <TableSkeleton />),
+                    handle: { title: 'Payroll' },
+                  },
+                  {
+                    path: 'audit',
+                    element: withSuspense(PayrollAuditScreen, <TableSkeleton />),
+                    handle: { title: 'Payroll Audit', breadcrumb: 'Audit' },
+                  },
+                  {
+                    path: ':month',
+                    element: withSuspense(PayrollScreen, <TableSkeleton />),
+                    handle: {
+                      title: 'Payroll',
+                      breadcrumb: (params: Params) => params.month ?? 'Month',
+                    },
+                  },
+                ],
+              },
+              {
+                path: 'pensions',
+                element: withSuspense(Pensions, <TableSkeleton />),
+                handle: { title: 'Pensions', breadcrumb: 'Pensions' },
+              },
+              {
+                path: 'me/payroll',
+                element: withSuspense(MyPayroll, <TableSkeleton />),
+                handle: { title: 'My Payroll', breadcrumb: 'My Payroll' },
               },
               {
                 path: 'securities',

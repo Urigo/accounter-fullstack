@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { MenuIcon } from 'lucide-react';
 import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
+import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet.js';
 import { Nav } from './nav.js';
@@ -17,6 +18,7 @@ const UniformFormatFilesDownloadModal = lazy(() =>
 export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const { viewer } = useSessionViewer();
+  const { role } = usePayrollRole();
   const newAgentFeedback = useNewAgentFeedbackCount({ pause: viewer?.isSuperAdmin !== true });
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 
@@ -24,6 +26,7 @@ export function MobileSidebar(): JSX.Element {
   const enhancedSidelinks: SideLink[] = sidelinksFor(
     viewer,
     newFeedbackLabel(newAgentFeedback, AGENT_FEEDBACK_LIMIT),
+    role,
   ).map(link => {
     if (link.sub) {
       return {

@@ -8,4 +8,11 @@ export const QUERIES_CLOSED_TO_AGENTS: ReadonlySet<string> = new Set([
   'agentFeedback',
   // Subjects and sender names in the email log are written by whoever sent the email.
   'emailIngestionLog',
+  // Payroll comments and the notes on workers and their month inputs are written by the owner,
+  // the accountant and the employees.
+  'myPayroll',
+  'payrollRun',
+  'payrollRuns',
+  'worker',
+  'workers',
 ]);

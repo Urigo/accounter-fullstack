@@ -1,6 +1,7 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useCallback, useState, type ReactElement } from 'react';
 import {
   ArrowDownWideNarrow,
+  Calculator,
   Edit,
   FilePlus2,
   Link,
@@ -36,6 +37,13 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
 
+// Loaded when opened: the payroll screens' code stays out of the charges screens' chunks.
+const FinalizeRunDialog = lazy(() =>
+  import('../payroll/payroll-run/finalize-dialog.js').then(m => ({
+    default: m.FinalizeRunDialog,
+  })),
+);
+
 interface ChargeActionsMenuProps {
   chargeId: string;
   chargeType: ChargeType;
@@ -64,6 +72,7 @@ export function ChargeActionsMenu({
   const [miscExpensesOpened, setMiscExpensesOpened] = useState(false);
   const [uploadSalariesOpened, setUploadSalariesOpened] = useState(false);
   const closeUploadSalaries = useCallback((): void => setUploadSalariesOpened(false), []);
+  const [fillFromRunOpened, setFillFromRunOpened] = useState(false);
   const [previewIssueDocument, setPreviewIssueDocument] = useState(false);
   const [editingCharge, setEditingCharge] = useState(false);
   const [insertingDocument, setInsertingDocument] = useState(false);
@@ -167,9 +176,16 @@ export function ChargeActionsMenu({
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel variant="section">Salaries</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => setUploadSalariesOpened(true)}>
+              <DropdownMenuItem onSelect={() => setFillFromRunOpened(true)}>
+                <Calculator className="size-4" />
+                Fill from payroll run
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => setUploadSalariesOpened(true)}
+                className="text-gray-500"
+              >
                 <FilePlus2 className="size-4" />
-                Payroll file upload
+                Import from file (legacy)
               </DropdownMenuItem>
             </>
           )}
@@ -216,10 +232,20 @@ export function ChargeActionsMenu({
           />
         </DialogContent>
       </Dialog>
+      {fillFromRunOpened && (
+        <Suspense fallback={null}>
+          <FinalizeRunDialog
+            open={fillFromRunOpened}
+            onOpenChange={setFillFromRunOpened}
+            chargeId={chargeId}
+            onFinalized={onChange}
+          />
+        </Suspense>
+      )}
       <PopUpModal
         opened={uploadSalariesOpened}
         onClose={closeUploadSalaries}
-        title="Upload Payroll File"
+        title="Import payroll file (legacy)"
         withCloseButton
         onClick={event => event.stopPropagation()}
       >

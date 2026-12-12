@@ -195,6 +195,28 @@ export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
   'admin-config': 'Admin Config',
 };
 
+/** The `?tab=` values of a worker's page */
+export const WORKER_TABS = [
+  'profile',
+  'terms',
+  'funds',
+  'tax',
+  'inputs',
+  'payslips',
+  'pension',
+] as const;
+export type WorkerTab = (typeof WORKER_TABS)[number];
+export const WORKER_DEFAULT_TAB: WorkerTab = 'profile';
+export const WORKER_TAB_LABELS: Record<WorkerTab, string> = {
+  profile: 'Profile',
+  terms: 'Employment terms',
+  funds: 'Funds',
+  tax: 'Tax profile',
+  inputs: 'Monthly inputs',
+  payslips: 'Payslips',
+  pension: 'Pension',
+};
+
 export type FinancialEntityTypename =
   'LtdFinancialEntity' | 'PersonalFinancialEntity' | 'TaxCategory';
 
@@ -335,6 +357,27 @@ export const ROUTES = {
 
   ACCOUNTANT_APPROVALS: '/accountant-approvals',
   SALARIES: '/salaries',
+
+  /** Everyone the business pays, and each one's terms, funds, tax profile and payslips */
+  WORKERS: {
+    ALL: '/workers',
+    DETAIL: (workerId: string, tab?: WorkerTab) =>
+      `/workers/${workerId}${tab && tab !== WORKER_DEFAULT_TAB ? `?tab=${tab}` : ''}`,
+  },
+  PAYROLL: {
+    ROOT: '/payroll',
+    /** The review screen of one month (`YYYY-MM`) */
+    MONTH: (month: string) => `/payroll/${month}`,
+    AUDIT: (fromMonth?: string, toMonth?: string) => {
+      const params = new URLSearchParams();
+      if (fromMonth) params.set('from', fromMonth);
+      if (toMonth) params.set('to', toMonth);
+      return params.size > 0 ? `/payroll/audit?${params}` : '/payroll/audit';
+    },
+  },
+  PENSIONS: (year?: number) => (year ? `/pensions?year=${year}` : '/pensions'),
+  /** An employee's own payroll (self-service) */
+  MY_PAYROLL: '/me/payroll',
   SECURITIES: '/securities',
   TAGS: '/tags',
   TAX_CATEGORIES: {

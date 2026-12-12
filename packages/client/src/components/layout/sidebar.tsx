@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
+import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSidebar } from '../../hooks/use-sidebar.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { cn } from '../../lib/utils.js';
@@ -22,6 +23,7 @@ type SidebarProps = {
 export function Sidebar({ className }: SidebarProps): JSX.Element {
   const { isMinimized, toggle } = useSidebar();
   const { viewer } = useSessionViewer();
+  const { role } = usePayrollRole();
   const newAgentFeedback = useNewAgentFeedbackCount({ pause: viewer?.isSuperAdmin !== true });
   const [status, setStatus] = useState(false);
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
@@ -36,6 +38,7 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
   const enhancedSidelinks: SideLink[] = sidelinksFor(
     viewer,
     newFeedbackLabel(newAgentFeedback, AGENT_FEEDBACK_LIMIT),
+    role,
   ).map(link => {
     if (link.sub) {
       return {

@@ -1,0 +1,263 @@
+import { PDFDocument } from 'pdf-lib';
+import { describe, expect, it } from 'vitest';
+import {
+  exampleForm101,
+  exampleForm102,
+  exampleForm106,
+  exampleForm126,
+  examplePayslip,
+} from '../scripts/example-data.js';
+import { buildForm101 } from '../src/forms/form101.js';
+import { buildForm102 } from '../src/forms/form102.js';
+import { buildForm106 } from '../src/forms/form106.js';
+import { buildForm126Summary } from '../src/forms/form126-summary.js';
+import { buildPayslip } from '../src/forms/payslip.js';
+import {
+  form102Totals,
+  PayrollFormValidationError,
+  payslipTotalDeductions,
+  renderForm101,
+  renderForm102,
+  renderForm106,
+  renderForm126Summary,
+  renderPayslip,
+  type PayslipData,
+} from '../src/index.js';
+
+const creationDate = new Date('2027-01-15T08:00:00Z');
+
+async function parse(bytes: Uint8Array) {
+  expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
+  return PDFDocument.load(bytes, { updateMetadata: false });
+}
+
+async function texts(build: Promise<{ trace: { text: string }[] }>): Promise<string[]> {
+  return (await build).trace.map(entry => entry.text);
+}
+
+function errorOf(fn: () => unknown): PayrollFormValidationError {
+  try {
+    fn();
+  } catch (error) {
+    if (error instanceof PayrollFormValidationError) return error;
+    throw error;
+  }
+  throw new Error('expected a PayrollFormValidationError');
+}
+
+async function rejection(promise: Promise<unknown>): Promise<PayrollFormValidationError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof PayrollFormValidationError) return error;
+    throw error;
+  }
+  throw new Error('expected a PayrollFormValidationError');
+}
+
+describe('renderForm101', () => {
+  it('renders a valid A4 PDF with metadata', async () => {
+    const pdf = await parse(await renderForm101(exampleForm101, { creationDate }));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+    const { width, height } = pdf.getPage(0).getSize();
+    expect(Math.round(width)).toBe(595);
+    expect(Math.round(height)).toBe(842);
+    expect(pdf.getTitle()).toBe('טופס 101 – 2026 – דנה ישראלי');
+    expect(pdf.getSubject()).toBe('Form 101 2026');
+    expect(pdf.getKeywords()).toContain('000000018');
+    expect(pdf.getCreationDate()?.toISOString()).toBe(creationDate.toISOString());
+  });
+
+  it('shows every section and the 16 requests of section ח', async () => {
+    const drawn = await texts(buildForm101(exampleForm101));
+    for (const section of [
+      'א. פרטי המעסיק',
+      'ב. פרטי העובד/ת',
+      'ג.',
+      'ד.',
+      'ה.',
+      'ו.',
+      'ז.',
+      'ח.',
+      'ט.',
+      'י. הצהרה',
+    ]) {
+      expect(drawn.some(text => text.startsWith(section))).toBe(true);
+    }
+    for (let item = 1; item <= 16; item++) {
+      expect(drawn.some(text => text.startsWith(`${item}. `))).toBe(true);
+    }
+    expect(drawn).toContain('000000018');
+    expect(drawn).toContain('נועה');
+    expect(drawn.some(text => text.includes('גיל 1-2: 1'))).toBe(true);
+  });
+
+  it('lists other payers for tax coordination', async () => {
+    const drawn = await texts(
+      buildForm101({
+        ...exampleForm101,
+        taxCoordination: {
+          kind: 'other-income',
+          payers: [
+            {
+              name: 'Other Employer Ltd',
+              incomeType: 'work',
+              monthlyIncome: 5_000,
+              taxWithheld: 500,
+              deductionFileNumber: '912345679',
+            },
+          ],
+        },
+      }),
+    );
+    expect(drawn).toContain('Other Employer Ltd');
+    expect(drawn).toContain('5,000.00');
+  });
+
+  it('rejects an invalid ID and a missing birth date', async () => {
+    const error = await rejection(
+      renderForm101({
+        ...exampleForm101,
+        employee: { ...exampleForm101.employee, id: '123456789', birthDate: '' },
+      }),
+    );
+    expect(error.issues.map(issue => issue.path)).toEqual(['employee.id', 'employee.birthDate']);
+    expect(error.message).toContain('fails the Israeli ID check digit');
+  });
+});
+
+describe('renderForm106', () => {
+  it('renders a valid PDF with metadata', async () => {
+    const pdf = await parse(await renderForm106(exampleForm106, { creationDate }));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(1);
+    expect(pdf.getTitle()).toBe('טופס 106 – 2026 – דנה ישראלי');
+    expect(pdf.getProducer()).toContain('@accounter/israeli-payroll-forms');
+  });
+
+  it('shows the official field codes next to the amounts', async () => {
+    const drawn = await texts(buildForm106(exampleForm106));
+    for (const code of ['158/172', '218/219', '248/249', '244/245', '042', '045/086', '037/237']) {
+      expect(drawn).toContain(code);
+    }
+    expect(drawn).toContain('288,000.00');
+    expect(drawn).toContain('41,250.50');
+    expect(drawn).toContain('7.5% / 16,200.00');
+    expect(drawn).toContain('5.25');
+  });
+
+  it('rejects bad months and a negative amount', async () => {
+    const error = await rejection(
+      renderForm106({
+        ...exampleForm106,
+        monthsWorked: [1, 13, 1],
+        payments: { ...exampleForm106.payments, taxableSalary: -1 },
+      }),
+    );
+    expect(error.issues.map(issue => issue.path)).toEqual([
+      'monthsWorked[1]',
+      'monthsWorked',
+      'payments.taxableSalary',
+    ]);
+  });
+});
+
+describe('renderForm102', () => {
+  it('renders a valid PDF', async () => {
+    const pdf = await parse(await renderForm102(exampleForm102, { creationDate }));
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getSubject()).toBe('Form 102 2026-03');
+  });
+
+  it('adds up the columns', async () => {
+    expect(form102Totals(exampleForm102)).toEqual({
+      nationalInsurance: 10_350.62,
+      healthInsurance: 3_360.6,
+      bituachLeumiTotal: 13_711.22,
+      incomeTax: 14_320,
+      total: 28_031.22,
+    });
+    const drawn = await texts(buildForm102(exampleForm102));
+    expect(drawn).toContain('91,500.00');
+    expect(drawn).toContain('28,031.22');
+    expect(drawn).toContain('000000059');
+  });
+
+  it('rejects wages that do not add up', async () => {
+    const error = await rejection(
+      renderForm102({
+        ...exampleForm102,
+        nationalInsurance: {
+          regular: { ...exampleForm102.nationalInsurance.regular, fullRateWages: 1 },
+        },
+      }),
+    );
+    expect(error.issues[0].path).toBe('nationalInsurance.regular.totalWages');
+  });
+});
+
+describe('renderPayslip', () => {
+  it('renders a one-page payslip', async () => {
+    const pdf = await parse(await renderPayslip(examplePayslip, { creationDate }));
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getTitle()).toBe('תלוש שכר – 2026-03 – דנה ישראלי');
+  });
+
+  it('shows the details section 24 requires', async () => {
+    const drawn = await texts(buildPayslip(examplePayslip));
+    for (const label of [
+      'שם המעסיק',
+      'מספר זהות',
+      'תחילת עבודה',
+      'היקף משרה',
+      'ימים שעבד בפועל',
+      'שעות שעבד בפועל',
+      'ערך שעת עבודה רגילה',
+      'סה"כ תשלומים (ברוטו)',
+      'סה"כ ניכויים',
+      'שכר נטו לתשלום',
+      'הפרשות המעסיק (שאינן משולמות לעובד)',
+      'נתונים מצטברים מתחילת השנה',
+      'חופשה',
+      'מחלה',
+      'נקודות זיכוי',
+      'שיעור מס שולי',
+      'אמצעי תשלום',
+      'שכר מינימום לתקופה',
+    ]) {
+      expect(drawn).toContain(label);
+    }
+    expect(drawn).toContain('13,596.00');
+    expect(drawn).toContain('הפרשי שכר (עבור 02/2026)');
+    expect(payslipTotalDeductions(examplePayslip)).toBe(10_603.45);
+  });
+
+  it('rejects a gross or net that does not add up', async () => {
+    const data: PayslipData = { ...examplePayslip, grossPay: 1, netPay: 2 };
+    const error = await rejection(renderPayslip(data));
+    expect(error.issues.map(issue => issue.path)).toEqual(['grossPay', 'netPay']);
+  });
+});
+
+describe('renderForm126Summary', () => {
+  it('renders a valid PDF with the file totals', async () => {
+    const pdf = await parse(await renderForm126Summary(exampleForm126, { creationDate }));
+    expect(pdf.getPageCount()).toBe(1);
+    const drawn = await texts(buildForm126Summary(exampleForm126));
+    expect(drawn).toContain('399,450');
+    expect(drawn).toContain('42,660');
+  });
+});
+
+describe('errors', () => {
+  it('collects every issue with its path', () => {
+    const error = errorOf(() => {
+      throw new PayrollFormValidationError('test', [
+        { path: 'a', message: 'is required' },
+        { path: 'b', message: 'must be YYYY-MM' },
+      ]);
+    });
+    expect(error.message).toBe(
+      'Invalid test input (2 issues):\n- a: is required\n- b: must be YYYY-MM',
+    );
+  });
+});

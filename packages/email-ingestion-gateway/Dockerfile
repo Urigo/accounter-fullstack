@@ -17,6 +17,8 @@ COPY packages/etherscan-scraper/package.json ./packages/etherscan-scraper/
 COPY packages/gmail-listener/package.json ./packages/gmail-listener/
 COPY packages/green-invoice-graphql/package.json ./packages/green-invoice-graphql/
 COPY packages/hashavshevet-mesh/package.json ./packages/hashavshevet-mesh/
+COPY packages/israeli-payroll/package.json ./packages/israeli-payroll/
+COPY packages/israeli-payroll-forms/package.json ./packages/israeli-payroll-forms/
 COPY packages/israeli-vat-scraper/package.json ./packages/israeli-vat-scraper/
 COPY packages/kraken-scraper/package.json ./packages/kraken-scraper/
 COPY packages/masav-generator/package.json ./packages/masav-generator/

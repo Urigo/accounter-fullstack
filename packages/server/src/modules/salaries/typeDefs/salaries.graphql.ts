@@ -39,7 +39,13 @@ export default gql`
       file: FileScalar!
       " the existing charge (normally the month's payroll charge) to attach the records to "
       chargeId: UUID!
-    ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
+    ): Boolean!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+      @deprecated(
+        reason: "Payroll is now calculated in Accounter: use createPayrollRun and finalizePayrollRun, which write the salary records of the month. Kept for importing months calculated elsewhere."
+      )
   }
 
   " A salary (payroll) record of one employee for one month. Amounts are positive numbers in the business's local currency. The ledger of the payroll charge is built from these components. "

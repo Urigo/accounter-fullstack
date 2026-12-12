@@ -1,0 +1,914 @@
+import { randomUUID } from 'node:crypto';
+import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import { FundsProvider } from '../../salaries/providers/funds.provider.js';
+import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
+import {
+  payslipToSalaryRecord,
+  type FinalizeWorkerContext,
+} from '../helpers/finalize-mapping.helper.js';
+import {
+  monthRange,
+  parseYearMonth,
+  pickEffective,
+  previousMonth,
+  toYearMonth,
+  type YearMonth,
+} from '../helpers/month.helper.js';
+import {
+  assertCanDownloadForm,
+  canReviewPayroll,
+  EMPLOYER_FORMS,
+  forbidden,
+} from '../helpers/payroll-access.helper.js';
+import {
+  buildEngineWorkerMonth,
+  diffAgainstPrevious,
+  fundAccountInMonth,
+  toEngineTaxProfile,
+  workerName,
+} from '../helpers/payroll-calculation.helper.js';
+import {
+  auditHistory,
+  emptyYtdState,
+  PAYROLL_RULES_VERSION,
+  type AuditHistoryEntry,
+  type PayslipResult,
+} from '../helpers/payroll-engine.js';
+import {
+  buildRunFiles,
+  form126File,
+  formFileName,
+  renderPayrollForm,
+  type FormWorker,
+  type PayrollFormRequest,
+  type PayrollFund,
+  type RunWorker,
+} from '../helpers/payroll-forms.js';
+import { reconcileSalaryCharge } from '../helpers/reconciliation.helper.js';
+import { EmployeeFactsProvider } from '../providers/employee-facts.provider.js';
+import { MonthInputsProvider } from '../providers/month-inputs.provider.js';
+import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
+import { PayrollCalculationProvider } from '../providers/payroll-calculation.provider.js';
+import { PayrollEmployerSettingsProvider } from '../providers/payroll-employer-settings.provider.js';
+import {
+  PayrollRunsProvider,
+  payslipOfRow,
+  type PayrollRunRow,
+  type StoredRunTotals,
+} from '../providers/payroll-runs.provider.js';
+import { PayrollWorkersProvider, type WorkerRow } from '../providers/workers.provider.js';
+import type {
+  PayrollAuditProto,
+  PayrollModule,
+  PayrollPreviewProto,
+  PayrollRunFilesResultProto,
+  PayrollTotalsProto,
+  PayslipProto,
+} from '../types.js';
+import { blankToNull, ownerOnly, requireWorker, reviewerOnly } from './workers.resolver.js';
+
+const numberOrNull = (value: string | number | null) => (value == null ? null : Number(value));
+const jsonArray = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+function storedTotals(run: PayrollRunRow): StoredRunTotals {
+  const totals = (run.totals ?? {}) as Partial<StoredRunTotals>;
+  return { totals: totals.totals ?? {}, skippedWorkers: totals.skippedWorkers ?? [] };
+}
+
+async function runPayslips(injector: Injector, run: PayrollRunRow): Promise<PayslipProto[]> {
+  const rows = await injector
+    .get(PayrollRunsProvider)
+    .payslipsByRunLoader(run.owner_id)
+    .load(run.id);
+  return rows.map(row => ({ id: row.id, runId: row.run_id, result: payslipOfRow(row) }));
+}
+
+async function requireRun(injector: Injector, ownerId: string, month: string) {
+  const run = await injector.get(PayrollRunsProvider).getPayrollRunByMonth(ownerId, month);
+  if (!run) {
+    throw new GraphQLError(`There is no payroll run for ${month}`, {
+      extensions: { code: 'PAYROLL_RUN_NOT_FOUND' },
+    });
+  }
+  return run;
+}
+
+export function formWorker(
+  worker: WorkerRow,
+  jobPercentage: number | null = null,
+  /** the tax profile's marital status, used when the worker record has none */
+  maritalStatus: string | null = null,
+): FormWorker {
+  return {
+    id: worker.business_id,
+    firstName: worker.first_name,
+    lastName: worker.last_name,
+    name: workerName(worker),
+    nationalId: worker.national_id,
+    birthDate: worker.birth_date,
+    gender: worker.gender,
+    maritalStatus: worker.family_status ?? maritalStatus,
+    address: worker.address,
+    phone: worker.phone_number,
+    email: worker.email,
+    startDate: worker.start_work_date,
+    endDate: worker.end_work_date,
+    israelResident: worker.israel_resident,
+    controllingShareholder: worker.controlling_shareholder,
+    kibbutzMember: worker.kibutz_member,
+    healthFund: worker.kupat_holim,
+    jobPercentage,
+    pensionPolicyNumber: worker.pension_policy_number,
+    trainingFundPolicyNumber: worker.training_fund_policy_number,
+    bankAccount: {
+      bankNumber: worker.bank_number,
+      branchNumber: worker.branch_number,
+      accountNumber: worker.account_number,
+    },
+  };
+}
+
+async function payrollFunds(injector: Injector): Promise<PayrollFund[]> {
+  const funds = await injector.get(FundsProvider).getAllFunds();
+  return funds.map(fund => ({
+    id: fund.id,
+    name: fund.name,
+    otsarId: fund.otsar_id,
+    managingCompanyId: fund.managing_company_id,
+    type: fund.type,
+  }));
+}
+
+/** Every worker with finalized payslips in a tax year, and those payslips (oldest first). */
+async function yearWorkers(injector: Injector, ownerId: string, year: number) {
+  const runs = injector.get(PayrollRunsProvider);
+  const facts = injector.get(EmployeeFactsProvider);
+  const all = await injector.get(PayrollWorkersProvider).getWorkersByOwner(ownerId);
+  const entries = await Promise.all(
+    all.map(async worker => {
+      const [rows, profiles] = await Promise.all([
+        runs.finalizedPayslipsByWorkerLoader(ownerId).load(worker.business_id),
+        facts.taxProfilesByWorkerLoader(ownerId).load(worker.business_id),
+      ]);
+      const profile = profiles.find(candidate => candidate.tax_year === year);
+      return {
+        worker: formWorker(worker, null, profile?.marital_status ?? null),
+        payslips: rows
+          .filter(row => row.month.startsWith(`${year}-`))
+          .map(row => payslipOfRow(row))
+          .reverse(),
+      };
+    }),
+  );
+  return entries.filter(entry => entry.payslips.length > 0);
+}
+
+/**
+ * Produces the files of a run (pension file per fund, Bituach Leumi report, Form 102, MASAV) and
+ * stores them in place of its earlier generated files.
+ */
+export async function generateRunFiles(
+  injector: Injector,
+  params: {
+    ownerId: string;
+    run: PayrollRunRow;
+    userId: string | null;
+    paymentDate?: string | null;
+  },
+): Promise<PayrollRunFilesResultProto> {
+  const { ownerId, run } = params;
+  const month = run.month as YearMonth;
+  const facts = injector.get(EmployeeFactsProvider);
+  const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
+  const payslips = (await runPayslips(injector, run)).map(payslip => payslip.result);
+  const entries: RunWorker[] = [];
+  for (const payslip of payslips) {
+    const [worker, terms, funds] = await Promise.all([
+      workers.load(payslip.workerId),
+      facts.termsByWorkerLoader(ownerId).load(payslip.workerId),
+      facts.fundAccountsByWorkerLoader(ownerId).load(payslip.workerId),
+    ]);
+    if (!worker) {
+      continue;
+    }
+    const term = pickEffective(terms, month);
+    entries.push({
+      worker: formWorker(worker, term ? Number(term.job_percentage) : null),
+      payslip,
+      pensionSection14: fundAccountInMonth(funds, 'PENSION', month)?.section_14 ?? false,
+      trainingFundSection14: fundAccountInMonth(funds, 'TRAINING_FUND', month)?.section_14 ?? false,
+    });
+  }
+  const [employer, funds] = await Promise.all([
+    injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId),
+    payrollFunds(injector),
+  ]);
+  const built = await buildRunFiles({
+    employer,
+    month,
+    entries,
+    funds,
+    paymentDate: params.paymentDate ?? null,
+  });
+  const files = await injector.get(PayrollRunsProvider).replaceRunFiles({
+    ownerId,
+    runId: run.id,
+    userId: params.userId,
+    files: built.files,
+  });
+  return { files, skipped: built.skipped };
+}
+
+/** Per-worker data the salary records of a finalized run take from the worker's facts. */
+async function finalizeContexts(
+  injector: Injector,
+  ownerId: string,
+  month: YearMonth,
+  chargeId: string,
+  workerIds: readonly string[],
+): Promise<Map<string, FinalizeWorkerContext>> {
+  const facts = injector.get(EmployeeFactsProvider);
+  const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
+  const contexts = new Map<string, FinalizeWorkerContext>();
+  await Promise.all(
+    workerIds.map(async workerId => {
+      const [worker, terms, funds, inputs] = await Promise.all([
+        workers.load(workerId),
+        facts.termsByWorkerLoader(ownerId).load(workerId),
+        facts.fundAccountsByWorkerLoader(ownerId).load(workerId),
+        injector.get(MonthInputsProvider).inputsByWorkerLoader(ownerId).load(workerId),
+      ]);
+      const term = pickEffective(terms, month);
+      const pension = fundAccountInMonth(funds, 'PENSION', month);
+      const training = fundAccountInMonth(funds, 'TRAINING_FUND', month);
+      const monthInputs = inputs.find(row => row.month === month);
+      contexts.set(workerId, {
+        ownerId,
+        chargeId,
+        nationalId: worker?.national_id ?? null,
+        jobPercentage: term ? Number(term.job_percentage) : 100,
+        hours: numberOrNull(monthInputs?.work_hours ?? null),
+        hourlyRate: term?.pay_basis === 'HOURLY' ? Number(term.base_salary) : null,
+        pensionRates: pension?.active
+          ? {
+              employee: Number(pension.employee_rate),
+              employer: Number(pension.employer_rate),
+              severance: Number(pension.severance_rate),
+            }
+          : null,
+        trainingFundRates: training?.active
+          ? { employee: Number(training.employee_rate), employer: Number(training.employer_rate) }
+          : null,
+      });
+    }),
+  );
+  return contexts;
+}
+
+export const payrollRunsResolvers: PayrollModule.Resolvers = {
+  Query: {
+    payrollPreview: async (_, { month }, { injector }): Promise<PayrollPreviewProto> => {
+      const { ownerId } = await reviewerOnly(injector);
+      const target = parseYearMonth(month);
+      const calculation = await injector
+        .get(PayrollCalculationProvider)
+        .calculateMonth(ownerId, target);
+      return {
+        ownerId,
+        month: target,
+        rulesVersion: calculation.rulesVersion,
+        payslips: calculation.payslips.map(result => ({
+          id: `preview:${result.workerId}:${target}`,
+          runId: null,
+          result,
+        })),
+        totals: calculation.totals,
+        skippedWorkers: calculation.skipped,
+        unapprovedInputs: calculation.unapprovedInputs,
+        previousMonthDiff: calculation.previousMonthDiff,
+      };
+    },
+    payrollRun: async (_, { month }, { injector }) => {
+      const { ownerId } = await reviewerOnly(injector);
+      return injector.get(PayrollRunsProvider).getPayrollRunByMonth(ownerId, parseYearMonth(month));
+    },
+    payrollRuns: async (_, { year }, { injector }) => {
+      const { ownerId } = await reviewerOnly(injector);
+      return injector.get(PayrollRunsProvider).getPayrollRuns(ownerId, year ?? null);
+    },
+    payrollRunFiles: async (_, { month }, { injector }) => {
+      const { ownerId } = await reviewerOnly(injector);
+      const run = await injector
+        .get(PayrollRunsProvider)
+        .getPayrollRunByMonth(ownerId, parseYearMonth(month));
+      if (!run) {
+        return [];
+      }
+      return injector.get(PayrollRunsProvider).filesByRunLoader(ownerId).load(run.id);
+    },
+    payrollAudit: async (_, { fromMonth, toMonth }, { injector }): Promise<PayrollAuditProto> => {
+      const { ownerId } = await reviewerOnly(injector);
+      const from = parseYearMonth(fromMonth, 'fromMonth');
+      const to = parseYearMonth(toMonth, 'toMonth');
+      const months = monthRange(from, to);
+      if (months.length === 0 || months.length > 60) {
+        throw new GraphQLError('The audit range must be 1 to 60 months', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+      const runs = injector.get(PayrollRunsProvider);
+      const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
+      const facts = injector.get(EmployeeFactsProvider);
+      const inputs = injector.get(MonthInputsProvider);
+      const calculation = injector.get(PayrollCalculationProvider);
+
+      const history: AuditHistoryEntry[] = [];
+      const checkedMonths: string[] = [];
+      const seenWorkers = new Set<string>();
+      for (const month of months) {
+        const run = await runs.getPayrollRunByMonth(ownerId, month);
+        if (!run || run.status !== 'FINALIZED') {
+          continue;
+        }
+        checkedMonths.push(month);
+        const rows = await runs.payslipsByRunLoader(ownerId).load(run.id);
+        for (const row of rows) {
+          const worker = await workers.load(row.employee_id);
+          if (!worker) {
+            continue;
+          }
+          const [terms, funds, taxProfiles, workerInputs] = await Promise.all([
+            facts.termsByWorkerLoader(ownerId).load(worker.business_id),
+            facts.fundAccountsByWorkerLoader(ownerId).load(worker.business_id),
+            facts.taxProfilesByWorkerLoader(ownerId).load(worker.business_id),
+            inputs.inputsByWorkerLoader(ownerId).load(worker.business_id),
+          ]);
+          const built = buildEngineWorkerMonth({
+            month,
+            worker,
+            terms,
+            funds,
+            taxProfiles,
+            inputs: workerInputs.find(input => input.month === month) ?? null,
+          });
+          if (!built.ok) {
+            continue;
+          }
+          // the first month of a worker starts from the history before it; later months continue
+          // from the audit's own recalculation
+          let ytdBefore = emptyYtdState(Number(month.slice(0, 4)));
+          if (!seenWorkers.has(worker.business_id)) {
+            seenWorkers.add(worker.business_id);
+            const states = await calculation.ytdStates(
+              ownerId,
+              [worker.business_id],
+              month,
+              new Map([[worker.business_id, built.workerMonth]]),
+            );
+            ytdBefore = states.get(worker.business_id) ?? ytdBefore;
+          }
+          history.push({ worker: built.workerMonth, payslip: payslipOfRow(row), ytdBefore });
+        }
+      }
+      const findings = history.length ? auditHistory(history) : [];
+      return {
+        ownerId,
+        fromMonth: from,
+        toMonth: to,
+        rulesVersion: PAYROLL_RULES_VERSION,
+        checkedMonths,
+        findings: findings.map((finding, index) => ({
+          ...finding,
+          id: `${finding.workerId}:${finding.month}:${finding.code}:${index}`,
+        })),
+      };
+    },
+    payrollForm: async (_, { workerId, form, year, month }, { injector }) => {
+      const access = injector.get(PayrollAccessProvider);
+      const caller = await access.getCaller();
+      const ownerId = caller.businessId;
+      if (month != null && (month < 1 || month > 12)) {
+        throw new GraphQLError('month must be 1 to 12', { extensions: { code: 'BAD_USER_INPUT' } });
+      }
+      const worker =
+        workerId && !EMPLOYER_FORMS.has(form)
+          ? ((await injector
+              .get(PayrollWorkersProvider)
+              .workerByIdLoader(ownerId)
+              .load(workerId)) ?? null)
+          : null;
+      if (workerId && !EMPLOYER_FORMS.has(form) && !worker) {
+        throw new GraphQLError(`Worker ${workerId} not found`, {
+          extensions: { code: 'NOT_FOUND' },
+        });
+      }
+      assertCanDownloadForm({ caller, form, worker });
+
+      const runs = injector.get(PayrollRunsProvider);
+      const employer = await injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId);
+      const finalizedOfWorker = async (w: WorkerRow) =>
+        (await runs.finalizedPayslipsByWorkerLoader(ownerId).load(w.business_id)).filter(row =>
+          row.month.startsWith(`${year}-`),
+        );
+      const needMonth = () => {
+        if (month == null) {
+          throw new GraphQLError(`${form} needs a month`, {
+            extensions: { code: 'BAD_USER_INPUT' },
+          });
+        }
+        return toYearMonth(year, month);
+      };
+      const jobPercentageIn = async (w: WorkerRow, target: YearMonth) => {
+        const terms = await injector
+          .get(EmployeeFactsProvider)
+          .termsByWorkerLoader(ownerId)
+          .load(w.business_id);
+        const term = pickEffective(terms, target);
+        return term ? Number(term.job_percentage) : null;
+      };
+
+      let request: PayrollFormRequest;
+      switch (form) {
+        case 'PAYSLIP': {
+          const target = needMonth();
+          const row = (await finalizedOfWorker(worker!)).find(r => r.month === target);
+          let payslip: PayslipResult | null = row ? payslipOfRow(row) : null;
+          if (!payslip && canReviewPayroll(caller)) {
+            // a reviewer may print the payslip of a run that is not finalized yet
+            const run = await runs.getPayrollRunByMonth(ownerId, target);
+            const draft = run
+              ? (await runs.payslipsByRunLoader(ownerId).load(run.id)).find(
+                  r => r.employee_id === worker!.business_id,
+                )
+              : undefined;
+            payslip = draft ? payslipOfRow(draft) : null;
+          }
+          if (!payslip) {
+            throw new GraphQLError(`No payslip for ${target}`, {
+              extensions: { code: 'NOT_FOUND' },
+            });
+          }
+          request = {
+            form,
+            employer,
+            worker: formWorker(worker!, await jobPercentageIn(worker!, target)),
+            payslip,
+            funds: await payrollFunds(injector),
+          };
+          break;
+        }
+        case 'FORM_101': {
+          const profiles = await injector
+            .get(EmployeeFactsProvider)
+            .taxProfilesByWorkerLoader(ownerId)
+            .load(worker!.business_id);
+          const profile = profiles.find(p => p.tax_year === year) ?? null;
+          request = {
+            form,
+            employer,
+            worker: formWorker(worker!),
+            year,
+            taxProfile: toEngineTaxProfile(profile),
+          };
+          break;
+        }
+        case 'FORM_106': {
+          const rows = await finalizedOfWorker(worker!);
+          request = {
+            form,
+            employer,
+            worker: formWorker(worker!),
+            year,
+            payslips: rows.map(row => payslipOfRow(row)).reverse(),
+          };
+          break;
+        }
+        case 'FORM_102': {
+          const target = needMonth();
+          const run = await requireRun(injector, ownerId, target);
+          const payslips = (await runs.payslipsByRunLoader(ownerId).load(run.id)).map(row =>
+            payslipOfRow(row),
+          );
+          request = { form, employer, month: target, payslips };
+          break;
+        }
+        case 'FORM_126': {
+          request = { form, employer, year, workers: await yearWorkers(injector, ownerId, year) };
+          break;
+        }
+        default:
+          throw new GraphQLError(`Unknown form ${String(form)}`, {
+            extensions: { code: 'BAD_USER_INPUT' },
+          });
+      }
+
+      const content = await renderPayrollForm(request);
+      return {
+        id: `${form}:${workerId ?? ownerId}:${year}:${month ?? ''}`,
+        fileName: formFileName(form, [
+          EMPLOYER_FORMS.has(form) ? null : (worker?.national_id ?? null),
+          year,
+          month ?? null,
+        ]),
+        mimeType: 'application/pdf',
+        encodedContent: Buffer.from(content).toString('base64'),
+      };
+    },
+    payrollForm126File: async (_, { year }, { injector }) => {
+      const { ownerId } = await reviewerOnly(injector);
+      const employer = await injector.get(PayrollEmployerSettingsProvider).getEmployer(ownerId);
+      const file = await form126File({
+        employer,
+        year,
+        workers: await yearWorkers(injector, ownerId, year),
+      });
+      return {
+        id: `FORM_126_FILE:${ownerId}:${year}`,
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        encodedContent: Buffer.from(file.content).toString('base64'),
+      };
+    },
+    payrollEmployerSettings: async (_, __, { injector }) => {
+      const { ownerId } = await reviewerOnly(injector);
+      return injector.get(PayrollEmployerSettingsProvider).getSettings(ownerId);
+    },
+  },
+  Mutation: {
+    setPayrollMonthInputs: async (_, { workerId, month, input }, { injector }) => {
+      const { ownerId, caller } = await ownerOnly(injector);
+      const target = parseYearMonth(month);
+      await requireWorker(injector, workerId);
+      const run = await injector.get(PayrollRunsProvider).getPayrollRunByMonth(ownerId, target);
+      if (run?.status === 'FINALIZED') {
+        throw new GraphQLError(`The payroll of ${target} is already finalized`, {
+          extensions: { code: 'PAYROLL_MONTH_FINALIZED' },
+        });
+      }
+      return injector.get(MonthInputsProvider).upsertMonthInputs({
+        ownerId,
+        workerId,
+        month: target,
+        userId: caller.userId,
+        workDays: input.workDays ?? null,
+        workHours: input.workHours ?? null,
+        vacationDays: input.vacationDays ?? 0,
+        sickDays: input.sickDays ?? 0,
+        reserveDays: input.reserveDays ?? 0,
+        payItems: JSON.stringify(
+          (input.payItems ?? []).map(item => ({
+            code: item.code,
+            label: item.label ?? null,
+            amount: item.amount,
+            pensionable: item.pensionable ?? false,
+            taxable: item.taxable ?? true,
+          })),
+        ),
+        benefitValues: JSON.stringify(
+          (input.benefitValues ?? []).map(item => ({
+            code: item.code,
+            label: item.label ?? null,
+            value: item.value,
+          })),
+        ),
+        otherEmployerSalary: input.otherEmployerSalary ?? null,
+        otherEmployerTax: input.otherEmployerTax ?? null,
+        reserveDutyPay: input.reserveDutyPay ?? null,
+        ownerNote: blankToNull(input.ownerNote),
+      });
+    },
+    approveMonthInputs: async (_, { month, workerIds }, { injector }) => {
+      const { ownerId, caller } = await ownerOnly(injector);
+      return injector
+        .get(MonthInputsProvider)
+        .approveMonthInputs(ownerId, parseYearMonth(month), workerIds ?? null, caller.userId);
+    },
+    createPayrollRun: async (_, { month }, { injector }) => {
+      const { ownerId, caller } = await ownerOnly(injector);
+      const target = parseYearMonth(month);
+      const calculation = await injector
+        .get(PayrollCalculationProvider)
+        .calculateMonth(ownerId, target);
+      return injector.get(PayrollRunsProvider).storeDraftRun({
+        ownerId,
+        month: target,
+        userId: caller.userId,
+        rulesVersion: calculation.rulesVersion,
+        totals: { totals: { ...calculation.totals }, skippedWorkers: calculation.skipped },
+        payslips: calculation.payslips,
+      });
+    },
+    submitPayrollRunForReview: async (_, { month }, { injector }) => {
+      const { ownerId, caller } = await ownerOnly(injector);
+      return injector
+        .get(PayrollRunsProvider)
+        .transitionRun({ ownerId, month: parseYearMonth(month), caller, to: 'IN_REVIEW' });
+    },
+    commentOnPayrollRun: async (_, { month, text, workerId }, { injector }) => {
+      const { ownerId, caller } = await reviewerOnly(injector);
+      const body = text.trim();
+      if (!body || body.length > 5000) {
+        throw new GraphQLError('A comment must have 1 to 5000 characters', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
+      if (workerId) {
+        await requireWorker(injector, workerId);
+      }
+      return injector.get(PayrollRunsProvider).addComment(ownerId, parseYearMonth(month), {
+        id: randomUUID(),
+        authorUserId: caller.userId,
+        authorRole: caller.roleId,
+        workerId: workerId ?? null,
+        text: body,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    approvePayrollRun: async (_, { month }, { injector }) => {
+      const { ownerId, caller } = await reviewerOnly(injector);
+      return injector
+        .get(PayrollRunsProvider)
+        .transitionRun({ ownerId, month: parseYearMonth(month), caller, to: 'APPROVED' });
+    },
+    finalizePayrollRun: async (_, { month, chargeId }, { injector }) => {
+      const { ownerId, caller } = await ownerOnly(injector);
+      const target = parseYearMonth(month);
+      const charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId);
+      if (!charge || charge.owner_id !== ownerId) {
+        throw new GraphQLError(`Charge ${chargeId} not found`, {
+          extensions: { code: 'NOT_FOUND' },
+        });
+      }
+      // Reads run before the transaction opens; the transaction re-reads the run under a lock.
+      const run = await requireRun(injector, ownerId, target);
+      const preRead = await injector
+        .get(PayrollRunsProvider)
+        .payslipsByRunLoader(ownerId)
+        .load(run.id);
+      const contexts = await finalizeContexts(
+        injector,
+        ownerId,
+        target,
+        chargeId,
+        preRead.map(row => row.employee_id),
+      );
+      const finalized = await injector.get(PayrollRunsProvider).finalizeRun({
+        ownerId,
+        month: target,
+        chargeId,
+        caller,
+        buildSalaryRecords: (_run, payslips) =>
+          payslips.map(row => {
+            const context = contexts.get(row.employee_id);
+            if (!context) {
+              throw new GraphQLError('The payroll run changed while finalizing; try again', {
+                extensions: { code: 'PAYROLL_RUN_CHANGED' },
+              });
+            }
+            return payslipToSalaryRecord(payslipOfRow(row), context);
+          }),
+      });
+      injector.get(SalariesProvider).clearCache();
+      await degradeChargesAccountantApproval(injector, [chargeId]);
+      // The run is final whatever happens to its files: they can be produced again on demand.
+      try {
+        await generateRunFiles(injector, { ownerId, run: finalized, userId: caller.userId });
+      } catch (error) {
+        console.error(`Generating the payroll files of ${target} failed`, error);
+      }
+      return finalized;
+    },
+    generatePayrollRunFiles: async (_, { month, paymentDate }, { injector }) => {
+      const { ownerId, caller } = await ownerOnly(injector);
+      const target = parseYearMonth(month);
+      const run = await requireRun(injector, ownerId, target);
+      if (run.status !== 'APPROVED' && run.status !== 'FINALIZED') {
+        throw new GraphQLError(
+          `The payroll of ${target} must be approved before its files are produced`,
+          {
+            extensions: { code: 'PAYROLL_RUN_NOT_APPROVED' },
+          },
+        );
+      }
+      return generateRunFiles(injector, {
+        ownerId,
+        run,
+        userId: caller.userId,
+        paymentDate: paymentDate ?? null,
+      });
+    },
+    updatePayrollEmployerSettings: async (_, { input }, { injector }) => {
+      const { ownerId, caller } = await ownerOnly(injector);
+      const digits = (value: string | null | undefined) => {
+        const trimmed = value?.replace(/[\s-]/g, '') ?? '';
+        return trimmed || null;
+      };
+      return injector.get(PayrollEmployerSettingsProvider).upsertSettings({
+        ownerId,
+        userId: caller.userId,
+        deductionFileNumber: digits(input.deductionFileNumber),
+        nationalInsuranceFileNumber: digits(input.nationalInsuranceFileNumber),
+        masavInstitutionCode: digits(input.masavInstitutionCode),
+        masavSenderCode: digits(input.masavSenderCode),
+        contactFirstName: blankToNull(input.contactFirstName),
+        contactLastName: blankToNull(input.contactLastName),
+        contactPhone: blankToNull(input.contactPhone),
+        contactMobile: blankToNull(input.contactMobile),
+        contactEmail: blankToNull(input.contactEmail),
+        bankNumber: input.bankNumber ?? null,
+        branchNumber: input.branchNumber ?? null,
+        accountNumber: digits(input.accountNumber),
+      });
+    },
+  },
+  PayrollRun: {
+    status: run => run.status as never,
+    rulesVersion: run => run.rules_version,
+    totals: run => {
+      const totals = storedTotals(run).totals as Partial<PayrollTotalsProto>;
+      return {
+        workerCount: 0,
+        gross: 0,
+        net: 0,
+        netToPay: 0,
+        employerCost: 0,
+        incomeTax: 0,
+        nationalInsuranceEmployee: 0,
+        nationalInsuranceEmployer: 0,
+        healthInsurance: 0,
+        pensionEmployee: 0,
+        pensionEmployer: 0,
+        severance: 0,
+        trainingFundEmployee: 0,
+        trainingFundEmployer: 0,
+        form102: null,
+        ...totals,
+      };
+    },
+    payslips: (run, _, { injector }) => runPayslips(injector, run),
+    skippedWorkers: run => storedTotals(run).skippedWorkers,
+    comments: run => jsonArray(run.comments),
+    previousMonthDiff: async (run, _, { injector }) => {
+      const current = (await runPayslips(injector, run)).map(payslip => payslip.result);
+      const previous = await injector
+        .get(PayrollCalculationProvider)
+        .finalizedPayslipsOfMonth(run.owner_id, previousMonth(run.month as YearMonth));
+      return diffAgainstPrevious(current, previous);
+    },
+    charge: async (run, _, { injector }) =>
+      run.charge_id
+        ? ((await injector.get(ChargesProvider).getChargeByIdLoader.load(run.charge_id)) ?? null)
+        : null,
+    files: (run, _, { injector }) =>
+      injector.get(PayrollRunsProvider).filesByRunLoader(run.owner_id).load(run.id),
+    createdAt: run => run.created_at,
+    approvedAt: run => run.approved_at,
+    finalizedAt: run => run.finalized_at,
+  },
+  PayrollRunComment: {
+    createdAt: comment => new Date(comment.createdAt),
+  },
+  PayrollPreview: {
+    id: preview => `payroll-preview:${preview.ownerId}:${preview.month}`,
+  },
+  Payslip: {
+    workerId: payslip => payslip.result.workerId,
+    worker: (payslip, _, { injector }) => requireWorker(injector, payslip.result.workerId),
+    month: payslip => payslip.result.month,
+    gross: payslip => payslip.result.gross,
+    taxableIncome: payslip => payslip.result.taxableIncome,
+    insurableIncome: payslip => payslip.result.insurableIncome,
+    net: payslip => payslip.result.net,
+    netToPay: payslip => payslip.result.netToPay,
+    reimbursements: payslip => payslip.result.reimbursements,
+    voluntaryDeductions: payslip => payslip.result.voluntaryDeductions,
+    employerCost: payslip => payslip.result.employerCost,
+    earnings: payslip => payslip.result.earnings ?? [],
+    benefits: payslip => payslip.result.benefits ?? [],
+    deductions: payslip => payslip.result.deductions ?? [],
+    employerContributions: payslip => payslip.result.employerContributions ?? [],
+    incomeTax: payslip => payslip.result.incomeTax,
+    nationalInsuranceEmployee: payslip => payslip.result.nationalInsuranceEmployee,
+    healthInsurance: payslip => payslip.result.healthInsurance,
+    nationalInsuranceEmployer: payslip => payslip.result.nationalInsuranceEmployer,
+    pensionEmployee: payslip => payslip.result.pensionEmployee,
+    pensionEmployer: payslip => payslip.result.pensionEmployer,
+    severance: payslip => payslip.result.severance,
+    trainingFundEmployee: payslip => payslip.result.trainingFundEmployee,
+    trainingFundEmployer: payslip => payslip.result.trainingFundEmployer,
+    imputedIncome: payslip => payslip.result.imputedIncome,
+    creditPoints: payslip => payslip.result.creditPoints,
+    pensionFundId: payslip => payslip.result.pensionFundId,
+    trainingFundId: payslip => payslip.result.trainingFundId,
+    vacationBalance: payslip => payslip.result.vacationBalance,
+    sickBalance: payslip => payslip.result.sickBalance,
+    warnings: payslip => payslip.result.warnings ?? [],
+    ytd: payslip => payslip.result.ytd,
+  },
+  PayslipYtd: {
+    months: ytd => ytd.payslips,
+    nationalInsuranceEmployee: ytd => ytd.nationalInsurance,
+    healthInsurance: ytd => ytd.health,
+  },
+  PayrollEmployerSettings: {
+    id: settings => `payroll-employer-settings:${settings.owner_id}`,
+    deductionFileNumber: settings => settings.deduction_file_number,
+    nationalInsuranceFileNumber: settings => settings.national_insurance_file_number,
+    masavInstitutionCode: settings => settings.masav_institution_code,
+    masavSenderCode: settings => settings.masav_sender_code,
+    contactFirstName: settings => settings.contact_first_name,
+    contactLastName: settings => settings.contact_last_name,
+    contactPhone: settings => settings.contact_phone,
+    contactMobile: settings => settings.contact_mobile,
+    contactEmail: settings => settings.contact_email,
+    bankNumber: settings => settings.bank_number,
+    branchNumber: settings => settings.branch_number,
+    accountNumber: settings => settings.account_number,
+  },
+  PayrollRunFileSkipped: {
+    kind: skipped => skipped.kind as never,
+  },
+  PayrollSkippedWorker: {
+    worker: (skipped, _, { injector }) => requireWorker(injector, skipped.workerId),
+  },
+  PayrollWorkerDiff: {
+    worker: (diff, _, { injector }) => requireWorker(injector, diff.workerId),
+  },
+  PayrollMonthInputs: {
+    workerId: row => row.employee_id,
+    worker: (row, _, { injector }) => requireWorker(injector, row.employee_id),
+    status: row => row.status as never,
+    workDays: row => numberOrNull(row.work_days),
+    workHours: row => numberOrNull(row.work_hours),
+    vacationDays: row => Number(row.vacation_days),
+    sickDays: row => Number(row.sick_days),
+    reserveDays: row => Number(row.reserve_days),
+    payItems: row => jsonArray(row.pay_items),
+    benefitValues: row => jsonArray(row.benefit_values),
+    otherEmployerSalary: row => numberOrNull(row.other_employer_salary),
+    otherEmployerTax: row => numberOrNull(row.other_employer_tax),
+    reserveDutyPay: row => numberOrNull(row.reserve_duty_pay),
+    employeeNote: row => row.employee_note,
+    ownerNote: async (row, _, { injector }) => {
+      const caller = await injector.get(PayrollAccessProvider).getCaller();
+      return canReviewPayroll(caller) ? row.owner_note : null;
+    },
+    submittedAt: row => row.submitted_at,
+    approvedAt: row => row.approved_at,
+  },
+  PayrollRunFile: {
+    kind: file => file.kind as never,
+    fileName: file => file.file_name,
+    mimeType: file => file.mime_type,
+    fundId: file => file.fund_id,
+    documentId: file => file.document_id,
+    encodedContent: file => (file.content ? Buffer.from(file.content).toString('base64') : null),
+    createdAt: file => file.created_at,
+  },
+  PayrollAudit: {
+    id: audit => `payroll-audit:${audit.ownerId}:${audit.fromMonth}:${audit.toMonth}`,
+  },
+  PayrollAuditFinding: {
+    worker: (finding, _, { injector }) => requireWorker(injector, finding.workerId),
+  },
+  PayrollReconciliationLine: {
+    counterparty: async (line, _, { injector }) =>
+      line.counterpartyId
+        ? ((await injector
+            .get(FinancialEntitiesProvider)
+            .getFinancialEntityByIdLoader.load(line.counterpartyId)) ?? null)
+        : null,
+  },
+  SalaryCharge: {
+    payrollRun: async (charge, _, { injector }) => {
+      const caller = await injector.get(PayrollAccessProvider).getCaller();
+      if (!canReviewPayroll(caller)) {
+        return null;
+      }
+      return injector.get(PayrollRunsProvider).runByChargeIdLoader(charge.owner_id).load(charge.id);
+    },
+    payrollReconciliation: async (charge, _, { injector }) => {
+      const caller = await injector.get(PayrollAccessProvider).getCaller();
+      if (!canReviewPayroll(caller)) {
+        throw forbidden('Only the business owner or its accountant can see payroll');
+      }
+      const [salaryRows, transactions, adminContext] = await Promise.all([
+        injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader.load(charge.id),
+        injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(charge.id),
+        injector.get(AdminContextProvider).getVerifiedAdminContext(),
+      ]);
+      return reconcileSalaryCharge({
+        salaryRows,
+        transactions,
+        socialSecurityBusinessId: adminContext.authorities.socialSecurityBusinessId ?? null,
+        taxDeductionsBusinessId: adminContext.salaries.taxDeductionsBusinessId ?? null,
+      });
+    },
+  },
+};

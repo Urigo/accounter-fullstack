@@ -229,6 +229,32 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@accounter/israeli-payroll-forms@workspace:^, @accounter/israeli-payroll-forms@workspace:packages/israeli-payroll-forms":
+  version: 0.0.0-use.local
+  resolution: "@accounter/israeli-payroll-forms@workspace:packages/israeli-payroll-forms"
+  dependencies:
+    "@pdf-lib/fontkit": "npm:1.1.1"
+    bob-the-bundler: "npm:7.0.1"
+    eslint: "npm:10.16.0"
+    pdf-lib: "npm:1.17.1"
+    tsx: "npm:4.23.15"
+    typescript: "npm:6.0.3"
+    vitest: "npm:5.1.1"
+  languageName: unknown
+  linkType: soft
+
+"@accounter/israeli-payroll@workspace:^, @accounter/israeli-payroll@workspace:packages/israeli-payroll":
+  version: 0.0.0-use.local
+  resolution: "@accounter/israeli-payroll@workspace:packages/israeli-payroll"
+  dependencies:
+    bob-the-bundler: "npm:7.0.1"
+    eslint: "npm:10.16.0"
+    tsx: "npm:4.23.15"
+    typescript: "npm:6.0.3"
+    vitest: "npm:5.1.1"
+  languageName: unknown
+  linkType: soft
+
 "@accounter/israeli-vat-scraper@workspace:packages/israeli-vat-scraper":
   version: 0.0.0-use.local
   resolution: "@accounter/israeli-vat-scraper@workspace:packages/israeli-vat-scraper"
@@ -252,7 +278,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@accounter/masav-generator@workspace:packages/masav-generator":
+"@accounter/masav-generator@workspace:^, @accounter/masav-generator@workspace:packages/masav-generator":
   version: 0.0.0-use.local
   resolution: "@accounter/masav-generator@workspace:packages/masav-generator"
   dependencies:
@@ -361,6 +387,9 @@ __metadata:
   resolution: "@accounter/server@workspace:packages/server"
   dependencies:
     "@accounter/green-invoice-graphql": "workspace:^"
+    "@accounter/israeli-payroll": "workspace:^"
+    "@accounter/israeli-payroll-forms": "workspace:^"
+    "@accounter/masav-generator": "workspace:^"
     "@accounter/opcn1214-generator": "workspace:^"
     "@accounter/pcn874-generator": "workspace:^"
     "@accounter/shaam-uniform-format-generator": "workspace:^"
@@ -7641,6 +7670,33 @@ __metadata:
     "@parcel/watcher-win32-x64":
       optional: true
   checksum: 10c0/0d6799bdf7d59a1ab5e4a79859035f387a66078586d9543eef0b9bd01c9d61cebe3b64eb96f0bd1f8bf50f07ed7266a1628604b66dc63025a3cee19be2e60d65
+  languageName: node
+  linkType: hard
+
+"@pdf-lib/fontkit@npm:1.1.1":
+  version: 1.1.1
+  resolution: "@pdf-lib/fontkit@npm:1.1.1"
+  dependencies:
+    pako: "npm:^1.0.6"
+  checksum: 10c0/cf8d07a3d895b6d62476d8e21213a896f4475f4444689aa864f7b18969df55950cccac3196c58fddc67a82df6703791bbf4074ac552a1cd4d77134877a88be4e
+  languageName: node
+  linkType: hard
+
+"@pdf-lib/standard-fonts@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "@pdf-lib/standard-fonts@npm:1.0.0"
+  dependencies:
+    pako: "npm:^1.0.6"
+  checksum: 10c0/c683adfb764cd235a8370a0c1d5a8d7e90e3499ad33cdecfb92e4d48b0d36cfd038e3a875ebd0937a5646ee1578d793ab98f9c374be360c9a05d2699c1caedf4
+  languageName: node
+  linkType: hard
+
+"@pdf-lib/upng@npm:^1.0.1":
+  version: 1.0.1
+  resolution: "@pdf-lib/upng@npm:1.0.1"
+  dependencies:
+    pako: "npm:^1.0.10"
+  checksum: 10c0/9c300c513c1089e561c0cccac01f396a24efb9b0e9c922a39248cb09dfced70c05b9facdfce11a7f22cbedb4129593630a18111b90a57ef34ea4c3df98f2ac1d
   languageName: node
   linkType: hard
 
@@ -21148,17 +21204,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"pako@npm:^1.0.10, pako@npm:^1.0.11, pako@npm:^1.0.6, pako@npm:~1.0.5":
+  version: 1.0.11
+  resolution: "pako@npm:1.0.11"
+  checksum: 10c0/86dd99d8b34c3930345b8bbeb5e1cd8a05f608eeb40967b293f72fe469d0e9c88b783a8777e4cc7dc7c91ce54c5e93d88ff4b4f060e6ff18408fd21030d9ffbe
+  languageName: node
+  linkType: hard
+
 "pako@npm:^2.1.0":
   version: 2.2.0
   resolution: "pako@npm:2.2.0"
   checksum: 10c0/e5d31de1940fdd13cc4014296b0026112483d0834bce4856ca29c8af8438d030c6416986a0f6df7d5372cae18d6dd6c57f48b24a49d6c207c0a4cc66af15c07d
-  languageName: node
-  linkType: hard
-
-"pako@npm:~1.0.5":
-  version: 1.0.11
-  resolution: "pako@npm:1.0.11"
-  checksum: 10c0/86dd99d8b34c3930345b8bbeb5e1cd8a05f608eeb40967b293f72fe469d0e9c88b783a8777e4cc7dc7c91ce54c5e93d88ff4b4f060e6ff18408fd21030d9ffbe
   languageName: node
   linkType: hard
 
@@ -21466,6 +21522,18 @@ __metadata:
     sha.js: "npm:^2.4.12"
     to-buffer: "npm:^1.2.2"
   checksum: 10c0/0de7dd4c90313f4ca6ed87dbc763dded1490409e6c784028e2b178f8e9431c826571c62ebc633a08eadafc6c327c86f22975e291ad48e42fcca081e40e1f9277
+  languageName: node
+  linkType: hard
+
+"pdf-lib@npm:1.17.1":
+  version: 1.17.1
+  resolution: "pdf-lib@npm:1.17.1"
+  dependencies:
+    "@pdf-lib/standard-fonts": "npm:^1.0.0"
+    "@pdf-lib/upng": "npm:^1.0.1"
+    pako: "npm:^1.0.11"
+    tslib: "npm:^1.11.1"
+  checksum: 10c0/a9489a402880dacd1389a3e14ff8f6139d58e3bc82f26b0fcbd0798b841aee6ccb7fcfab0992b574e57b40404ced0330a7170b3c6467363461a9df5d9daec489
   languageName: node
   linkType: hard
 
@@ -25310,6 +25378,13 @@ __metadata:
   version: 2.9.1
   resolution: "tslib@npm:2.9.1"
   checksum: 10c0/8ff46e7a4d19fa62c23483c89cf5ccc3906e742ef6e6d60bd3826b686143b300b4f6f04161cc1cf31a6b11fe70e1058ae4d4e4a108b5c68326d469684736a83c
+  languageName: node
+  linkType: hard
+
+"tslib@npm:^1.11.1":
+  version: 1.14.1
+  resolution: "tslib@npm:1.14.1"
+  checksum: 10c0/69ae09c49eea644bc5ebe1bca4fa4cc2c82b7b3e02f43b84bd891504edf66dbc6b2ec0eef31a957042de2269139e4acff911e6d186a258fb14069cd7f6febce2
   languageName: node
   linkType: hard
 

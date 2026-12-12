@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports -- type-only, for the transaction client
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -311,7 +313,8 @@ export class SalariesProvider {
     return this.allSalariesCache;
   }
 
-  public async insertSalaryRecords(params: IInsertSalaryRecordsParams) {
+  /** Pass `client` to insert inside a caller's transaction. */
+  public async insertSalaryRecords(params: IInsertSalaryRecordsParams, client?: PoolClient) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertSalaryRecords.run(
@@ -321,7 +324,7 @@ export class SalariesProvider {
           ownerId: record.ownerId || ownerId,
         })),
       },
-      this.db,
+      client ?? this.db,
     );
   }
 

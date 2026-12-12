@@ -1,0 +1,208 @@
+import {
+  AddEmployeeFundAccountDocument,
+  AddEmployeeTaxProfileDocument,
+  AddEmployeeTermsDocument,
+  CreateWorkerDocument,
+  InviteEmployeeDocument,
+  RecordPayslipConsentDocument,
+  UpdateWorkerDocument,
+  type AddEmployeeFundAccountMutationVariables,
+  type AddEmployeeTaxProfileMutationVariables,
+  type AddEmployeeTermsMutationVariables,
+  type CreateWorkerMutationVariables,
+  type InviteEmployeeMutationVariables,
+  type RecordPayslipConsentMutationVariables,
+  type UpdateWorkerMutationVariables,
+} from '../gql/graphql.js';
+import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { useApiMutation } from './use-api-mutation.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation CreateWorker($input: CreateWorkerInput!) {
+    createWorker(input: $input) {
+      id
+      name
+    }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation UpdateWorker($id: UUID!, $input: UpdateWorkerInput!) {
+    updateWorker(id: $id, input: $input) {
+      id
+      name
+    }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation AddEmployeeTerms($workerId: UUID!, $input: EmployeeTermsInput!) {
+    addEmployeeTerms(workerId: $workerId, input: $input) {
+      id
+      effectiveFrom
+    }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation AddEmployeeFundAccount($workerId: UUID!, $input: EmployeeFundAccountInput!) {
+    addEmployeeFundAccount(workerId: $workerId, input: $input) {
+      id
+      effectiveFrom
+    }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation AddEmployeeTaxProfile($workerId: UUID!, $input: EmployeeTaxProfileInput!) {
+    addEmployeeTaxProfile(workerId: $workerId, input: $input) {
+      id
+      taxYear
+      effectiveFrom
+    }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation RecordPayslipConsent(
+    $workerId: UUID!
+    $method: PayslipConsentMethod
+    $consentedAt: DateTime
+  ) {
+    recordPayslipConsent(workerId: $workerId, method: $method, consentedAt: $consentedAt) {
+      id
+      payslipConsent {
+        consentedAt
+        method
+      }
+    }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation InviteEmployee($workerId: UUID!, $email: String!) {
+    inviteEmployee(workerId: $workerId, email: $email) {
+      worker {
+        id
+        invitationPending
+        hasLogin
+      }
+      invitation {
+        id
+        email
+        expiresAt
+      }
+    }
+  }
+`;
+
+type Mutation<TVariables> = {
+  fetching: boolean;
+  /** Resolves to true when the change was saved. */
+  execute: (variables: TVariables) => Promise<boolean>;
+};
+
+const ok = (): true => true;
+
+export function useCreateWorker(): {
+  fetching: boolean;
+  createWorker: (variables: CreateWorkerMutationVariables) => Promise<string | void>;
+} {
+  const { fetching, execute } = useApiMutation({
+    document: CreateWorkerDocument,
+    dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
+    notificationId: 'createWorker',
+    loadingMessage: 'Adding worker',
+    errorMessage: 'Error adding worker',
+    select: data => data.createWorker.id,
+    successToast: { description: 'Worker added' },
+  });
+  return { fetching, createWorker: execute };
+}
+
+export function useUpdateWorker(): Mutation<UpdateWorkerMutationVariables> {
+  const { fetching, execute } = useApiMutation({
+    document: UpdateWorkerDocument,
+    notificationId: variables => `updateWorker-${variables.id}`,
+    loadingMessage: 'Saving worker',
+    errorMessage: 'Error saving worker',
+    select: ok,
+    successToast: { description: 'Worker saved' },
+  });
+  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+}
+
+export function useAddEmployeeTerms(): Mutation<AddEmployeeTermsMutationVariables> {
+  const { fetching, execute } = useApiMutation({
+    document: AddEmployeeTermsDocument,
+    notificationId: variables => `addEmployeeTerms-${variables.workerId}`,
+    loadingMessage: 'Saving employment terms',
+    errorMessage: 'Error saving employment terms',
+    select: ok,
+    successToast: (_, variables) => ({
+      description: `Terms from ${variables.input.effectiveFrom} saved`,
+    }),
+  });
+  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+}
+
+export function useAddEmployeeFundAccount(): Mutation<AddEmployeeFundAccountMutationVariables> {
+  const { fetching, execute } = useApiMutation({
+    document: AddEmployeeFundAccountDocument,
+    notificationId: variables => `addEmployeeFundAccount-${variables.workerId}`,
+    loadingMessage: 'Saving fund account',
+    errorMessage: 'Error saving fund account',
+    select: ok,
+    successToast: { description: 'Fund account saved' },
+  });
+  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+}
+
+export function useAddEmployeeTaxProfile(): Mutation<AddEmployeeTaxProfileMutationVariables> {
+  const { fetching, execute } = useApiMutation({
+    document: AddEmployeeTaxProfileDocument,
+    notificationId: variables => `addEmployeeTaxProfile-${variables.workerId}`,
+    loadingMessage: 'Saving tax profile',
+    errorMessage: 'Error saving tax profile',
+    select: ok,
+    successToast: (_, variables) => ({
+      description: `Tax profile for ${variables.input.taxYear} saved`,
+    }),
+  });
+  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+}
+
+export function useRecordPayslipConsent(): Mutation<RecordPayslipConsentMutationVariables> {
+  const { fetching, execute } = useApiMutation({
+    document: RecordPayslipConsentDocument,
+    notificationId: variables => `recordPayslipConsent-${variables.workerId}`,
+    loadingMessage: 'Recording payslip consent',
+    errorMessage: 'Error recording payslip consent',
+    select: ok,
+    successToast: (_, variables) => ({
+      description: variables.method ? 'Consent recorded' : 'Consent cleared',
+    }),
+  });
+  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+}
+
+export function useInviteEmployee(): Mutation<InviteEmployeeMutationVariables> {
+  const { fetching, execute } = useApiMutation({
+    document: InviteEmployeeDocument,
+    // Sends an invitation email: an accidental double click must not send two.
+    dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
+    notificationId: variables => `inviteEmployee-${variables.workerId}`,
+    loadingMessage: 'Sending invitation',
+    errorMessage: 'Error inviting employee',
+    select: ok,
+    successToast: (_, variables) => ({ description: `Invitation sent to ${variables.email}` }),
+  });
+  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+}

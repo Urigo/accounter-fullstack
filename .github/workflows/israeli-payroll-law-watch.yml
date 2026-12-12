@@ -1,0 +1,86 @@
+name: Israeli payroll law watch
+
+# Weekly: re-reads the official sources behind @accounter/israeli-payroll (Bituach Leumi circulars
+# and rate pages, the Tax Authority booklet, Kol Zchut) and opens or updates an issue when a value
+# the rules rely on is gone, a watched document changed, or next year's publication appeared.
+
+on:
+  schedule:
+    - cron: '17 6 * * 0'
+  workflow_dispatch:
+    inputs:
+      acknowledge:
+        description: 'Accept the current documents as reviewed (refreshes the stored hashes)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: israeli-payroll-law-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Check sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      # The hashes of watched documents live in the Actions cache, not in the repo.
+      - name: Restore snapshot
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/israeli-payroll/law-watch.snapshot.json
+          key: israeli-payroll-law-watch-${{ github.run_id }}
+          restore-keys: israeli-payroll-law-watch-
+
+      - name: Run law watch
+        id: watch
+        env:
+          ACKNOWLEDGE: ${{ inputs.acknowledge && '--update' || '' }}
+        run: |
+          set +e
+          yarn workspace @accounter/israeli-payroll law-watch --report "$RUNNER_TEMP/law-watch.md" $ACKNOWLEDGE
+          code=$?
+          echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          exit 0
+
+      - name: Save snapshot
+        if: always() && hashFiles('packages/israeli-payroll/law-watch.snapshot.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/israeli-payroll/law-watch.snapshot.json
+          key: israeli-payroll-law-watch-${{ github.run_id }}
+
+      - name: Open or update the issue
+        if: steps.watch.outputs.exit-code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="Israeli payroll law watch: sources changed"
+          gh label create law-watch --color D93F0B --description "Payroll law sources changed" 2>/dev/null || true
+          number=$(gh issue list --label law-watch --state open --json number --jq '.[0].number')
+          body="$RUNNER_TEMP/law-watch.md"
+          echo "" >> "$body"
+          echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> "$body"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+          else
+            gh issue create --title "$title" --label law-watch --body-file "$body"
+          fi
