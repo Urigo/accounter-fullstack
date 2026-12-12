@@ -1,4 +1,11 @@
 import { useEffect, useState, type ReactElement } from 'react';
+import { buildChargeUrl } from '../lib/accounter-link.js';
+import {
+  changeKindCounts,
+  describeValueDateRestatement,
+  needsLedgerAttention,
+  swiftStatusChange,
+} from '../lib/change-kinds.js';
 import type { AccountStep, ChangedTransaction, MonthStep, TaskState } from '../lib/ws.js';
 import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
@@ -8,7 +15,10 @@ type Props = {
   state: TaskState;
   onNavigateAccounts?: () => void;
   onNavigateSettings?: () => void;
-  /** The Accounter web app's address, for links that create a missing account there. */
+  /**
+   * The Accounter web app's address, for links that create a missing account there and that open
+   * the charge of a new or changed transaction.
+   */
   accounterWebUrl?: string;
   /** Runs this one source again, e.g. after creating the accounts it was missing. */
   onRerun?: () => void;
@@ -414,6 +424,45 @@ function RestatementsReview({
   );
 }
 
+/**
+ * A link to the charge a scraped row is in, opened in a new tab. Plain text when there is no
+ * charge (a SWIFT message, a security's reference data) or no usable Accounter address.
+ */
+function ChargeLink({
+  chargeId,
+  accounterWebUrl,
+  children,
+}: {
+  chargeId: string | null | undefined;
+  accounterWebUrl: string | undefined;
+  children: ReactElement | string;
+}) {
+  const href = chargeId && accounterWebUrl ? buildChargeUrl(accounterWebUrl, chargeId) : null;
+  if (!href) return <>{children}</>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open the charge in Accounter"
+      style={{ color: '#1d4ed8' }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** How many changed rows are of each kind, so a long list reads at a glance. */
+function ChangeKindSummary({ rows }: { rows: ChangedTransaction[] }) {
+  const counts = changeKindCounts(rows);
+  const parts = [
+    counts.valueDate > 0 ? `${counts.valueDate} value date` : null,
+    counts.transferStatus > 0 ? `${counts.transferStatus} transfer status` : null,
+    counts.other > 0 ? `${counts.other} other` : null,
+  ].filter(Boolean);
+  return <div style={{ color: '#6b7280', marginBottom: 6 }}>{parts.join(' · ')}</div>;
+}
+
 function DetailsGroup({
   title,
   count,
@@ -453,6 +502,13 @@ function DetailsGroup({
       {open && children}
     </div>
   );
+}
+
+/** A task's run time, to the second: "42s", "3m 05s". */
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
 }
 
 export function TaskRow({
@@ -510,6 +566,7 @@ export function TaskRow({
               {(state.changedTransactions?.length ?? 0) > 0 && (
                 <> / {state.changedTransactions!.length} changed</>
               )}
+              {state.durationMs != null && <> · {formatDuration(state.durationMs)}</>}
             </span>
             {((state.insertedTransactions?.length ?? 0) > 0 ||
               (state.changedTransactions?.length ?? 0) > 0) && (
@@ -657,7 +714,8 @@ export function TaskRow({
                     <th style={{ padding: '2px 8px 2px 0' }}>Date</th>
                     <th style={{ padding: '2px 8px 2px 0' }}>Description</th>
                     <th style={{ padding: '2px 8px 2px 0' }}>Amount</th>
-                    <th style={{ padding: '2px 0' }}>Account</th>
+                    <th style={{ padding: '2px 8px 2px 0' }}>Account</th>
+                    <th style={{ padding: '2px 0' }}>Charge</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -670,11 +728,42 @@ export function TaskRow({
                       <td style={{ padding: '2px 8px 2px 0', fontVariantNumeric: 'tabular-nums' }}>
                         {t.amount ?? '—'}
                       </td>
-                      <td style={{ padding: '2px 0', color: '#6b7280' }}>{t.account ?? '—'}</td>
+                      <td style={{ padding: '2px 8px 2px 0', color: '#6b7280' }}>
+                        {t.account ?? '—'}
+                      </td>
+                      <td style={{ padding: '2px 0', color: '#6b7280' }}>
+                        <ChargeLink chargeId={t.chargeId} accounterWebUrl={accounterWebUrl}>
+                          {t.chargeId && accounterWebUrl ? 'Open' : '—'}
+                        </ChargeLink>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </DetailsGroup>
+          )}
+
+          {(state.changedTransactions ?? []).some(needsLedgerAttention) && (
+            // A restated value date can leave a built or locked ledger wrong: these come first, open.
+            <DetailsGroup
+              title="Value dates restated after the ledger"
+              count={state.changedTransactions!.filter(needsLedgerAttention).length}
+              color="#b91c1c"
+              defaultOpen
+            >
+              {state.changedTransactions!.filter(needsLedgerAttention).map(ct => (
+                <div
+                  key={ct.id}
+                  style={{ ...CHANGED_CARD_STYLE, background: '#fef2f2', borderColor: '#fecaca' }}
+                >
+                  <div style={{ marginBottom: 2 }}>{describeValueDateRestatement(ct)}</div>
+                  <div style={{ color: '#6b7280', fontFamily: 'monospace' }}>
+                    <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
+                      {ct.id}
+                    </ChargeLink>
+                  </div>
+                </div>
+              ))}
             </DetailsGroup>
           )}
 
@@ -686,14 +775,31 @@ export function TaskRow({
               color="#b45309"
               defaultOpen={false}
             >
-              {state.changedTransactions!.map(ct => (
-                <div key={ct.id} style={CHANGED_CARD_STYLE}>
-                  <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
-                    {ct.id}
+              <ChangeKindSummary rows={state.changedTransactions!} />
+              {state.changedTransactions!.map(ct => {
+                const status = swiftStatusChange(ct);
+                return (
+                  <div key={ct.id} style={CHANGED_CARD_STYLE}>
+                    <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
+                      <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
+                        {ct.id}
+                      </ChargeLink>
+                    </div>
+                    {status && (
+                      <div
+                        style={{
+                          marginBottom: 4,
+                          color: status.cancelled ? '#b91c1c' : undefined,
+                          fontWeight: status.cancelled ? 600 : undefined,
+                        }}
+                      >
+                        Transfer: {status.from} → {status.to}
+                      </div>
+                    )}
+                    <ChangedFieldsTable fields={ct.changedFields} />
                   </div>
-                  <ChangedFieldsTable fields={ct.changedFields} />
-                </div>
-              ))}
+                );
+              })}
             </DetailsGroup>
           )}
         </div>

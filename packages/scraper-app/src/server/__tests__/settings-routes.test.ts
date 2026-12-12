@@ -31,7 +31,7 @@ describe('GET /api/vault/settings', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({
       showBrowser: false,
-      concurrentScraping: false,
+      concurrentScraping: true,
     });
     expect(res.json()).not.toHaveProperty('fetchBankOfIsraelRates');
   });
@@ -83,7 +83,7 @@ describe('PUT /api/vault/settings', () => {
     const settings = res.json() as Record<string, unknown>;
     expect(settings.showBrowser).toBe(true);
     expect(settings.serverUrl).toBe('https://example.com');
-    expect(settings.concurrentScraping).toBe(false);
+    expect(settings.concurrentScraping).toBe(true);
   });
 
   it('ignores the removed fetchBankOfIsraelRates setting sent by an older UI', async () => {

@@ -8,6 +8,8 @@ export default gql`
     description: String
     amount: String
     account: String
+    " The charge the row is in, when it has one: link to it in the Accounter web app as /charges/<chargeId> "
+    chargeId: UUID
   }
 
   " A field that changed on an existing row (reserved for future upsert logic) "
@@ -17,10 +19,74 @@ export default gql`
     newValue: String
   }
 
-  " A transaction row that was updated rather than inserted (reserved for future upsert logic) "
+  " What a value date the bank restated means for the ledger of the row's charge "
+  type ValueDateRestatement {
+    " yyyy-mm-dd, as the other changed values of a scrape are strings "
+    oldValueDate: String
+    newValueDate: String
+    " the charge already has ledger records, built with the old value date "
+    ledgerBuilt: Boolean!
+    " the old or the new value date is on or before the ledger lock "
+    inLockedPeriod: Boolean!
+  }
+
+  " A value date the bank restated on a row of a charge whose ledger was already built, or that falls on or before the ledger lock. Shown on the charge until its ledger is regenerated or it is dismissed "
+  type BankValueDateRestatement {
+    id: UUID!
+    " the scraped row the bank restated "
+    sourceRowId: UUID!
+    oldValueDate: TimelessDate
+    newValueDate: TimelessDate
+    ledgerBuilt: Boolean!
+    inLockedPeriod: Boolean!
+    " when a scrape first brought the restatement "
+    detectedAt: DateTime!
+  }
+
+  " Where a foreign (SWIFT) transfer stands at the bank "
+  enum SwiftTransferState {
+    PENDING
+    AWAITING_FOREIGN_BANK
+    DONE
+    CANCELLED
+    UNKNOWN
+  }
+
+  " The bank's status of the foreign (SWIFT) transfer a transaction came from "
+  type SwiftTransferStatus {
+    state: SwiftTransferState!
+    " the bank's own status code (0W pending, 0B awaiting the foreign bank, 0Y done, 1C cancelled by the sender) "
+    code: String
+    " the bank's own description of the status, in Hebrew "
+    description: String
+  }
+
+  extend interface Transaction {
+    " the bank's status of the foreign (SWIFT) transfer this transaction came from, such as a transfer's fee; null for any other transaction "
+    swiftStatus: SwiftTransferStatus
+  }
+
+  extend type CommonTransaction {
+    swiftStatus: SwiftTransferStatus
+  }
+
+  extend type ConversionTransaction {
+    swiftStatus: SwiftTransferStatus
+  }
+
+  extend type ChargeMetadata {
+    " value dates the bank restated after the charge's ledger was built or that fall in the locked period, until the ledger is regenerated or they are dismissed "
+    bankValueDateRestatements: [BankValueDateRestatement!]!
+  }
+
+  " A stored row the bank sent again with different values "
   type ChangedTransaction {
     id: ID!
     changedFields: [ChangedField!]!
+    " set when the bank restated the row's value date and the row is in a charge: whether that charge's ledger is built or locked "
+    valueDateRestatement: ValueDateRestatement
+    " The charge the row is in, when it has one: link to it in the Accounter web app as /charges/<chargeId> "
+    chargeId: UUID
   }
 
   " Result of a scraper upload mutation "
@@ -1102,6 +1168,10 @@ export default gql`
   # ── Mutations ────────────────────────────────────────────────────────────────
 
   extend type Mutation {
+    " Hide a bank value-date restatement from its charge, once reviewed. Returns false when it was already dismissed or does not exist "
+    dismissBankValueDateRestatement(id: UUID!): Boolean!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
     uploadPoalimIlsTransactions(transactions: [PoalimIlsTransactionInput!]!): ScraperUploadResult!
       @requiresRole(role: "scraper")
 

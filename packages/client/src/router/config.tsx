@@ -89,6 +89,12 @@ const AdminDashboardScreen = lazyScreen(() =>
   })),
 );
 
+const AgentFeedbackScreen = lazyScreen(() =>
+  import('../components/screens/admin/agent-feedback.js').then(m => ({
+    default: m.AgentFeedbackScreen,
+  })),
+);
+
 // Business Trips
 const BusinessTrips = lazyScreen(() =>
   import('../components/business-trips/index.js').then(m => ({ default: m.BusinessTrips })),
@@ -928,6 +934,11 @@ export const routes: RouteObject[] = [
                 path: 'admin',
                 element: withSuspense(AdminDashboardScreen, <TableSkeleton />),
                 handle: { title: 'Super Admin', breadcrumb: 'Super Admin' },
+              },
+              {
+                path: 'admin/agent-feedback',
+                element: withSuspense(AgentFeedbackScreen, <TableSkeleton />),
+                handle: { title: 'Agent Feedback', breadcrumb: 'Agent Feedback' },
               },
               {
                 // The create-tenant form now opens over the dashboard; old links still land on it.

@@ -12,13 +12,13 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * - `contact_*`: the person the pension funds contact about the uniform deposit file.
  * - `bank_*`: the account the pension deposits are paid from (the uniform file names it).
  *
- * Tenant RLS follows `2026-12-16T11-00-00.payroll-tables`.
+ * Tenant RLS follows `2026-12-17T11-00-00.payroll-tables`.
  *
  * The migrator runs forward only. To roll back by hand:
  * `DROP TABLE IF EXISTS accounter_schema.payroll_employer_settings;`
  */
 export default {
-  name: '2026-12-16T12-00-00.payroll-employer-settings.sql',
+  name: '2026-12-17T12-00-00.payroll-employer-settings.sql',
   run: ({ sql }) => sql`
 create table if not exists accounter_schema.payroll_employer_settings
 (

@@ -254,9 +254,12 @@ import migration_2026_12_14T12_00_00_admin_context_on_businesses_admin from './a
 import migration_2026_12_15T10_00_00_add_poalim_security_prices_table from './actions/2026-12-15T10-00-00.add-poalim-security-prices-table.js';
 import migration_2026_12_15T11_00_00_add_poalim_security_balances_table from './actions/2026-12-15T11-00-00.add-poalim-security-balances-table.js';
 import migration_2026_12_15T14_00_00_add_email_ingestion_log from './actions/2026-12-15T14-00-00.add-email-ingestion-log.js';
-import migration_2026_12_16T10_00_00_employees_worker_kinds from './actions/2026-12-16T10-00-00.employees-worker-kinds.js';
-import migration_2026_12_16T11_00_00_payroll_tables from './actions/2026-12-16T11-00-00.payroll-tables.js';
-import migration_2026_12_16T12_00_00_payroll_employer_settings from './actions/2026-12-16T12-00-00.payroll-employer-settings.js';
+import migration_2026_12_16T09_00_00_index_scraped_row_lookups from './actions/2026-12-16T09-00-00.index-scraped-row-lookups.js';
+import migration_2026_12_16T11_00_00_add_bank_value_date_restatements from './actions/2026-12-16T11-00-00.add-bank-value-date-restatements.js';
+import migration_2026_12_16T12_00_00_index_scrape_trigger_lookups from './actions/2026-12-16T12-00-00.index-scrape-trigger-lookups.js';
+import migration_2026_12_17T10_00_00_employees_worker_kinds from './actions/2026-12-17T10-00-00.employees-worker-kinds.js';
+import migration_2026_12_17T11_00_00_payroll_tables from './actions/2026-12-17T11-00-00.payroll-tables.js';
+import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2026-12-17T12-00-00.payroll-employer-settings.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -515,9 +518,12 @@ export const MIGRATIONS = [
   migration_2026_12_15T10_00_00_add_poalim_security_prices_table,
   migration_2026_12_15T11_00_00_add_poalim_security_balances_table,
   migration_2026_12_15T14_00_00_add_email_ingestion_log,
-  migration_2026_12_16T10_00_00_employees_worker_kinds,
-  migration_2026_12_16T11_00_00_payroll_tables,
-  migration_2026_12_16T12_00_00_payroll_employer_settings,
+  migration_2026_12_16T09_00_00_index_scraped_row_lookups,
+  migration_2026_12_16T11_00_00_add_bank_value_date_restatements,
+  migration_2026_12_16T12_00_00_index_scrape_trigger_lookups,
+  migration_2026_12_17T10_00_00_employees_worker_kinds,
+  migration_2026_12_17T11_00_00_payroll_tables,
+  migration_2026_12_17T12_00_00_payroll_employer_settings,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

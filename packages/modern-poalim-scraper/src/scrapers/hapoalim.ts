@@ -242,8 +242,12 @@ const OTP_INPUT = 'input[formcontrolname="code"]';
  * retrying when the page moves on can never land on a `button.next` of the page that follows.
  */
 const OTP_SUBMIT = `:has(${OTP_INPUT}) button.next`;
-/** How long the OTP form gets to submit itself before its button is clicked. */
-const OTP_AUTO_SUBMIT_GRACE_MS = 5000;
+/**
+ * How long the OTP form gets to submit itself before Enter is pressed (and as long again before
+ * its button is clicked). Short: a late auto-submit still wins the race below, so pressing early
+ * costs nothing, while every second here is a second of the run.
+ */
+const OTP_AUTO_SUBMIT_GRACE_MS = 1500;
 
 /** Whether `promise` settles (either way) within `ms`. Clears its timer whatever happens. */
 async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
@@ -292,10 +296,14 @@ async function submitOtp(page: Page, otp: string) {
     // still retrying when the page moves on presses nothing there. A late auto-submit can win
     // while the press or the click below waits; then their rejection reaches `Promise.race`,
     // which handles it.
-    console.debug('Hapoalim OTP form did not submit itself within 5s, pressing Enter');
+    console.debug(
+      `Hapoalim OTP form did not submit itself within ${OTP_AUTO_SUBMIT_GRACE_MS}ms, pressing Enter`,
+    );
     await Promise.race([left, first(page, OTP_INPUT).press('Enter', { timeout: STEP_TIMEOUT_MS })]);
     if (!(await settlesWithin(left, OTP_AUTO_SUBMIT_GRACE_MS))) {
-      console.debug('Hapoalim OTP form still there 5s after Enter, clicking its button');
+      console.debug(
+        `Hapoalim OTP form still there ${OTP_AUTO_SUBMIT_GRACE_MS}ms after Enter, clicking its button`,
+      );
       await Promise.race([left, clickElement(page, OTP_SUBMIT).then(() => left)]);
     }
   }
@@ -439,10 +447,25 @@ export async function hapoalim(
    * failure inside `work` is never retried.
    */
   async function withMytradeSession<T>(work: (call: MytradeCall) => Promise<T>): Promise<T> {
+    const session = await openMytradeSession();
+    try {
+      return await work(session.call);
+    } finally {
+      await session.close();
+    }
+  }
+
+  /** Boots the mytrade SPA in a sibling tab and returns a `call` on its session; see above. */
+  async function openMytradeSession(): Promise<{
+    call: MytradeCall;
+    tab: Page;
+    close: () => Promise<void>;
+  }> {
     for (let attempt = 1; ; attempt++) {
       // A tab of the logged-in context, so it shares the session cookies. `openScraperTab` returns
       // it with its user-agent override sent, so the SPA's first request is not headless.
       const tradePage = await openScraperTab(page.context());
+      let booted = false;
       try {
         let mytradeSession: MytradeSession;
         try {
@@ -474,18 +497,65 @@ export async function hapoalim(
           continue;
         }
         const session = mytradeSession;
-        return await work(<TResult>(url: string, method: 'GET' | 'POST') =>
-          fetchPoalimMytradeWithinPage<TResult>(tradePage, url, session, method),
-        );
+        booted = true;
+        return {
+          tab: tradePage,
+          call: <TResult>(url: string, method: 'GET' | 'POST') =>
+            fetchPoalimMytradeWithinPage<TResult>(tradePage, url, session, method),
+          close: () => tradePage.close(),
+        };
       } finally {
-        await tradePage.close();
+        if (!booted) await tradePage.close();
       }
     }
   }
 
-  /** Runs one "mytrade" API call from a short-lived sibling tab of its own. */
+  /**
+   * The mytrade session the single calls share. Booting the SPA takes a tab and a page load (and
+   * up to 30 seconds per try), so it is booted once per scraper and kept, not once per call: the
+   * securities info and every executions page of every account go through the same one. Calls
+   * are run one at a time, as they were. A session that dies on the way (an error body saying so,
+   * or a closed tab) is booted again and the call retried, once; a call that throws otherwise
+   * closes the tab, so the next call starts on a fresh one. The tab closes with the browser.
+   */
+  let sharedMytrade: ReturnType<typeof openMytradeSession> | null = null;
+  let mytradeQueue: Promise<unknown> = Promise.resolve();
+
+  /** Runs one "mytrade" API call on the shared session. */
   function fetchFromMytrade<TResult>(url: string, method: 'GET' | 'POST'): Promise<TResult | null> {
-    return withMytradeSession(call => call<TResult>(url, method));
+    const run = async (): Promise<TResult | null> => {
+      for (let attempt = 1; ; attempt++) {
+        const booting = (sharedMytrade ??= openMytradeSession());
+        let session: Awaited<typeof booting>;
+        try {
+          session = await booting;
+        } catch (error) {
+          if (sharedMytrade === booting) sharedMytrade = null;
+          throw error;
+        }
+        const restart = () => {
+          if (sharedMytrade === booting) sharedMytrade = null;
+          void session.close().catch(() => undefined);
+        };
+        try {
+          const data = await session.call<TResult>(url, method);
+          if (attempt === 1 && isMytradeSessionError(data)) {
+            restart();
+            continue;
+          }
+          return data;
+        } catch (error) {
+          // A failed call leaves the tab in an unknown state: the next call boots a fresh one.
+          const closed = session.tab.isClosed();
+          restart();
+          if (attempt === 1 && closed) continue;
+          throw error;
+        }
+      }
+    };
+    const result = mytradeQueue.then(run, run);
+    mytradeQueue = result.catch(() => undefined);
+    return result;
   }
 
   /**

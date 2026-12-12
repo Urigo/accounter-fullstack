@@ -6,6 +6,7 @@ import {
   BarChartBig,
   Book,
   BookOpenCheck,
+  Bot,
   Briefcase,
   Calculator,
   CandlestickChart,
@@ -421,6 +422,7 @@ export const superAdminSidelink: SideLink = {
   icon: <ShieldUser size={18} />,
 };
 
+<<<<<<< HEAD
 /** An employee's whole sidebar: their own payroll. */
 export const employeeSidelinks: SideLink[] = [
   {
@@ -444,4 +446,41 @@ export function sidelinksFor(
     return [...sidelinks, superAdminSidelink];
   }
   return role === 'employee' ? employeeSidelinks : sidelinks;
+=======
+/** Platform operators only: the feedback agents sent through the API. */
+export const agentFeedbackSidelink: SideLink = {
+  title: 'Agent Feedback',
+  label: '',
+  href: ROUTES.ADMIN.AGENT_FEEDBACK,
+  icon: <Bot size={18} />,
+};
+
+/** The badge for a count of new feedback: nothing at zero, `200+` at the server's read limit. */
+export function newFeedbackLabel(count: number | null | undefined, limit: number): string {
+  if (!count) {
+    return '';
+  }
+  return count >= limit ? `${limit}+` : String(count);
+}
+
+/**
+ * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard and the
+ * agent feedback page for a super-admin, the latter labelled with `agentFeedbackLabel` (the count
+ * of new notes). Hiding the links is cosmetic; the server refuses their data to anyone else.
+ */
+export function sidelinksFor(
+  viewer: { isSuperAdmin?: boolean } | null | undefined,
+  agentFeedbackLabel = '',
+): SideLink[] {
+  if (!viewer?.isSuperAdmin) {
+    return sidelinks;
+  }
+  return [
+    ...sidelinks,
+    superAdminSidelink,
+    agentFeedbackLabel
+      ? { ...agentFeedbackSidelink, label: agentFeedbackLabel }
+      : agentFeedbackSidelink,
+  ];
+>>>>>>> origin/main
 }

@@ -32,6 +32,18 @@ function response(items: unknown[]) {
 }
 
 describe('SwiftTransactionsSchema', () => {
+  it.each(['0Y', '0W', '0B', '1C'])('accepts transfer status %s', swiftStatusCode => {
+    expect(
+      SwiftTransactionsSchema.safeParse(response([{ ...swiftItem, swiftStatusCode }])).success,
+    ).toBe(true);
+  });
+
+  it('rejects a transfer status the bank does not send', () => {
+    expect(
+      SwiftTransactionsSchema.safeParse(response([{ ...swiftItem, swiftStatusCode: 'ZZ' }])).success,
+    ).toBe(false);
+  });
+
   it('accepts an integer documentTypeCode', () => {
     expect(SwiftTransactionsSchema.safeParse(response([swiftItem])).success).toBe(true);
   });

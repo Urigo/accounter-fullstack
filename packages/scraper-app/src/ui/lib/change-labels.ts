@@ -4,7 +4,7 @@ import { SOURCE_LABELS } from '../screens/config/source-types.js';
 
 const SETTING_LABELS: Record<string, string> = {
   showBrowser: 'Show browser',
-  concurrentScraping: 'Concurrent scraping',
+  concurrentScraping: 'Different banks at the same time',
   defaultDateRangeMonths: 'Default date range',
   persistHistory: 'Save run history',
   historyFilePath: 'History file path',

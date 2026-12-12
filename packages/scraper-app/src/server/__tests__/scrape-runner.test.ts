@@ -14,8 +14,9 @@ function makeTask(
     insertedTransactions: [],
     changedTransactions: [],
   }),
+  type = 'poalim',
 ): ScrapeTask {
-  return { sourceId, nickname: sourceId, type: 'poalim', run };
+  return { sourceId, nickname: sourceId, type, run };
 }
 
 afterEach(() => {
@@ -58,14 +59,30 @@ describe('sequential mode', () => {
 // ── Concurrent ────────────────────────────────────────────────────────────────
 
 describe('concurrent mode', () => {
-  it('both running events arrive before either done event', async () => {
+  const delayed = (): Promise<TaskResult> =>
+    new Promise(res =>
+      setTimeout(
+        () =>
+          res({
+            inserted: 1,
+            skipped: 0,
+            insertedIds: ['x'],
+            insertedTransactions: [],
+            changedTransactions: [],
+          }),
+        20,
+      ),
+    );
+
+  it('runs different banks at the same time', async () => {
     const events: ServerMessage[] = [];
     const emit = (msg: ServerMessage) => events.push(msg);
 
-    const delayed = (): Promise<TaskResult> =>
-      new Promise(res => setTimeout(() => res({ inserted: 1, skipped: 0, insertedIds: ['x'], insertedTransactions: [], changedTransactions: [] }), 20));
-
-    await startRun([makeTask('src-1', delayed), makeTask('src-2', delayed)], true, emit);
+    await startRun(
+      [makeTask('src-1', delayed, 'poalim'), makeTask('src-2', delayed, 'isracard')],
+      true,
+      emit,
+    );
 
     const runningIdxs = events.flatMap((e, i) => (e.type === 'task-running' ? [i] : []));
     const doneIdxs = events.flatMap((e, i) => (e.type === 'task-done' ? [i] : []));
@@ -73,6 +90,40 @@ describe('concurrent mode', () => {
     expect(runningIdxs).toHaveLength(2);
     expect(doneIdxs).toHaveLength(2);
     expect(Math.max(...runningIdxs)).toBeLessThan(Math.min(...doneIdxs));
+  });
+
+  it('runs the sources of one bank one after another, and reports how long each took', async () => {
+    const events: ServerMessage[] = [];
+    await startRun(
+      [makeTask('src-1', delayed, 'poalim'), makeTask('src-2', delayed, 'poalim')],
+      true,
+      msg => events.push(msg),
+    );
+
+    expect(events.map(e => `${e.type}:${'sourceId' in e ? e.sourceId : ''}`)).toEqual([
+      'task-pending:src-1',
+      'task-pending:src-2',
+      'task-running:src-1',
+      'task-done:src-1',
+      'task-running:src-2',
+      'task-done:src-2',
+      'run-complete:',
+    ]);
+    const done = events.find(e => e.type === 'task-done');
+    expect(done && 'durationMs' in done && done.durationMs).toBeGreaterThanOrEqual(15);
+  });
+
+  it('keeps the outcomes in the order of the tasks', async () => {
+    const slow = () => delayed().then(r => ({ ...r, inserted: 5 }));
+    const record = await startRun(
+      [makeTask('a', slow, 'poalim'), makeTask('b', undefined, 'isracard')],
+      true,
+      () => {},
+    );
+    expect(record.sources.map(s => [s.sourceId, s.inserted])).toEqual([
+      ['a', 5],
+      ['b', 2],
+    ]);
   });
 
   it('totals reflect both tasks', async () => {

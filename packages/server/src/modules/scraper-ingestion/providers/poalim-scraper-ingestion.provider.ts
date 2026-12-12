@@ -36,6 +36,12 @@ import {
   dropRepeatedSecurityTransactions,
   securityTransactionKeyOf,
 } from '../helpers/security-transaction-identity.helper.js';
+import {
+  fetchStoredRows,
+  storedRowChanges,
+  toSnakeRow,
+  type StoredRowSpec,
+} from '../helpers/stored-row-changes.helper.js';
 import { formatValue } from '../helpers/utils.helper.js';
 import {
   validatePoalimDepositTaxEvents,
@@ -1284,6 +1290,19 @@ const upsertPoalimForeignTransferBeneficiaries = sql<IUpsertPoalimForeignTransfe
     updated_at = now()
   RETURNING id, name, account_number, last_transfer_date::TEXT AS last_transfer_date, (xmax = 0) AS inserted;`;
 
+const BENEFICIARY_ROWS: StoredRowSpec = {
+  table: 'poalim_foreign_transfer_beneficiaries',
+  identity: [
+    'bank_number',
+    'branch_number',
+    'account_number',
+    'beneficiary_id',
+    'beneficiary_extension_id',
+  ],
+  // The bank's payload; the columns compared hold what it says.
+  ignore: ['raw'],
+};
+
 const upsertPoalimForeignTransferOrders = sql<IUpsertPoalimForeignTransferOrdersQuery>`
   INSERT INTO accounter_schema.poalim_foreign_transfer_orders (
     owner_id,
@@ -2316,8 +2335,12 @@ export class PoalimScraperIngestionProvider {
     }
     await this.assertAccountsSetUp(beneficiaries);
 
+    const validated = validatePoalimForeignTransferBeneficiaries(beneficiaries, ownerId);
+    // The upsert overwrites a stored beneficiary; read it first to report what the bank changed.
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, BENEFICIARY_ROWS, incoming);
     const rows = await upsertPoalimForeignTransferBeneficiaries.run(
-      { beneficiaries: validatePoalimForeignTransferBeneficiaries(beneficiaries, ownerId) },
+      { beneficiaries: validated },
       this.db,
     );
     const inserted = rows.filter(r => r.inserted);
@@ -2332,7 +2355,7 @@ export class PoalimScraperIngestionProvider {
         amount: null,
         account: String(r.account_number),
       })),
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(BENEFICIARY_ROWS, stored, incoming),
     };
   }
 

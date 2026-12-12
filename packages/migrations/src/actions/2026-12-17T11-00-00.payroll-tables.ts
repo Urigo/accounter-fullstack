@@ -36,7 +36,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * accounter_schema.employee_terms;`
  */
 export default {
-  name: '2026-12-16T11-00-00.payroll-tables.sql',
+  name: '2026-12-17T11-00-00.payroll-tables.sql',
   run: ({ sql }) => sql`
 create table if not exists accounter_schema.employee_terms
 (

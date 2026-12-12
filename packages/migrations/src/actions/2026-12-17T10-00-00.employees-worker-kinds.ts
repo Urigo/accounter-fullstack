@@ -28,7 +28,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * payslip_consent_at, DROP COLUMN payslip_consent_method;`
  */
 export default {
-  name: '2026-12-16T10-00-00.employees-worker-kinds.sql',
+  name: '2026-12-17T10-00-00.employees-worker-kinds.sql',
   run: ({ sql }) => sql`
 alter table accounter_schema.employees
     add column if not exists employment_type         text    default 'ISRAELI_EMPLOYEE' not null,

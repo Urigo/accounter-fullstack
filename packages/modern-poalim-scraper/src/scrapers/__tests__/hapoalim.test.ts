@@ -54,7 +54,9 @@ function fakeTab({
 } = {}) {
   const listeners = { request: new Set<(request: unknown) => void>(), close: new Set<() => void>() };
   let url = 'about:blank';
+  let closed = false;
   const tab = {
+    isClosed: () => closed,
     on: vi.fn((event: 'request' | 'close', listener: (arg?: unknown) => void) => {
       listeners[event].add(listener);
       return tab;
@@ -87,6 +89,7 @@ function fakeTab({
       return respond ? respond((arg as { url: string }).url) : response;
     }),
     close: vi.fn(async () => {
+      closed = true;
       for (const listener of [...listeners.close]) {
         listener();
       }
@@ -340,12 +343,12 @@ describe('hapoalim: business login', () => {
     expect(locator(OTP_INPUT).press).not.toHaveBeenCalled();
   });
 
-  it('presses Enter in the code field when the form has not submitted itself after 5s', async () => {
+  it('presses Enter in the code field when the form has not submitted itself after 1.5s', async () => {
     vi.useFakeTimers();
     const { page, calls, locator } = fakePage({ otpAutoSubmit: false, otpEnterSubmits: true });
 
     const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '123456' });
-    await vi.advanceTimersByTimeAsync(4999);
+    await vi.advanceTimersByTimeAsync(1499);
     expect(locator(OTP_INPUT).press).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
@@ -363,14 +366,14 @@ describe('hapoalim: business login', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('clicks the dialog\'s button when the form is still there 5s after Enter', async () => {
+  it('clicks the dialog\'s button when the form is still there 1.5s after Enter', async () => {
     vi.useFakeTimers();
     const { page, calls, locator } = fakePage({ otpAutoSubmit: false });
 
     const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '123456' });
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(1500);
     expect(locator(OTP_INPUT).press).toHaveBeenCalledWith('Enter', { timeout: 30_000 });
-    await vi.advanceTimersByTimeAsync(4999);
+    await vi.advanceTimersByTimeAsync(1499);
     expect(locator(OTP_SUBMIT).click).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
@@ -955,14 +958,33 @@ describe('hapoalim: mytrade securities', () => {
     });
   });
 
-  it('closes the tab after success', async () => {
+  it('boots the SPA once and keeps its tab for the next calls', async () => {
     const tab = fakeTab();
     const fake = fakePage({ tabs: [tab] });
     const scraper = await login(fake);
 
     await scraper.getSecuritiesInfo(account);
+    await scraper.getSecuritiesInfo(account);
 
-    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+    expect(tab.goto).toHaveBeenCalledTimes(1);
+    expect(tab.evaluate).toHaveBeenCalledTimes(2);
+    expect(tab.close).not.toHaveBeenCalled();
+  });
+
+  it('boots a fresh session, and retries once, when the body says the session ended', async () => {
+    const ended = { Exception: { '-ExceptionType': 'InvalidSessionException', Message: 'x' } };
+    const stale = fakeTab({ response: ended });
+    const fresh = fakeTab({ response: { Account: {} } });
+    const fake = fakePage({ tabs: [stale, fresh] });
+    const scraper = await login(fake);
+
+    await expect(scraper.getSecuritiesInfo(account)).resolves.toEqual({
+      data: { Account: {} },
+      isValid: null,
+    });
+    expect(stale.close).toHaveBeenCalledTimes(1);
+    expect(fresh.evaluate).toHaveBeenCalledTimes(1);
   });
 
   it('closes the tab, and rethrows, when the page load fails; the capture rejects with no unhandled rejection', async () => {
@@ -994,7 +1016,7 @@ describe('hapoalim: mytrade securities', () => {
     await expect(result).resolves.toEqual({ data: { Account: {} }, isValid: null });
     expect(silent.close).toHaveBeenCalledTimes(1);
     expect(silent.evaluate).not.toHaveBeenCalled();
-    expect(working.close).toHaveBeenCalledTimes(1);
+    expect(working.close).not.toHaveBeenCalled();
     expect(working.evaluate).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(`tab at ${BIZ}/mytrade/app`));
     warn.mockRestore();
@@ -1142,23 +1164,23 @@ describe('hapoalim: mytrade securities', () => {
     });
   });
 
-  it('opens one tab per page of executions, GETs each, and closes each', async () => {
-    const first = fakeTab({
-      response: { Account: { Execution: [], PageState: 'cursor+/=' } },
-    });
-    const second = fakeTab({ response: { Account: { Execution: [], PageState: null } } });
-    const fake = fakePage({ tabs: [first, second] });
+  it('GETs every page of executions on one tab', async () => {
+    const pages = [
+      { Account: { Execution: [], PageState: 'cursor+/=' } },
+      { Account: { Execution: [], PageState: null } },
+    ];
+    const tab = fakeTab({ respond: () => pages.shift() });
+    const fake = fakePage({ tabs: [tab] });
     const scraper = await login(fake);
 
     await scraper.getSecuritiesTransactions(account);
 
-    expect(fake.context.newPage).toHaveBeenCalledTimes(2);
-    expect(first.close).toHaveBeenCalledTimes(1);
-    expect(second.close).toHaveBeenCalledTimes(1);
-    for (const tab of [first, second]) {
-      expect(tab.evaluate.mock.calls[0]![1]).toMatchObject({ method: 'GET' });
+    expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+    expect(tab.evaluate).toHaveBeenCalledTimes(2);
+    for (const call of tab.evaluate.mock.calls) {
+      expect(call[1]).toMatchObject({ method: 'GET' });
     }
-    expect((second.evaluate.mock.calls[0]![1] as { url: string }).url).toContain(
+    expect((tab.evaluate.mock.calls[1]![1] as { url: string }).url).toContain(
       '&pageState=cursor%2B%2F%3D',
     );
   });

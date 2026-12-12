@@ -1,10 +1,14 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { MenuIcon } from 'lucide-react';
+<<<<<<< HEAD
 import { usePayrollRole } from '../../hooks/use-payroll-role.js';
+=======
+import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
+>>>>>>> origin/main
 import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet.js';
 import { Nav } from './nav.js';
-import { sidelinksFor, type SideLink } from './sidelinks.js';
+import { newFeedbackLabel, sidelinksFor, type SideLink } from './sidelinks.js';
 
 // Loaded when first opened: it brings the form and date-picker stack, which would otherwise be in
 // the first bundle every screen loads.
@@ -17,11 +21,22 @@ const UniformFormatFilesDownloadModal = lazy(() =>
 export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const { viewer } = useSessionViewer();
+<<<<<<< HEAD
   const { role } = usePayrollRole();
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 
   // Create enhanced sidelinks with modal actions
   const enhancedSidelinks: SideLink[] = sidelinksFor(viewer, role).map(link => {
+=======
+  const newAgentFeedback = useNewAgentFeedbackCount({ pause: viewer?.isSuperAdmin !== true });
+  const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
+
+  // Create enhanced sidelinks with modal actions
+  const enhancedSidelinks: SideLink[] = sidelinksFor(
+    viewer,
+    newFeedbackLabel(newAgentFeedback, AGENT_FEEDBACK_LIMIT),
+  ).map(link => {
+>>>>>>> origin/main
     if (link.sub) {
       return {
         ...link,
