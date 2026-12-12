@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { buildChargeUrl } from '../lib/accounter-link.js';
+import {
+  changeKindCounts,
+  describeValueDateRestatement,
+  needsLedgerAttention,
+  swiftStatusChange,
+} from '../lib/change-kinds.js';
 import type { AccountStep, ChangedTransaction, MonthStep, TaskState } from '../lib/ws.js';
 import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
@@ -446,6 +452,17 @@ function ChargeLink({
   );
 }
 
+/** How many changed rows are of each kind, so a long list reads at a glance. */
+function ChangeKindSummary({ rows }: { rows: ChangedTransaction[] }) {
+  const counts = changeKindCounts(rows);
+  const parts = [
+    counts.valueDate > 0 ? `${counts.valueDate} value date` : null,
+    counts.transferStatus > 0 ? `${counts.transferStatus} transfer status` : null,
+    counts.other > 0 ? `${counts.other} other` : null,
+  ].filter(Boolean);
+  return <div style={{ color: '#6b7280', marginBottom: 6 }}>{parts.join(' · ')}</div>;
+}
+
 function DetailsGroup({
   title,
   count,
@@ -718,6 +735,30 @@ export function TaskRow({
             </DetailsGroup>
           )}
 
+          {(state.changedTransactions ?? []).some(needsLedgerAttention) && (
+            // A restated value date can leave a built or locked ledger wrong: these come first, open.
+            <DetailsGroup
+              title="Value dates restated after the ledger"
+              count={state.changedTransactions!.filter(needsLedgerAttention).length}
+              color="#b91c1c"
+              defaultOpen
+            >
+              {state.changedTransactions!.filter(needsLedgerAttention).map(ct => (
+                <div
+                  key={ct.id}
+                  style={{ ...CHANGED_CARD_STYLE, background: '#fef2f2', borderColor: '#fecaca' }}
+                >
+                  <div style={{ marginBottom: 2 }}>{describeValueDateRestatement(ct)}</div>
+                  <div style={{ color: '#6b7280', fontFamily: 'monospace' }}>
+                    <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
+                      {ct.id}
+                    </ChargeLink>
+                  </div>
+                </div>
+              ))}
+            </DetailsGroup>
+          )}
+
           {(state.changedTransactions?.length ?? 0) > 0 && (
             // Changed transactions can number in the hundreds, so this list starts collapsed.
             <DetailsGroup
@@ -726,16 +767,31 @@ export function TaskRow({
               color="#b45309"
               defaultOpen={false}
             >
-              {state.changedTransactions!.map(ct => (
-                <div key={ct.id} style={CHANGED_CARD_STYLE}>
-                  <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
-                    <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
-                      {ct.id}
-                    </ChargeLink>
+              <ChangeKindSummary rows={state.changedTransactions!} />
+              {state.changedTransactions!.map(ct => {
+                const status = swiftStatusChange(ct);
+                return (
+                  <div key={ct.id} style={CHANGED_CARD_STYLE}>
+                    <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
+                      <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
+                        {ct.id}
+                      </ChargeLink>
+                    </div>
+                    {status && (
+                      <div
+                        style={{
+                          marginBottom: 4,
+                          color: status.cancelled ? '#b91c1c' : undefined,
+                          fontWeight: status.cancelled ? 600 : undefined,
+                        }}
+                      >
+                        Transfer: {status.from} → {status.to}
+                      </div>
+                    )}
+                    <ChangedFieldsTable fields={ct.changedFields} />
                   </div>
-                  <ChangedFieldsTable fields={ct.changedFields} />
-                </div>
-              ))}
+                );
+              })}
             </DetailsGroup>
           )}
         </div>

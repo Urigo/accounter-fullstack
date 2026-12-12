@@ -226,6 +226,13 @@ export const CHARGE_FILTER_SHAPE = {
         'documents in one currency, paid by main transactions in another. Each such charge reports ' +
         'it as `isInvoicePaymentDifferentCurrency`.',
     ),
+  withIncompleteTransfers: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only charges with a Bank Hapoalim SWIFT transfer the bank has not completed: ' +
+        'pending, awaiting the foreign bank, or cancelled.',
+    ),
   withOpenDocuments: z
     .boolean()
     .optional()
@@ -330,6 +337,9 @@ export function buildChargeFilters(
   }
   if (input.withInvoicePaymentCurrencyDiff !== undefined) {
     filters.withInvoicePaymentCurrencyDiff = input.withInvoicePaymentCurrencyDiff;
+  }
+  if (input.withIncompleteTransfers !== undefined) {
+    filters.withIncompleteTransfers = input.withIncompleteTransfers;
   }
   if (input.withOpenDocuments !== undefined) filters.withOpenDocuments = input.withOpenDocuments;
   if (input.withoutDocuments !== undefined) filters.withoutDocuments = input.withoutDocuments;

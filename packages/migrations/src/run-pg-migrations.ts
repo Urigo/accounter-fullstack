@@ -255,6 +255,7 @@ import migration_2026_12_15T10_00_00_add_poalim_security_prices_table from './ac
 import migration_2026_12_15T11_00_00_add_poalim_security_balances_table from './actions/2026-12-15T11-00-00.add-poalim-security-balances-table.js';
 import migration_2026_12_15T14_00_00_add_email_ingestion_log from './actions/2026-12-15T14-00-00.add-email-ingestion-log.js';
 import migration_2026_12_16T09_00_00_index_scraped_row_lookups from './actions/2026-12-16T09-00-00.index-scraped-row-lookups.js';
+import migration_2026_12_16T11_00_00_add_bank_value_date_restatements from './actions/2026-12-16T11-00-00.add-bank-value-date-restatements.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -514,6 +515,7 @@ export const MIGRATIONS = [
   migration_2026_12_15T11_00_00_add_poalim_security_balances_table,
   migration_2026_12_15T14_00_00_add_email_ingestion_log,
   migration_2026_12_16T09_00_00_index_scraped_row_lookups,
+  migration_2026_12_16T11_00_00_add_bank_value_date_restatements,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

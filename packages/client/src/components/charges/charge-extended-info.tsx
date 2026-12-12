@@ -34,6 +34,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '..
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import { Collapsible, CollapsibleContent } from '../ui/collapsible.js';
+import { BankValueDateRestatementsNotice } from './bank-value-date-restatements/index.js';
 import { ChargeErrors } from './charge-errors.js';
 import { ChargeTransactionsTable } from './charge-transactions-table.js';
 import { BatchChargesExtendedInfoContext } from './charges-extended-info-loader.js';
@@ -443,6 +444,7 @@ export function ChargeExtendedInfoView({
         ChargesTableErrorsFieldsFragmentDoc,
         charge,
       ) && <ChargeErrors data={charge} onChange={onExtendedChange} />}
+      {charge && <BankValueDateRestatementsNotice chargeId={charge.id} />}
       {charge ? (
         <div className="flex flex-row">
           <Accordion
