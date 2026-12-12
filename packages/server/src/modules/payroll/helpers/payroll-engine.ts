@@ -257,8 +257,10 @@ export interface AuditFinding {
 
 /** One month of a worker's stored history, as the audit re-checks it. */
 export interface AuditHistoryEntry {
+  /** the month as it was paid: the worker's facts, and the pay of the month */
   worker: EngineWorkerMonth;
-  payslip: PayslipResult;
+  /** what the stored payslip or salary record says was deducted and deposited */
+  recorded: RecordedPayslip;
   /** the state before the month; only the first month of each worker uses it */
   ytdBefore: YtdState;
 }
@@ -914,11 +916,11 @@ export function auditHistory(history: readonly AuditHistoryEntry[]): AuditFindin
   const entries: AuditEntry[] = history.map(entry => {
     const { input } = buildPayslipInput(entry.worker, entry.ytdBefore);
     if (firstMonth.get(entry.worker.workerId) === entry.worker.month) {
-      return { input, recorded: recordedPayslipOf(entry.payslip) };
+      return { input, recorded: entry.recorded };
     }
     // later months: the audit carries the recorded history itself
     const { ytd: _ytd, ...withoutYtd } = input;
-    return { input: withoutYtd, recorded: recordedPayslipOf(entry.payslip) };
+    return { input: withoutYtd, recorded: entry.recorded };
   });
   return auditPayslips(entries).map(issue => ({
     workerId: issue.employeeId,

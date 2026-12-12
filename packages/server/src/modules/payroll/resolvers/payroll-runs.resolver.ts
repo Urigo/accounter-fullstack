@@ -37,6 +37,7 @@ import {
   auditHistory,
   emptyYtdState,
   PAYROLL_RULES_VERSION,
+  recordedPayslipOf,
   type AuditHistoryEntry,
   type PayslipResult,
 } from '../helpers/payroll-engine.js';
@@ -51,6 +52,11 @@ import {
   type RunWorker,
 } from '../helpers/payroll-forms.js';
 import { reconcileSalaryCharge } from '../helpers/reconciliation.helper.js';
+import {
+  recordedPayslipOfSalaryRow,
+  salaryRowAsWorkerMonth,
+} from '../helpers/salary-history-audit.helper.js';
+import type { SalaryHistoryRow } from '../helpers/ytd-state.helper.js';
 import { EmployeeFactsProvider } from '../providers/employee-facts.provider.js';
 import { MonthInputsProvider } from '../providers/month-inputs.provider.js';
 import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
@@ -328,52 +334,75 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       const inputs = injector.get(MonthInputsProvider);
       const calculation = injector.get(PayrollCalculationProvider);
 
+      const salaries = injector.get(SalariesProvider);
+
       const history: AuditHistoryEntry[] = [];
       const checkedMonths: string[] = [];
       const seenWorkers = new Set<string>();
+      const addMonth = async (
+        month: YearMonth,
+        workerId: string,
+        recorded: AuditHistoryEntry['recorded'],
+        salaryRow: SalaryHistoryRow | null,
+      ) => {
+        const worker = await workers.load(workerId);
+        if (!worker) {
+          return;
+        }
+        const [terms, funds, taxProfiles, workerInputs] = await Promise.all([
+          facts.termsByWorkerLoader(ownerId).load(worker.business_id),
+          facts.fundAccountsByWorkerLoader(ownerId).load(worker.business_id),
+          facts.taxProfilesByWorkerLoader(ownerId).load(worker.business_id),
+          inputs.inputsByWorkerLoader(ownerId).load(worker.business_id),
+        ]);
+        const built = buildEngineWorkerMonth({
+          month,
+          worker,
+          terms,
+          funds,
+          taxProfiles,
+          inputs: workerInputs.find(input => input.month === month) ?? null,
+        });
+        if (!built.ok) {
+          return;
+        }
+        const workerMonth = salaryRow
+          ? salaryRowAsWorkerMonth(built.workerMonth, salaryRow)
+          : built.workerMonth;
+        // the first month of a worker starts from the history before it; later months continue
+        // from the audit's own recalculation
+        let ytdBefore = emptyYtdState(Number(month.slice(0, 4)));
+        if (!seenWorkers.has(worker.business_id)) {
+          seenWorkers.add(worker.business_id);
+          const states = await calculation.ytdStates(
+            ownerId,
+            [worker.business_id],
+            month,
+            new Map([[worker.business_id, workerMonth]]),
+          );
+          ytdBefore = states.get(worker.business_id) ?? ytdBefore;
+        }
+        history.push({ worker: workerMonth, recorded, ytdBefore });
+      };
+
       for (const month of months) {
         const run = await runs.getPayrollRunByMonth(ownerId, month);
-        if (!run || run.status !== 'FINALIZED') {
+        if (run?.status === 'FINALIZED') {
+          checkedMonths.push(month);
+          const rows = await runs.payslipsByRunLoader(ownerId).load(run.id);
+          for (const row of rows) {
+            await addMonth(month, row.employee_id, recordedPayslipOf(payslipOfRow(row)), null);
+          }
+          continue;
+        }
+        // a month not paid through a payroll run: its salary records, as imported or entered
+        const records = await salaries.getSalaryRecordsByMonthLoader.load(month);
+        if (records.length === 0) {
           continue;
         }
         checkedMonths.push(month);
-        const rows = await runs.payslipsByRunLoader(ownerId).load(run.id);
-        for (const row of rows) {
-          const worker = await workers.load(row.employee_id);
-          if (!worker) {
-            continue;
-          }
-          const [terms, funds, taxProfiles, workerInputs] = await Promise.all([
-            facts.termsByWorkerLoader(ownerId).load(worker.business_id),
-            facts.fundAccountsByWorkerLoader(ownerId).load(worker.business_id),
-            facts.taxProfilesByWorkerLoader(ownerId).load(worker.business_id),
-            inputs.inputsByWorkerLoader(ownerId).load(worker.business_id),
-          ]);
-          const built = buildEngineWorkerMonth({
-            month,
-            worker,
-            terms,
-            funds,
-            taxProfiles,
-            inputs: workerInputs.find(input => input.month === month) ?? null,
-          });
-          if (!built.ok) {
-            continue;
-          }
-          // the first month of a worker starts from the history before it; later months continue
-          // from the audit's own recalculation
-          let ytdBefore = emptyYtdState(Number(month.slice(0, 4)));
-          if (!seenWorkers.has(worker.business_id)) {
-            seenWorkers.add(worker.business_id);
-            const states = await calculation.ytdStates(
-              ownerId,
-              [worker.business_id],
-              month,
-              new Map([[worker.business_id, built.workerMonth]]),
-            );
-            ytdBefore = states.get(worker.business_id) ?? ytdBefore;
-          }
-          history.push({ worker: built.workerMonth, payslip: payslipOfRow(row), ytdBefore });
+        for (const record of records) {
+          await addMonth(month, record.employee_id, recordedPayslipOfSalaryRow(record), record);
         }
       }
       const findings = history.length ? auditHistory(history) : [];

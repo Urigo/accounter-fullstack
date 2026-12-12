@@ -8,6 +8,7 @@ import {
   entitledCreditPoints,
   form102Totals,
   type PayslipResult,
+  recordedPayslipOf,
 } from '../payroll-engine.js';
 import { SECOND_WORKER_ID, taxProfile, workerMonth } from './payroll-fixtures.js';
 
@@ -322,7 +323,7 @@ describe('auditHistory', () => {
       ytd = payslip.ytd;
       return {
         worker,
-        payslip: month === '2026-02' && tamper ? tamper(payslip) : payslip,
+        recorded: recordedPayslipOf(month === '2026-02' && tamper ? tamper(payslip) : payslip),
         ytdBefore,
       };
     });
