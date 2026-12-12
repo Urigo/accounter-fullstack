@@ -257,6 +257,7 @@ import migration_2026_12_15T14_00_00_add_email_ingestion_log from './actions/202
 import migration_2026_12_16T09_00_00_index_scraped_row_lookups from './actions/2026-12-16T09-00-00.index-scraped-row-lookups.js';
 import migration_2026_12_16T11_00_00_add_bank_value_date_restatements from './actions/2026-12-16T11-00-00.add-bank-value-date-restatements.js';
 import migration_2026_12_16T12_00_00_index_scrape_trigger_lookups from './actions/2026-12-16T12-00-00.index-scrape-trigger-lookups.js';
+import migration_2026_12_17T09_59_00_employees_worker_kinds_under_force_rls from './actions/2026-12-17T09-59-00.employees-worker-kinds-under-force-rls.js';
 import migration_2026_12_17T10_00_00_employees_worker_kinds from './actions/2026-12-17T10-00-00.employees-worker-kinds.js';
 import migration_2026_12_17T11_00_00_payroll_tables from './actions/2026-12-17T11-00-00.payroll-tables.js';
 import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2026-12-17T12-00-00.payroll-employer-settings.js';
@@ -521,6 +522,7 @@ export const MIGRATIONS = [
   migration_2026_12_16T09_00_00_index_scraped_row_lookups,
   migration_2026_12_16T11_00_00_add_bank_value_date_restatements,
   migration_2026_12_16T12_00_00_index_scrape_trigger_lookups,
+  migration_2026_12_17T09_59_00_employees_worker_kinds_under_force_rls,
   migration_2026_12_17T10_00_00_employees_worker_kinds,
   migration_2026_12_17T11_00_00_payroll_tables,
   migration_2026_12_17T12_00_00_payroll_employer_settings,

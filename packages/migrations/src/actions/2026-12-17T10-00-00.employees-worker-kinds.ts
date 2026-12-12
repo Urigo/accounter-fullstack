@@ -21,12 +21,6 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * `start_work_date` stays NOT NULL: the vacation and recovery reserves read it for every worker,
  * and a contract always has a start date.
  *
- * Adding a foreign key checks the existing rows with a query that joins the two tables, and
- * `employees` and `deel_workers` FORCE row level security, so the policies apply to their owner
- * too. The migrator has no tenant session, and `get_current_business_id()` raises without one. So
- * both tables run with NO FORCE for the length of this migration and FORCE again at its end. The
- * migrator runs it in one transaction, so no other session sees them without FORCE.
- *
  * The migrator runs forward only. To roll back by hand:
  * `ALTER TABLE accounter_schema.employees DROP COLUMN employment_type, DROP COLUMN
  * controlling_shareholder, DROP COLUMN provider, DROP COLUMN deel_contract_id, DROP COLUMN currency,
@@ -36,11 +30,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
 export default {
   name: '2026-12-17T10-00-00.employees-worker-kinds.sql',
   run: ({ sql }) => sql`
-alter table accounter_schema.employees no force row level security;
-alter table accounter_schema.deel_workers no force row level security;
-
 alter table accounter_schema.employees
-    add column if not exists employment_type        text    default 'ISRAELI_EMPLOYEE' not null,
+    add column if not exists employment_type         text    default 'ISRAELI_EMPLOYEE' not null,
     add column if not exists controlling_shareholder boolean default false              not null,
     add column if not exists provider                text    default 'NONE'             not null,
     add column if not exists deel_contract_id        varchar(10),
@@ -104,8 +95,5 @@ create index if not exists employees_invitation_id_idx
 create index if not exists employees_deel_contract_id_idx
     on accounter_schema.employees (deel_contract_id)
     where deel_contract_id is not null;
-
-alter table accounter_schema.employees force row level security;
-alter table accounter_schema.deel_workers force row level security;
 `,
 } satisfies MigrationExecutor;
