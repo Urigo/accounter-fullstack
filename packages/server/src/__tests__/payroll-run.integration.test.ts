@@ -546,6 +546,49 @@ describe('a payroll month end to end', () => {
     expect(alpha.ytd.months).toBe(2);
     expect(alpha.ytd.gross).toBe(32_000);
   });
+
+  it('audits a month paid outside Accounter from its salary records', async () => {
+    // February as another payroll system would have paid it: January's figures again, imported
+    // as salary records, with no payroll run
+    await withSuperuserClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('salaries')}
+         SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
+                   to_jsonb(s) || '{"month": "2026-02"}'::jsonb)).*
+         FROM ${qualifyTable('salaries')} s
+         WHERE s.charge_id = $1 AND s.month = $2`,
+        [CHARGE_ID, MONTH],
+      ),
+    );
+    const audit = () =>
+      execute<{
+        payrollAudit: {
+          checkedMonths: string[];
+          findings: Array<{ severity: string; code: string; month: string; workerId: string }>;
+        };
+      }>(
+        ACCOUNTANT_USER,
+        `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths findings { severity code month workerId } } }`,
+      );
+
+    const clean = await audit();
+    expect(clean.payrollAudit.checkedMonths).toEqual([MONTH, '2026-02']);
+    expect(clean.payrollAudit.findings.filter(f => f.severity === 'ERROR')).toEqual([]);
+
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('salaries')} SET tax_amount = tax_amount + 300
+         WHERE charge_id = $1 AND month = '2026-02' AND employee_id = $2`,
+        [CHARGE_ID, WORKER_A],
+      ),
+    );
+    const tampered = await audit();
+    expect(
+      tampered.payrollAudit.findings.some(
+        f => f.month === '2026-02' && f.workerId === WORKER_A && f.severity === 'ERROR',
+      ),
+    ).toBe(true);
+  });
 });
 
 describe('requests that declare an agent client', () => {
