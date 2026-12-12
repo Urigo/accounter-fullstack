@@ -20,6 +20,13 @@ Please follow these guidelines:
    consider to break it to smaller pieces, or rethink your implemenation.
 5. **Remember**: the database in production always contains more data: a tiny migration on
    development might take a long time to complete on production environment!
+6. A deploy migrates as the schema's owner, which is neither superuser nor `BYPASSRLS`, and the
+   tenant tables `FORCE ROW LEVEL SECURITY`. A statement that reads their existing rows (adding a
+   foreign key, a data `UPDATE`, an `INSERT … SELECT`) raises `No business context set` there. Lift
+   `FORCE` for the migration's duration and set it again at its end, as
+   `2026-12-12T12-00-00.one-business-start-date` does. CI migrates as a superuser, so
+   `packages/server/src/__tests__/migrations-under-rls.integration.test.ts` runs the newest
+   migrations the deploy's way to catch this.
 
 > Please refer to the `package.json` of this package for useful scripts that might make it simpler
 > for you to write migrations.
