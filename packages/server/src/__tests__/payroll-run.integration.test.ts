@@ -8,6 +8,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { generateEntriesFromSalaryRecords } from '../modules/ledger/helpers/salary-charge-ledger.helper.js';
 import { createGraphQLApp } from '../modules-app.js';
+import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
@@ -221,7 +222,13 @@ beforeAll(async () => {
       createYoga({
         maskedErrors: false,
         logging: false,
-        plugins: [dbCleanupPlugin(), useGraphQLModules(application), useSchema(transformedSchema)],
+        plugins: [
+          dbCleanupPlugin(),
+          // As in the server, so requests that declare an agent client meet the @agent rule.
+          ...agentPlugins(transformedSchema, { confirmationSecret: 'payroll-run-test-secret' }),
+          useGraphQLModules(application),
+          useSchema(transformedSchema),
+        ],
         context: () => ({ env, pool, rawAuth: { authType: 'devBypass', token: userId } }),
       }),
     );
@@ -538,5 +545,51 @@ describe('a payroll month end to end', () => {
     const alpha = preview.payrollPreview.payslips.find(p => p.workerId === WORKER_A)!;
     expect(alpha.ytd.months).toBe(2);
     expect(alpha.ytd.gross).toBe(32_000);
+  });
+});
+
+describe('requests that declare an agent client', () => {
+  async function asAgent(query: string, variables = {}) {
+    const response = await apps.get(OWNER_USER)!.fetch('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-client': 'mcp/test; client=vitest' },
+      body: JSON.stringify({ query, variables }),
+    });
+    return (await response.json()) as GraphQLResponse<Record<string, unknown>>;
+  }
+
+  it('can set up a worker: terms, funds and tax profile', async () => {
+    const result = await asAgent(
+      /* GraphQL */ `
+        mutation ($workerId: UUID!) {
+          addEmployeeTerms(
+            workerId: $workerId
+            input: { effectiveFrom: "2027-01", baseSalary: 16000 }
+          ) {
+            effectiveFrom
+            baseSalary
+          }
+        }
+      `,
+      { workerId: WORKER_A },
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      addEmployeeTerms: { effectiveFrom: '2027-01', baseSalary: 16_000 },
+    });
+  });
+
+  it.each([
+    ['createPayrollRun', `createPayrollRun(month: "2027-01") { id }`],
+    ['approvePayrollRun', `approvePayrollRun(month: "${MONTH}") { id }`],
+    ['finalizePayrollRun', `finalizePayrollRun(month: "${MONTH}", chargeId: "${CHARGE_ID}") { id }`],
+    ['updatePayrollEmployerSettings', `updatePayrollEmployerSettings(input: {}) { deductionFileNumber }`],
+    ['inviteEmployee', `inviteEmployee(workerId: "${WORKER_A}", email: "a@example.com") { worker { id } }`],
+  ])('are refused %s, which stays with a person', async (field, selection) => {
+    const result = await asAgent(`mutation { ${selection} }`);
+
+    expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
+    expect(result.errors?.[0]?.message).toContain(`Mutation.${field}`);
   });
 });

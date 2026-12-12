@@ -21,22 +21,27 @@ export default gql`
     createWorker(input: CreateWorkerInput!): Worker!
       @requiresAuth
       @requiresRole(role: "business_owner")
+      @agent
     " Change a worker's personal and employment details. Omitted or null fields keep their values "
     updateWorker(id: UUID!, input: UpdateWorkerInput!): Worker!
       @requiresAuth
       @requiresRole(role: "business_owner")
+      @agent
     " Add a version of a worker's employment terms from a month on. A version for the same month replaces it; earlier months keep the versions they had "
     addEmployeeTerms(workerId: UUID!, input: EmployeeTermsInput!): EmployeeTerms!
       @requiresAuth
       @requiresRole(role: "business_owner")
+      @agent
     " Add a version of a worker's pension or training fund account from a month on. A version of the same fund kind and month replaces it "
     addEmployeeFundAccount(workerId: UUID!, input: EmployeeFundAccountInput!): EmployeeFundAccount!
       @requiresAuth
       @requiresRole(role: "business_owner")
+      @agent
     " Add a version of a worker's tax profile (Form 101 facts) for a tax year, from a month of that year on. A version for the same month replaces it "
     addEmployeeTaxProfile(workerId: UUID!, input: EmployeeTaxProfileInput!): EmployeeTaxProfile!
       @requiresAuth
       @requiresRole(role: "business_owner")
+      @agent
     " Record (or clear, with method null) a worker's consent to receive payslips digitally, given outside the app, for example on a signed form "
     recordPayslipConsent(
       workerId: UUID!
