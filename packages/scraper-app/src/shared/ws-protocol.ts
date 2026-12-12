@@ -131,6 +131,8 @@ export type ChangedTransaction = z.infer<typeof ChangedTransactionSchema>;
 export const TaskDoneSchema = z.object({
   type: z.literal('task-done'),
   sourceId: z.string(),
+  /** From the task's start to its last upload, logins and waits for the user included. */
+  durationMs: z.number().optional(),
   inserted: z.number(),
   skipped: z.number(),
   insertedIds: z.array(z.string()),

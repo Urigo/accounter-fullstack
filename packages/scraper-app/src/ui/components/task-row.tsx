@@ -504,6 +504,13 @@ function DetailsGroup({
   );
 }
 
+/** A task's run time, to the second: "42s", "3m 05s". */
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+}
+
 export function TaskRow({
   sourceId: _sourceId,
   nickname,
@@ -559,6 +566,7 @@ export function TaskRow({
               {(state.changedTransactions?.length ?? 0) > 0 && (
                 <> / {state.changedTransactions!.length} changed</>
               )}
+              {state.durationMs != null && <> · {formatDuration(state.durationMs)}</>}
             </span>
             {((state.insertedTransactions?.length ?? 0) > 0 ||
               (state.changedTransactions?.length ?? 0) > 0) && (

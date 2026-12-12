@@ -101,7 +101,7 @@ export function SettingsTab(): ReactElement {
             checked={settings.concurrentScraping}
             onChange={handleToggle('concurrentScraping')}
           />
-          Scrape sources concurrently
+          Scrape different banks at the same time
         </label>
 
         <div style={{ marginBottom: 10 }}>

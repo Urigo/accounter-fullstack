@@ -5,6 +5,7 @@ import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { validatePayload } from '../validate-payload.js';
 import type { IsracardAmexAccountSchema } from '../vault.js';
 import { countIsracardTransactions } from './isracard.js';
+import { pauseBeforeMonth } from './pace.js';
 
 export type AmexCreds = z.infer<typeof IsracardAmexAccountSchema>;
 
@@ -36,7 +37,7 @@ export async function scrapeAmex(
    * Called after each month with what it read, so accounts the user hasn't approved stop the
    * scrape early. It may hold the scrape open until the user deals with them.
    */
-  gate?: (payload: IsracardCardsTransactionsList) => Promise<unknown>,
+  gate?: (payload: IsracardCardsTransactionsList, month: string) => Promise<unknown>,
 ): Promise<MonthlyIsracardPayload[]> {
   const { amex: amexFn, close } = await init({ headless });
 
@@ -49,9 +50,8 @@ export async function scrapeAmex(
     const months = buildMonthList(dateFrom, dateTo);
     const results: MonthlyIsracardPayload[] = [];
 
-    for (const month of months) {
-      // delay for 2-5 seconds, so we can avoid being blocked by Amex
-      await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 3000));
+    for (const [index, month] of months.entries()) {
+      await pauseBeforeMonth(index);
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
@@ -96,7 +96,7 @@ export async function scrapeAmex(
         });
       }
       // Outside the try: a stop from the gate ends the scrape, not just this month.
-      if (fetched && gate) await gate(fetched);
+      if (fetched && gate) await gate(fetched, monthStr);
     }
 
     if (results.length === 0) throw new Error('All months failed to scrape');
