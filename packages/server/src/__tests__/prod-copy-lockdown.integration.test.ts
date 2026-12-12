@@ -175,10 +175,25 @@ describe('prod-copy-lockdown.sql', () => {
   it('is what the server reports at startup: postgres skips RLS, the app role does not', async () => {
     const check = async (user: string, password: string) => {
       const appPool = new pg.Pool({ ...testDbConfig, database: SCRATCH_DB, user, password, max: 1 });
+      // `pool.end()` resolves before its clients have closed their connections. Wait for each
+      // client's `remove`, which pg-pool emits once the client has ended, so that `afterAll` does
+      // not drop the database under a connection still closing: that terminates it with 57P01,
+      // which reaches no listener and fails the run as an unhandled error.
+      const closed: Promise<void>[] = [];
+      appPool.on('connect', client => {
+        closed.push(
+          new Promise(resolve => {
+            appPool.on('remove', removed => {
+              if (removed === client) resolve();
+            });
+          }),
+        );
+      });
       try {
         return await new DBProvider(appPool).connectedRoleBypassesRls();
       } finally {
         await appPool.end();
+        await Promise.all(closed);
       }
     };
 
