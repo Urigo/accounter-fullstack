@@ -22,6 +22,7 @@ import { BusinessesProvider } from '../../../../financial-entities/providers/bus
 import { FinancialEntitiesProvider } from '../../../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../../../financial-entities/providers/tax-categories.provider.js';
 import { MiscExpensesProvider } from '../../../../misc-expenses/providers/misc-expenses.provider.js';
+import { CreditCardStatementsProvider } from '../../../../transactions/providers/creditcard-statements.provider.js';
 import { TransactionsProvider } from '../../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../../transactions/types.js';
 import { ledgerEntryFromDocument } from '../../../helpers/common-charge-ledger.helper.js';
@@ -298,6 +299,11 @@ function makeInjector(options: {
         },
       ],
       [FinancialEntitiesProvider, makeFinancialEntitiesProvider([SUPPLIER_ID])],
+      // no bank debit here is linked to a card statement
+      [
+        CreditCardStatementsProvider,
+        { getLinksByBankTransactionIdLoader: { load: async () => [] } },
+      ],
     ]),
   );
 }

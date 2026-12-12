@@ -13,7 +13,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Link a bank debit to the card statement(s) it pays (a credit card bill paid from a bank account), or confirm a computed match. Stores MANUAL links, all or none, and clears an earlier unlink or dismissal of the same statements. Refuses a bank transaction or card account of another business, an account that is not a credit card, a card or fee transaction as the debit, and a statement already linked to another debit. Flags the charge for accountant review again and returns it. "
+    " Link a bank debit to the card statement(s) it pays (a credit card bill paid from a bank account), or confirm a computed match. Stores MANUAL links, all or none, and clears an earlier unlink or dismissal of the same statements. Refuses a bank transaction or card account of another business, an account that is not a credit card, a card or fee transaction as the debit, a statement in another currency than the debit, and a statement already linked to another debit. A stored link decides how the charge is booked: the ledger books the debit against the linked card accounts. Flags the charge for accountant review again and returns it. "
     linkCreditCardStatements(
       " the bank transaction that debits the card bill "
       bankTransactionId: UUID!
@@ -23,7 +23,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Reject a computed match between a bank debit and card statements without linking anything: the statements are not proposed or linked automatically for that debit again. Linking them by hand undoes it. Refuses a statement that is linked to the debit (unlink it instead). Flags the charge for accountant review again and returns it. "
+    " Reject a computed match between a bank debit and card statements without linking anything: the statements are not proposed or linked automatically for that debit again. Linking them by hand undoes it. Refuses a statement that is linked to the debit (unlink it instead) or is in another currency than the debit. Flags the charge for accountant review again and returns it. "
     dismissCreditCardStatements(
       " the bank transaction the match was computed for "
       bankTransactionId: UUID!
@@ -33,7 +33,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Destructive: remove the stored link between a bank debit and one card statement, and record it as rejected so it is not proposed or linked automatically for that debit again. Linking it by hand undoes it, as a MANUAL link. Fails when the statement is not linked to that debit. Flags the charge for accountant review again and returns it. "
+    " Destructive: remove the stored link between a bank debit and one card statement, and record it as rejected so it is not proposed or linked automatically for that debit again. Linking it by hand undoes it, as a MANUAL link. Fails when the statement is not linked to that debit. Afterwards, a debit with no links left is booked as before links existed: when its counterparty is an internal wallet (such as the card issuer) and the charge has no invoice or receipt, against the account whose number is the debit's reference, and when no account has that number its ledger reports a missing account (for a card issuer, with a hint to link it); otherwise against its counterparty. A charge whose counterparty is not a card issuer is a common charge again, which needs documents. Flags the charge for accountant review again and returns it. "
     unlinkCreditCardStatement(
       " the bank transaction that debits the card bill "
       bankTransactionId: UUID!
