@@ -19,6 +19,7 @@ COPY packages/green-invoice-graphql/package.json ./packages/green-invoice-graphq
 COPY packages/hashavshevet-mesh/package.json ./packages/hashavshevet-mesh/
 COPY packages/israeli-vat-scraper/package.json ./packages/israeli-vat-scraper/
 COPY packages/kraken-scraper/package.json ./packages/kraken-scraper/
+COPY packages/masav-generator/package.json ./packages/masav-generator/
 COPY packages/migrations/package.json ./packages/migrations/
 COPY packages/mcp-server/package.json ./packages/mcp-server/
 COPY packages/modern-poalim-scraper/package.json ./packages/modern-poalim-scraper/
