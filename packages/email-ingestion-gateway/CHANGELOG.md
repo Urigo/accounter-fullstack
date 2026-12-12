@@ -1,5 +1,50 @@
 # @accounter/email-ingestion-gateway
 
+## 0.2.0
+
+### Minor Changes
+
+- [#5552](https://github.com/Urigo/accounter-fullstack/pull/5552) [`6ae3ae2`](https://github.com/Urigo/accounter-fullstack/commit/6ae3ae2a07d954774118e6fd676a98511c3777ed) Thanks [@Urigo](https://github.com/Urigo)! - A business owner can see what happened to each email sent to the business's ingest address: an
+  Emails card on the business's Admin Config tab lists the sender, subject and outcome of every email
+  of the last 180 days, says in plain words why an email did not become a charge (for example, that no
+  link in the email matched a configured document link), and links to the charge it created. The
+  gateway now reports what its treatment step did with each email, and the server keeps the log in a
+  new tenant-scoped table, `email_ingestion_log`, served by the `emailIngestionLog` query.
+
+- [#5532](https://github.com/Urigo/accounter-fullstack/pull/5532) [`8bfbf3f`](https://github.com/Urigo/accounter-fullstack/commit/8bfbf3feef263163308f107015f976e3d11bbb4f) Thanks [@Urigo](https://github.com/Urigo)! - Fetch the invoice and the receipt behind a Stripe hosted-invoice link in an ingested email, including
+  links wrapped in a Mandrill click-tracker, so a forwarded Stripe receipt email brings both documents
+  even when it attaches only one of them, or neither.
+
+### Patch Changes
+
+- [#5567](https://github.com/Urigo/accounter-fullstack/pull/5567) [`2e26424`](https://github.com/Urigo/accounter-fullstack/commit/2e26424a7f296ed4fdd333d5a927ca57b22f153d) Thanks [@Urigo](https://github.com/Urigo)! - The business's email log now says when an email could not be read (malformed, or too large) instead
+  of reporting it as an email with no attachments, names the attachments skipped for not being a PDF
+  or an image (a spreadsheet, a Word file), and shows which supplier the email was recognised as.
+
+- [#5571](https://github.com/Urigo/accounter-fullstack/pull/5571) [`14c7de1`](https://github.com/Urigo/accounter-fullstack/commit/14c7de1a70115f9cdcc33aa8a7b20a6b3016fb61) Thanks [@Urigo](https://github.com/Urigo)! - Fixes the gateway Docker build: the Dockerfile now copies the `masav-generator` workspace manifest
+  before `yarn install --immutable`, which otherwise failed because Yarn tried to drop that workspace
+  from `yarn.lock`.
+
+- [#5201](https://github.com/Urigo/accounter-fullstack/pull/5201) [`5e38818`](https://github.com/Urigo/accounter-fullstack/commit/5e38818b2c77465e3890848800b696a5af19c998) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fixes the gateway Docker build: the Dockerfile now copies the `opcn1214-generator` workspace
+  manifest before `yarn install --immutable`, which otherwise failed because Yarn tried to drop that
+  workspace from `yarn.lock`.
+
+- [#5570](https://github.com/Urigo/accounter-fullstack/pull/5570) [`863fe76`](https://github.com/Urigo/accounter-fullstack/commit/863fe76f2184490b9c2e84b2985763741f0af37b) Thanks [@Urigo](https://github.com/Urigo)! - Keeps the gateway Docker build working with the new `israeli-payroll` and `israeli-payroll-forms`
+  workspaces: the Dockerfile copies their manifests before `yarn install --immutable`, which otherwise
+  fails because Yarn tries to drop them from `yarn.lock`.
+
+- [#4993](https://github.com/Urigo/accounter-fullstack/pull/4993) [`1764899`](https://github.com/Urigo/accounter-fullstack/commit/17648999972c6e785c10ab5b3476f7c188ae3ce5) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Adds `.env.template` for the gateway service and completes `.dev.vars.example` for the Cloudflare
+  Worker (adds `HEALTH_PROBE_TIMEOUT_MS`), with a test that keeps both, and the README tables, in sync
+  with the code. `wrangler.jsonc` now sets `keep_vars: false`: every Worker value is a secret, so the
+  config file is the source of truth and a dashboard plain-text var is removed on the next deploy.
+
+- [#5551](https://github.com/Urigo/accounter-fullstack/pull/5551) [`dc3107b`](https://github.com/Urigo/accounter-fullstack/commit/dc3107b2578efc14123a38e0a1c7078e204c5161) Thanks [@Urigo](https://github.com/Urigo)! - Documents behind Morning (Green Invoice) emails are fetched again. Morning now links to the
+  document through a click-tracking URL on `api.morning.co/communication/t/` that redirects to
+  `www.greeninvoice.co.il/api/...`, so no link in the body matched a business's configured
+  `internalEmailLinks` and the email was dropped with no documents. When no link matches directly, the
+  gateway now reads the redirect target of a link on a fixed list of invoice-platform trackers (only
+  Morning's for now) and fetches it if it matches the configured link, with the usual SSRF guards.
+
 ## 0.1.1
 
 ### Patch Changes

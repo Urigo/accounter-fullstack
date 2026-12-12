@@ -1,5 +1,379 @@
 # @accounter/modern-poalim-scraper
 
+## 0.12.0
+
+### Minor Changes
+
+- [#5411](https://github.com/Urigo/accounter-fullstack/pull/5411) [`754a9aa`](https://github.com/Urigo/accounter-fullstack/commit/754a9aa5d61aa6c280cbb69c1ec4828cab55e5f9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Puppeteer is gone: the `puppeteer`, `puppeteer-extra` and `puppeteer-extra-plugin-stealth`
+  dependencies and the Puppeteer helpers are removed, and every scraper, Otsar Hahayal included, now
+  runs on `init()`'s shared Playwright browser (`playwright install chromium` is the only browser
+  install needed). Nothing exported from the package entry point was removed or changed.
+  
+  - Otsar Hahayal opens its own context on the shared browser instead of launching a browser. The
+    result of `init().otsarHahayal()` has the same shape; its `close()` and its 5-minute safety timer
+    now close that scraper's context only, and `init().close()` still closes the browser. The
+    deprecated `headless` option of `otsarHahayal` is now ignored with a warning: set `headless` on
+    `init()`.
+    Its browser fingerprint changes with this: it used to run in its own headless-shell launch,
+    without `--disable-blink-features=AutomationControlled`; it now runs in the shared
+    `channel: 'chromium'` browser (new headless, or headed) with the minimal anti-bot set, so the
+    site sees a different fingerprint.
+  - The client hints sent with an overridden user agent now include a `fullVersionList` that matches
+    the brands and version, so `Sec-CH-UA-Full-Version-List` no longer reveals the real browser build
+    next to a configured user agent. When no `userAgent` is passed to `init()`, the browser's default
+    user agent is synthesized from its version and the platform (nothing is probed), and every page
+    of the context, including a popup the site opens itself, sends it from its first request instead
+    of `HeadlessChrome`.
+  - `init().close()` can be retried: when closing the browser fails, a second call closes it again
+    instead of doing nothing.
+  - `waitUntil` clears its timeout timer when it succeeds and stops polling after a timeout or a
+    failed poll, and rejects with the poll's own error rather than `undefined`.
+
+- [#5205](https://github.com/Urigo/accounter-fullstack/pull/5205) [`1c4cf9f`](https://github.com/Urigo/accounter-fullstack/commit/1c4cf9f52f0a0974e251020b6ef93051e02317b1) Thanks [@Urigo](https://github.com/Urigo)! - Add a Bank Leumi scraper for personal accounts (`init().leumi(...)`). It signs in through the
+  browser and then reads the bank's own JSON API directly: accounts, shekel transactions, credit cards
+  and their billing cycles, mortgages and their tracks, deposits, and the securities profile.
+  Foreign-currency accounts are read from the bank's rendered page. Every response is checked against
+  a strict schema and returned as `{ data, isValid, errors }`.
+
+- [#5359](https://github.com/Urigo/accounter-fullstack/pull/5359) [`7f50b6d`](https://github.com/Urigo/accounter-fullstack/commit/7f50b6d26955383f3745cf76c0754d42f62936c7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Otsar Hahayal scraper now follows the `headless` and `userAgent` settings passed to `init()`,
+  like the other scrapers do; the user agent is applied to its browser context. Callers of `init()`
+  that don't set `headless` on `otsarHahayal` now get a headless browser by default instead of a
+  visible one. Set `headless` on `init()`: the `headless` option on `otsarHahayal` is deprecated. If
+  startup or login fails, `otsarHahayal` now closes its context and clears its 5-minute timer. The
+  scraper app no longer repeats `headless` in the Otsar Hahayal options, and closes the browser when
+  Otsar Hahayal login fails.
+
+- [#5402](https://github.com/Urigo/accounter-fullstack/pull/5402) [`40f7c5e`](https://github.com/Urigo/accounter-fullstack/commit/40f7c5e30c0b510e95652c60d3a7e78c461f2524) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Isracard now runs on Playwright instead of Puppeteer. `init()` launches its browsers lazily, on the
+  first scraper call that needs them, and all migrated scrapers share one Playwright browser, so a run
+  that only uses migrated scrapers no longer starts Puppeteer's Chrome. A browser that fails to launch
+  now surfaces its error from the first scraper call instead of from `init()`, and scraper calls made
+  after `close()` reject. Playwright's Chromium is required (`playwright install chromium`), and the
+  anti-bot approach changed from the stealth plugin to a minimal set: Playwright's full Chromium in
+  new headless mode, `--disable-blink-features=AutomationControlled` and the user-agent override.
+
+- [#5467](https://github.com/Urigo/accounter-fullstack/pull/5467) [`8a3e8b5`](https://github.com/Urigo/accounter-fullstack/commit/8a3e8b555bc5a265c7619cbb97dd00d5c698a3e6) Thanks [@Urigo](https://github.com/Urigo)! - Outgoing Poalim foreign transfers now get their counterparty from the bank's transfer order. The
+  scraper fetches the account's foreign-trade orders and their details (`getForeignTransferOrders`,
+  `getForeignTransferOrder`), and the scraper app uploads them after the SWIFT step with the new
+  `uploadPoalimForeignTransferOrders` mutation. The server keeps them in
+  `poalim_foreign_transfer_orders` and links each executed order to the transaction of its statement
+  row (same account, amount and currency, and the order's event serial ending in the row's reference).
+  
+  With an order linked, the transaction exposes it as `Transaction.transferOrder`, and the business
+  suggestion names the beneficiary's business: by an earlier transfer to the same IBAN or saved
+  beneficiary, then by name, then by suggestion phrase. A small transfer with an order is no longer
+  taken for a bank fee. Two new manual automation steps assign those counterparties in bulk and fill a
+  business's empty address, city, zip code and country from the order that paid it.
+
+- [#5471](https://github.com/Urigo/accounter-fullstack/pull/5471) [`3a972cd`](https://github.com/Urigo/accounter-fullstack/commit/3a972cd11b605b85ad49e2774305bcebf7725fed) Thanks [@Urigo](https://github.com/Urigo)! - The saved beneficiaries of a Poalim account's foreign transfers are scraped
+  (`getForeignTransferBeneficiaries`), uploaded (`uploadPoalimForeignTransferBeneficiaries`) and
+  kept in `poalim_foreign_transfer_beneficiaries`, each with the business it is. That business is
+  set by a person (`setBankTransferBeneficiaryBusiness`, listed by `bankTransferBeneficiaries`), or
+  by the manual automations once every assigned transfer to the beneficiary agrees on one. A
+  transfer to a saved beneficiary with a business gets that business as its counterparty first, as
+  the new `SAVED_BENEFICIARY` match reason.
+
+- [#5560](https://github.com/Urigo/accounter-fullstack/pull/5560) [`156c32b`](https://github.com/Urigo/accounter-fullstack/commit/156c32bceb5ddd30d41522e162babd8a408c7e6d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Hapoalim: `getSecuritiesInfo` now types `View.Account` and the account's holdings
+  (`View.Account.AccountPosition.Balance[]`), and validates in two tiers. `isValid` and `errors`
+  report every difference from a strict schema that models every field the bank sends, including
+  every field of a holding and of a `View.Meta` security, as readable `path: message` lines. `data` is
+  returned whenever the fields callers use are intact, even when `isValid` is false, so a response
+  that only gained a field, or changed one that is not used, keeps its data.
+  
+  **Breaking for `getSecuritiesInfo` callers:**
+  
+  - `data` can now be non-null while `isValid` is false; check `isValid` and `errors` before trusting
+    it. Any schema failure used to give `data: null`.
+  - `errors` is now a list of readable lines (`string[]`), not zod issues.
+  - An error body gives `data: null`, with the error described in `errors`; it used to come back as
+    `data`.
+  - `View.Account` may be `null`, which means its holdings could not be read: a holding whose used
+    fields broke, or a missing `AccountPosition` or `Balance` key (a renamed one, say), which no
+    longer reads as an empty list. No holding is returned on its own and no partial list either; the
+    `View.Meta` securities are kept, and `errors` says why. An empty portfolio is an empty `Balance`
+    list: the bank's own `Account: null` or `''`, and an `AccountPosition` or `Balance` that is
+    `null`, `''` or `[]`, all become that. An absent `View.Account` stays absent (no snapshot), and is
+    reported as `View.Account: missing: …` with `isValid: false`. If the first live runs show the bank
+    omits it for accounts with no securities, that report will be dropped.
+  - `View.Meta` is checked loosely in the core, so a field the bank adds to a security is only
+    reported. `data` is still `null` when a field that is used is missing or of another type, or when
+    `Security` is not a list of objects.
+
+- [#5541](https://github.com/Urigo/accounter-fullstack/pull/5541) [`383451a`](https://github.com/Urigo/accounter-fullstack/commit/383451a05d91720b914a1f826b3c88f051b776d8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Hapoalim securities: security prices, and two-tier validation of the mytrade responses. This entry
+  covers [#5559](https://github.com/urigo/accounter-fullstack/issues/5559) (two-tier validation), [#5561](https://github.com/urigo/accounter-fullstack/issues/5561) (one mytrade session for several calls) and [#5541](https://github.com/urigo/accounter-fullstack/issues/5541)
+  (security prices). [#5560](https://github.com/urigo/accounter-fullstack/issues/5560)'s `getSecuritiesInfo` change has its own entry.
+  
+  `getSecurityPrices(targets, { toDate })` fetches the market prices of securities from the mytrade
+  market data API: each target's daily history from its `fromDate` (`market/history`), and the latest
+  known price of all of them in batches (`market/table/page`). Every call runs on one mytrade tab and
+  session, one at a time, and each response comes back in its own `{ data, isValid, errors }`, so a
+  failure on one security does not hide the others. The other mytrade getters work as before, one
+  session per call, on the same session code.
+  
+  The package now exports `MytradeSessionEndedError`, which `getSecurityPrices` throws when the
+  mytrade session dies mid-run, and `MytradeSessionTimeoutError`, which the mytrade getters throw when
+  the SPA never boots, so callers can tell them apart.
+  
+  `getSecurityPrices` validates in two tiers, as `getSecuritiesInfo` does. `isValid` and `errors`
+  report every difference from a strict schema that models every field the bank sends, as readable
+  `path: message` lines. The same issue on several list items is one line naming their indices and a
+  count (`Entry[0,7].NewField: … (×2)`), and the list is cut at 50 lines, the last saying how many
+  more there were; `getSecuritiesInfo`'s `errors` read the same way. `data` is returned whenever the
+  fields callers use are intact, even when `isValid` is false, so a response that only gained a field,
+  or changed one that is not used, keeps its data.
+  
+  `getSecurityPrices` drops a response's data (`data: null`) when a used field broke anywhere in it,
+  for an error body, for a history answered for another key, and for a history whose entry dates are
+  not the exchange's midnight (`T00:00:00` or `T00:00:01` with its offset, or a date alone), since the
+  day of such a price is ambiguous. Every date must be a real calendar day. A table row's
+  `LastKnownRateDate` is read by its date part at any time of day; an intraday time at UTC offset 0 is
+  reported in the strict tier (the bank may have switched to UTC), a rule to tighten after the first
+  live run. It also checks each answer against its request, keeping the data but setting
+  `isValid: false`: a history with entries outside its range or two entries on one date, and a table
+  batch that does not answer for exactly the keys it asked for, once each, or whose `-Total` is
+  missing, not a number, or differs from the rows returned. The problem comes first in `errors`,
+  naming up to ten dates or keys. Consumers use only the entries and rows asked for, skip any key with
+  more than one row, skip an entry whose close is null, and dedupe history entries on (key, date).
+
+- [#5568](https://github.com/Urigo/accounter-fullstack/pull/5568) [`8311238`](https://github.com/Urigo/accounter-fullstack/commit/831123843b0f80691702e29390f8bfd664e069db) Thanks [@Urigo](https://github.com/Urigo)! - A scrape run takes less time.
+  
+  - Different banks are scraped at the same time (up to four); one bank's sources still run one
+    after another. This is the new default of the "Scrape different banks at the same time" setting.
+  - Bank Hapoalim boots its trading app (securities info and every page of executions) once per
+    scrape instead of once per request, reads an account's endpoints at the same time, and fetches
+    SWIFT and transfer-order details four at a time. Its OTP form gets 1.5 seconds, not 5, to
+    submit itself before Enter is pressed.
+  - The card companies no longer pause before their first month, and pause 0.8–1.8 seconds instead
+    of 2–5 between months. Isracard and Amex wait at most 5 seconds, not 15, for the login page to
+    go quiet.
+  - Isracard, Amex, Cal and Discount upload each month as soon as it is read and checked, while
+    the next month is read, instead of all months after the last. Uploads still go one at a time,
+    in order; a failed upload ends the scrape at the next month.
+  - Every task shows how long it took.
+  - The Isracard and Amex uploads read only the stored rows of the billing dates they carry, not a
+    card's whole history, and new indexes serve the lookups the Poalim insert triggers make for
+    every conversion and SWIFT row.
+
+### Patch Changes
+
+- [#4634](https://github.com/Urigo/accounter-fullstack/pull/4634) [`9c833a1`](https://github.com/Urigo/accounter-fullstack/commit/9c833a1af7a27d9aa0677e8db3648f061ea98439) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`uuid@14.0.3` ↗︎](https://www.npmjs.com/package/uuid/v/14.0.3) (from `14.0.2`, in `dependencies`)
+
+- [#4639](https://github.com/Urigo/accounter-fullstack/pull/4639) [`a4121e9`](https://github.com/Urigo/accounter-fullstack/commit/a4121e9614f49dfe7a023f1f65d9e6a13dc0ecac) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`playwright@1.64.0` ↗︎](https://www.npmjs.com/package/playwright/v/1.64.0) (from `1.63.0`, in `dependencies`)
+
+- [#4643](https://github.com/Urigo/accounter-fullstack/pull/4643) [`0cec65f`](https://github.com/Urigo/accounter-fullstack/commit/0cec65f89583a24fd86ff49c884b555a51e6866a) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.13.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.13.0) (from `25.12.0`, in `dependencies`)
+
+- [#4663](https://github.com/Urigo/accounter-fullstack/pull/4663) [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`zod@4.6.7` ↗︎](https://www.npmjs.com/package/zod/v/4.6.7) (from `4.6.5`, in `dependencies`)
+
+- [#4684](https://github.com/Urigo/accounter-fullstack/pull/4684) [`8a9c5be`](https://github.com/Urigo/accounter-fullstack/commit/8a9c5be6042af604d8ca8058aa1a0b0965579cfc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.14.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.14.0) (from `25.13.0`, in `dependencies`)
+
+- [#4723](https://github.com/Urigo/accounter-fullstack/pull/4723) [`35a00dd`](https://github.com/Urigo/accounter-fullstack/commit/35a00dd2b79ef43c684be0dcb74fb8a80b88320e) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.14.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.14.0) (from `25.13.0`, in `dependencies`)
+
+- [#4725](https://github.com/Urigo/accounter-fullstack/pull/4725) [`6a5f5b6`](https://github.com/Urigo/accounter-fullstack/commit/6a5f5b68ac675498cc3164ffc960d20c5524623c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`playwright@1.64.1` ↗︎](https://www.npmjs.com/package/playwright/v/1.64.1) (from `1.64.0`, in `dependencies`)
+
+- [#4763](https://github.com/Urigo/accounter-fullstack/pull/4763) [`d4f979f`](https://github.com/Urigo/accounter-fullstack/commit/d4f979ff3ea72e7508db7801d3e74d9dccb6bbf9) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.15.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.15.0) (from `25.14.0`, in `dependencies`)
+
+- [#4771](https://github.com/Urigo/accounter-fullstack/pull/4771) [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.16.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.16.0) (from `25.15.0`, in `dependencies`)
+
+- [#4772](https://github.com/Urigo/accounter-fullstack/pull/4772) [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.16.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.16.0) (from `25.15.0`, in `dependencies`)
+
+- [#4773](https://github.com/Urigo/accounter-fullstack/pull/4773) [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.16.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.16.0) (from `25.15.0`, in `dependencies`)
+
+- [#4780](https://github.com/Urigo/accounter-fullstack/pull/4780) [`793503f`](https://github.com/Urigo/accounter-fullstack/commit/793503fb68471a79873c86f572509f783230935f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.15.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.15.0) (from `25.14.0`, in `dependencies`)
+
+- [#4792](https://github.com/Urigo/accounter-fullstack/pull/4792) [`5e77e66`](https://github.com/Urigo/accounter-fullstack/commit/5e77e66344233868d7db934346ef4f91bd67197b) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.16.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.16.0) (from `25.15.0`, in `dependencies`)
+
+- [#4927](https://github.com/Urigo/accounter-fullstack/pull/4927) [`9d897fe`](https://github.com/Urigo/accounter-fullstack/commit/9d897feca750ae4c9d3a44ea065a7fe38a977b0d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`playwright@1.65.0` ↗︎](https://www.npmjs.com/package/playwright/v/1.65.0) (from `1.64.1`, in `dependencies`)
+
+- [#4941](https://github.com/Urigo/accounter-fullstack/pull/4941) [`f905c6c`](https://github.com/Urigo/accounter-fullstack/commit/f905c6c51511a7092a5d1cc1ee42bcf1a9ba6673) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`node-xlsx@0.25.0` ↗︎](https://www.npmjs.com/package/node-xlsx/v/0.25.0) (from `0.24.0`, in `dependencies`)
+
+- [#4943](https://github.com/Urigo/accounter-fullstack/pull/4943) [`3c5bd29`](https://github.com/Urigo/accounter-fullstack/commit/3c5bd29c2e306f5b6da18056c5894fb669a70b2e) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.17.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.17.0) (from `25.16.0`, in `dependencies`)
+
+- [#4969](https://github.com/Urigo/accounter-fullstack/pull/4969) [`d215099`](https://github.com/Urigo/accounter-fullstack/commit/d215099354861e9f98ffafa704379a36508690d5) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`playwright@1.65.1` ↗︎](https://www.npmjs.com/package/playwright/v/1.65.1) (from `1.65.0`, in `dependencies`)
+
+- [#5037](https://github.com/Urigo/accounter-fullstack/pull/5037) [`602e4af`](https://github.com/Urigo/accounter-fullstack/commit/602e4af6640dad5ff0d2e56ab7e38669db440cb8) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.18.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.18.0) (from `25.17.0`, in `dependencies`)
+
+- [#5111](https://github.com/Urigo/accounter-fullstack/pull/5111) [`eae42de`](https://github.com/Urigo/accounter-fullstack/commit/eae42de930fa83503321b4249e3de71e9ef7824f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.18.1` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.18.1) (from `25.18.0`, in `dependencies`)
+
+- [#5202](https://github.com/Urigo/accounter-fullstack/pull/5202) [`bc48bf2`](https://github.com/Urigo/accounter-fullstack/commit/bc48bf2c96e304e545707525904f17a0673785d0) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`puppeteer@25.19.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.19.0) (from `25.18.1`, in `dependencies`)
+
+- [#5411](https://github.com/Urigo/accounter-fullstack/pull/5411) [`754a9aa`](https://github.com/Urigo/accounter-fullstack/commit/754a9aa5d61aa6c280cbb69c1ec4828cab55e5f9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Removed dependency [`puppeteer@25.19.0` ↗︎](https://www.npmjs.com/package/puppeteer/v/25.19.0) (from `dependencies`)
+    - Removed dependency [`puppeteer-extra@3.3.6` ↗︎](https://www.npmjs.com/package/puppeteer-extra/v/3.3.6) (from `dependencies`)
+    - Removed dependency [`puppeteer-extra-plugin-stealth@2.11.2` ↗︎](https://www.npmjs.com/package/puppeteer-extra-plugin-stealth/v/2.11.2) (from `dependencies`)
+
+- [#5126](https://github.com/Urigo/accounter-fullstack/pull/5126) [`cdd1232`](https://github.com/Urigo/accounter-fullstack/commit/cdd12320674486169b7b8fd6cda4a63a8cd2df6a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: `getDepositsTaxCollection` fetches Poalim's deposits tax-collection report
+  (interest realized per deposit event and the tax on it), authenticated from the logged-in page like
+  the other Poalim calls. scraper-app gets a per-source "Fetch deposits tax events" switch, uploads the
+  rows through `uploadPoalimDepositTaxEvents` (skipping today's still-open events), and shows a
+  "Deposit tax" cell per account in the task row.
+
+- [#5516](https://github.com/Urigo/accounter-fullstack/pull/5516) [`280ab9f`](https://github.com/Urigo/accounter-fullstack/commit/280ab9fecb0af61edb12d92a54b4d52a59f06faf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank Hapoalim's business login no longer hangs after the SMS code is typed. The code form now
+  submits itself once the code is complete, so clicking its button (disabled while it submits, then
+  gone) waited out its timeout even though the login had gone through. The scraper now waits for the
+  page to move on, watching from before the first digit is typed, and submits by hand only when it
+  has not: Enter in the code field after 5 seconds, then the form's button 5 seconds later. Both are
+  pressed only while the code field is still on the page, so a late retry can never land on the page
+  that follows.
+
+- [#5521](https://github.com/Urigo/accounter-fullstack/pull/5521) [`af13e61`](https://github.com/Urigo/accounter-fullstack/commit/af13e61944d6cfadb37ca12a1742aa2b1dbc1dae) Thanks [@Urigo](https://github.com/Urigo)! - Isracard and Amex accept statements of any year. The schema only allowed 2010–2026, so the January
+  2027 statement, which lists December's purchases, failed validation. scraper-app now reports a month
+  that fails validation or comes back empty as a month error, instead of skipping it without a word.
+
+- [#5436](https://github.com/Urigo/accounter-fullstack/pull/5436) [`62c7e7f`](https://github.com/Urigo/accounter-fullstack/commit/62c7e7fd83b1a55f8c5d57c7875b515d06f9457e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Leumi shekel transactions no longer fail for a date range with no booked transactions, where the
+  bank sends `null` instead of an empty list.
+
+- [#5340](https://github.com/Urigo/accounter-fullstack/pull/5340) [`d79d844`](https://github.com/Urigo/accounter-fullstack/commit/d79d844fb066e62f9a78a2c70f71a2520e74844c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Leumi sign-in gives the sign-in page a moment (at most 3 seconds) to finish loading before it types
+  the credentials, reads each field back and retypes it when keystrokes were lost, and does not
+  submit a form whose fields differ from the credentials. The bank's "שהוקלדו שגויים" wording of a
+  rejected sign-in is now reported as invalid credentials instead of timing out.
+  
+  Leumi responses the bank changed are accepted again: shekel transactions may carry an
+  `OutputType_XlFile` key, and an account with no cards gets `null` card lists and no `PilotFlag`
+  (the card lists are now typed nullable).
+  
+  Leumi uploads check that every account and card is set up for the business before storing
+  anything, and refuse with `ACCOUNT_NOT_SET_UP` naming the missing ones, instead of the insert
+  trigger's "a database trigger or function rejected the data". scraper-app no longer keeps the
+  failed GraphQL request on an upload error, so logging the error does not write the uploaded
+  transactions to its log.
+
+- [#5337](https://github.com/Urigo/accounter-fullstack/pull/5337) [`ad16307`](https://github.com/Urigo/accounter-fullstack/commit/ad1630772259c5dc2f1b000cd3bd1e56a9566a47) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Export the Leumi scraper's runtime values from the package root: `LeumiLoginError`,
+  `LeumiRequestError`, `mapLeumiCurrencyLabel` and `parseLeumiAmount`. Until now the root only
+  re-exported Leumi types, so a caller could not check `instanceof LeumiLoginError`, and the scraper
+  app kept its own copy of the amount parser. It now uses `parseLeumiAmount`.
+
+- [#5227](https://github.com/Urigo/accounter-fullstack/pull/5227) [`712bfd3`](https://github.com/Urigo/accounter-fullstack/commit/712bfd39bf0910b7e28c29e64e1c14ea6055ada8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Otsar Hahayal foreign-currency scraper: close the calendar popup that opens when the date inputs
+  are filled. It stayed open and covered the export controls, so the scrape stalled until someone
+  clicked outside it.
+
+- [#5345](https://github.com/Urigo/accounter-fullstack/pull/5345) [`5ebf618`](https://github.com/Urigo/accounter-fullstack/commit/5ebf618dbd2e8a621a6ccfd7a398579064daed26) Thanks [@Urigo](https://github.com/Urigo)! - Payoneer as a scraper-app source. `modern-poalim-scraper` gets a Playwright `payoneer()` scraper
+  that signs in to the Payoneer web app in a visible browser (the email and password are filled in;
+  the person enters the verification code), takes the credential the app's own API calls carry, and
+  reads the activity list, each item's details and the app's description texts from that API.
+  scraper-app adds a Payoneer source (Config → Credentials), discovers the Payoneer account for
+  approval, and uploads completed activity through `uploadPayoneerTransactions`. The root
+  `yarn payoneer:import` script and its codegen and CI wiring are removed.
+
+- [#5403](https://github.com/Urigo/accounter-fullstack/pull/5403) [`77fa58b`](https://github.com/Urigo/accounter-fullstack/commit/77fa58b9c02b8f5af8cc8dfe88a2a76c55777cf3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Amex now runs on Playwright, on the shared browser `init()` already uses for Isracard, so it no
+  longer starts Puppeteer's Chrome. It moves from the stealth plugin to the minimal anti-bot set (see
+  the Isracard changeset) and needs Playwright's Chromium (`playwright install chromium`). Isracard
+  and Amex share one module for their common login and month-fetching logic.
+
+- [#5405](https://github.com/Urigo/accounter-fullstack/pull/5405) [`65e5393`](https://github.com/Urigo/accounter-fullstack/commit/65e5393728d8e9d838fc9b2e87b18c0d20953e66) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Cal scraper now runs on Playwright instead of Puppeteer: it moves from the stealth plugin to the
+  minimal anti-bot set shared by the migrated scrapers, and needs Playwright's Chromium
+  (`playwright install chromium`).
+
+- [#5404](https://github.com/Urigo/accounter-fullstack/pull/5404) [`b9bcea7`](https://github.com/Urigo/accounter-fullstack/commit/b9bcea7769337d66b3f141b5eb714e517e3fae82) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Discount now runs on Playwright instead of Puppeteer, on the shared Playwright browser. A wrong
+  password now fails as soon as the bank shows its error, instead of after the dashboard wait.
+
+- [#5408](https://github.com/Urigo/accounter-fullstack/pull/5408) [`587ff43`](https://github.com/Urigo/accounter-fullstack/commit/587ff4387a6a964235c14b1779b3126821d992cc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank Hapoalim now runs on Playwright instead of Puppeteer, on the shared Playwright browser.
+  Business login (with the SMS code), personal login and the password-expiry flow wait for an
+  explicit outcome with finite timeouts, and the securities (mytrade) tab opens in the logged-in
+  context. After a forced password change the REST context is read again, so the API calls no longer
+  go to a broken URL. The Poalim fetch helpers take a Playwright `Page`. New `openScraperTab(context)`
+  opens a tab with the same user-agent override as the first page already applied, so its first
+  request is not headless.
+
+- [#5409](https://github.com/Urigo/accounter-fullstack/pull/5409) [`2a7724b`](https://github.com/Urigo/accounter-fullstack/commit/2a7724b454619ceaca4bfa0aa0e7882d4ef70e9f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Leumi scraper now runs on Playwright instead of Puppeteer: it moves from the stealth plugin to
+  the minimal anti-bot set shared by the migrated scrapers, and needs Playwright's Chromium
+  (`playwright install chromium`). Attaching to a signed-in browser (`LEUMI_BROWSER_URL` in
+  `scrape-leumi`) uses `connectOverCDP`. With no scraper left on Puppeteer, `init()` no longer
+  launches or loads it.
+
+- [#5406](https://github.com/Urigo/accounter-fullstack/pull/5406) [`4cbb532`](https://github.com/Urigo/accounter-fullstack/commit/4cbb532744910df4e565784d95b57a6bdc4b865b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Max scraper now runs on Playwright instead of Puppeteer: it moves from the stealth plugin to the
+  minimal anti-bot set shared by the migrated scrapers, and needs Playwright's Chromium
+  (`playwright install chromium`).
+
+- [#5362](https://github.com/Urigo/accounter-fullstack/pull/5362) [`5a01eeb`](https://github.com/Urigo/accounter-fullstack/commit/5a01eeb8930b2f992621683f0d1c3d40eb843bfd) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Otsar Hahayal scraper now presents a Chrome-on-Windows user agent with matching client hints,
+  instead of the headless browser's own; this is the same disguise the other scrapers already use, and
+  a user agent passed to `init()` is rewritten the same way.
+
+- [#5124](https://github.com/Urigo/accounter-fullstack/pull/5124) [`0c27685`](https://github.com/Urigo/accounter-fullstack/commit/0c27685c5ca860c4da8636f46a721ccbf66f711f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Hapoalim foreign transactions (personal) schema: the `contraCurrencyCode`, `currencyRate` and
+  `rateFixingCode` metadata attributes no longer require both `disabled` and `hidden`, so responses
+  that carry only one of them pass validation.
+
+- [#5478](https://github.com/Urigo/accounter-fullstack/pull/5478) [`99ed948`](https://github.com/Urigo/accounter-fullstack/commit/99ed9488372a2e988aec33564c5d20a99bd26f08) Thanks [@Urigo](https://github.com/Urigo)! - The Poalim foreign currency statement is requested for at most the last 12 months. The bank serves
+  nothing older, and a request that reached further back came back empty for every currency, so any
+  scrape longer than 12 months (including the default "last 12 months", which asks for 13 calendar
+  months) read no foreign currency transactions at all. A longer run now says which part was not read.
+
+- [#5566](https://github.com/Urigo/accounter-fullstack/pull/5566) [`825a129`](https://github.com/Urigo/accounter-fullstack/commit/825a129469a1c9aeccb4d8c45cd16013560e0fd2) Thanks [@Urigo](https://github.com/Urigo)! - Highlights what matters among the rows the banks send again with different values, and reports every change.
+  
+  - A value date restated on a row whose charge already has a ledger, or that falls on or before the
+    ledger lock, is listed first in the scraper app, and shown on the charge
+    (`ChargeMetadata.bankValueDateRestatements`) until the ledger is regenerated or the note is
+    dismissed (`dismissBankValueDateRestatement`).
+  - `Transaction.swiftStatus` gives the bank's status of the SWIFT transfer a transaction came from,
+    shown as a badge in the transactions table; the charges filter `withIncompleteTransfers` keeps
+    charges with a transfer that is not done.
+  - Cal, Max, Discount, Bank Leumi and Poalim saved-beneficiary uploads report what the bank changed in
+    a row it sent before (`changedTransactions`), as the other uploads do. They reported nothing.
+  - The SWIFT scraper accepts status `1C` (cancelled by the sender).
+
+- [#4687](https://github.com/Urigo/accounter-fullstack/pull/4687) [`36a4755`](https://github.com/Urigo/accounter-fullstack/commit/36a47555bc9264bd2ff27e345b531810d9ad3aee) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim securities transactions with the `איחוד/הפחתת הון` (consolidation / capital reduction)
+  payment type no longer fail schema validation. The value is accepted by the scraper schemas and
+  exposed in GraphQL as the new `SecurityPaymentType.CONSOLIDATION_OR_CAPITAL_REDUCTION` member.
+
+- [#5562](https://github.com/Urigo/accounter-fullstack/pull/5562) [`9c6f15b`](https://github.com/Urigo/accounter-fullstack/commit/9c6f15be3362236901c45915d7bb0706aa22cdff) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `getSecuritiesInfo` knows the eight fields Bank Hapoalim added to each holding
+  (`View.Account.AccountPosition.Balance[]`): `BaseRateChangePercentage`, `Rating`, `RatingVL`,
+  `SubAccountName`, `AveragePriceProfitLoss`, `AveragePriceProfitLossNis`,
+  `AveragePriceProfitLossPercentage` and `OnlinePercentage`, all nullable, `SubAccountName` a string
+  and the rest numbers. A response that carries them is valid again, where every holding used to
+  report them as unrecognized keys.
+
+- [#5080](https://github.com/Urigo/accounter-fullstack/pull/5080) [`9b6095e`](https://github.com/Urigo/accounter-fullstack/commit/9b6095e7856da6401bb9df333e4a055ea052eee5) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Store the document type code of Poalim SWIFT transfers. Poalim now sends an integer
+  `documentTypeCode` on every SWIFT item instead of `null`, which failed the scraper's schema
+  validation and stopped the Poalim scrape. The scraper now requires the field, the scraper app sends
+  it as `PoalimSwiftTransactionInput.documentTypeCode`, and the server stores it in the new
+  `poalim_swift_account_transactions.document_type_code` column. A code that differs from the stored
+  one is reported as a changed field. Deploy the server before the scraper app: an older server
+  rejects the new input field.
+
+- [#5436](https://github.com/Urigo/accounter-fullstack/pull/5436) [`62c7e7f`](https://github.com/Urigo/accounter-fullstack/commit/62c7e7fd83b1a55f8c5d57c7875b515d06f9457e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim securities scrapes accept TASE-listed holdings: 6-digit security numbers, the "מניות" and
+  "תעודות סל מניתיות" groups, non-tradable securities, full fund names over 30 characters, and the
+  catch-all "אחר" transaction type, which the API exposes as `SecurityTransactionType.OTHER`.
+
+- [#4994](https://github.com/Urigo/accounter-fullstack/pull/4994) [`79fc048`](https://github.com/Urigo/accounter-fullstack/commit/79fc0480cafeddbd9a0e7dd6d2f3e9611fabdc23) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Each scraper now documents its environment variables in a `.env.template`: new templates for the
+  etana, etherscan and kraken scrapers (their READMEs point at them instead of inline blocks), a
+  described template for the VAT scraper, and a new modern-poalim-scraper template holding the bank
+  credentials its `src/test` dev scripts read (moved out of the root template, plus the missing
+  `OTSAR_HAHAYAL_*`). A repo-wide test now fails when any template lists a variable no code reads.
+
+- [#5520](https://github.com/Urigo/accounter-fullstack/pull/5520) [`5ccb40d`](https://github.com/Urigo/accounter-fullstack/commit/5ccb40d67e4cb6e2ccd5cb68615276b7809791bd) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Scraper fixes for Isracard, Amex, Poalim, Leumi and Max:
+  
+  - Isracard and Amex: tests pin that no month is left on "Fetching" in the UI (the fix itself
+    shipped separately).
+  - Poalim securities transactions: the new optional `ValidityDate` field on executions is accepted
+    (it is validated but not stored), so it no longer fails the whole Poalim scrape.
+  - Poalim: when the mytrade app does not issue its session request in time, the call is retried once
+    in a fresh tab; the final error says where the tab ended up.
+  - Leumi: the sign-in page's new cookie-consent banner is closed whenever its overlay blocks a click.
+  - Max: the login menu is opened with `element.click()` again, as before the move to Playwright, so
+    a homepage element lying over its links no longer takes the click. When the site's bot protection
+    blocks the login (its CAPTCHA, or the site's error page on the way to it), the error says so
+    instead of reporting a timeout. With a visible browser, a CAPTCHA on the welcome page is left for
+    a person to solve (up to 5 minutes) and the login then carries on. `init()` passes its `headless`
+    setting to the Max scraper through a new optional `MaxOptions.headless`.
+
 ## 0.11.0
 
 ### Minor Changes

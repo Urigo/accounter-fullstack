@@ -1,5 +1,298 @@
 # @accounter/mcp-server
 
+## 0.2.0
+
+### Minor Changes
+
+- [#5465](https://github.com/Urigo/accounter-fullstack/pull/5465) [`65ee95a`](https://github.com/Urigo/accounter-fullstack/commit/65ee95a9d402e5b4cd66b224483d96ab3c680fb4) Thanks [@Urigo](https://github.com/Urigo)! - Four schema-native tools now lead the server: `accounter_search` (find the part of the GraphQL schema
+  a task needs, with ready-made operations), `accounter_query`, `accounter_mutate` (with `dryRun`,
+  `atomic`, `each` and two-step confirmation of destructive changes) and `accounter_feedback`. Results
+  come back as compact text tables with `reduce` for totals, and a result too large for one answer is
+  cut at a row and says how to get the rest. The tools hold no rule of their own: what an agent may
+  call is decided by the GraphQL server.
+  
+  The 44 per-capability tools remain callable. `MCP_LEGACY_TOOLS` decides what becomes of them:
+  `listed` (default: in `tools/list` as one-line stubs that point at the new tools), `callable` (out of
+  the list, still callable by name) or `off`.
+  
+  They now declare an agent client to the GraphQL server, so they are held to its rules for agents:
+  
+  - `accounter_merge_charges`, `accounter_delete_document` and `accounter_delete_misc_expense` take two
+    calls. The first answers with what would change and a token; the same arguments plus `confirm`
+    apply it.
+  - A move (`accounter_update_transactions`, `accounter_update_document`,
+    `accounter_update_misc_expense`) that would leave the former charge empty is refused, where it used
+    to delete that charge: merge the charges instead.
+  
+  `yarn workspace @accounter/mcp-server bench:agent` measures both surfaces on the same tasks; see
+  `bench/agent/README.md`.
+
+- [#5217](https://github.com/Urigo/accounter-fullstack/pull/5217) [`a2cbe69`](https://github.com/Urigo/accounter-fullstack/commit/a2cbe6912089725ece1d134fb25ce9b0016055bf) Thanks [@Urigo](https://github.com/Urigo)! - - **Server**: new `updateChargesFields(updates: [ChargeFieldsUpdateInput!]!)` mutation that sets
+    each listed charge's own `userDescription` and/or `type` in one statement (up to 500 charges).
+    The list is validated as a whole before anything is written; a type change degrades accountant
+    approval, a description change does not.
+  - **MCP**: new write tool `accounter_update_charges` over it, taking up to 50
+    `{ chargeId, userDescription?, type? }` entries per call, so a categorisation pass no longer
+    needs one `accounter_update_charge` call per charge.
+
+- [#4810](https://github.com/Urigo/accounter-fullstack/pull/4810) [`76ec1a5`](https://github.com/Urigo/accounter-fullstack/commit/76ec1a597da18bf6868c43f676131b952794f00f) Thanks [@Urigo](https://github.com/Urigo)! - Expose bank-reported account balances. The server gains
+  `financialAccountBalances(accountIds, ownerIds, asOfDate)`, which returns, per bank account and
+  currency, the newest balance the bank reported, with the date it is from and the bank feed it was read
+  from (`source`). Only rows a bank positively reported a balance on count, each feed by its own rule:
+  Poalim (`serial_number` / `event_number` order the day) and Discount (`operation_order`) on every
+  movement, Otsar Hahayal ILS on the row the bank marks as the last of its day, Otsar Hahayal foreign
+  currency on the rows where the bank states one. Rows that store `0` for want of a balance (SWIFT fees,
+  deposits, cards) are never read as one. `ownerIds` restricts the result to the given owning
+  businesses. The MCP connector exposes it as `accounter_get_account_balances`, forwarding the caller's
+  resolved scope as `ownerIds`, measuring freshness against today in Israel, with per-currency totals
+  and caveats.
+  
+  Also fixes `Transaction.balance`, which labelled every balance as ILS: it now carries the transaction's
+  own currency.
+
+- [#5352](https://github.com/Urigo/accounter-fullstack/pull/5352) [`4d5e1f8`](https://github.com/Urigo/accounter-fullstack/commit/4d5e1f8d4218c899399d1faacca0192d4ec37c01) Thanks [@Urigo](https://github.com/Urigo)! - Add three write tools for setting up a new bank or payment platform:
+  `accounter_create_tax_category`, `accounter_create_financial_account` and
+  `accounter_update_admin_context`. Like the other write tools, they are only exposed with
+  `MCP_ENABLE_WRITE_TOOLS=1`.
+
+- [#5413](https://github.com/Urigo/accounter-fullstack/pull/5413) [`6c44256`](https://github.com/Urigo/accounter-fullstack/commit/6c44256a0abdc4a4ec53d0651d53999c614ea29d) Thanks [@Urigo](https://github.com/Urigo)! - Two read-only tools for what a business's Contact and Accounts tabs show.
+  `accounter_get_business_details` returns the details stored on businesses by id (name, Hebrew name,
+  tax / company number, country, address, contact emails, phone and website), for your own businesses
+  and for any directory business visible to you. `accounter_list_financial_accounts` lists the
+  financial accounts of the businesses in scope with their currencies, tax categories and bank details;
+  account numbers and IBANs are masked to their last four digits unless the call passes
+  `includeBankDetails: true`.
+
+- [#5381](https://github.com/Urigo/accounter-fullstack/pull/5381) [`1b03466`](https://github.com/Urigo/accounter-fullstack/commit/1b034661e44f90b340eedd952697e969ea7d5973) Thanks [@Urigo](https://github.com/Urigo)! - `accounter_search_charges` and `accounter_get_charges` accept `missingInfo`, the new `ChargeFilter`
+  field that keeps the charges missing any of the given reasons.
+
+- [#4858](https://github.com/Urigo/accounter-fullstack/pull/4858) [`0c9a9e5`](https://github.com/Urigo/accounter-fullstack/commit/0c9a9e5ba46b1cd7e2ba17fd50d1d9b9b0d7d11d) Thanks [@Urigo](https://github.com/Urigo)! - Add the `accounter_create_client` write tool: make an existing directory business a client (emails,
+  default document type, integration ids), refusing one that is already a client before any write and
+  documenting the Green Invoice customer upstream creates alongside the row.
+
+- [#4859](https://github.com/Urigo/accounter-fullstack/pull/4859) [`48bc520`](https://github.com/Urigo/accounter-fullstack/commit/48bc520b6bfddc058a7154279aa27eab99a04bea) Thanks [@Urigo](https://github.com/Urigo)! - Add the `accounter_create_contract` write tool: record a client billing contract (term, fee per cycle,
+  document type, product, plan, purchase orders, remarks, agreement link, operations limit), with the
+  renewal path that retires the previous term in the same call.
+
+- [#5212](https://github.com/Urigo/accounter-fullstack/pull/5212) [`c72d42a`](https://github.com/Urigo/accounter-fullstack/commit/c72d42a82c375ac5ba8ffcff0f0e5cb29d757a6a) Thanks [@Urigo](https://github.com/Urigo)! - Add the `accounter_create_tag` write tool. A business with no tags yet had nothing for
+  `accounter_update_charges_tags` to apply; the new tool creates a tag (optionally nested), refuses a
+  name the business already has, and returns the new tag's id.
+
+- [#4628](https://github.com/Urigo/accounter-fullstack/pull/4628) [`7a612f4`](https://github.com/Urigo/accounter-fullstack/commit/7a612f43bce913e280ea77cd1fd3cd0cceeda365) Thanks [@gilgardosh](https://github.com/gilgardosh)! - **Breaking change to tool output:** drop `formatted` from the shared money shape. Every amount the
+  MCP tools return is now `{ value, currency }` instead of `{ value, formatted, currency }`. Any
+  consumer that reads `amount.formatted` must build the display string from `value` and `currency`
+  instead.
+  
+  `formatted` was the server's display string (e.g. `₪1,234.56`), which a model can rebuild from the
+  other two fields. It cost bytes on every amount: about 15% of an `accounter_vat_report` row, which
+  has nine amount fields. The connector no longer selects it from the API. `FinancialAmount.formatted`
+  stays in the server schema because the client uses it.
+  
+  The `accounter_vat_report` summary line now formats the total VAT itself, printing the unsigned
+  amount next to the "to pay" / "refund" wording (e.g. `total VAT ₪42.00 refund`, where it used to
+  print `-₪42.00`).
+
+- [#5505](https://github.com/Urigo/accounter-fullstack/pull/5505) [`b5f050d`](https://github.com/Urigo/accounter-fullstack/commit/b5f050ddba259e5ac153f2274ed42fdac689b0f0) Thanks [@Urigo](https://github.com/Urigo)! - Make the "Invoice-Payment currency difference" switch reachable from the MCP server. The server
+  gains a `withInvoicePaymentCurrencyDiff` `ChargeFilter` field that keeps only the charges with the
+  switch on. `accounter_search_charges` and `accounter_get_charges` accept it, and
+  `accounter_get_charges` reports each charge's `isInvoicePaymentDifferentCurrency` (false when
+  unset).
+
+- [#4655](https://github.com/Urigo/accounter-fullstack/pull/4655) [`5ad4449`](https://github.com/Urigo/accounter-fullstack/commit/5ad444987e4c7cb33579da1e8a6be028b67f1088) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `accounter_list_businesses` now sends its filters through the `allBusinesses(filters:)` input
+  instead of the deprecated `name` / `isClient` arguments, and exposes every `BusinessFilter` field:
+  
+  - `taxCategoryIds` / `withoutTaxCategory`, to find businesses matched to given tax categories or
+    with none mapped
+  - `sortCodes` / `withoutSortCode`, by numeric sort code key
+  - `countries`, as ISO 3166-1 alpha-3 codes
+  - `isAdmin`, for the owner-managed businesses
+  
+  `activeOnly` is now applied upstream, before paging, as `filters.isActive`. It used to be applied to
+  the returned page, so pages could come back short and `totalCount` / `pagination` counted inactive
+  businesses. Both now describe active businesses only when `activeOnly` is set.
+
+- [#5221](https://github.com/Urigo/accounter-fullstack/pull/5221) [`fdd3cb5`](https://github.com/Urigo/accounter-fullstack/commit/fdd3cb5bc08398117a3d282ed6fd69cdc413a0ff) Thanks [@Urigo](https://github.com/Urigo)! - Local dev-auth mode: with `MCP_LOCAL_DEV_AUTH_USER_ID` set, every `/mcp` request is served as that
+  business user without a token check, and upstream calls carry `X-Dev-Auth` instead of a bearer
+  token. Off by default; refused at startup unless `GRAPHQL_UPSTREAM_URL` and `MCP_PUBLIC_BASE_URL`
+  are on a loopback host and `NODE_ENV` is not `production`. The server then listens on 127.0.0.1
+  only and logs a warning and a banner at startup.
+
+- [#5431](https://github.com/Urigo/accounter-fullstack/pull/5431) [`fe1d29a`](https://github.com/Urigo/accounter-fullstack/commit/fe1d29a77b46b20fa12f1fd84d33e0687586203f) Thanks [@Urigo](https://github.com/Urigo)! - Add `accounter_create_misc_expense` and `accounter_update_misc_expense`, so an agent can add a
+  hand-entered ledger movement to a charge, or correct one (its parties, amount, currency, dates or
+  description) or move it to another charge, without the UI. Both read the charge first and refuse an
+  id that is not in scope (and the update an expense that is not on the charge) before writing; the
+  update reports the expense as it was alongside the new state, and a former charge upstream deleted
+  as empty after a move.
+
+- [#5363](https://github.com/Urigo/accounter-fullstack/pull/5363) [`169f2d8`](https://github.com/Urigo/accounter-fullstack/commit/169f2d8c4d0ee3d00d4edb330f232be954c9dedb) Thanks [@Urigo](https://github.com/Urigo)! - Add `accounter_get_misc_expenses`, `accounter_delete_misc_expense` and `accounter_regenerate_ledger`,
+  so a review can remove a hand-entered misc expense a real transaction has replaced and regenerate the
+  ledger of the charges it edited. `accounter_update_document` now echoes the serial number, date and
+  amount of every kind of document, not only financial ones.
+
+- [#4748](https://github.com/Urigo/accounter-fullstack/pull/4748) [`30a845f`](https://github.com/Urigo/accounter-fullstack/commit/30a845f740b16b81633eeeed83002c062917005e) Thanks [@Urigo](https://github.com/Urigo)! - Add the six MCP write tools a charge review needs to apply its decisions directly, instead of
+  handing back a to-do list for the Accounter UI. All sit behind the existing `MCP_ENABLE_WRITE_TOOLS`
+  flag (off by default), require `business_owner`/`accountant`, target exactly one business, are
+  audit-logged and are never retried — the same guards as `accounter_update_charges_tags`.
+  
+  - `accounter_update_charge` — edit a charge's `userDescription`, `type`, `optionalDocuments`,
+    `optionalVat`, `isInvoicePaymentDifferentCurrency`, `defaultTaxCategoryId`, `businessTripId`
+    and `yearsOfRelevance`. Rejects `counterpartyId` on purpose: upstream derives a
+    charge's counterparty from its transactions and documents (the schema field exists but the
+    resolver ignores it), so the tool points at the two tools that do set it.
+  - `accounter_merge_charges` — fold 1–20 charges into a base charge (`mergeCharges`), the fix for an
+    emailed receipt that landed in its own charge next to the card row it pays for. Refuses a
+    self-merge or duplicate ids before any round trip.
+  - `accounter_update_transactions` — set `counterpartyId`, `chargeId` and/or `isFee` on 1–50
+    transactions in one upstream batch (`updateTransactions`); this is where a charge's counterparty
+    is actually set, and `chargeId` is how a wire is moved onto the charge holding its invoice.
+    Former charges the move leaves empty are deleted upstream and relayed as `deletedChargeIds`.
+  - `accounter_update_document` — move a document to another charge (an emptied former charge is
+    deleted upstream and relayed as `deletedChargeId`) and/or fix `creditorId`, `debtorId`, `documentType`, `serialNumber`, `date`, `amount`,
+    `vat`, `description` (`updateDocument`).
+  - `accounter_delete_document` — delete a document (`deleteDocument`), reporting the charge it
+    came off and whether that charge was deleted with it.
+  - `accounter_create_business` — add a directory entry (`insertNewBusiness`) with every
+    `InsertNewBusinessInput` field (`country` validated against the server `CountryCode` enum), so a
+    new vendor can be set as a counterparty in the same session. Refuses a name that already exists
+    (returning the existing id) unless `allowDuplicateName`, since the upstream insert is not atomic
+    and a retry would otherwise duplicate the entity.
+  
+  Each tool is a thin wrapper over one existing server mutation: no schema or resolver changes. Covered
+  by per-tool unit tests, the registry-wide scope-forwarding, usage-log and description contracts,
+  and the e2e exposure checks (hidden by default, listed after every read tool when enabled).
+
+- [#5473](https://github.com/Urigo/accounter-fullstack/pull/5473) [`a0bd766`](https://github.com/Urigo/accounter-fullstack/commit/a0bd76647d0e41c87913fe936fde0eebc293b02e) Thanks [@Urigo](https://github.com/Urigo)! - Two MCP tools for the saved beneficiaries of foreign bank transfers:
+  `accounter_list_transfer_beneficiaries` lists them with the business each one is (filter by name,
+  or to those without a business), and `accounter_set_transfer_beneficiary_business` sets or clears
+  that business, which later transfers to the beneficiary take as their counterparty. On the server,
+  `bankTransferBeneficiaries` now returns every beneficiary in the request's business scope (it read
+  only the admin context's business), and `BankTransferBeneficiary` gains `ownerId`.
+
+- [#4933](https://github.com/Urigo/accounter-fullstack/pull/4933) [`989e2d7`](https://github.com/Urigo/accounter-fullstack/commit/989e2d795d608ba9e2106619874bc3892e0cd8f0) Thanks [@Urigo](https://github.com/Urigo)! - New write tool `accounter_update_business`: edit an existing business (address, city, zip, country,
+  phone, website, contact email, government id, tax category, sort/IRS codes, flags and matching
+  suggestions) through upstream `updateBusiness`, so a model can fill in a vendor's details from its
+  invoice without the UI.
+
+- [#4623](https://github.com/Urigo/accounter-fullstack/pull/4623) [`8ae88db`](https://github.com/Urigo/accounter-fullstack/commit/8ae88db3564c004676f1867f3fe733a1fc362eb1) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Expose the monthly VAT report over the MCP connector as `accounter_vat_report`.
+  
+  The VAT report is the screen accountants and business owners use to prepare the monthly VAT filing,
+  and it was not reachable from the connector. The new tool is a thin forwarder of the server's
+  `vatReport` query for one member business and one month (`month: "YYYY-MM"`): which documents
+  qualify, income vs expense, the VAT figures, the filed totals and the validation reasons are all
+  computed server-side and passed through as-is, normalized into the connector's shared money and
+  entity shapes.
+  
+  **One section per call.** `section` picks `income`, `expenses` (one row per document, every
+  `VatReportRecord` field) or `missingInfo` (charges that still fail validation, with their `missing`
+  reasons), paged with `offset`/`limit`. Every call also returns `counts` for all three sections and
+  `summary`, the month's PCN874 header totals as filed (`totalVat` positive = to pay, negative =
+  refund), so a model can answer "what's the VAT for March?" from any first call. Rows carry the
+  reported business as `ownerId`, like the balance report.
+  
+  **Its own bounds.** The report validates every charge in the month, so the upstream read uses the
+  long-running budget (`GRAPHQL_UPSTREAM_LONG_TIMEOUT_MS`) — reads can now opt into it, and a
+  long-running read is not retried after a timeout. Rows are wide, so this tool gets a 120 KB payload
+  cap; the shared 60 KB cap is unchanged for every other tool. The upstream `chargesType` filter is not
+  exposed until its inverted behaviour is fixed on the server.
+  
+  **Glossary.** `accounter_explain_terminology` gains a `report` topic covering the report, its rows,
+  how income vs expense is decided, the VAT date, every amount field, the summary (including which
+  PCN874 record types its totals leave out), the record types, and the missing-info section.
+  
+  The balance report moved to `tools/reports/` alongside it, and GraphQL codegen now covers that
+  folder.
+
+- [#5470](https://github.com/Urigo/accounter-fullstack/pull/5470) [`15685f2`](https://github.com/Urigo/accounter-fullstack/commit/15685f245e439b2b50d836e69c8b260ada81cce2) Thanks [@Urigo](https://github.com/Urigo)! - Business suggestion data gains `transactionRules`: a rule suggests its business for a transaction
+  when every condition it sets holds: all of its `phrases` in the description, an exact signed
+  `amount`, a `sourceOrigin`, and a `direction` (`INCOME` or `EXPENSE`). They are matched together
+  with the phrases: the higher priority wins, then the rule with more conditions. They are exposed as
+  `Suggestions.transactionRules`, set through `SuggestionsInput.transactionRules` (and the
+  `accounter_update_business` / `accounter_create_business` MCP tools), and replace the per-tenant
+  business ids that were hard-coded in the transaction suggestions resolver. Saving a business's
+  suggestions no longer drops its `emailIngestion` settings.
+
+- [#5222](https://github.com/Urigo/accounter-fullstack/pull/5222) [`f448eea`](https://github.com/Urigo/accounter-fullstack/commit/f448eeaee335b82a1ba1a7b28d705d692a0c08d9) Thanks [@Urigo](https://github.com/Urigo)! - - **Server**: new `uncategorizedTransactionGroups` query: transactions with no counterparty,
+    grouped by normalised source description, with count, per-currency totals, date range and
+    sample transaction and charge ids per group, paged and filterable by date, minimum size and key.
+  - **MCP**: new read tool `accounter_list_uncategorized_transaction_groups` over it, so an agent
+    categorising a new business decides a few hundred groups instead of paging thousands of rows.
+
+- [#4904](https://github.com/Urigo/accounter-fullstack/pull/4904) [`717f281`](https://github.com/Urigo/accounter-fullstack/commit/717f28197b5148e050959619c3a36af42ef33813) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Create a charge for uploaded documents from the MCP.
+  
+  - `accounter_upload_documents` now takes exactly one of `chargeId` (an existing charge) or
+    `newCharge` (`{ description?, tagIds? }`). `newCharge` creates one charge for all the call's
+    documents, the same document-only charge the ingestion email produces. The result returns its
+    `chargeId` with `chargeCreated: true`.
+  - `batchUploadDocuments`, `batchUploadDocumentsFromUrls` and `batchUploadDocumentsFromGoogleDrive`
+    accept a `newCharge: NewDocumentsChargeInput` (description and tags) when no `chargeId` is given.
+    The new charge is created after processing, in one transaction with its tags and documents, and
+    only if at least one document succeeded, so a failed batch no longer leaves an empty charge.
+  - `batchUploadDocuments` now reports each file's failure on its own position instead of failing the
+    whole batch, and returns results in input order (they used to come back in completion order).
+
+### Patch Changes
+
+- [#4823](https://github.com/Urigo/accounter-fullstack/pull/4823) [`5f01f2a`](https://github.com/Urigo/accounter-fullstack/commit/5f01f2a29a409d2d7c8c1492225d8648e65e3c99) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `accounter_get_charges` with `includeSecurities` now takes a security's `exchange` and `itemType`
+  from its security business, falling back to the bank's reference row, like `symbol` and `name`.
+  They used to be `null` whenever the reference list had no row for the key (e.g. a position closed
+  before the list was scraped), even when the security business had both.
+
+- [#5380](https://github.com/Urigo/accounter-fullstack/pull/5380) [`c3f6753`](https://github.com/Urigo/accounter-fullstack/commit/c3f6753c1aba3ae3adf0f84ca3cb27e00089a815) Thanks [@Urigo](https://github.com/Urigo)! - `accounter_get_charges` reads each charge in its owner's context when more than one business is in
+  scope, so a charge of a non-primary business no longer reports no ledger records and an INVALID
+  ledger regardless of its real state. `accounter_regenerate_ledger` reports the ledger status the UI
+  shows as the verdict (with `needsAttention`), and drops `isValid` and `unbalancedEntities`, which
+  read as a verdict but were not one.
+
+- [#5215](https://github.com/Urigo/accounter-fullstack/pull/5215) [`99725f6`](https://github.com/Urigo/accounter-fullstack/commit/99725f6823cfd2ab45c84a8af47205c1e9276099) Thanks [@Urigo](https://github.com/Urigo)! - When a list result is cut to fit the response size, the `continuation` hint now says how many of the
+  fetched rows were dropped (`droppedCount`) and that they are not on the next page. The old hint
+  suggested requesting the next page, which silently skipped those rows.
+
+- [#4990](https://github.com/Urigo/accounter-fullstack/pull/4990) [`2fe9089`](https://github.com/Urigo/accounter-fullstack/commit/2fe90893482ba9acfe976e2e8f69f40aa9eefe23) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Adds `packages/mcp-server/.env.template` documenting every environment variable the MCP server
+  reads, with a test that keeps it and the README configuration table in sync with the schema. The
+  README no longer describes an empty `MCP_TOOL_ALLOWLIST` as least privilege (it exposes every tool),
+  and the `MCP_PUBLIC_BASE_URL` validation message no longer misspells the variable.
+  
+  `OTEL_DEPLOYMENT_ENV` now falls back to a `NODE_ENV` set in `.env`, not only one set in the shell:
+  the default used to be read when the module loaded, before `.env` was.
+
+- [#4977](https://github.com/Urigo/accounter-fullstack/pull/4977) [`b269f52`](https://github.com/Urigo/accounter-fullstack/commit/b269f52883869ab499fef3f852a9bfe32eeeee34) Thanks [@gilgardosh](https://github.com/gilgardosh)! - An inbound `X-Correlation-Id` is now inherited only when it matches the server's id rule
+  (`^[A-Za-z0-9._:-]{8,64}$`); anything else is replaced by a generated id. This keeps arbitrary text
+  off MCP log lines and spans, and keeps one tool run's MCP and server logs on the same correlation id.
+
+- [#5508](https://github.com/Urigo/accounter-fullstack/pull/5508) [`f6d1829`](https://github.com/Urigo/accounter-fullstack/commit/f6d1829d133586536c5721466d0b7ed1756c47a3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A business has one start date. `AdminBusiness.registrationDate` and `AdminContext.dateEstablished`
+  now read and write the same value, `businesses_admin.registration_date`, so the annual audit sees
+  the registration date shown and edited on the business's Admin tab. A migration merges the three
+  places the date was kept. It keeps the first of these that is set:
+  `business_registration_start_date` (where registration date edits went, unseen, until [#5206](https://github.com/urigo/accounter-fullstack/issues/5206)), then
+  `user_context.date_established`, then `registration_date`. A business whose dates disagreed gets a
+  `BUSINESS_START_DATE_MERGED` audit log entry with all three values. The migration also drops
+  `businesses_admin` columns that nothing read, some of which may hold plaintext credentials
+  (`password`, `username_vat_website`, `wizcloud_token`, …).
+  
+  `BootstrapClientInput.dateEstablished` is deprecated: it is accepted only when it equals
+  `registrationDate`, and the create-tenant screen no longer asks for it.
+
+- [#5436](https://github.com/Urigo/accounter-fullstack/pull/5436) [`62c7e7f`](https://github.com/Urigo/accounter-fullstack/commit/62c7e7fd83b1a55f8c5d57c7875b515d06f9457e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim securities scrapes accept TASE-listed holdings: 6-digit security numbers, the "מניות" and
+  "תעודות סל מניתיות" groups, non-tradable securities, full fund names over 30 characters, and the
+  catch-all "אחר" transaction type, which the API exposes as `SecurityTransactionType.OTHER`.
+
+- [#4749](https://github.com/Urigo/accounter-fullstack/pull/4749) [`e004303`](https://github.com/Urigo/accounter-fullstack/commit/e004303293857a4b29153199902aef9a09b1eb6a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop double counting Israeli withheld tax on securities executions. The bank reports the Israeli tax
+  withheld from a dividend or interest payment in both `israel_tax_value_by_payments_settlement_currency`
+  and `capital_tax_value_settlement_currency`, and the foreign-securities ledger added the two, so it
+  booked twice the tax (and an inflated gross income) and flagged every such charge with "withheld tax
+  … does not match gross minus net". The capital tax column now only stands in when the Israeli column
+  is empty. The executions table no longer lists a capital tax line that repeats the Israeli one, and
+  the `capitalTaxValue` schema description and MCP securities tool say it is not additive. Regenerate the
+  ledger of affected charges.
+
+- [#4730](https://github.com/Urigo/accounter-fullstack/pull/4730) [`d273736`](https://github.com/Urigo/accounter-fullstack/commit/d2737367ed4d589ba936db665c261a261d9c1c14) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Show the tax withheld from a security execution in its own currency. `SecurityExecution` gains
+  `foreignTaxValue`, `israelTaxValueByPayments` and `capitalTaxValue` — the bank's per-kind withheld
+  tax, in the settlement currency, which the ledger already books. Until now only `israelTaxValue`
+  was exposed, so a foreign dividend's tax withheld abroad never showed. `israelTaxValue` itself is now
+  formatted in the trade currency: the bank's `israe_tax_value` is not in ILS, so it was mislabelled ₪. The
+  executions table's Tax column lists each non-zero kind, with the Israeli tax figure under them, and the MCP
+  securities and charge-details tools return the new fields.
+
 ## 0.1.0
 
 ### Minor Changes
