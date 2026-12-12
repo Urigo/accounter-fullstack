@@ -181,6 +181,7 @@ describe('toAgentFeedback', () => {
   it('maps a row to the GraphQL type, field by field', () => {
     expect(toAgentFeedback(row)).toEqual({
       id: row.id,
+      businessId: row.owner_id,
       kind: 'CONFUSING',
       summary: 'Say which date allCharges filters by',
       details: 'I assumed the transaction date.',
@@ -191,9 +192,19 @@ describe('toAgentFeedback', () => {
     });
   });
 
-  it('leaves out what the type does not expose: owner, user, client, update time', () => {
+  it('leaves out what the type does not expose: user, client, update time', () => {
     expect(Object.keys(toAgentFeedback(row)).sort()).toEqual(
-      ['agentName', 'createdAt', 'details', 'id', 'kind', 'status', 'subject', 'summary'].sort(),
+      [
+        'agentName',
+        'businessId',
+        'createdAt',
+        'details',
+        'id',
+        'kind',
+        'status',
+        'subject',
+        'summary',
+      ].sort(),
     );
   });
 

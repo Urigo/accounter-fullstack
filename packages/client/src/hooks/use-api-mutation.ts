@@ -1,6 +1,12 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { toast, type ExternalToast } from 'sonner';
-import { useMutation, type AnyVariables, type CombinedError, type TypedDocumentNode } from 'urql';
+import {
+  useMutation,
+  type AnyVariables,
+  type CombinedError,
+  type OperationContext,
+  type TypedDocumentNode,
+} from 'urql';
 import { handleCommonErrors, type NonCommonError } from '../helpers/error-handling.js';
 import {
   claimMutationCall,
@@ -125,8 +131,12 @@ export type UseApiMutationOptions<
 export type UseApiMutation<TVariables extends AnyVariables, TResult> = {
   fetching: boolean;
   error: CombinedError | undefined;
-  /** Runs the mutation. Resolves to the selected result, or to `undefined` on failure. */
-  execute: (variables: TVariables) => Promise<TResult | void>;
+  /**
+   * Runs the mutation. Resolves to the selected result, or to `undefined` on failure. `context`
+   * is passed to urql for this call alone, e.g. to send it to one business
+   * (`operationContextForBusiness`).
+   */
+  execute: (variables: TVariables, context?: Partial<OperationContext>) => Promise<TResult | void>;
 };
 
 /**
@@ -178,7 +188,7 @@ export function useApiMutation<
   });
 
   const execute = useCallback(
-    async (variables: TVariables): Promise<TResult | void> => {
+    async (variables: TVariables, context?: Partial<OperationContext>): Promise<TResult | void> => {
       const {
         document,
         commonErrorPath,
@@ -212,7 +222,7 @@ export function useApiMutation<
       // describe a partly applied batch. Only a hook's `liftOnCommonError` vouches otherwise.
       let mayHaveRun = true;
       try {
-        const res = await mutate(variables);
+        const res = await mutate(variables, context);
 
         // `handleCommonErrors` raises its own error toast and returns nothing when the response
         // carries an error, so a missing result is already reported to the user.
