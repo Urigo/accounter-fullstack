@@ -9,7 +9,7 @@ and Form 102 an outside payroll accountant sends. Then the agent:
    and gets your approval;
 2. prepares the salary and pension batches at Bank Hapoalim Business by duplicating last month's, or
    the salaries as one MASAV file (from the Accounter run, or built with
-   [`@accounter/masav-generator`](../../packages/masav-generator));
+   [`@accounter/masav-generator`](https://github.com/Urigo/accounter-fullstack/tree/main/packages/masav-generator));
 3. pays Bituach Leumi through the payment-only form, and the bi-monthly income-tax withholding when
    due;
 4. closes the month: checks the salary charge's reconciliation in Accounter, or drafts the pension
