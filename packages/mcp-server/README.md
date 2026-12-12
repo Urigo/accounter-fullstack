@@ -528,7 +528,8 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   card, crypto wallet, deposit or securities account), the account a scraper's rows attach to by its
   number. Mirrors `CreateFinancialAccountInput` as the UI's "Add financial account" dialog fills it:
   `number`, `name`, `type`, `privateOrBusiness`, every `BankAccountInsertInput` field under
-  `bankAccountDetails`, and `currencies` (a tax category per currency); `ownerId` is the write
+  `bankAccountDetails`, `currencies` (a tax category per currency) and, for a `CREDIT_CARD` only,
+  `settlementAccountId` (the owner's bank account it is debited from); `ownerId` is the write
   target. A `BANK_ACCOUNT` without `bankAccountDetails` (bank and branch number; 0 and 0 for an
   account outside a bank) is refused locally, as upstream would, and so is a currency listed twice.
   Upstream inserts the account, its bank details and its tax categories one after the other, not in

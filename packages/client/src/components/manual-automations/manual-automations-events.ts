@@ -15,6 +15,7 @@ type EventOf<T extends ManualAutomationsRunEvent['__typename']> = Extract<
 export type FlaggedFee = EventOf<'ForeignFeeTransactionFlagged'>;
 export type MergedCharges = EventOf<'ChargesMergedByReference'>;
 export type FilledDebitDate = EventOf<'CreditcardDebitDateFilled'>;
+export type LinkedStatements = EventOf<'CreditcardStatementsLinked'>;
 export type DeelCharge = EventOf<'DeelChargeSynced'>;
 export type AssignedCounterparty = EventOf<'TransferOrderCounterpartyAssigned'>;
 export type FilledBusinessDetails = EventOf<'BusinessDetailsFilledFromTransferOrder'>;
@@ -42,6 +43,7 @@ export type ManualAutomationsRunView = {
   /** Businesses whose own details differ from their bank transfer order's, waiting for a person */
   businessDetailsOverrides: BusinessDetailsOverride[];
   filledDebitDates: FilledDebitDate[];
+  linkedStatements: LinkedStatements[];
   deelCharges: DeelCharge[];
   /** Bank transfer charges merged into the charges of the Deel payments they paid */
   deelPaymentMerges: MergedCharges[];
@@ -56,6 +58,7 @@ export const AUTOMATION_STEPS = [
   ManualAutomationStep.MergeTransferOrderDocuments,
   ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
   ManualAutomationStep.FillCreditcardDebitDates,
+  ManualAutomationStep.LinkCreditcardStatements,
   ManualAutomationStep.FetchDeelDocuments,
   ManualAutomationStep.MergeDeelPaymentCharges,
 ] as const;
@@ -75,6 +78,7 @@ export function groupAutomationEvents(
       [ManualAutomationStep.MergeTransferOrderDocuments]: PENDING_STEP,
       [ManualAutomationStep.FillBusinessDetailsFromTransferOrders]: PENDING_STEP,
       [ManualAutomationStep.FillCreditcardDebitDates]: PENDING_STEP,
+      [ManualAutomationStep.LinkCreditcardStatements]: PENDING_STEP,
       [ManualAutomationStep.FetchDeelDocuments]: PENDING_STEP,
       [ManualAutomationStep.MergeDeelPaymentCharges]: PENDING_STEP,
     },
@@ -86,6 +90,7 @@ export function groupAutomationEvents(
     filledBusinessDetails: [],
     businessDetailsOverrides: [],
     filledDebitDates: [],
+    linkedStatements: [],
     deelCharges: [],
     deelPaymentMerges: [],
   };
@@ -128,6 +133,9 @@ export function groupAutomationEvents(
       case 'CreditcardDebitDateFilled':
         view.filledDebitDates.push(event);
         break;
+      case 'CreditcardStatementsLinked':
+        view.linkedStatements.push(event);
+        break;
       case 'DeelChargeSynced':
         view.deelCharges.push(event);
         break;
@@ -143,7 +151,8 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
 
 /**
  * One-line outcome of a run, e.g.
- * "3 charges merged · 5 fees flagged · 12 debit dates filled · 2 Deel charges pulled".
+ * "3 charges merged · 5 fees flagged · 12 debit dates filled · 4 card debits linked · 2 Deel charges
+ * pulled".
  */
 export function summarizeAutomationEvents(events: readonly ManualAutomationsRunEvent[]): {
   failed: boolean;
@@ -160,6 +169,7 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
     filledBusinessDetails,
     businessDetailsOverrides,
     filledDebitDates,
+    linkedStatements,
     deelCharges,
     deelPaymentMerges,
   } = groupAutomationEvents(events);
@@ -195,6 +205,7 @@ export function summarizeAutomationEvents(events: readonly ManualAutomationsRunE
           ]
         : []),
       `${plural(filledDebitDates.length, 'debit date')} filled`,
+      `${plural(linkedStatements.length, 'card debit')} linked`,
       // a business without Deel never ran the pull, so "0 pulled" would be misleading
       ...(steps[ManualAutomationStep.FetchDeelDocuments].state ===
       ManualAutomationStepState.NotConfigured

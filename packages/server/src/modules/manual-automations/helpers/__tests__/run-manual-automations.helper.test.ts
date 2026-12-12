@@ -7,8 +7,14 @@ import { mergeChargesExecutor } from '../../../charges/helpers/merge-charges.hel
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { syncDeelDocuments } from '../../../deel/helpers/sync-deel-documents.helper.js';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
+import {
+  autoLinkCreditCardStatements,
+  type AutoLinkedStatements,
+  type AutoLinkOutcome,
+} from '../../../transactions/helpers/link-creditcard-statements.helper.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
 import { ManualAutomationsProvider } from '../../providers/manual-automations.provider.js';
@@ -30,6 +36,20 @@ vi.mock('../../../accountant-approval/helpers/degrade-charges.helper.js', () => 
 vi.mock('../../../deel/helpers/sync-deel-documents.helper.js', () => ({
   syncDeelDocuments: vi.fn(),
 }));
+vi.mock('../../../transactions/helpers/link-creditcard-statements.helper.js', () => ({
+  autoLinkCreditCardStatements: vi.fn(),
+}));
+
+function linkingRun(
+  linked: AutoLinkedStatements[],
+  outcome: Partial<AutoLinkOutcome> = {},
+): AsyncGenerator<AutoLinkedStatements, AutoLinkOutcome, undefined> {
+  return (async function* () {
+    yield* linked;
+    return { linkedCount: linked.length, errors: [], ...outcome };
+  })();
+}
+
 vi.mock('../load-deel-payment-candidates.helper.js', () => ({
   loadDeelPaymentMergeCandidates: vi.fn(),
 }));
@@ -137,6 +157,15 @@ function buildInjector(
       },
     ],
     [
+      AdminContextProvider,
+      {
+        getVerifiedAdminContext: async () => ({
+          ownerId: 'owner-1',
+          financialAccounts: { creditCardIds: ['issuer-1'] },
+        }),
+      },
+    ],
+    [
       ChargesProvider,
       {
         getChargeByIdLoader: {
@@ -223,6 +252,9 @@ describe('runManualAutomations', () => {
     vi.mocked(loadDeelPaymentMergeCandidates)
       .mockReset()
       .mockResolvedValue({ receipts: [], transfers: [], transferTransactions: [] });
+    vi.mocked(autoLinkCreditCardStatements)
+      .mockReset()
+      .mockImplementation(() => linkingRun([]));
     transaction.mockClear();
   });
 
@@ -249,6 +281,19 @@ describe('runManualAutomations', () => {
       charges: [{ charge: deelCharge, isNew: true, invoiceCount: 2 }],
       bookingIssues: [],
     });
+    const linkedStatement = {
+      cardAccountId: 'card-1',
+      currency: 'ILS',
+      debitDate: '2026-03-02' as const,
+      bankTransactionId: 'bank-1',
+      linkMethod: 'REFERENCE' as const,
+      confirmed: true,
+    };
+    vi.mocked(autoLinkCreditCardStatements).mockImplementation(() =>
+      linkingRun([
+        { bankTransactionId: 'bank-1', method: 'REFERENCE', statements: [linkedStatement] },
+      ]),
+    );
 
     const events = await collect(runManualAutomations(injector, 'owner-1'));
 
@@ -267,6 +312,8 @@ describe('runManualAutomations', () => {
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
+      'LINK_CREDITCARD_STATEMENTS:RUNNING',
+      'LINK_CREDITCARD_STATEMENTS:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:SUCCEEDED',
       'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
@@ -282,13 +329,27 @@ describe('runManualAutomations', () => {
         mergedCharges: [expect.objectContaining({ id: 'charge-b', date: '2026-01-10' })],
       },
       { __typename: 'CreditcardDebitDateFilled', transaction: 'cc-1', debitDate: '2026-03-02' },
+      {
+        __typename: 'CreditcardStatementsLinked',
+        bankTransaction: 'bank-1',
+        method: 'REFERENCE',
+        statements: [linkedStatement],
+      },
       { __typename: 'DeelChargeSynced', charge: deelCharge, isNew: true, invoiceCount: 2 },
     ]);
     expect(mergeChargesExecutor).toHaveBeenCalledWith(['charge-b'], 'charge-a', injector);
     expect(syncDeelDocuments).toHaveBeenCalledWith(injector);
-    // debit dates step status, then the Deel step's RUNNING, synced charge and SUCCEEDED, then the
+    expect(autoLinkCreditCardStatements).toHaveBeenCalledWith(injector, {
+      ownerId: 'owner-1',
+      creditCardBusinessIds: ['issuer-1'],
+    });
+    // linking step status, then the Deel step's RUNNING, synced charge and SUCCEEDED, then the
     // Deel payments step's RUNNING and SUCCEEDED
-    expect(events.at(-6)).toMatchObject({ affectedCount: 1, errors: null });
+    expect(events.at(-6)).toMatchObject({
+      step: 'LINK_CREDITCARD_STATEMENTS',
+      affectedCount: 1,
+      errors: null,
+    });
     expect(events.at(-3)).toMatchObject({ affectedCount: 1, errors: null });
     expect(events.at(-1)).toMatchObject({ affectedCount: 0, errors: null });
     expect(loadDeelPaymentMergeCandidates).toHaveBeenCalledWith(injector, 'owner-1');
@@ -315,6 +376,7 @@ describe('runManualAutomations', () => {
       'MERGE_TRANSFER_ORDER_DOCUMENTS:SKIPPED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SKIPPED',
       'FILL_CREDITCARD_DEBIT_DATES:SKIPPED',
+      'LINK_CREDITCARD_STATEMENTS:SKIPPED',
       'FETCH_DEEL_DOCUMENTS:SKIPPED',
       'MERGE_DEEL_PAYMENT_CHARGES:SKIPPED',
     ]);
@@ -416,6 +478,8 @@ describe('runManualAutomations', () => {
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
+      'LINK_CREDITCARD_STATEMENTS:RUNNING',
+      'LINK_CREDITCARD_STATEMENTS:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:FAILED',
       'MERGE_DEEL_PAYMENT_CHARGES:SKIPPED',
@@ -539,6 +603,8 @@ describe('runManualAutomations', () => {
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
+      'LINK_CREDITCARD_STATEMENTS:RUNNING',
+      'LINK_CREDITCARD_STATEMENTS:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:NOT_CONFIGURED',
       'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
@@ -549,6 +615,7 @@ describe('runManualAutomations', () => {
       errors: ['Failed to merge reference "REF-1" into charge ID=charge-a: locked'],
     });
   });
+
   it('merges a SWIFT fee charge into its transfer charge', async () => {
     const charges = [buildCharge('transfer'), buildCharge('swift')];
     const injector = buildInjector(
@@ -986,5 +1053,24 @@ describe('runManualAutomations', () => {
     expect(events.some(event => event.__typename === 'BusinessDetailsOverrideProposed')).toBe(
       false,
     );
+  });
+
+  it('reports item-level linking errors without failing the step', async () => {
+    vi.mocked(autoLinkCreditCardStatements).mockImplementation(() =>
+      linkingRun([], { errors: ['Failed to link bank transaction ID=bank-1: taken'] }),
+    );
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      [],
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(statuses(events)).toContain('LINK_CREDITCARD_STATEMENTS:COMPLETED_WITH_ERRORS');
+    expect(statuses(events).at(-1)).toBe('MERGE_DEEL_PAYMENT_CHARGES:NOT_CONFIGURED');
   });
 });

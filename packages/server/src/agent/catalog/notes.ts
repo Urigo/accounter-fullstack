@@ -196,6 +196,20 @@ export const notes: readonly Note[] = [
       'party.',
   },
   {
+    id: 'credit-card-bills',
+    title: 'Credit card bills: the bank debit, its card statements and the links between them',
+    body:
+      'A credit card bill paid from a bank account is a CreditcardBankCharge: the bank debit. ' +
+      "The card purchases it pays are a statement, a card account's transactions in one " +
+      'currency with the same debit date. creditCardStatements lists the statements of each ' +
+      'debit: stored links are confirmed, a match computed on read is not. ' +
+      'validCreditCardAmount says whether they add up to the debit. ' +
+      'creditCardStatementSuggestions ranks candidates; linkCreditCardStatements stores or ' +
+      'confirms a link, unlinkCreditCardStatement removes one and dismissCreditCardStatements ' +
+      "rejects a match. runManualAutomations links the clear cases. A card's settlementAccount " +
+      'is the bank account it is debited from.',
+  },
+  {
     id: 'agent-writes',
     title: 'Agent writes: allowed mutations, confirming destructive ones, dry run and atomic',
     body:

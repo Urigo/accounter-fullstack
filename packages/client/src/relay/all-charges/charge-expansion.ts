@@ -434,37 +434,88 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         id
         __typename
         ... on CreditcardBankCharge {
-          creditCardTransactions {
+          creditCardStatements {
             id
-            ... on Transaction {
+            currency
+            debitDate
+            linkMethod
+            confirmed
+            total {
+              raw
+              formatted
+            }
+            cardAccount {
               id
-              isFee
-              chargeId
-              eventDate
-              effectiveDate
-              sourceEffectiveDate
+              name
+              number
+            }
+            bankTransaction {
+              id
               amount {
                 raw
                 formatted
               }
-              cryptoExchangeRate {
-                rate
-              }
-              account {
+            }
+            transactions {
+              id
+              ... on Transaction {
                 id
-                name
-                type
-              }
-              sourceDescription
-              referenceKey
-              counterparty {
-                __typename
-                name
-                id
-              }
-              missingInfoSuggestions {
-                business {
+                isFee
+                chargeId
+                eventDate
+                effectiveDate
+                sourceEffectiveDate
+                amount {
+                  raw
+                  formatted
+                }
+                cryptoExchangeRate {
+                  rate
+                }
+                account {
                   id
+                  name
+                  type
+                }
+                sourceDescription
+                referenceKey
+                counterparty {
+                  __typename
+                  name
+                  id
+                }
+                missingInfoSuggestions {
+                  business {
+                    id
+                  }
+                }
+              }
+            }
+          }
+          creditCardStatementSuggestions {
+            bankTransaction {
+              id
+              effectiveDate
+              sourceDescription
+              amount {
+                raw
+                formatted
+              }
+            }
+            suggestions {
+              reason
+              previouslyRejected
+              statements {
+                id
+                currency
+                debitDate
+                total {
+                  formatted
+                }
+                cardAccount {
+                  id
+                  name
+                  number
                 }
               }
             }

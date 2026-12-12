@@ -32,6 +32,9 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  *   `currencies` is non-empty.
  * - It is not transactional: the account, then its bank details, then its tax categories are
  *   inserted one after the other, and a failure part-way leaves the earlier rows behind.
+ * - `settlementAccountId` (the bank account a card is debited from) is accepted only for a
+ *   `CREDIT_CARD`, and must be a `BANK_ACCOUNT` of the same owner; otherwise the upstream refuses
+ *   the whole create. The tool refuses it on a non-card type first.
  * - Nothing upstream stops two accounts sharing a number, and the ingestion triggers would then
  *   find either. The tool reads the owner's accounts first and refuses a number it already has
  *   for the same type, so a retry after an error cannot create a second one.
@@ -118,6 +121,15 @@ const createFinancialAccountInput = z.object({
       'One entry per currency the account holds, each with its tax category. The ledger needs ' +
         'it to book the account’s transactions in that currency.',
     ),
+  settlementAccountId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'CREDIT_CARD only: the id of the business’s BANK_ACCOUNT the card is debited from (resolve ' +
+        'with accounter_list_financial_accounts). It helps link the bank’s card debits to the ' +
+        'card’s statements. Omit it when unknown.',
+    ),
 });
 type CreateFinancialAccountInput = z.infer<typeof createFinancialAccountInput>;
 
@@ -177,6 +189,11 @@ async function createFinancialAccountHandler(
       },
     ]);
   }
+  if (input.settlementAccountId !== undefined && input.type !== 'CREDIT_CARD') {
+    throw new ToolInputError('Only a credit card has a settlement account', [
+      { path: 'settlementAccountId', message: 'omit it for a non-card account' },
+    ]);
+  }
   const currencies = input.currencies ?? [];
   if (new Set(currencies.map(entry => entry.currency)).size !== currencies.length) {
     throw new ToolInputError('A currency is listed twice', [
@@ -209,6 +226,9 @@ async function createFinancialAccountHandler(
   const bankAccountDetails = bankDetailsOf(input);
   if (bankAccountDetails) upstreamInput.bankAccountDetails = bankAccountDetails;
   if (currencies.length > 0) upstreamInput.currencies = currencies;
+  if (input.settlementAccountId !== undefined) {
+    upstreamInput.settlementAccountId = input.settlementAccountId;
+  }
 
   const data = await context.client.mutate<McpCreateFinancialAccountMutation>(
     { query: CREATE_FINANCIAL_ACCOUNT_MUTATION, variables: { input: upstreamInput } },
@@ -254,6 +274,7 @@ function observe(input: CreateFinancialAccountInput): ToolObservation {
       accountType: input.type,
       hasBankDetails: input.bankAccountDetails !== undefined,
       currencyCount: input.currencies?.length ?? 0,
+      hasSettlementAccount: input.settlementAccountId !== undefined,
     },
   };
 }
@@ -269,7 +290,8 @@ export const createFinancialAccountTool: ToolDefinition<typeof createFinancialAc
     '`privateOrBusiness`, `bankAccountDetails` (required for a BANK_ACCOUNT: at least ' +
     '`bankNumber` and `branchNumber`, 0 and 0 for an account outside a bank) and `currencies` ' +
     '(one `{ currency, taxCategoryId }` per currency it holds; create missing categories with ' +
-    '`accounter_create_tax_category` first). The account is owned by the write target. A ' +
+    '`accounter_create_tax_category` first), and, for a CREDIT_CARD only, an optional ' +
+    '`settlementAccountId` (the business’s BANK_ACCOUNT it is debited from). The account is owned by the write target. A ' +
     'number the business already has for the same type is refused with the existing id, so a ' +
     'retry cannot create a duplicate. The upstream insert is not atomic (account, then bank ' +
     'details, then tax categories): if it reports an error, do not call again blindly — the ' +

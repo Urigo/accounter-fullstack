@@ -594,6 +594,7 @@ export function ChargeExtendedInfoView({
                       chargeProps={
                         charge as FragmentType<typeof CreditcardBankChargeInfoFragmentDoc>
                       }
+                      onChange={onExtendedChange}
                     />
                   )}
                 </AccordionContent>

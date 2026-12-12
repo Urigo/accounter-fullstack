@@ -155,6 +155,37 @@ describe('accounter_create_financial_account', () => {
     expect(captured).toHaveLength(0);
   });
 
+  it('passes a card’s settlement account through', async () => {
+    const { client, mutations } = operationClient({
+      financialAccountsByOwner: [],
+      createFinancialAccount: { ...created, type: 'CREDIT_CARD' },
+    });
+    const { bankAccountDetails: _omitted, ...cardArgs } = args;
+    const result = await runTool(
+      createFinancialAccountTool,
+      { ...cardArgs, type: 'CREDIT_CARD', settlementAccountId: 'fa-bank' },
+      client,
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(mutations()[0]!.variables).toMatchObject({
+      input: { type: 'CREDIT_CARD', settlementAccountId: 'fa-bank' },
+    });
+  });
+
+  it('refuses a settlement account on a non-card account before any upstream call', async () => {
+    const { client, captured } = operationClient({});
+    const result = await runTool(
+      createFinancialAccountTool,
+      { ...args, settlementAccountId: 'fa-bank' },
+      client,
+    );
+
+    expect(result.isError).toBe(true);
+    expect((result.structuredContent as ErrorResult).issues[0]!.path).toBe('settlementAccountId');
+    expect(captured).toHaveLength(0);
+  });
+
   it('refuses a currency listed twice', async () => {
     const { client, captured } = operationClient({});
     const result = await runTool(
