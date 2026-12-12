@@ -7,6 +7,7 @@ import { PayoneerScraperIngestionProvider } from './providers/payoneer-scraper-i
 import { PoalimScraperIngestionProvider } from './providers/poalim-scraper-ingestion.provider.js';
 import { PoalimSecurityBalancesProvider } from './providers/poalim-security-balances.provider.js';
 import { PoalimSecurityPricesProvider } from './providers/poalim-security-prices.provider.js';
+import { ScrapedRowChargesProvider } from './providers/scraped-row-charges.provider.js';
 import { ScraperIngestionProvider } from './providers/scraper-ingestion.provider.js';
 import { poalimSecurityBalancesResolvers } from './resolvers/poalim-security-balances.resolver.js';
 import { scraperIngestionResolvers } from './resolvers/scraper-ingestion.resolver.js';
@@ -30,5 +31,6 @@ export const scraperIngestionModule = createModule({
     LeumiScraperIngestionProvider,
     PayoneerScraperIngestionProvider,
     PoalimSecurityBalancesProvider,
+    ScrapedRowChargesProvider,
   ],
 });
