@@ -5,7 +5,8 @@ import { z } from 'zod';
  * `email_ingestion_log.treatment` and served by `EmailIngestionLogEntry.treatment`.
  *
  * It says why each document source produced what it did: attachments kept or dropped by the
- * business's attachment allowlist, whether the body was rendered to a PDF, what each configured
+ * business's attachment allowlist or skipped for not being a PDF or an image, whether the gateway
+ * could read the email at all, whether the body was rendered to a PDF, what each configured
  * internal link pattern returned, and what the Stripe links gave. It never carries document bytes,
  * the body or URLs taken from the body; an internal link `pattern` is the business's own config.
  *
@@ -39,13 +40,21 @@ export const EMAIL_TREATMENT_LINK_STATUSES = [
   'FAILED',
 ] as const;
 
+export const EMAIL_UNREADABLE_REASONS = ['PARSE_ERROR', 'OVERSIZE_MESSAGE'] as const;
+
 export const emailTreatmentSummarySchema = z.object({
   skipped: z.boolean().nullish(),
+  unreadable: z.enum(EMAIL_UNREADABLE_REASONS).nullish(),
   attachments: z
     .object({
       kept: count,
       dropped: count,
       droppedTypes: z
+        .array(text)
+        .nullish()
+        .transform(list => list?.slice(0, MAX_LIST) ?? null),
+      skipped: count.nullish(),
+      skippedTypes: z
         .array(text)
         .nullish()
         .transform(list => list?.slice(0, MAX_LIST) ?? null),

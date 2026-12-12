@@ -1,7 +1,7 @@
 import { renderHtmlToPdf } from './html-to-pdf.js';
 import { fetchInternalLink, type InternalLinkFetchResult } from './link-fetcher.js';
 import { log } from './logger.js';
-import type { ExtractedDocument } from './mime-extractor.js';
+import type { ExtractedDocument, SkippedAttachments } from './mime-extractor.js';
 import type {
   BusinessEmailConfig,
   EmailClassificationKind,
@@ -16,6 +16,8 @@ export interface TreatmentInput {
   body: string;
   /** Raw attachment documents extracted from the MIME message. */
   attachments: ExtractedDocument[];
+  /** Attachments extraction skipped for not being a PDF or an image; reported in the summary. */
+  skippedAttachments?: SkippedAttachments;
   /** How the server classified the email; decides whether extra work is worth doing. */
   classification?: EmailClassificationKind;
   correlationId?: string;
@@ -97,7 +99,7 @@ export async function applyTreatment(
   input: TreatmentInput,
   deps: TreatmentDeps = defaultDeps,
 ): Promise<TreatmentResult> {
-  const { config, body, attachments, classification, correlationId } = input;
+  const { config, body, attachments, skippedAttachments, classification, correlationId } = input;
   const out: ExtractedDocument[] = [];
 
   // A self-issued email is never inserted, so every step below would be thrown away.
@@ -127,6 +129,9 @@ export async function applyTreatment(
     kept: out.length,
     dropped,
     droppedTypes: droppedTypes.size > 0 ? [...droppedTypes] : null,
+    ...(skippedAttachments && skippedAttachments.count > 0
+      ? { skipped: skippedAttachments.count, skippedTypes: skippedAttachments.types }
+      : {}),
   };
 
   // 2. Body → PDF when there is no recognized business, or it opts in.

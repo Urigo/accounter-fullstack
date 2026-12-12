@@ -8,6 +8,8 @@ export default gql`
     description: String
     amount: String
     account: String
+    " The charge the row is in, when it has one: link to it in the Accounter web app as /charges/<chargeId> "
+    chargeId: UUID
   }
 
   " A field that changed on an existing row (reserved for future upsert logic) "
@@ -21,6 +23,8 @@ export default gql`
   type ChangedTransaction {
     id: ID!
     changedFields: [ChangedField!]!
+    " The charge the row is in, when it has one: link to it in the Accounter web app as /charges/<chargeId> "
+    chargeId: UUID
   }
 
   " Result of a scraper upload mutation "

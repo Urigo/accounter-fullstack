@@ -20,6 +20,8 @@ export type EmailLogLinkStatus =
 
 export type EmailLogBodyStatus = 'RENDERED' | 'NOT_REQUESTED' | 'EMPTY' | 'FAILED' | 'SKIPPED';
 
+export type EmailLogUnreadableReason = 'PARSE_ERROR' | 'OVERSIZE_MESSAGE';
+
 export interface EmailLogEntryForReason {
   /** ISO-8601 string on the wire; the generated scalar type says Date. */
   receivedAt: string | Date;
@@ -28,7 +30,14 @@ export interface EmailLogEntryForReason {
   documentCount?: number | null;
   treatment?: {
     skipped?: boolean | null;
-    attachments?: { kept: number; dropped: number; droppedTypes?: readonly string[] | null } | null;
+    unreadable?: EmailLogUnreadableReason | null;
+    attachments?: {
+      kept: number;
+      dropped: number;
+      droppedTypes?: readonly string[] | null;
+      skipped?: number | null;
+      skippedTypes?: readonly string[] | null;
+    } | null;
     body?: EmailLogBodyStatus | null;
     internalLinks?: ReadonlyArray<{
       pattern: string;
@@ -39,6 +48,13 @@ export interface EmailLogEntryForReason {
     stripe?: { invoicesFound: number; added: number; failed: boolean } | null;
   } | null;
 }
+
+const UNREADABLE_WORDS: Record<EmailLogUnreadableReason, string> = {
+  PARSE_ERROR:
+    'This email could not be read: it is malformed. Ask the sender for a new copy, or forward the documents in a new email.',
+  OVERSIZE_MESSAGE:
+    'This email is too large to process: over 25 MB, more than 10 PDF or image attachments, or attachments over 20 MB in all. Forward the documents in smaller emails.',
+};
 
 /** An email with no answer from ingest after this long is reported as stuck, not in progress. */
 export const EMAIL_LOG_STALE_MS = 15 * 60 * 1000;
@@ -74,13 +90,24 @@ function explainNoDocuments(treatment: EmailLogEntryForReason['treatment']): str
   const parts: string[] = [];
   const { attachments } = treatment;
   if (attachments && attachments.kept === 0) {
-    parts.push(
-      attachments.dropped > 0
-        ? `${attachments.dropped} attachment${attachments.dropped === 1 ? ' was' : 's were'} of a type this supplier's settings do not keep${
-            attachments.droppedTypes?.length ? ` (${attachments.droppedTypes.join(', ')})` : ''
-          }`
-        : 'there were no attachments',
-    );
+    const skipped = attachments.skipped ?? 0;
+    if (attachments.dropped > 0) {
+      parts.push(
+        `${attachments.dropped} attachment${attachments.dropped === 1 ? ' was' : 's were'} of a type this supplier's settings do not keep${
+          attachments.droppedTypes?.length ? ` (${attachments.droppedTypes.join(', ')})` : ''
+        }`,
+      );
+    }
+    if (skipped > 0) {
+      parts.push(
+        `${skipped} attachment${skipped === 1 ? ' was' : 's were'} not a PDF or an image${
+          attachments.skippedTypes?.length ? ` (${attachments.skippedTypes.join(', ')})` : ''
+        }, so Accounter does not read ${skipped === 1 ? 'it' : 'them'}`,
+      );
+    }
+    if (attachments.dropped === 0 && skipped === 0) {
+      parts.push('there were no attachments');
+    }
   }
   switch (treatment.body) {
     case 'NOT_REQUESTED':
@@ -134,6 +161,10 @@ export function describeEmailLogEntry(entry: EmailLogEntryForReason, now = Date.
         return 'The documents could not be stored. Forward the email again.';
       }
       if (entry.reasonCode === 'NO_DOCUMENTS') {
+        const unreadable = entry.treatment?.unreadable;
+        if (unreadable) {
+          return UNREADABLE_WORDS[unreadable];
+        }
         const why = explainNoDocuments(entry.treatment);
         return why.length > 0
           ? `No documents found: ${why.join('; ')}.`

@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { IngestReasonCode } from './contracts.js';
 import { generateCorrelationId, log } from './logger.js';
-import { extractFromMime, MAX_RAW_MIME_BYTES, type ExtractedDocument } from './mime-extractor.js';
+import {
+  extractFromMime,
+  MAX_RAW_MIME_BYTES,
+  type ExtractedDocument,
+  type ExtractionFailureReason,
+  type SkippedAttachments,
+} from './mime-extractor.js';
 import { orchestrate, type OrchestratorDeps } from './orchestrator.js';
 import { toControlSenderEvidence, type ControlSenderEvidence } from './server-client.js';
 import type { AuthenticityInput, CloudflareAuthenticityVerifier } from './verifier.js';
@@ -191,8 +197,11 @@ export function createWebhookHandler(deps: WebhookDeps) {
     let body = '';
     let senderEvidence: ControlSenderEvidence | undefined;
     let subject: string | undefined;
+    let skippedAttachments: SkippedAttachments | undefined;
+    let unreadable: ExtractionFailureReason | undefined;
     if (extraction.success) {
       attachments = extraction.documents;
+      skippedAttachments = extraction.skippedAttachments;
       body = extraction.body;
       // Forward sender evidence so the server can recognize the issuing business.
       // Present even when there are no attachments (the body may still yield a
@@ -209,7 +218,9 @@ export function createWebhookHandler(deps: WebhookDeps) {
       // Extraction failed (parse error or oversize). Proceed to orchestration so
       // the server records an auditable quarantine outcome; the empty document set
       // drives the server-side NO_DOCUMENTS quarantine. No trustworthy sender
-      // evidence is available in this case.
+      // evidence is available in this case. The reason goes to the business's email
+      // log, which would otherwise read as an email with no attachments and no body.
+      unreadable = extraction.reason;
       log(
         'warn',
         'webhook: MIME extraction failed',
@@ -247,6 +258,8 @@ export function createWebhookHandler(deps: WebhookDeps) {
       senderEvidence,
       body,
       attachments,
+      skippedAttachments,
+      unreadable,
     };
 
     if (featureFlags.shadowMode) {

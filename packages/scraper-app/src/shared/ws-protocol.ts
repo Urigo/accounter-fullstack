@@ -99,6 +99,8 @@ const InsertedTransactionSummarySchema = z.object({
   description: z.string().nullable().optional(),
   amount: z.string().nullable().optional(),
   account: z.string().nullable().optional(),
+  /** The Accounter charge the row is in, when it has one (a server before this field sends none). */
+  chargeId: z.string().nullable().optional(),
 });
 
 const ChangedFieldSchema = z.object({
@@ -110,6 +112,8 @@ const ChangedFieldSchema = z.object({
 const ChangedTransactionSchema = z.object({
   id: z.string(),
   changedFields: z.array(ChangedFieldSchema),
+  /** The Accounter charge the row is in, when it has one (a server before this field sends none). */
+  chargeId: z.string().nullable().optional(),
 });
 
 export type ChangedTransaction = z.infer<typeof ChangedTransactionSchema>;
