@@ -46,6 +46,7 @@ const COMPLETENESS_LABELS: Record<(typeof COMPLETENESS_KEYS)[number], string> = 
   withoutTags: 'Without tags',
   withOpenDocuments: 'With open documents',
   withMissingCounterparty: 'Missing counterparty',
+  withIncompleteTransfers: 'Transfers not completed',
   unbalanced: 'Unbalanced businesses',
 };
 

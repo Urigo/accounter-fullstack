@@ -21,7 +21,8 @@ const SwiftItemSchema = z
   .object({
     startDate: z.number().int(),
     formattedStartDate: z.string().datetime(),
-    swiftStatusCode: z.enum(['0Y', '0W', '0B']),
+    // The same codes the response's own swiftStatusCode list names, and 0B, which it does not.
+    swiftStatusCode: z.enum(['0Y', '0W', '0B', '1C']),
     swiftStatusDesc: z.string(),
     amount: z.number(),
     currencyCodeCatenatedKey: z.string(),

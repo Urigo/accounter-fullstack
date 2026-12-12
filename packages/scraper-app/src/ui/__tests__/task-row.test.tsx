@@ -97,6 +97,50 @@ describe('TaskRow — links to the charges in Accounter', () => {
   });
 });
 
+describe('TaskRow — value dates restated after the ledger', () => {
+  it('lists them first, open, with what moved and a link to the charge', async () => {
+    const restatedState = {
+      status: 'done',
+      inserted: 0,
+      skipped: 2,
+      changedTransactions: [
+        {
+          id: 'exec-1',
+          chargeId: 'charge-9',
+          changedFields: [{ field: 'value_date', oldValue: '2026-11-10', newValue: '2026-11-12' }],
+          valueDateRestatement: {
+            oldValueDate: '2026-11-10',
+            newValueDate: '2026-11-12',
+            ledgerBuilt: true,
+            inLockedPeriod: false,
+          },
+        },
+        { id: 'other-1', changedFields: [{ field: 'x', newValue: '1' }] },
+      ],
+    } as TaskState;
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={restatedState}
+        accounterWebUrl="https://www.accounter.tax"
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /details/i }));
+
+    const group = screen.getByRole('button', { name: /value dates restated after the ledger \(1\)/i });
+    expect(group.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      screen.getByText(
+        'Value date moved from 2026-11-10 to 2026-11-12; the ledger was built with the old date.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'exec-1' }).getAttribute('href')).toBe(
+      'https://www.accounter.tax/charges/charge-9',
+    );
+  });
+});
+
 describe('TaskRow — accounts not set up in Accounter', () => {
   const missingState = {
     status: 'error',

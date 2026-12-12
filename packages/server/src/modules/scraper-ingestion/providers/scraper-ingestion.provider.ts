@@ -17,6 +17,12 @@ import {
   type FiatExchangeRates,
 } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import { BANK_CODES } from '../helpers/account-setup.helper.js';
+import {
+  fetchStoredRows,
+  storedRowChanges,
+  toSnakeRow,
+  type StoredRowSpec,
+} from '../helpers/stored-row-changes.helper.js';
 import { formatValue } from '../helpers/utils.helper.js';
 import {
   validateCalTransactions,
@@ -397,6 +403,21 @@ function diffExchangeRates(
   return changed;
 }
 
+const CAL_ROWS: StoredRowSpec = { table: 'cal_creditcard_transactions', identity: ['trn_int_id'] };
+const DISCOUNT_ROWS: StoredRowSpec = {
+  table: 'bank_discount_transactions',
+  identity: ['urn', 'account_number'],
+  // Discount marks the newest row it sent; that moves on every scrape.
+  ignore: ['is_last_seen'],
+};
+// Max's insert key holds the amounts too, so a restated deal is stored as a new row. Its uid and
+// payment date (one row per installment) still name it, and the report compares it with the row
+// stored before.
+const MAX_ROWS: StoredRowSpec = {
+  table: 'max_creditcard_transactions',
+  identity: ['uid', 'payment_date'],
+};
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -427,6 +448,8 @@ export class ScraperIngestionProvider {
       validated.map(t => ({ number: t.card == null ? null : String(t.card) })),
     );
 
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, CAL_ROWS, incoming);
     const result = await uploadCalTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
@@ -441,7 +464,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(CAL_ROWS, stored, incoming),
     };
   }
 
@@ -464,6 +487,8 @@ export class ScraperIngestionProvider {
       validated.map(t => ({ number: t.accountNumber ?? null, bankNumber: BANK_CODES.DISCOUNT })),
     );
 
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, DISCOUNT_ROWS, incoming);
     const result = await uploadDiscountTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
@@ -478,7 +503,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(DISCOUNT_ROWS, stored, incoming),
     };
   }
 
@@ -501,6 +526,8 @@ export class ScraperIngestionProvider {
       validated.map(t => ({ number: t.shortCardNumber ?? null })),
     );
 
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, MAX_ROWS, incoming);
     const result = await uploadMaxTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
@@ -515,7 +542,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(MAX_ROWS, stored, incoming),
     };
   }
 

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { formatStringifyAmount } from '../../../helpers/index.js';
 import { Badge } from '../../ui/badge.js';
 import type { TransactionsTableRowType } from '../columns.js';
+import { SwiftStatusBadge } from './swift-status-badge.js';
 
 type Props = {
   transaction: TransactionsTableRowType;
@@ -24,6 +25,7 @@ export const Amount = ({ transaction }: Props): ReactElement => {
           Fee
         </Badge>
       )}
+      {transaction.swiftStatus && <SwiftStatusBadge status={transaction.swiftStatus} />}
       <br />
       {transaction.cryptoExchangeRate && (
         <span

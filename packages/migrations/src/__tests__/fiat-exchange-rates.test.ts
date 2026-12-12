@@ -1,7 +1,7 @@
 import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import z from 'zod';
-import fiatExchangeRates from '../actions/2026-12-16T10-00-00.fiat-exchange-rates.js';
+import fiatExchangeRates from '../actions/2026-12-16T12-00-00.fiat-exchange-rates.js';
 import { createConnectionString } from '../connection-string.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
