@@ -422,7 +422,6 @@ export const superAdminSidelink: SideLink = {
   icon: <ShieldUser size={18} />,
 };
 
-<<<<<<< HEAD
 /** An employee's whole sidebar: their own payroll. */
 export const employeeSidelinks: SideLink[] = [
   {
@@ -433,20 +432,6 @@ export const employeeSidelinks: SideLink[] = [
   },
 ];
 
-/**
- * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard for a
- * super-admin, or only their own payroll for an employee of the business. Hiding a link is
- * cosmetic; the server refuses its data to anyone else.
- */
-export function sidelinksFor(
-  viewer: { isSuperAdmin?: boolean } | null | undefined,
-  role?: string,
-): SideLink[] {
-  if (viewer?.isSuperAdmin) {
-    return [...sidelinks, superAdminSidelink];
-  }
-  return role === 'employee' ? employeeSidelinks : sidelinks;
-=======
 /** Platform operators only: the feedback agents sent through the API. */
 export const agentFeedbackSidelink: SideLink = {
   title: 'Agent Feedback',
@@ -466,14 +451,16 @@ export function newFeedbackLabel(count: number | null | undefined, limit: number
 /**
  * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard and the
  * agent feedback page for a super-admin, the latter labelled with `agentFeedbackLabel` (the count
- * of new notes). Hiding the links is cosmetic; the server refuses their data to anyone else.
+ * of new notes), or only their own payroll for an employee of the business. Hiding a link is
+ * cosmetic; the server refuses its data to anyone else.
  */
 export function sidelinksFor(
   viewer: { isSuperAdmin?: boolean } | null | undefined,
   agentFeedbackLabel = '',
+  role?: string,
 ): SideLink[] {
   if (!viewer?.isSuperAdmin) {
-    return sidelinks;
+    return role === 'employee' ? employeeSidelinks : sidelinks;
   }
   return [
     ...sidelinks,
@@ -482,5 +469,4 @@ export function sidelinksFor(
       ? { ...agentFeedbackSidelink, label: agentFeedbackLabel }
       : agentFeedbackSidelink,
   ];
->>>>>>> origin/main
 }

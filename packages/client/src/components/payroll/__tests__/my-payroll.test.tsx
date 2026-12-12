@@ -85,13 +85,13 @@ describe('My payroll', () => {
 
 describe('the sidebar of an employee', () => {
   it('has only their own payroll', () => {
-    expect(sidelinksFor({ isSuperAdmin: false }, 'employee')).toBe(employeeSidelinks);
+    expect(sidelinksFor({ isSuperAdmin: false }, '', 'employee')).toBe(employeeSidelinks);
     expect(employeeSidelinks.map(link => link.title)).toEqual(['My Payroll']);
   });
 
   it('is the full sidebar for the owner and the accountant', () => {
-    expect(sidelinksFor({ isSuperAdmin: false }, 'business_owner')).toBe(sidelinks);
-    expect(sidelinksFor({ isSuperAdmin: false }, 'accountant')).toBe(sidelinks);
+    expect(sidelinksFor({ isSuperAdmin: false }, '', 'business_owner')).toBe(sidelinks);
+    expect(sidelinksFor({ isSuperAdmin: false }, '', 'accountant')).toBe(sidelinks);
     const people = sidelinks.find(link => link.title === 'People');
     expect(people?.sub?.map(link => link.title)).toEqual([
       'Workers',
