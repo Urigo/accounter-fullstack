@@ -43,6 +43,7 @@ import { ledgerModule } from './modules/ledger/index.js';
 import { manualAutomationsModule } from './modules/manual-automations/index.js';
 import { miscExpensesModule } from './modules/misc-expenses/index.js';
 import { onboardingModule } from './modules/onboarding/index.js';
+import { payrollModule } from './modules/payroll/index.js';
 import { priceIndexesModule } from './modules/price-indexes/index.js';
 import { providerCredentialsModule } from './modules/provider-credentials/index.js';
 import { report1214Module } from './modules/report-1214/index.js';
@@ -80,6 +81,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       miscExpensesModule,
       reportsModule,
       salariesModule,
+      payrollModule,
       sortCodesModule,
       tagsModule,
       transactionsModule,

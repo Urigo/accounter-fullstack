@@ -1,0 +1,1297 @@
+import { randomUUID } from 'node:crypto';
+import { GraphQLError } from 'graphql';
+import {
+  buildForm106,
+  buildForm126,
+  getRules,
+  type Employee,
+  type PayslipResult as EnginePayslip,
+} from '@accounter/israeli-payroll';
+import {
+  generateBituachLeumiMonthlyFile,
+  generateForm126File,
+  generatePensionDepositFile,
+  PayrollFormValidationError,
+  pensionDepositFileName,
+  renderForm101,
+  renderForm102,
+  renderForm106,
+  renderForm126Summary,
+  renderPayslip,
+  type Address,
+  type BituachLeumiMonthlyData,
+  type EmployerDetails,
+  type Form101ChildCounts,
+  type Form101Data,
+  type Form102Data,
+  type Form102NationalInsuranceColumn,
+  type Form106Data,
+  type Form126Data,
+  type Form126Month,
+  type MaritalStatus,
+  type PayslipBalance,
+  type PayslipData,
+  type PayslipFundDeduction,
+  type PensionDeposit,
+  type PensionDepositComponent,
+  type PensionDepositEmployee,
+  type PensionDepositFileData,
+} from '@accounter/israeli-payroll-forms';
+import {
+  generateMasavCreditFile,
+  MasavValidationError,
+  type MasavCreditFileInput,
+  type MasavPayment,
+} from '@accounter/masav-generator';
+import { monthNumberOf, nextMonth, yearOf, type YearMonth } from './month.helper.js';
+import type { PayrollFormKind } from './payroll-access.helper.js';
+import {
+  engineGender,
+  form102Of,
+  REIMBURSEMENT_CODE,
+  type EngineTaxProfile,
+  type PayslipResult,
+} from './payroll-engine.js';
+
+/**
+ * The payroll module's mapping to the forms and files of `@accounter/israeli-payroll-forms` and
+ * `@accounter/masav-generator`: payslip and Form 101, 102, 106 and 126 PDFs, the Form 126 file,
+ * the uniform pension file, the Bituach Leumi monthly sheet and the MASAV salary transfer file.
+ */
+
+/** The employer's payroll registrations (`payroll_employer_settings`). */
+export interface PayrollEmployerSettings {
+  /** income-tax deduction file (Hebrew: תיק ניכויים), 9 digits starting with 9 */
+  deductionFileNumber: string | null;
+  /** Bituach Leumi employer file, when it differs from the deduction file */
+  nationalInsuranceFileNumber: string | null;
+  masavInstitutionCode: string | null;
+  masavSenderCode: string | null;
+  contact: {
+    firstName: string | null;
+    lastName: string | null;
+    phone: string | null;
+    mobile: string | null;
+    email: string | null;
+  };
+  bank: { bankNumber: number | null; branchNumber: number | null; accountNumber: string | null };
+}
+
+export interface PayrollEmployer {
+  id: string;
+  name: string;
+  /** company number (Hebrew: ח.פ.) */
+  companyId: string | null;
+  address: string | null;
+  city: string | null;
+  zipCode: string | null;
+  phone: string | null;
+  email: string | null;
+  settings: PayrollEmployerSettings | null;
+}
+
+export interface FormWorker {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  name: string;
+  nationalId: string | null;
+  birthDate: string | null;
+  gender: string | null;
+  maritalStatus: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  startDate: string;
+  endDate: string | null;
+  israelResident: boolean | null;
+  controllingShareholder: boolean;
+  kibbutzMember: boolean | null;
+  healthFund: string | null;
+  jobPercentage: number | null;
+  pensionPolicyNumber: string | null;
+  trainingFundPolicyNumber: string | null;
+  bankAccount: {
+    bankNumber: number | null;
+    branchNumber: number | null;
+    accountNumber: number | string | null;
+  };
+}
+
+/** A pension fund or training fund (`pension_funds`). */
+export interface PayrollFund {
+  id: string;
+  name: string;
+  /** the fund's code at the Capital Market Authority (Hebrew: קוד אוצר) */
+  otsarId: string | null;
+  managingCompanyId: string | null;
+  type: string | null;
+}
+
+export interface RenderedFile {
+  fileName: string;
+  mimeType: string;
+  content: Uint8Array;
+}
+
+const PDF = 'application/pdf';
+const round2 = (value: number) => Math.round(value * 100) / 100;
+const digitsOnly = (value: string | null | undefined) => (value ?? '').replace(/\D/g, '');
+
+/** An Israeli phone number as local digits (`+972 52-...` → `052...`). */
+export function phoneDigits(value: string | null | undefined): string | null {
+  let digits = digitsOnly(value);
+  if (digits.startsWith('972')) {
+    digits = `0${digits.slice(3)}`;
+  }
+  return digits || null;
+}
+
+function invalid(message: string, issues: string[] = []): GraphQLError {
+  return new GraphQLError(issues.length ? `${message}: ${issues.join('; ')}` : message, {
+    extensions: { code: 'PAYROLL_FORM_INVALID', issues },
+  });
+}
+
+/** Runs a form or file builder, turning its validation errors into a GraphQL error. */
+export async function withFormErrors<T>(what: string, build: () => T | Promise<T>): Promise<T> {
+  try {
+    return await build();
+  } catch (error) {
+    if (error instanceof PayrollFormValidationError) {
+      throw invalid(
+        `${what} cannot be produced`,
+        error.issues.map(issue => `${issue.path}: ${issue.message}`),
+      );
+    }
+    if (error instanceof MasavValidationError) {
+      throw invalid(
+        `${what} cannot be produced`,
+        error.issues.map(issue => `${issue.path}: ${issue.message}`),
+      );
+    }
+    throw error;
+  }
+}
+
+function settingsMissing(what: string): GraphQLError {
+  return new GraphQLError(
+    `${what} needs the employer's deduction file number: set it in the payroll employer settings`,
+    { extensions: { code: 'PAYROLL_EMPLOYER_SETTINGS_MISSING' } },
+  );
+}
+
+function employerAddress(employer: PayrollEmployer): Address | undefined {
+  const zip = digitsOnly(employer.zipCode);
+  const address: Address = {
+    ...(employer.address ? { street: employer.address } : {}),
+    ...(employer.city ? { city: employer.city } : {}),
+    ...(zip.length >= 5 && zip.length <= 7 ? { zipCode: zip } : {}),
+  };
+  return Object.keys(address).length ? address : undefined;
+}
+
+/** The employer as the forms show it; fails without a deduction file number. */
+export function employerDetails(employer: PayrollEmployer, what: string): EmployerDetails {
+  const deductionFileNumber = employer.settings?.deductionFileNumber;
+  if (!deductionFileNumber) {
+    throw settingsMissing(what);
+  }
+  const address = employerAddress(employer);
+  const companyId = digitsOnly(employer.companyId);
+  const phone = phoneDigits(employer.phone);
+  return {
+    name: employer.name,
+    deductionFileNumber,
+    ...(companyId ? { companyId } : {}),
+    ...(address ? { address } : {}),
+    ...(phone ? { phone } : {}),
+    ...(employer.email ? { email: employer.email } : {}),
+  };
+}
+
+function workerAddress(worker: FormWorker): Address | undefined {
+  return worker.address ? { street: worker.address } : undefined;
+}
+
+function splitName(worker: FormWorker): { firstName: string; lastName: string } {
+  if (worker.firstName || worker.lastName) {
+    return { firstName: worker.firstName ?? '', lastName: worker.lastName ?? '' };
+  }
+  const [first = '', ...rest] = worker.name.trim().split(/\s+/);
+  return { firstName: first, lastName: rest.join(' ') };
+}
+
+const MARITAL: Record<string, MaritalStatus> = {
+  single: 'single',
+  married: 'married',
+  divorced: 'divorced',
+  widowed: 'widowed',
+  widow: 'widowed',
+  widower: 'widowed',
+  separated: 'separated',
+  רווק: 'single',
+  רווקה: 'single',
+  נשוי: 'married',
+  נשואה: 'married',
+  גרוש: 'divorced',
+  גרושה: 'divorced',
+  אלמן: 'widowed',
+  אלמנה: 'widowed',
+  פרוד: 'separated',
+  פרודה: 'separated',
+};
+
+export function maritalStatusOf(value: string | null | undefined): MaritalStatus | undefined {
+  const key = value?.trim().toLowerCase();
+  return key ? MARITAL[key] : undefined;
+}
+
+const formGender = (worker: FormWorker) => engineGender(worker.gender);
+
+// ---------------------------------------------------------------------------------------------
+// payslip
+
+function payBasisOf(payslip: PayslipResult): PayslipData['employee']['payBasis'] {
+  if (payslip.earnings.some(line => line.code === 'HOURLY_WAGE')) {
+    return 'hourly';
+  }
+  if (payslip.earnings.some(line => line.code === 'DAILY_WAGE')) {
+    return 'daily';
+  }
+  return 'monthly';
+}
+
+function seniorityYears(startDate: string, month: YearMonth): number {
+  const [year, monthNumber] = startDate.split('-').map(Number);
+  const months = (yearOf(month) - year) * 12 + (monthNumberOf(month) - monthNumber);
+  return Math.max(0, Math.floor(months / 12));
+}
+
+const MANDATORY_DEDUCTIONS = new Set([
+  'INCOME_TAX',
+  'NATIONAL_INSURANCE',
+  'HEALTH_INSURANCE',
+  'PENSION_EMPLOYEE',
+  'TRAINING_FUND_EMPLOYEE',
+]);
+
+/** The data of a payslip PDF. Its net is what is transferred: reimbursements in, voluntary out. */
+export function payslipFormData(params: {
+  employer: PayrollEmployer;
+  worker: FormWorker;
+  payslip: PayslipResult;
+  funds?: readonly PayrollFund[];
+  paymentDate?: string;
+}): PayslipData {
+  const { worker, payslip } = params;
+  const engine = payslip.engine;
+  const fundName = (id: string | null) =>
+    params.funds?.find(fund => fund.id === id)?.name ?? undefined;
+  const notes: string[] = [];
+
+  const payments: PayslipData['payments'] = payslip.earnings
+    .filter(line => line.code !== REIMBURSEMENT_CODE)
+    .map(line => ({
+      code: line.code,
+      description: line.label,
+      amount: line.amount,
+      ...(line.quantity == null ? {} : { quantity: line.quantity }),
+      ...(line.rate == null ? {} : { rate: line.rate }),
+    }));
+  for (const benefit of payslip.benefits) {
+    notes.push(`${benefit.label}: ${benefit.amount} added to the taxable income (not paid)`);
+  }
+
+  const funds: PayslipFundDeduction[] = [];
+  if (payslip.pensionFundId || engine.pension.employee) {
+    funds.push({
+      description: 'Pension (employee)',
+      ...(fundName(payslip.pensionFundId) ? { fundName: fundName(payslip.pensionFundId) } : {}),
+      basis: engine.pension.wage,
+      amount: payslip.pensionEmployee,
+    });
+  }
+  if (payslip.trainingFundId || engine.trainingFund.employee) {
+    funds.push({
+      description: 'Training fund (employee)',
+      ...(fundName(payslip.trainingFundId) ? { fundName: fundName(payslip.trainingFundId) } : {}),
+      basis: engine.trainingFund.wage,
+      amount: payslip.trainingFundEmployee,
+    });
+  }
+  const other: { description: string; amount: number }[] = payslip.deductions
+    .filter(line => !MANDATORY_DEDUCTIONS.has(line.code))
+    .map(line => ({ description: line.label, amount: line.amount }));
+  for (const line of payslip.earnings.filter(line => line.code === REIMBURSEMENT_CODE)) {
+    // a reimbursement is paid with the salary but is not pay: shown as a negative deduction
+    other.push({ description: line.label, amount: -line.amount });
+  }
+
+  const employerContributions: PayslipFundDeduction[] = payslip.employerContributions.map(line => ({
+    description: line.label,
+    amount: line.amount,
+  }));
+
+  const balance = (
+    accrued: number | null,
+    used: number,
+    current: number | null,
+  ): PayslipBalance | undefined =>
+    current === null || accrued === null
+      ? undefined
+      : {
+          previous: round2(current - accrued + used),
+          accrued: round2(accrued),
+          used,
+          balance: round2(current),
+        };
+  const vacation = balance(payslip.vacationAccrued, payslip.vacationUsed, payslip.vacationBalance);
+  const sick = balance(payslip.sickAccrued, payslip.sickUsed, payslip.sickBalance);
+
+  const bank = worker.bankAccount;
+  const hasBank = bank.bankNumber != null && bank.branchNumber != null && bank.accountNumber;
+  if (!hasBank) {
+    notes.push('No bank account on file: paid by cheque');
+  }
+  if (payslip.workDays == null) {
+    notes.push('Days worked were not entered for the month');
+  }
+  const name = splitName(worker);
+  const hours = payslip.earnings.find(line => line.code === 'HOURLY_WAGE')?.quantity ?? undefined;
+
+  return {
+    period: payslip.month,
+    ...(params.paymentDate ? { paymentDate: params.paymentDate } : {}),
+    employer: employerDetails(params.employer, 'A payslip'),
+    employee: {
+      id: worker.nationalId ?? '',
+      ...name,
+      ...(workerAddress(worker) ? { address: workerAddress(worker) } : {}),
+      startDate: worker.startDate,
+      seniorityYears: seniorityYears(worker.startDate, payslip.month),
+      ...(worker.jobPercentage == null ? {} : { jobPercent: worker.jobPercentage }),
+      payBasis: payBasisOf(payslip),
+      ...(maritalStatusOf(worker.maritalStatus)
+        ? { maritalStatus: maritalStatusOf(worker.maritalStatus) }
+        : {}),
+    },
+    work: {
+      daysWorked: payslip.workDays ?? 0,
+      ...(hours == null ? {} : { hoursWorked: hours }),
+    },
+    payments,
+    grossPay: payslip.gross,
+    deductions: {
+      incomeTax: payslip.incomeTax,
+      nationalInsurance: payslip.nationalInsuranceEmployee,
+      healthInsurance: payslip.healthInsurance,
+      ...(funds.length ? { funds } : {}),
+      ...(other.length ? { other } : {}),
+    },
+    netPay: payslip.netToPay,
+    employerContributions,
+    bases: {
+      taxableIncome: payslip.taxableIncome,
+      nationalInsuranceIncome: payslip.insurableIncome,
+      pensionableIncome: engine.pension.wage,
+    },
+    yearToDate: {
+      grossPay: payslip.ytd.gross,
+      taxableIncome: payslip.ytd.taxableIncome,
+      nationalInsuranceIncome: payslip.ytd.insurableIncome,
+      incomeTax: payslip.ytd.incomeTax,
+      nationalInsurance: payslip.ytd.nationalInsurance,
+      healthInsurance: payslip.ytd.health,
+    },
+    ...(vacation || sick
+      ? { balances: { ...(vacation ? { vacation } : {}), ...(sick ? { sick } : {}) } }
+      : {}),
+    tax: {
+      creditPoints: payslip.creditPoints,
+      creditPointValue: getRules(payslip.month, { allowFallbackToLatestYear: true }).incomeTax
+        .creditPointValue,
+      marginalRatePercent: round2(engine.incomeTax.marginalRate * 100),
+    },
+    payment: hasBank
+      ? {
+          method: 'bank-transfer',
+          bank: String(bank.bankNumber),
+          branch: String(bank.branchNumber),
+          account: String(bank.accountNumber),
+        }
+      : { method: 'cheque' },
+    ...(notes.length ? { notes } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Form 101
+
+function childCounts(birthDates: readonly string[], taxYear: number): Form101ChildCounts {
+  const counts: Form101ChildCounts = {};
+  const add = (key: keyof Form101ChildCounts) => {
+    counts[key] = (counts[key] ?? 0) + 1;
+  };
+  for (const birthDate of birthDates) {
+    const age = taxYear - Number(birthDate.slice(0, 4));
+    if (age === 0) add('bornInTaxYear');
+    else if (age >= 1 && age <= 2) add('age1To2');
+    else if (age === 3) add('age3');
+    else if (age >= 4 && age <= 5) add('age4To5');
+    else if (age >= 6 && age <= 17) add('age6To17');
+    else if (age === 18) add('age18');
+  }
+  return counts;
+}
+
+function serviceStart(release: string, months: number): string {
+  const date = new Date(`${release}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() - months);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * A pre-filled Form 101 from the worker and the tax profile. Children are given as counts by age
+ * group (the profile keeps no names or ids), so the employee adds them when signing.
+ */
+export function form101FormData(params: {
+  employer: PayrollEmployer;
+  worker: FormWorker;
+  year: number;
+  taxProfile: EngineTaxProfile | null;
+}): Form101Data {
+  const { worker, year, taxProfile: profile } = params;
+  const gender = formGender(worker);
+  const marital = maritalStatusOf(profile?.maritalStatus ?? worker.maritalStatus);
+  const resident = worker.israelResident ?? true;
+  const exemptions: Form101Data['exemptions'] = { israeliResident: resident };
+  if (profile) {
+    if (profile.disabled) exemptions.disabledOrBlind = {};
+    if (profile.eligibleTown && profile.eligibleTownSince) {
+      exemptions.eligibleTown = {
+        town: profile.eligibleTown,
+        residentSince: profile.eligibleTownSince,
+      };
+    }
+    if (profile.newImmigrantSince) {
+      exemptions.newImmigrant = { kind: 'new-immigrant', arrivalDate: profile.newImmigrantSince };
+    } else if (profile.returningResidentSince) {
+      exemptions.newImmigrant = {
+        kind: 'returning-resident',
+        arrivalDate: profile.returningResidentSince,
+      };
+    }
+    if (marital === 'married' && profile.spouseHasIncome === false) {
+      exemptions.spouseWithoutIncome = true;
+    }
+    if (profile.singleParent) exemptions.singleParentFamily = true;
+    const inCustody = profile.children.filter(child => child.inCustody);
+    const notInCustody = profile.children.filter(child => !child.inCustody);
+    if (inCustody.length) {
+      exemptions.childrenInCustody = childCounts(
+        inCustody.map(child => child.birthDate),
+        year,
+      );
+    }
+    if (notInCustody.length) {
+      exemptions.childrenNotInCustody = childCounts(
+        notInCustody.map(child => child.birthDate),
+        year,
+      );
+    }
+    const disabledChildren = profile.children.filter(child => child.disabled).length;
+    if (disabledChildren) exemptions.childrenWithDisabilities = { count: disabledChildren };
+    if (profile.paysAlimony) exemptions.alimonyToFormerSpouse = true;
+    if (profile.dischargedSoldierRelease) {
+      exemptions.dischargedSoldier = {
+        serviceStart: serviceStart(
+          profile.dischargedSoldierRelease,
+          profile.militaryServiceMonths ?? 0,
+        ),
+        serviceEnd: profile.dischargedSoldierRelease,
+      };
+    }
+    const degree = [...profile.degrees].sort((a, b) =>
+      b.completedOn.localeCompare(a.completedOn),
+    )[0];
+    if (degree) {
+      exemptions.academicDegree = {
+        kind: degree.kind === 'PROFESSIONAL_CERTIFICATE' ? 'vocational' : 'academic-degree',
+        completionYear: Number(degree.completedOn.slice(0, 4)),
+      };
+    }
+  }
+  const certificate = profile?.coordinationCertificates.find(
+    c => c.validFrom <= `${year}-12-31` && c.validTo >= `${year}-01-01`,
+  );
+  const phone = phoneDigits(worker.phone);
+  const name = splitName(worker);
+
+  return {
+    taxYear: year,
+    employer: employerDetails(params.employer, 'Form 101'),
+    employee: {
+      id: worker.nationalId ?? '',
+      ...name,
+      birthDate: worker.birthDate ?? '',
+      ...(workerAddress(worker) ? { address: workerAddress(worker) } : {}),
+      gender: gender ?? ('' as 'male'),
+      maritalStatus: marital ?? ('' as 'single'),
+      israeliResident: resident,
+      kibbutzMember: worker.kibbutzMember ? 'income-transferred' : 'no',
+      healthFund: worker.healthFund ? { member: true, name: worker.healthFund } : { member: false },
+      ...(worker.email ? { email: worker.email } : {}),
+      ...(phone ? { mobile: phone } : {}),
+    },
+    incomeFromThisEmployer: { type: 'monthly', startDate: worker.startDate },
+    otherIncome: {
+      hasOtherIncome: profile?.hasOtherIncome ?? false,
+      ...(profile?.hasOtherIncome
+        ? { creditPointsAgainst: profile.mainEmployer ? 'this-employer' : 'other-income' }
+        : {}),
+    },
+    exemptions,
+    ...(certificate ? { taxCoordination: { kind: 'assessing-officer-approval' } } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Form 106 and 126
+
+function engineEmployeeOf(worker: FormWorker): Employee {
+  const gender = formGender(worker);
+  return {
+    id: worker.id,
+    name: worker.name,
+    ...(worker.nationalId ? { nationalId: worker.nationalId } : {}),
+    ...(gender ? { gender } : {}),
+    ...(worker.birthDate ? { birthDate: worker.birthDate } : {}),
+    startDate: worker.startDate,
+    endDate: worker.endDate,
+    controllingShareholder: worker.controllingShareholder,
+  };
+}
+
+const engineOf = (payslips: readonly PayslipResult[]): EnginePayslip[] =>
+  payslips.map(payslip => payslip.engine);
+
+const sumOf = (payslips: readonly PayslipResult[], pick: (payslip: PayslipResult) => number) =>
+  round2(payslips.reduce((total, payslip) => total + pick(payslip), 0));
+
+/** Form 106 of a worker and tax year, from the year's finalized payslips. */
+export function form106FormData(params: {
+  employer: PayrollEmployer;
+  worker: FormWorker;
+  year: number;
+  payslips: readonly PayslipResult[];
+}): Form106Data {
+  const { worker, year, payslips } = params;
+  const employer = employerDetails(params.employer, 'Form 106');
+  const form = buildForm106({
+    employee: engineEmployeeOf(worker),
+    taxYear: year,
+    payslips: engineOf(payslips),
+    employer: { name: employer.name, withholdingFileNumber: employer.deductionFileNumber },
+  });
+  const { values, other } = form;
+  return {
+    taxYear: year,
+    employer,
+    employee: {
+      id: worker.nationalId ?? '',
+      ...splitName(worker),
+      ...(workerAddress(worker) ? { address: workerAddress(worker) } : {}),
+      ...(worker.kibbutzMember ? { kibbutzMember: true } : {}),
+    },
+    monthsWorked: form.monthsWorked,
+    payments: {
+      taxableSalary: values.salary,
+      insuredIncome: values.insuredIncome,
+      pensionSalary: values.insuredIncome,
+      pensionEmployerAmount: sumOf(payslips, p => p.engine.pension.employer),
+      pensionTaxableExcess: sumOf(payslips, p => p.engine.imputed.employerPension),
+      severanceEmployerAmount: other.severanceEmployer,
+      severanceTaxablePart: sumOf(payslips, p => p.engine.imputed.severance),
+      employerPensionContributionsTotal: values.employerPensionDeposits,
+      trainingFundSalary: values.trainingFundSalary,
+      trainingFundEmployerAmount: other.trainingFundEmployer,
+      trainingFundTaxableExcess: sumOf(payslips, p => p.engine.imputed.trainingFund),
+      disabilityInsuranceEmployer: other.disabilityInsuranceEmployer,
+    },
+    deductions: {
+      incomeTaxWithheld: values.taxWithheld,
+      employeePensionContribution: values.employeePensionDeposits,
+      nationalInsurance: other.nationalInsurance,
+      healthInsurance: other.healthInsurance,
+      ...(values.convalescenceReduction
+        ? { recuperationReduction: values.convalescenceReduction }
+        : {}),
+    },
+    credits: { creditPoints: other.creditPoints },
+  };
+}
+
+/**
+ * How the year's tax was coordinated: 3 by the assessing officer (a certificate's fixed rate),
+ * 1 by the employer (another employer's salary joined), 2 not coordinated.
+ */
+function taxCoordinationOf(payslips: readonly PayslipResult[]): 1 | 2 | 3 {
+  if (payslips.some(p => p.engine.incomeTax.method === 'fixedRate')) {
+    return 3;
+  }
+  if (payslips.some(p => p.engine.ytd.coordinationIncome > 0)) {
+    return 1;
+  }
+  return 2;
+}
+
+/** The data of the annual Form 126 file and its summary PDF, from the year's finalized payslips. */
+export function form126FormData(params: {
+  employer: PayrollEmployer;
+  year: number;
+  workers: readonly { worker: FormWorker; payslips: readonly PayslipResult[] }[];
+}): Form126Data {
+  const { year } = params;
+  const employer = employerDetails(params.employer, 'Form 126');
+  const entries = params.workers.filter(entry => entry.payslips.length > 0);
+  const form = buildForm126({
+    taxYear: year,
+    employer: { name: employer.name, withholdingFileNumber: employer.deductionFileNumber },
+    employees: entries.map(entry => ({
+      employee: engineEmployeeOf(entry.worker),
+      payslips: engineOf(entry.payslips),
+      taxCoordination: taxCoordinationOf(entry.payslips),
+    })),
+  });
+  const months: Form126Month[] = Array.from({ length: 12 }, (_, index) => {
+    const month = form.months.find(m => m.month === index + 1);
+    return {
+      month: index + 1,
+      employees: month?.employeeCount ?? 0,
+      totalWages: month?.totalSalaries ?? 0,
+      taxWithheld: month?.taxWithheld ?? 0,
+      nationalInsuranceAndHealth: month?.nationalInsuranceAndHealth ?? 0,
+    };
+  });
+  const settings = params.employer.settings;
+  return {
+    taxYear: year,
+    employer: {
+      name: employer.name,
+      deductionFileNumber: employer.deductionFileNumber,
+      ...(employer.phone && employer.phone.length === 9 ? { phone: employer.phone } : {}),
+      ...(employer.address ? { address: employer.address } : {}),
+      ...(employer.email ? { email: employer.email.slice(0, 50) } : {}),
+      ...(settings?.nationalInsuranceFileNumber
+        ? { nationalInsuranceFileNumber: settings.nationalInsuranceFileNumber }
+        : {}),
+      legalStatus: 'company',
+    },
+    employees: entries.map((entry, index) => {
+      const record = form.employees[index];
+      const { worker, payslips } = entry;
+      const sum = (pick: (payslip: PayslipResult) => number) => sumOf(payslips, pick);
+      const excess = sum(p => p.engine.imputed.employerPension + p.engine.imputed.severance);
+      const trainingExcess = sum(p => p.engine.imputed.trainingFund);
+      const benefits = sum(p => p.engine.imputed.benefits);
+      const controllingMonths = payslips
+        .filter(() => worker.controllingShareholder)
+        .map(p => monthNumberOf(p.month));
+      return {
+        id: worker.nationalId ?? '',
+        ...splitName(worker),
+        ...(worker.address ? { address: { street: worker.address } } : {}),
+        gender: formGender(worker) ?? ('' as 'male'),
+        maritalStatus: maritalStatusOf(worker.maritalStatus) ?? ('' as 'single'),
+        birthDate: worker.birthDate ?? '',
+        jobType: '01',
+        startDate: worker.startDate,
+        monthsWorked: record.monthsWorked,
+        ...(worker.kibbutzMember ? { kibbutzMember: true } : {}),
+        taxCoordination:
+          record.taxCoordination === 1
+            ? 'yes'
+            : record.taxCoordination === 3
+              ? 'assessing-officer'
+              : 'no',
+        form101: 'electronic',
+        ...(controllingMonths.length
+          ? {
+              controllingShareholderMonths: {
+                from: Math.min(...controllingMonths),
+                to: Math.max(...controllingMonths),
+              },
+            }
+          : {}),
+        amounts: {
+          regularPayments: round2(record.values.salary - excess - trainingExcess - benefits),
+          pensionExcess: excess,
+          trainingFundExcess: trainingExcess,
+          ...(benefits ? { carBenefit: benefits } : {}),
+          creditPoints: record.other.creditPoints,
+          creditPointsValue: record.other.creditPointsValue,
+          pensionSalary: record.values.insuredIncome,
+          employerPensionBenefits: sum(p => p.engine.pension.employer),
+          employeePensionContribution: record.values.employeePensionDeposits,
+          trainingFundSalary: record.values.trainingFundSalary,
+          employerTrainingFund: record.other.trainingFundEmployer,
+          employeeTrainingFund: record.other.trainingFundEmployee,
+          employerDisabilityInsurance: record.other.disabilityInsuranceEmployer,
+          employerPensionSeverance: record.other.severanceEmployer,
+          incomeTaxWithheld: record.values.taxWithheld,
+          surtax: record.other.surtax,
+          nationalInsurance: record.other.nationalInsurance,
+          healthInsurance: record.other.healthInsurance,
+          nationalInsuranceIncome: sum(p => p.insurableIncome),
+          employerNationalInsurance: sum(p => p.nationalInsuranceEmployer),
+        },
+      };
+    }),
+    months,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Form 102
+
+/** Form 102 of a month, from its payslips as the calculator builds it. */
+export function form102FormData(params: {
+  employer: PayrollEmployer;
+  month: YearMonth;
+  payslips: readonly PayslipResult[];
+}): Form102Data {
+  const { month, payslips } = params;
+  const employer = employerDetails(params.employer, 'Form 102');
+  const form = form102Of(month, payslips);
+  const columnHealth = (column: 1 | 2 | 3) =>
+    sumOf(
+      payslips.filter(p => p.engine.bituachLeumi.form102Column === column),
+      p => p.healthInsurance,
+    );
+  const column = (
+    data: (typeof form.bituachLeumi)['regular'],
+    index: 1 | 2 | 3,
+  ): Form102NationalInsuranceColumn => {
+    const health = columnHealth(index);
+    return {
+      employees: data.employeeCount,
+      totalWages: data.totalWages,
+      reducedRateWages: data.wagesInReducedBand,
+      nationalInsurance: round2(data.contributions - health),
+      healthInsurance: health,
+    };
+  };
+  const { regular, controllingShareholders, other } = form.bituachLeumi;
+  const settings = params.employer.settings;
+  return {
+    month,
+    reportCode: '01',
+    employer: {
+      ...employer,
+      ...(settings?.nationalInsuranceFileNumber
+        ? { nationalInsuranceFileNumber: settings.nationalInsuranceFileNumber }
+        : {}),
+    },
+    nationalInsurance: {
+      regular: column(regular, 1),
+      ...(controllingShareholders.employeeCount
+        ? { controllingShareholders: column(controllingShareholders, 2) }
+        : {}),
+      ...(other.employeeCount ? { other: column(other, 3) } : {}),
+    },
+    incomeTax: {
+      employees: form.incomeTax.employeeCount,
+      totalWages: form.incomeTax.totalSalaries,
+      taxWithheld: form.incomeTax.taxWithheld,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// rendering
+
+export type PayrollFormRequest =
+  | {
+      form: 'PAYSLIP';
+      employer: PayrollEmployer;
+      worker: FormWorker;
+      payslip: PayslipResult;
+      funds?: readonly PayrollFund[];
+    }
+  | {
+      form: 'FORM_101';
+      employer: PayrollEmployer;
+      worker: FormWorker;
+      year: number;
+      taxProfile: EngineTaxProfile | null;
+    }
+  | {
+      form: 'FORM_106';
+      employer: PayrollEmployer;
+      worker: FormWorker;
+      year: number;
+      payslips: readonly PayslipResult[];
+    }
+  | {
+      form: 'FORM_102';
+      employer: PayrollEmployer;
+      month: YearMonth;
+      payslips: readonly PayslipResult[];
+    }
+  | {
+      form: 'FORM_126';
+      employer: PayrollEmployer;
+      year: number;
+      workers: readonly { worker: FormWorker; payslips: readonly PayslipResult[] }[];
+    };
+
+/** A default file name for a form. */
+export function formFileName(form: PayrollFormKind, parts: (string | number | null)[]): string {
+  const suffix = parts.filter(part => part !== null && part !== '').join('_');
+  return `${form.toLowerCase()}${suffix ? `_${suffix}` : ''}.pdf`;
+}
+
+const FORM_TITLE: Record<PayrollFormKind, string> = {
+  PAYSLIP: 'The payslip',
+  FORM_101: 'Form 101',
+  FORM_106: 'Form 106',
+  FORM_102: 'Form 102',
+  FORM_126: 'Form 126',
+};
+
+/** Renders a payroll form as a PDF. */
+export function renderPayrollForm(request: PayrollFormRequest): Promise<Uint8Array> {
+  return withFormErrors(FORM_TITLE[request.form], async () => {
+    switch (request.form) {
+      case 'PAYSLIP':
+        return renderPayslip(payslipFormData(request));
+      case 'FORM_101':
+        return renderForm101(form101FormData(request));
+      case 'FORM_106':
+        return renderForm106(form106FormData(request));
+      case 'FORM_102':
+        return renderForm102(form102FormData(request));
+      case 'FORM_126':
+        return renderForm126Summary(form126FormData(request));
+    }
+  });
+}
+
+/** The Form 126 annual file (fixed-width text, as the Tax Authority takes it). */
+export async function form126File(params: {
+  employer: PayrollEmployer;
+  year: number;
+  workers: readonly { worker: FormWorker; payslips: readonly PayslipResult[] }[];
+}): Promise<RenderedFile> {
+  const content = await withFormErrors('The Form 126 file', () =>
+    generateForm126File(form126FormData(params)),
+  );
+  return {
+    fileName: `form126_${params.year}.txt`,
+    mimeType: 'text/plain',
+    content: new TextEncoder().encode(content),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// run files
+
+export type RunFileKind = 'PENSION_UNIFORM_FILE' | 'BITUACH_LEUMI_REPORT' | 'MASAV' | 'FORM_102';
+
+export interface RunFile extends RenderedFile {
+  kind: RunFileKind;
+  fundId: string | null;
+}
+
+export interface SkippedRunFile {
+  kind: RunFileKind;
+  fundId: string | null;
+  reason: string;
+}
+
+export interface RunFilesResult {
+  files: RunFile[];
+  skipped: SkippedRunFile[];
+}
+
+export interface RunWorker {
+  worker: FormWorker;
+  payslip: PayslipResult;
+  /** the fund terms of the month: for section 14 */
+  pensionSection14: boolean;
+  trainingFundSection14: boolean;
+}
+
+/**
+ * The 30-digit fund code of the uniform pension file: the managing company's number (9 digits),
+ * the fund's code at the Capital Market Authority (15 digits) and 6 zeros. A code that is
+ * already 30 digits is used as is.
+ */
+export function pensionFundCode(fund: PayrollFund): string | null {
+  const otsar = digitsOnly(fund.otsarId);
+  if (otsar.length === 30) {
+    return otsar;
+  }
+  const company = digitsOnly(fund.managingCompanyId);
+  if (!otsar || otsar.length > 15 || !company || company.length > 9) {
+    return null;
+  }
+  return `${company.padStart(9, '0')}${otsar.padStart(15, '0')}000000`;
+}
+
+function dateTime(now: Date): string {
+  return now.toISOString().slice(0, 19);
+}
+
+const guid = () => randomUUID().toUpperCase();
+
+/** The value date of the deposits: the 15th of the next month (the legal deadline). */
+function depositValueDate(month: YearMonth): string {
+  return `${nextMonth(month)}-15`;
+}
+
+function pensionEmployee(
+  entry: RunWorker,
+  kind: 'pension' | 'training-fund',
+  month: YearMonth,
+): PensionDepositEmployee {
+  const { worker, payslip } = entry;
+  const engine = payslip.engine;
+  const wage = kind === 'pension' ? engine.pension.wage : engine.trainingFund.wage;
+  const rate = (amount: number) => (wage ? round2((amount / wage) * 100) : undefined);
+  const component = (
+    componentKind: PensionDepositComponent['kind'],
+    amount: number,
+  ): PensionDepositComponent[] =>
+    amount
+      ? [
+          {
+            kind: componentKind,
+            amount: round2(amount),
+            ...(rate(amount) === undefined ? {} : { ratePercent: rate(amount) }),
+            recordId: guid(),
+          },
+        ]
+      : [];
+  const components =
+    kind === 'pension'
+      ? [
+          ...component('employee', engine.pension.employee),
+          // a pension fund (not an insurance product) takes the disability cover in the employer part
+          ...component('employer', engine.pension.employer + engine.pension.disability),
+          ...component('severance', engine.pension.severance),
+        ]
+      : [
+          ...component('employee', engine.trainingFund.employee),
+          ...component('employer', engine.trainingFund.employer),
+        ];
+  const section14 = kind === 'pension' ? entry.pensionSection14 : entry.trainingFundSection14;
+  const policy = kind === 'pension' ? worker.pensionPolicyNumber : worker.trainingFundPolicyNumber;
+  const ending = worker.endDate && worker.endDate.startsWith(month);
+  return {
+    idType: 'id',
+    id: worker.nationalId ?? '',
+    ...splitName(worker),
+    birthDate: worker.birthDate ?? '',
+    email: worker.email ?? '',
+    mobile: phoneDigits(worker.phone) ?? '',
+    gender: formGender(worker) ?? ('' as 'male'),
+    employmentStartDate: worker.startDate,
+    section14: section14 ? 'from-start' : 'not-signed',
+    salaryMonth: month,
+    salary: wage,
+    status: ending ? 'left-job' : 'monthly',
+    ...(ending ? { statusStartDate: worker.endDate!, lastDeposit: true } : {}),
+    ...(worker.jobPercentage ? { jobPercent: worker.jobPercentage } : {}),
+    ...(payslip.workDays == null ? {} : { workDays: Math.min(31, Math.round(payslip.workDays)) }),
+    ...(policy ? { policyOrAccountNumber: policy } : {}),
+    components,
+  };
+}
+
+/** The uniform pension file (ממשק אחיד) of one fund for a month. */
+export function pensionFileData(params: {
+  employer: PayrollEmployer;
+  month: YearMonth;
+  fund: PayrollFund;
+  fundCode: string;
+  entries: readonly RunWorker[];
+  now: Date;
+}): PensionDepositFileData {
+  const { employer, month, fund } = params;
+  const details = employerDetails(employer, 'The pension file');
+  const settings = employer.settings!;
+  const contact = {
+    firstName: settings.contact.firstName ?? '',
+    lastName: settings.contact.lastName ?? '',
+    phone: phoneDigits(settings.contact.phone ?? employer.phone) ?? '',
+    email: settings.contact.email ?? employer.email ?? '',
+    ...(phoneDigits(settings.contact.mobile)
+      ? { mobile: phoneDigits(settings.contact.mobile)! }
+      : {}),
+  };
+  const kind = fund.type === 'training_fund' ? 'training-fund' : 'pension';
+  const companyId = details.companyId ?? '';
+  const deposit: PensionDeposit = {
+    fundCode: params.fundCode,
+    productType: kind,
+    ...(kind === 'pension' ? { pensionKind: 'comprehensive' } : {}),
+    action: 'regular',
+    paymentMethod: 'masav',
+    valueDate: depositValueDate(month),
+    transferReference: `payroll-${month}`,
+    recordId: guid(),
+    fundNameAtEmployer: fund.name.slice(0, 50),
+    employees: params.entries.map(entry => pensionEmployee(entry, kind, month)),
+  };
+  return {
+    salaryMonth: month,
+    createdAt: dateTime(params.now),
+    environment: 'production',
+    fileSequence: 1,
+    sender: { kind: 'employer', idType: 'company', id: companyId, name: details.name, contact },
+    employer: {
+      idType: 'company',
+      id: companyId,
+      deductionFileNumber: details.deductionFileNumber,
+      name: details.name,
+      contact,
+      ...(settings.masavInstitutionCode ? { masavCode: settings.masavInstitutionCode } : {}),
+      bank: {
+        bank: settings.bank.bankNumber ?? 0,
+        branch: settings.bank.branchNumber == null ? '' : String(settings.bank.branchNumber),
+        account: settings.bank.accountNumber ?? '',
+      },
+    },
+    deposits: [deposit],
+  };
+}
+
+/** The Bituach Leumi monthly per-employee sheet of a month. */
+export function bituachLeumiFileData(params: {
+  employer: PayrollEmployer;
+  month: YearMonth;
+  entries: readonly RunWorker[];
+}): BituachLeumiMonthlyData {
+  const { month } = params;
+  const details = employerDetails(params.employer, 'The Bituach Leumi report');
+  const settings = params.employer.settings;
+  return {
+    month,
+    employer: {
+      name: details.name,
+      deductionFileNumber: details.deductionFileNumber,
+      ...(settings?.nationalInsuranceFileNumber
+        ? { nationalInsuranceFileNumber: settings.nationalInsuranceFileNumber }
+        : {}),
+    },
+    employees: params.entries.map(({ worker, payslip }) => {
+      const engine = payslip.engine;
+      const ending = worker.endDate && worker.endDate.startsWith(month);
+      return {
+        id: worker.nationalId ?? '',
+        ...splitName(worker),
+        birthDate: worker.birthDate ?? '',
+        employmentStartDate: worker.startDate,
+        ...(worker.jobPercentage ? { jobPercent: worker.jobPercentage } : {}),
+        ...(payslip.workDays == null ? {} : { workDays: payslip.workDays }),
+        regularWages: engine.bituachLeumi.insurableThisMonth,
+        nationalInsuranceWages: payslip.insurableIncome,
+        nationalInsurance: payslip.nationalInsuranceEmployee,
+        healthInsurance: payslip.healthInsurance,
+        ...(payslip.vacationUsed ? { vacationDays: payslip.vacationUsed } : {}),
+        ...(payslip.sickUsed ? { sickDays: payslip.sickUsed } : {}),
+        employerType: engine.bituachLeumi.employeeReducedThreshold === 0 ? 'secondary' : 'main',
+        controllingShareholder: worker.controllingShareholder,
+        ...(ending ? { termination: { date: worker.endDate! } } : {}),
+      };
+    }),
+  };
+}
+
+/** The MASAV salary transfer of the workers that have a bank account on file. */
+export function masavFileInput(params: {
+  employer: PayrollEmployer;
+  month: YearMonth;
+  entries: readonly RunWorker[];
+  paymentDate: string;
+  now: Date;
+}): { input: MasavCreditFileInput; withoutBank: string[] } {
+  const settings = params.employer.settings!;
+  const payments: MasavPayment[] = [];
+  const withoutBank: string[] = [];
+  for (const { worker, payslip } of params.entries) {
+    const bank = worker.bankAccount;
+    if (bank.bankNumber == null || bank.branchNumber == null || !bank.accountNumber) {
+      withoutBank.push(worker.name);
+      continue;
+    }
+    if (payslip.netToPay <= 0) {
+      continue;
+    }
+    payments.push({
+      beneficiaryName: worker.name,
+      beneficiaryId: worker.nationalId ?? '',
+      bankCode: String(bank.bankNumber),
+      branchCode: String(bank.branchNumber),
+      accountNumber: String(bank.accountNumber),
+      amountAgorot: Math.round(payslip.netToPay * 100),
+      reference: worker.nationalId ?? undefined,
+      periodFrom: params.month,
+      periodTo: params.month,
+    });
+  }
+  return {
+    input: {
+      institution: {
+        institutionCode: settings.masavInstitutionCode ?? '',
+        senderCode: settings.masavSenderCode ?? '',
+        name: params.employer.name,
+      },
+      paymentDate: params.paymentDate,
+      creationDate: params.now.toISOString().slice(0, 10),
+      payments,
+    },
+    withoutBank,
+  };
+}
+
+/**
+ * The default salary payment date: the 9th of the next month (the legal deadline), or today when
+ * that has passed (a transfer cannot be dated in the past).
+ */
+export function defaultPaymentDate(month: YearMonth, now: Date = new Date()): string {
+  const deadline = `${nextMonth(month)}-09`;
+  const today = now.toISOString().slice(0, 10);
+  return deadline < today ? today : deadline;
+}
+
+async function attempt(
+  result: RunFilesResult,
+  kind: RunFileKind,
+  fundId: string | null,
+  build: () => RenderedFile | Promise<RenderedFile>,
+) {
+  try {
+    result.files.push({ kind, fundId, ...(await build()) });
+  } catch (error) {
+    if (error instanceof GraphQLError) {
+      result.skipped.push({ kind, fundId, reason: error.message });
+      return;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The files of a month's run: a uniform pension file per fund, the Bituach Leumi monthly sheet,
+ * the Form 102 PDF and the MASAV salary transfer. A file whose data is missing or invalid is
+ * skipped with the reason; the others are still produced.
+ */
+export async function buildRunFiles(params: {
+  employer: PayrollEmployer;
+  month: YearMonth;
+  entries: readonly RunWorker[];
+  funds: readonly PayrollFund[];
+  paymentDate?: string | null;
+  now?: Date;
+}): Promise<RunFilesResult> {
+  const { employer, month, entries } = params;
+  const now = params.now ?? new Date();
+  const result: RunFilesResult = { files: [], skipped: [] };
+  const payslips = entries.map(entry => entry.payslip);
+  const encode = (text: string) => new TextEncoder().encode(text);
+
+  // a uniform pension file per fund
+  const byFund = new Map<string, RunWorker[]>();
+  for (const entry of entries) {
+    const { payslip } = entry;
+    const pensionTotal = payslip.pensionEmployee + payslip.pensionEmployer + payslip.severance;
+    if (payslip.pensionFundId && pensionTotal > 0) {
+      byFund.set(payslip.pensionFundId, [...(byFund.get(payslip.pensionFundId) ?? []), entry]);
+    }
+    const trainingTotal = payslip.trainingFundEmployee + payslip.trainingFundEmployer;
+    if (payslip.trainingFundId && trainingTotal > 0) {
+      byFund.set(payslip.trainingFundId, [...(byFund.get(payslip.trainingFundId) ?? []), entry]);
+    }
+  }
+  for (const [fundId, fundEntries] of byFund) {
+    await attempt(result, 'PENSION_UNIFORM_FILE', fundId, () => {
+      const fund = params.funds.find(candidate => candidate.id === fundId);
+      if (!fund) {
+        throw invalid(`Fund ${fundId} was not found`);
+      }
+      const fundCode = pensionFundCode(fund);
+      if (!fundCode) {
+        throw invalid(
+          `Fund ${fund.name} has no fund code: it needs its Capital Market Authority code and managing company number`,
+        );
+      }
+      return withFormErrors(`The pension file of ${fund.name}`, () => {
+        const data = pensionFileData({
+          employer,
+          month,
+          fund,
+          fundCode,
+          entries: fundEntries,
+          now,
+        });
+        return {
+          fileName: pensionDepositFileName(data),
+          mimeType: 'application/xml',
+          content: encode(generatePensionDepositFile(data)),
+        };
+      });
+    });
+  }
+
+  await attempt(result, 'BITUACH_LEUMI_REPORT', null, () =>
+    withFormErrors('The Bituach Leumi report', () => ({
+      fileName: `bituach_leumi_${month}.csv`,
+      mimeType: 'text/csv',
+      content: encode(
+        generateBituachLeumiMonthlyFile(bituachLeumiFileData({ employer, month, entries })),
+      ),
+    })),
+  );
+
+  await attempt(result, 'FORM_102', null, async () => ({
+    fileName: formFileName('FORM_102', [month]),
+    mimeType: PDF,
+    content: await renderPayrollForm({ form: 'FORM_102', employer, month, payslips }),
+  }));
+
+  await attempt(result, 'MASAV', null, () => {
+    const settings = employer.settings;
+    if (!settings?.masavInstitutionCode || !settings.masavSenderCode) {
+      throw invalid(
+        'The MASAV file needs the institution and sender codes in the employer settings',
+      );
+    }
+    const { input, withoutBank } = masavFileInput({
+      employer,
+      month,
+      entries,
+      paymentDate: params.paymentDate ?? defaultPaymentDate(month, now),
+      now,
+    });
+    if (!input.payments.length) {
+      throw invalid('No worker of the run has a bank account on file');
+    }
+    if (withoutBank.length) {
+      result.skipped.push({
+        kind: 'MASAV',
+        fundId: null,
+        reason: `Left out of the MASAV file, no bank account on file: ${withoutBank.join(', ')}`,
+      });
+    }
+    return withFormErrors('The MASAV file', () => ({
+      fileName: `masav_${month}.msv`,
+      mimeType: 'application/octet-stream',
+      content: generateMasavCreditFile(input).bytes,
+    }));
+  });
+
+  return result;
+}

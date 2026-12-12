@@ -1,0 +1,372 @@
+import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
+import { Plus } from 'lucide-react';
+import { useQuery } from 'urql';
+import { PayrollFundKind, PayrollFundsDocument } from '../../../gql/graphql.js';
+import {
+  defaultPayrollMonth,
+  formatIls,
+  formatMonth,
+  formatPercent,
+  isPayrollMonth,
+  parseOptionalNumber,
+  toTimelessDate,
+} from '../../../helpers/payroll.js';
+import { useAddEmployeeFundAccount } from '../../../hooks/use-payroll-worker-mutations.js';
+import { cn } from '../../../lib/utils.js';
+import { Badge } from '../../ui/badge.js';
+import { Button } from '../../ui/button.js';
+import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
+import { Input } from '../../ui/input.js';
+import { Label } from '../../ui/label.js';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
+import { Switch } from '../../ui/switch.js';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
+import type { FundAccountVersion } from './types.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query PayrollFunds {
+    allPensionFunds {
+      id
+      name
+    }
+    allTrainingFunds {
+      id
+      name
+    }
+  }
+`;
+
+const KIND_LABELS: Record<PayrollFundKind, string> = {
+  [PayrollFundKind.Pension]: 'Pension',
+  [PayrollFundKind.TrainingFund]: 'Training fund',
+};
+
+type Props = {
+  workerId: string;
+  history: FundAccountVersion[];
+  canEdit: boolean;
+  onChange: () => void;
+};
+
+/** Pension and training fund accounts, with the history of their rates. */
+export function FundsTab({ workerId, history, canEdit, onChange }: Props): ReactElement {
+  const [addingKind, setAddingKind] = useState<PayrollFundKind | null>(null);
+  const byKind = useMemo(() => {
+    const sorted = [...history].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
+    return [PayrollFundKind.Pension, PayrollFundKind.TrainingFund].map(kind => ({
+      kind,
+      versions: sorted.filter(version => version.kind === kind),
+    }));
+  }, [history]);
+
+  return (
+    <div className="flex flex-col gap-6">
+      {addingKind && (
+        <FundForm
+          workerId={workerId}
+          kind={addingKind}
+          base={byKind.find(group => group.kind === addingKind)?.versions[0]}
+          onCancel={() => setAddingKind(null)}
+          onSaved={() => {
+            setAddingKind(null);
+            onChange();
+          }}
+        />
+      )}
+      {byKind.map(({ kind, versions }) => (
+        <section key={kind} className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold">{KIND_LABELS[kind]}</h3>
+            {canEdit && !addingKind && (
+              <Button variant="outline" size="sm" onClick={() => setAddingKind(kind)}>
+                <Plus className="size-4" />
+                New {KIND_LABELS[kind].toLowerCase()} version
+              </Button>
+            )}
+          </div>
+          {versions.length === 0 ? (
+            <p className="text-sm text-amber-700">
+              No {KIND_LABELS[kind].toLowerCase()} account. Deposits cannot be reported without one.
+            </p>
+          ) : (
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>From</TableHead>
+                    <TableHead>Fund</TableHead>
+                    <TableHead>Policy / member</TableHead>
+                    <TableHead className="text-right">Employee</TableHead>
+                    <TableHead className="text-right">Employer</TableHead>
+                    {kind === PayrollFundKind.Pension && (
+                      <>
+                        <TableHead className="text-right">Severance</TableHead>
+                        <TableHead className="text-right">Disability</TableHead>
+                        <TableHead>Section 14</TableHead>
+                      </>
+                    )}
+                    <TableHead className="text-right">Salary cap</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {versions.map((version, index) => (
+                    <TableRow
+                      key={version.id}
+                      className={cn(index > 0 && 'text-gray-500')}
+                      data-testid="fund-version"
+                    >
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          {formatMonth(version.effectiveFrom)}
+                          {index === 0 && version.active && (
+                            <Badge variant="secondary">Current</Badge>
+                          )}
+                          {!version.active && <Badge variant="outline">Closed</Badge>}
+                        </div>
+                      </TableCell>
+                      <TableCell>{version.fundName ?? '—'}</TableCell>
+                      <TableCell className="text-xs">
+                        {version.policyNumber ?? '—'}
+                        {version.memberId ? ` / ${version.memberId}` : ''}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatPercent(version.employeeRate)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatPercent(version.employerRate)}
+                      </TableCell>
+                      {kind === PayrollFundKind.Pension && (
+                        <>
+                          <TableCell className="text-right tabular-nums">
+                            {formatPercent(version.severanceRate)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatPercent(version.disabilityRate)}
+                          </TableCell>
+                          <TableCell>
+                            {version.section14
+                              ? `Yes${version.section14Coverage == null ? '' : ` (${formatPercent(version.section14Coverage)})`}`
+                              : 'No'}
+                          </TableCell>
+                        </>
+                      )}
+                      <TableCell className="text-right tabular-nums">
+                        {version.salaryCap == null ? '—' : formatIls(version.salaryCap, 0)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+type FormState = {
+  fundId: string;
+  effectiveFrom: string;
+  active: boolean;
+  policyNumber: string;
+  memberId: string;
+  fundStartDate: string;
+  employeeRate: string;
+  employerRate: string;
+  severanceRate: string;
+  disabilityRate: string;
+  section14: boolean;
+  section14Coverage: string;
+  salaryCap: string;
+};
+
+/** Statutory minimum rates for a new pension account (extension order); edited as needed. */
+const PENSION_DEFAULTS = { employeeRate: '6', employerRate: '6.5', severanceRate: '6' };
+const TRAINING_FUND_DEFAULTS = { employeeRate: '2.5', employerRate: '7.5', severanceRate: '0' };
+
+function fromVersion(kind: PayrollFundKind, version: FundAccountVersion | undefined): FormState {
+  const defaults = kind === PayrollFundKind.Pension ? PENSION_DEFAULTS : TRAINING_FUND_DEFAULTS;
+  return {
+    fundId: version?.fundId ?? '',
+    effectiveFrom: defaultPayrollMonth(),
+    active: true,
+    policyNumber: version?.policyNumber ?? '',
+    memberId: version?.memberId ?? '',
+    fundStartDate: version?.fundStartDate ?? '',
+    employeeRate: version ? String(version.employeeRate) : defaults.employeeRate,
+    employerRate: version ? String(version.employerRate) : defaults.employerRate,
+    severanceRate: version ? String(version.severanceRate) : defaults.severanceRate,
+    disabilityRate: version ? String(version.disabilityRate) : '0',
+    section14: version?.section14 ?? kind === PayrollFundKind.Pension,
+    section14Coverage: version?.section14Coverage == null ? '' : String(version.section14Coverage),
+    salaryCap: version?.salaryCap == null ? '' : String(version.salaryCap),
+  };
+}
+
+function FundForm({
+  workerId,
+  kind,
+  base,
+  onCancel,
+  onSaved,
+}: {
+  workerId: string;
+  kind: PayrollFundKind;
+  base: FundAccountVersion | undefined;
+  onCancel: () => void;
+  onSaved: () => void;
+}): ReactElement {
+  const [{ data: fundsData }] = useQuery({ query: PayrollFundsDocument });
+  const funds =
+    (kind === PayrollFundKind.Pension ? fundsData?.allPensionFunds : fundsData?.allTrainingFunds) ??
+    [];
+  const [form, setForm] = useState<FormState>(() => fromVersion(kind, base));
+  const { fetching, execute } = useAddEmployeeFundAccount();
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
+    setForm(previous => ({ ...previous, [key]: value }));
+  const employeeRate = parseOptionalNumber(form.employeeRate);
+  const employerRate = parseOptionalNumber(form.employerRate);
+  const valid = isPayrollMonth(form.effectiveFrom) && employeeRate != null && employerRate != null;
+
+  const onSubmit = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!valid) {
+      return;
+    }
+    const saved = await execute({
+      workerId,
+      input: {
+        kind,
+        fundId: form.fundId || null,
+        effectiveFrom: form.effectiveFrom,
+        active: form.active,
+        policyNumber: form.policyNumber.trim() || null,
+        memberId: form.memberId.trim() || null,
+        fundStartDate: toTimelessDate(form.fundStartDate),
+        employeeRate,
+        employerRate,
+        severanceRate: parseOptionalNumber(form.severanceRate),
+        disabilityRate: parseOptionalNumber(form.disabilityRate),
+        section14: kind === PayrollFundKind.Pension && form.section14,
+        section14Coverage: parseOptionalNumber(form.section14Coverage),
+        salaryCap: parseOptionalNumber(form.salaryCap),
+      },
+    });
+    if (saved) {
+      onSaved();
+    }
+  };
+
+  const numberField = (key: keyof FormState, label: string): ReactElement => (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={`fund-${key}`}>{label}</Label>
+      <Input
+        id={`fund-${key}`}
+        type="number"
+        step="0.01"
+        value={form[key] as string}
+        onChange={event => set(key, event.target.value as never)}
+      />
+    </div>
+  );
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">New {KIND_LABELS[kind].toLowerCase()} version</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="flex flex-col gap-1.5 md:col-span-2">
+              <Label htmlFor="fund-id">Fund</Label>
+              <Select value={form.fundId} onValueChange={value => set('fundId', value)}>
+                <SelectTrigger id="fund-id">
+                  <SelectValue placeholder="Choose the fund" />
+                </SelectTrigger>
+                <SelectContent>
+                  {funds.map(fund => (
+                    <SelectItem key={fund.id} value={fund.id}>
+                      {fund.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="fund-from">Effective from</Label>
+              <Input
+                id="fund-from"
+                type="month"
+                value={form.effectiveFrom}
+                onChange={event => set('effectiveFrom', event.target.value)}
+                required
+              />
+            </div>
+            <div className="flex items-center gap-2 self-end pb-2">
+              <Switch
+                id="fund-active"
+                checked={form.active}
+                onCheckedChange={checked => set('active', checked)}
+              />
+              <Label htmlFor="fund-active">Active (off closes the account)</Label>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="fund-policy">Policy number</Label>
+              <Input
+                id="fund-policy"
+                value={form.policyNumber}
+                onChange={event => set('policyNumber', event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="fund-member">Member id</Label>
+              <Input
+                id="fund-member"
+                value={form.memberId}
+                onChange={event => set('memberId', event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="fund-start">Joined the fund</Label>
+              <Input
+                id="fund-start"
+                type="date"
+                value={form.fundStartDate}
+                onChange={event => set('fundStartDate', event.target.value)}
+              />
+            </div>
+            {numberField('salaryCap', 'Salary cap (₪)')}
+            {numberField('employeeRate', 'Employee %')}
+            {numberField('employerRate', 'Employer %')}
+            {kind === PayrollFundKind.Pension && (
+              <>
+                {numberField('severanceRate', 'Severance %')}
+                {numberField('disabilityRate', 'Disability %')}
+                <div className="flex items-center gap-2 self-end pb-2">
+                  <Switch
+                    id="fund-section14"
+                    checked={form.section14}
+                    onCheckedChange={checked => set('section14', checked)}
+                  />
+                  <Label htmlFor="fund-section14">Section 14</Label>
+                </div>
+                {form.section14 && numberField('section14Coverage', 'Section 14 coverage %')}
+              </>
+            )}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!valid || fetching}>
+              Save version
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

@@ -1,0 +1,119 @@
+import { useState, type FormEvent, type ReactElement } from 'react';
+import { MessageSquare } from 'lucide-react';
+import { useCommentOnPayrollRun } from '../../../hooks/use-payroll-run-mutations.js';
+import { Badge } from '../../ui/badge.js';
+import { Button } from '../../ui/button.js';
+import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
+import { Textarea } from '../../ui/textarea.js';
+
+type Comment = {
+  id: string;
+  authorRole?: string | null;
+  workerId?: string | null;
+  text: string;
+  /** a `DateTime`: typed as a `Date`, sent as an ISO string */
+  createdAt: Date | string;
+};
+
+type Props = {
+  month: string;
+  comments: Comment[];
+  workers: { id: string; name: string }[];
+  onChange: () => void;
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  business_owner: 'Owner',
+  accountant: 'Accountant',
+};
+
+const GENERAL = 'general';
+
+/** The review conversation of a run, general or about one employee. */
+export function RunComments({ month, comments, workers, onChange }: Props): ReactElement {
+  const [text, setText] = useState('');
+  const [workerId, setWorkerId] = useState<string>(GENERAL);
+  const { fetching, execute } = useCommentOnPayrollRun();
+  const names = new Map(workers.map(worker => [worker.id, worker.name]));
+  const sorted = [...comments].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  );
+
+  const onSubmit = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!text.trim()) {
+      return;
+    }
+    const saved = await execute({
+      month,
+      text: text.trim(),
+      workerId: workerId === GENERAL ? null : workerId,
+    });
+    if (saved) {
+      setText('');
+      onChange();
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <MessageSquare className="size-4" />
+          Review comments ({comments.length})
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {sorted.length > 0 && (
+          <ul className="flex flex-col gap-3">
+            {sorted.map(comment => (
+              <li
+                key={comment.id}
+                className="rounded-md border p-3 text-sm"
+                data-testid="run-comment"
+              >
+                <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                  <span className="font-medium text-gray-800">
+                    {ROLE_LABELS[comment.authorRole ?? ''] ?? comment.authorRole ?? 'Someone'}
+                  </span>
+                  <span>{new Date(comment.createdAt).toLocaleString()}</span>
+                  {comment.workerId && (
+                    <Badge variant="outline">{names.get(comment.workerId) ?? 'Employee'}</Badge>
+                  )}
+                </div>
+                <p className="whitespace-pre-wrap">{comment.text}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={onSubmit} className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Select value={workerId} onValueChange={setWorkerId}>
+              <SelectTrigger className="w-64" aria-label="About">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={GENERAL}>The whole month</SelectItem>
+                {workers.map(worker => (
+                  <SelectItem key={worker.id} value={worker.id}>
+                    {worker.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Textarea
+            aria-label="Comment"
+            placeholder="A question or a correction for this month"
+            value={text}
+            onChange={event => setText(event.target.value)}
+          />
+          <Button type="submit" className="w-fit" disabled={fetching || !text.trim()}>
+            Add comment
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

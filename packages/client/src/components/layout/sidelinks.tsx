@@ -13,6 +13,7 @@ import {
   ChartLine,
   ChartNoAxesCombined,
   CheckCheck,
+  ClipboardCheck,
   Download,
   Factory,
   FileChartColumn,
@@ -42,6 +43,8 @@ import {
   SlidersHorizontal,
   Tags,
   TrendingUp,
+  UserRound,
+  Users,
 } from 'lucide-react';
 import { ROUTES } from '../../router/routes.js';
 
@@ -137,12 +140,6 @@ export const sidelinks: SideLink[] = [
         icon: <PiggyBank size={18} />,
       },
       {
-        title: 'Salaries',
-        label: '',
-        href: ROUTES.SALARIES,
-        icon: <BadgeDollarSign size={18} />,
-      },
-      {
         title: 'Business Trips',
         label: '',
         href: ROUTES.BUSINESS_TRIPS.ALL,
@@ -153,6 +150,50 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.SECURITIES,
         icon: <CandlestickChart size={18} />,
+      },
+    ],
+  },
+  {
+    title: 'People',
+    label: '',
+    href: '',
+    icon: <Users size={18} />,
+    sub: [
+      {
+        title: 'Workers',
+        label: '',
+        href: ROUTES.WORKERS.ALL,
+        icon: <IdCard size={18} />,
+      },
+      {
+        title: 'Payroll',
+        label: '',
+        href: ROUTES.PAYROLL.ROOT,
+        icon: <Calculator size={18} />,
+      },
+      {
+        title: 'Pensions',
+        label: '',
+        href: ROUTES.PENSIONS(),
+        icon: <PiggyBank size={18} />,
+      },
+      {
+        title: 'Payroll Audit',
+        label: '',
+        href: ROUTES.PAYROLL.AUDIT(),
+        icon: <ClipboardCheck size={18} />,
+      },
+      {
+        title: 'Salaries',
+        label: '',
+        href: ROUTES.SALARIES,
+        icon: <BadgeDollarSign size={18} />,
+      },
+      {
+        title: 'My Payroll',
+        label: '',
+        href: ROUTES.MY_PAYROLL,
+        icon: <UserRound size={18} />,
       },
     ],
   },
@@ -380,10 +421,27 @@ export const superAdminSidelink: SideLink = {
   icon: <ShieldUser size={18} />,
 };
 
+/** An employee's whole sidebar: their own payroll. */
+export const employeeSidelinks: SideLink[] = [
+  {
+    title: 'My Payroll',
+    label: '',
+    href: ROUTES.MY_PAYROLL,
+    icon: <UserRound size={18} />,
+  },
+];
+
 /**
  * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard for a
- * super-admin. Hiding the link is cosmetic; the server refuses its data to anyone else.
+ * super-admin, or only their own payroll for an employee of the business. Hiding a link is
+ * cosmetic; the server refuses its data to anyone else.
  */
-export function sidelinksFor(viewer: { isSuperAdmin?: boolean } | null | undefined): SideLink[] {
-  return viewer?.isSuperAdmin ? [...sidelinks, superAdminSidelink] : sidelinks;
+export function sidelinksFor(
+  viewer: { isSuperAdmin?: boolean } | null | undefined,
+  role?: string,
+): SideLink[] {
+  if (viewer?.isSuperAdmin) {
+    return [...sidelinks, superAdminSidelink];
+  }
+  return role === 'employee' ? employeeSidelinks : sidelinks;
 }

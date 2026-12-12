@@ -1,0 +1,310 @@
+# @accounter/israeli-payroll-forms
+
+Renders Israeli payroll forms and payslips as PDFs, and writes the monthly and annual report files,
+from structured data:
+
+| Output                                                      | Function                                | Returns                   |
+| ----------------------------------------------------------- | --------------------------------------- | ------------------------- |
+| Form 101, employee card and tax-relief request (pre-filled) | `renderForm101(data)`                   | `Promise<Uint8Array>` PDF |
+| Form 106, annual statement to the employee                  | `renderForm106(data)`                   | `Promise<Uint8Array>` PDF |
+| Form 102, monthly report of withholding and Bituach Leumi   | `renderForm102(data)`                   | `Promise<Uint8Array>` PDF |
+| Payslip (Wage Protection Law, section 24)                   | `renderPayslip(data)`                   | `Promise<Uint8Array>` PDF |
+| Form 126 annual file (fixed width, 966-byte records)        | `generateForm126File(data)`             | `string`                  |
+| Form 126 summary, to check the file before sending it       | `renderForm126Summary(data)`            | `Promise<Uint8Array>` PDF |
+| Pension uniform employer interface (ממשק מעסיקים) XML       | `generatePensionDepositFile(data)`      | `string`                  |
+| Bituach Leumi monthly per-employee sheet (CSV)              | `generateBituachLeumiMonthlyFile(data)` | `string`                  |
+
+The functions are pure: data in, bytes or text out. Nothing here computes payroll (see
+`@accounter/israeli-payroll` for that), talks to a government site or sends anything.
+
+> **The official forms remain the reference.** The PDFs are our own clean A4 renderings of the
+> forms' content, not the Tax Authority's or Bituach Leumi's printed forms. Every PDF says so in its
+> footer. Where a form must be filed or signed on the official blank (Form 101 in particular, unless
+> the employer has an approved digital 101), use these as a pre-filled draft to check and copy from.
+
+## Usage
+
+```ts
+import { writeFileSync } from 'node:fs'
+import {
+  encodeReportFile,
+  generateForm126File,
+  PayrollFormValidationError,
+  renderPayslip
+} from '@accounter/israeli-payroll-forms'
+
+try {
+  writeFileSync('payslip-2026-03.pdf', await renderPayslip(payslipData))
+  // Hebrew in the 126 file is written in Windows-1255 by default; 'cp862' is the other option.
+  writeFileSync('126-2025.txt', encodeReportFile(generateForm126File(form126Data)))
+} catch (error) {
+  if (error instanceof PayrollFormValidationError) {
+    console.error(error.issues) // [{ path: 'employees[2].id', message: 'fails the Israeli ID check digit' }, ...]
+  }
+  throw error
+}
+```
+
+Complete, synthetic inputs for every function are in `scripts/example-data.ts`.
+`yarn workspace @accounter/israeli-payroll-forms examples` writes every output to `examples-out/`
+(git-ignored).
+
+- **Every problem at once.** Each function validates its input first and throws
+  `PayrollFormValidationError` with an `issues` list (path and message), so a whole run can be fixed
+  in one pass. The `validate*` functions run the same checks without rendering.
+- **What is checked:** required fields, Israeli ID check digits (employees, spouses, children,
+  companies), deduction-file numbers (9 digits starting with 9), dates (`YYYY-MM-DD`), months
+  (`YYYY-MM`), non-negative amounts, and the sums a form states: a payslip's gross is the sum of its
+  payments and its net is gross minus deductions; a Form 102 column's wages split into reduced, full
+  and above-maximum add up to its total; a 126 file has all twelve months and no employee twice.
+- **Amounts are shekels** (numbers, two decimals). The 126 file writes whole shekels, rounded.
+- **PDF metadata:** title, subject (`Form 101 2026`, `Payslip 2026-03`...), keywords (form, year and
+  ID numbers), producer `@accounter/israeli-payroll-forms`, language `he-IL`. Pass
+  `{ creationDate }` as the second argument for reproducible output.
+
+### Mapping from `@accounter/israeli-payroll`
+
+The input types are defined here, so this package has no dependency on the calculator. Field names
+follow the forms' codes and labels, which is also what the calculator's builders produce:
+
+- `buildForm106(...).values` → `Form106Data.payments` / `deductions`: `salary` → `taxableSalary`
+  (158/172), `taxWithheld` → `incomeTaxWithheld` (042), `employeePensionDeposits` →
+  `employeePensionContribution` (045/086), `insuredIncome` (244/245), `employerPensionDeposits` →
+  `employerPensionContributionsTotal` (248/249), `trainingFundSalary` (218/219),
+  `convalescenceReduction` → `recuperationReduction` (011/012).
+- `buildForm102(...)` → `Form102Data.nationalInsurance.{regular, controllingShareholders, other}`
+  (columns 1–3) and `incomeTax`. The calculator gives NI and health as one `contributions` figure
+  per column; this form prints them separately.
+- `buildForm126(...)` → `Form126Data`: `months[]` maps one to one (`totalSalaries` → `totalWages`,
+  `nationalInsuranceAndHealth`), and each employee's 106 values go into `employees[].amounts` keyed
+  by the 126 field they are written to (table below).
+
+## Form 101
+
+Sections א–י of the 2026 form (11.2025 edition): employer, employee, children, income from this
+employer, other income, spouse, changes during the year, the 16 exemption and credit requests of
+section ח, tax coordination (ט) and the declaration (י) with date and signature lines. Children are
+listed with the counts by age the form asks for in request 7/8. Only the requests the data asks for
+are ticked; the employee reviews, corrects and signs.
+
+## Form 106
+
+The lines of the 106 with their Form 1301 codes printed next to each amount, registered spouse's
+code first (`158/172`). Amounts that are part of line 1 (car, overtime, reimbursed expenses...) are
+marked as "included". The codes, per the Tax Authority's Form 106 manual (updated 1.2026) and Form
+1301 for 2025:
+
+| Code    | Line                                                    | `Form106Data` key                                        |
+| ------- | ------------------------------------------------------- | -------------------------------------------------------- |
+| 158/172 | Salary and other payments taxed at regular rates        | `payments.taxableSalary`                                 |
+| 218/219 | Salary for training-fund deposits                       | `payments.trainingFundSalary`                            |
+| 248/249 | Employer deposits to pension funds, severance included  | `payments.employerPensionContributionsTotal`             |
+| 244/245 | Insured income                                          | `payments.insuredIncome`                                 |
+| 197/198 | Special salary for a soldier, section 11(ג)             | `payments.soldierSpecialSalary`                          |
+| 139/183 | Eilat resident: income from personal exertion in Eilat  | `payments.eilatIncome`                                   |
+| 068/069 | Industrial shift pay                                    | `payments.industrialShiftPay`                            |
+| 209     | Exempt pension / grants / other exempt payments         | `payments.otherExempt`                                   |
+| 258/272 | Taxable pension and grants                              | `payments.pensionTaxable`                                |
+| 214/314 | Income after death / taxable death grant                | (line 6)                                                 |
+| 109/309 | Exempt under section 9(5)                               | `payments.exemptSection9_5`                              |
+| 042     | Income tax withheld, surtax included                    | `deductions.incomeTaxWithheld`                           |
+| 135/180 | Self-employed pension deposits, deduction (section 47)  | `deductions.selfEmployedPensionDeduction`                |
+| 268/269 | Self-employed pension deposits, credit (section 45א(ה)) | `deductions.selfEmployedPensionCredit`                   |
+| 036/081 | Life insurance                                          | `deductions.lifeInsurance`                               |
+| 140/240 | Survivors' pension insurance                            | `deductions.survivorsInsurance`                          |
+| 045/086 | Employee pension deposits as a salaried member          | `deductions.employeePensionContribution`                 |
+| 037/237 | Donations to approved institutions                      | `deductions.donations`                                   |
+| 011/012 | Convalescence-day value / temporary salary cut          | `deductions.recuperationReduction`, `temporarySalaryCut` |
+| 030/089 | Bituach Leumi deducted from a pension                   | `deductions.pensionerNationalInsurance`                  |
+
+`FORM_106_PAYMENT_LINES` and `FORM_106_DEDUCTION_LINES` export the full list as printed.
+
+## Form 102
+
+The monthly report as one page: employer and period, the Bituach Leumi columns (1 regular employees,
+2 controlling shareholders, 3 others) with wages split into the reduced and full rate, NI and
+health, the controlling-shareholder detail the form asks for, income tax withheld, and the amount to
+pay. `form102Totals(data)` returns the totals.
+
+## Payslip
+
+Every detail section 24 of the Wage Protection Law and its schedule require: employer (name,
+address, deduction file, company number), employee (name, ID, address, employee number, start date,
+seniority, job and department, grade, pay basis, job percent), work days and hours at the workplace
+and actually worked, regular hourly value, each payment with quantity, rate and amount (benefits in
+kind and payments for earlier periods marked), gross, each deduction (tax, NI, health, each fund
+with its basis and rate, others), net, employer contributions to each fund, the bases for tax, NI
+and pension, year-to-date totals, vacation and sick-day balances (previous, accrued, used, balance),
+credit points and their value, marginal tax rate, payment method and account, and the minimum wage
+for the period. One A4 page for a typical payslip.
+
+## Form 126 file
+
+`generateForm126File(data)` writes the annual employer report as the Tax Authority's fixed-width
+file: record 10 (employer), one record 20 per employee (sorted by ID), record 30 (totals of the
+records 20), record 40 (employer summary) and one record 50 per month (1–12, plus 13–16 when used).
+Each record is 964 characters and CR LF (966 bytes). The string is in logical order; turn it into
+bytes with `encodeReportFile(text, 'windows-1255' | 'cp862')`.
+
+Layout per **"מבנה קובץ 126 לשנת המס 2025"** dated 14.01.2026
+(<https://www.gov.il/BlobFolder/service/report126/he/Service_Pages_Income_tax_annual-report-2026_126-2025-ACC.pdf>;
+the 2024 edition is
+<https://www.gov.il/BlobFolder/service/report126/he/Service_Pages_Income_tax_annual-report-2024_Income-tax-126-2024-ACC.pdf>).
+`FORM_126_LAYOUTS` exports the position tables; a test checks each covers 1–964 exactly once. Check
+a file before sending it with the Tax Authority's logical tests:
+<https://www.gov.il/he/service/logical-tests-for-reports-126-856>.
+
+- N fields: right-aligned, zero-padded; a negative amount carries `-` in its first position.
+- A/AN fields: left-aligned (from the field's first position), space-padded, Latin upper-cased,
+  niqqud removed. Characters outside Hebrew letters, Latin, digits and basic punctuation are
+  rejected.
+- Field 24 (months worked) is `N` for all twelve, otherwise the month numbers. Field 39 is computed
+  as fields 26–38 plus 40א (`form126EmployeeTotal`). Field 77 is credit points × 100. Record 30
+  field 22 is `44`, field 23 `בדיקה`, field 24א the number of records in the file.
+
+`Form126EmployeeAmounts` keys and the field each is written to:
+
+| Key                          | Field | Key                               | Field |
+| ---------------------------- | ----- | --------------------------------- | ----- |
+| `regularPayments`            | 26    | `creditPointsValue`               | 78    |
+| `carBenefit`                 | 27    | `womenEmploymentLawPensionSalary` | 84    |
+| `expenseReimbursement`       | 28    | `pensionSalary`                   | 85    |
+| `overtime`                   | 29    | `employerPensionBenefits`         | 86    |
+| `disabilityInsuranceExcess`  | 30    | `pensionFundsCount`               | 87    |
+| `pensionExcess`              | 32    | `employeePensionContribution`     | 89    |
+| `trainingFundExcess`         | 33    | `trainingFundSalary`              | 90    |
+| `specialRatePayments`        | 34    | `employerTrainingFund`            | 91    |
+| `industrialShiftReducedTax`  | 36    | `employeeTrainingFund`            | 93    |
+| `industrialShiftRegularTax`  | 37    | `employerPensionSeverance`        | 99א   |
+| `exemptPayments`             | 38    | `donations`                       | 109   |
+| `exemptSection9_5`           | 40    | `marginalRatePercent`             | 114   |
+| `taxedSeveranceContribution` | 40א   | `incomeTaxWithheld`               | 116   |
+| `lifeInsurance`              | 45    | `surtax`                          | 117   |
+| `recuperationReduction`      | 50    | `nationalInsurance`               | 124   |
+| `survivorsInsurance`         | 51    | `healthInsurance`                 | 125   |
+| `creditPoints` (× 100)       | 77    | `nationalInsuranceIncome`         | 126   |
+
+The JSDoc on each key in `src/files/form126.ts` names its field; the table above is a selection.
+
+`renderForm126Summary(data)` prints the same data for review: the employer, the file's totals next
+to the totals of the monthly (102) reports with the difference, the records 50, and a line per
+employee.
+
+## Pension uniform employer interface (ממשק מעסיקים)
+
+`generatePensionDepositFile(data)` writes the monthly deposit report ("דיווח שוטף", interface
+type 12) of the Capital Market, Insurance and Savings Authority's uniform employer interface,
+version **006**, as XML (UTF-8). Since 1.2.2025 every employer reports its pension and training-fund
+deposits this way. The XML follows the XSD `mimshak_maasikim_shotef_xsd_schema_006.xsd`
+(<https://www.gov.il/BlobFolder/dynamiccollectorresultitem/info_0030/he/mimshak_maasikim_shotef_xsd_schema_006.xsd>),
+and the example output validates against it with `xmllint --schema`.
+
+- One `PirteiHaavaratKsafim` per deposit (one fund, one transfer), one `PirteiOved` per employee,
+  one `PirteiHafrashot` component per kind: `employee` (2), `employer` (3), `severance` (1),
+  `self-employed` (4), `disability-employee` / `disability-employer` (5 / 6), `other-employee` /
+  `other-employer` (7 / 8). A training fund takes only employee and employer components.
+- `fundCode` is the fund's 30-digit code (company number, plan, track); the recipient defaults to
+  the fund's managing company (its first nine digits).
+- Optional elements the XSD marks nillable are written as `xsi:nil="true"`; elements are in the
+  XSD's order. `ReshumatSgira` (the closing record) carries the counts and sums.
+- `pensionDepositFileName(data)` builds the file name of the spec's Appendix ו: recipient type and
+  ID, sender ID, `EMPONG`, `000`, the interface version, a timestamp, a sequence and `.DAT`
+  (production) or `.TST` (test).
+
+Sources: the XSD above; the authority's circulars on the interface update of 28.9.2025
+(<https://www.gov.il/BlobFolder/dynamiccollectorresultitem/notice_2025_46/he/____uniform_protocol_update_28.9.2025%20%5BPDF%5D.pdf>)
+and 26.3.2026
+(<https://www.gov.il/BlobFolder/dynamiccollectorresultitem/regulation-legislation26326/he/uniform_protocol_update_26.3.2026%20[PDF].pdf>);
+the questions and answers on the employer obligation
+(<https://www.gov.il/BlobFolder/dynamiccollectorresultitem/notice-2024-118/he/questions_answers.pdf>).
+
+## Bituach Leumi monthly per-employee report
+
+Since 2024 employers report wages per employee every month alongside Form 102 (section 355 of the
+National Insurance Law; "דיווח חודשי מקוון", the "קובץ 100" upload of the employer portal,
+<https://b2b.btl.gov.il/BTL.ILG.Payments/WageInfo.aspx>). **Bituach Leumi has not published that
+file's layout for software vendors**; it is given to registered vendors only. So
+`generateBituachLeumiMonthlyFile(data)` writes **a CSV of the documented fields, not the upload
+format**: per employee the month, deduction file, ID, name, birth and start dates, job type and
+percent, days and hours, regular wages, additional payments, wage differences, exempt payments,
+notice pay, NI wages split into the reduced band and above the maximum, NI and health deducted,
+vacation and sick days, main/secondary employer and controlling shareholder; then a totals row. Use
+it to enter or check the report in the portal. `BITUACH_LEUMI_MONTHLY_COLUMNS` lists the columns.
+
+## Not verified against the source
+
+The PDFs follow the forms' content; these points of the files could not be confirmed and are the
+first to check against the official checker or a real submission:
+
+**Form 126 file**
+
+- Whole-shekel amounts (the spec's examples imply it; the text does not say for every field).
+- Hebrew text in logical order, starting at the field's first position, and the code page:
+  Windows-1255 or code page 862 (both have been accepted historically; the spec does not settle it).
+- Filler written as spaces, including the N-typed filler of record 10 field 8; unset numeric fields
+  written as zeros rather than blanks.
+- Record order 10, 20, 30, 40, 50, and the file name (the spec gives none).
+- House number written as a letter or space then four digits.
+- Record 10 field 6 (number of sub-units) as 1 when `branchNumber` is set, else 0; records 30/40
+  fields 11, 30ב and 30ג.
+- Record 10 fields 23א/23ב (Bituach Leumi report period and contract) come from Bituach Leumi
+  circular 1463, not from the 126 spec.
+- The tax-year 2026 layout is not yet published; the 2025 one is used.
+
+**Pension interface**
+
+- The XSD was read from two identical copies on GitHub (nivsade/lyn-xml-validator and
+  GuyMishan/AlphaBACKEND), because gov.il blocks automated downloads; their SHA-256 match.
+- Version 006 changes take effect on 26.7.2026; funds may still expect 005 before then.
+- The direction code at the start of the file name (`205` to a fund's managing company, `003` to the
+  clearing house, `006` from a service bureau) and the default recipient.
+- That every fund accepts UTF-8 (the XSD allows it; some older guides show Windows-1255).
+
+**Bituach Leumi monthly report:** the upload layout is not public (see above).
+
+**Form 102:** no official blank of the current form was found. The structure follows Bituach Leumi's
+2007 notice on the form's columns and its 2026 rates letter to employers ("אגרת למעסיק לשנת 2026");
+the split of the columns is partly from secondary sources. Service page:
+<https://www.gov.il/he/service/socialsecuritypaymentforemployees>.
+
+**Form 106:** the order of the 197/198 spouse pair.
+
+## Sources
+
+- Form 101 (11.2025):
+  <https://www.gov.il/BlobFolder/service/itc101/he/Service_Pages_Income_tax_annual-report-2024_itc101.pdf>
+- Form 106 manual (updated 1.2026):
+  <https://www.gov.il/BlobFolder/service/itc-106/en/Service_Pages_Income_tax_itc106.pdf>; Form 1301
+  for 2025:
+  <https://www.gov.il/BlobFolder/service/reporting-and-payment-2025-annual-tax-report-for-individuals/he/Service_Pages_Income_tax_annual-report-2026_itc1301-2025.pdf>
+- Form 126 layout and checker: see [Form 126 file](#form-126-file).
+- Payslip: Wage Protection Law, 1958, section 24 and its schedule:
+  <https://he.wikisource.org/wiki/חוק_הגנת_השכר>
+- Pension interface and Bituach Leumi: see their sections.
+
+## Hebrew text
+
+pdf-lib draws glyphs in the order it is given, so text is reordered for display by `toVisual` in
+`src/bidi.ts`: a compact implementation of the Unicode bidirectional algorithm (UAX #9) for one line
+without embeddings: paragraph level, weak types W1–W7, neutrals N1–N2, implicit levels and
+reordering (L1, L2, L4: brackets are mirrored). One extension keeps a sign with the number after it
+(`-1,234.56`, `+972`) unless it follows a letter (`ו-40`). `toVisual`, `resolveLevels`,
+`detectDirection` and `hasRtl` are exported.
+
+Hebrew is drawn in **Noto Sans Hebrew** (Regular and Bold), Latin letters, digits and punctuation in
+the PDF standard Helvetica. The fonts are in `assets/` with their license, the SIL Open Font License
+1.1 (`assets/OFL.txt`, copied to `dist/`), and embedded in the code as base64
+(`src/fonts/embedded.ts`, generated by `yarn embed-fonts`), so the package reads no files at run
+time. Only the glyphs used are embedded in each PDF.
+
+## Development
+
+```bash
+yarn workspace @accounter/israeli-payroll-forms test --run
+yarn workspace @accounter/israeli-payroll-forms typecheck
+yarn workspace @accounter/israeli-payroll-forms build
+yarn workspace @accounter/israeli-payroll-forms examples # writes examples-out/
+```
+
+All names, ID numbers, files and accounts in the tests and examples are made up (the ID numbers are
+check-digit valid, such as 000000018).

@@ -1,0 +1,318 @@
+import { useMemo, useState, type ReactElement } from 'react';
+import { Pencil, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
+import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
+import type { SalaryScreenRecordsQuery } from '../../gql/graphql.js';
+import { formatIls, formatMonth } from '../../helpers/payroll.js';
+import { cn } from '../../lib/utils.js';
+import { ROUTES } from '../../router/routes.js';
+import { Button } from '../ui/button.js';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../ui/table.js';
+
+export type SalaryRecord = SalaryScreenRecordsQuery['salaryRecordsByDates'][number];
+
+const raw = (amount: { raw: number } | null | undefined): number => amount?.raw ?? 0;
+
+/** The figures of one salary record, derived the same way for rows and totals. */
+export function salaryFigures(record: SalaryRecord): {
+  base: number;
+  overtime: number;
+  otherPay: number;
+  gross: number;
+  incomeTax: number;
+  nationalInsurance: number;
+  health: number;
+  pensionEmployee: number;
+  pensionEmployer: number;
+  severance: number;
+  trainingFundEmployee: number;
+  trainingFundEmployer: number;
+  net: number;
+  employerCost: number;
+} {
+  const base = raw(record.baseAmount);
+  const overtime = raw(record.globalAdditionalHoursAmount);
+  const otherPay =
+    raw(record.bonus) +
+    raw(record.gift) +
+    raw(record.recovery) +
+    raw(record.vacationTakeout) +
+    raw(record.travelAndSubsistence);
+  const gross = base + overtime + otherPay;
+  const pensionEmployer = raw(record.pensionEmployerAmount);
+  const severance = raw(record.compensationsAmount);
+  const trainingFundEmployer = raw(record.trainingFundEmployerAmount);
+  const nationalInsuranceEmployer = raw(record.socialSecurityEmployerAmount);
+  return {
+    base,
+    overtime,
+    otherPay,
+    gross,
+    incomeTax: raw(record.incomeTaxAmount),
+    nationalInsurance: raw(record.socialSecurityEmployeeAmount),
+    health: raw(record.healthInsuranceAmount),
+    pensionEmployee: raw(record.pensionEmployeeAmount),
+    pensionEmployer,
+    severance,
+    trainingFundEmployee: raw(record.trainingFundEmployeeAmount),
+    trainingFundEmployer,
+    net: record.directAmount.raw,
+    employerCost:
+      gross + nationalInsuranceEmployer + pensionEmployer + severance + trainingFundEmployer,
+  };
+}
+
+type Figures = ReturnType<typeof salaryFigures>;
+type Row = SalaryRecord & { figures: Figures };
+
+const SUMMED: (keyof Figures)[] = [
+  'base',
+  'overtime',
+  'otherPay',
+  'gross',
+  'incomeTax',
+  'nationalInsurance',
+  'health',
+  'pensionEmployee',
+  'pensionEmployer',
+  'severance',
+  'trainingFundEmployee',
+  'trainingFundEmployer',
+  'net',
+  'employerCost',
+];
+
+export function sumFigures(records: SalaryRecord[]): Figures {
+  const total = Object.fromEntries(SUMMED.map(key => [key, 0])) as Figures;
+  for (const record of records) {
+    const figures = salaryFigures(record);
+    for (const key of SUMMED) {
+      total[key] += figures[key];
+    }
+  }
+  return total;
+}
+
+function Money({ value, muted }: { value: number; muted?: boolean }): ReactElement {
+  return (
+    <span className={cn('tabular-nums', muted && value === 0 && 'text-gray-300')}>
+      {formatIls(value)}
+    </span>
+  );
+}
+
+/** A column group's header, e.g. "Deductions", over the columns' own headers. */
+const GROUPS: { label: string; columns: number; className?: string }[] = [
+  { label: '', columns: 1 },
+  { label: 'Pay', columns: 4, className: 'bg-gray-50' },
+  { label: 'Deductions', columns: 3 },
+  { label: 'Pension', columns: 3, className: 'bg-gray-50' },
+  { label: 'Training fund', columns: 2 },
+  { label: '', columns: 3 },
+];
+
+const money = (
+  key: keyof Figures,
+  header: string,
+  options: { strong?: boolean; title?: (row: Row) => string } = {},
+): ColumnDef<TableFeaturesConfig, Row> => ({
+  id: key,
+  accessorFn: row => row.figures[key],
+  header,
+  cell: ({ row }) => (
+    <span title={options.title?.(row.original)} className={cn(options.strong && 'font-medium')}>
+      <Money value={row.original.figures[key]} muted />
+    </span>
+  ),
+});
+
+type Props = {
+  month: string;
+  records: SalaryRecord[];
+  onEdit: (employeeId: string) => void;
+  onInsert: () => void;
+};
+
+/** One month's salary records, one row per employee, with the month's totals. */
+export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props): ReactElement {
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'employee', desc: false }]);
+  const rows = useMemo<Row[]>(
+    () => records.map(record => ({ ...record, figures: salaryFigures(record) })),
+    [records],
+  );
+  const totals = useMemo(() => sumFigures(records), [records]);
+  const payrollMonth = month.slice(0, 7);
+
+  const columns = useMemo<ColumnDef<TableFeaturesConfig, Row>[]>(
+    () => [
+      {
+        id: 'employee',
+        accessorFn: row => row.employee?.name ?? '',
+        header: 'Employee',
+        cell: ({ row }) =>
+          row.original.employee ? (
+            <Link
+              to={ROUTES.WORKERS.DETAIL(row.original.employee.id)}
+              className="font-medium text-blue-700 hover:underline"
+            >
+              {row.original.employee.name}
+            </Link>
+          ) : (
+            <span className="text-gray-500">Unknown</span>
+          ),
+      },
+      money('base', 'Base'),
+      money('overtime', 'Global OT'),
+      money('otherPay', 'Other', {
+        title: row =>
+          [
+            ['Bonus', row.bonus],
+            ['Gift', row.gift],
+            ['Recovery', row.recovery],
+            ['Vacation pay-out', row.vacationTakeout],
+            ['Travel', row.travelAndSubsistence],
+          ]
+            .filter(([, amount]) => (amount as { raw: number } | null)?.raw)
+            .map(([label, amount]) => `${label}: ${(amount as { formatted: string }).formatted}`)
+            .join('\n'),
+      }),
+      money('gross', 'Gross', { strong: true }),
+      money('incomeTax', 'Income tax'),
+      money('nationalInsurance', 'NI'),
+      money('health', 'Health'),
+      money('pensionEmployee', 'Employee', {
+        title: row =>
+          row.pensionFund
+            ? `${row.pensionFund.name}${row.pensionEmployeePercentage ? ` (${row.pensionEmployeePercentage}%)` : ''}`
+            : '',
+      }),
+      money('pensionEmployer', 'Employer', {
+        title: row => (row.pensionEmployerPercentage ? `${row.pensionEmployerPercentage}%` : ''),
+      }),
+      money('severance', 'Severance'),
+      money('trainingFundEmployee', 'Employee', { title: row => row.trainingFund?.name ?? '' }),
+      money('trainingFundEmployer', 'Employer'),
+      money('net', 'Net', { strong: true }),
+      money('employerCost', 'Employer cost', { strong: true }),
+      {
+        id: 'actions',
+        header: '',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const { employee } = row.original;
+          return employee ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              aria-label={`Edit the record of ${employee.name}`}
+              onClick={() => onEdit(employee.id)}
+            >
+              <Pencil className="size-4" />
+            </Button>
+          ) : null;
+        },
+      },
+    ],
+    [onEdit],
+  );
+
+  const table = useTable({
+    features: tableFeaturesConfig,
+    data: rows,
+    columns,
+    state: { sorting },
+    onSortingChange: setSorting,
+  });
+
+  return (
+    <section className="flex flex-col gap-2" data-testid="salaries-month">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-lg font-semibold">
+          {formatMonth(payrollMonth)}
+          <span className="ml-2 text-sm font-normal text-gray-500">
+            {records.length} employee{records.length === 1 ? '' : 's'}
+          </span>
+        </h3>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline" size="sm">
+            <Link to={ROUTES.PAYROLL.MONTH(payrollMonth)}>Payroll run</Link>
+          </Button>
+          <Button variant="outline" size="sm" onClick={onInsert}>
+            <Plus className="size-4" />
+            Add record
+          </Button>
+        </div>
+      </div>
+      <div className="overflow-x-auto rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              {GROUPS.map((group, index) => (
+                <TableHead
+                  // Groups are positional.
+                  key={index}
+                  colSpan={group.columns}
+                  className={cn('h-7 text-center text-xs text-gray-500', group.className)}
+                >
+                  {group.label}
+                </TableHead>
+              ))}
+            </TableRow>
+            {table.getHeaderGroups().map(headerGroup => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map(header => (
+                  <TableHead
+                    key={header.id}
+                    className={cn(
+                      header.column.id !== 'employee' && 'text-right',
+                      header.column.getCanSort() && 'cursor-pointer select-none',
+                    )}
+                    onClick={header.column.getToggleSortingHandler()}
+                  >
+                    {flexRender(header.column.columnDef.header, header.getContext())}
+                    {{ asc: ' ↑', desc: ' ↓' }[header.column.getIsSorted() as string] ?? ''}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows.map(row => (
+              <TableRow key={row.id} data-testid="salary-row">
+                {row.getVisibleCells().map(cell => (
+                  <TableCell
+                    key={cell.id}
+                    className={cn(cell.column.id !== 'employee' && 'text-right')}
+                  >
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+          <TableFooter>
+            <TableRow data-testid="salaries-month-total">
+              <TableCell>Total</TableCell>
+              {SUMMED.map(key => (
+                <TableCell key={key} className="text-right">
+                  <Money value={totals[key]} />
+                </TableCell>
+              ))}
+              <TableCell />
+            </TableRow>
+          </TableFooter>
+        </Table>
+      </div>
+    </section>
+  );
+}

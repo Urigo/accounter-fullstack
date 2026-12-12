@@ -1,0 +1,463 @@
+import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
+import { Plus } from 'lucide-react';
+import { PayBasis } from '../../../gql/graphql.js';
+import {
+  defaultPayrollMonth,
+  formatIls,
+  formatMonth,
+  formatPercent,
+  isPayrollMonth,
+  parseOptionalNumber,
+} from '../../../helpers/payroll.js';
+import { useAddEmployeeTerms } from '../../../hooks/use-payroll-worker-mutations.js';
+import { cn } from '../../../lib/utils.js';
+import { Badge } from '../../ui/badge.js';
+import { Button } from '../../ui/button.js';
+import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
+import { Checkbox } from '../../ui/checkbox.js';
+import { Input } from '../../ui/input.js';
+import { Label } from '../../ui/label.js';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
+import { Switch } from '../../ui/switch.js';
+import { Textarea } from '../../ui/textarea.js';
+import { Cell, ListEditor } from './list-editor.js';
+import type { TermsVersion } from './types.js';
+
+const PAY_BASIS_LABELS: Record<PayBasis, string> = {
+  [PayBasis.Monthly]: 'Monthly',
+  [PayBasis.Hourly]: 'Hourly',
+  [PayBasis.Daily]: 'Daily',
+  [PayBasis.Project]: 'Project',
+};
+
+/** Common allowance and benefit codes, offered as suggestions. */
+const ALLOWANCE_CODES = ['TRAVEL', 'PHONE', 'MEALS', 'CAR_ALLOWANCE', 'CONVALESCENCE', 'OTHER'];
+const BENEFIT_CODES = ['CAR', 'PHONE', 'MEALS', 'GIFT', 'OTHER'];
+
+type Allowance = {
+  code: string;
+  label: string;
+  amount: string;
+  pensionable: boolean;
+  taxable: boolean;
+};
+type Benefit = { code: string; label: string; value: string };
+
+type FormState = {
+  effectiveFrom: string;
+  payBasis: PayBasis;
+  baseSalary: string;
+  jobPercentage: string;
+  workDaysPerWeek: string;
+  globalOvertimeAmount: string;
+  globalOvertimePensionable: boolean;
+  allowances: Allowance[];
+  benefits: Benefit[];
+  notes: string;
+};
+
+function fromVersion(version: TermsVersion | undefined): FormState {
+  return {
+    effectiveFrom: defaultPayrollMonth(),
+    payBasis: version?.payBasis ?? PayBasis.Monthly,
+    baseSalary: version ? String(version.baseSalary) : '',
+    jobPercentage: version ? String(version.jobPercentage) : '100',
+    workDaysPerWeek: version ? String(version.workDaysPerWeek) : '5',
+    globalOvertimeAmount:
+      version?.globalOvertimeAmount == null ? '' : String(version.globalOvertimeAmount),
+    globalOvertimePensionable: version?.globalOvertimePensionable ?? false,
+    allowances:
+      version?.allowances.map(allowance => ({
+        code: allowance.code,
+        label: allowance.label ?? '',
+        amount: String(allowance.amount),
+        pensionable: allowance.pensionable,
+        taxable: allowance.taxable,
+      })) ?? [],
+    benefits:
+      version?.benefits.map(benefit => ({
+        code: benefit.code,
+        label: benefit.label ?? '',
+        value: String(benefit.value),
+      })) ?? [],
+    notes: '',
+  };
+}
+
+type Props = {
+  workerId: string;
+  history: TermsVersion[];
+  canEdit: boolean;
+  onChange: () => void;
+};
+
+/** Effective-dated employment terms: the newest version from its month on wins. */
+export function TermsTab({ workerId, history, canEdit, onChange }: Props): ReactElement {
+  const versions = useMemo(
+    () => [...history].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)),
+    [history],
+  );
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-gray-600">
+          Each version applies from its month until the next one. Past months keep the terms they
+          had, so they can be recalculated exactly.
+        </p>
+        {canEdit && !adding && (
+          <Button onClick={() => setAdding(true)}>
+            <Plus className="size-4" />
+            New version
+          </Button>
+        )}
+      </div>
+
+      {adding && (
+        <TermsForm
+          workerId={workerId}
+          base={versions[0]}
+          onCancel={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            onChange();
+          }}
+        />
+      )}
+
+      {versions.length === 0 ? (
+        <p className="text-gray-500">No employment terms yet.</p>
+      ) : (
+        <ol className="relative flex flex-col gap-4 border-l-2 border-gray-200 pl-6">
+          {versions.map((version, index) => (
+            <li key={version.id} className="relative" data-testid="terms-version">
+              <span
+                className={cn(
+                  'absolute top-5 -left-[31px] size-3 rounded-full border-2 border-white',
+                  index === 0 ? 'bg-gray-900' : 'bg-gray-300',
+                )}
+              />
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    From {formatMonth(version.effectiveFrom)}
+                    {index === 0 && <Badge variant="secondary">Current</Badge>}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3 text-sm">
+                  <div className="grid grid-cols-2 gap-x-6 gap-y-1 md:grid-cols-5">
+                    <Term label="Base salary">
+                      {formatIls(version.baseSalary)}{' '}
+                      <span className="text-gray-500">
+                        {PAY_BASIS_LABELS[version.payBasis].toLowerCase()}
+                      </span>
+                    </Term>
+                    <Term label="Job">{formatPercent(version.jobPercentage)}</Term>
+                    <Term label="Work days">{version.workDaysPerWeek} a week</Term>
+                    <Term label="Global overtime">
+                      {version.globalOvertimeAmount == null
+                        ? '—'
+                        : `${formatIls(version.globalOvertimeAmount)}${version.globalOvertimePensionable ? ' (pensionable)' : ''}`}
+                    </Term>
+                    <Term label="Recorded">{new Date(version.createdAt).toLocaleDateString()}</Term>
+                  </div>
+                  {version.allowances.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      <span className="text-gray-500">Allowances:</span>
+                      {version.allowances.map(allowance => (
+                        <Badge key={allowance.code} variant="outline">
+                          {allowance.label || allowance.code} {formatIls(allowance.amount, 0)}
+                          {allowance.pensionable ? ' · pensionable' : ''}
+                          {allowance.taxable ? '' : ' · tax-free'}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  {version.benefits.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      <span className="text-gray-500">Benefits in kind:</span>
+                      {version.benefits.map(benefit => (
+                        <Badge key={benefit.code} variant="outline">
+                          {benefit.label || benefit.code} {formatIls(benefit.value, 0)}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  {version.notes && <p className="text-gray-600">{version.notes}</p>}
+                </CardContent>
+              </Card>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function Term({ label, children }: { label: string; children: React.ReactNode }): ReactElement {
+  return (
+    <div className="flex flex-col">
+      <span className="text-xs text-gray-500">{label}</span>
+      <span className="tabular-nums">{children}</span>
+    </div>
+  );
+}
+
+function TermsForm({
+  workerId,
+  base,
+  onCancel,
+  onSaved,
+}: {
+  workerId: string;
+  base: TermsVersion | undefined;
+  onCancel: () => void;
+  onSaved: () => void;
+}): ReactElement {
+  const [form, setForm] = useState<FormState>(() => fromVersion(base));
+  const { fetching, execute } = useAddEmployeeTerms();
+  const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
+    setForm(previous => ({ ...previous, [key]: value }));
+  const baseSalary = parseOptionalNumber(form.baseSalary);
+  const valid = isPayrollMonth(form.effectiveFrom) && baseSalary != null;
+
+  const onSubmit = async (event: FormEvent): Promise<void> => {
+    event.preventDefault();
+    if (!valid) {
+      return;
+    }
+    const saved = await execute({
+      workerId,
+      input: {
+        effectiveFrom: form.effectiveFrom,
+        payBasis: form.payBasis,
+        baseSalary,
+        jobPercentage: parseOptionalNumber(form.jobPercentage),
+        workDaysPerWeek: parseOptionalNumber(form.workDaysPerWeek),
+        globalOvertimeAmount: parseOptionalNumber(form.globalOvertimeAmount),
+        globalOvertimePensionable: form.globalOvertimePensionable,
+        allowances: form.allowances
+          .filter(allowance => allowance.code && parseOptionalNumber(allowance.amount) != null)
+          .map(allowance => ({
+            code: allowance.code,
+            label: allowance.label || null,
+            amount: parseOptionalNumber(allowance.amount) ?? 0,
+            pensionable: allowance.pensionable,
+            taxable: allowance.taxable,
+          })),
+        benefits: form.benefits
+          .filter(benefit => benefit.code && parseOptionalNumber(benefit.value) != null)
+          .map(benefit => ({
+            code: benefit.code,
+            label: benefit.label || null,
+            value: parseOptionalNumber(benefit.value) ?? 0,
+          })),
+        notes: form.notes.trim() || null,
+      },
+    });
+    if (saved) {
+      onSaved();
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">New version of the terms</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="terms-from">Effective from</Label>
+              <Input
+                id="terms-from"
+                type="month"
+                value={form.effectiveFrom}
+                onChange={event => set('effectiveFrom', event.target.value)}
+                required
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="terms-basis">Pay basis</Label>
+              <Select
+                value={form.payBasis}
+                onValueChange={value => set('payBasis', value as PayBasis)}
+              >
+                <SelectTrigger id="terms-basis">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.values(PayBasis).map(basis => (
+                    <SelectItem key={basis} value={basis}>
+                      {PAY_BASIS_LABELS[basis]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="terms-base">Base salary (₪)</Label>
+              <Input
+                id="terms-base"
+                type="number"
+                step="0.01"
+                value={form.baseSalary}
+                onChange={event => set('baseSalary', event.target.value)}
+                required
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="terms-job">Job %</Label>
+              <Input
+                id="terms-job"
+                type="number"
+                step="0.01"
+                value={form.jobPercentage}
+                onChange={event => set('jobPercentage', event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="terms-days">Work days a week</Label>
+              <Input
+                id="terms-days"
+                type="number"
+                value={form.workDaysPerWeek}
+                onChange={event => set('workDaysPerWeek', event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="terms-overtime">Global overtime (₪)</Label>
+              <Input
+                id="terms-overtime"
+                type="number"
+                step="0.01"
+                value={form.globalOvertimeAmount}
+                onChange={event => set('globalOvertimeAmount', event.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-2 self-end pb-2">
+              <Switch
+                id="terms-overtime-pensionable"
+                checked={form.globalOvertimePensionable}
+                onCheckedChange={checked => set('globalOvertimePensionable', checked)}
+              />
+              <Label htmlFor="terms-overtime-pensionable">Overtime is pensionable</Label>
+            </div>
+          </div>
+
+          <ListEditor
+            label="Allowances"
+            items={form.allowances}
+            onChange={items => set('allowances', items)}
+            create={() => ({ code: '', label: '', amount: '', pensionable: false, taxable: true })}
+            renderItem={(item, update) => (
+              <>
+                <Cell label="Code">
+                  <Input
+                    list="allowance-codes"
+                    className="w-40"
+                    value={item.code}
+                    onChange={event => update({ code: event.target.value.toUpperCase() })}
+                  />
+                </Cell>
+                <Cell label="Label">
+                  <Input
+                    value={item.label}
+                    onChange={event => update({ label: event.target.value })}
+                  />
+                </Cell>
+                <Cell label="Amount (₪)">
+                  <Input
+                    type="number"
+                    step="0.01"
+                    className="w-32"
+                    value={item.amount}
+                    onChange={event => update({ amount: event.target.value })}
+                  />
+                </Cell>
+                <Label className="flex items-center gap-1 pb-2 text-xs font-normal">
+                  <Checkbox
+                    checked={item.pensionable}
+                    onCheckedChange={checked => update({ pensionable: checked === true })}
+                  />
+                  Pensionable
+                </Label>
+                <Label className="flex items-center gap-1 pb-2 text-xs font-normal">
+                  <Checkbox
+                    checked={item.taxable}
+                    onCheckedChange={checked => update({ taxable: checked === true })}
+                  />
+                  Taxable
+                </Label>
+              </>
+            )}
+          />
+          <datalist id="allowance-codes">
+            {ALLOWANCE_CODES.map(code => (
+              <option key={code} value={code} />
+            ))}
+          </datalist>
+
+          <ListEditor
+            label="Benefits in kind (taxable value, זקיפת שווי)"
+            items={form.benefits}
+            onChange={items => set('benefits', items)}
+            create={() => ({ code: '', label: '', value: '' })}
+            renderItem={(item, update) => (
+              <>
+                <Cell label="Code">
+                  <Input
+                    list="benefit-codes"
+                    className="w-40"
+                    value={item.code}
+                    onChange={event => update({ code: event.target.value.toUpperCase() })}
+                  />
+                </Cell>
+                <Cell label="Label">
+                  <Input
+                    value={item.label}
+                    onChange={event => update({ label: event.target.value })}
+                  />
+                </Cell>
+                <Cell label="Value (₪)">
+                  <Input
+                    type="number"
+                    step="0.01"
+                    className="w-32"
+                    value={item.value}
+                    onChange={event => update({ value: event.target.value })}
+                  />
+                </Cell>
+              </>
+            )}
+          />
+          <datalist id="benefit-codes">
+            {BENEFIT_CODES.map(code => (
+              <option key={code} value={code} />
+            ))}
+          </datalist>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="terms-notes">Notes</Label>
+            <Textarea
+              id="terms-notes"
+              value={form.notes}
+              onChange={event => set('notes', event.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!valid || fetching}>
+              Save version
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

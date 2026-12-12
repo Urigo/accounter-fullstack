@@ -1,0 +1,235 @@
+import type { CombinedError } from 'urql';
+import { Currency, PayrollRunFileKind, WorkerEmploymentType } from '../gql/graphql.js';
+import { formatAmountWithCurrency } from './currency.js';
+import type { TimelessDateString } from './dates.js';
+import { base64ToBytes } from './files.js';
+
+/** A payroll month as the API names it: `YYYY-MM`. */
+export type PayrollMonth = `${number}-${number}`;
+
+const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+export function isPayrollMonth(value: string | null | undefined): value is PayrollMonth {
+  return !!value && MONTH_PATTERN.test(value);
+}
+
+/** `YYYY-MM` of a date (local time). */
+export function toPayrollMonth(date: Date): PayrollMonth {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` as PayrollMonth;
+}
+
+/** The month whose payroll is usually being prepared: the previous calendar month. */
+export function defaultPayrollMonth(today = new Date()): PayrollMonth {
+  return toPayrollMonth(new Date(today.getFullYear(), today.getMonth() - 1, 1));
+}
+
+export function addMonths(month: PayrollMonth, count: number): PayrollMonth {
+  const [year, monthIndex] = splitMonth(month);
+  return toPayrollMonth(new Date(year, monthIndex - 1 + count, 1));
+}
+
+/** Year and month number (1-12) of a `YYYY-MM` month. */
+export function splitMonth(month: string): [number, number] {
+  const match = MONTH_PATTERN.exec(month);
+  if (!match) {
+    return [Number.NaN, Number.NaN];
+  }
+  return [Number(match[1]), Number(match[2])];
+}
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** `2026-11` → `November 2026`. Anything that is not a month is shown as it is. */
+export function formatMonth(month: string | null | undefined, short = false): string {
+  if (!month) {
+    return '';
+  }
+  const [year, monthNumber] = splitMonth(month);
+  if (Number.isNaN(year)) {
+    return month;
+  }
+  const name = MONTH_NAMES[monthNumber - 1];
+  return `${short ? name.slice(0, 3) : name} ${year}`;
+}
+
+/** The twelve months of a year, January first. */
+export function monthsOfYear(year: number): PayrollMonth[] {
+  return Array.from({ length: 12 }, (_, index) => toPayrollMonth(new Date(year, index, 1)));
+}
+
+/** Amounts of payroll are in shekels. */
+export function formatIls(amount: number | null | undefined, digits = 2): string {
+  if (amount == null || Number.isNaN(amount)) {
+    return '—';
+  }
+  return formatAmountWithCurrency(amount, Currency.Ils, digits);
+}
+
+export function formatPercent(rate: number | null | undefined): string {
+  if (rate == null) {
+    return '—';
+  }
+  return `${Number(rate.toFixed(2))}%`;
+}
+
+export function formatNumber(value: number | null | undefined, digits = 2): string {
+  if (value == null) {
+    return '—';
+  }
+  return String(Number(value.toFixed(digits)));
+}
+
+/** Relative change from `previous` to `current`, as a fraction; null when there is no base. */
+export function relativeChange(
+  current: number,
+  previous: number | null | undefined,
+): number | null {
+  if (previous == null || previous === 0) {
+    return null;
+  }
+  return (current - previous) / Math.abs(previous);
+}
+
+/** A change worth a reviewer's look: more than this fraction either way. */
+export const NOTABLE_CHANGE = 0.05;
+
+export const EMPLOYMENT_TYPE_LABELS: Record<WorkerEmploymentType, string> = {
+  [WorkerEmploymentType.IsraeliEmployee]: 'Israeli employee',
+  [WorkerEmploymentType.ForeignEmployeeProvider]: 'Foreign (Deel / EOR)',
+  [WorkerEmploymentType.ForeignContractor]: 'Foreign contractor',
+  [WorkerEmploymentType.Consultant]: 'Consultant',
+};
+
+export const EMPLOYMENT_TYPES: WorkerEmploymentType[] = [
+  WorkerEmploymentType.IsraeliEmployee,
+  WorkerEmploymentType.ForeignEmployeeProvider,
+  WorkerEmploymentType.ForeignContractor,
+  WorkerEmploymentType.Consultant,
+];
+
+export const RUN_FILE_LABELS: Record<PayrollRunFileKind, string> = {
+  [PayrollRunFileKind.PensionUniformFile]: 'Pension uniform file (ממשק אחיד)',
+  [PayrollRunFileKind.BituachLeumiReport]: 'Bituach Leumi report',
+  [PayrollRunFileKind.Masav]: 'MASAV salary transfer',
+  [PayrollRunFileKind.Form_102]: 'Form 102',
+  [PayrollRunFileKind.Other]: 'Other',
+};
+
+/** What the screens say for each payroll error code the server sends. */
+const PAYROLL_ERROR_MESSAGES: Record<string, string> = {
+  FORBIDDEN: 'You do not have access to this payroll information.',
+  NOT_FOUND: 'Not found.',
+  PAYROLL_MONTH_FINALIZED: 'The payroll of this month is finalized and can no longer change.',
+  PAYROLL_RUN_NOT_FOUND: 'There is no payroll run for this month yet.',
+  PAYROLL_RUN_INVALID_STATUS: 'The payroll run is not in a status that allows this action.',
+  PAYROLL_RUN_CHANGED:
+    'The payroll run changed since it was loaded. Reload the month and review it again.',
+  PAYROLL_FUND_MISSING: 'A worker of the run has deposits but no pension or training fund set.',
+  PAYROLL_COMPONENTS_MISMATCH: 'The run’s components do not add up. Recalculate the run.',
+  PAYROLL_SALARY_RECORD_EXISTS:
+    'A worker of the run already has a salary record for this month on another charge.',
+  PAYROLL_ENGINE_UNAVAILABLE:
+    'The payroll calculation engine is not available on this server yet, so payroll cannot be calculated. Stored data is still shown.',
+  PAYROLL_FORMS_UNAVAILABLE:
+    'Payroll forms (PDF) cannot be generated on this server yet. Try again after the forms package is installed.',
+  WORKER_ALREADY_LINKED: 'This worker is already linked to a login.',
+};
+
+/**
+ * Codes whose server message carries the detail the reader needs (which worker, which input,
+ * which month): the screens explain the code and keep the server's words after it.
+ */
+const PAYROLL_ERROR_EXPLANATIONS: Record<string, string> = {
+  PAYROLL_INPUT_INVALID:
+    'A worker’s payroll inputs are invalid, so the month cannot be calculated. Fix the worker’s terms, tax profile or month inputs.',
+  PAYROLL_RULES_MISSING:
+    'The payroll rules (tax brackets, Bituach Leumi rates, minimum wage) of this month are not on the server yet, so it cannot be calculated.',
+};
+
+export type PayrollErrorInfo = { code: string | null; message: string };
+
+/** The code and a readable message of a failed payroll request. */
+export function describePayrollError(error: CombinedError | Error | unknown): PayrollErrorInfo {
+  const graphQLErrors =
+    (error as Partial<CombinedError> | undefined)?.graphQLErrors?.filter(Boolean) ?? [];
+  for (const graphQLError of graphQLErrors) {
+    const code = graphQLError.extensions?.code;
+    if (typeof code !== 'string') {
+      continue;
+    }
+    if (PAYROLL_ERROR_MESSAGES[code]) {
+      return { code, message: PAYROLL_ERROR_MESSAGES[code] };
+    }
+    if (PAYROLL_ERROR_EXPLANATIONS[code]) {
+      const detail = graphQLError.message?.trim();
+      return {
+        code,
+        message: detail
+          ? `${PAYROLL_ERROR_EXPLANATIONS[code]} ${detail}`
+          : PAYROLL_ERROR_EXPLANATIONS[code],
+      };
+    }
+  }
+  const first = graphQLErrors[0];
+  if (first) {
+    const code = typeof first.extensions?.code === 'string' ? first.extensions.code : null;
+    return { code, message: first.message };
+  }
+  if ((error as Partial<CombinedError> | undefined)?.networkError) {
+    return { code: null, message: 'The server could not be reached.' };
+  }
+  return { code: null, message: (error as Error | undefined)?.message ?? 'Unknown error' };
+}
+
+/** Whether a request failed only because the engine or forms package is not installed yet. */
+export function isUnavailableError(info: PayrollErrorInfo): boolean {
+  return info.code === 'PAYROLL_ENGINE_UNAVAILABLE' || info.code === 'PAYROLL_FORMS_UNAVAILABLE';
+}
+
+/** Saves a file the server sent base64-encoded. */
+export function downloadEncodedFile(file: {
+  fileName: string;
+  mimeType: string;
+  encodedContent?: string | null;
+}): boolean {
+  if (!file.encodedContent) {
+    return false;
+  }
+  const blob = new Blob([base64ToBytes(file.encodedContent)], { type: file.mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = file.fileName;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+  return true;
+}
+
+/** Parses a number input; empty means unset. */
+export function parseOptionalNumber(value: string): number | null {
+  if (value.trim() === '') {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** A date input's value as the API's date type; empty means unset. */
+export function toTimelessDate(value: string | null | undefined): TimelessDateString | null {
+  return (value as TimelessDateString | undefined) || null;
+}

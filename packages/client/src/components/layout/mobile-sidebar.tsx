@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { MenuIcon } from 'lucide-react';
+import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet.js';
 import { Nav } from './nav.js';
@@ -16,10 +17,11 @@ const UniformFormatFilesDownloadModal = lazy(() =>
 export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const { viewer } = useSessionViewer();
+  const { role } = usePayrollRole();
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 
   // Create enhanced sidelinks with modal actions
-  const enhancedSidelinks: SideLink[] = sidelinksFor(viewer).map(link => {
+  const enhancedSidelinks: SideLink[] = sidelinksFor(viewer, role).map(link => {
     if (link.sub) {
       return {
         ...link,

@@ -1,0 +1,84 @@
+{
+  "name": "@accounter/israeli-payroll-forms",
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Israeli payroll forms from structured data: Forms 101, 106 and 102 and payslips as PDFs, the Form 126 annual file, the pension uniform employer interface (ממשק מעסיקים) XML and a Bituach Leumi monthly per-employee sheet.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Urigo/accounter-fullstack.git",
+    "directory": "packages/israeli-payroll-forms"
+  },
+  "homepage": "https://github.com/Urigo/accounter-fullstack/packages/israeli-payroll-forms#readme",
+  "bugs": {
+    "url": "https://github.com/Urigo/accounter-fullstack/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": "^20.0.0 || >= 22"
+  },
+  "main": "dist/cjs/index.js",
+  "module": "dist/esm/index.js",
+  "exports": {
+    ".": {
+      "require": {
+        "types": "./dist/typings/index.d.cts",
+        "default": "./dist/cjs/index.js"
+      },
+      "import": {
+        "types": "./dist/typings/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "default": {
+        "types": "./dist/typings/index.d.ts",
+        "default": "./dist/esm/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "typings": "dist/typings/index.d.ts",
+  "keywords": [
+    "payroll",
+    "payslip",
+    "form-101",
+    "form-106",
+    "form-102",
+    "form-126",
+    "pension",
+    "israel",
+    "pdf",
+    "accounter"
+  ],
+  "scripts": {
+    "build": "yarn lint && bob build",
+    "embed-fonts": "tsx scripts/embed-fonts.ts",
+    "examples": "tsx scripts/examples.ts",
+    "lint": "eslint './src/**/*.{js,ts,tsx}' --quiet --fix",
+    "test": "vitest",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "pdf-lib": "1.17.1"
+  },
+  "devDependencies": {
+    "bob-the-bundler": "7.0.1",
+    "eslint": "10.16.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.1.1"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "bob": {
+    "build": {
+      "copy": [
+        "assets/OFL.txt"
+      ]
+    }
+  },
+  "typescript": {
+    "definition": "dist/typings/index.d.ts"
+  }
+}
