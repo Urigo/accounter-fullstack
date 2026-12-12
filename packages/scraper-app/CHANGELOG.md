@@ -1,5 +1,436 @@
 # @accounter/scraper-app
 
+## 0.1.0
+
+### Minor Changes
+
+- [#5208](https://github.com/Urigo/accounter-fullstack/pull/5208) [`75fefc2`](https://github.com/Urigo/accounter-fullstack/commit/75fefc2892045283deca62d22f865b5188cd83d0) Thanks [@Urigo](https://github.com/Urigo)! - Store Bank Leumi data. Three new upload mutations (`uploadLeumiIlsTransactions`,
+  `uploadLeumiForeignTransactions`, `uploadLeumiCreditCardTransactions`) write to new raw tables, and
+  each row becomes a charge and transaction, as for the other banks. The scraper app gains a Bank
+  Leumi source: it signs in, reads the shekel account, the foreign-currency accounts and the bank's
+  own credit cards, and uploads them after the discovered accounts and cards are approved.
+
+- [#5467](https://github.com/Urigo/accounter-fullstack/pull/5467) [`8a3e8b5`](https://github.com/Urigo/accounter-fullstack/commit/8a3e8b555bc5a265c7619cbb97dd00d5c698a3e6) Thanks [@Urigo](https://github.com/Urigo)! - Outgoing Poalim foreign transfers now get their counterparty from the bank's transfer order. The
+  scraper fetches the account's foreign-trade orders and their details (`getForeignTransferOrders`,
+  `getForeignTransferOrder`), and the scraper app uploads them after the SWIFT step with the new
+  `uploadPoalimForeignTransferOrders` mutation. The server keeps them in
+  `poalim_foreign_transfer_orders` and links each executed order to the transaction of its statement
+  row (same account, amount and currency, and the order's event serial ending in the row's reference).
+  
+  With an order linked, the transaction exposes it as `Transaction.transferOrder`, and the business
+  suggestion names the beneficiary's business: by an earlier transfer to the same IBAN or saved
+  beneficiary, then by name, then by suggestion phrase. A small transfer with an order is no longer
+  taken for a bank fee. Two new manual automation steps assign those counterparties in bulk and fill a
+  business's empty address, city, zip code and country from the order that paid it.
+
+- [#5566](https://github.com/Urigo/accounter-fullstack/pull/5566) [`825a129`](https://github.com/Urigo/accounter-fullstack/commit/825a129469a1c9aeccb4d8c45cd16013560e0fd2) Thanks [@Urigo](https://github.com/Urigo)! - Highlights what matters among the rows the banks send again with different values, and reports every change.
+  
+  - A value date restated on a row whose charge already has a ledger, or that falls on or before the
+    ledger lock, is listed first in the scraper app, and shown on the charge
+    (`ChargeMetadata.bankValueDateRestatements`) until the ledger is regenerated or the note is
+    dismissed (`dismissBankValueDateRestatement`).
+  - `Transaction.swiftStatus` gives the bank's status of the SWIFT transfer a transaction came from,
+    shown as a badge in the transactions table; the charges filter `withIncompleteTransfers` keeps
+    charges with a transfer that is not done.
+  - Cal, Max, Discount, Bank Leumi and Poalim saved-beneficiary uploads report what the bank changed in
+    a row it sent before (`changedTransactions`), as the other uploads do. They reported nothing.
+  - The SWIFT scraper accepts status `1C` (cancelled by the sender).
+
+- [#5471](https://github.com/Urigo/accounter-fullstack/pull/5471) [`3a972cd`](https://github.com/Urigo/accounter-fullstack/commit/3a972cd11b605b85ad49e2774305bcebf7725fed) Thanks [@Urigo](https://github.com/Urigo)! - The saved beneficiaries of a Poalim account's foreign transfers are scraped
+  (`getForeignTransferBeneficiaries`), uploaded (`uploadPoalimForeignTransferBeneficiaries`) and
+  kept in `poalim_foreign_transfer_beneficiaries`, each with the business it is. That business is
+  set by a person (`setBankTransferBeneficiaryBusiness`, listed by `bankTransferBeneficiaries`), or
+  by the manual automations once every assigned transfer to the beneficiary agrees on one. A
+  transfer to a saved beneficiary with a business gets that business as its counterparty first, as
+  the new `SAVED_BENEFICIARY` match reason.
+
+- [#5568](https://github.com/Urigo/accounter-fullstack/pull/5568) [`8311238`](https://github.com/Urigo/accounter-fullstack/commit/831123843b0f80691702e29390f8bfd664e069db) Thanks [@Urigo](https://github.com/Urigo)! - A scrape run takes less time.
+  
+  - Different banks are scraped at the same time (up to four); one bank's sources still run one
+    after another. This is the new default of the "Scrape different banks at the same time" setting.
+  - Bank Hapoalim boots its trading app (securities info and every page of executions) once per
+    scrape instead of once per request, reads an account's endpoints at the same time, and fetches
+    SWIFT and transfer-order details four at a time. Its OTP form gets 1.5 seconds, not 5, to
+    submit itself before Enter is pressed.
+  - The card companies no longer pause before their first month, and pause 0.8–1.8 seconds instead
+    of 2–5 between months. Isracard and Amex wait at most 5 seconds, not 15, for the login page to
+    go quiet.
+  - Isracard, Amex, Cal and Discount upload each month as soon as it is read and checked, while
+    the next month is read, instead of all months after the last. Uploads still go one at a time,
+    in order; a failed upload ends the scrape at the next month.
+  - Every task shows how long it took.
+  - The Isracard and Amex uploads read only the stored rows of the billing dates they carry, not a
+    card's whole history, and new indexes serve the lookups the Poalim insert triggers make for
+    every conversion and SWIFT row.
+
+- [#5375](https://github.com/Urigo/accounter-fullstack/pull/5375) [`cf5e956`](https://github.com/Urigo/accounter-fullstack/commit/cf5e9569761e3ac7529be37823b637c09aec921f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A task whose scrape found accounts that need approving no longer fails as blocked. It pauses
+  instead, keeping what it read: approve or ignore the new accounts in the Accounts tab, then click
+  "Check again" and the task carries on to upload, without scraping again. "Cancel" ends the task as
+  before (blocked, or failed with the accounts to create in Accounter). A paused task gives up by
+  itself after 15 minutes, and when the app's window is closed.
+
+- [#5401](https://github.com/Urigo/accounter-fullstack/pull/5401) [`b9d23a5`](https://github.com/Urigo/accounter-fullstack/commit/b9d23a50be08d516aa437f4caab67c84a4fc40da) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Accounts tab is now the one place to choose which accounts and cards a source scrapes. The
+  "Accepted / ignored account, branch and card numbers" lists on the Poalim, Isracard, Amex, Cal and
+  Max source forms are gone. When a vault opens, their entries move into the Accounts tab (listed
+  cards become accepted or ignored records, and an account already accepted or ignored there keeps
+  its status), and the vault shows an unsaved change until you save it. Poalim's lists only update
+  accounts the Accounts tab already has. An account that an "accepted" list used to skip silently now
+  comes up as pending, so the first run pauses on it until you accept or ignore it. Saving an
+  Isracard or Amex source no longer drops its card number mapping.
+
+- [#5565](https://github.com/Urigo/accounter-fullstack/pull/5565) [`dcbec48`](https://github.com/Urigo/accounter-fullstack/commit/dcbec48742a159272501205241b3a3f48c27d7fc) Thanks [@Urigo](https://github.com/Urigo)! - The scraper app links each new and changed transaction to its charge in Accounter. The upload
+  results' `InsertedTransactionSummary` and `ChangedTransaction` carry a `chargeId`: the charge the
+  scraped row is in, found through its transaction or, for a securities execution, the execution's
+  charge link. A row without a charge (a SWIFT message, a security's reference data) has none and is
+  shown without a link, as is every row when the Accounter address is not set in Settings.
+
+- [#5509](https://github.com/Urigo/accounter-fullstack/pull/5509) [`96504b3`](https://github.com/Urigo/accounter-fullstack/commit/96504b3aa3713f3f240b88a043cfe687814ad7b6) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop fetching Bank of Israel exchange rates: the Accounter server now syncs them on a schedule. The
+  "Currency Rates (Bank of Israel)" run option and the "Fetch Bank of Israel exchange rates" setting
+  are gone, along with the `fast-xml-parser` dependency. Vaults saved with the old setting still open.
+
+- [#4729](https://github.com/Urigo/accounter-fullstack/pull/4729) [`223adab`](https://github.com/Urigo/accounter-fullstack/commit/223adab1c371c577bbbcf32cc2d69a8bb5db69a4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - **Breaking:** the vault is no longer stored on disk. The app opens your vault file in memory for
+  the session, and you save changes back to it from the UI (in place in Chromium browsers, as a
+  download elsewhere). A banner shows whenever the session has changes that your file doesn't.
+  `VAULT_PATH` and the vault-location setting are gone; open your existing `.vault` file once from
+  the new welcome screen. Run history is now kept for the session only unless you turn on "Save run
+  history" in Settings.
+
+- [#4903](https://github.com/Urigo/accounter-fullstack/pull/4903) [`af61d4d`](https://github.com/Urigo/accounter-fullstack/commit/af61d4d2983a598c5e8bad7ac3113946699f3bf9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - An Otsar Hahayal scrape now asks before it rewrites transactions the bank restated. When the upload
+  finds Visa deals the bank rewrote (new date, full name, notes), the task pauses and its row lists
+  each change with an Update/Skip choice, set to update. "Apply" updates the chosen ones and "Skip
+  all" leaves every one as it is. A skipped change, or one left unanswered for 15 minutes or when the
+  window closes, is offered again on the next scrape.
+
+- [#5516](https://github.com/Urigo/accounter-fullstack/pull/5516) [`280ab9f`](https://github.com/Urigo/accounter-fullstack/commit/280ab9fecb0af61edb12d92a54b4d52a59f06faf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A failed task now says what went wrong in one plain sentence, shown in its row as soon as it fails
+  (no Details toggle). Timeouts, network failures, a closed browser, a failed login, data in an
+  unexpected format and an SMS code that wasn't entered in time each get their own wording; a short
+  message of our own is kept as written. The original error, with its stack and any Playwright call
+  log, is logged to the browser's developer console instead of being shown. The `task-error` message
+  carries it as `technical`, in place of `stack`.
+
+- [#5374](https://github.com/Urigo/accounter-fullstack/pull/5374) [`a6ccaaf`](https://github.com/Urigo/accounter-fullstack/commit/a6ccaaf27fbcfa376c36a23e9b041d0886a28ec7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - When an upload is refused because an account or card isn't set up in Accounter, the task row
+  lists the refused accounts. One that Accounter doesn't have gets a "Create in Accounter" link that
+  opens Accounter's "New Account" form already filled in with what the scrape knows: type, number,
+  bank, branch, currencies and a name. The user reviews and submits the form, signed in as
+  themselves; the scraper's API key gets no new permission. One that Accounter has without bank
+  details, or under another bank or branch, gets an "Open in Accounter" link and says what to
+  correct instead. A "Run this source again" button then re-runs just that source. The links need
+  the new "Accounter web app address" setting.
+
+- [#5378](https://github.com/Urigo/accounter-fullstack/pull/5378) [`b02ee10`](https://github.com/Urigo/accounter-fullstack/commit/b02ee1063ee41f2861562d139d94f56b79bb01a9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Every source now checks its accounts as soon as it finds them, instead of after reading every
+  month of every account, and pauses there when one needs approving: Otsar HaHayal as it lists each
+  kind of account (and skips ignored ones), Poalim before reading, Cal before signing in when its
+  card digits are set, Isracard, Amex and Discount after the first month, Payoneer right after
+  signing in, and Max after its single read.
+
+- [#5377](https://github.com/Urigo/accounter-fullstack/pull/5377) [`2c443a8`](https://github.com/Urigo/accounter-fullstack/commit/2c443a8df5a31dcc07c44fa804a272bdbd4c81be) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A Leumi run checks its accounts and cards as soon as Leumi lists them, before reading any
+  transactions: approval in the Accounts tab, and set-up in Accounter (through the server's new
+  `scraperAccountsSetUp` query, which checks them as the upload will). When one needs the user, the
+  task pauses there, still signed in to the bank, and the same session carries on after "Check
+  again". Leumi no longer reads accounts or cards the user ignores. A server without the query
+  only loses the early warning: the upload still refuses, and lists, what isn't set up.
+
+- [#5373](https://github.com/Urigo/accounter-fullstack/pull/5373) [`c3e3508`](https://github.com/Urigo/accounter-fullstack/commit/c3e3508a374d76cb340ebc77e36664b15b0f6014) Thanks [@gilgardosh](https://github.com/gilgardosh)! - When an upload is refused because an account or card isn't set up in Accounter
+  (`ACCOUNT_NOT_SET_UP`), the task error now carries the refused accounts: each one's type, number,
+  bank and branch where known, and why it was refused (not set up, set up without bank details, or
+  set up under another bank or branch). This works for every source.
+  
+  A Leumi run no longer stops at the first account that isn't set up. It uploads the accounts that
+  are, marks the refused ones on their steps, and fails once with every refused account listed,
+  filled in with the branch and currencies the scrape found.
+
+### Patch Changes
+
+- [#4571](https://github.com/Urigo/accounter-fullstack/pull/4571) [`d394530`](https://github.com/Urigo/accounter-fullstack/commit/d394530d88cdc1243de19bd7a804acdc3fb26eac) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/websocket@11.3.3` ↗︎](https://www.npmjs.com/package/@fastify/websocket/v/11.3.3) (from `11.3.1`, in `dependencies`)
+    - Updated dependency [`fast-xml-parser@5.11.2` ↗︎](https://www.npmjs.com/package/fast-xml-parser/v/5.11.2) (from `5.11.1`, in `dependencies`)
+
+- [#4634](https://github.com/Urigo/accounter-fullstack/pull/4634) [`9c833a1`](https://github.com/Urigo/accounter-fullstack/commit/9c833a1af7a27d9aa0677e8db3648f061ea98439) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.6` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.6) (from `10.1.5`, in `dependencies`)
+    - Updated dependency [`@fastify/websocket@11.3.4` ↗︎](https://www.npmjs.com/package/@fastify/websocket/v/11.3.4) (from `11.3.3`, in `dependencies`)
+
+- [#4663](https://github.com/Urigo/accounter-fullstack/pull/4663) [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`fastify@5.12.7` ↗︎](https://www.npmjs.com/package/fastify/v/5.12.7) (from `5.12.5`, in `dependencies`)
+    - Updated dependency [`zod@4.6.7` ↗︎](https://www.npmjs.com/package/zod/v/4.6.7) (from `4.6.5`, in `dependencies`)
+
+- [#4684](https://github.com/Urigo/accounter-fullstack/pull/4684) [`8a9c5be`](https://github.com/Urigo/accounter-fullstack/commit/8a9c5be6042af604d8ca8058aa1a0b0965579cfc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Added dependency [`lucide-react@1.58.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.58.0) (to `dependencies`)
+
+- [#4725](https://github.com/Urigo/accounter-fullstack/pull/4725) [`6a5f5b6`](https://github.com/Urigo/accounter-fullstack/commit/6a5f5b68ac675498cc3164ffc960d20c5524623c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`react@19.3.1` ↗︎](https://www.npmjs.com/package/react/v/19.3.1) (from `19.3.0`, in `dependencies`)
+    - Updated dependency [`react-dom@19.3.1` ↗︎](https://www.npmjs.com/package/react-dom/v/19.3.1) (from `19.3.0`, in `dependencies`)
+
+- [#4729](https://github.com/Urigo/accounter-fullstack/pull/4729) [`223adab`](https://github.com/Urigo/accounter-fullstack/commit/223adab1c371c577bbbcf32cc2d69a8bb5db69a4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Added dependency [`lucide-react@1.57.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.57.0) (to `dependencies`)
+
+- [#4739](https://github.com/Urigo/accounter-fullstack/pull/4739) [`e016edf`](https://github.com/Urigo/accounter-fullstack/commit/e016edf873da7b3018c4ab6a1b5e97e3fca3feac) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.61.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.61.0) (from `1.58.0`, in `dependencies`)
+
+- [#4771](https://github.com/Urigo/accounter-fullstack/pull/4771) [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.7` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.7) (from `10.1.6`, in `dependencies`)
+
+- [#4772](https://github.com/Urigo/accounter-fullstack/pull/4772) [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.7` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.7) (from `10.1.6`, in `dependencies`)
+
+- [#4773](https://github.com/Urigo/accounter-fullstack/pull/4773) [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.7` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.7) (from `10.1.6`, in `dependencies`)
+
+- [#4780](https://github.com/Urigo/accounter-fullstack/pull/4780) [`793503f`](https://github.com/Urigo/accounter-fullstack/commit/793503fb68471a79873c86f572509f783230935f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.61.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.61.0) (from `1.58.0`, in `dependencies`)
+
+- [#4782](https://github.com/Urigo/accounter-fullstack/pull/4782) [`12a3ede`](https://github.com/Urigo/accounter-fullstack/commit/12a3ede0448264b9d8c68d51a7ffb5126297d6bb) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.7` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.7) (from `10.1.6`, in `dependencies`)
+
+- [#4852](https://github.com/Urigo/accounter-fullstack/pull/4852) [`01e40b4`](https://github.com/Urigo/accounter-fullstack/commit/01e40b425bc4b3a55cba5a59552995b02d610709) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.62.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.62.0) (from `1.61.0`, in `dependencies`)
+
+- [#4860](https://github.com/Urigo/accounter-fullstack/pull/4860) [`37ac2cf`](https://github.com/Urigo/accounter-fullstack/commit/37ac2cf626f029221150149f3c16b6b76d3a0477) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.62.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.62.0) (from `1.61.0`, in `dependencies`)
+
+- [#4874](https://github.com/Urigo/accounter-fullstack/pull/4874) [`1dec193`](https://github.com/Urigo/accounter-fullstack/commit/1dec19379335c45fe21a7d4bd7667921783ac8da) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.8` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.8) (from `10.1.7`, in `dependencies`)
+    - Updated dependency [`@fastify/websocket@11.3.6` ↗︎](https://www.npmjs.com/package/@fastify/websocket/v/11.3.6) (from `11.3.4`, in `dependencies`)
+    - Updated dependency [`fastify@5.12.8` ↗︎](https://www.npmjs.com/package/fastify/v/5.12.8) (from `5.12.7`, in `dependencies`)
+    - Updated dependency [`ws@8.22.1` ↗︎](https://www.npmjs.com/package/ws/v/8.22.1) (from `8.22.0`, in `dependencies`)
+
+- [#4875](https://github.com/Urigo/accounter-fullstack/pull/4875) [`b924834`](https://github.com/Urigo/accounter-fullstack/commit/b924834c279b90834c839d760f6da1ae9cdcd386) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+
+- [#4894](https://github.com/Urigo/accounter-fullstack/pull/4894) [`aceaaf6`](https://github.com/Urigo/accounter-fullstack/commit/aceaaf6e20b5f77623489edd58ce5dc10cde0969) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.8` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.8) (from `10.1.7`, in `dependencies`)
+    - Updated dependency [`@fastify/websocket@11.3.6` ↗︎](https://www.npmjs.com/package/@fastify/websocket/v/11.3.6) (from `11.3.4`, in `dependencies`)
+    - Updated dependency [`fastify@5.12.8` ↗︎](https://www.npmjs.com/package/fastify/v/5.12.8) (from `5.12.7`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+    - Updated dependency [`ws@8.22.1` ↗︎](https://www.npmjs.com/package/ws/v/8.22.1) (from `8.22.0`, in `dependencies`)
+
+- [#4895](https://github.com/Urigo/accounter-fullstack/pull/4895) [`22fa0ec`](https://github.com/Urigo/accounter-fullstack/commit/22fa0ec02054f9286449c18253315fdad8394650) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.8` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.8) (from `10.1.7`, in `dependencies`)
+    - Updated dependency [`@fastify/websocket@11.3.6` ↗︎](https://www.npmjs.com/package/@fastify/websocket/v/11.3.6) (from `11.3.4`, in `dependencies`)
+    - Updated dependency [`fastify@5.12.8` ↗︎](https://www.npmjs.com/package/fastify/v/5.12.8) (from `5.12.7`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+    - Updated dependency [`ws@8.22.1` ↗︎](https://www.npmjs.com/package/ws/v/8.22.1) (from `8.22.0`, in `dependencies`)
+
+- [#4896](https://github.com/Urigo/accounter-fullstack/pull/4896) [`c1a9d43`](https://github.com/Urigo/accounter-fullstack/commit/c1a9d43cc77faa4b88ab8a9b0322d8dfe39c1a97) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.8` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.8) (from `10.1.7`, in `dependencies`)
+    - Updated dependency [`@fastify/websocket@11.3.6` ↗︎](https://www.npmjs.com/package/@fastify/websocket/v/11.3.6) (from `11.3.4`, in `dependencies`)
+    - Updated dependency [`fastify@5.12.8` ↗︎](https://www.npmjs.com/package/fastify/v/5.12.8) (from `5.12.7`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.66.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.66.0) (from `1.62.0`, in `dependencies`)
+    - Updated dependency [`ws@8.22.1` ↗︎](https://www.npmjs.com/package/ws/v/8.22.1) (from `8.22.0`, in `dependencies`)
+
+- [#4900](https://github.com/Urigo/accounter-fullstack/pull/4900) [`3215f80`](https://github.com/Urigo/accounter-fullstack/commit/3215f80bcd749eb68768c5722d772d8f107275a0) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.67.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.67.0) (from `1.66.0`, in `dependencies`)
+
+- [#4906](https://github.com/Urigo/accounter-fullstack/pull/4906) [`d143427`](https://github.com/Urigo/accounter-fullstack/commit/d143427ad1b193a9b4920119d003fe7315674065) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`fast-xml-parser@5.12.0` ↗︎](https://www.npmjs.com/package/fast-xml-parser/v/5.12.0) (from `5.11.2`, in `dependencies`)
+
+- [#4913](https://github.com/Urigo/accounter-fullstack/pull/4913) [`0331df4`](https://github.com/Urigo/accounter-fullstack/commit/0331df4e3289bbce5a5dc236b09732d5ed35a892) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`fast-xml-parser@5.12.0` ↗︎](https://www.npmjs.com/package/fast-xml-parser/v/5.12.0) (from `5.11.2`, in `dependencies`)
+    - Updated dependency [`lucide-react@1.67.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.67.0) (from `1.66.0`, in `dependencies`)
+
+- [#4914](https://github.com/Urigo/accounter-fullstack/pull/4914) [`89ae7a9`](https://github.com/Urigo/accounter-fullstack/commit/89ae7a990e6c9bc2c24843b7c26b7eeb3fdbd404) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.10` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.10) (from `10.1.8`, in `dependencies`)
+    - Updated dependency [`@fastify/websocket@11.3.7` ↗︎](https://www.npmjs.com/package/@fastify/websocket/v/11.3.7) (from `11.3.6`, in `dependencies`)
+    - Updated dependency [`ws@8.22.2` ↗︎](https://www.npmjs.com/package/ws/v/8.22.2) (from `8.22.1`, in `dependencies`)
+
+- [#4915](https://github.com/Urigo/accounter-fullstack/pull/4915) [`5f90cfa`](https://github.com/Urigo/accounter-fullstack/commit/5f90cfad6094a548ca17bebfba12808bdad1f7c6) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.68.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.68.0) (from `1.67.0`, in `dependencies`)
+
+- [#4940](https://github.com/Urigo/accounter-fullstack/pull/4940) [`b9a2faa`](https://github.com/Urigo/accounter-fullstack/commit/b9a2faa54e5630c31a651f2b33c6e7d7f3a36249) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.73.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.73.0) (from `1.68.0`, in `dependencies`)
+
+- [#4964](https://github.com/Urigo/accounter-fullstack/pull/4964) [`633d2c3`](https://github.com/Urigo/accounter-fullstack/commit/633d2c3451a040fc4e34272ad040c7894a322037) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`ws@8.23.0` ↗︎](https://www.npmjs.com/package/ws/v/8.23.0) (from `8.22.2`, in `dependencies`)
+
+- [#4969](https://github.com/Urigo/accounter-fullstack/pull/4969) [`d215099`](https://github.com/Urigo/accounter-fullstack/commit/d215099354861e9f98ffafa704379a36508690d5) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.11` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.11) (from `10.1.10`, in `dependencies`)
+    - Updated dependency [`fast-xml-parser@5.12.1` ↗︎](https://www.npmjs.com/package/fast-xml-parser/v/5.12.1) (from `5.12.0`, in `dependencies`)
+
+- [#5010](https://github.com/Urigo/accounter-fullstack/pull/5010) [`922bfe5`](https://github.com/Urigo/accounter-fullstack/commit/922bfe5d08ba573620287df3f3243e4a098ece57) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.74.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.74.0) (from `1.73.0`, in `dependencies`)
+
+- [#5089](https://github.com/Urigo/accounter-fullstack/pull/5089) [`5f1019d`](https://github.com/Urigo/accounter-fullstack/commit/5f1019dc4824e63e9151fc5f2d629f4aa38b4e15) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.76.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.76.0) (from `1.74.0`, in `dependencies`)
+
+- [#5111](https://github.com/Urigo/accounter-fullstack/pull/5111) [`eae42de`](https://github.com/Urigo/accounter-fullstack/commit/eae42de930fa83503321b4249e3de71e9ef7824f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/static@10.1.12` ↗︎](https://www.npmjs.com/package/@fastify/static/v/10.1.12) (from `10.1.11`, in `dependencies`)
+
+- [#5142](https://github.com/Urigo/accounter-fullstack/pull/5142) [`fe76576`](https://github.com/Urigo/accounter-fullstack/commit/fe7657671017d45ae72f16f7589c0bb9e711fa19) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.77.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.77.0) (from `1.76.0`, in `dependencies`)
+
+- [#5154](https://github.com/Urigo/accounter-fullstack/pull/5154) [`9901e99`](https://github.com/Urigo/accounter-fullstack/commit/9901e994992d150d991480fad7d6768dba30af79) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.78.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.78.0) (from `1.77.0`, in `dependencies`)
+
+- [#5167](https://github.com/Urigo/accounter-fullstack/pull/5167) [`2009156`](https://github.com/Urigo/accounter-fullstack/commit/2009156c7a94719917dfb24f36bc62ef52726e27) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.79.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.79.0) (from `1.78.0`, in `dependencies`)
+
+- [#5210](https://github.com/Urigo/accounter-fullstack/pull/5210) [`69cd5a7`](https://github.com/Urigo/accounter-fullstack/commit/69cd5a7d793a58543979707bdfde81f84d145d78) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@fastify/static@11.0.0` ↗︎](https://www.npmjs.com/package/@fastify/static/v/11.0.0) (from `10.1.12`, in `dependencies`)
+
+- [#5283](https://github.com/Urigo/accounter-fullstack/pull/5283) [`ff2afb7`](https://github.com/Urigo/accounter-fullstack/commit/ff2afb7293da3931b1334965f098cebb866dace0) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.85.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.85.0) (from `1.79.0`, in `dependencies`)
+
+- [#5300](https://github.com/Urigo/accounter-fullstack/pull/5300) [`5da569c`](https://github.com/Urigo/accounter-fullstack/commit/5da569cd43365a104fe595c432ff0abe5be2ef53) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`lucide-react@1.88.0` ↗︎](https://www.npmjs.com/package/lucide-react/v/1.88.0) (from `1.85.0`, in `dependencies`)
+
+- [#5509](https://github.com/Urigo/accounter-fullstack/pull/5509) [`96504b3`](https://github.com/Urigo/accounter-fullstack/commit/96504b3aa3713f3f240b88a043cfe687814ad7b6) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Removed dependency [`fast-xml-parser@5.12.1` ↗︎](https://www.npmjs.com/package/fast-xml-parser/v/5.12.1) (from `dependencies`)
+
+- [#5126](https://github.com/Urigo/accounter-fullstack/pull/5126) [`cdd1232`](https://github.com/Urigo/accounter-fullstack/commit/cdd12320674486169b7b8fd6cda4a63a8cd2df6a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: `getDepositsTaxCollection` fetches Poalim's deposits tax-collection report
+  (interest realized per deposit event and the tax on it), authenticated from the logged-in page like
+  the other Poalim calls. scraper-app gets a per-source "Fetch deposits tax events" switch, uploads the
+  rows through `uploadPoalimDepositTaxEvents` (skipping today's still-open events), and shows a
+  "Deposit tax" cell per account in the task row.
+
+- [#5521](https://github.com/Urigo/accounter-fullstack/pull/5521) [`af13e61`](https://github.com/Urigo/accounter-fullstack/commit/af13e61944d6cfadb37ca12a1742aa2b1dbc1dae) Thanks [@Urigo](https://github.com/Urigo)! - Isracard and Amex accept statements of any year. The schema only allowed 2010–2026, so the January
+  2027 statement, which lists December's purchases, failed validation. scraper-app now reports a month
+  that fails validation or comes back empty as a month error, instead of skipping it without a word.
+
+- [#5340](https://github.com/Urigo/accounter-fullstack/pull/5340) [`d79d844`](https://github.com/Urigo/accounter-fullstack/commit/d79d844fb066e62f9a78a2c70f71a2520e74844c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Leumi sign-in gives the sign-in page a moment (at most 3 seconds) to finish loading before it types
+  the credentials, reads each field back and retypes it when keystrokes were lost, and does not
+  submit a form whose fields differ from the credentials. The bank's "שהוקלדו שגויים" wording of a
+  rejected sign-in is now reported as invalid credentials instead of timing out.
+  
+  Leumi responses the bank changed are accepted again: shekel transactions may carry an
+  `OutputType_XlFile` key, and an account with no cards gets `null` card lists and no `PilotFlag`
+  (the card lists are now typed nullable).
+  
+  Leumi uploads check that every account and card is set up for the business before storing
+  anything, and refuse with `ACCOUNT_NOT_SET_UP` naming the missing ones, instead of the insert
+  trigger's "a database trigger or function rejected the data". scraper-app no longer keeps the
+  failed GraphQL request on an upload error, so logging the error does not write the uploaded
+  transactions to its log.
+
+- [#5337](https://github.com/Urigo/accounter-fullstack/pull/5337) [`ad16307`](https://github.com/Urigo/accounter-fullstack/commit/ad1630772259c5dc2f1b000cd3bd1e56a9566a47) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Export the Leumi scraper's runtime values from the package root: `LeumiLoginError`,
+  `LeumiRequestError`, `mapLeumiCurrencyLabel` and `parseLeumiAmount`. Until now the root only
+  re-exported Leumi types, so a caller could not check `instanceof LeumiLoginError`, and the scraper
+  app kept its own copy of the amount parser. It now uses `parseLeumiAmount`.
+
+- [#5359](https://github.com/Urigo/accounter-fullstack/pull/5359) [`7f50b6d`](https://github.com/Urigo/accounter-fullstack/commit/7f50b6d26955383f3745cf76c0754d42f62936c7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Otsar Hahayal scraper now follows the `headless` and `userAgent` settings passed to `init()`,
+  like the other scrapers do; the user agent is applied to its browser context. Callers of `init()`
+  that don't set `headless` on `otsarHahayal` now get a headless browser by default instead of a
+  visible one. Set `headless` on `init()`: the `headless` option on `otsarHahayal` is deprecated. If
+  startup or login fails, `otsarHahayal` now closes its context and clears its 5-minute timer. The
+  scraper app no longer repeats `headless` in the Otsar Hahayal options, and closes the browser when
+  Otsar Hahayal login fails.
+
+- [#5522](https://github.com/Urigo/accounter-fullstack/pull/5522) [`c46ae47`](https://github.com/Urigo/accounter-fullstack/commit/c46ae47e7846a9db6eb6aa5639a2b6bdb63619e2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Otsar Hahayal credit cards: the scrape now also reads the billing month after the end of the date
+  range. The bank files a deal under the month it is debited in, so deals made since the last debit
+  (for example, one made on 1 December and debited on 2 January) were never fetched.
+
+- [#5345](https://github.com/Urigo/accounter-fullstack/pull/5345) [`5ebf618`](https://github.com/Urigo/accounter-fullstack/commit/5ebf618dbd2e8a621a6ccfd7a398579064daed26) Thanks [@Urigo](https://github.com/Urigo)! - Payoneer as a scraper-app source. `modern-poalim-scraper` gets a Playwright `payoneer()` scraper
+  that signs in to the Payoneer web app in a visible browser (the email and password are filled in;
+  the person enters the verification code), takes the credential the app's own API calls carry, and
+  reads the activity list, each item's details and the app's description texts from that API.
+  scraper-app adds a Payoneer source (Config → Credentials), discovers the Payoneer account for
+  approval, and uploads completed activity through `uploadPayoneerTransactions`. The root
+  `yarn payoneer:import` script and its codegen and CI wiring are removed.
+
+- [#5478](https://github.com/Urigo/accounter-fullstack/pull/5478) [`99ed948`](https://github.com/Urigo/accounter-fullstack/commit/99ed9488372a2e988aec33564c5d20a99bd26f08) Thanks [@Urigo](https://github.com/Urigo)! - The Poalim foreign currency statement is requested for at most the last 12 months. The bank serves
+  nothing older, and a request that reached further back came back empty for every currency, so any
+  scrape longer than 12 months (including the default "last 12 months", which asks for 13 calendar
+  months) read no foreign currency transactions at all. A longer run now says which part was not read.
+
+- [#4687](https://github.com/Urigo/accounter-fullstack/pull/4687) [`36a4755`](https://github.com/Urigo/accounter-fullstack/commit/36a47555bc9264bd2ff27e345b531810d9ad3aee) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim securities transactions with the `איחוד/הפחתת הון` (consolidation / capital reduction)
+  payment type no longer fail schema validation. The value is accepted by the scraper schemas and
+  exposed in GraphQL as the new `SecurityPaymentType.CONSOLIDATION_OR_CAPITAL_REDUCTION` member.
+
+- [#5080](https://github.com/Urigo/accounter-fullstack/pull/5080) [`9b6095e`](https://github.com/Urigo/accounter-fullstack/commit/9b6095e7856da6401bb9df333e4a055ea052eee5) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Store the document type code of Poalim SWIFT transfers. Poalim now sends an integer
+  `documentTypeCode` on every SWIFT item instead of `null`, which failed the scraper's schema
+  validation and stopped the Poalim scrape. The scraper now requires the field, the scraper app sends
+  it as `PoalimSwiftTransactionInput.documentTypeCode`, and the server stores it in the new
+  `poalim_swift_account_transactions.document_type_code` column. A code that differs from the stored
+  one is reported as a changed field. Deploy the server before the scraper app: an older server
+  rejects the new input field.
+
+- [#5436](https://github.com/Urigo/accounter-fullstack/pull/5436) [`62c7e7f`](https://github.com/Urigo/accounter-fullstack/commit/62c7e7fd83b1a55f8c5d57c7875b515d06f9457e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim securities scrapes accept TASE-listed holdings: 6-digit security numbers, the "מניות" and
+  "תעודות סל מניתיות" groups, non-tradable securities, full fund names over 30 characters, and the
+  catch-all "אחר" transaction type, which the API exposes as `SecurityTransactionType.OTHER`.
+
+- [#5399](https://github.com/Urigo/accounter-fullstack/pull/5399) [`e761c4e`](https://github.com/Urigo/accounter-fullstack/commit/e761c4e3ba4bee1092aa2e34194e4c600012ce5b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Rename the `dev:server` script to `scraper:dev`, matching `client:dev` and `server:dev`, so the app
+  starts from the repo root with `yarn scraper:dev`.
+
+- [#5407](https://github.com/Urigo/accounter-fullstack/pull/5407) [`f88aa36`](https://github.com/Urigo/accounter-fullstack/commit/f88aa36c50e365718e59f22a7224b55f4c391835) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `dev:server` now builds the UI before it starts and rebuilds it on every change. It used to serve
+  whatever `dist/ui` the last full build left, so after switching branches or changing the UI the page
+  could show an old UI.
+
+- [#5475](https://github.com/Urigo/accounter-fullstack/pull/5475) [`397cfe9`](https://github.com/Urigo/accounter-fullstack/commit/397cfe974d989750802033c40b75197bc8917e69) Thanks [@Urigo](https://github.com/Urigo)! - A Poalim account with no foreign transfer orders now shows its Transfers step as done (0 new)
+  instead of spinning after the run has finished. The warnings of a run are also listed in full
+  under the accounts table, still visible when it is collapsed, instead of only in the ⚠ tooltip.
+
+- [#4989](https://github.com/Urigo/accounter-fullstack/pull/4989) [`e12aef5`](https://github.com/Urigo/accounter-fullstack/commit/e12aef5f274c5d86725f88006c6dc35961a70f7a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - README: documents every environment variable the app reads (`PORT`, plus `DEBUG` (`pw:api` /
+  `pw:protocol`) for Playwright), notes that the app loads no `.env` file and that no secret belongs
+  in a `VITE_` variable, and fixes the workspace name in the commands (`@accounter/scraper-app`), the
+  production run path (`dist/server/index.js`) and the required Node.js version.
+
+- [#5478](https://github.com/Urigo/accounter-fullstack/pull/5478) [`99ed948`](https://github.com/Urigo/accounter-fullstack/commit/99ed9488372a2e988aec33564c5d20a99bd26f08) Thanks [@Urigo](https://github.com/Urigo)! - The Poalim scrape logs how many foreign currency transactions the bank returned for each account and
+  currency, and shows a warning on the account when the statement came back empty or missing, instead
+  of reporting it as nothing to upload.
+
+- [#4756](https://github.com/Urigo/accounter-fullstack/pull/4756) [`a6feedd`](https://github.com/Urigo/accounter-fullstack/commit/a6feeddb2a945af472fe9c56a9bd3ae8516fc11f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Round the scraped JPY exchange rate (converted from BOI's per-100-units quote) to the DB column's
+  6-decimal precision, so floating-point noise (e.g. `0.018734999999999998`) no longer shows up as
+  changed currency-rate rows.
+
+- [#5365](https://github.com/Urigo/accounter-fullstack/pull/5365) [`679e416`](https://github.com/Urigo/accounter-fullstack/commit/679e416b43afa8c1ffca62011deb71e70bc7b204) Thanks [@Urigo](https://github.com/Urigo)! - The Payoneer source's browser profile folder must now be a full path (`~/` is expanded) outside
+  the app's own code checkout. A path without its leading `/` used to be created inside the folder
+  the app runs from, putting the unencrypted Payoneer session inside the git working tree. The run
+  refuses such a folder saved earlier, emptying the field now clears it, and the Config screen shows
+  the server's reason when it refuses a source.
+
+- [#5560](https://github.com/Urigo/accounter-fullstack/pull/5560) [`156c32b`](https://github.com/Urigo/accounter-fullstack/commit/156c32bceb5ddd30d41522e162babd8a408c7e6d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim: securities info and securities transactions no longer fail the scrape. A securities info
+  response whose shape changed in a field the upload does not use still uploads, and the account's
+  securities info step shows a warning listing every change the scraper detected. A response with no
+  usable data, a securities transactions response that failed validation, and a fetch that throws (a
+  network failure, a mytrade session that would not start) are skipped with a warning saying what
+  was not uploaded; the step ends with nothing inserted, and the account's bank transactions and
+  other data upload as usual. The securities transactions step also ends when the range had no
+  executions. Only a browser that is gone (closed, or its page or context closed) still fails the
+  scrape, as it would fail every later step anyway.
+
+- [#5400](https://github.com/Urigo/accounter-fullstack/pull/5400) [`5f6f2ad`](https://github.com/Urigo/accounter-fullstack/commit/5f6f2ad616ba9c7900ca75ee094c4c5148811fe8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Accounts ignored in the Accounts tab are skipped for every source. Before, only Otsar HaHayal, Leumi
+  and Payoneer skipped them: Poalim read and uploaded an ignored account anyway (so an ignored
+  account whose data failed validation failed the run), and Isracard, Amex, Cal, Max and Discount
+  uploaded its transactions. Poalim now doesn't read an ignored account at all; the card sources,
+  which read every card in one call, drop an ignored card's transactions before uploading.
+
+- [#5520](https://github.com/Urigo/accounter-fullstack/pull/5520) [`5ccb40d`](https://github.com/Urigo/accounter-fullstack/commit/5ccb40d67e4cb6e2ccd5cb68615276b7809791bd) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Scraper fixes for Isracard, Amex, Poalim, Leumi and Max:
+  
+  - Isracard and Amex: tests pin that no month is left on "Fetching" in the UI (the fix itself
+    shipped separately).
+  - Poalim securities transactions: the new optional `ValidityDate` field on executions is accepted
+    (it is validated but not stored), so it no longer fails the whole Poalim scrape.
+  - Poalim: when the mytrade app does not issue its session request in time, the call is retried once
+    in a fresh tab; the final error says where the tab ended up.
+  - Leumi: the sign-in page's new cookie-consent banner is closed whenever its overlay blocks a click.
+  - Max: the login menu is opened with `element.click()` again, as before the move to Playwright, so
+    a homepage element lying over its links no longer takes the click. When the site's bot protection
+    blocks the login (its CAPTCHA, or the site's error page on the way to it), the error says so
+    instead of reporting a timeout. With a visible browser, a CAPTCHA on the welcome page is left for
+    a person to solve (up to 5 minutes) and the login then carries on. `init()` passes its `headless`
+    setting to the Max scraper through a new optional `MaxOptions.headless`.
+
+- [#5410](https://github.com/Urigo/accounter-fullstack/pull/5410) [`0104078`](https://github.com/Urigo/accounter-fullstack/commit/0104078e6727781a69415c26a8b206f7e8c6b910) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fixes found reviewing the accounts set-up work:
+  
+  - Opening an older vault no longer re-enables an account its source's "ignored" list excluded. An
+    ignored list now wins over an account the Accounts tab had accepted, as the old filter dropped it
+    either way. A Poalim account or branch the list ignored, but that the Accounts tab doesn't know
+    yet, stays ignored: it takes that status when Poalim first lists the account. Isracard and Amex
+    list entries that aren't four digits, which could never match a card, are dropped.
+  - Closing the app's window mid-run no longer leaves a later task paused for 15 minutes (and new
+    runs refused as "already in progress"): a task that reaches the accounts check after the window
+    is gone ends at once.
+  - An Isracard or Amex month with a card index that has no card number uploads again, as before:
+    that index is dropped instead of failing the month.
+  - A Cal card ignored in the Accounts tab is no longer signed in to and read.
+  - A Leumi run that uploads some accounts and is refused for others counts what it uploaded in the
+    run's totals and history.
+  - An account refused at two branches is listed twice, once per branch.
+  - Leumi cards, Otsar HaHayal foreign sub-accounts and cards, and Payoneer show a skipped account as
+    ignored on the task row.
+  - An Accounter web app address with a query or fragment keeps its sub-path in links, and typing the
+    saved address back in clears an earlier error.
+- Updated dependencies [[`9c833a1`](https://github.com/Urigo/accounter-fullstack/commit/9c833a1af7a27d9aa0677e8db3648f061ea98439), [`a4121e9`](https://github.com/Urigo/accounter-fullstack/commit/a4121e9614f49dfe7a023f1f65d9e6a13dc0ecac), [`0cec65f`](https://github.com/Urigo/accounter-fullstack/commit/0cec65f89583a24fd86ff49c884b555a51e6866a), [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d), [`8a9c5be`](https://github.com/Urigo/accounter-fullstack/commit/8a9c5be6042af604d8ca8058aa1a0b0965579cfc), [`35a00dd`](https://github.com/Urigo/accounter-fullstack/commit/35a00dd2b79ef43c684be0dcb74fb8a80b88320e), [`6a5f5b6`](https://github.com/Urigo/accounter-fullstack/commit/6a5f5b68ac675498cc3164ffc960d20c5524623c), [`d4f979f`](https://github.com/Urigo/accounter-fullstack/commit/d4f979ff3ea72e7508db7801d3e74d9dccb6bbf9), [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2), [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b), [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf), [`793503f`](https://github.com/Urigo/accounter-fullstack/commit/793503fb68471a79873c86f572509f783230935f), [`5e77e66`](https://github.com/Urigo/accounter-fullstack/commit/5e77e66344233868d7db934346ef4f91bd67197b), [`9d897fe`](https://github.com/Urigo/accounter-fullstack/commit/9d897feca750ae4c9d3a44ea065a7fe38a977b0d), [`f905c6c`](https://github.com/Urigo/accounter-fullstack/commit/f905c6c51511a7092a5d1cc1ee42bcf1a9ba6673), [`3c5bd29`](https://github.com/Urigo/accounter-fullstack/commit/3c5bd29c2e306f5b6da18056c5894fb669a70b2e), [`d215099`](https://github.com/Urigo/accounter-fullstack/commit/d215099354861e9f98ffafa704379a36508690d5), [`602e4af`](https://github.com/Urigo/accounter-fullstack/commit/602e4af6640dad5ff0d2e56ab7e38669db440cb8), [`eae42de`](https://github.com/Urigo/accounter-fullstack/commit/eae42de930fa83503321b4249e3de71e9ef7824f), [`bc48bf2`](https://github.com/Urigo/accounter-fullstack/commit/bc48bf2c96e304e545707525904f17a0673785d0), [`754a9aa`](https://github.com/Urigo/accounter-fullstack/commit/754a9aa5d61aa6c280cbb69c1ec4828cab55e5f9), [`cdd1232`](https://github.com/Urigo/accounter-fullstack/commit/cdd12320674486169b7b8fd6cda4a63a8cd2df6a), [`754a9aa`](https://github.com/Urigo/accounter-fullstack/commit/754a9aa5d61aa6c280cbb69c1ec4828cab55e5f9), [`280ab9f`](https://github.com/Urigo/accounter-fullstack/commit/280ab9fecb0af61edb12d92a54b4d52a59f06faf), [`af13e61`](https://github.com/Urigo/accounter-fullstack/commit/af13e61944d6cfadb37ca12a1742aa2b1dbc1dae), [`62c7e7f`](https://github.com/Urigo/accounter-fullstack/commit/62c7e7fd83b1a55f8c5d57c7875b515d06f9457e), [`d79d844`](https://github.com/Urigo/accounter-fullstack/commit/d79d844fb066e62f9a78a2c70f71a2520e74844c), [`1c4cf9f`](https://github.com/Urigo/accounter-fullstack/commit/1c4cf9f52f0a0974e251020b6ef93051e02317b1), [`ad16307`](https://github.com/Urigo/accounter-fullstack/commit/ad1630772259c5dc2f1b000cd3bd1e56a9566a47), [`712bfd3`](https://github.com/Urigo/accounter-fullstack/commit/712bfd39bf0910b7e28c29e64e1c14ea6055ada8), [`7f50b6d`](https://github.com/Urigo/accounter-fullstack/commit/7f50b6d26955383f3745cf76c0754d42f62936c7), [`5ebf618`](https://github.com/Urigo/accounter-fullstack/commit/5ebf618dbd2e8a621a6ccfd7a398579064daed26), [`77fa58b`](https://github.com/Urigo/accounter-fullstack/commit/77fa58b9c02b8f5af8cc8dfe88a2a76c55777cf3), [`65e5393`](https://github.com/Urigo/accounter-fullstack/commit/65e5393728d8e9d838fc9b2e87b18c0d20953e66), [`b9bcea7`](https://github.com/Urigo/accounter-fullstack/commit/b9bcea7769337d66b3f141b5eb714e517e3fae82), [`587ff43`](https://github.com/Urigo/accounter-fullstack/commit/587ff4387a6a964235c14b1779b3126821d992cc), [`40f7c5e`](https://github.com/Urigo/accounter-fullstack/commit/40f7c5e30c0b510e95652c60d3a7e78c461f2524), [`2a7724b`](https://github.com/Urigo/accounter-fullstack/commit/2a7724b454619ceaca4bfa0aa0e7882d4ef70e9f), [`4cbb532`](https://github.com/Urigo/accounter-fullstack/commit/4cbb532744910df4e565784d95b57a6bdc4b865b), [`5a01eeb`](https://github.com/Urigo/accounter-fullstack/commit/5a01eeb8930b2f992621683f0d1c3d40eb843bfd), [`0c27685`](https://github.com/Urigo/accounter-fullstack/commit/0c27685c5ca860c4da8636f46a721ccbf66f711f), [`99ed948`](https://github.com/Urigo/accounter-fullstack/commit/99ed9488372a2e988aec33564c5d20a99bd26f08), [`8a3e8b5`](https://github.com/Urigo/accounter-fullstack/commit/8a3e8b555bc5a265c7619cbb97dd00d5c698a3e6), [`825a129`](https://github.com/Urigo/accounter-fullstack/commit/825a129469a1c9aeccb4d8c45cd16013560e0fd2), [`3a972cd`](https://github.com/Urigo/accounter-fullstack/commit/3a972cd11b605b85ad49e2774305bcebf7725fed), [`36a4755`](https://github.com/Urigo/accounter-fullstack/commit/36a47555bc9264bd2ff27e345b531810d9ad3aee), [`9c6f15b`](https://github.com/Urigo/accounter-fullstack/commit/9c6f15be3362236901c45915d7bb0706aa22cdff), [`156c32b`](https://github.com/Urigo/accounter-fullstack/commit/156c32bceb5ddd30d41522e162babd8a408c7e6d), [`383451a`](https://github.com/Urigo/accounter-fullstack/commit/383451a05d91720b914a1f826b3c88f051b776d8), [`9b6095e`](https://github.com/Urigo/accounter-fullstack/commit/9b6095e7856da6401bb9df333e4a055ea052eee5), [`62c7e7f`](https://github.com/Urigo/accounter-fullstack/commit/62c7e7fd83b1a55f8c5d57c7875b515d06f9457e), [`79fc048`](https://github.com/Urigo/accounter-fullstack/commit/79fc0480cafeddbd9a0e7dd6d2f3e9611fabdc23), [`8311238`](https://github.com/Urigo/accounter-fullstack/commit/831123843b0f80691702e29390f8bfd664e069db), [`5ccb40d`](https://github.com/Urigo/accounter-fullstack/commit/5ccb40d67e4cb6e2ccd5cb68615276b7809791bd)]:
+  - @accounter/modern-poalim-scraper@0.12.0
+
 ## 0.0.3
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@accounter/israeli-payroll-forms",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Israeli payroll forms from structured data: Forms 101, 106 and 102 and payslips as PDFs, the Form 126 annual file, the pension uniform employer interface (ממשק מעסיקים) XML and a Bituach Leumi monthly per-employee sheet.",
   "repository": {

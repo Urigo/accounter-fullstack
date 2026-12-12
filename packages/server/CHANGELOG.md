@@ -1,5 +1,2453 @@
 # @accounter/server
 
+## 0.3.0
+
+### Minor Changes
+
+- [#5230](https://github.com/Urigo/accounter-fullstack/pull/5230) [`37a0ce6`](https://github.com/Urigo/accounter-fullstack/commit/37a0ce6815f5f95d5b588368397a81a7120e3a75) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Admin business settings gain a "Tax Authority Representation" section: the tax assessing office
+  (משרד פקיד השומה), the representative's name and the CPA licence no. (מ.ר.). Omitting a field on
+  update keeps it and an empty value clears it; these details feed the upcoming form 1342
+  depreciation printout.
+
+- [#5465](https://github.com/Urigo/accounter-fullstack/pull/5465) [`65ee95a`](https://github.com/Urigo/accounter-fullstack/commit/65ee95a9d402e5b4cd66b224483d96ab3c680fb4) Thanks [@Urigo](https://github.com/Urigo)! - The GraphQL API is now the API agents use, with its safety in schema execution:
+  
+  - **Schema search** at `GET|POST /graphql/schema`: plain-language intents or names in, a valid SDL
+    slice of the schema under a character budget out, with ready-made operations and notes from a
+    reviewed catalog (`src/agent/`). Lexical (BM25), in-process, deterministic.
+  - **`@agent` on mutations.** A request that carries `X-Agent-Client` may only call mutations marked
+    `@agent`. `@agent(destructive: true)` is answered with a preview and a signed confirmation token
+    instead of the change; `@agent(external: true)` cannot be dry-run.
+  - **`@dryRun` and `@atomic`** on a mutation operation, for every caller: run the whole operation in
+    one transaction and roll it back, or commit it only if every field succeeded.
+  - **Operation limits** (depth, aliases, root fields, total fields) for every caller, configurable
+    with `GRAPHQL_MAX_DEPTH`, `GRAPHQL_MAX_ALIASES`, `GRAPHQL_MAX_ROOT_FIELDS` and `GRAPHQL_MAX_FIELDS`.
+  - **`submitAgentFeedback`** (new `agent` module and `agent_feedback` table): agents report what the
+    API lacked or got wrong. Members of the business read it (`agentFeedback`, closed to requests that
+    declare an agent client) and super admins triage it.
+  - An agent is refused a move (`updateTransaction`, `updateTransactions`, `updateDocument`,
+    `updateMiscExpense`) that would leave the former charge empty, because an emptied charge is
+    deleted: it is sent to `mergeCharges`, which asks for a confirmation. Other callers are unchanged.
+  - `lockLedgerRecords` now fails with an error where it used to return `false`.
+  - `TenantAwareDBClient` refuses a write or a nested transaction that arrives after its transaction
+    ended (`TRANSACTION_ENDED`), and no longer reports a commit when the connection was lost before it
+    (`TRANSACTION_NOT_COMMITTED`).
+  - Descriptions across the schema were rewritten to say what a field holds and what a filter tests.
+    `ChargeFilter.unbalanced` and `ChargeFilter.businessTrip`, which the server already ignored, are
+    now marked `@deprecated`.
+  
+  The design is in `docs/agent-api/README.md`.
+
+- [#5017](https://github.com/Urigo/accounter-fullstack/pull/5017) [`34cf913`](https://github.com/Urigo/accounter-fullstack/commit/34cf913590141a38a36addc1b74a8205a5ace3e3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit step 09 now locks a final template per report — one for the Balance Sheet and one for
+  Profit and Loss — and completes once both are locked (`setAnnualAuditStep09Status` takes an
+  optional `reportType`; omitted locks the template for both). Step 05 opens each report with last
+  year's final template for it. Years locked with a single template keep using it for both reports.
+
+- [#5018](https://github.com/Urigo/accounter-fullstack/pull/5018) [`dfaf0db`](https://github.com/Urigo/accounter-fullstack/commit/dfaf0db78d3b53b7d65b8f3a644df1d39038415e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit: new `setAnnualAuditWorkingTemplate` mutation stores this year's working Balance Sheet
+  and Profit and Loss templates on the step 05 status row (per report, or both when `reportType` is
+  omitted; `null` clears). Renaming a dynamic report template follows it there, and deleting one
+  removes it.
+
+- [#5217](https://github.com/Urigo/accounter-fullstack/pull/5217) [`a2cbe69`](https://github.com/Urigo/accounter-fullstack/commit/a2cbe6912089725ece1d134fb25ce9b0016055bf) Thanks [@Urigo](https://github.com/Urigo)! - - **Server**: new `updateChargesFields(updates: [ChargeFieldsUpdateInput!]!)` mutation that sets
+    each listed charge's own `userDescription` and/or `type` in one statement (up to 500 charges).
+    The list is validated as a whole before anything is written; a type change degrades accountant
+    approval, a description change does not.
+  - **MCP**: new write tool `accounter_update_charges` over it, taking up to 50
+    `{ chargeId, userDescription?, type? }` entries per call, so a categorisation pass no longer
+    needs one `accounter_update_charge` call per charge.
+
+- [#5509](https://github.com/Urigo/accounter-fullstack/pull/5509) [`96504b3`](https://github.com/Urigo/accounter-fullstack/commit/96504b3aa3713f3f240b88a043cfe687814ad7b6) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Sync Bank of Israel exchange rates on the server. `ExchangeRatesSyncProvider` fetches BOI's
+  representative rates (USD, EUR, GBP, CAD, JPY, AUD, SEK; edge.boi.gov.il, CSV) into the global
+  `exchange_rates` table: a run at startup (a backfill from 2010 on an empty table, otherwise from a
+  week before the latest stored date) and a daily run at 22:30 UTC, right after midnight in Israel.
+  Disable it with `EXCHANGE_RATES_SYNC_ENABLED=0`. Today's rate is never stored. Existing rows only
+  get missing currencies filled; a stored rate that differs from BOI's is kept and logged. An advisory
+  lock keeps concurrent instances from writing at once. The super-admin `syncExchangeRates(full)`
+  mutation runs it on demand; `full: true` re-fetches from 2010 to fill gaps left by manual scrapes.
+  
+  Synced rates are visible at once: `FiatExchangeProvider` is now Operation-scoped instead of keeping
+  a 24-hour cache. `uploadCurrencyRates` is deprecated.
+
+- [#4651](https://github.com/Urigo/accounter-fullstack/pull/4651) [`9a73cc9`](https://github.com/Urigo/accounter-fullstack/commit/9a73cc9e4477e3e747481e9a59bd1acce49c9260) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Filter the businesses directory server-side. `allBusinesses` takes a new `filters: BusinessFilter`
+  input, applied in SQL before the count and the page slice:
+  
+  - `name`: case-insensitive substring of the name or Hebrew name
+  - `taxCategoryIds` / `withoutTaxCategory` and `sortCodes` / `withoutSortCode`: a list match OR-ed
+    with a "has none" match, to find uncategorized businesses
+  - `countries` (the table's Locality), `isClient`, `isActive` and `isAdmin`
+  
+  `filters.name` and `filters.isClient` replace the top-level `name` and `isClient` arguments.
+  
+  The businesses page replaces its inline filter bar with a name search in the toolbar and a Filters
+  dialog (tax category, sort code and country multi-selects, Any / Yes / No for client, active and
+  admin, and "Unused only"). The applied filter is persisted in the `businessesFilters` URL parameter,
+  so filtered views can be linked to, reloaded, and walked with back / forward. A business selected
+  under one filter stays selected when a later filter hides it.
+
+- [#4727](https://github.com/Urigo/accounter-fullstack/pull/4727) [`adc7f2c`](https://github.com/Urigo/accounter-fullstack/commit/adc7f2c0bd38b9de2fbab70f51d5e0a5e529c474) Thanks [@gilgardosh](https://github.com/gilgardosh)! - **Breaking API change:** remove the deprecated `name` and `isClient` arguments from
+  `Query.allBusinesses`. Pass them as `filters.name` and `filters.isClient` instead. The client and
+  the MCP server already do.
+
+- [#5381](https://github.com/Urigo/accounter-fullstack/pull/5381) [`1b03466`](https://github.com/Urigo/accounter-fullstack/commit/1b034661e44f90b340eedd952697e969ea7d5973) Thanks [@Urigo](https://github.com/Urigo)! - All Charges can filter by missing info. `ChargeFilter.missingInfo` takes `MissingChargeInfo` reasons
+  and keeps the charges missing any of them, computed in SQL by the same rules as `validationData`, so
+  the filter works with paging and every other filter. The filter dialog's completeness section has a
+  "Missing info" toggle per reason, with a chip for each selected one.
+
+- [#4189](https://github.com/Urigo/accounter-fullstack/pull/4189) [`1741f93`](https://github.com/Urigo/accounter-fullstack/commit/1741f9341af8d3f2b1bc352f72cc1358836d7d3e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Let a user accept an invitation waiting for their verified email without the invitation link.
+  
+  Signing in before opening the invitation link was a dead end. Invitation tokens are stored hashed, so
+  a listed invitation cannot be turned back into its link, and nothing sends the link: an operator
+  passes it on by hand. A user who lost it had to ask for a new invitation.
+  
+  Server: `viewer.pendingInvitations` lists the unaccepted, unexpired invitations addressed to the
+  caller's verified email, and a new `claimInvitation(invitationId)` mutation accepts one. Where
+  `acceptInvitation` treats possession of the token as the proof, here the verified email is the only
+  proof: an unverified address is never listed or matched. Missing, expired, already-accepted and
+  wrong-recipient invitations all report the same error, which names no address, so the mutation
+  cannot be used to probe for invitation ids. The verified email comes from the access token when it
+  marks it verified, and otherwise from the Auth0 profile, as for `acceptInvitation`; `viewer` now
+  reads the profile for an unverified token email too, not only for a missing one. Both acceptance
+  paths share one tail (user linking, Auth0 placeholder cleanup, audit log), so they cannot drift
+  apart.
+  
+  Client: `/welcome` lists the waiting invitations with one-click accept and returns to the app once
+  one is accepted. An invitee whose email is not verified is still sent to their invitation link.
+
+- [#4773](https://github.com/Urigo/accounter-fullstack/pull/4773) [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `CloudinaryProvider` returns the uploaded file's `publicId` and `resourceType`, and can delete an
+  upload (`deleteUpload`) — for removing files whose document was never saved.
+
+- [#4784](https://github.com/Urigo/accounter-fullstack/pull/4784) [`c379561`](https://github.com/Urigo/accounter-fullstack/commit/c379561135a9345010136581da4d0774b9cde634) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Track the Israeli consumer price index (CPI) in the database. A new `price-indexes` module syncs CBS
+  price indexes (api.cbs.gov.il) into the global `price_index_values` / `price_index_bases` tables: a
+  full backfill at startup on an empty table and a daily incremental run at 17:00 UTC (disable with
+  `PRICE_INDEX_SYNC_ENABLED=0`). `PriceIndexesProvider` resolves the "known" index (Income Tax
+  Ordinance s.88) or the index for a month and links amounts between any two dates across base
+  changes, matching the official CBS calculator. New GraphQL: `priceIndexValues`, `priceIndexLinkage`
+  and the super-admin `syncPriceIndexes` mutation.
+
+- [#4999](https://github.com/Urigo/accounter-fullstack/pull/4999) [`7df3f6e`](https://github.com/Urigo/accounter-fullstack/commit/7df3f6e7cba0282711f13f291e6488b14b1957fb) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `runCronJobs` now pulls Deel documents as its last step (`FETCH_DEEL_DOCUMENTS`), streaming a
+  `DeelChargeSynced` event for each charge that got Deel invoices. A business without Deel
+  credentials gets the new `NOT_CONFIGURED` step state instead of a failure, and running the step
+  last means a Deel error never blocks the other automations. A failed step's error now includes its
+  underlying cause when that cause is meant for users; database and validation errors stay in the
+  server logs.
+
+- [#5434](https://github.com/Urigo/accounter-fullstack/pull/5434) [`b77bca8`](https://github.com/Urigo/accounter-fullstack/commit/b77bca83ff25b77f5bb8c8c96118adc37f313baf) Thanks [@Urigo](https://github.com/Urigo)! - Deel sync: book prepaid credits and Deel-granted credits as misc expenses.
+  
+  - Provider integrations can set the tax categories their document sync books to: new nullable
+    `provider_credentials.prepaid_credits_tax_category_id` and `fees_tax_category_id` columns,
+    exposed on `providerCredentials` and set with the new `setProviderTaxCategories` mutation (`null`
+    clears a category, an omitted one is kept). A category must belong to the workspace. Both start
+    empty, and nothing is booked while a category is unset. The Deel card in the integration settings
+    shows them and sets them in a new "Bookkeeping accounts" dialog.
+  - A new prepaid credits purchase (a Deel invoice whose breakdown contract type is
+    `prepaid_billing`, recorded as an `OTHER` document) books its total from the Deel business to the
+    prepaid credits category, dated on the tenant's day of the payment. Only a paid invoice, paid in
+    its own currency, is booked.
+  - A credits purchase an earlier sync recorded before it was paid has an `INVOICE` document, made
+    before the payment breakdown told it apart. When its payment is recorded and the document is
+    still an `INVOICE`, the document becomes an `OTHER` document and the purchase is booked, in the
+    same transaction. With nothing to book (the prepaid credits category unset, or Deel's data does
+    not allow it), the document stays an `INVOICE`, so the purchase does not leave the books. A
+    document of any other type was changed by hand and is left as it is, with nothing booked.
+  - On the charge of a new payment receipt, the prepaid credits it used
+    (`prepaid_billing_credits_used`) are booked from the prepaid credits category to the Deel
+    business, and the Deel-granted credits it used (`deel_granted_credits_used`) from the fees
+    category to the Deel business, in the payment currency. Prepaid credits held in another currency
+    than the payment's are not booked.
+  - Entries are written in the same transaction as the invoice or charge they belong to, and only for
+    what the sync records for the first time or, for a credits purchase, records the payment of:
+    charges recorded by an earlier sync are not back-filled. An entry the charge already holds (same
+    sides, amount and description) is not booked again.
+  - What the categories ask for but cannot be booked from Deel's data, and a credits purchase kept as
+    an invoice or whose document was changed by hand, is listed in the Deel step of the manual
+    automations run, which then completes with errors, for a person to book by hand.
+  - Deposits and credit notes stay manual. Deel's payment breakdowns have no contract type for
+    deposits, and the billing type on invoices is not in Deel's docs; only the line item types of a
+    single invoice (`GET /invoices/{id}`) name deposits, and the sync does not read them. The sync
+    also does not read which invoice a credit note credits, nor where its refund went, although Deel's
+    credit documents name the invoice they credit and a refund statement names where the refund went.
+
+- [#5432](https://github.com/Urigo/accounter-fullstack/pull/5432) [`4e92805`](https://github.com/Urigo/accounter-fullstack/commit/4e92805437b677697bbc9e8c1b32b5e3ca2e6536) Thanks [@Urigo](https://github.com/Urigo)! - The manual automations have a new last step, `MERGE_DEEL_PAYMENT_CHARGES`: it merges the charge of
+  the bank transfer that paid a Deel receipt into the charge the Deel sync filed the receipt in, which
+  had to be done by hand. A transfer matches a receipt when it is an outgoing bank-account transaction
+  to the Deel business (or one the transaction suggestions would give the Deel business), alone in a
+  charge with no documents, in the receipt's currency, for the receipt's total to the cent, dated up
+  to 7 days before or after the day the receipt was paid (a wire usually leaves the bank before Deel
+  marks the receipt paid). Only one-to-one matches are merged; a receipt with more than one candidate
+  transfer, or a transfer that fits more than one receipt, is listed in the step's errors for a
+  person to merge. Each merge and the accountant-approval re-flagging of the receipt's charge run in
+  one transaction. The Manual Automations screen shows the merges in a card of their own.
+
+- [#4762](https://github.com/Urigo/accounter-fullstack/pull/4762) [`485cd32`](https://github.com/Urigo/accounter-fullstack/commit/485cd32625c0758b1849f8a2f59a3e3074d5922b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Charges left empty (no transactions, documents or misc expenses) after their records move to
+  another charge or are deleted are now deleted, instead of lingering as ghost charges. This applies
+  to `updateTransaction`, `updateTransactions`, `updateDocument`, `deleteDocument`,
+  `updateMiscExpense`, `deleteMiscExpense` and the Deel documents fetch, through a shared
+  `deleteChargesIfEmpty` helper. Moving onto an existing charge is now covered too (previously only
+  unlinking was), as is unlinking several transactions of the same charge. Updates that do not change
+  the charge skip the check.
+  
+  `UpdatedTransactionsSuccessfulResult` gains `deletedChargeIds: [UUID!]!`, and
+  `UpdateDocumentSuccessfulResult.deletedChargeId` is now also set when a document moves onto an
+  existing charge, so clients can drop the deleted charges' rows instead of refetching them.
+
+- [#4674](https://github.com/Urigo/accounter-fullstack/pull/4674) [`a62a8b7`](https://github.com/Urigo/accounter-fullstack/commit/a62a8b73b4035d69210f310980466eb570a34f78) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Deprecate `user_context.foreign_securities_business_id` and
+  `user_context.foreign_securities_fees_category_id`, superseded by `securities_context`. The server no
+  longer reads or writes them (a migration copies any value still missing from `securities_context`
+  once more and marks both columns `DEPRECATED` in their column comments; they will be dropped later).
+  In GraphQL, `AdminContextInput.foreignSecuritiesBusinessId` / `foreignSecuritiesFeesCategoryId` are
+  deprecated in favour of `updateSecuritiesContext` (they now write `securities_context`), and
+  `AdminContextInfo.foreignSecuritiesBusiness` / `foreignSecuritiesFeesCategory` in favour of
+  `securitiesContext`.
+
+- [#5233](https://github.com/Urigo/accounter-fullstack/pull/5233) [`1455441`](https://github.com/Urigo/accounter-fullstack/commit/14554412b0c2b76945e7dca72f54dad461c8fc18) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The depreciation report gains a `form1342` field: the report laid out as Tax Authority form 1342
+  (יא), with the form's Hebrew texts, its 11 columns, the header (tax file number, name, tax year,
+  assessing office), category heading, asset and total rows, column 11 remarks (sale, write-off, cost
+  refund and the reason for a claimed rate that differs from the statutory one) and the footer
+  (column instructions, notes key, representative line, generation stamp in Asia/Jerusalem). It is
+  the single model the upcoming print view and XLSX export render from.
+
+- [#5236](https://github.com/Urigo/accounter-fullstack/pull/5236) [`1036dad`](https://github.com/Urigo/accounter-fullstack/commit/1036dadff097d3421d8af12eb26d2d34ea2e272b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - New `depreciationReportXlsx(filters)` query: the depreciation report as Tax Authority form 1342
+  (יא) in an Excel workbook, returned as `{ id, fileName, mimeType, encodedContent }` (base64, named
+  `1342_depreciation_<year>.xlsx`). It builds the same `form1342` model as the
+  `depreciationReport.form1342` field, through the same code path (the header names the admin context
+  owner), and renders it on one right-to-left, landscape sheet laid out like the accountant's working
+  paper:
+  
+  - title block, header fields, group headings, column numbers and labels (repeated at the top of
+    every printed page), category heading, asset and total rows, the total depreciation box and the
+    footer;
+  - amounts in the template's accounting format (zero shows as "-"), rates as percentages, real dates
+    `dd/mm/yyyy`, notes one per line;
+  - text right-aligned and read right to left; printed one page wide.
+  
+  Totals are plain values from the model, not SUM formulas: `write-excel-file` cannot write a
+  formula's cached result, so viewers that do not recalculate on open would show blank or zero totals.
+  Adds the `write-excel-file` dependency.
+
+- [#5424](https://github.com/Urigo/accounter-fullstack/pull/5424) [`b39e2e6`](https://github.com/Urigo/accounter-fullstack/commit/b39e2e6859789938d9427cebfa28d7622d3d250c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Form 1214 and the 6111 report now read the business's tax incentive regimes. In form 1214 a
+  declaration (849 claims Capital Investment Law benefits, 850 preferred enterprise, 851-852 benefited
+  enterprise notice date) or amount code (018 company type, 102 benefit type) that the profile leaves
+  unset takes the value the regimes imply for the year, within what the generator's rules accept (for
+  example the notice date only inside its window, 018 values 5 and 6 for an approved or benefited
+  enterprise in its last benefit year or the year before, and no 102, 850 or 851-852 default while 849
+  is stored as "no"). A value stored in the profile is kept as an override, and a warning is raised
+  when it differs from the regimes. Stored profiles are not rewritten. Amounts filled in from the
+  regimes have a new `REGIME` source, and a new `INFO` issue severity (form 1214 and 6111) lists each
+  declaration filled in this way. The 6111 report warns when the regimes and `corporate_tax_variables`
+  disagree: a regime with a statutory rate while the tax rate is the regular one, a tax rate below the
+  regular rate with no regime recorded for the year, or a tax rate above the regular rate (a data
+  problem). The check runs only for the active business; for another one the report says so in an
+  info note. The tax computation itself is unchanged. The tax report descriptions no longer call sort
+  code 991 income "preferred-rate": it is taxed at the regular rate, while the rest of the income is
+  taxed at the year's (possibly preferred) tax rate.
+
+- [#5552](https://github.com/Urigo/accounter-fullstack/pull/5552) [`6ae3ae2`](https://github.com/Urigo/accounter-fullstack/commit/6ae3ae2a07d954774118e6fd676a98511c3777ed) Thanks [@Urigo](https://github.com/Urigo)! - A business owner can see what happened to each email sent to the business's ingest address: an
+  Emails card on the business's Admin Config tab lists the sender, subject and outcome of every email
+  of the last 180 days, says in plain words why an email did not become a charge (for example, that no
+  link in the email matched a configured document link), and links to the charge it created. The
+  gateway now reports what its treatment step did with each email, and the server keeps the log in a
+  new tenant-scoped table, `email_ingestion_log`, served by the `emailIngestionLog` query.
+
+- [#5495](https://github.com/Urigo/accounter-fullstack/pull/5495) [`91ae7d4`](https://github.com/Urigo/accounter-fullstack/commit/91ae7d46afad42295eb8d0456cbb0c10df449a31) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Tag charges created from incoming email by who sent it. A business sets rules "mail from this
+  address gets this tag" in the Email sender tags card of its Admin config tab (or with the
+  `createEmailIngestionSenderTagRule`, `setEmailIngestionSenderTagRuleActive` and
+  `deleteEmailIngestionSenderTagRule` mutations, listed by `emailIngestionSenderTagRules`). A rule
+  matches the email's From address, the person who sent or forwarded it to the ingest address,
+  ignoring case and any `+suffix`. The control step resolves the matching tags and binds them to the
+  ingest grant (`email_ingestion_grants.tag_ids`), and the ingest step adds them to the new charge in
+  the same transaction that creates it. Rules apply to newly received mail only. New table
+  `email_ingestion_sender_tag_rules`.
+
+- [#4669](https://github.com/Urigo/accounter-fullstack/pull/4669) [`e12d29b`](https://github.com/Urigo/accounter-fullstack/commit/e12d29bd67edffd02220d0f45d502c29352c7f08) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Foreign securities ledger generation now reads the security execution behind each cash movement:
+  
+  - dividends and bond interest are credited to (local or foreign) dividend / bond interest income
+    instead of the securities account, with tax withheld from them booked to dividend or bond
+    withholding tax; the reported tax is checked against gross minus net
+  - a bond redemption credits the securities account with the FIFO purchase cost and books the
+    difference to gain or loss from sale of foreign securities
+  - a transaction with no matched execution, a purchase missing from the scraped history, or a
+    missing securities tax category is reported as a ledger error, keeping the previous entry; the
+    missing categories are also listed in the new `LedgerValidation.missingSecuritiesTaxCategories`
+  
+  Buys, sales and transfers are booked as before.
+
+- [#5425](https://github.com/Urigo/accounter-fullstack/pull/5425) [`83db96e`](https://github.com/Urigo/accounter-fullstack/commit/83db96e5b9ab1d64e606647264b4b29d5de77ca0) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Added the `report901a(ownerId, year)` query: the data of form 901א, the annual notice of an
+  industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments). It
+  is read-only and computed from the books: the header (company, file number, address, activity
+  domain, assessing office, form 908 date, development area), the markets table (Israel, each market
+  above 5% of the sales, the other markets and the total, in whole shekels and shares that add up to
+  exactly 100%), the market population threshold of the year and the competitiveness test of s.18A(c)(1) (no market over 75% of the sales, or 25% to one large market). The
+  total equals the Profit and Loss revenue; revenue with no customer or country is returned
+  separately as an error issue. Issues also flag missing header data, likely foreign customers
+  recorded as Israeli, and a mismatch with form 6111 (active business only). The report is returned
+  with `required: false` when the owner's tax incentive regimes do not require the form for the year.
+
+- [#5220](https://github.com/Urigo/accounter-fullstack/pull/5220) [`e05bd7d`](https://github.com/Urigo/accounter-fullstack/commit/e05bd7d309ffee083626f8c51b0ea95f06f99e82) Thanks [@Urigo](https://github.com/Urigo)! - `acceptInvitation` now reports `INVITATION_EMAIL_MISMATCH` (naming the invited and the signed-in
+  address) and `EMAIL_NOT_VERIFIED` instead of a generic "Invalid invitation token", and the expired
+  and already-used errors say which. `viewer` gains `isSuperAdmin` and `hasPendingInvitation`, and for
+  an unlinked caller whose access token carries no email it reads the email from the Auth0 profile.
+
+- [#5079](https://github.com/Urigo/accounter-fullstack/pull/5079) [`d4bf264`](https://github.com/Urigo/accounter-fullstack/commit/d4bf264d4caecfa7b33083a5b04564ff1f1b5687) Thanks [@gilgardosh](https://github.com/gilgardosh)! - - **IRS Codes Report**: a new report (`/reports/irs-codes`, query `irsCodesReport`) that sums
+    ledger records for any period by IRS code. Under each code it lists the assigned financial
+    entities (businesses and tax categories) with their own sums. An entity with no IRS code falls
+    back to its sort code's default IRS code; entities with neither are grouped under Misc at the
+    end. Each entity expands into its ledger records. Amounts are local-currency credit minus debit.
+
+- [#4880](https://github.com/Urigo/accounter-fullstack/pull/4880) [`3b7668c`](https://github.com/Urigo/accounter-fullstack/commit/3b7668c405aa7afe3f6a1b2d1ff78103988d0d5c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Look up Israeli businesses in the Corporations Authority registry. A new
+  `IsraeliCorporationsRegistryClient` app-provider wraps the public ica.justice.gov.il company search
+  (cached for an hour, hits and misses alike), exposed as
+  `israeliCorporation(corporationNumber: String!): IsraeliCorporation` — null when the registry doesn't
+  list the number.
+  
+  When a business's country is Israel, the create-business dialog and the business contact section
+  check the government ID as it is typed: a check-digit mismatch is flagged without a lookup, and a
+  valid number shows a compact card with the company's Hebrew and English names, status, type,
+  registration date, last annual report and registered address, plus a "Fill empty fields" button
+  that copies the Hebrew name, address, city and zip code into the form. A number the registry
+  doesn't list (sole proprietors, partnerships, non-profits) or a failed lookup only shows a notice
+  and never blocks saving.
+  
+  The create-business dialog now actually requires the local name and government ID for Israeli
+  businesses — the check compared the country to `'Israel'` instead of `'ISR'` and never ran — and
+  reports each missing field under its own input.
+
+- [#5324](https://github.com/Urigo/accounter-fullstack/pull/5324) [`152b530`](https://github.com/Urigo/accounter-fullstack/commit/152b530d208b77e54765b7a7acf5974dab1b5e16) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `ledgerRecordsByFilters` takes an optional `newestFirst` filter. It orders by invoice date, value
+  date and id descending, so when more records match than `limit`, the oldest are the ones left out.
+  The default order is unchanged. The business and tax category Ledger tabs now ask for newest first,
+  so a capped view drops the oldest records instead of the newest. The tab still shows them oldest
+  first, and its truncation notice now says that older records may be missing.
+
+- [#5208](https://github.com/Urigo/accounter-fullstack/pull/5208) [`75fefc2`](https://github.com/Urigo/accounter-fullstack/commit/75fefc2892045283deca62d22f865b5188cd83d0) Thanks [@Urigo](https://github.com/Urigo)! - Store Bank Leumi data. Three new upload mutations (`uploadLeumiIlsTransactions`,
+  `uploadLeumiForeignTransactions`, `uploadLeumiCreditCardTransactions`) write to new raw tables, and
+  each row becomes a charge and transaction, as for the other banks. The scraper app gains a Bank
+  Leumi source: it signs in, reads the shekel account, the foreign-currency accounts and the bank's
+  own credit cards, and uploads them after the discovered accounts and cards are approved.
+
+- [#4810](https://github.com/Urigo/accounter-fullstack/pull/4810) [`76ec1a5`](https://github.com/Urigo/accounter-fullstack/commit/76ec1a597da18bf6868c43f676131b952794f00f) Thanks [@Urigo](https://github.com/Urigo)! - Expose bank-reported account balances. The server gains
+  `financialAccountBalances(accountIds, ownerIds, asOfDate)`, which returns, per bank account and
+  currency, the newest balance the bank reported, with the date it is from and the bank feed it was read
+  from (`source`). Only rows a bank positively reported a balance on count, each feed by its own rule:
+  Poalim (`serial_number` / `event_number` order the day) and Discount (`operation_order`) on every
+  movement, Otsar Hahayal ILS on the row the bank marks as the last of its day, Otsar Hahayal foreign
+  currency on the rows where the bank states one. Rows that store `0` for want of a balance (SWIFT fees,
+  deposits, cards) are never read as one. `ownerIds` restricts the result to the given owning
+  businesses. The MCP connector exposes it as `accounter_get_account_balances`, forwarding the caller's
+  resolved scope as `ownerIds`, measuring freshness against today in Israel, with per-currency totals
+  and caveats.
+  
+  Also fixes `Transaction.balance`, which labelled every balance as ILS: it now carries the transaction's
+  own currency.
+
+- [#5505](https://github.com/Urigo/accounter-fullstack/pull/5505) [`b5f050d`](https://github.com/Urigo/accounter-fullstack/commit/b5f050ddba259e5ac153f2274ed42fdac689b0f0) Thanks [@Urigo](https://github.com/Urigo)! - Make the "Invoice-Payment currency difference" switch reachable from the MCP server. The server
+  gains a `withInvoicePaymentCurrencyDiff` `ChargeFilter` field that keeps only the charges with the
+  switch on. `accounter_search_charges` and `accounter_get_charges` accept it, and
+  `accounter_get_charges` reports each charge's `isInvoicePaymentDifferentCurrency` (false when
+  unset).
+
+- [#5355](https://github.com/Urigo/accounter-fullstack/pull/5355) [`4c043b6`](https://github.com/Urigo/accounter-fullstack/commit/4c043b635a2bded641fa7d6293df87d30c04e275) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A ledger error for a financial account with no tax category in a currency it books now names the
+  account and its number (`Financial account "Broker" (U1234567) is missing a tax category for USD`)
+  instead of its ID. `LedgerValidation` gains `missingFinancialAccountTaxCategories` (the account,
+  the currency and the business that owns the account), and the charge errors show a "Set USD tax
+  category for Broker" link for each. It opens the owning business's accounts tab with that account's
+  edit dialog and a row for the missing currency already added, so only the tax category is left to
+  choose. The link is `?tab=accounts&editAccount=<id>&currencies=USD`, read alongside the
+  `?newAccount=1` prefill link and dropped from the address once the dialog opens.
+
+- [#5206](https://github.com/Urigo/accounter-fullstack/pull/5206) [`9189596`](https://github.com/Urigo/accounter-fullstack/commit/91895968c1940bcdfc19e58a397bbb1716ac5fa0) Thanks [@Urigo](https://github.com/Urigo)! - Fix what stopped a newly created business from being set up in the app:
+  
+  - A business is created with its government ID and registration date. `bootstrapNewClient` takes
+    both as required `governmentId` and `registrationDate` inputs and stores them, the create-tenant
+    screen asks for them, and `yarn local:tenant` sets them (`--government-id`,
+    `--registration-date`). `AdminBusiness.governmentId` and `registrationDate` stay non-null, so the
+    admin record, and with it the Accounts and Admin tabs, loads from the first day.
+  - The admin business registration date was saved to one column and read from another, so it could
+    never be changed. `updateAdminBusiness` now writes the column that is read.
+  - `socialSecurityDeductionsId` is null while there is no company tax ID to derive it from, instead
+    of `null00`.
+  - A bank account could be created without a bank number and branch number. It was stored, but could
+    not be listed afterwards, and hid every other account of the business with it. The server now
+    refuses it and the form asks for both numbers.
+
+- [#5508](https://github.com/Urigo/accounter-fullstack/pull/5508) [`f6d1829`](https://github.com/Urigo/accounter-fullstack/commit/f6d1829d133586536c5721466d0b7ed1756c47a3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A business has one start date. `AdminBusiness.registrationDate` and `AdminContext.dateEstablished`
+  now read and write the same value, `businesses_admin.registration_date`, so the annual audit sees
+  the registration date shown and edited on the business's Admin tab. A migration merges the three
+  places the date was kept. It keeps the first of these that is set:
+  `business_registration_start_date` (where registration date edits went, unseen, until [#5206](https://github.com/urigo/accounter-fullstack/issues/5206)), then
+  `user_context.date_established`, then `registration_date`. A business whose dates disagreed gets a
+  `BUSINESS_START_DATE_MERGED` audit log entry with all three values. The migration also drops
+  `businesses_admin` columns that nothing read, some of which may hold plaintext credentials
+  (`password`, `username_vat_website`, `wizcloud_token`, …).
+  
+  `BootstrapClientInput.dateEstablished` is deprecated: it is accepted only when it equals
+  `registrationDate`, and the create-tenant screen no longer asks for it.
+
+- [#5570](https://github.com/Urigo/accounter-fullstack/pull/5570) [`863fe76`](https://github.com/Urigo/accounter-fullstack/commit/863fe76f2184490b9c2e84b2985763741f0af37b) Thanks [@Urigo](https://github.com/Urigo)! - Payroll runs in Accounter.
+  
+  - Workers: Israeli employees, Deel and other providers' workers, contractors and consultants, with
+    the history of their employment terms, pension and training fund accounts and yearly tax profiles
+    (Form 101 facts).
+  - A month's payroll: a preview the accountant reviews, comments on and approves, then finalizes into
+    the salary records of the month's salary charge. The spreadsheet upload stays, for months
+    calculated elsewhere.
+  - Forms 101, 102, 106 and 126, payslips, the uniform pension deposit file, a Pensions page, an audit
+    of past months against the rules, and reconciliation on the salary charge.
+  - Employees can be invited to see only their own payroll and enter their vacation and sick days.
+  - Agents can set up workers (create and update a worker, add terms, fund accounts and tax profiles).
+    Running, approving and finalizing a month, employer settings and invitations stay closed to them.
+
+- [#5467](https://github.com/Urigo/accounter-fullstack/pull/5467) [`8a3e8b5`](https://github.com/Urigo/accounter-fullstack/commit/8a3e8b555bc5a265c7619cbb97dd00d5c698a3e6) Thanks [@Urigo](https://github.com/Urigo)! - Outgoing Poalim foreign transfers now get their counterparty from the bank's transfer order. The
+  scraper fetches the account's foreign-trade orders and their details (`getForeignTransferOrders`,
+  `getForeignTransferOrder`), and the scraper app uploads them after the SWIFT step with the new
+  `uploadPoalimForeignTransferOrders` mutation. The server keeps them in
+  `poalim_foreign_transfer_orders` and links each executed order to the transaction of its statement
+  row (same account, amount and currency, and the order's event serial ending in the row's reference).
+  
+  With an order linked, the transaction exposes it as `Transaction.transferOrder`, and the business
+  suggestion names the beneficiary's business: by an earlier transfer to the same IBAN or saved
+  beneficiary, then by name, then by suggestion phrase. A small transfer with an order is no longer
+  taken for a bank fee. Two new manual automation steps assign those counterparties in bulk and fill a
+  business's empty address, city, zip code and country from the order that paid it.
+
+- [#5566](https://github.com/Urigo/accounter-fullstack/pull/5566) [`825a129`](https://github.com/Urigo/accounter-fullstack/commit/825a129469a1c9aeccb4d8c45cd16013560e0fd2) Thanks [@Urigo](https://github.com/Urigo)! - Highlights what matters among the rows the banks send again with different values, and reports every change.
+  
+  - A value date restated on a row whose charge already has a ledger, or that falls on or before the
+    ledger lock, is listed first in the scraper app, and shown on the charge
+    (`ChargeMetadata.bankValueDateRestatements`) until the ledger is regenerated or the note is
+    dismissed (`dismissBankValueDateRestatement`).
+  - `Transaction.swiftStatus` gives the bank's status of the SWIFT transfer a transaction came from,
+    shown as a badge in the transactions table; the charges filter `withIncompleteTransfers` keeps
+    charges with a transfer that is not done.
+  - Cal, Max, Discount, Bank Leumi and Poalim saved-beneficiary uploads report what the bank changed in
+    a row it sent before (`changedTransactions`), as the other uploads do. They reported nothing.
+  - The SWIFT scraper accepts status `1C` (cancelled by the sender).
+
+- [#5471](https://github.com/Urigo/accounter-fullstack/pull/5471) [`3a972cd`](https://github.com/Urigo/accounter-fullstack/commit/3a972cd11b605b85ad49e2774305bcebf7725fed) Thanks [@Urigo](https://github.com/Urigo)! - The saved beneficiaries of a Poalim account's foreign transfers are scraped
+  (`getForeignTransferBeneficiaries`), uploaded (`uploadPoalimForeignTransferBeneficiaries`) and
+  kept in `poalim_foreign_transfer_beneficiaries`, each with the business it is. That business is
+  set by a person (`setBankTransferBeneficiaryBusiness`, listed by `bankTransferBeneficiaries`), or
+  by the manual automations once every assigned transfer to the beneficiary agrees on one. A
+  transfer to a saved beneficiary with a business gets that business as its counterparty first, as
+  the new `SAVED_BENEFICIARY` match reason.
+
+- [#5543](https://github.com/Urigo/accounter-fullstack/pull/5543) [`185571a`](https://github.com/Urigo/accounter-fullstack/commit/185571ac3ff2b0fb0036419ac9d8ef668268891b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Store the bank's own per-holding figures of Poalim securities accounts and compare them with the
+  holdings the server derives from executions.
+  
+  The new `uploadPoalimSecurityBalances` mutation (scraper role) takes each securities account's full
+  holdings list at a scrape: units, start-of-day units, rates, value in the holding's currency and in
+  shekels, the bank's average cost, currency, source and sub-account. The server keeps one row per
+  holding (security key and sub-account) per day in `poalim_security_balances`, the day's latest
+  scrape, and records each account's latest scrape of the day in `poalim_security_balance_scrapes`,
+  also when it listed nothing. The day is the scrape's calendar day in the tenant timezone constant.
+  An account item no newer than the recorded scrape is skipped whole; a newer one replaces the day's
+  holdings and marks those it no longer lists as unlisted, at zero units with their morning units.
+  Concurrent uploads of one account and day run one after the other. Earlier days are never touched. It returns inserted, updated, unchanged and
+  zeroed counts.
+  
+  `SecurityPosition.bankBalances` gives the bank's latest figures for a holding in each account it
+  was listed or traded in, with the units the account's executions add up to by that day and whether
+  they agree within 0.0001 units. Start-of-day units are compared with the executions before the day,
+  or with those plus the day's transfers and stock distributions, so a split booked on the day is no
+  mismatch. `SecurityPosition.bankUnitsMatch` is false when any account disagrees, which points to a
+  missing or misread execution such as a split booked in an unusual way. A holding an account's latest
+  scrape does not list is reported as held at zero and compared with every execution through that
+  day, since its start-of-day units are not known; an account never scraped is left out.
+
+- [#5542](https://github.com/Urigo/accounter-fullstack/pull/5542) [`8ef570e`](https://github.com/Urigo/accounter-fullstack/commit/8ef570ea4c06c7887a119f1661c923b5dff6e32f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stores the market prices of securities scraped from Bank Hapoalim, by owner, security and date, in
+  the new `poalim_security_prices` table. `uploadPoalimSecurityPrices` (scraper role) upserts them in
+  one transaction: a history close overwrites a last known price for the same date, never the other
+  way round, and a price sent again unchanged has its `fetched_at` re-stamped. A history close that
+  differs from the stored one is never written: the bank rewrote the security's history, so the upload
+  records a restatement in the new `poalim_security_price_restatements` table and reports every open
+  restatement of the business in `pendingRestatements`. Each stored price records the restatement it
+  was written under. Once the user approves, `applyPoalimSecurityPriceRestatements` (scraper role)
+  replaces the security's history with a full one fetched again and closes its open restatements; it
+  refuses a stale fetch, a history that starts late or stops short of a close stored before the
+  rewrite, and a security with no open restatement.
+  `poalimSecurityPriceTargets` (scraper role) lists the securities to fetch prices for, each with the
+  day to fetch from.
+
+- [#4771](https://github.com/Urigo/accounter-fullstack/pull/4771) [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Provider integrations can record the business that represents the provider in the books: a new
+  `provider_credentials.business_id` column, exposed as `providerCredentials.businessId` and
+  `providerCredentials.business`, set via an optional `businessId` argument of `setDeelCredentials` or
+  the new `setProviderBusiness` mutation (`null` clears it). The business must belong to the
+  workspace. The column starts empty — set it per workspace in the Deel integration settings.
+  Changing only the business no longer moves the credentials' `configuredAt`.
+
+- [#5025](https://github.com/Urigo/accounter-fullstack/pull/5025) [`158de20`](https://github.com/Urigo/accounter-fullstack/commit/158de20d6b056889841b00512d2b5b7edf5c6212) Thanks [@gilgardosh](https://github.com/gilgardosh)! - **Breaking:** the server's cron-jobs API is renamed to match the Manual Automations screen, since
+  nothing schedules these jobs. The `runCronJobs` mutation is now `runManualAutomations`, and its
+  types are renamed: `CronJobsRun` → `ManualAutomationsRun`, `CronJobEvent` →
+  `ManualAutomationEvent`, `CronJobStep` → `ManualAutomationStep`, `CronJobStepState` →
+  `ManualAutomationStepState` and `CronJobStepStatus` → `ManualAutomationStepStatus`. The server
+  module moves from `cron-jobs` to `manual-automations`.
+  
+  The deprecated `mergeChargesByTransactionReference`, `flagForeignFeeTransactions` and
+  `calculateCreditcardTransactionsDebitDate` mutations are removed, together with the
+  `MergeChargesByTransactionReferenceResult`, `MergeChargesByTransactionReferencePlan` and
+  `FlagForeignFeeTransactionsResult` types. Use `runManualAutomations` instead.
+  `fetchDeelDocuments` stays (deprecated), as the only way for an accountant to pull Deel documents.
+
+- [#5189](https://github.com/Urigo/accounter-fullstack/pull/5189) [`c374699`](https://github.com/Urigo/accounter-fullstack/commit/c374699be54ad37c977c2cfedab2e02f03070918) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fill in form 1214 record 1000 amounts that Accounter can compute, under the profile's overrides.
+  `report1214` gains an `amounts` field: one row per code of the report, sorted by code, with the
+  amount used, its `source` (`COMPUTED` or `OVERRIDE`), the computed amount (also when an override
+  replaces it) and the code's Hebrew name for computed codes. Only codes whose meaning the SHAAM
+  layout specification states and that Accounter holds exactly are computed; for now that is code 165,
+  the total of the R&D investments stored in the 1214 profile. Every other code, including the
+  required ones, still comes from the profile's amount overrides. An override wins whenever it is
+  set, so an override of 0 replaces the computed amount. No code is computed from the books yet. Once
+  one is, the books are read only for the active business and a supported tax year; otherwise, or
+  when the tax computation fails, the report carries an `accounter.amounts.computationSkipped` /
+  `computationFailed` warning (without internal error details) and uses the overrides alone.
+
+- [#5185](https://github.com/Urigo/accounter-fullstack/pull/5185) [`017ee76`](https://github.com/Urigo/accounter-fullstack/commit/017ee76524322fc0ed134e360b76e5a00d32f4fc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add the form 1214 profile API to the `report-1214` module: the data of the annual company report
+  that the books cannot supply, stored per owner and tax year. The `report1214Profile(ownerId, year)`
+  query returns the stored profile, or empty defaults when nothing is saved yet. The
+  `updateReport1214Profile(ownerId, year, input)` mutation saves it block by block: company
+  overrides (registered name, phone, fax, email, occupation, addresses, withholding file number),
+  declarations, preparer, attachments, bank account, other taxable income, capital-gains summary,
+  qualifying company, related companies, R&D investments and record 1000 amount overrides. An
+  omitted block is kept, a provided block replaces the stored one, and `null` clears it. Blocks are
+  stored in the input shape of `@accounter/opcn1214-generator`. Invalid input is rejected with
+  `BAD_USER_INPUT` naming the field: unknown phone prefixes, phone numbers that are not 7 digits,
+  non-digit file numbers, lists over a 50-item size limit, and amount codes that are unknown,
+  repeated or derived by the report. The form's own limits (3 related companies, 5 R&D investments, 5
+  reportable positions) are not enforced on save; the report validation reports them. An amount
+  override of 0 is kept, which leaves a code that does not allow zero out of the report. `ownerId` defaults to the caller's active
+  business, and writes to any other business are refused with `FORBIDDEN`.
+
+- [#5188](https://github.com/Urigo/accounter-fullstack/pull/5188) [`7dc4d1c`](https://github.com/Urigo/accounter-fullstack/commit/7dc4d1cf2d6fbe32fa7915ce786e784456151c69) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add the form 1214 report query. `report1214(ownerId, year)` builds the
+  `@accounter/opcn1214-generator` input of an owner's tax year from the books (company number,
+  registered name, VAT and withholding file numbers, address, email and phone of the business) and the
+  stored 1214 profile and shareholders, with profile overrides winning, and returns its `validation`
+  (errors and warnings, each with a rule ID, path, code, record and spec reference) and the `file` to upload
+  to SHAAM (Windows-1255 bytes as base64, with the generator's warnings and the zero-amount codes left out, by record and code).
+  `file` is null with a `REPORT_1214_VALIDATION_FAILED` error while validation has errors. Data the
+  books and the profile cannot supply is reported as `accounter.*` issues: an unsupported tax year, a
+  missing company number, address or phone (including a business phone that is not an Israeli number
+  form 1214 accepts), unanswered required declarations, and amount overrides of codes the report
+  derives (left out, as a warning) and an incomplete stored bank account (left out, as a warning). The withholding file number is read from the admin business as the 6111 report reads it (now a shared helper, which also compares the company's own number trimmed, so a VAT number stored with stray whitespace is no longer picked as the withholding file in either report). Record 1000 amounts come only from the profile's overrides for
+  now. `report1214SupportedYears` lists the tax years the report can be generated for.
+
+- [#5184](https://github.com/Urigo/accounter-fullstack/pull/5184) [`22c8bdb`](https://github.com/Urigo/accounter-fullstack/commit/22c8bdbace9fdc6b9969356f3e7454e8aff92c5b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - New `report-1214` module with a shareholders API for the annual company report (form 1214). The
+  `shareholders(ownerId, year)` query lists an owner's shareholders for a tax year in report order.
+  `setShareholders` replaces the year's list in one transaction, and `copyShareholdersFromYear`
+  copies one year's list into a year that has none yet (`SHAREHOLDERS_TARGET_YEAR_NOT_EMPTY`
+  otherwise). ID numbers are stored zero-padded to 9 digits, and several shareholders may share the
+  placeholder IDs 999999964 and 999999998. Invalid rows (more than 99 rows, names over 200
+  characters, percentages outside 0-100 or with more than 4 decimals, repeated IDs) are rejected with
+  `BAD_USER_INPUT` naming the row. A linked `businessId` must belong to the owner. `ownerId` defaults
+  to the caller's active business, and writes to any other business are refused with `FORBIDDEN`.
+  Merging businesses moves shareholder links to the merge target.
+  An explicit `ownerId` also requires the caller to be a `business_owner` or `accountant` of that
+  business.
+  Without an `ownerId`, the role is checked in the active business, so it holds after a business
+  switch too.
+
+- [#4471](https://github.com/Urigo/accounter-fullstack/pull/4471) [`2e9364d`](https://github.com/Urigo/accounter-fullstack/commit/2e9364d8d4654fe4c2216e70dac487f51780d135) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a re-run OCR action for documents stuck on `UNPROCESSED`.
+  
+  A batch of documents was inserted with `type = 'UNPROCESSED'` and no extracted information at all —
+  no amount, date, serial or counterparty — because the email-ingestion path catches every OCR failure
+  and falls back to `UNPROCESSED` (`email-ingestion-ingest.provider.ts`). The document is still
+  inserted and the ingest still reports `INSERTED` with its idempotency key persisted, so replaying
+  the source email answers `DUPLICATE` and cannot recover it. The Cloudinary `file_url` survives,
+  though, which is enough to extract from the file again.
+  
+  New mutations `reprocessDocumentOcr(documentId)` and `batchReprocessDocumentsOcr(documentIds)`
+  re-fetch that stored file through the existing SSRF-hardened `fetchRemoteDocument`, run it back
+  through `getOcrData`, and report which fields were filled. Surfaced in the client as a "Re-run OCR"
+  item in the document actions menu and, on the documents screen, a bulk button over the unprocessed
+  documents currently listed (pair it with the "Invalid documents only" filter).
+  
+  The write is additive on purpose: a column is filled only where the document is empty, so a value an
+  accountant corrected by hand is never overwritten. The exception is `documentType`, which is replaced
+  only while the document is still `UNPROCESSED`. A pass that extracts nothing new writes nothing at
+  all, rather than bumping `updated_at` and dragging the charge's accountant approval back to `PENDING`
+  for no gain.
+  
+  That rule is enforced by the UPDATE statement rather than by the caller. Minutes pass between reading
+  a document and writing it back, and deciding which columns are blank from the pre-OCR read would mean
+  overwriting a field an accountant filled during the extraction, using a decision made before they
+  touched it. `COALESCE(column, $param)` — the reverse of the usual argument order — makes "never
+  overwrite" a property of the statement, and repeating the conditions in its `WHERE` clause keeps a
+  pass with nothing to contribute from matching any row at all.
+  
+  The document's owner is checked against the request's write target up front. Reads span the whole
+  business scope while writes are pinned to one business, so the all-documents screen can list a row
+  this request cannot write to; catching that late would mean paying for a download and an OCR call
+  first.
+  
+  The documents table gains a selection column, keyed by document id so a selection survives paging,
+  sorting and filtering, and a batch menu beside it offering "Re-run OCR" and "Delete" over the
+  selected rows. It also gains an opt-in `preview` column showing each document's stored image,
+  hidden by default because it costs one image request per visible row.
+  
+  When the stored original cannot be sent to OCR — the two MIME allowlists in play disagree in both
+  directions, so a GIF is refused by the fetch layer and a HEIC is refused by the model — the Cloudinary
+  `.jpg` derivative is used instead rather than failing.
+  
+  Two limits worth knowing. Nothing in the schema records whether OCR ever ran, failed, or was
+  deliberately skipped, so the action cannot tell a recoverable failure from a document that will
+  always be unreadable — retrying the latter costs an OCR pass and changes nothing. And the mutation
+  holds the request open for the whole extraction (tens of seconds per document, no job queue in this
+  server), which is why a batch is capped at 20 documents and runs three at a time.
+
+- [#5376](https://github.com/Urigo/accounter-fullstack/pull/5376) [`3b579d5`](https://github.com/Urigo/accounter-fullstack/commit/3b579d592b08d93ba55e442024a4493fee308f98) Thanks [@gilgardosh](https://github.com/gilgardosh)! - New `scraperAccountsSetUp(source, accounts)` query for scraper API keys: which of the given
+  accounts and cards an upload from that source would be refused for (`ACCOUNT_NOT_SET_UP`), and
+  why (not set up, no bank details, or another bank or branch), without uploading anything. It
+  checks them with the same rule the source's uploads use, so the pre-check and the upload cannot
+  disagree. `LEUMI` is the first source it supports.
+
+- [#5565](https://github.com/Urigo/accounter-fullstack/pull/5565) [`dcbec48`](https://github.com/Urigo/accounter-fullstack/commit/dcbec48742a159272501205241b3a3f48c27d7fc) Thanks [@Urigo](https://github.com/Urigo)! - The scraper app links each new and changed transaction to its charge in Accounter. The upload
+  results' `InsertedTransactionSummary` and `ChangedTransaction` carry a `chargeId`: the charge the
+  scraped row is in, found through its transaction or, for a securities execution, the execution's
+  charge link. A row without a charge (a SWIFT message, a security's reference data) has none and is
+  shown without a link, as is every row when the Accounter address is not set in Settings.
+
+- [#4832](https://github.com/Urigo/accounter-fullstack/pull/4832) [`ebf75a7`](https://github.com/Urigo/accounter-fullstack/commit/ebf75a71a3a6e33a99531667d989164e14a5f797) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Expose a sale's or redemption's capital gain as `SecurityExecution.capitalGain`, from the FIFO lots
+  of its account, at the Bank of Israel rates of the trade dates: in the origin currency, nominal, and
+  split into price and exchange-rate parts, plus the s.88 inflationary amount and real gain using the
+  CPI known on the trade dates — a company's split; an individual's foreign-currency securities take
+  the exchange rate as the index, as the bank does. It is broken down by lot.
+
+- [#4669](https://github.com/Urigo/accounter-fullstack/pull/4669) [`e12d29b`](https://github.com/Urigo/accounter-fullstack/commit/e12d29bd67edffd02220d0f45d502c29352c7f08) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a per-tenant securities ledger configuration: a new `user_context.securities_context` jsonb
+  holds the general foreign-securities business, the tax categories that securities fees, dividends,
+  bond interest, withheld tax and redemption gains/losses are booked to, plus the sort code new
+  securities tax categories are created under. It supersedes the `foreign_securities_business_id` and
+  `foreign_securities_fees_category_id` columns: their values are copied in by the migration, they are
+  only read as a fallback, and a legacy `updateAdminContext` change to them is mirrored into it. It is
+  exposed as `AdminContextInfo.securitiesContext` and set through the new `updateSecuritiesContext`
+  mutation (business owners and accountants), which checks that every id belongs to the tenant.
+
+- [#4796](https://github.com/Urigo/accounter-fullstack/pull/4796) [`eeea419`](https://github.com/Urigo/accounter-fullstack/commit/eeea419fee7c4c61f164952fda3a64fef5742d0b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Resolve the counterparty of a foreign-securities charge that holds trades of more than one
+  security. Each traded security is its own business, so a charge that held two of them had two
+  counterparty candidates, no counterparty, and was flagged as missing one.
+  
+  - When another security in the same charge was bought or sold, a security whose trades cancel out
+    within the charge (a buy reversed by a sell of the same amount, as when a trade is rebooked to
+    another series) no longer competes with it for the counterparty. A reversal on its own is still
+    the charge's subject: a charge holding only a buy and the sell that cancels it keeps that
+    security as its counterparty, and a reversed security is never dropped in favour of a candidate
+    that is not a security. Fees are left out of the netting, which is rounded to the cent. This
+    applies to both the single-charge path and the charges list.
+  - A charge spanning several securities with real exposure in each (say, a switch from one fund to
+    another) has no single counterparty and is no longer flagged as missing one, provided every
+    candidate is a traded security. The tenant's general foreign-securities business, which stands
+    for an unrecognized trade, does not count as one, so such a charge is still flagged.
+  - A stock distribution's charge, which books the execution directly and holds no transaction,
+    takes the distributed security's business as its counterparty (found by the execution's Poalim
+    key, or its ISIN). Before, it had no counterparty at all. A merged-in commission fee doesn't
+    change that.
+  - The securities ledger books its main entries in the transactions' order rather than the order
+    their lookups finish, and lets every bought security whose balance across the charge is still a
+    debit keep it as a holding. Before, only the first booked main entry was allowed to stay
+    unbalanced, so on a charge buying two securities the other one was reported as unbalanced; a
+    security sold beyond what the charge bought is still reported.
+  - New GraphQL fields: `ForeignSecuritiesCharge.counterparties` (the main-counterparty candidates),
+    and `ChargeSecurity.netAmount` and `ChargeSecurity.isOffsetting`. Both read the charge's
+    transactions by the security's business, so a security is offsetting exactly when it was left
+    out of `counterparties`.
+  - The charges table shows "N securities", with a popover listing them, instead of a red "Missing"
+    for a multi-security charge. On a charge of several securities, the Foreign Securities section
+    shows each security's role: main counterparty, counterparty k of N, or nets to zero. Securities
+    that cancel out are dimmed and listed last. Every security shows its net amount.
+
+- [#5244](https://github.com/Urigo/accounter-fullstack/pull/5244) [`31245bc`](https://github.com/Urigo/accounter-fullstack/commit/31245bc7ff43845e8dd30d20f49042ce5661f96d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Securities holdings can be narrowed to one account. The securities screen and a security's business
+  tab gain an account picker: "All accounts" keeps the combined view, and picking one recomputes the
+  positions (and, on the business tab, the execution history) from that account's executions only.
+  `securityHoldings` and `securityBusinessHistory` take an optional `financialAccountId`, and the new
+  `securityAccounts` query and `SecurityBusinessHistory.accounts` list the accounts securities were
+  traded in.
+
+- [#4829](https://github.com/Urigo/accounter-fullstack/pull/4829) [`89caeb2`](https://github.com/Urigo/accounter-fullstack/commit/89caeb24f7e08c54a7f5bcf6812cc6f46136de26) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book sales of securities from their FIFO lots. A sale used to be booked as is, crediting the
+  securities account with the proceeds, so no gain or loss was recognised. It is now booked like a
+  redemption: the securities account gives up the FIFO cost at the cash leg's rate, and the difference
+  is a gain or loss (`(sell price − buy price) × units × sale rate`). A sale with withheld tax, and a
+  cancelled sale, keep the base entry with a ledger error. Existing sale ledgers change when
+  regenerated; ledgers in a locked period are not touched.
+
+- [#4830](https://github.com/Urigo/accounter-fullstack/pull/4830) [`6e997ca`](https://github.com/Urigo/accounter-fullstack/commit/6e997ca4311e7720c81bac16e9140257ee7c06b8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book the exchange-rate part of a securities sale or redemption apart from its price part. A second,
+  local-currency entry books each lot's cost × the change since the rate the securities account
+  carries it at: the rate the purchase's cash movement was booked at (a dividend in kind's value
+  date), or the rate of the last revaluation of the account it was held over, read from the
+  revaluations actually booked. The account then gives up exactly what it carried the units at.
+  
+  - **New securities tax categories:** exchange-rate gain and loss on the sale of foreign securities.
+    They are offered from the charge's ledger errors like the others, and can be pointed at the
+    exchange-revaluation category to merge them.
+  - Until they are set, or when a purchase's cash movement is not found, the disposal is still
+    booked, without the rate entry, and the year-end revaluation takes the rate PnL up as before.
+
+- [#4839](https://github.com/Urigo/accounter-fullstack/pull/4839) [`4bb7a0e`](https://github.com/Urigo/accounter-fullstack/commit/4bb7a0e8c8ddf4e534479bf52edfd53abde0a4b5) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add `Query.securitiesSemiAnnualReport(year, half, priorYearsLosses, businessId)`: the semi-annual
+  securities report (Income Tax Ordinance s.91(d)) — the half-year's sales turnover, real capital
+  gains and losses, dividend and interest income, securities expenses, the tax on them and the
+  advance due, as the accountant files it with the Tax Authority.
+  
+  Sales and redemptions are priced from their FIFO lots (`getSecurityCapitalGain`: Bank of Israel
+  rates of the trade dates, CPI inflationary amount — a company's real gain). Dividends and interest
+  come from the ledger's securities income tax categories, and the tax withheld on each record is
+  split into foreign and Israeli tax by the execution behind it. A company is taxed at the regular
+  corporate rate on all of it but local dividends (s.126(b)); foreign tax is credited per income
+  bucket, capped at the tax on it, and Israeli tax withheld at source reduces the advance.
+  Carried-forward losses are an input, and the second half carries the first half's unused loss. A
+  capital loss of the year also offsets the securities dividends and interest (s.92(a)(4)). The
+  securities expenses — what the ledger booked on the securities fees and the new
+  `FINANCIAL_CONSULTANCY` securities tax category — come off the capital gain, then the income. What
+  cannot be worked out is listed as issues rather than guessed.
+  
+  Also adds `SecuritiesTaxCategoryKey.FINANCIAL_CONSULTANCY`: a securities settings slot for the tax
+  category investment advice is booked to; the ledger does not book to it.
+
+- [#4785](https://github.com/Urigo/accounter-fullstack/pull/4785) [`13fa09e`](https://github.com/Urigo/accounter-fullstack/commit/13fa09ee95f9527d24f844643ccec662ad64d408) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book Poalim stock distributions paid as a dividend in kind. Such an execution has no cash leg, so no
+  bank transaction ever brought it into a charge and nothing booked it.
+  
+  - Ingesting securities executions now creates a `FOREIGN_SECURITIES` charge for each dividend in
+    kind no charge books yet, and links the two in the new `charges_securities_executions` table.
+    Cancelled distributions, distributions the bank later cancelled, and executions in a locked
+    ledger period are skipped. The check runs over the
+    whole owner, so distributions ingested earlier are picked up by the next upload.
+  - The securities ledger books each linked distribution as Dr Foreign Securities [trade currency] /
+    Cr foreign or local dividend income (by the issuer's locality), at the gross value of the shares
+    and the ledger's exchange rate. A bank rate that differs is reported as a ledger error; withheld
+    tax, a cancelled distribution and distributions other than a dividend in kind are reported and
+    not booked.
+  - The commission check now covers distributions. When the bank's commission fee sits in a charge of
+    its own, the error asks to merge it into the distribution's charge.
+  - A linked execution counts as charge content: the charge is not cleaned up as empty (deleting it
+    explicitly dismisses the distribution, so the next upload does not recreate it), a merge moves
+    the link (and types the merged charge as foreign securities), validation stops asking it for
+    transactions or a counterparty, and the charges list filters and sorts it by the execution's date.
+  - Units received as a dividend in kind now cost their gross value in the FIFO cost basis, so a
+    later sale or redemption of them can be booked.
+  - The charge's securities section and the security's history show the linked execution, and the
+    executions table gains a gross value column.
+
+- [#5348](https://github.com/Urigo/accounter-fullstack/pull/5348) [`51b3ff0`](https://github.com/Urigo/accounter-fullstack/commit/51b3ff054d924580624e19bfd3325c46d3867c20) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Split securities holdings into two groups, Marketable and Long-Term Investments, each with its own
+  tax categories. Each security has a group (`isTradable`: Marketable when true, the default), set
+  from its business page or with the `updateSecurityBusinessTradability` mutation. A securities
+  financial account now keeps a Long-Term Investments tax category per currency next to its usual
+  (Marketable) one (`CurrencyTaxCategory.nonTradableTaxCategory`, edited in the account dialog), and
+  the securities ledger books a Long-Term Investments security's buys, sales and stock dividends under
+  it. A missing one gets a quick-fix button in the charge's errors. Set the account's Long-Term
+  Investments categories before moving a security there, and regenerate the ledger of its charges
+  after changing its group.
+
+- [#5546](https://github.com/Urigo/accounter-fullstack/pull/5546) [`ee1e599`](https://github.com/Urigo/accounter-fullstack/commit/ee1e599c2e2ace7cd051973cc77bb640bd91ff0b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Reads the securities' market prices scraped from Bank Hapoalim. `SecurityBusiness.marketPrice(date)`
+  is the last price stored on or before a date, and `SecurityBusiness.marketPriceHistory(from, to)`
+  lists the stored prices in a range. Each `SecurityMarketPrice` carries its own date and source, the
+  bank's raw close, currency divider and currency code, and the price of one unit in the units the
+  owner's executions count on that date. For a foreign security that price undoes the bank's split
+  adjustment, using the splits the owner's execution records show and the bank's recorded rewrites of
+  its price history. For any real price (every Tel Aviv price, and a last known one) it multiplies
+  back a price from between a split taking effect and the bank booking it.
+  `SecurityPosition.marketValue(date)` values a position on a date, in the price's currency and in
+  the local currency, valuing each account's units with a split counted from that account's own
+  booking of it. Its `splitAdjustmentConfirmed` says whether that value is settled. A split whose
+  ratio cannot be read for certain (not a whole multiple, accounts disagreeing, or read off a holding
+  traded in the booking lag with nothing to confirm it), and a split booked under another of the
+  security's keys, convert nothing and leave unconfirmed every value that may lie across them. A
+  split another key books as the same event as a resolved split of the key (a dual listing) joins
+  it instead, each account counting it from its own booking.
+  A rewrite of the bank's history that fits a later split and, read as a late rewrite, an earlier split
+  of the same ratio too is given to neither until a later rewrite settles it: both splits stay
+  unconfirmed meanwhile.
+
+- [#4731](https://github.com/Urigo/accounter-fullstack/pull/4731) [`71db49d`](https://github.com/Urigo/accounter-fullstack/commit/71db49dcfb3630fbe9765bcea0c082224da1e0b3) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Foreign-securities ledgers now book withheld tax to a local or a foreign tax category, by the
+  issuer's country (as the income line already does): `SecuritiesTaxCategoryKey`
+  `DIVIDEND_WITHHOLDING_TAX` and `BOND_WITHHOLDING_TAX` are replaced by
+  `FOREIGN_`/`LOCAL_DIVIDEND_WITHHOLDING_TAX` and `FOREIGN_`/`LOCAL_BOND_WITHHOLDING_TAX`. A migration
+  moves the tax category already set for each to its foreign key; the local ones start unset and are
+  asked for from the charge's ledger errors. Stored ledger records are not changed — regenerating a
+  charge's ledger suggests the new split.
+
+- [#5470](https://github.com/Urigo/accounter-fullstack/pull/5470) [`15685f2`](https://github.com/Urigo/accounter-fullstack/commit/15685f245e439b2b50d836e69c8b260ada81cce2) Thanks [@Urigo](https://github.com/Urigo)! - Business suggestion data gains `transactionRules`: a rule suggests its business for a transaction
+  when every condition it sets holds: all of its `phrases` in the description, an exact signed
+  `amount`, a `sourceOrigin`, and a `direction` (`INCOME` or `EXPENSE`). They are matched together
+  with the phrases: the higher priority wins, then the rule with more conditions. They are exposed as
+  `Suggestions.transactionRules`, set through `SuggestionsInput.transactionRules` (and the
+  `accounter_update_business` / `accounter_create_business` MCP tools), and replace the per-tenant
+  business ids that were hard-coded in the transaction suggestions resolver. Saving a business's
+  suggestions no longer drops its `emailIngestion` settings.
+
+- [#5395](https://github.com/Urigo/accounter-fullstack/pull/5395) [`297744a`](https://github.com/Urigo/accounter-fullstack/commit/297744a589c2e1833ec1fbf4d5e8ed0d4fcb7e2d) Thanks [@Urigo](https://github.com/Urigo)! - Super-admin dashboard. The new `adminTenants` query lists every tenant with its country,
+  registration date, member count, pending invitations and latest invitation; it refuses anyone who is
+  not a super-admin. It reads across tenants by widening the RLS read scope for one transaction, so the
+  super-admin is not made a member of any tenant. In the client, a "Super Admin" sidebar link (desktop
+  and mobile, super-admins only) opens `/admin`, which lists the tenants and creates new ones from a
+  dialog; the "Create Tenant" user-menu item is gone, and `/admin/create-tenant` redirects to the
+  dialog. `bootstrapNewClient` now refuses a business name a tenant was already created under: the
+  tenant id comes from the name, so the second create used to reuse the first tenant and invite the new
+  owner into it.
+
+- [#5423](https://github.com/Urigo/accounter-fullstack/pull/5423) [`7cae75a`](https://github.com/Urigo/accounter-fullstack/commit/7cae75ad5d9ba36413cda04fdce88e327c61aab5) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Tax incentive regimes: a new `tax_incentive_regimes` table records which regime of the Law for the
+  Encouragement of Capital Investments a business holds (approved, benefited, preferred, special
+  preferred, preferred technology or special preferred technology enterprise), over which tax years,
+  with the development area, industrial flag, election year, form 908 date, notice date and tax ruling
+  reference. Rows of different regimes may overlap; rows of the same regime may not (enforced by an
+  exclusion constraint, which enables the `btree_gist` extension). The server gains the `tax-incentives`
+  module (`AdminBusiness.taxIncentiveRegimes`, insert / update / delete mutations and
+  `taxIncentivesForYear`, which derives the active regimes, whether form 901א is required, the form
+  1214 defaults and the statutory tax rate), and the admin business page gains a "Tax incentives"
+  section to view, add, edit and delete regimes. Nothing reads the regimes yet: reports keep their
+  current behaviour until they are wired to them.
+  
+  `@accounter/opcn1214-generator` now exports `earliestNoticeDate`, so the notice date derived from a
+  regime stays inside the window its validation rule accepts.
+
+- [#4592](https://github.com/Urigo/accounter-fullstack/pull/4592) [`66402a5`](https://github.com/Urigo/accounter-fullstack/commit/66402a500987c81b2d3fc530694b0f996430983c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Keep date-only values as `TimelessDateString` (`yyyy-mm-dd`) end to end, so calendar days no longer
+  shift with the server's or browser's timezone:
+  
+  - Postgres `date` / `date[]` columns are read as `yyyy-mm-dd` strings (custom node-pg type parsers)
+    and typed `TimelessDateString` by pgtyped (`typesOverrides`), instead of server-local `Date`s.
+  - `Charge.min/max{Event,Debit,Documents}Date` and `LedgerRecord` / `SingleSidedLedgerRecord`
+    `invoiceDate` / `valueDate` are now `TimelessDate` instead of `DateTime`: they return the day
+    (`2026-05-01`), not a timezone-dependent ISO timestamp.
+  - Server-side day arithmetic uses new timezone-independent helpers, fixing days that moved west of
+    UTC: VAT / PCN874 report months, document and bank-deposit date inputs, salary and reserve ledger
+    dates, revaluation dates, exchange-rate dates, corporate tax rates and more.
+  - The tenant's calendar days are reckoned in `Asia/Jerusalem` (a `TENANT_TIMEZONE` constant, to be
+    derived per tenant later) instead of the server's timezone: "today" (document dates and due
+    dates, default VAT month, contract billing month, sync windows), current-year checks, the day of
+    absolute instants (Otsar Hahayal and Poalim securities dates, balance-charge value dates) and the instant a day starts at (day-only crypto rate lookups, Green Invoice
+    `firstPayment`).
+  - `TimelessDateString` is now the pattern `${number}-${number}-${number}` instead of a union of
+    every day in 2000-2049, which kept server type-checking fast and allows earlier years.
+  - Client: the charges table, charge matching, ledger tables and CSV exports read these fields as
+    calendar days, and every `dd/MM/yy` date cell (transactions, documents, business trips,
+    depreciation, bank deposits) formats the `yyyy-mm-dd` string directly through a shared
+    `formatTimelessDate` helper instead of `new Date(...)`, which showed the previous day west of UTC.
+
+- [#5469](https://github.com/Urigo/accounter-fullstack/pull/5469) [`d983e6d`](https://github.com/Urigo/accounter-fullstack/commit/d983e6d1f4760940799df82f44fcdcd272687d8e) Thanks [@Urigo](https://github.com/Urigo)! - A new manual automation step, `MERGE_TRANSFER_ORDER_DOCUMENTS`, merges the charges of the invoices a
+  bank transfer names into the charge of the transfer. It reads the invoice numbers in the transfer
+  order's reference and payment details, and matches documents the business received that are not
+  paid yet. It merges only when the documents add up to the amount sent in the same currency, were
+  issued by the transaction's counterparty (when it has one), and no other transfer names them.
+
+- [#5454](https://github.com/Urigo/accounter-fullstack/pull/5454) [`e71e032`](https://github.com/Urigo/accounter-fullstack/commit/e71e03201b063b8d38b464d1c5ed284fa79f4053) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The charges tables, All Charges included, now flag a bank deposit charge that is not assigned to a
+  bank deposit yet: a "No deposit assigned" warning with a red dot under the Tax Category / Trip
+  column, whose tooltip says to expand the charge to assign it. A charge that is assigned shows its
+  deposit's name there instead. The server adds `BankDepositCharge.deposit`, the deposit the charge
+  is assigned to (null until it is).
+
+- [#5222](https://github.com/Urigo/accounter-fullstack/pull/5222) [`f448eea`](https://github.com/Urigo/accounter-fullstack/commit/f448eeaee335b82a1ba1a7b28d705d692a0c08d9) Thanks [@Urigo](https://github.com/Urigo)! - - **Server**: new `uncategorizedTransactionGroups` query: transactions with no counterparty,
+    grouped by normalised source description, with count, per-currency totals, date range and
+    sample transaction and charge ids per group, paged and filterable by date, minimum size and key.
+  - **MCP**: new read tool `accounter_list_uncategorized_transaction_groups` over it, so an agent
+    categorising a new business decides a few hundred groups instead of paging thousands of rows.
+
+- [#4904](https://github.com/Urigo/accounter-fullstack/pull/4904) [`717f281`](https://github.com/Urigo/accounter-fullstack/commit/717f28197b5148e050959619c3a36af42ef33813) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Create a charge for uploaded documents from the MCP.
+  
+  - `accounter_upload_documents` now takes exactly one of `chargeId` (an existing charge) or
+    `newCharge` (`{ description?, tagIds? }`). `newCharge` creates one charge for all the call's
+    documents, the same document-only charge the ingestion email produces. The result returns its
+    `chargeId` with `chargeCreated: true`.
+  - `batchUploadDocuments`, `batchUploadDocumentsFromUrls` and `batchUploadDocumentsFromGoogleDrive`
+    accept a `newCharge: NewDocumentsChargeInput` (description and tags) when no `chargeId` is given.
+    The new charge is created after processing, in one transaction with its tags and documents, and
+    only if at least one document succeeded, so a failed batch no longer leaves an empty charge.
+  - `batchUploadDocuments` now reports each file's failure on its own position instead of failing the
+    whole batch, and returns results in input order (they used to come back in completion order).
+
+- [#4609](https://github.com/Urigo/accounter-fullstack/pull/4609) [`9487ae5`](https://github.com/Urigo/accounter-fullstack/commit/9487ae5d527bf879fbcf010552120e2ae8a369ec) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add `VatReportResult.summary`, the monthly VAT totals as filed in the PCN874 header.
+  
+  Until now the VAT report's totals existed only on the client, as a reduction over the report rows
+  whose definitions differ from the PCN874 file: taxable sales included zero-VAT rows, "equipment
+  inputs" was a pre-VAT amount where the file reports VAT, and other inputs VAT and the record counts
+  were not computed at all. Any other consumer (the MCP connector, API users) would have had to
+  re-implement that logic, and would still disagree with what was filed.
+  
+  The new `summary: VatReportSummary!` field mirrors the PCN874 header: `taxableSalesAmount`,
+  `taxableSalesVat`, `salesRecordCount`, `zeroValOrExemptSalesAmount`, `otherInputsVat`,
+  `equipmentInputsVat`, `inputsCount` and `totalVat`, amounts as `FinancialAmount` in the local
+  currency. It goes through the PCN874 path itself rather than a parallel implementation: the header
+  totals are factored out of `getHeaderDataFromRecords` into `getPcn874Totals`, which no longer needs a
+  licensed dealer id, and both the file header and the summary are built from it over the records
+  `transactionsFromVatReportRecords` produces.
+  
+  The summary is the filed figure, so it always covers the whole month and ignores the `chargesType`
+  filter. When the report is requested without one, its own income and expenses already are that
+  month and are reused; when it is filtered, the month is fetched again exactly as `getPcn874String`
+  fetches it. It is a lazy field resolver, so queries that do not select `summary` pay nothing for it.
+  
+  The totals carry over the header's current coverage: entry types it does not handle yet (for example
+  `S2`, `Y` and `R`) are left out of the summary just as they are left out of the file.
+  
+  Fixed along the way: the VAT report and the PCN874 file parsed the requested month with
+  `new Date(monthDate)`, which reads a date-only string as UTC midnight. On a server west of UTC that
+  is the previous local day, so a first-of-month request covered the month before, and the PCN874
+  file could even be stamped with the previous month. The month is now read from the date string's
+  year and month (`vatReportMonthStart`), for the report's date range, its VAT-date-override bounds,
+  and the PCN874 file. Servers at UTC or east of it are unaffected.
+
+### Patch Changes
+
+- [#4571](https://github.com/Urigo/accounter-fullstack/pull/4571) [`d394530`](https://github.com/Urigo/accounter-fullstack/commit/d394530d88cdc1243de19bd7a804acdc3fb26eac) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.71` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.71) (from `4.0.65`, in `dependencies`)
+    - Updated dependency [`@graphql-hive/yoga@0.49.7` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.49.7) (from `0.49.6`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@12.0.3` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/12.0.3) (from `12.0.1`, in `dependencies`)
+    - Updated dependency [`@whatwg-node/fetch@0.12.1` ↗︎](https://www.npmjs.com/package/@whatwg-node/fetch/v/0.12.1) (from `0.12.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.127` ↗︎](https://www.npmjs.com/package/ai/v/7.0.127) (from `7.0.118`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.5` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.5) (from `18.0.4`, in `dependencies`)
+    - Updated dependency [`pg@8.23.1` ↗︎](https://www.npmjs.com/package/pg/v/8.23.1) (from `8.23.0`, in `dependencies`)
+
+- [#4589](https://github.com/Urigo/accounter-fullstack/pull/4589) [`9f62301`](https://github.com/Urigo/accounter-fullstack/commit/9f6230174015dd423047d703f55f13647a5efc37) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`auth0@7.3.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.3.0) (from `7.2.0`, in `dependencies`)
+
+- [#4595](https://github.com/Urigo/accounter-fullstack/pull/4595) [`a5767e0`](https://github.com/Urigo/accounter-fullstack/commit/a5767e0992e9a4e1ae4325853602f9e683ed1790) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@183.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/183.0.0) (from `182.0.0`, in `dependencies`)
+
+- [#4620](https://github.com/Urigo/accounter-fullstack/pull/4620) [`965d1e8`](https://github.com/Urigo/accounter-fullstack/commit/965d1e8b5092aeb1d92ec035b18f3eb5a8efdcb3) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@envelop/generic-auth@11.2.3` ↗︎](https://www.npmjs.com/package/@envelop/generic-auth/v/11.2.3) (from `11.2.1`, in `dependencies`)
+    - Updated dependency [`@graphql-yoga/plugin-defer-stream@3.24.4` ↗︎](https://www.npmjs.com/package/@graphql-yoga/plugin-defer-stream/v/3.24.4) (from `3.24.1`, in `dependencies`)
+    - Updated dependency [`graphql-yoga@5.24.4` ↗︎](https://www.npmjs.com/package/graphql-yoga/v/5.24.4) (from `5.24.1`, in `dependencies`)
+
+- [#4630](https://github.com/Urigo/accounter-fullstack/pull/4630) [`c34c478`](https://github.com/Urigo/accounter-fullstack/commit/c34c47859583d665f842aed49c7581e281d231b2) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.223.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.223.0) (from `0.222.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/resources@2.12.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/resources/v/2.12.0) (from `2.11.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.223.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.223.0) (from `0.222.0`, in `dependencies`)
+
+- [#4631](https://github.com/Urigo/accounter-fullstack/pull/4631) [`008d263`](https://github.com/Urigo/accounter-fullstack/commit/008d2635cbe27948048e9e91cbe8cc0da6783ae4) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.81.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.81.0) (from `0.80.0`, in `dependencies`)
+
+- [#4634](https://github.com/Urigo/accounter-fullstack/pull/4634) [`9c833a1`](https://github.com/Urigo/accounter-fullstack/commit/9c833a1af7a27d9aa0677e8db3648f061ea98439) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.78` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.78) (from `4.0.71`, in `dependencies`)
+    - Updated dependency [`ai@7.0.137` ↗︎](https://www.npmjs.com/package/ai/v/7.0.137) (from `7.0.127`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.7` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.7) (from `18.0.5`, in `dependencies`)
+    - Updated dependency [`uuid@14.0.3` ↗︎](https://www.npmjs.com/package/uuid/v/14.0.3) (from `14.0.2`, in `dependencies`)
+
+- [#4637](https://github.com/Urigo/accounter-fullstack/pull/4637) [`4c34566`](https://github.com/Urigo/accounter-fullstack/commit/4c34566eb79e5fc49a880e81d943a601a4f5bfe7) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@184.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/184.0.0) (from `183.0.0`, in `dependencies`)
+
+- [#4638](https://github.com/Urigo/accounter-fullstack/pull/4638) [`1dc623a`](https://github.com/Urigo/accounter-fullstack/commit/1dc623ac7c9009f71a21c2b0e7257c6c299fc2c5) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@google-cloud/pubsub@6.2.0` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.2.0) (from `6.1.0`, in `dependencies`)
+
+- [#4639](https://github.com/Urigo/accounter-fullstack/pull/4639) [`a4121e9`](https://github.com/Urigo/accounter-fullstack/commit/a4121e9614f49dfe7a023f1f65d9e6a13dc0ecac) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`playwright@1.64.0` ↗︎](https://www.npmjs.com/package/playwright/v/1.64.0) (from `1.63.0`, in `dependencies`)
+
+- [#4644](https://github.com/Urigo/accounter-fullstack/pull/4644) [`1e5eac3`](https://github.com/Urigo/accounter-fullstack/commit/1e5eac3957757dc0d39f4e39bea5294e2bef5849) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@185.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/185.0.0) (from `184.0.0`, in `dependencies`)
+
+- [#4646](https://github.com/Urigo/accounter-fullstack/pull/4646) [`691b32a`](https://github.com/Urigo/accounter-fullstack/commit/691b32a4a7bd3d5961b49aca585c41f0ad36622e) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`auth0@7.4.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.4.0) (from `7.3.0`, in `dependencies`)
+
+- [#4663](https://github.com/Urigo/accounter-fullstack/pull/4663) [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.79` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.79) (from `4.0.78`, in `dependencies`)
+    - Updated dependency [`@graphql-hive/yoga@0.49.8` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.49.8) (from `0.49.7`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@12.0.4` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/12.0.4) (from `12.0.3`, in `dependencies`)
+    - Updated dependency [`ai@7.0.138` ↗︎](https://www.npmjs.com/package/ai/v/7.0.138) (from `7.0.137`, in `dependencies`)
+    - Updated dependency [`zod@4.6.7` ↗︎](https://www.npmjs.com/package/zod/v/4.6.7) (from `4.6.5`, in `dependencies`)
+
+- [#4682](https://github.com/Urigo/accounter-fullstack/pull/4682) [`b743dc3`](https://github.com/Urigo/accounter-fullstack/commit/b743dc3eaa95cd77dc3f6081a39f031ae2105697) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@google-cloud/pubsub@6.3.0` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.0) (from `6.2.0`, in `dependencies`)
+
+- [#4684](https://github.com/Urigo/accounter-fullstack/pull/4684) [`8a9c5be`](https://github.com/Urigo/accounter-fullstack/commit/8a9c5be6042af604d8ca8058aa1a0b0965579cfc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-yoga/plugin-defer-stream@3.24.6` ↗︎](https://www.npmjs.com/package/@graphql-yoga/plugin-defer-stream/v/3.24.6) (from `3.24.4`, in `dependencies`)
+    - Updated dependency [`auth0@7.5.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.5.0) (from `7.4.0`, in `dependencies`)
+    - Updated dependency [`googleapis@186.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/186.0.0) (from `185.0.0`, in `dependencies`)
+    - Updated dependency [`graphql-yoga@5.24.6` ↗︎](https://www.npmjs.com/package/graphql-yoga/v/5.24.6) (from `5.24.4`, in `dependencies`)
+
+- [#4706](https://github.com/Urigo/accounter-fullstack/pull/4706) [`cae1bd9`](https://github.com/Urigo/accounter-fullstack/commit/cae1bd9d9987834e61802ff5f89671e70ac3b1e5) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-yoga/plugin-defer-stream@3.24.5` ↗︎](https://www.npmjs.com/package/@graphql-yoga/plugin-defer-stream/v/3.24.5) (from `3.24.4`, in `dependencies`)
+    - Updated dependency [`graphql-yoga@5.24.5` ↗︎](https://www.npmjs.com/package/graphql-yoga/v/5.24.5) (from `5.24.4`, in `dependencies`)
+
+- [#4719](https://github.com/Urigo/accounter-fullstack/pull/4719) [`e2e4338`](https://github.com/Urigo/accounter-fullstack/commit/e2e4338da3a0d7c4aa9588a0781ad55718793d35) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`auth0@7.5.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.5.0) (from `7.4.0`, in `dependencies`)
+
+- [#4724](https://github.com/Urigo/accounter-fullstack/pull/4724) [`9469239`](https://github.com/Urigo/accounter-fullstack/commit/946923902d82de004985302df88de36d76571edf) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@186.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/186.0.0) (from `185.0.0`, in `dependencies`)
+
+- [#4725](https://github.com/Urigo/accounter-fullstack/pull/4725) [`6a5f5b6`](https://github.com/Urigo/accounter-fullstack/commit/6a5f5b68ac675498cc3164ffc960d20c5524623c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.82` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.82) (from `4.0.79`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.81.2` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.81.2) (from `0.81.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.143` ↗︎](https://www.npmjs.com/package/ai/v/7.0.143) (from `7.0.138`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.8` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.8) (from `18.0.7`, in `dependencies`)
+    - Updated dependency [`graphql-scalars@2.0.1` ↗︎](https://www.npmjs.com/package/graphql-scalars/v/2.0.1) (from `2.0.0`, in `dependencies`)
+    - Updated dependency [`playwright@1.64.1` ↗︎](https://www.npmjs.com/package/playwright/v/1.64.1) (from `1.64.0`, in `dependencies`)
+
+- [#4733](https://github.com/Urigo/accounter-fullstack/pull/4733) [`801a3f2`](https://github.com/Urigo/accounter-fullstack/commit/801a3f2f46f4f6ed7594e0460e643d03d609a334) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-tools/utils@12.1.0` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/12.1.0) (from `12.0.4`, in `dependencies`)
+
+- [#4734](https://github.com/Urigo/accounter-fullstack/pull/4734) [`0acd510`](https://github.com/Urigo/accounter-fullstack/commit/0acd510caf1b6dccfebeffb270c3089a9d01fdfc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-yoga/plugin-defer-stream@3.24.6` ↗︎](https://www.npmjs.com/package/@graphql-yoga/plugin-defer-stream/v/3.24.6) (from `3.24.5`, in `dependencies`)
+    - Updated dependency [`graphql-yoga@5.24.6` ↗︎](https://www.npmjs.com/package/graphql-yoga/v/5.24.6) (from `5.24.5`, in `dependencies`)
+
+- [#4750](https://github.com/Urigo/accounter-fullstack/pull/4750) [`ef50aa6`](https://github.com/Urigo/accounter-fullstack/commit/ef50aa6e37da5d9c1c5bf296dcc31200ae53122b) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`auth0@7.6.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.6.0) (from `7.5.0`, in `dependencies`)
+
+- [#4751](https://github.com/Urigo/accounter-fullstack/pull/4751) [`d5af23f`](https://github.com/Urigo/accounter-fullstack/commit/d5af23fde546350ea061e6a2dd954f44328acab9) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.84` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.84) (from `4.0.82`, in `dependencies`)
+    - Updated dependency [`ai@7.0.146` ↗︎](https://www.npmjs.com/package/ai/v/7.0.146) (from `7.0.143`, in `dependencies`)
+    - Updated dependency [`jose@6.2.13` ↗︎](https://www.npmjs.com/package/jose/v/6.2.13) (from `6.2.12`, in `dependencies`)
+
+- [#4755](https://github.com/Urigo/accounter-fullstack/pull/4755) [`2841fb6`](https://github.com/Urigo/accounter-fullstack/commit/2841fb63014520c023173ad48f14f01f9ac412a1) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.84` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.84) (from `4.0.82`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.0.2` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.0.2) (from `12.1.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.146` ↗︎](https://www.npmjs.com/package/ai/v/7.0.146) (from `7.0.143`, in `dependencies`)
+    - Updated dependency [`auth0@7.6.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.6.0) (from `7.5.0`, in `dependencies`)
+    - Updated dependency [`jose@6.2.13` ↗︎](https://www.npmjs.com/package/jose/v/6.2.13) (from `6.2.12`, in `dependencies`)
+
+- [#4771](https://github.com/Urigo/accounter-fullstack/pull/4771) [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.85` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.85) (from `4.0.84`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.1` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.1) (from `6.3.0`, in `dependencies`)
+    - Updated dependency [`@graphql-hive/yoga@0.49.9` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.49.9) (from `0.49.8`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.1.2` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.1.2) (from `13.1.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/api@1.10.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/api/v/1.10.0) (from `1.9.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.82.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.82.0) (from `0.81.2`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/resources@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/resources/v/3.0.0) (from `2.12.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.148` ↗︎](https://www.npmjs.com/package/ai/v/7.0.148) (from `7.0.146`, in `dependencies`)
+    - Updated dependency [`googleapis@188.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/188.0.0) (from `187.0.0`, in `dependencies`)
+    - Added dependency [`@opentelemetry/sdk-trace@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-trace/v/3.0.0) (to `dependencies`)
+
+- [#4772](https://github.com/Urigo/accounter-fullstack/pull/4772) [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.85` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.85) (from `4.0.84`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.1` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.1) (from `6.3.0`, in `dependencies`)
+    - Updated dependency [`@graphql-hive/yoga@0.49.9` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.49.9) (from `0.49.8`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.1.2` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.1.2) (from `13.1.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/api@1.10.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/api/v/1.10.0) (from `1.9.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.82.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.82.0) (from `0.81.2`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/resources@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/resources/v/3.0.0) (from `2.12.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.148` ↗︎](https://www.npmjs.com/package/ai/v/7.0.148) (from `7.0.146`, in `dependencies`)
+    - Updated dependency [`googleapis@188.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/188.0.0) (from `187.0.0`, in `dependencies`)
+    - Added dependency [`@opentelemetry/sdk-trace@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-trace/v/3.0.0) (to `dependencies`)
+
+- [#4773](https://github.com/Urigo/accounter-fullstack/pull/4773) [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.85` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.85) (from `4.0.84`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.1` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.1) (from `6.3.0`, in `dependencies`)
+    - Updated dependency [`@graphql-hive/yoga@0.49.9` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.49.9) (from `0.49.8`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.1.2` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.1.2) (from `13.1.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/api@1.10.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/api/v/1.10.0) (from `1.9.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.82.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.82.0) (from `0.81.2`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/resources@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/resources/v/3.0.0) (from `2.12.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.148` ↗︎](https://www.npmjs.com/package/ai/v/7.0.148) (from `7.0.146`, in `dependencies`)
+    - Updated dependency [`googleapis@188.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/188.0.0) (from `187.0.0`, in `dependencies`)
+    - Added dependency [`@opentelemetry/sdk-trace@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-trace/v/3.0.0) (to `dependencies`)
+
+- [#4780](https://github.com/Urigo/accounter-fullstack/pull/4780) [`793503f`](https://github.com/Urigo/accounter-fullstack/commit/793503fb68471a79873c86f572509f783230935f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.84` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.84) (from `4.0.82`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.1.1` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.1.1) (from `12.1.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/api@1.10.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/api/v/1.10.0) (from `1.9.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.82.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.82.0) (from `0.81.2`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/resources@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/resources/v/3.0.0) (from `2.12.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.300.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.300.0) (from `0.223.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.146` ↗︎](https://www.npmjs.com/package/ai/v/7.0.146) (from `7.0.143`, in `dependencies`)
+    - Updated dependency [`auth0@7.6.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.6.0) (from `7.5.0`, in `dependencies`)
+    - Updated dependency [`googleapis@187.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/187.0.0) (from `186.0.0`, in `dependencies`)
+    - Updated dependency [`jose@6.2.13` ↗︎](https://www.npmjs.com/package/jose/v/6.2.13) (from `6.2.12`, in `dependencies`)
+    - Added dependency [`@opentelemetry/sdk-trace@3.0.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-trace/v/3.0.0) (to `dependencies`)
+
+- [#4781](https://github.com/Urigo/accounter-fullstack/pull/4781) [`8676336`](https://github.com/Urigo/accounter-fullstack/commit/8676336574cc1362582532edeb3c11d9f4bed164) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@187.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/187.0.0) (from `186.0.0`, in `dependencies`)
+
+- [#4782](https://github.com/Urigo/accounter-fullstack/pull/4782) [`12a3ede`](https://github.com/Urigo/accounter-fullstack/commit/12a3ede0448264b9d8c68d51a7ffb5126297d6bb) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.85` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.85) (from `4.0.84`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.1` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.1) (from `6.3.0`, in `dependencies`)
+    - Updated dependency [`@graphql-hive/yoga@0.49.9` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.49.9) (from `0.49.8`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.1.2` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.1.2) (from `13.1.1`, in `dependencies`)
+    - Updated dependency [`ai@7.0.148` ↗︎](https://www.npmjs.com/package/ai/v/7.0.148) (from `7.0.146`, in `dependencies`)
+
+- [#4783](https://github.com/Urigo/accounter-fullstack/pull/4783) [`b3c036f`](https://github.com/Urigo/accounter-fullstack/commit/b3c036f1fe04049c5a22af74f7ec7b9c15e7222f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-tools/utils@13.1.1` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.1.1) (from `13.0.2`, in `dependencies`)
+
+- [#4800](https://github.com/Urigo/accounter-fullstack/pull/4800) [`ba41d42`](https://github.com/Urigo/accounter-fullstack/commit/ba41d420674702160dac92e34704e393a8ae516d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@188.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/188.0.0) (from `187.0.0`, in `dependencies`)
+
+- [#4808](https://github.com/Urigo/accounter-fullstack/pull/4808) [`1df0199`](https://github.com/Urigo/accounter-fullstack/commit/1df0199e1c074204e967ac04af3e9dea08dc64cc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.88` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.88) (from `4.0.85`, in `dependencies`)
+    - Updated dependency [`ai@7.0.153` ↗︎](https://www.npmjs.com/package/ai/v/7.0.153) (from `7.0.148`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.9` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.9) (from `18.0.8`, in `dependencies`)
+
+- [#4844](https://github.com/Urigo/accounter-fullstack/pull/4844) [`71ea3d3`](https://github.com/Urigo/accounter-fullstack/commit/71ea3d397b569496980f2689aa67c7ce4f1e90de) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-tools/utils@13.2.0` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.2.0) (from `13.1.2`, in `dependencies`)
+
+- [#4858](https://github.com/Urigo/accounter-fullstack/pull/4858) [`0c9a9e5`](https://github.com/Urigo/accounter-fullstack/commit/0c9a9e5ba46b1cd7e2ba17fd50d1d9b9b0d7d11d) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`ai@7.0.170` ↗︎](https://www.npmjs.com/package/ai/v/7.0.170) (from `7.0.169`, in `dependencies`)
+
+- [#4860](https://github.com/Urigo/accounter-fullstack/pull/4860) [`37ac2cf`](https://github.com/Urigo/accounter-fullstack/commit/37ac2cf626f029221150149f3c16b6b76d3a0477) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.88` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.88) (from `4.0.85`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.2.0` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.2.0) (from `13.1.2`, in `dependencies`)
+    - Updated dependency [`ai@7.0.153` ↗︎](https://www.npmjs.com/package/ai/v/7.0.153) (from `7.0.148`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.9` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.9) (from `18.0.8`, in `dependencies`)
+
+- [#4863](https://github.com/Urigo/accounter-fullstack/pull/4863) [`bf61529`](https://github.com/Urigo/accounter-fullstack/commit/bf615299242c0c43ec35b08d8dccde4cc3703822) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@opentelemetry/semantic-conventions@1.44.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/semantic-conventions/v/1.44.0) (from `1.43.0`, in `dependencies`)
+
+- [#4874](https://github.com/Urigo/accounter-fullstack/pull/4874) [`1dec193`](https://github.com/Urigo/accounter-fullstack/commit/1dec19379335c45fe21a7d4bd7667921783ac8da) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.94` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.94) (from `4.0.88`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.2` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.2) (from `6.3.1`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.2.1` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.2.1) (from `13.2.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.159` ↗︎](https://www.npmjs.com/package/ai/v/7.0.159) (from `7.0.153`, in `dependencies`)
+    - Updated dependency [`jose@6.2.15` ↗︎](https://www.npmjs.com/package/jose/v/6.2.15) (from `6.2.13`, in `dependencies`)
+
+- [#4885](https://github.com/Urigo/accounter-fullstack/pull/4885) [`f2e052f`](https://github.com/Urigo/accounter-fullstack/commit/f2e052fba10b943415dd7be06f971190600853c0) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@189.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/189.0.0) (from `188.0.0`, in `dependencies`)
+
+- [#4894](https://github.com/Urigo/accounter-fullstack/pull/4894) [`aceaaf6`](https://github.com/Urigo/accounter-fullstack/commit/aceaaf6e20b5f77623489edd58ce5dc10cde0969) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.94` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.94) (from `4.0.88`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.2` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.2) (from `6.3.1`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.2.1` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.2.1) (from `13.2.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/semantic-conventions@1.44.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/semantic-conventions/v/1.44.0) (from `1.43.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.159` ↗︎](https://www.npmjs.com/package/ai/v/7.0.159) (from `7.0.153`, in `dependencies`)
+    - Updated dependency [`googleapis@189.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/189.0.0) (from `188.0.0`, in `dependencies`)
+    - Updated dependency [`jose@6.2.15` ↗︎](https://www.npmjs.com/package/jose/v/6.2.15) (from `6.2.13`, in `dependencies`)
+
+- [#4895](https://github.com/Urigo/accounter-fullstack/pull/4895) [`22fa0ec`](https://github.com/Urigo/accounter-fullstack/commit/22fa0ec02054f9286449c18253315fdad8394650) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.94` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.94) (from `4.0.88`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.2` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.2) (from `6.3.1`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.2.1` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.2.1) (from `13.2.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/semantic-conventions@1.44.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/semantic-conventions/v/1.44.0) (from `1.43.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.159` ↗︎](https://www.npmjs.com/package/ai/v/7.0.159) (from `7.0.153`, in `dependencies`)
+    - Updated dependency [`googleapis@189.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/189.0.0) (from `188.0.0`, in `dependencies`)
+    - Updated dependency [`jose@6.2.15` ↗︎](https://www.npmjs.com/package/jose/v/6.2.15) (from `6.2.13`, in `dependencies`)
+
+- [#4896](https://github.com/Urigo/accounter-fullstack/pull/4896) [`c1a9d43`](https://github.com/Urigo/accounter-fullstack/commit/c1a9d43cc77faa4b88ab8a9b0322d8dfe39c1a97) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.94` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.94) (from `4.0.88`, in `dependencies`)
+    - Updated dependency [`@google-cloud/pubsub@6.3.2` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.3.2) (from `6.3.1`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.2.1` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.2.1) (from `13.2.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/semantic-conventions@1.44.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/semantic-conventions/v/1.44.0) (from `1.43.0`, in `dependencies`)
+    - Updated dependency [`ai@7.0.159` ↗︎](https://www.npmjs.com/package/ai/v/7.0.159) (from `7.0.153`, in `dependencies`)
+    - Updated dependency [`googleapis@189.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/189.0.0) (from `188.0.0`, in `dependencies`)
+    - Updated dependency [`jose@6.2.15` ↗︎](https://www.npmjs.com/package/jose/v/6.2.15) (from `6.2.13`, in `dependencies`)
+
+- [#4898](https://github.com/Urigo/accounter-fullstack/pull/4898) [`e02265e`](https://github.com/Urigo/accounter-fullstack/commit/e02265e2e2d4f6dd1a1139aa786cdb14a3304b36) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.95` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.95) (from `4.0.94`, in `dependencies`)
+    - Updated dependency [`ai@7.0.161` ↗︎](https://www.npmjs.com/package/ai/v/7.0.161) (from `7.0.159`, in `dependencies`)
+
+- [#4912](https://github.com/Urigo/accounter-fullstack/pull/4912) [`c98603b`](https://github.com/Urigo/accounter-fullstack/commit/c98603ba426914d085fce0e6a18b79239e738085) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`auth0@7.7.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.7.0) (from `7.6.0`, in `dependencies`)
+
+- [#4913](https://github.com/Urigo/accounter-fullstack/pull/4913) [`0331df4`](https://github.com/Urigo/accounter-fullstack/commit/0331df4e3289bbce5a5dc236b09732d5ed35a892) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.95` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.95) (from `4.0.94`, in `dependencies`)
+    - Updated dependency [`ai@7.0.161` ↗︎](https://www.npmjs.com/package/ai/v/7.0.161) (from `7.0.159`, in `dependencies`)
+
+- [#4914](https://github.com/Urigo/accounter-fullstack/pull/4914) [`89ae7a9`](https://github.com/Urigo/accounter-fullstack/commit/89ae7a990e6c9bc2c24843b7c26b7eeb3fdbd404) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.102` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.102) (from `4.0.95`, in `dependencies`)
+    - Updated dependency [`@graphql-tools/utils@13.2.2` ↗︎](https://www.npmjs.com/package/@graphql-tools/utils/v/13.2.2) (from `13.2.1`, in `dependencies`)
+    - Updated dependency [`ai@7.0.169` ↗︎](https://www.npmjs.com/package/ai/v/7.0.169) (from `7.0.161`, in `dependencies`)
+    - Updated dependency [`dotenv@18.0.10` ↗︎](https://www.npmjs.com/package/dotenv/v/18.0.10) (from `18.0.9`, in `dependencies`)
+    - Updated dependency [`jose@6.2.17` ↗︎](https://www.npmjs.com/package/jose/v/6.2.17) (from `6.2.15`, in `dependencies`)
+
+- [#4922](https://github.com/Urigo/accounter-fullstack/pull/4922) [`48c1dad`](https://github.com/Urigo/accounter-fullstack/commit/48c1dad9a4aaf04e0daeb5106d505999124e1b6c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`basic-auth@3.1.0` ↗︎](https://www.npmjs.com/package/basic-auth/v/3.1.0) (from `3.0.0`, in `dependencies`)
+
+- [#4923](https://github.com/Urigo/accounter-fullstack/pull/4923) [`40572a6`](https://github.com/Urigo/accounter-fullstack/commit/40572a61467039821782104d41c45ed10faa2448) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`graphql@16.15.0` ↗︎](https://www.npmjs.com/package/graphql/v/16.15.0) (from `16.14.2`, in `dependencies`)
+
+- [#4926](https://github.com/Urigo/accounter-fullstack/pull/4926) [`6bc4627`](https://github.com/Urigo/accounter-fullstack/commit/6bc46274cdf294285d788f0d40994701cf59e2bc) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.83.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.83.0) (from `0.82.0`, in `dependencies`)
+
+- [#4927](https://github.com/Urigo/accounter-fullstack/pull/4927) [`9d897fe`](https://github.com/Urigo/accounter-fullstack/commit/9d897feca750ae4c9d3a44ea065a7fe38a977b0d) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`playwright@1.65.0` ↗︎](https://www.npmjs.com/package/playwright/v/1.65.0) (from `1.64.1`, in `dependencies`)
+
+- [#4928](https://github.com/Urigo/accounter-fullstack/pull/4928) [`3c7b442`](https://github.com/Urigo/accounter-fullstack/commit/3c7b442c6f97208dc34fdff90eef1e268dd5adca) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.301.1` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.301.1) (from `0.300.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/resources@3.1.1` ↗︎](https://www.npmjs.com/package/@opentelemetry/resources/v/3.1.1) (from `3.0.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.301.1` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.301.1) (from `0.300.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-trace@3.1.1` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-trace/v/3.1.1) (from `3.0.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/semantic-conventions@1.45.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/semantic-conventions/v/1.45.0) (from `1.44.0`, in `dependencies`)
+
+- [#4929](https://github.com/Urigo/accounter-fullstack/pull/4929) [`21d6674`](https://github.com/Urigo/accounter-fullstack/commit/21d6674045648add7944b976c58d77680422ae19) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-hive/yoga@0.50.0` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.50.0) (from `0.49.9`, in `dependencies`)
+
+- [#4939](https://github.com/Urigo/accounter-fullstack/pull/4939) [`f1c8b39`](https://github.com/Urigo/accounter-fullstack/commit/f1c8b39f9208204a9039821cbb5540a688fe76cf) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@google-cloud/pubsub@6.4.1` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.4.1) (from `6.3.2`, in `dependencies`)
+
+- [#4941](https://github.com/Urigo/accounter-fullstack/pull/4941) [`f905c6c`](https://github.com/Urigo/accounter-fullstack/commit/f905c6c51511a7092a5d1cc1ee42bcf1a9ba6673) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`node-xlsx@0.25.0` ↗︎](https://www.npmjs.com/package/node-xlsx/v/0.25.0) (from `0.24.0`, in `dependencies`)
+
+- [#4942](https://github.com/Urigo/accounter-fullstack/pull/4942) [`4d12533`](https://github.com/Urigo/accounter-fullstack/commit/4d125337a1469d1568403b3322f335d3d0bc8a43) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Removed dependency [`@envelop/generic-auth@11.2.3` ↗︎](https://www.npmjs.com/package/@envelop/generic-auth/v/11.2.3) (from `dependencies`)
+
+- [#4949](https://github.com/Urigo/accounter-fullstack/pull/4949) [`42d6431`](https://github.com/Urigo/accounter-fullstack/commit/42d64314848ca0fa680e3c34a015a7ff081b0e60) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`ai@7.0.170` ↗︎](https://www.npmjs.com/package/ai/v/7.0.170) (from `7.0.169`, in `dependencies`)
+
+- [#4956](https://github.com/Urigo/accounter-fullstack/pull/4956) [`daa4d0b`](https://github.com/Urigo/accounter-fullstack/commit/daa4d0b392ecd8cb314677bd23a63cb91f137e13) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`auth0@7.8.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.8.0) (from `7.7.0`, in `dependencies`)
+
+- [#4959](https://github.com/Urigo/accounter-fullstack/pull/4959) [`2d25547`](https://github.com/Urigo/accounter-fullstack/commit/2d2554794b59f3e252bdf0b7f3d7c2de3c779b17) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-hive/yoga@0.50.1` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.50.1) (from `0.50.0`, in `dependencies`)
+
+- [#4965](https://github.com/Urigo/accounter-fullstack/pull/4965) [`67d63b5`](https://github.com/Urigo/accounter-fullstack/commit/67d63b502c406b01001c88d2bfa810e152c172fa) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`googleapis@190.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/190.0.0) (from `189.0.0`, in `dependencies`)
+
+- [#4969](https://github.com/Urigo/accounter-fullstack/pull/4969) [`d215099`](https://github.com/Urigo/accounter-fullstack/commit/d215099354861e9f98ffafa704379a36508690d5) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.105` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.105) (from `4.0.102`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.83.1` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.83.1) (from `0.83.0`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.301.2` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.301.2) (from `0.301.1`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.301.2` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.301.2) (from `0.301.1`, in `dependencies`)
+    - Updated dependency [`ai@7.0.173` ↗︎](https://www.npmjs.com/package/ai/v/7.0.173) (from `7.0.170`, in `dependencies`)
+    - Updated dependency [`playwright@1.65.1` ↗︎](https://www.npmjs.com/package/playwright/v/1.65.1) (from `1.65.0`, in `dependencies`)
+
+- [#5003](https://github.com/Urigo/accounter-fullstack/pull/5003) [`fc9b23f`](https://github.com/Urigo/accounter-fullstack/commit/fc9b23f27d3d350c728dc5a085da2f831c582e2e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Removed dependency [`@google-cloud/pubsub@6.4.1` ↗︎](https://www.npmjs.com/package/@google-cloud/pubsub/v/6.4.1) (from `dependencies`)
+    - Removed dependency [`googleapis@190.0.0` ↗︎](https://www.npmjs.com/package/googleapis/v/190.0.0) (from `dependencies`)
+    - Removed dependency [`playwright@1.65.1` ↗︎](https://www.npmjs.com/package/playwright/v/1.65.1) (from `dependencies`)
+
+- [#5084](https://github.com/Urigo/accounter-fullstack/pull/5084) [`f8d5f8c`](https://github.com/Urigo/accounter-fullstack/commit/f8d5f8c22452c685f97b3e267642625cca5d4147) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.106` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.106) (from `4.0.105`, in `dependencies`)
+    - Updated dependency [`ai@7.0.176` ↗︎](https://www.npmjs.com/package/ai/v/7.0.176) (from `7.0.173`, in `dependencies`)
+    - Updated dependency [`graphql-modules@3.1.3` ↗︎](https://www.npmjs.com/package/graphql-modules/v/3.1.3) (from `3.1.2`, in `dependencies`)
+
+- [#5111](https://github.com/Urigo/accounter-fullstack/pull/5111) [`eae42de`](https://github.com/Urigo/accounter-fullstack/commit/eae42de930fa83503321b4249e3de71e9ef7824f) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@ai-sdk/anthropic@4.0.107` ↗︎](https://www.npmjs.com/package/@ai-sdk/anthropic/v/4.0.107) (from `4.0.106`, in `dependencies`)
+    - Updated dependency [`@graphql-hive/yoga@0.50.2` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.50.2) (from `0.50.1`, in `dependencies`)
+    - Updated dependency [`ai@7.0.179` ↗︎](https://www.npmjs.com/package/ai/v/7.0.179) (from `7.0.176`, in `dependencies`)
+    - Updated dependency [`jose@6.2.18` ↗︎](https://www.npmjs.com/package/jose/v/6.2.18) (from `6.2.17`, in `dependencies`)
+
+- [#5144](https://github.com/Urigo/accounter-fullstack/pull/5144) [`89200c7`](https://github.com/Urigo/accounter-fullstack/commit/89200c74304a99df924c8d8849c2556219425e8b) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Removed dependency [`async-mutex@0.5.0` ↗︎](https://www.npmjs.com/package/async-mutex/v/0.5.0) (from `dependencies`)
+
+- [#5146](https://github.com/Urigo/accounter-fullstack/pull/5146) [`b781567`](https://github.com/Urigo/accounter-fullstack/commit/b7815674bb7da318d9260b70c7d9159526c1b8e6) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`ai@7.0.180` ↗︎](https://www.npmjs.com/package/ai/v/7.0.180) (from `7.0.179`, in `dependencies`)
+
+- [#5153](https://github.com/Urigo/accounter-fullstack/pull/5153) [`4ede392`](https://github.com/Urigo/accounter-fullstack/commit/4ede392f4cad496925ef5a972b72670feac8a7d5) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`auth0@7.9.0` ↗︎](https://www.npmjs.com/package/auth0/v/7.9.0) (from `7.8.0`, in `dependencies`)
+
+- [#5170](https://github.com/Urigo/accounter-fullstack/pull/5170) [`baecc23`](https://github.com/Urigo/accounter-fullstack/commit/baecc233f477e629aee3382845b2e6179c01fd89) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`graphql-modules@4.0.0` ↗︎](https://www.npmjs.com/package/graphql-modules/v/4.0.0) (from `3.1.3`, in `dependencies`)
+
+- [#5182](https://github.com/Urigo/accounter-fullstack/pull/5182) [`545e7e9`](https://github.com/Urigo/accounter-fullstack/commit/545e7e929b95bfcb8efedbaee31a3596ba85d7ee) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Added dependency [`@accounter/opcn1214-generator@workspace:^` ↗︎](https://www.npmjs.com/package/@accounter/opcn1214-generator/v/workspace:^) (to `dependencies`)
+
+- [#5199](https://github.com/Urigo/accounter-fullstack/pull/5199) [`65ebd3a`](https://github.com/Urigo/accounter-fullstack/commit/65ebd3ac8ecb6a5aef59a190fd7cd2aa9eb0769c) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-hive/yoga@0.51.0` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.51.0) (from `0.50.2`, in `dependencies`)
+
+- [#5236](https://github.com/Urigo/accounter-fullstack/pull/5236) [`1036dad`](https://github.com/Urigo/accounter-fullstack/commit/1036dadff097d3421d8af12eb26d2d34ea2e272b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Added dependency [`write-excel-file@4.1.1` ↗︎](https://www.npmjs.com/package/write-excel-file/v/4.1.1) (to `dependencies`)
+
+- [#5332](https://github.com/Urigo/accounter-fullstack/pull/5332) [`88baec4`](https://github.com/Urigo/accounter-fullstack/commit/88baec4ef880fccbd06c506e7b1b0485e77882a9) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@opentelemetry/exporter-trace-otlp-http@0.302.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/exporter-trace-otlp-http/v/0.302.0) (from `0.301.2`, in `dependencies`)
+    - Updated dependency [`@opentelemetry/sdk-node@0.302.0` ↗︎](https://www.npmjs.com/package/@opentelemetry/sdk-node/v/0.302.0) (from `0.301.2`, in `dependencies`)
+
+- [#5364](https://github.com/Urigo/accounter-fullstack/pull/5364) [`3fc8bd6`](https://github.com/Urigo/accounter-fullstack/commit/3fc8bd6828a6a44f2d5fd3012331da23a6e43435) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@opentelemetry/auto-instrumentations-node@0.84.1` ↗︎](https://www.npmjs.com/package/@opentelemetry/auto-instrumentations-node/v/0.84.1) (from `0.83.1`, in `dependencies`)
+
+- [#5366](https://github.com/Urigo/accounter-fullstack/pull/5366) [`711c3c4`](https://github.com/Urigo/accounter-fullstack/commit/711c3c48da7672732fc0abb7854f94f82c9bd5fe) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`ai@7.1.0` ↗︎](https://www.npmjs.com/package/ai/v/7.1.0) (from `7.0.180`, in `dependencies`)
+
+- [#5391](https://github.com/Urigo/accounter-fullstack/pull/5391) [`a8d9e09`](https://github.com/Urigo/accounter-fullstack/commit/a8d9e09bba28802674ae953b6fbed3e01e6bfd6e) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`jose@6.3.0` ↗︎](https://www.npmjs.com/package/jose/v/6.3.0) (from `6.2.18`, in `dependencies`)
+
+- [#5465](https://github.com/Urigo/accounter-fullstack/pull/5465) [`65ee95a`](https://github.com/Urigo/accounter-fullstack/commit/65ee95a9d402e5b4cd66b224483d96ab3c680fb4) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Added dependency [`@accounter/yoga-plugin-agent-api@workspace:^` ↗︎](https://www.npmjs.com/package/@accounter/yoga-plugin-agent-api/v/workspace:^) (to `dependencies`)
+
+- [#5489](https://github.com/Urigo/accounter-fullstack/pull/5489) [`2142801`](https://github.com/Urigo/accounter-fullstack/commit/21428014489daa0f3dd969390743bae58a6f334b) Thanks [@renovate](https://github.com/apps/renovate)! - dependencies updates:
+    - Updated dependency [`@graphql-hive/yoga@0.52.0` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.52.0) (from `0.51.0`, in `dependencies`)
+
+- [#5555](https://github.com/Urigo/accounter-fullstack/pull/5555) [`66d66ec`](https://github.com/Urigo/accounter-fullstack/commit/66d66ec4d24208c8f8244ba47bba18b01233061f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - dependencies updates:
+    - Updated dependency [`@graphql-hive/yoga@0.51.0` ↗︎](https://www.npmjs.com/package/@graphql-hive/yoga/v/0.51.0) (from `0.52.0`, in `dependencies`)
+
+- [#5570](https://github.com/Urigo/accounter-fullstack/pull/5570) [`863fe76`](https://github.com/Urigo/accounter-fullstack/commit/863fe76f2184490b9c2e84b2985763741f0af37b) Thanks [@Urigo](https://github.com/Urigo)! - dependencies updates:
+    - Added dependency [`@accounter/israeli-payroll@workspace:^` ↗︎](https://www.npmjs.com/package/@accounter/israeli-payroll/v/workspace:^) (to `dependencies`)
+    - Added dependency [`@accounter/israeli-payroll-forms@workspace:^` ↗︎](https://www.npmjs.com/package/@accounter/israeli-payroll-forms/v/workspace:^) (to `dependencies`)
+    - Added dependency [`@accounter/masav-generator@workspace:^` ↗︎](https://www.npmjs.com/package/@accounter/masav-generator/v/workspace:^) (to `dependencies`)
+
+- [#4664](https://github.com/Urigo/accounter-fullstack/pull/4664) [`f2d9df0`](https://github.com/Urigo/accounter-fullstack/commit/f2d9df0d6aa38eb625152291724754c6b3bd9dcd) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `acceptInvitation` now requires a signed-in user, and the accepting account's verified email must
+  match the invitation email. API-key and gateway control-plane callers are rejected with
+  `UNAUTHENTICATED`. The GraphQL signature is unchanged; the client already signs users in before
+  accepting.
+
+- [#5372](https://github.com/Urigo/accounter-fullstack/pull/5372) [`79725c6`](https://github.com/Urigo/accounter-fullstack/commit/79725c6cf7011768e0dd4452092477ff8bb4ee57) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The `ACCOUNT_NOT_SET_UP` error a scraper upload is refused with now also carries `accountType`
+  (the `financial_accounts.type` to create the missing accounts as) and `businessId` (the API key's
+  business). With them, the scraper can link straight to Accounter's "New Account" form, prefilled.
+
+- [#5533](https://github.com/Urigo/accounter-fullstack/pull/5533) [`8061f8e`](https://github.com/Urigo/accounter-fullstack/commit/8061f8e66beb73210ecf78b1458cd9da7cd27fbd) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A business's admin context (its authorities, tax categories, financial-account businesses,
+  locality, ledger lock and securities context) is stored on its `businesses_admin` row instead of a
+  separate `user_context` row. A migration adds the columns, with their defaults and foreign keys,
+  copies every context over, and points `charges_missing_info` and the Payoneer insert trigger at the
+  new columns. The settings a context requires are all set or all empty (a CHECK constraint), since an
+  admin business may have no context yet. The deprecated `foreign_securities_business_id` and
+  `foreign_securities_fees_category_id` columns, superseded by the securities context, are not
+  carried over ([#4676](https://github.com/urigo/accounter-fullstack/issues/4676)). `user_context` stays in place, no longer read or written, until it is dropped.
+  The GraphQL API is unchanged.
+
+- [#5569](https://github.com/Urigo/accounter-fullstack/pull/5569) [`f875da9`](https://github.com/Urigo/accounter-fullstack/commit/f875da9913bc3c1fe331e9971213fcebf10cad16) Thanks [@Urigo](https://github.com/Urigo)! - Agent feedback now has a page: super admins get an "Agent Feedback" link in the sidebar, badged
+  with the count of new notes, that lists what agents sent through `accounter_feedback` for every
+  business the viewer belongs to and lets them acknowledge, close, dismiss or reopen each note.
+  `AgentFeedback` gains `businessId`, the business a note was sent for, so a status change can be
+  sent to that business.
+
+- [#5096](https://github.com/Urigo/accounter-fullstack/pull/5096) [`4d5ba86`](https://github.com/Urigo/accounter-fullstack/commit/4d5ba86a6d01a92bc48d13f2b1bebb4fd51d15ab) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Annual audit workflow: current tax is never negative. In a loss year the tax-expense charge books
+  no tax entry (it used to book the absolute value of the negative tax as an expense and a liability),
+  step 4 still finds the ledger-less tax charge, and the tax report shows tax 0 with the taxable loss.
+  New `TaxReportYear.taxableLoss` and `TaxReportYear.mixedRateLoss` fields; the report warns when
+  regular-rate and preferred-rate (sort code 991) incomes have opposite signs.
+
+- [#5419](https://github.com/Urigo/accounter-fullstack/pull/5419) [`a58b7b9`](https://github.com/Urigo/accounter-fullstack/commit/a58b7b922b4026dfa0a4b592b670d36c9c356cb6) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix the Annual Revenue report amounts. Revenue is now taken from the income side of the ledger, so
+  VAT is no longer included in domestic revenue, and it uses exactly the Profit & Loss "Revenue" line
+  (sort codes 800 and 810, ledger records by invoice date) so the report total equals P&L revenue.
+  Revenue that cannot be attributed to a single customer is no longer dropped: it is returned as
+  `unattributedRecords` and shown in an "Unattributed" group on the screen, and counted in the total.
+  The numbers shown on the Annual Revenue screen change accordingly.
+
+- [#4765](https://github.com/Urigo/accounter-fullstack/pull/4765) [`bcd32d8`](https://github.com/Urigo/accounter-fullstack/commit/bcd32d862e7dfe960cb46a1136e732d080807953) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Switch document OCR (extraction and the follow-up business matching) from `claude-sonnet-4-5` to
+  `claude-opus-5-5`, and enable server-side refusal fallbacks so a safety-classifier decline is
+  retried on a fallback model instead of failing the extraction.
+
+- [#5285](https://github.com/Urigo/accounter-fullstack/pull/5285) [`19f85d7`](https://github.com/Urigo/accounter-fullstack/commit/19f85d7ff3b3d8f6185ef837705740b76bb1a474) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Generating an API key no longer fails with `API_KEY_GENERATION_FAILED` for users whose account has a
+  different local user id in each business. When the business scope selects a business, the request
+  now acts as the user's membership in that business (its user id and role), not the most recently
+  updated one. API key errors now say why they failed, and the original error is logged.
+
+- [#5248](https://github.com/Urigo/accounter-fullstack/pull/5248) [`a1d6581`](https://github.com/Urigo/accounter-fullstack/commit/a1d65811c95a0c07fde75951bfc3fcb396d65e53) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: a deposit redeemed at the end of its term no longer closes unbalanced. The bank's
+  tax-collection row for a redemption ("פרעון") is now read as interest paid out, like a withdrawal
+  ("משיכה"); a row with an unknown description is warned about (and read as paid out on the event that
+  empties the deposit). Inferred capitalized interest never replaces a bank figure any more, and a
+  closed deposit that still carries unexplained principal is reported instead of silently booked.
+
+- [#5312](https://github.com/Urigo/accounter-fullstack/pull/5312) [`4ad4fbc`](https://github.com/Urigo/accounter-fullstack/commit/4ad4fbc7a18baf8691830d89f81c51e95bb608fb) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: when a deposit has several charges on one day, the check of the bank's paid-out
+  interest now compares it with the interest lines of all those charges. It no longer warns when the
+  interest line sits in a different charge of that day than the one the bank figures were matched to.
+
+- [#5316](https://github.com/Urigo/accounter-fullstack/pull/5316) [`8d2d9f3`](https://github.com/Urigo/accounter-fullstack/commit/8d2d9f322ee1c1b0f5c656c042762b78648d7152) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: on a day several deposits of one account have an event, a capitalized-interest row
+  of the bank's deposits tax report now goes to the same deposit as the paid-out row of its product
+  that day, instead of being split between the deposits by principal. The split remains for a
+  capitalized row with no such paid-out row.
+
+- [#5125](https://github.com/Urigo/accounter-fullstack/pull/5125) [`ff88f0e`](https://github.com/Urigo/accounter-fullstack/commit/ff88f0e57ae789b761625eccbf1a71d053c749be) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: new `poalim_deposit_tax_events` table (1:1 with Poalim's deposits tax-collection
+  `savingsAndCurrentProductsTaxEvents[]`, with RLS) and a scraper-role
+  `uploadPoalimDepositTaxEvents` mutation that upserts on account + executing date + daily serial.
+  `bank_deposits` now has RLS as well.
+
+- [#5128](https://github.com/Urigo/accounter-fullstack/pull/5128) [`0fb61a3`](https://github.com/Urigo/accounter-fullstack/commit/0fb61a3b95ee19b7011a73d2c27e9ad9051657b2) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: tax-adapted ledger. A deposit is replayed event by event the way the bank treats it:
+  at every top-up or withdrawal the whole deposit is realized, so the deposit ledger now books the FX
+  revaluation of the carried principal, the interest the bank capitalized into the deposit (from
+  Poalim's deposits tax-collection rows, or inferred by accrual weight once the deposit is closed) and
+  the tax withheld (new `bankDepositWithholdingTaxCategoryId` admin setting). This fixes the
+  "over-withdrawn" deposits, partial withdrawals failing with "Deposit transaction does not match the
+  withdrawal transaction", double-counted revaluations of breathing deposits, and the year-end
+  revaluation summing all currencies (now per deposit). Deposit metadata balance and interest include
+  capitalized interest; `potentialCloseDate` is set once the deposit is empty; `createDepositFromCharge`
+  now links the charge with its account.
+
+- [#5130](https://github.com/Urigo/accounter-fullstack/pull/5130) [`887c77d`](https://github.com/Urigo/accounter-fullstack/commit/887c77db0f8bb93cce7a4b2c6e7f2cddee826444) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Bank deposits: new `BankDeposit.timeline` (per-event principal flow, revaluation, capitalized
+  interest, tax withheld, balance after, and where the figures come from: bank report, allocated or
+  inferred), plus the bank tax rows of the deposit's account that match no deposit event. The deposit
+  transactions table shows the capitalized interest, tax and revaluation rows in line, so the balance
+  closes at zero, and warns about unmatched bank tax rows.
+
+- [#5457](https://github.com/Urigo/accounter-fullstack/pull/5457) [`4cca360`](https://github.com/Urigo/accounter-fullstack/commit/4cca360032dbba3bd9b442ee6dd992b486b2a4f0) Thanks [@gilgardosh](https://github.com/gilgardosh)! - - **All Charges batch action: accountant status.** With charges selected, a new "Accountant status"
+    action sets Approved, Pending or Unapproved on all of them at once, after a confirmation. It is
+    in the selection bar and in the batch menu of the charges tables.
+  - New `batchUpdateChargesAccountantApproval(chargeIds, approvalStatus)` mutation: one statement
+    for up to 500 charges, refused as a whole if any charge is not found. Setting the status
+    explicitly does not degrade it.
+
+- [#5148](https://github.com/Urigo/accounter-fullstack/pull/5148) [`3bec147`](https://github.com/Urigo/accounter-fullstack/commit/3bec14792deb60f3b17da7bef24fea3cd497cc0c) Thanks [@Urigo](https://github.com/Urigo)! - Fewer round trips on every load and page change. The app's boot request now also reads `viewer`,
+  so for a provisioned user the onboarding guard no longer sends its own `Viewer` query (which went
+  out twice per load, the second time after the boot request). GraphQL operations go to one URL as
+  POST, and the API lets browsers cache a CORS preflight for two hours, so a new page or filter no
+  longer pays a preflight round trip before its request.
+
+- [#5212](https://github.com/Urigo/accounter-fullstack/pull/5212) [`c72d42a`](https://github.com/Urigo/accounter-fullstack/commit/c72d42a82c375ac5ba8ffcff0f0e5cb29d757a6a) Thanks [@Urigo](https://github.com/Urigo)! - `bootstrapNewClient` now fills the whole countries table instead of adding only the new tenant's own
+  country (and under its code as the name). On a database that was never seeded by script, a new
+  tenant could not create a business in any other country and the country pickers listed one entry.
+
+- [#5276](https://github.com/Urigo/accounter-fullstack/pull/5276) [`3655295`](https://github.com/Urigo/accounter-fullstack/commit/36552954eb2f5095933467cc6ce32a02159e8f99) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The business Ledger tab now reads `ledgerRecordsByFilters` instead of
+  `ledgerRecordsByFinancialEntity`. It also lists the records where the business sits in the second
+  credit account (`credit_entity2`), which the old query never matched, and is scoped to the
+  businesses in the active read scope. The tab is now capped at 10,000 records, listed oldest first,
+  and a notice says so when the list stops at that cap (newer records may be missing).
+  `ledgerRecordsByFinancialEntity` is deprecated in favour of `ledgerRecordsByFilters`; its behaviour
+  is unchanged.
+
+- [#4858](https://github.com/Urigo/accounter-fullstack/pull/4858) [`0c9a9e5`](https://github.com/Urigo/accounter-fullstack/commit/0c9a9e5ba46b1cd7e2ba17fd50d1d9b9b0d7d11d) Thanks [@Urigo](https://github.com/Urigo)! - `businesses(ids:)` now reports an unknown id as `Businesses not found: ID="…"` instead of the masked
+  "Unexpected error.", so callers can tell a bad id from an outage. A failed load is still masked.
+
+- [#4857](https://github.com/Urigo/accounter-fullstack/pull/4857) [`a76637e`](https://github.com/Urigo/accounter-fullstack/commit/a76637e0702b6af278a8aa3d8469d9f09090e6a8) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Issued invoice-receipts can be cancelled with a credit invoice, like invoices. "Issue Document out
+  of This Document" is now offered for an invoice-receipt even once it is closed (Green Invoice issues
+  them closed), and drafts a credit invoice that cancels it. `newDocumentDraftByDocument` takes an
+  optional `type`; a `CREDIT_INVOICE` draft now sends `linkType: CANCEL` to Green Invoice, carries no
+  payment lines and no date (Green Invoice dates it on issue), and the original is recorded as
+  `CANCELLED_BY_OTHER_DOC` instead of `CLOSED`. The issue form keeps the link type in step with the
+  document type, and the server rejects a cancelling link on anything but a credit invoice. For a
+  partial credit, a "Cancel the original document" switch in the issue form downgrades the credit
+  invoice to a plain link; issuing a linked document now only closes linked documents that are still
+  open.
+
+- [#5517](https://github.com/Urigo/accounter-fullstack/pull/5517) [`e06f394`](https://github.com/Urigo/accounter-fullstack/commit/e06f394d34c5728e7fc39064bc9a4e5cc3f92388) Thanks [@Urigo](https://github.com/Urigo)! - An invoice cancelled by its credit note, with no transaction and no misc expense, no longer fails
+  its ledger or shows as missing a transaction.
+  
+  - **Ledger:** when the two documents carry different exchange rates, the exchange-rate record that
+    closes the counterparty is dated on the latest document, since there is no payment to date it.
+    The difference goes to income exchange rates when the invoice billed a customer, and to exchange
+    rates when it billed us. Before, generating the ledger failed.
+  - **Validation:** a charge with no transactions is settled when its counterparty nets to zero in
+    its ledger, whether a misc expense or a credit note settled it.
+
+- [#4848](https://github.com/Urigo/accounter-fullstack/pull/4848) [`ed47597`](https://github.com/Urigo/accounter-fullstack/commit/ed47597d0495b170b217b2f8e9772df5ad4a548c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Charge mutations now return the charge's new state, not just its id. `updateCharge`,
+  `batchUpdateCharges`, `mergeCharges` and `batchUpdateChargesTags` select the charges table row's
+  eagerly-loaded fields (the new `ChargeMutationResultFields` fragment), a prerequisite for the
+  normalized client cache. `mergeCharges` also stops responding with the base charge as it was loaded
+  before the update and merge, which showed the pre-merge description, approval and type whenever the
+  approval wasn't degraded.
+
+- [#4794](https://github.com/Urigo/accounter-fullstack/pull/4794) [`488cf25`](https://github.com/Urigo/accounter-fullstack/commit/488cf25e9fb536ffe527d377a8eaec0e16941840) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The charge security header now takes its "Foreign" badge from the security business, judged
+  against the tenant's locality, instead of the bank's raw flag.
+  `Security.isForeign` is deprecated in favor of `ChargeSecurity.securityBusiness.isForeign`.
+
+- [#5412](https://github.com/Urigo/accounter-fullstack/pull/5412) [`12eab1f`](https://github.com/Urigo/accounter-fullstack/commit/12eab1fa04cdb2e046ba2c123159c99b60871677) Thanks [@Urigo](https://github.com/Urigo)! - Charges with a missing counterparty show the suggested one, when the suggestions for their
+  transactions agree on a business. Accepting it sets that counterparty on the transactions. The
+  suggestion is part of the row's deferred data, so the rows show before it is worked out. A suggested
+  description now looks like a suggested tag: dashed, light yellow.
+  
+  The manual automations gain a step that merges each charge that holds only a SWIFT fee into the
+  charge of its transfer: the one charge, within three days and in the same currency, with a Poalim
+  transaction of the SWIFT's amount (before or after the fee), the payee's name settling a tie. A
+  SWIFT fee with no single such transfer is left as it is.
+
+- [#5394](https://github.com/Urigo/accounter-fullstack/pull/5394) [`a8042c0`](https://github.com/Urigo/accounter-fullstack/commit/a8042c02e8e6a50b1c1755594c2946f65126a792) Thanks [@Urigo](https://github.com/Urigo)! - The charges query skips charges with no date on or after the lower date bound before it adds up
+  their transactions, documents and ledger, and the charge and transaction suggestions read only the
+  suggestion data of businesses instead of every business.
+
+- [#5118](https://github.com/Urigo/accounter-fullstack/pull/5118) [`7a96498`](https://github.com/Urigo/accounter-fullstack/commit/7a96498d75981365be5d679ead49fc83aaa8d9a9) Thanks [@Urigo](https://github.com/Urigo)! - Charges list loads faster: the documents-to-counterparty join in the filtered charges query is now
+  an equality join instead of an `OR` condition, so Postgres no longer compares every document with
+  every business. On a production-sized copy the list request went from about 920 ms to about 330 ms.
+
+- [#5519](https://github.com/Urigo/accounter-fullstack/pull/5519) [`a1f73b1`](https://github.com/Urigo/accounter-fullstack/commit/a1f73b1b6bbac94c265444a457955abbb1decb22) Thanks [@Urigo](https://github.com/Urigo)! - What a charge is missing (counterparty, documents, transactions, description, tags, VAT, tax
+  category) is now defined once, in the `accounter_schema.charges_missing_info` Postgres function. The
+  charge page (`validateCharge`) and the All Charges missing-info filter both read it, so they can no
+  longer disagree, and a change to the rule is one migration.
+  
+  - `validateCharge` asks the function through `ChargesProvider.getMissingInfoByChargeIdLoader`: one
+    query for all the charges of a request. A charges list filtered by missing info hands over what
+    it already worked out.
+  - Two places where the charge page could differ from the list now follow the list: it reads the
+    admin context of the charge's owner, and an invoice with no exchange rate to convert it at counts
+    as missing its allocation number instead of failing the validation.
+  - A charge whose tax category comes from its counterparty uses the counterparty the rule settles on,
+    also when securities that net to zero were dropped to find it.
+
+- [#5121](https://github.com/Urigo/accounter-fullstack/pull/5121) [`6b99dd3`](https://github.com/Urigo/accounter-fullstack/commit/6b99dd34903780d801b2c2c284a7ada8f54a7b15) Thanks [@Urigo](https://github.com/Urigo)! - The charges list pages in SQL: `getChargesByFilters` takes an optional `limit` / `offset` and returns
+  the total as `COUNT(*) OVER ()`, so All Charges and Missing Info Charges load one page of rows from
+  the database instead of every matching charge. Callers that need every row pass no window and are
+  unchanged; the concrete charge-type filter still pages in memory.
+
+- [#5123](https://github.com/Urigo/accounter-fullstack/pull/5123) [`93b9370`](https://github.com/Urigo/accounter-fullstack/commit/93b937095ec425af96651de4aa88916560875b87) Thanks [@Urigo](https://github.com/Urigo)! - Charge suggestions look up tags only for the suggestion that matched: the phrase table is built once
+  per request and keeps tag references, instead of resolving every business's tags one business at a
+  time for every charge. Removes about 20 sequential tag queries from each charges page; suggestions
+  are unchanged.
+
+- [#5314](https://github.com/Urigo/accounter-fullstack/pull/5314) [`c0bb124`](https://github.com/Urigo/accounter-fullstack/commit/c0bb1240968686e16c49ccfcc9c109b7eace2d20) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Database migration: `clients.green_invoice_id` is now nullable, so a client can exist without a Green
+  Invoice counterpart.
+
+- [#5529](https://github.com/Urigo/accounter-fullstack/pull/5529) [`ded0f27`](https://github.com/Urigo/accounter-fullstack/commit/ded0f270964d426bf29cf7d738a8e829e9f23731) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Upload every new document file to Cloudinary under a folder named after the document's owner ID, so
+  each owner's files are grouped together in the Cloudinary Media Library. This covers every upload
+  path: documents uploaded in the app, email ingestion (legacy and v2 gateway), Green Invoice and Deel.
+  Files uploaded before this change stay where they are, and stored URLs are unaffected.
+
+- [#5493](https://github.com/Urigo/accounter-fullstack/pull/5493) [`3c2a9b4`](https://github.com/Urigo/accounter-fullstack/commit/3c2a9b4aea773c19b0acef194aa6a54876640106) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Expanding a conversion charge whose transactions are not a valid base and quote pair (for example,
+  fewer than two) no longer fails with a "Conversion charges must have at least two ledger records"
+  pop-up. Its official and event rates come back empty, and the problem is listed among the charge's
+  ledger errors, as before.
+
+- [#5414](https://github.com/Urigo/accounter-fullstack/pull/5414) [`46f0136`](https://github.com/Urigo/accounter-fullstack/commit/46f01361e5dd762fc2747ba9e7634574f2556ea4) Thanks [@Urigo](https://github.com/Urigo)! - A conversion charge is suggested the business's `conversion` tag as well as its description, also
+  when its currencies cannot be told and no description is suggested.
+
+- [#5214](https://github.com/Urigo/accounter-fullstack/pull/5214) [`4f0bd96`](https://github.com/Urigo/accounter-fullstack/commit/4f0bd9695a3408a5edae9f49760738c540813903) Thanks [@Urigo](https://github.com/Urigo)! - `insertNewBusiness` no longer leaves a financial entity behind when the business row cannot be
+  inserted, and says so when the cause is a country missing from the countries table instead of a
+  bare "Failed to create business". `deleteFinancialEntityById` now waits for its final delete.
+
+- [#5333](https://github.com/Urigo/accounter-fullstack/pull/5333) [`4170a31`](https://github.com/Urigo/accounter-fullstack/commit/4170a3146556edfd28ee8b1a4895d95df2b7d5f9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `insertNewBusiness` creates the financial entity, the business row and its tax category match in
+  one database transaction. A failure in any of them rolls all of them back, instead of deleting the
+  entity afterwards.
+
+- [#5370](https://github.com/Urigo/accounter-fullstack/pull/5370) [`ecb08d3`](https://github.com/Urigo/accounter-fullstack/commit/ecb08d37d2a9f59053b66b563559935f90dd5590) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `createFinancialAccount` writes the account, its bank details and its tax categories in one
+  transaction, so a failure no longer leaves a half-made account behind.
+
+- [#4626](https://github.com/Urigo/accounter-fullstack/pull/4626) [`6a1a249`](https://github.com/Urigo/accounter-fullstack/commit/6a1a2490374ed2311fb211fde21524a4c2b5cd79) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book the exchange-rate difference again when crypto legs land on the same day. Ledger generation
+  only adds an `Exchange ledger record` when a charge's entries were priced at more than one point,
+  and since dates became `TimelessDateString` it compared days, while crypto is still priced at its
+  exact `debit_timestamp`. A same-day crypto internal transfer (e.g. wallet → exchange) was left
+  unbalanced. Entries now carry the point they were priced at, keyed the way
+  `ExchangeProvider.getExchangeRates` prices them: crypto by time, fiat and local currency by day.
+
+- [#5144](https://github.com/Urigo/accounter-fullstack/pull/5144) [`89200c7`](https://github.com/Urigo/accounter-fullstack/commit/89200c74304a99df924c8d8849c2556219425e8b) Thanks [@Urigo](https://github.com/Urigo)! - A request's database reads no longer wait for each other: they share the request's connection in
+  pg pipeline mode instead of queueing behind a per-request mutex. Writes, explicit transactions and
+  session open/close still run alone. A read that fails only because another statement aborted the
+  session is retried on a fresh one. With a 10 ms server-to-database round trip, the charges list
+  request drops from about 1.4 s to about 0.4 s.
+
+- [#4950](https://github.com/Urigo/accounter-fullstack/pull/4950) [`4fbb408`](https://github.com/Urigo/accounter-fullstack/commit/4fbb4084ca07dff72ee1bdd781aa484e1ad4dd82) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix request-scoped DB sessions leaking, and make the leak watchdog fire before Postgres does ([#4871](https://github.com/urigo/accounter-fullstack/issues/4871)).
+  
+  - Every watchdog ceiling must now be at most `POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS` minus two
+    sweep intervals (240s with the defaults), and the server refuses to start otherwise.
+    `POSTGRES_CLIENT_MAX_IDLE_MS` now defaults to 240s, and `POSTGRES_ACTIVE_CLIENT_MAX_IDLE_MS`
+    defaults to it instead of 900s. Like the aborted ceiling, the active one is never below
+    `POSTGRES_STATEMENT_TIMEOUT_MS + 30s`.
+  - **Before deploying**, check the environment. Every effective ceiling (client, active, aborted)
+    must be at most `POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS` minus two sweep intervals: 240s with the
+    defaults (300s timeout, 30s sweeps).
+    - A configured ceiling above that limit must be lowered or removed, or the idle-in-transaction
+      timeout raised.
+    - The active and aborted ceilings are floored at `POSTGRES_STATEMENT_TIMEOUT_MS + 30s`, so a
+      statement timeout above the limit minus 30s (210s with the defaults) also needs a higher
+      idle-in-transaction timeout.
+  - The watchdog's reclaim line and the `[db] Error on checked-out client` line name the GraphQL
+    operation and the request id. The error line is now a single line without the pg stack.
+  - Request lifecycle state for DB clients now lives in one shared `context.dbRequest` object. The
+    client used to read flags through graphql-modules' per-module copy of the context, so
+    `executionInFlight` never turned false for it and a client built after its operation was
+    destroyed registered on a list nothing drained. A `TenantAwareDBClient` constructed outside a
+    live request now commits and releases after every query, so it can no longer hold a connection,
+    and logs one line saying so.
+  - Queries issued through the raw connection inside `transaction()` now count as activity, so the
+    watchdog no longer takes a long transaction for a leak.
+  - `getVatRecords`, the corporate-tax-ruling compliance report and monthly VAT ledger generation now
+    wait for every branch of their per-record fan-outs before failing. A failed branch no longer
+    leaves its siblings to hit `TenantAwareDBClient is already disposed`.
+
+- [#5430](https://github.com/Urigo/accounter-fullstack/pull/5430) [`4446773`](https://github.com/Urigo/accounter-fullstack/commit/4446773595d536fb136e93d51f508948f6e1133e) Thanks [@Urigo](https://github.com/Urigo)! - Deel sync: stop failing on valid data and stop dropping receipts and invoices.
+  
+  - Payment receipts are read to the last page. Only the first page of `GET /payments` was read
+    before.
+  - Invoices are read until Deel's `total_rows` is reached. Reading stopped after 10 pages of 50
+    before, so invoices past the first 500 of the year were never synced. Paging that does not end
+    within 1000 pages now fails the sync instead of returning a partial list.
+  - A receipt paid with a payment method the schema did not list (such as `early_invoice_credits` or
+    `wallet_balance`), or a receipt still processing, no longer fails the sync. Only paid receipts are
+    synced; the invoices of one still processing stay unmatched until a later sync finds it paid.
+  - Invoice and payment breakdown fields that only accepted one account's values now take the
+    documented types: the Deel fee, the VAT total, the recipient legal entity, and the breakdown's
+    adjustment, bonus, commissions, deductions, overtime, contract and avatar fields. A missing fee is
+    stored as 0.00. The recipient legal entity was pinned to a single UUID, which also kept out
+    invoices billed to any other legal entity of the Deel account; those are now synced too.
+  - Every request to the payments and invoices endpoints sends an `X-Version` header pinning the
+    newest stable Deel API version of that endpoint (2026-07-06 for payment receipts, 2026-01-01 for
+    the rest). Payment receipts no longer list their invoices and workers in that version, so a new
+    receipt's charge is described by the workers of the invoices it paid.
+  - New fields Deel adds to invoices, receipts and breakdowns are ignored instead of failing the sync.
+    An account with no invoices in the period no longer fails it either.
+
+- [#5513](https://github.com/Urigo/accounter-fullstack/pull/5513) [`1ac0b91`](https://github.com/Urigo/accounter-fullstack/commit/1ac0b91ee95664f03698659b1a9acb3f44c1e28b) Thanks [@Urigo](https://github.com/Urigo)! - Deel sync: book the credits of a receipt paid from prepaid credits alone. Deel reports such a
+  receipt's amount due as its full total, and its invoices as fee invoices of 0, so the sync reported
+  those credits, and each fee invoice of 0, to be booked by hand. Their invoices are now recognised
+  as net of the credits (they total the receipt's total less the credits used), the credits are booked
+  from the credits account to the fees account, and the fee invoices of 0 on such a receipt are no
+  longer reported.
+
+- [#5319](https://github.com/Urigo/accounter-fullstack/pull/5319) [`524e65b`](https://github.com/Urigo/accounter-fullstack/commit/524e65ba5703658e72dc0c6125e76ec94a08f00f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Deel sync no longer fails with "Inconsistent contract info" when a Deel fee row shares a worker's
+  contract ID and comes before the worker's own row. Fee rows, and rows without a contractor
+  identifier, are now skipped wherever they appear, and only the contract details that get stored
+  (contractor ID, name and start date) are compared. Deel's new `ic_contract_fees` rows are treated as
+  fees, so they are no longer linked to the worker's contract. When the details do disagree, the error
+  shows both versions field by field, marks the fields that differ, and names the invoice each came
+  from. Manual automation step errors now keep their line breaks.
+
+- [#4746](https://github.com/Urigo/accounter-fullstack/pull/4746) [`efd373c`](https://github.com/Urigo/accounter-fullstack/commit/efd373c85dfadd860c50a5276e1122f75d2c8cdf) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Deel invoices with the placeholder contract ID `-261` (independent contractor) are now normalized to
+  a null contract ID.
+
+- [#5486](https://github.com/Urigo/accounter-fullstack/pull/5486) [`8d4cfe5`](https://github.com/Urigo/accounter-fullstack/commit/8d4cfe5c5f14ef5a00e774f90e5724838e7c5695) Thanks [@Urigo](https://github.com/Urigo)! - Book Deel's fee invoices to Deel instead of a worker. Deel bills some of its fees (mobility and
+  immigration services, such as a worker's visa) on the worker's contract, so the ledger used to route
+  them through that worker to the worker's tax category. An invoice whose Deel billing type is `FEE`
+  or `PREPAID_BILLING` is no longer routed to a worker; a deposit (`RESERVE`) still is. The sync now
+  stores the billing type of invoices recorded before it was stored, and a new
+  `backfillDeelBillingTypes(issuedFrom)` mutation stores it for older invoices and returns the charges
+  whose ledger needs regenerating.
+  
+  Deel sync: book prepaid credits as fees paid in advance.
+  
+  - A prepaid credits purchase is a tax invoice, recorded as an `INVOICE` document that books its
+    total as a Deel fee. It is no longer recorded as an `OTHER` document. When it is paid, its entry
+    moves the total from the fees category to the prepaid credits category. It is told apart by its
+    billing type (`PREPAID_BILLING`) as well as its payment row, and needs both categories set.
+  - The credits a new payment receipt used come out of the prepaid credits category, Deel-granted
+    credits included (they were booked to the fees category). The account they are debited to depends
+    on what the receipt's payment rows total:
+    - its total before credits: the invoices carry the fees, so the credits pay Deel;
+    - its total after credits: the invoices are net, so the credits used are booked back to fees;
+    - neither: the credits are reported instead.
+  - A new fee invoice of 0, which Deel issues when it pays fees from prepaid credits without
+    reporting the credits taken, is reported, to be booked by hand from the PDF.
+
+- [#4998](https://github.com/Urigo/accounter-fullstack/pull/4998) [`c977e13`](https://github.com/Urigo/accounter-fullstack/commit/c977e130f3b4232434d01902b5eb14d53bd920bc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Move the Deel document sync out of the `fetchDeelDocuments` resolver into a
+  `syncDeelDocuments` helper. It also reports, per charge, whether the run created it and how many
+  Deel invoices it recorded on it, so other flows can reuse the sync and describe its changes. The
+  mutation's behaviour is unchanged.
+
+- [#5433](https://github.com/Urigo/accounter-fullstack/pull/5433) [`22f54c2`](https://github.com/Urigo/accounter-fullstack/commit/22f54c29f7a7f1ac7ef63e8eb48b9102a23354e6) Thanks [@Urigo](https://github.com/Urigo)! - Deel sync: record each invoice once and completely, keep recorded invoices up to date, and clean up
+  after itself.
+  
+  - An invoice's document, its invoice record and, when it needs one, its new charge are written in
+    one transaction, after the file is uploaded. A failed write leaves none of them behind. An
+    invoice that already has a document is not given a second one: its record links the existing
+    document (the oldest, if there are several).
+  - When a payment moves a recorded invoice's document to the payment's charge, the charge it left is
+    deleted if nothing else is on it. Existing charges whose documents changed are re-flagged for
+    accountant review.
+  - A new payment's charge is described as
+    `Deel <month> <currency> payroll — <worker first names> · <receipt label>`, with EOR workers
+    included and Deel's fee rows left out, or as `Deel <month> <currency> fees · <receipt label>`
+    when the payment covers only fees.
+  - Deel documents, new Deel contracts and the Deel charge check in ledger generation use the
+    business set on the tenant's Deel integration. A tenant that has none set keeps the former
+    default.
+  - Recorded invoices whose status, amounts, fee, payment date or overdue flag changed in Deel are
+    updated. A refunded invoice's document becomes a credit invoice, and its VAT (and, before the
+    invoice is paid, its amount) follows Deel's. Only the document fields Deel changed are written.
+  - Issue and due dates are stored as the instants Deel sends, no longer shifted by 7 hours, and a
+    Deel document is dated on the calendar day of the issue instant in Asia/Jerusalem. Documents
+    recorded before still find their invoice records in ledger generation.
+
+- [#5036](https://github.com/Urigo/accounter-fullstack/pull/5036) [`a41713b`](https://github.com/Urigo/accounter-fullstack/commit/a41713bda1ee305502af1f899eb31e3edac42fc4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Fix the Deel step of the cron jobs, which failed on recent Deel payment data. Receipts paid with
+  the new `dbc_credits` payment method, and workers without an ID, now pass validation. A zero-amount
+  invoice whose payment breakdown has no currency is saved in the invoice's own currency instead of
+  failing the database insert, and a non-zero invoice in that state fails with an error naming it.
+  Validation errors from the Deel API now log the value that was received.
+
+- [#5150](https://github.com/Urigo/accounter-fullstack/pull/5150) [`1d23196`](https://github.com/Urigo/accounter-fullstack/commit/1d231965b2172b9a17e8a9acb35267303e68737e) Thanks [@Urigo](https://github.com/Urigo)! - Close what a test run and the demo seed could still reach after the first database guards.
+  
+  - **Collection.** Vitest no longer collects anything under `.claude/`, and the `unit` project's
+    excludes now match at any depth. A git worktree is a second copy of the repo inside the repo
+    folder, and a plain `yarn test` in the main checkout collected its test files and ran them against
+    that checkout's database. A copy from a branch that predates the guards still carries a demo seed
+    test that opts itself in. The server package's own `vitest.config.ts`, which a run started inside
+    `packages/server` uses, no longer collects the demo seed test either.
+  - **The demo seed** (`yarn seed:staging-demo`) now also refuses a database that is not a demo
+    database, by its name, on a local host as well as a remote one. `ALLOW_DEMO_SEED=1` and
+    `ALLOW_REMOTE_DB=1` say that the seed may run and may leave the machine. Neither says which
+    database it is, and a staging build command carries both. A name carrying `prod`, `production`,
+    `prd` or `live` is refused and nothing overrides it. A name carrying `staging`, `stage`, `demo`,
+    `test`, `testing`, `preview`, `sandbox`, `e2e` or `local` is accepted, and so is the dev
+    container's `accounter` on a local host. Any other database, a local copy of production included,
+    has to be confirmed with the new `ALLOW_DEMO_SEED_DATABASE=<exact database name>`, which is
+    refused in a `.env` file like the other two opt-ins. The rule is checked before connecting and
+    again against the name the server reports, right before the `TRUNCATE`.
+  - **The demo seed test** (`yarn test:demo-seed`) checks its target itself before it starts the seed,
+    and refuses any database that is not local with no override, instead of relying on the seed script
+    to refuse.
+  - **A refusal from the demo seed** is printed once, as a message. It used to be printed three times,
+    two of them with a stack trace, under "Fatal seed error".
+  
+  Staging deploys are unaffected: `ALLOW_REMOTE_DB=1 ALLOW_DEMO_SEED=1 yarn seed:staging-demo` against
+  `accounter_staging_db` (or the guide's `accounter_staging`) passes on the name. A demo environment
+  whose database name carries none of the accepted words will fail its seed step until it is renamed
+  or `ALLOW_DEMO_SEED_DATABASE` is added to its build command.
+  
+  The root `README.md` and `.env.template` now say outright that the root `.env` must never hold
+  production credentials, and list every guard in one place.
+
+- [#5152](https://github.com/Urigo/accounter-fullstack/pull/5152) [`0249dfb`](https://github.com/Urigo/accounter-fullstack/commit/0249dfb20a6a953ab1b10caefe5e0c72b5ffffb1) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The demo seed refuses to run against a non-local host unless `ALLOW_REMOTE_DB=1` is set. The
+  demo-seed E2E test no longer grants itself `ALLOW_DEMO_SEED=1`, and the vitest global setup checks
+  the database host after loading `.env` rather than before. A `.env` pointing at a remote host now
+  aborts every vitest run, `--project unit` included.
+  
+  The non-local database guard also:
+  
+  - resolves a blank or unset `POSTGRES_HOST` through `PGHOST`, as `pg` does, instead of treating it
+    as local
+  - refuses to run tests or seeds when `ALLOW_REMOTE_DB` or `ALLOW_DEMO_SEED` is set in a `.env` file;
+    both are per-command opt-ins
+  
+  The demo-seed E2E strips `ALLOW_REMOTE_DB` from the seed's environment, so it can never reach a
+  remote database, and in CI it fails instead of being skipped when `ALLOW_DEMO_SEED` is missing.
+
+- [#5458](https://github.com/Urigo/accounter-fullstack/pull/5458) [`132d8be`](https://github.com/Urigo/accounter-fullstack/commit/132d8beae6fdb8aeff1c908fb88eb4fe5a0ce009) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The suggested name of a new deposit created from a charge now dates the deposit from the earliest
+  money put into a deposit (a negative amount) on the same account and currency whose charge is not
+  assigned to any deposit yet, when that is earlier than the charge itself. A deposit is often opened
+  before the charge it is created from, e.g. when that charge is a top-up or the withdrawal.
+  `RelevantDepositsResult` gains `suggestedOpenDate`.
+
+- [#5176](https://github.com/Urigo/accounter-fullstack/pull/5176) [`b2eeff0`](https://github.com/Urigo/accounter-fullstack/commit/b2eeff0825083bf1031e071608f62fbe934accc4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Test the acquisition cost-refund case end to end: a DB-backed scenario that generates the ledger of
+  the acquisition, refund and yearly depreciation charges and reads the depreciation report, asserted
+  against the updated spec. The test fixtures can now insert misc expenses, exchange rates and
+  depreciation categories, records and disposals, and a transaction-scoped pool runs the ledger test
+  context inside a rolled-back test transaction.
+
+- [#5129](https://github.com/Urigo/accounter-fullstack/pull/5129) [`1adc26a`](https://github.com/Urigo/accounter-fullstack/commit/1adc26a0402b38e835a42ce77cc4ccd1a5ae4b74) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Record disposals of depreciated assets (sale, write-off) and supplier cost refunds: new
+  `depreciation_disposals` table, GraphQL CRUD with validation, a disposal preview query, disposal
+  gain/loss and depreciation-correction tax-category settings, and charge merge / empty-charge
+  handling. A cost refund is a correction to the asset's cost, not a sale: it has no proceeds and no
+  gain or loss, takes a refund mode (`FROM_ACTIVATION` by default, or `FROM_REFUND_DATE`), and
+  reports its cost reduction and depreciation correction. Depreciation categories accept rates from
+  0% (not depreciated) to 100%.
+
+- [#5127](https://github.com/Urigo/accounter-fullstack/pull/5127) [`41df7f9`](https://github.com/Urigo/accounter-fullstack/commit/41df7f9f277c23cb1bf6937752df64e874af6ca0) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a depreciation engine that models asset disposals (sale, cost refund, write-off): disposal-year
+  depreciation is pro-rated to the disposal date, and each disposal gets its slice of accumulated
+  depreciation, net book value and gain or loss. Assets without disposals compute exactly as before.
+
+- [#5131](https://github.com/Urigo/accounter-fullstack/pull/5131) [`c3020bb`](https://github.com/Urigo/accounter-fullstack/commit/c3020bbeaf4818e7e75375cd13cf538bbb932dd6) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book disposals and cost refunds of depreciated assets. A sale charge gets the derecognition entries
+  (released accumulated depreciation, gain or loss); write-offs without a charge are booked by the
+  yearly depreciation charge, and yearly depreciation is pro-rated to each disposal date. A cost
+  refund charge reduces the asset's cost and books the depreciation the refund reverses as ordinary
+  income, to the depreciation correction category, with no gain or loss. A sale or refund charge whose
+  own entries don't credit its tax category with the proceeds and cost reductions gets a ledger error.
+
+- [#5132](https://github.com/Urigo/accounter-fullstack/pull/5132) [`9d29ddc`](https://github.com/Urigo/accounter-fullstack/commit/9d29ddc9dba8d34100aed2efc874f04fa255e540) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Depreciation report: disposal columns (disposed cost and depreciation, proceeds, gain/loss) and a
+  "Disposals During the Year" table for sales and write-offs; cost refunds shown as a cost correction,
+  with refunded-cost and depreciation-correction columns and a "Cost Refunds During the Year" table;
+  closing figures net of both; fully depreciated assets stay on the report until they are disposed of,
+  and assets in categories that are not depreciated (0%) are left out.
+
+- [#5174](https://github.com/Urigo/accounter-fullstack/pull/5174) [`597e114`](https://github.com/Urigo/accounter-fullstack/commit/597e11476fc8c0c657e275802dedfd7f44b24523) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Depreciation engine: cost refunds are now cost corrections, not partial sales. A refund from activation (the default) reduces the cost from activation, keeps earlier years as filed and recaptures the depreciation booked on the refunded part in the refund year; a refund from the refund date lowers the book value, with income only above it. Sales and write-offs are unchanged. Depreciation now ends on activation + 100/rate years − 1 day, computed in TypeScript instead of SQL (fractional lives add the remaining fraction of 365 days), and 0% categories are supported as assets that are never depreciated.
+
+- [#5136](https://github.com/Urigo/accounter-fullstack/pull/5136) [`7c381d7`](https://github.com/Urigo/accounter-fullstack/commit/7c381d7807632ed634e24b8b92bdfcc12179b163) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Depreciation engine: after the end year an asset now stays fully depreciated (so writing it off books no loss), the end-year rule also applies when a disposal falls on or after the end date, and disposed costs are rounded to whole shekels cumulatively in date order, so the slices add up to the rounded total and a full disposal lands on the rounded cost (proceeds are kept as given).
+
+- [#5149](https://github.com/Urigo/accounter-fullstack/pull/5149) [`127f64e`](https://github.com/Urigo/accounter-fullstack/commit/127f64e495ed2101462f8b1d8c1154e5568bb2d7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - - **Foreign-currency depreciation records**: an asset paid for in a foreign currency (e.g. USD) is
+    now depreciated, reported and disposed of at its cost in the local currency: the amount converted
+    at the Bank of Israel rate of the record's activation date (cost basis at the activation date's
+    rate). Known gap: the purchase charge books the asset account at its own rate, so when the
+    activation date differs, the asset account and the cost basis differ by amount × (activation rate
+    − booked rate), which nothing books; a local cost override aligns them (tracked in
+    Urigo/accounter-fullstack#5196). A new
+    optional `localAmount` on depreciation records overrides the converted cost; on update, `null`
+    clears it and leaving it out keeps it.
+  - `DepreciationRecord` exposes `localAmount`, `localAmountOverride`, `exchangeRate` and
+    `exchangeRateDate`; `remainingCost` is always in the local currency.
+  - **Cost refunds of a foreign-currency asset are entered in the asset's currency**
+    (`originalAmount`, stored in the new `depreciation_disposals.original_amount` /
+    `original_currency`, with no local `disposed_cost`). A refund from activation converts at the
+    asset's cost-basis rate (local cost ÷ amount, so an override carries through), allocated
+    cumulatively in whole shekels so that refunds of the whole amount, however split, add up to
+    exactly the asset's cost; a refund from the refund date converts at the refund charge's rate. `DepreciationDisposal` exposes `originalAmount`
+    and `exchangeRate`, and the preview the rate.
+  - **Ledger**: on a charge carrying such refunds, the refunded amounts are reconciled in the asset's
+    currency against what the charge credits to its tax category (a mismatch is a ledger error), and
+    the local-currency gap left there is booked as an exchange-rate difference, instead of failing
+    the local-currency proceeds check. Such refunds must be invoiced in the asset's currency, and
+    their charge may carry no other asset events (both are ledger errors).
+  - **Payment exchange difference**: the ledger of a charge that bought an asset recorded in a
+    foreign currency now books its invoice-to-payment exchange difference to the exchange-rates
+    account instead of the charge's tax category (the asset account), including an acquisition
+    entered as misc expenses without documents (which used to fail to find a tax category), so the
+    asset account matches the depreciation report's cost. Charges of assets recorded in the local
+    currency are unchanged.
+  - **Per-record asset account**: a new optional `depreciation.asset_tax_category_id`
+    (`assetTaxCategoryId` on the record inputs, `assetTaxCategory` on `DepreciationRecord`) names the
+    asset's cost account. Disposal and refund rows take it, falling back to the tax category of the
+    charge that bought the asset, so one charge can buy several assets (e.g. an acquisition booked
+    through misc expenses).
+  - The depreciation record row and form show the converted local cost and take an optional local
+    cost override and an asset account; the disposal modal takes a foreign-currency asset's refund in
+    the asset's currency.
+
+- [#5194](https://github.com/Urigo/accounter-fullstack/pull/5194) [`4d2db52`](https://github.com/Urigo/accounter-fullstack/commit/4d2db52191a78357cea92518fab1f361d1d76dbd) Thanks [@gilgardosh](https://github.com/gilgardosh)! - - **Two ways to book a cost refund.** A charge's disposal rows are now generated after its own
+    entries, which tell, per refund currency, how the refund was booked:
+    - **by a credit-note document** to the charge's tax category (a credit invoice crediting the tax
+      category in the refund's currency, local for a local refund): as before, the cost reduction is moved from the
+      tax category to the asset account, and checked by the proceeds check, or for a foreign-currency
+      refund by the in-currency check and its exchange entry;
+    - **by the refund record itself**, without such a document: the cost reduction is booked
+      against the charge's counterparty (its main business), Dr counterparty / Cr asset account, in
+      the refund's currency (the refunded amount itself for a foreign-currency refund), next to the
+      depreciation correction. It settles against the money the charge receives from the
+      counterparty: the charge's business balance checks it, and books the counterparty's
+      exchange-rate difference (the refund converts at the asset's cost-basis rate) to the
+      exchange-rates account. A refund with neither a credit note nor a counterparty is a ledger
+      error.
+  - Only documents count as a credit note: misc expenses, transactions and fees crediting the tax
+    category don't stand in for one, whatever the tax category is (the asset account included, which
+    carries the charge's other movements).
+  - A credit note to the asset account itself is checked against the charge's documents only: the
+    asset account's other movements (such as the refund of an asset that is not depreciated) are meant
+    to leave a balance there. A clearing tax category keeps every entry counted.
+  - Booking both (a credit note crediting the asset account, and the refund record) counts the refund
+    twice; the counterparty is left unbalanced, which the business balance reports.
+  - Sales always take the charge's tax category; the yearly depreciation charge is unchanged.
+  - The proceeds and in-currency checks name the account, and suggest booking the refund with a
+    credit-note document to the charge's tax category, or leaving it to the refund record.
+
+- [#5197](https://github.com/Urigo/accounter-fullstack/pull/5197) [`03ad775`](https://github.com/Urigo/accounter-fullstack/commit/03ad7755fe5678e396feb250482c665c36aaf7c6) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Remove the unused `depreciatesOnOrAfter` depreciation helper.
+
+- [#5525](https://github.com/Urigo/accounter-fullstack/pull/5525) [`3b50c9e`](https://github.com/Urigo/accounter-fullstack/commit/3b50c9e5ad49036867271a5a1c39063abd22b904) Thanks [@Urigo](https://github.com/Urigo)! - The rule for when an invoice needs an allocation number now lives in one place, the database
+  function `accounter_schema.documents_allocation_status`. Ledger generation and the document
+  `validation` field read it through `DocumentsProvider.getAllocationStatusByDocumentIdLoader`, and
+  `charges_missing_info` calls it instead of holding its own copy, so a change to the thresholds is
+  made once.
+  
+  Ledger generation and document validation change in three edge cases:
+  
+  - An invoice dated before 2025, or one that already has an allocation number, no longer needs an
+    exchange rate to pass.
+  - A crypto-currency invoice with VAT from 2025 on, without an allocation number, now fails with a
+    "no exchange rate" error instead of being converted at the crypto rate, as the charges' missing
+    info already treated it.
+  - A missing exchange rate now reports which currency and date it lacked.
+
+- [#5432](https://github.com/Urigo/accounter-fullstack/pull/5432) [`4e92805`](https://github.com/Urigo/accounter-fullstack/commit/4e92805437b677697bbc9e8c1b32b5e3ca2e6536) Thanks [@Urigo](https://github.com/Urigo)! - A charge whose bank transaction mentions Deel no longer gets a fixed, outdated description
+  suggestion. Its suggestions now come from the counterparty's suggestion data and phrases, as for any
+  other business.
+
+- [#5567](https://github.com/Urigo/accounter-fullstack/pull/5567) [`2e26424`](https://github.com/Urigo/accounter-fullstack/commit/2e26424a7f296ed4fdd333d5a927ca57b22f153d) Thanks [@Urigo](https://github.com/Urigo)! - The business's email log now says when an email could not be read (malformed, or too large) instead
+  of reporting it as an email with no attachments, names the attachments skipped for not being a PDF
+  or an image (a spreadsheet, a Word file), and shows which supplier the email was recognised as.
+
+- [#4766](https://github.com/Urigo/accounter-fullstack/pull/4766) [`b750274`](https://github.com/Urigo/accounter-fullstack/commit/b75027462b0b8b4036e4200295bf0d06b7a04516) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Empty-charge cleanup follow-ups:
+  
+  - A charge holding salary records, business trip employee payments or depreciation records is no
+    longer treated as empty, so the cleanup never tries (and fails) to delete it.
+  - `deleteCharges` now also deletes the charge's balance cancellations, which used to block the
+    delete through their foreign key.
+  - `deleteCharge` now refuses a charge that still holds misc expenses or any of the records above,
+    not only transactions and documents.
+  - `chargeSpreadDocuments` deletes the original charge when spreading leaves it empty, and leaves it
+    out of the returned charges.
+
+- [#5275](https://github.com/Urigo/accounter-fullstack/pull/5275) [`9bc672d`](https://github.com/Urigo/accounter-fullstack/commit/9bc672d9b93284713bdb6007d4a2c868b8bbb025) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Add a Charges tab to the tax category page, listing the charges whose transactions, documents,
+  ledger records or misc expenses reference the category, with an "Open in All Charges" link. The
+  business page's Charges tab shares the same section, and both pages now reset their tab state when
+  you move to another entity. The `byBusinesses` charge filter description now says it matches any
+  financial entity on the charge (description only, no schema change).
+
+- [#5485](https://github.com/Urigo/accounter-fullstack/pull/5485) [`6191a94`](https://github.com/Urigo/accounter-fullstack/commit/6191a940512570f0fe8b1213df00e07c7d4bf659) Thanks [@Urigo](https://github.com/Urigo)! - Flag a charge with the "Invoice-Payment currency difference" switch on whose main transactions paid
+  its main documents at a rate more than 2% away from the official exchange rate of the payment's
+  date. `Ledger.exchangeRateGaps` returns that rate against the official one and the gap in percent,
+  from the same documents and transactions metadata the currency-difference check uses, and the
+  charge's errors card lists it when it is over the threshold. Charges with the switch off have none.
+  The conversion charge drawer also shows how far the bank's rate is from the official one, in
+  percent, and opens by default.
+
+- [#5330](https://github.com/Urigo/accounter-fullstack/pull/5330) [`c6fe8c1`](https://github.com/Urigo/accounter-fullstack/commit/c6fe8c11c488fba74a232cdf0fd7262dee7498e4) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Exchange rates on a business with no rates loaded yet:
+  
+  - The server no longer crashes when no exchange rates are stored on or before a date. A conversion
+    that needs one now fails with an error that says so.
+  - A date found without rates is no longer cached for 24 hours, and uploading rates clears the cached
+    lookups, so newly loaded rates are used at once.
+  - A lookup whose earliest date is older than every stored rate no longer reports the other dates of
+    the same batch as having no rates.
+
+- [#4742](https://github.com/Urigo/accounter-fullstack/pull/4742) [`562837a`](https://github.com/Urigo/accounter-fullstack/commit/562837a0f24fd941cde38a8c26412b8b2cf6ad6d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Match more Poalim securities executions to the cash movement behind them. The matcher required the
+  transaction's debit date to equal the execution's value date, but the two feeds disagree on dates:
+  foreign-currency rows are debited around the trade date and executed on the settlement day, a
+  back-dated correction is executed when posted, and a new issue can settle days late. A pair is now
+  identified by account, security key, exact amount and direction. The date only ranks candidates: an
+  exact debit-date or event-date match first, then the closest date within a settlement window.
+  
+  Also:
+  
+  - Domestic trades and securities fees carry the security key in their reference, not their
+    description, and are now recognized by it.
+  - An amount column the feed leaves at `0` gives way to the next column in the same currency. This
+    fixes shekel trades, whose cash is reported in the NIS column, and their FIFO purchase cost. The
+    NIS column is only read for executions traded or settled in shekels; on a foreign-currency
+    execution it holds the commission.
+  - Within the window, closeness is measured to the execution's whole trade-to-value span, so a
+    later trade's cash is not taken by an earlier neighbour. A pass re-seats pairs when that lets
+    more executions pair, and a transaction that names no security only pairs on an exact date.
+  - A cancelled execution's direction is read from the sign of the value it reports. The bank books a
+    cancellation either under the original trade type with values negated, or as the opposite action
+    with positive values. Before, a cancellation could take the original payment's transaction.
+  - Fee transactions no longer compete with main transactions for an execution.
+  - The foreign-securities ledger reports a dividend or interest commission that has no matching fee
+    transaction in the charge, and a cancelled income payment it cannot book as a reversal yet.
+
+- [#4732](https://github.com/Urigo/accounter-fullstack/pull/4732) [`f57374d`](https://github.com/Urigo/accounter-fullstack/commit/f57374da57d22ce501ea1825025f936f4bd9c4d7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop duplicating Poalim securities executions that are scraped before they settle. The bank
+  restates an execution's price, net value and value/settlement dates as it settles, and those fields
+  were part of the dedup key, so each restated scrape added a second row. The key now leaves them out
+  (plus a per-scrape `occurrence` ordinal to keep genuine same-day, same-size executions apart), and a
+  re-scrape updates the existing row in place. A migration removes the superseded rows already
+  stored, keeping the most recent version of each execution.
+
+- [#5320](https://github.com/Urigo/accounter-fullstack/pull/5320) [`fb5cf16`](https://github.com/Urigo/accounter-fullstack/commit/fb5cf161af9cc91d713d5bc27338590234fa9108) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Foreign securities: the rate PnL of a foreign-currency sale or redemption is now measured from each
+  lot's purchase rate, so the charge shows the whole exchange-rate result from purchase to sale. It
+  used to be measured from the last year-end revaluation the lot was held over. What that revaluation
+  booked is left on the securities account in shekels, and the next year-end revaluation reverses it.
+  Ledgers already generated change only when regenerated.
+
+- [#4948](https://github.com/Urigo/accounter-fullstack/pull/4948) [`46dacae`](https://github.com/Urigo/accounter-fullstack/commit/46dacaedb5b1c3f47db731b88f207072ee1a2974) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Reuse Green Invoice access tokens across requests. The package adds `GreenInvoiceTokenCache`, which
+  caches a token per API key ID until 5 minutes before it expires and shares one token request between
+  concurrent callers, and `createGreenInvoiceSdk`, an SDK that takes its token from that cache on each
+  call and, if the API answers 401, drops the token and retries once with a new one (a replacement that
+  is rejected too is dropped as well). The cache keeps only a hash of each secret, and
+  `invalidate(id)` evicts a removed key entirely. `obtainAccessToken` and `isUnauthorizedError` are
+  exported too; `init` is unchanged. The server now keeps one app-wide token cache instead of
+  requesting a new token for every GraphQL operation that calls Green Invoice, and clears it when
+  Green Invoice credentials are replaced or deleted. Each eviction (`invalidate(id)` or `clear()`)
+  advances the cache's `epoch`; an SDK built from credentials read before an eviction
+  (`createGreenInvoiceSdk`'s `epoch` option) gets uncached tokens, so a removed key can't put its token
+  back.
+
+- [#5512](https://github.com/Urigo/accounter-fullstack/pull/5512) [`07b1ab3`](https://github.com/Urigo/accounter-fullstack/commit/07b1ab39a6b9f73ab92d12dcd6ed8a93a3b727c3) Thanks [@Urigo](https://github.com/Urigo)! - Manual automations: a bank address proposed for a business can now be ignored, so it is not offered again for that business. The business address review table now wraps its text instead of scrolling sideways.
+
+- [#4858](https://github.com/Urigo/accounter-fullstack/pull/4858) [`0c9a9e5`](https://github.com/Urigo/accounter-fullstack/commit/0c9a9e5ba46b1cd7e2ba17fd50d1d9b9b0d7d11d) Thanks [@Urigo](https://github.com/Urigo)! - `insertClient` now returns the client as it stands after its Green Invoice customer is created, so
+  `integrations.greenInvoiceInfo` carries the new id instead of `null`.
+
+- [#4659](https://github.com/Urigo/accounter-fullstack/pull/4659) [`183a13c`](https://github.com/Urigo/accounter-fullstack/commit/183a13ce58a50b327181e385d9eadb0a9deb0dfb) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Track whether an invitation's Auth0 user was created by the invitation. `createBlockedUser` reuses
+  an existing Auth0 user for the email, but invitations always recorded `auth0_user_created = true`.
+  It now returns `{ userId, created }` (choosing deterministically when several users share an
+  email), and the real value is stored. The expired-invitation cleanup job, the `createInvitation`
+  rollback and invitation acceptance only delete an Auth0 user that is an unused invitation
+  placeholder (provisioned by Accounter, never logged in) and that no other invitation or membership
+  references; acceptance unblocks only the invitation's own or a reused unused placeholder. When an
+  existing member accepts, the invitation now points at their user and the pending placeholder
+  membership is removed.
+
+- [#5553](https://github.com/Urigo/accounter-fullstack/pull/5553) [`e73a104`](https://github.com/Urigo/accounter-fullstack/commit/e73a1040a981e7440528f0acc0e39d6266b18635) Thanks [@Urigo](https://github.com/Urigo)! - The Issue Document page sets the document's VAT type from the client you pick, the same way drafts
+  do: EXEMPT for a client abroad, MIXED for a local client that charges VAT. It used to stay on
+  DEFAULT, so an invoice to a client abroad got local VAT added. New field
+  `Client.defaultDocumentVatType`.
+
+- [#5263](https://github.com/Urigo/accounter-fullstack/pull/5263) [`9b4c060`](https://github.com/Urigo/accounter-fullstack/commit/9b4c060fe0c373fea0fc99da2944f6f1cb5b5133) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `updateTaxCategory` no longer reactivates an inactive tax category when the update omits `isActive`; the stored flag is kept.
+
+- [#5416](https://github.com/Urigo/accounter-fullstack/pull/5416) [`a5f9af5`](https://github.com/Urigo/accounter-fullstack/commit/a5f9af5547125650cff37b0b92a904af1f438479) Thanks [@Urigo](https://github.com/Urigo)! - `Ledger.balance` no longer fails for bank-deposit, foreign-securities, credit-card-bank and
+  financial charges. A stored ledger (`Charge.ledger`) has no balance of its own, and the field used
+  to work one out with a separate, older set of per-charge-type rules that threw "not supported yet"
+  for those four types and failed the whole query. It now generates the charge's ledger and answers
+  the balance its charge-type generator computes, the same one ledger generation reports everywhere
+  else; the older rules are removed. Generated ledgers now always carry their balance, so the
+  regenerate mutation answers it too. This also fixes the MCP tool `accounter_regenerate_ledger`,
+  which reads that balance back after regenerating.
+
+- [#5299](https://github.com/Urigo/accounter-fullstack/pull/5299) [`58f9095`](https://github.com/Urigo/accounter-fullstack/commit/58f9095fdede7647f56add6d048d77f572dde8ea) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Ledger records looked up by financial entity now match the entity in all four account slots (`credit_entity2` was never checked) and are limited to the owner in every slot, not only the last one. This feeds the recovery-reserve, vacation-reserve and foreign-securities ledger generation and the deprecated `ledgerRecordsByFinancialEntity` query. The reserve amounts are unchanged, since they only weigh the first slots, but a regenerated foreign-securities ledger can now see revaluation records that hold the securities account in `credit_entity2`.
+
+- [#5328](https://github.com/Urigo/accounter-fullstack/pull/5328) [`e29a551`](https://github.com/Urigo/accounter-fullstack/commit/e29a55191d3be6108dc03e6c9c4b772ad6097033) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Ledger validation (`chargesWithLedgerChanges`) no longer leaves out year-end financial charges
+  (revaluation, tax expenses, depreciation, reserves, bank deposits) when a ledger lock is set. The
+  lock used to be applied as a `fromDate` filter, which reads only document, transaction and
+  securities dates, so a charge dated only by its ledger records never reached the check. It now
+  bounds `fromAnyDate`, which counts ledger dates, and charges that reach back past the lock are still
+  skipped by the per-charge lock check.
+
+- [#5340](https://github.com/Urigo/accounter-fullstack/pull/5340) [`d79d844`](https://github.com/Urigo/accounter-fullstack/commit/d79d844fb066e62f9a78a2c70f71a2520e74844c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Leumi sign-in gives the sign-in page a moment (at most 3 seconds) to finish loading before it types
+  the credentials, reads each field back and retypes it when keystrokes were lost, and does not
+  submit a form whose fields differ from the credentials. The bank's "שהוקלדו שגויים" wording of a
+  rejected sign-in is now reported as invalid credentials instead of timing out.
+  
+  Leumi responses the bank changed are accepted again: shekel transactions may carry an
+  `OutputType_XlFile` key, and an account with no cards gets `null` card lists and no `PilotFlag`
+  (the card lists are now typed nullable).
+  
+  Leumi uploads check that every account and card is set up for the business before storing
+  anything, and refuse with `ACCOUNT_NOT_SET_UP` naming the missing ones, instead of the insert
+  trigger's "a database trigger or function rejected the data". scraper-app no longer keeps the
+  failed GraphQL request on an upload error, so logging the error does not write the uploaded
+  transactions to its log.
+
+- [#3852](https://github.com/Urigo/accounter-fullstack/pull/3852) [`c5b26c0`](https://github.com/Urigo/accounter-fullstack/commit/c5b26c0cd268032c12d0c8cee110c9313c4981ce) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Reject duplicate and overlapping entries in a business' list inputs.
+  
+  Email lists — general contacts, billing emails, auto-match recognition emails, and the emails in the
+  client dialog — no longer accept the same address twice, compared case-insensitively. Internal email
+  links reject an exact repeat, which would otherwise fetch the same documents twice. Auto-match
+  phrases reject a phrase that repeats or contains / is contained in another: adding `GOOGLE` when
+  `GOOGL` exists says it is already covered, and adding `GOOGL` when `GOOGLE` exists asks to remove
+  `GOOGLE` first. Conflicts are blocked when the entry is added, with an inline message, and again by
+  the form schemas on submit.
+  
+  Phrases and links are compared case-sensitively, because that is how they are used: transaction and
+  charge suggestions match with a case-sensitive `description.includes(phrase)`, so `GOOGLE` and
+  `Google` match different descriptions and both may be needed.
+  
+  On the server, every write of a business' suggestion data (insert, update, batch update, merge) and
+  every client email write drops entries that are redundant without changing what matches: exact
+  repeats of phrases and internal links, and case-insensitive repeats of emails. Overlapping phrases
+  are deliberately left alone there. The configuration tab re-sends the full phrase list on every
+  save, so pruning `["GOOGL", "GOOGLE"]` down to one would silently change matching for businesses
+  that already hold both.
+
+- [#5219](https://github.com/Urigo/accounter-fullstack/pull/5219) [`8d6eb7b`](https://github.com/Urigo/accounter-fullstack/commit/8d6eb7bdf03a5dd59b85f10871cdc4dfda9ff08b) Thanks [@Urigo](https://github.com/Urigo)! - `seedAdminCore` (the `yarn seed:admin-context` seeder) takes an optional business name, used by the
+  new root `yarn local:tenant` script. The default, `Admin Business`, is unchanged.
+
+- [#4947](https://github.com/Urigo/accounter-fullstack/pull/4947) [`6acbc70`](https://github.com/Urigo/accounter-fullstack/commit/6acbc70c0c9a955a7547cbcb2ee6d2ae21d9cfbc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop logging credentials and personal data:
+  
+  - The Green Invoice Mesh client sets its transport log level from a new `GREEN_INVOICE_LOG_LEVEL`
+    env var (`trace` | `debug` | `info` | `warn` | `error`, default `info`; an unknown value warns
+    and falls back to `info`). The generic `DEBUG` / `LOG_LEVEL` no longer turn on the REST
+    transport's request dumps (`Authorization: Bearer …` headers and response bodies). Adds
+    `@graphql-hive/logger` as a dependency.
+  - The server's log level comes from a new, validated `SERVER_LOG_LEVEL` (`debug` | `info` | `warn` |
+    `error`, default `info`; an unknown value fails startup). It is one setting for Yoga and Hive,
+    which forwards its logs to Yoga's logger, and `DEBUG=1` no longer adds per-request debug lines.
+  - Recovery-reserve calculation no longer prints employee first names or reserve amounts.
+  - A rejected JWT logs only its jose `code` and `message`, never the claims; an expired one isn't
+    logged.
+  - A failed document upload from a URL logs only the URL's host and the error class, and `Not a valid
+    URL` no longer echoes the value.
+  - `formatFinancialIntAmount` rounds without warning, and the VAT report rounds its pre-VAT amounts
+    before formatting them.
+  - Removed per-render `no image url` / `no file url` logs, and the `console.error`s ahead of
+    accommodation `BusinessTripError`s. Updating a business that isn't a Green Invoice client no
+    longer warns.
+  - `business(id)` for a missing business is a `NOT_FOUND` `GraphQLError`, instead of a masked
+    `Unexpected error.`
+
+- [#5473](https://github.com/Urigo/accounter-fullstack/pull/5473) [`a0bd766`](https://github.com/Urigo/accounter-fullstack/commit/a0bd76647d0e41c87913fe936fde0eebc293b02e) Thanks [@Urigo](https://github.com/Urigo)! - Two MCP tools for the saved beneficiaries of foreign bank transfers:
+  `accounter_list_transfer_beneficiaries` lists them with the business each one is (filter by name,
+  or to those without a business), and `accounter_set_transfer_beneficiary_business` sets or clears
+  that business, which later transfers to the beneficiary take as their counterparty. On the server,
+  `bankTransferBeneficiaries` now returns every beneficiary in the request's business scope (it read
+  only the admin context's business), and `BankTransferBeneficiary` gains `ownerId`.
+
+- [#5503](https://github.com/Urigo/accounter-fullstack/pull/5503) [`8ebfc17`](https://github.com/Urigo/accounter-fullstack/commit/8ebfc17109306c17e4a8df130ba2a4bde91e974a) Thanks [@Urigo](https://github.com/Urigo)! - A charge settled by its misc expenses, such as invoices paid from a prepaid balance, is no longer
+  reported as missing transactions. A charge with no transactions now needs none when it has a misc
+  expense and its counterparty nets to zero in the charge's ledger. An unpaid or partly paid invoice
+  still leaves the charge missing its transaction.
+
+- [#5262](https://github.com/Urigo/accounter-fullstack/pull/5262) [`ae4e2c6`](https://github.com/Urigo/accounter-fullstack/commit/ae4e2c64bdfcb871309392de97eb54d2fdafd5ef) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `taxCategory(id)` and `financialEntity(id)` now report a missing id as a `NOT_FOUND` error, and a failed load as a masked server error, as `business(id)` does.
+
+- [#4744](https://github.com/Urigo/accounter-fullstack/pull/4744) [`f013521`](https://github.com/Urigo/accounter-fullstack/commit/f013521d60eee5b64a92dfe5d212aa50d6d87a98) Thanks [@gilgardosh](https://github.com/gilgardosh)! - OCR now reads the allocation number (מספר הקצאה) correctly when it is printed as the last 9 digits
+  of a longer "Tax Authorities Code". The model copies the code verbatim and the server takes the last
+  9 digits, instead of asking the model to slice them (it often returned a window shifted by a digit).
+
+- [#4903](https://github.com/Urigo/accounter-fullstack/pull/4903) [`af61d4d`](https://github.com/Urigo/accounter-fullstack/commit/af61d4d2983a598c5e8bad7ac3113946699f3bf9) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Otsar Hahayal credit-card uploads no longer duplicate deals the bank restates after the monthly
+  charge. Visa deals are reported provisionally until then (merchant name truncated and upper-cased,
+  no notes) and rewritten about a day later (date one day back, full name, notes filled in). Since
+  date, name and notes are part of the dedup key, each restated deal used to be inserted as a second
+  transaction. The upload now pairs a restated deal with the stored row it replaces — only rows that
+  dropped out of the latest scrape of their own statement, with the same card, amounts and currencies,
+  a matching name prefix and a date within three days — and holds it back instead of inserting it.
+  The upload returns these pairs as `pendingRestatements`, and nothing changes until
+  `applyOtsarHahayalCreditCardRestatements` approves them: it re-checks each pair and updates the
+  stored row in place. A new trigger carries the new date and description over to the existing
+  transaction, so it keeps its charge, business and edits; the charge's accountant approval is
+  re-flagged for review. Stored rows that vanish from a scraped statement without a matching
+  restatement are logged and left unchanged.
+
+- [#5558](https://github.com/Urigo/accounter-fullstack/pull/5558) [`e79366b`](https://github.com/Urigo/accounter-fullstack/commit/e79366b40ec19f00946d64d81c61188bf528a232) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Securities resolve accounts within their own owner when the read scope spans several businesses.
+  Two businesses in one scope can each have a bank account with the same bank, branch and number, and
+  the lookups matched by those three alone:
+  
+  - `securityAccounts` and a security's history `accounts` could list another business's account. The
+    reverse lookup is now keyed by owner as well.
+  - Narrowing `securityHoldings` or `securityBusinessHistory` to one account counted another
+    business's securities traded under the same numbers. Only the account's own owner's securities
+    are counted now.
+  - `securityBusinessHistory` and `securityExecutions(includeCharges: true)` paired a security's
+    executions with the transactions of the request's write target instead of the security's owner,
+    so another business's security came back unpaired or paired with the wrong charge.
+    `getSecurityBusinessHistory` now takes the security business and reads its owner's transactions.
+  
+  Bank accounts with their owner come from `FinancialBankAccountsProvider.getAllOwnedBankAccounts`
+  and `getOwnedBankAccountByIdLoader`.
+
+- [#5141](https://github.com/Urigo/accounter-fullstack/pull/5141) [`2f83562`](https://github.com/Urigo/accounter-fullstack/commit/2f8356264732010ca50c4383b20910f663753feb) Thanks [@Urigo](https://github.com/Urigo)! - Payoneer as an account source: a `payoneer_transactions` table whose insert trigger books each
+  activity item as its main movement (gross payment / amount sent) plus a Payoneer fee transaction on
+  the same charge, an `uploadPayoneerTransactions` scraper mutation, and a `payoneerBusinessId` admin
+  context setting that joins the internal wallets (so Payoneer fees are booked against the Payoneer
+  account) and drives fee counterparty suggestions and a "Payoneer to Poalim transfer" charge
+  suggestion. `yarn payoneer:import` uploads activity captured from a signed-in Payoneer session,
+  since Payoneer has no API for account holders.
+
+- [#5573](https://github.com/Urigo/accounter-fullstack/pull/5573) [`027118c`](https://github.com/Urigo/accounter-fullstack/commit/027118c6a2dabe43855d441e63f9627a60d5995b) Thanks [@Urigo](https://github.com/Urigo)! - Fixes the payroll migration `employees-worker-kinds`, which failed on databases where the migrator
+  is not a superuser: adding the new foreign keys on `employees` checks existing rows through their
+  row level security policies, which need a tenant session. A new migration runs it first with FORCE
+  lifted from `employees` and `deel_workers`, restores FORCE in the same transaction, and records the
+  original as applied.
+
+- [#5555](https://github.com/Urigo/accounter-fullstack/pull/5555) [`66d66ec`](https://github.com/Urigo/accounter-fullstack/commit/66d66ec4d24208c8f8244ba47bba18b01233061f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Pin `@graphql-hive/yoga` back to 0.51.0. 0.52.0 requires Yoga 6 and logs through `yoga.log`, which
+  Yoga 5 lacks, so any Hive log that passes its level crashes the server with an unhandled rejection.
+
+- [#5479](https://github.com/Urigo/accounter-fullstack/pull/5479) [`72571e9`](https://github.com/Urigo/accounter-fullstack/commit/72571e9c21e939740f393c6ef4f5bcee7683b7a5) Thanks [@Urigo](https://github.com/Urigo)! - Re-scraped Poalim SWIFT transfers now follow the bank's status, document type and data origin codes
+  instead of only reporting them as changed, and the bank's current beneficiary address is saved next
+  to the address the transfer was sent to (new `latest_beneficiary_english_*` columns, added by a
+  migration), which is kept.
+  Re-scraped Poalim securities take the bank's current name, symbol and type attributes.
+
+- [#4687](https://github.com/Urigo/accounter-fullstack/pull/4687) [`36a4755`](https://github.com/Urigo/accounter-fullstack/commit/36a47555bc9264bd2ff27e345b531810d9ad3aee) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim securities transactions with the `איחוד/הפחתת הון` (consolidation / capital reduction)
+  payment type no longer fail schema validation. The value is accepted by the scraper schemas and
+  exposed in GraphQL as the new `SecurityPaymentType.CONSOLIDATION_OR_CAPITAL_REDUCTION` member.
+
+- [#4757](https://github.com/Urigo/accounter-fullstack/pull/4757) [`c59c74a`](https://github.com/Urigo/accounter-fullstack/commit/c59c74a6b54cd20fefc10735d800bdef878601ea) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop reporting Poalim SWIFT transactions as changed when an optional field (e.g.
+  `swift_remittance_information_70`) is stored as `null` and the scraper sends a blank placeholder for
+  it. Blank and `null` values are now treated as equal when diffing.
+
+- [#5080](https://github.com/Urigo/accounter-fullstack/pull/5080) [`9b6095e`](https://github.com/Urigo/accounter-fullstack/commit/9b6095e7856da6401bb9df333e4a055ea052eee5) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Store the document type code of Poalim SWIFT transfers. Poalim now sends an integer
+  `documentTypeCode` on every SWIFT item instead of `null`, which failed the scraper's schema
+  validation and stopped the Poalim scrape. The scraper now requires the field, the scraper app sends
+  it as `PoalimSwiftTransactionInput.documentTypeCode`, and the server stores it in the new
+  `poalim_swift_account_transactions.document_type_code` column. A code that differs from the stored
+  one is reported as a changed field. Deploy the server before the scraper app: an older server
+  rejects the new input field.
+
+- [#5436](https://github.com/Urigo/accounter-fullstack/pull/5436) [`62c7e7f`](https://github.com/Urigo/accounter-fullstack/commit/62c7e7fd83b1a55f8c5d57c7875b515d06f9457e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Poalim securities scrapes accept TASE-listed holdings: 6-digit security numbers, the "מניות" and
+  "תעודות סל מניתיות" groups, non-tradable securities, full fund names over 30 characters, and the
+  catch-all "אחר" transaction type, which the API exposes as `SecurityTransactionType.OTHER`.
+
+- [#5536](https://github.com/Urigo/accounter-fullstack/pull/5536) [`ec4684c`](https://github.com/Urigo/accounter-fullstack/commit/ec4684c91986b14860b37c7c16f9b2a478ba7c72) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Local copies of production (`yarn db:fetch-prod`) now enforce tenant isolation, as production does.
+  A copy used to be owned by, and served as, `postgres`, a superuser that row-level security does not
+  apply to, so the server showed every business whatever business was in scope. The script now hands
+  every object in the copy to a new local role, `accounter_local_app`, checks that the policies hold
+  for it, and prints a run command that connects as it. `yarn db:fetch-prod lockdown <name>` does the
+  same for an existing copy, and `yarn db:fetch-prod migrate <name>` applies new migrations to a copy
+  (as `postgres`, since RLS stops the app role from changing tenant rows) and then locks it down again.
+  
+  The server logs `db-role-bypasses-rls` at startup when it connects as a superuser or `BYPASSRLS`
+  role.
+
+- [#5356](https://github.com/Urigo/accounter-fullstack/pull/5356) [`d814fb4`](https://github.com/Urigo/accounter-fullstack/commit/d814fb41f3b85dc639b091e7db5ee2d48cffbfe4) Thanks [@Urigo](https://github.com/Urigo)! - What generating a charge's ledger again would change now comes as `LedgerValidation.proposedRecords`,
+  a list of `ProposedLedgerRecord`. A proposed record has no `id`; `replacesRecordId` names the stored
+  record it would take the place of, and is null for a record that would be added.
+  `LedgerValidation.differences` still works and is deprecated: its records carry the ids of the
+  stored records, not ids of their own. The ledger table reads the new field.
+
+- [#5456](https://github.com/Urigo/accounter-fullstack/pull/5456) [`6ac1393`](https://github.com/Urigo/accounter-fullstack/commit/6ac13930f852b55ff9f5bbad7e9ef84da7f8a8fa) Thanks [@Urigo](https://github.com/Urigo)! - The "Merge charges by reference" automation no longer merges two conversions that share a bank
+  reference when the merged charge could not book as one conversion, such as a USD to EUR conversion
+  and an EUR to ILS conversion on the same day. Such a merge left the charge with an invalid ledger,
+  and splitting it by hand did not last past the next run. The legs of one conversion booked as
+  separate charges still merge.
+
+- [#5339](https://github.com/Urigo/accounter-fullstack/pull/5339) [`5e7b823`](https://github.com/Urigo/accounter-fullstack/commit/5e7b82383c5e9b23026a55d8557b08ca223dc21a) Thanks [@Urigo](https://github.com/Urigo)! - The GraphQL schema gains what a Relay client needs to read charges: a `Node` interface with
+  `Query.node` and `Query.nodes`, and `Query.charges`, the charges list as a cursor connection
+  (`first` / `after`). Charges implement `Node`, so `Charge.id` is now an `ID!` instead of a `UUID!`;
+  the value is the same UUID string. `@defer` and `@stream` now accept the standard `if` and `label`
+  arguments. `allCharges` and every other field are unchanged.
+
+- [#4932](https://github.com/Urigo/accounter-fullstack/pull/4932) [`16ee89d`](https://github.com/Urigo/accounter-fullstack/commit/16ee89df883394d428230042fbfeae7ab4e6a29c) Thanks [@Urigo](https://github.com/Urigo)! - Remote document upload (`batchUploadDocumentsFromUrls`) now accepts files served with a generic
+  content type (`application/octet-stream`, `binary/octet-stream`, or none) when their leading bytes
+  identify a PDF or a supported image — e.g. Stripe's hosted invoice and receipt PDF links. A declared
+  non-generic type outside the allowlist (such as `text/html`) is still refused without sniffing.
+  
+  Because a generic type no longer stops an internal service's answer, every host is now resolved
+  before it is fetched, both the submitted URL and each redirect target. A name that resolves to a
+  private or loopback address, or doesn't resolve within the fetch's 30-second deadline, is refused.
+  An IPv6 literal that embeds an IPv4 address is judged by the address it embeds, whichever way it is
+  written. The request's `Accept` header also lists `application/octet-stream`, at low priority, and a file
+  typed from its bytes gets the matching extension (`/invoice.bin` holding a PDF is `invoice.pdf`).
+  
+  A declared allowlisted type that the bytes contradict is corrected (a JPEG served as `image/png` is
+  stored as `image/jpeg`), and a URL whose last segment holds a stray `%` no longer fails after the
+  download succeeded.
+
+- [#5326](https://github.com/Urigo/accounter-fullstack/pull/5326) [`4ee51fc`](https://github.com/Urigo/accounter-fullstack/commit/4ee51fc54439ff0ca32e51b78db5efc2ee203b0f) Thanks [@Urigo](https://github.com/Urigo)! - URL document uploads now stream the response body and stop at the 25 MB cap, so a chunked
+  response with no `Content-Length` no longer grows in memory until the fetch times out. Refused
+  responses and redirect hops now cancel their unread bodies, and every fetch aborts its request when
+  it finishes, so their connections are released at once instead of at garbage collection.
+
+- [#5001](https://github.com/Urigo/accounter-fullstack/pull/5001) [`3568934`](https://github.com/Urigo/accounter-fullstack/commit/3568934a9b396292336726ee3a89ebb7d8be6eda) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Remove the "Pull Deel Documents" item from the user menu. Deel documents are now pulled as a step
+  of Manual Automations, which shows each charge the pull created or updated.
+  
+  This narrows who can pull Deel documents from the app: Manual Automations runs `runCronJobs`, which
+  is limited to business owners, so accountants no longer have a way to trigger the pull from the UI.
+  `fetchDeelDocuments`, which still accepts accountants, is deprecated in favour of `runCronJobs`.
+
+- [#5183](https://github.com/Urigo/accounter-fullstack/pull/5183) [`e520df9`](https://github.com/Urigo/accounter-fullstack/commit/e520df924421b520bf962f007ea65f9d35b2db0f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Form 1214: new `report_1214_profiles` and `shareholders` tables, both with tenant RLS. A profile
+  holds one owner's form 1214 data for one tax year (company overrides, declarations, preparer, bank
+  account, related companies, R&D investments, hand-entered amounts), as JSONB in the shapes of
+  `@accounter/opcn1214-generator`'s input types. Shareholders are stored one row per shareholder per
+  year, so other reports can reuse them. No API uses the tables yet.
+
+- [#4967](https://github.com/Urigo/accounter-fullstack/pull/4967) [`42f9adb`](https://github.com/Urigo/accounter-fullstack/commit/42f9adb0c17ae9429a2edeba7b7e316c784b49a3) Thanks [@Urigo](https://github.com/Urigo)! - Read the Otsar Hahayal and Bank Leumi raw transaction tables through the request's
+  multi-business scope, as every other tenant table already is. They still read through the single
+  write-target business, so a request spanning several businesses silently saw these rows for one of
+  them only. Updates and deletes stay limited to the write target. The Otsar Hahayal ingestion's
+  duplicate lookups now also filter on the uploading business, and a catalog test fails when a new
+  `tenant_isolation` policy reads through the single business without being listed as
+  single-business by design.
+
+- [#5568](https://github.com/Urigo/accounter-fullstack/pull/5568) [`8311238`](https://github.com/Urigo/accounter-fullstack/commit/831123843b0f80691702e29390f8bfd664e069db) Thanks [@Urigo](https://github.com/Urigo)! - A scrape run takes less time.
+  
+  - Different banks are scraped at the same time (up to four); one bank's sources still run one
+    after another. This is the new default of the "Scrape different banks at the same time" setting.
+  - Bank Hapoalim boots its trading app (securities info and every page of executions) once per
+    scrape instead of once per request, reads an account's endpoints at the same time, and fetches
+    SWIFT and transfer-order details four at a time. Its OTP form gets 1.5 seconds, not 5, to
+    submit itself before Enter is pressed.
+  - The card companies no longer pause before their first month, and pause 0.8–1.8 seconds instead
+    of 2–5 between months. Isracard and Amex wait at most 5 seconds, not 15, for the login page to
+    go quiet.
+  - Isracard, Amex, Cal and Discount upload each month as soon as it is read and checked, while
+    the next month is read, instead of all months after the last. Uploads still go one at a time,
+    in order; a failed upload ends the scrape at the next month.
+  - Every task shows how long it took.
+  - The Isracard and Amex uploads read only the stored rows of the billing dates they carry, not a
+    card's whole history, and new indexes serve the lookups the Poalim insert triggers make for
+    every conversion and SWIFT row.
+
+- [#5410](https://github.com/Urigo/accounter-fullstack/pull/5410) [`0104078`](https://github.com/Urigo/accounter-fullstack/commit/0104078e6727781a69415c26a8b206f7e8c6b910) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The Isracard and Amex upload check treats a card fee as zero the way the insert trigger does: after
+  rounding it to the two places `payment_sum` stores, so a `0.004` fee needs no card set up. Also
+  note, from the account check added for every upload: a Leumi bank account now needs its bank
+  details (bank 10) too, and is refused with `NO_BANK_DETAILS` without them.
+
+- [#5353](https://github.com/Urigo/accounter-fullstack/pull/5353) [`9a9be7a`](https://github.com/Urigo/accounter-fullstack/commit/9a9be7a4d12f7e595397b4e3b58821939e4809ea) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Every scraper upload now checks that the accounts and cards it names are set up for the business
+  before storing anything, as Leumi uploads already did. It refuses with `ACCOUNT_NOT_SET_UP`, naming
+  the missing ones in the message and in `extensions.accountNumbers`, instead of the insert trigger's
+  "a database trigger or function rejected the data". This covers Poalim (ILS, foreign, SWIFT),
+  Isracard, Amex, Cal, Discount, Max, Otsar HaHayal (ILS, foreign, credit card), Leumi and Payoneer.
+  
+  Each check looks the account up the way that source's insert trigger does: the same field, account
+  type and owner conditions. It skips the rows the trigger books no transaction for: Isracard and
+  Amex summary rows, and SWIFT transfers with a negative or missing fee. Poalim securities, securities
+  transactions and deposit tax events have no insert trigger and are not checked.
+  
+  Bank accounts are also matched on their bank and branch numbers (`financial_bank_accounts`), which
+  the triggers do not check. The bank number comes from the upload where it has one (Poalim);
+  otherwise it is the bank's code (Leumi 10, Discount 11, Otsar HaHayal 14). The branch is compared
+  where the upload has one (Poalim, Otsar HaHayal). A bank account with no bank details, or set up
+  under another bank or branch, is refused too, and the message says which. `extensions.accounts`
+  lists each refused account with its bank, branch and reason (`NOT_SET_UP`, `NO_BANK_DETAILS` or
+  `BANK_BRANCH_MISMATCH`).
+
+- [#4831](https://github.com/Urigo/accounter-fullstack/pull/4831) [`a940d69`](https://github.com/Urigo/accounter-fullstack/commit/a940d69c3c984c526a6122dcbe0270e63af4d84b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Cross-check a securities sale's or redemption's profit/loss with the bank's. Its PnL is recomputed
+  from its FIFO lots at the bank's own rates and compared with the bank's `nominal_profit_loss_nis`,
+  `nominal_profit_loss_linkage` and `real_profit_loss_nis`, within ₪2 or a millionth of the proceeds.
+  The bank reports linkage on the cost side (the negated rate PnL), and its real PnL is the
+  individual's "lower of the two" result. A mismatch is a ledger error; the disposal is still booked
+  from its lots.
+
+- [#4861](https://github.com/Urigo/accounter-fullstack/pull/4861) [`14490a5`](https://github.com/Urigo/accounter-fullstack/commit/14490a5414d3d2df114ddb8645148af1221a876e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Pair a cancelled securities buy that the bank reports as a sale. The bank reports a cancellation
+  either under the original's trade type with its values negated, or as the opposite trade with
+  positive values (a cancelled buy as a sale that brings the money back); the sign of the net amount
+  tells which (`cancelledTradeType`). Pairing only knew the first form, so such a cancelled buy:
+  
+  - stayed in FIFO as a lot that was never bought, skewing the cost of later sales of the security;
+  - showed in the semi-annual securities report as a cancelled sale with no sale to cancel. The
+    report now reads the half's buys too, and warns only about a cancelled sale or redemption it
+    cannot find;
+  - failed ledger generation as "a cancelled sale". The ledger now books it like the buy: the base
+    entry alone, with the cash coming back.
+
+- [#4793](https://github.com/Urigo/accounter-fullstack/pull/4793) [`8e5d177`](https://github.com/Urigo/accounter-fullstack/commit/8e5d177c7ba0e84d03de02719f003a3210d76f6f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Book a cancelled foreign-securities dividend or bond interest payment as the reversal of its income
+  entry. The cancellation's cash leg used to stay on the securities account, with a "booking the
+  reversal is not supported yet" ledger error, so the cancelled payment's income and withheld tax were
+  never reversed. It now debits the income with the gross, credits the bank with the net paid back,
+  and credits the withholding-tax category with the tax the bank reverses.
+  
+  The reversal is priced at the rate of the payment it cancels, found among the charge's matched
+  executions by security, trade type and gross, so its income and withheld tax net out in shekels too.
+  When that payment is not in the charge, the reversal is priced at the cancellation day's rate and a
+  ledger error says so. The withheld-tax consistency check reads a cancellation's negated tax against
+  its reversed cash. A cancelled redemption is still reported as not supported.
+
+- [#4811](https://github.com/Urigo/accounter-fullstack/pull/4811) [`5079978`](https://github.com/Urigo/accounter-fullstack/commit/50799780ac5c18af3fe0d0df6365fd0584e8cc6d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Count Poalim's securities commission refund (`ביטול עמלה ני"ע CANC SEC FEE`) in the foreign-securities
+  commission check. The row carries its security only in its reference, which was read for the
+  `FSEC` fee phrase but not for the refund's, so a cancelled payment's refunded commission was left
+  out and the charge reported a mismatch between its fee transactions and the bank's commission.
+
+- [#4835](https://github.com/Urigo/accounter-fullstack/pull/4835) [`2a381ad`](https://github.com/Urigo/accounter-fullstack/commit/2a381ad9e23617e5357a98b90ee6e3ce80c9e417) Thanks [@gilgardosh](https://github.com/gilgardosh)! - FIFO drops a cancelled securities execution together with the execution it cancels. The bank
+  reports a cancellation as a row of its own and leaves the original as it was; dropping only the
+  cancellation let a cancelled sale still use up lots (and a cancelled buy add one), skewing the cost
+  — and the booked gain — of every later sale of the security. The original is the latest execution
+  at or before the cancellation of the same security, account, trade type, amount and number of
+  units. A cancelled sale's `capitalGain` is now null, as the cancellation row's already was.
+
+- [#4824](https://github.com/Urigo/accounter-fullstack/pull/4824) [`3b9b211`](https://github.com/Urigo/accounter-fullstack/commit/3b9b2113fa0ee786c82288fececd3d07ed3e0688) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Cost a security disposal from the FIFO lots of its own account, carrying lots across transfers
+  between the owner's accounts.
+  
+  - **FIFO per account.** A disposal draws only on the lots of the account it was made in, as the
+    bank computes and withholds its tax. The owner's whole history is replayed: a transfer out of one
+    of the owner's accounts carries the lots' cost and purchase-order place into the account that
+    receives the same units within 10 days; any other transfer in still has no known cost. Within a
+    day, units come in before they go out.
+  - **Lots.** The FIFO cost basis now reports the lots it drew on, with their acquisitions.
+  - **Redemptions** read the new owner-wide history, so a redeemed bond moved from another account
+    keeps its cost, and their cost-basis errors name the account.
+
+- [#5547](https://github.com/Urigo/accounter-fullstack/pull/5547) [`7063859`](https://github.com/Urigo/accounter-fullstack/commit/70638595d2e2a91cba9446cc8d85d02a143a1f9f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A foreign-currency securities sale or redemption where the exchange rate fell no longer gets a false
+  ledger error about the bank's linkage. The bank reports the linkage without a sign, positive whether
+  the rate rose or fell, so the check now compares its size with the size of the exchange-rate
+  profit/loss.
+
+- [#5453](https://github.com/Urigo/accounter-fullstack/pull/5453) [`cf217fb`](https://github.com/Urigo/accounter-fullstack/commit/cf217fbd94782e5febe3fc241f0ccefb6cd4d5cb) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A foreign-currency securities sale or redemption no longer gets a false ledger error saying the
+  bank's linkage disagrees with its FIFO lots. The bank reports its linkage with the same sign as the
+  exchange-rate profit/loss (its real profit/loss is its nominal one less the linkage), and the check
+  now compares it that way.
+
+- [#4849](https://github.com/Urigo/accounter-fullstack/pull/4849) [`f231d57`](https://github.com/Urigo/accounter-fullstack/commit/f231d57b151adc28485e476ed8c61414b3b237fa) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Securities sale ledger: find the year-end revaluation a sold lot was held over by the dates the revaluation counts records on (the purchase's event date or a dividend in kind's trade date, and the sale's event date) rather than by their debit dates, so a trade debited across a year-end no longer leaves a local-currency balance in the securities account
+
+- [#5545](https://github.com/Urigo/accounter-fullstack/pull/5545) [`faf48d9`](https://github.com/Urigo/accounter-fullstack/commit/faf48d9849cee5e8c37c4ac6cc26f69c1ef3ad3f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A forward split that Bank Hapoalim books as an unpaired transfer in of the new units, at price 0
+  under corporate events, now spreads the cost of the existing lots over the new units instead of
+  adding units of unknown cost. Each lot keeps its purchase, its acquisition date and its place in
+  FIFO order, so a sale after a split is costed at the post-split unit cost. A consolidation debit
+  that leaves a whole fraction of the holding is treated as a reverse split, the same way. A transfer
+  in that does not meet every condition is still taken for units of unknown cost.
+
+- [#4749](https://github.com/Urigo/accounter-fullstack/pull/4749) [`e004303`](https://github.com/Urigo/accounter-fullstack/commit/e004303293857a4b29153199902aef9a09b1eb6a) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop double counting Israeli withheld tax on securities executions. The bank reports the Israeli tax
+  withheld from a dividend or interest payment in both `israel_tax_value_by_payments_settlement_currency`
+  and `capital_tax_value_settlement_currency`, and the foreign-securities ledger added the two, so it
+  booked twice the tax (and an inflated gross income) and flagged every such charge with "withheld tax
+  … does not match gross minus net". The capital tax column now only stands in when the Israeli column
+  is empty. The executions table no longer lists a capital tax line that repeats the Israeli one, and
+  the `capitalTaxValue` schema description and MCP securities tool say it is not additive. Regenerate the
+  ledger of affected charges.
+
+- [#4730](https://github.com/Urigo/accounter-fullstack/pull/4730) [`d273736`](https://github.com/Urigo/accounter-fullstack/commit/d2737367ed4d589ba936db665c261a261d9c1c14) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Show the tax withheld from a security execution in its own currency. `SecurityExecution` gains
+  `foreignTaxValue`, `israelTaxValueByPayments` and `capitalTaxValue` — the bank's per-kind withheld
+  tax, in the settlement currency, which the ledger already books. Until now only `israelTaxValue`
+  was exposed, so a foreign dividend's tax withheld abroad never showed. `israelTaxValue` itself is now
+  formatted in the trade currency: the bank's `israe_tax_value` is not in ILS, so it was mislabelled ₪. The
+  executions table's Tax column lists each non-zero kind, with the Israeli tax figure under them, and the MCP
+  securities and charge-details tools return the new fields.
+
+- [#4752](https://github.com/Urigo/accounter-fullstack/pull/4752) [`e7cab4a`](https://github.com/Urigo/accounter-fullstack/commit/e7cab4ad1eac21cc6f18f7d8db9b4e5505d9750d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Stop marking every security business as foreign. Poalim securities ingestion hardcoded
+  `businesses_securities.is_foreign` to `true`, so Israeli funds and bonds (including dollar-denominated
+  ones) showed a "Foreign" badge. The flag is now derived from the issuer country the feed reports,
+  falling back to the ISIN's country prefix, and left null when neither is readable. A re-scrape now
+  corrects the flag on an existing security business, and a migration re-derives it for rows already
+  stored by tenants whose locality is Israel.
+  
+  "Local" now means the tenant's own `locality` rather than a hardcoded Israel, for both the
+  security-business flag and the securities ledger's local/foreign income and withholding-tax
+  categories, which now share one `getSecurityLocality` helper. The ISO alpha-3 to alpha-2 country
+  map moved out of the Green Invoice helper into a shared `countryCodeToAlpha2`.
+
+- [#4976](https://github.com/Urigo/accounter-fullstack/pull/4976) [`b0f5a80`](https://github.com/Urigo/accounter-fullstack/commit/b0f5a807ef181133e136b87179b09978b38979c7) Thanks [@gilgardosh](https://github.com/gilgardosh)! - A `@defer` request whose `Accept` header names no streaming type no longer holds a DB connection
+  after its 406. Yoga dropped the stream unread, so the end of execution never came and nothing
+  aborted the request: the request's client kept its connection, transaction open, until the watchdog
+  reclaimed it as a leak. `dbCleanupPlugin` now cancels the refused stream, which ends execution and
+  releases the client.
+
+- [#4962](https://github.com/Urigo/accounter-fullstack/pull/4962) [`af2e18c`](https://github.com/Urigo/accounter-fullstack/commit/af2e18c2b99001f86800780cc892ba105eb1ab13) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Structured DB-client lines and a quieter pool heartbeat (part of [#4872](https://github.com/urigo/accounter-fullstack/issues/4872)).
+  
+  - The DB-client lines (`db-leaked-connection-reclaimed`, `db-checked-out-client-error`,
+    `db-client-outside-live-request`, disposal failures) are JSON records with `operationName` and
+    `requestId` fields instead of `[db] …` text. So are email ingestion's connection retries
+    (`db-pool-read-retry`, `db-tenant-transaction-retry`). Log queries that match the old text need updating.
+  - `db-pool-heartbeat` is written every 5 minutes while the pool is idle, instead of on every tick.
+    It still reports on every tick while anything is checked out, waiting or held.
+
+- [#4809](https://github.com/Urigo/accounter-fullstack/pull/4809) [`f6e1430`](https://github.com/Urigo/accounter-fullstack/commit/f6e14305a5334488ae3c4d061f6c70bad670d84d) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Keep `yarn server:dev` running when a rebuild fails while `yarn generate:watch` regenerates types.
+  
+  `tsc` exits with code 2 on type errors, which nodemon reserves for a malformed `--exec` command when
+  it happens within 500 ms of the last watched file event. Codegen writing `__generated__` files
+  mid-build hit that window, so nodemon stopped instead of waiting for the next change. The `--exec`
+  command now ends in `|| exit 1`, turning such failures into an ordinary crash that the pending
+  restart recovers from.
+
+- [#4986](https://github.com/Urigo/accounter-fullstack/pull/4986) [`5efe0f8`](https://github.com/Urigo/accounter-fullstack/commit/5efe0f8a11ca3efc076b9c7e866c86e3d58b0fd6) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `ALLOW_DEV_AUTH` is now validated at startup: it must be `1` or `0` (or unset), and any other value
+  stops the server with an error instead of silently leaving the dev-auth bypass off. The unused
+  `EMAIL_INGESTION_V2_ENABLED` / `EMAIL_INGESTION_SHADOW_MODE` server settings are gone (the
+  email-ingestion gateway reads its own). `packages/server/.env.template` now lists every variable the
+  server reads, and a unit test keeps it in sync with the schema.
+
+- [#4954](https://github.com/Urigo/accounter-fullstack/pull/4954) [`5d1f6b4`](https://github.com/Urigo/accounter-fullstack/commit/5d1f6b4d7d897cbe44eebbd7e2cb5db8f269a3c1) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Green Invoice and VAT-report failures logged once, with the reason (closes [#4872](https://github.com/urigo/accounter-fullstack/issues/4872)).
+  
+  - A failed Green Invoice call logs one `green-invoice-call-failed` line with the SDK call
+    (`greenInvoiceCall`), the upstream HTTP status, Green Invoice's own error code and message (never
+    the response body) and the operation's request ID. The thrown error includes that message, so a
+    failed client update tells the user why. The message has digit runs and emails masked and is
+    capped at 200 characters.
+  - A failed Green Invoice document import no longer puts the whole document (client details,
+    amounts) in its error message; it names the document ID.
+  - The VAT report logs a VAT amount that doesn't match the VAT rate at `info`, as a data-quality
+    finding, and no longer logs and rethrows every record error. A failed VAT report logs one
+    `vat-report-records-failed` line (`warn`) listing every failing document, instead of a multi-line
+    `console.error` with only the first.
+
+- [#4960](https://github.com/Urigo/accounter-fullstack/pull/4960) [`5239b2a`](https://github.com/Urigo/accounter-fullstack/commit/5239b2af56ce8c367363de793294c21b1cf0bd7c) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Server logs are single-line JSON records on stdout (part of [#4872](https://github.com/urigo/accounter-fullstack/issues/4872)). See
+  `docs/operations/logging.md`.
+  
+  - New `observability/log.ts`: `log(level, msg, fields)` writes `{"msg", "level", "time", …}` on one
+    line, honouring `SERVER_LOG_LEVEL`, plus a `fatal` level that is always written. Every record has
+    credential-named keys redacted, JWTs, `Bearer`/`Basic` credentials, Slack webhook URLs and emails
+    scrubbed from its strings, strings capped at 2000 characters and error messages at 500.
+    `serializeError` keeps an allowlist of fields (a `GraphQLError`'s `extensions` never get past
+    `code`). A failed stdout write (`EPIPE`) is swallowed, as with `console.*`. `setLogWriter` and
+    `setLogContextProvider` are seams for another sink and for ambient request context.
+  - Yoga and Hive log through it (`createYogaLogger`), so their lines are JSON too.
+  - The startup, shutdown and pool idle-error lines and the scheduled-job logger use it:
+    `server-shutting-down` is `fatal` after a crash.
+
+- [#5182](https://github.com/Urigo/accounter-fullstack/pull/5182) [`545e7e9`](https://github.com/Urigo/accounter-fullstack/commit/545e7e929b95bfcb8efedbaee31a3596ba85d7ee) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The server now depends on `@accounter/opcn1214-generator` (form 1214) and builds it with the other
+  workspace generators: in `server:build:prod`, the `yarn dev` watch, the vitest alias, the server CI
+  workflow and the email ingestion gateway Docker image. Nothing uses it yet.
+
+- [#4961](https://github.com/Urigo/accounter-fullstack/pull/4961) [`13fbca7`](https://github.com/Urigo/accounter-fullstack/commit/13fbca71fad9db08cbad3041dbb1406b91b16de0) Thanks [@gilgardosh](https://github.com/gilgardosh)! - One request id per request, validated (part of [#4872](https://github.com/urigo/accounter-fullstack/issues/4872)).
+  
+  - `requestIdOf(request)`: the OTel trace id, else a valid `X-Request-Id`, else a random UUID, memoized
+    per request. The DB log lines use it.
+  - `X-Request-Id` and `X-Correlation-Id` are used only if they match `^[A-Za-z0-9._:-]{8,64}$`. A
+    malformed correlation id is no longer set as the OTel span attribute.
+  - `X-Correlation-Id` is never used as the request id: the MCP server sends the same one on every
+    call of a tool run, retries included.
+
+- [#4963](https://github.com/Urigo/accounter-fullstack/pull/4963) [`3a88103`](https://github.com/Urigo/accounter-fullstack/commit/3a88103cf5ef949857bf29c53aa901b6cc2b7565) Thanks [@gilgardosh](https://github.com/gilgardosh)! - One structured line per GraphQL operation, and its errors logged once
+  (part of [#4872](https://github.com/urigo/accounter-fullstack/issues/4872)).
+  
+  - Every GraphQL operation writes one `graphql-operation` line: operation name and type, duration,
+    error count and codes, whether the caller aborted, the internal user and business IDs, the
+    request ID and the correlation ID. Operations rejected before execution (parse, validation,
+    context errors) are included, and a `@defer` operation is logged when its stream ends.
+  - Errors an execution returns are logged as `graphql-error` lines before Yoga masks them, with the
+    operation name, code and path. An unexpected error (one Yoga masks, or one thrown on purpose with
+    `INTERNAL_SERVER_ERROR`; `isUnexpectedGraphQLError`) is logged at `error` with its stack and
+    `cause` chain, the rest at `warn`. Identical errors are logged once per operation with a count,
+    and Yoga no longer logs an unexpected error a second time.
+  - `AuthContextProvider` records the internal user ID and the business the operation runs as.
+
+- [#4942](https://github.com/Urigo/accounter-fullstack/pull/4942) [`4d12533`](https://github.com/Urigo/accounter-fullstack/commit/4d125337a1469d1568403b3322f335d3d0bc8a43) Thanks [@gilgardosh](https://github.com/gilgardosh)! - - Raise the GraphQL request body limit to 50 MB: yoga's 25 MB default rejected gateway ingests
+    carrying close to the 20 MB attachment cap (base64-inlined, ~27 MB).
+  - Build scraper-upload errors with `new GraphQLError` instead of yoga's `createGraphQLError`
+    (removed in yoga 6), and pin vitest to `graphql`'s CJS entry so tests see the single `graphql`
+    copy production does. This also corrects the email-ingestion control test and comments, which
+    assumed yoga masks that resolver's `GraphQLError` — it never did in production. Since that error
+    does reach the gateway, it no longer carries the underlying database error (`extensions.cause`),
+    whose `detail`/`where` can hold row values and SQL; it stays in the server log.
+  - Import the auth plugin's `Plugin` type from `graphql-yoga` rather than the undeclared
+    `@envelop/types`.
+  - Remove the unused `@envelop/generic-auth` dependency.
+
+- [#5031](https://github.com/Urigo/accounter-fullstack/pull/5031) [`b981b0a`](https://github.com/Urigo/accounter-fullstack/commit/b981b0a4acbdd249b6642489d6989472d578d4dc) Thanks [@gilgardosh](https://github.com/gilgardosh)! - SHAAM 6111 report: read the requested business's ledger (it read the session owner's), fall back
+  to the sort code's default IRS code for entities without one, report a company as a company, and
+  take the withholding file number from the business admin settings. `validation` also lists
+  balances of entities with no IRS code, IRS codes that are not 6111 lines, a mismatch between 6666
+  and the books, and a missing withholding file number.
+
+- [#5030](https://github.com/Urigo/accounter-fullstack/pull/5030) [`c18cc4b`](https://github.com/Urigo/accounter-fullstack/commit/c18cc4b93d8da425db152eb4f4cd8f41a23c9b80) Thanks [@gilgardosh](https://github.com/gilgardosh)! - SHAAM 6111 report: the file can be produced. It holds only the non-zero lines and the mandatory
+  totals (a section takes 150 lines; the report used to emit every code and always failed
+  validation), framed and Windows-1255 encoded (`Shaam6111File.encodedContent`, file name
+  `DKASPI.DAT`). New `Shaam6111Report.validation` runs the SHAAM rules; `file` fails with a clear
+  error while there are blocking issues.
+
+- [#5029](https://github.com/Urigo/accounter-fullstack/pull/5029) [`7c53214`](https://github.com/Urigo/accounter-fullstack/commit/7c532148bf5e471d48e1566fef93fe22ca7d954b) Thanks [@gilgardosh](https://github.com/gilgardosh)! - SHAAM 6111 report: correct the sections. Other expenses (5300), taxes on income (5600) and
+  dividends (5700) are presented as expenses, and closing inventory and fuel excise refunds as
+  credits, so 6666 is right. Tax adjustment lines: 110 for fines, non-deductible gifts and excess
+  travel and salary expenses; the net section 20A R&D difference in 190 or 200; 400 = 100 + 370;
+  510 only with a preferred tax rate; 500 matches the tax report. Balance sheet contra accounts keep
+  their sign instead of `Math.abs` hiding misclassified balances, and retained earnings (9980) add the
+  cumulative after-tax profit to balances mapped to 9980.
+
+- [#5477](https://github.com/Urigo/accounter-fullstack/pull/5477) [`048f634`](https://github.com/Urigo/accounter-fullstack/commit/048f634a99532b96187b1c7755535afbdb7a3bc1) Thanks [@Urigo](https://github.com/Urigo)! - The manual automations step that fills business details from bank transfer orders now replaces the
+  placeholder country (GAB) with the bank's, also on businesses that already have an address. A typed
+  address or a real country that differs from the bank's is no longer skipped silently: the run shows
+  the business's details next to the bank's, with a Replace button that applies the bank's. Building
+  numbers lose the zeros the bank pads them with.
+
+- [#5480](https://github.com/Urigo/accounter-fullstack/pull/5480) [`61c89c1`](https://github.com/Urigo/accounter-fullstack/commit/61c89c12a249cadd133fadb7b11274842bb591a4) Thanks [@Urigo](https://github.com/Urigo)! - The manual automations step that fills business details from bank transfer orders now reads the
+  bank's country names the way banks write them ("UNITED STATES", "U.S.A.", "UNITED KINGDOM",
+  "KOREA, REPUBLIC OF"), so the placeholder country (GAB) is replaced for them too; before, only names
+  matching the ISO list exactly resolved. An address line an earlier run wrote with the bank's
+  zero-padded building number is cleaned without asking, and zero padding alone no longer shows a
+  business for review.
+
+- [#4767](https://github.com/Urigo/accounter-fullstack/pull/4767) [`728b8bb`](https://github.com/Urigo/accounter-fullstack/commit/728b8bbcb1235ec29c5a87c3946ca05e441dc72f) Thanks [@gilgardosh](https://github.com/gilgardosh)! - `updateTransaction` / `updateTransactions` with `chargeId: EMPTY_UUID` on transactions that are not
+  linked to any charge no longer fail: the charge is left untouched (there is nothing to unlink) and
+  the other fields are still updated. The sentinel used to reach the SQL as-is, which tried to write
+  the nil UUID as the charge ID and failed on its foreign key.
+
+- [#4980](https://github.com/Urigo/accounter-fullstack/pull/4980) [`155a97a`](https://github.com/Urigo/accounter-fullstack/commit/155a97ad841b44e29ff5409af541d9cacceee9ed) Thanks [@gilgardosh](https://github.com/gilgardosh)! - Vacation-reserve calculation no longer prints employee first names or reserve amounts, and its
+  errors name an employee by ID instead of first name.
+
+- [#5329](https://github.com/Urigo/accounter-fullstack/pull/5329) [`493d65e`](https://github.com/Urigo/accounter-fullstack/commit/493d65e42f57686d85598ee187321c289962314e) Thanks [@gilgardosh](https://github.com/gilgardosh)! - VAT report and monthly VAT ledger: read only the report issuer's documents. A user who belongs to
+  several businesses failed with "no charge found for document" whenever another business they can
+  read had a VAT document in the same month. A document whose charge involves a VAT-excluded business
+  is now left out of the report instead of failing it the same way.
+
+- [#4953](https://github.com/Urigo/accounter-fullstack/pull/4953) [`ac780b3`](https://github.com/Urigo/accounter-fullstack/commit/ac780b3f7968d9b94a5ca878e392483e00f39ed1) Thanks [@gilgardosh](https://github.com/gilgardosh)! - The VAT report no longer fails entirely when one document is missing an amount, currency or date
+  ([#4946](https://github.com/urigo/accounter-fullstack/issues/4946)).
+  
+  - Such documents are left out of income/expenses, and their charges are listed under
+    `missingInfo`, so the rest of the month still renders.
+  - Generating the PCN874 file for that month fails with an error that names those documents, rather
+    than filing a month that leaves them out.
+  - Monthly VAT ledger generation reports an error that names them, and doesn't store that ledger.
+    A stored ledger isn't replaced later, so it would stay wrong after the documents are fixed.
+  - Monthly VAT charge suggestions skip such a month, as they did when the report failed.
+  - A failed tax adjustment is logged once, not twice.
+
+- [#5465](https://github.com/Urigo/accounter-fullstack/pull/5465) [`65ee95a`](https://github.com/Urigo/accounter-fullstack/commit/65ee95a9d402e5b4cd66b224483d96ab3c680fb4) Thanks [@Urigo](https://github.com/Urigo)! - New package `@accounter/yoga-plugin-agent-api`: the server half of the agent API as GraphQL Yoga
+  plugins that know nothing about Accounter. `useAgentApi` wires schema search over HTTP, the `@agent`
+  rule, `@dryRun` / `@atomic` and preview-then-confirm for destructive mutations; `useOperationLimits`
+  bounds every operation. An application supplies its catalog, the queries closed to agents, how to
+  open a transaction and who the caller is.
+  
+  The server now uses the package instead of its own copies of that code (`src/agent/schema-search`,
+  `src/agent/confirmation.ts` and four plugins moved out). Its behaviour is the same. It is a sixth
+  sibling package the server resolves through `dist`, so it is part of `build:tools` and
+  `server:build:prod`.
+  
+  The package is `private` for now, so it is not published to npm.
+- Updated dependencies [[`9c833a1`](https://github.com/Urigo/accounter-fullstack/commit/9c833a1af7a27d9aa0677e8db3648f061ea98439), [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d), [`6a5f5b6`](https://github.com/Urigo/accounter-fullstack/commit/6a5f5b68ac675498cc3164ffc960d20c5524623c), [`b13ce9c`](https://github.com/Urigo/accounter-fullstack/commit/b13ce9c11b690909367418625e2307421bae54f2), [`593ec81`](https://github.com/Urigo/accounter-fullstack/commit/593ec810870358bee0d9d0b5806e03bd32ee735b), [`f92ab61`](https://github.com/Urigo/accounter-fullstack/commit/f92ab612b56409ed71d733e888b62838b5300fbf), [`66464f8`](https://github.com/Urigo/accounter-fullstack/commit/66464f894b95cc5abb558c3a73bdb1ddc243ff14), [`1dec193`](https://github.com/Urigo/accounter-fullstack/commit/1dec19379335c45fe21a7d4bd7667921783ac8da), [`aceaaf6`](https://github.com/Urigo/accounter-fullstack/commit/aceaaf6e20b5f77623489edd58ce5dc10cde0969), [`22fa0ec`](https://github.com/Urigo/accounter-fullstack/commit/22fa0ec02054f9286449c18253315fdad8394650), [`c1a9d43`](https://github.com/Urigo/accounter-fullstack/commit/c1a9d43cc77faa4b88ab8a9b0322d8dfe39c1a97), [`e02265e`](https://github.com/Urigo/accounter-fullstack/commit/e02265e2e2d4f6dd1a1139aa786cdb14a3304b36), [`0331df4`](https://github.com/Urigo/accounter-fullstack/commit/0331df4e3289bbce5a5dc236b09732d5ed35a892), [`89ae7a9`](https://github.com/Urigo/accounter-fullstack/commit/89ae7a990e6c9bc2c24843b7c26b7eeb3fdbd404), [`40572a6`](https://github.com/Urigo/accounter-fullstack/commit/40572a61467039821782104d41c45ed10faa2448), [`6acbc70`](https://github.com/Urigo/accounter-fullstack/commit/6acbc70c0c9a955a7547cbcb2ee6d2ae21d9cfbc), [`2d25547`](https://github.com/Urigo/accounter-fullstack/commit/2d2554794b59f3e252bdf0b7f3d7c2de3c779b17), [`94dc10f`](https://github.com/Urigo/accounter-fullstack/commit/94dc10f32833c2d3f406c890c57e5e40a57b0005), [`f8d5f8c`](https://github.com/Urigo/accounter-fullstack/commit/f8d5f8c22452c685f97b3e267642625cca5d4147), [`eae42de`](https://github.com/Urigo/accounter-fullstack/commit/eae42de930fa83503321b4249e3de71e9ef7824f), [`3430297`](https://github.com/Urigo/accounter-fullstack/commit/343029747ec96ba642aeba28c7ed89ef99680d6e), [`19f2757`](https://github.com/Urigo/accounter-fullstack/commit/19f27572836c7636c0203f9466acd60f7ceae9a1), [`abd0493`](https://github.com/Urigo/accounter-fullstack/commit/abd0493a80c7da683ac67ac268a45abec9e8f936), [`2f28e2e`](https://github.com/Urigo/accounter-fullstack/commit/2f28e2e0ff970ab437f67f0aaf76f7de7e72a5ae), [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d), [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d), [`b614910`](https://github.com/Urigo/accounter-fullstack/commit/b614910b987cc59885ece1001e15df401f9ef75d), [`0aecf53`](https://github.com/Urigo/accounter-fullstack/commit/0aecf535d624a3f4c233075e8fde6faac67f4053), [`66402a5`](https://github.com/Urigo/accounter-fullstack/commit/66402a500987c81b2d3fc530694b0f996430983c), [`abd0493`](https://github.com/Urigo/accounter-fullstack/commit/abd0493a80c7da683ac67ac268a45abec9e8f936), [`46dacae`](https://github.com/Urigo/accounter-fullstack/commit/46dacaedb5b1c3f47db731b88f207072ee1a2974), [`863fe76`](https://github.com/Urigo/accounter-fullstack/commit/863fe76f2184490b9c2e84b2985763741f0af37b), [`863fe76`](https://github.com/Urigo/accounter-fullstack/commit/863fe76f2184490b9c2e84b2985763741f0af37b), [`6acbc70`](https://github.com/Urigo/accounter-fullstack/commit/6acbc70c0c9a955a7547cbcb2ee6d2ae21d9cfbc), [`451bb64`](https://github.com/Urigo/accounter-fullstack/commit/451bb64679c05975ad618897c71609381d382e22), [`62e60f7`](https://github.com/Urigo/accounter-fullstack/commit/62e60f7a15fe1ae0f3c1a41b626e7375e74d1f94), [`c74729f`](https://github.com/Urigo/accounter-fullstack/commit/c74729f60ba556926deb5b68a601cf61cb52142f), [`23b3a0d`](https://github.com/Urigo/accounter-fullstack/commit/23b3a0d0bcd9a7e7054eb09e0b47c7b5e805b593), [`d3caade`](https://github.com/Urigo/accounter-fullstack/commit/d3caade0f214d9379bc453fabffe614a5a3e175b), [`aaedde4`](https://github.com/Urigo/accounter-fullstack/commit/aaedde4f33c006636c52536359ecc43f16ef8ae4), [`7c85ab4`](https://github.com/Urigo/accounter-fullstack/commit/7c85ab4a473223d6df6d61051f45283e4090dd2e), [`7cae75a`](https://github.com/Urigo/accounter-fullstack/commit/7cae75ad5d9ba36413cda04fdce88e327c61aab5), [`65ee95a`](https://github.com/Urigo/accounter-fullstack/commit/65ee95a9d402e5b4cd66b224483d96ab3c680fb4)]:
+  - @accounter/green-invoice-graphql@0.9.0
+  - @accounter/opcn1214-generator@0.2.0
+  - @accounter/pcn874-generator@0.6.9
+  - @accounter/shaam-uniform-format-generator@0.2.8
+  - @accounter/shaam6111-generator@0.2.0
+  - @accounter/israeli-payroll-forms@0.1.0
+  - @accounter/israeli-payroll@0.1.0
+  - @accounter/masav-generator@0.1.0
+  - @accounter/yoga-plugin-agent-api@0.1.0
+
 ## 0.2.0
 
 ### Minor Changes
