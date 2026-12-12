@@ -354,6 +354,8 @@ export const ROUTES = {
     DASHBOARD: '/admin',
     /** Former home of the create-tenant form; redirects to the dashboard with the form open. */
     CREATE_TENANT: '/admin/create-tenant',
+    /** Super-admin only: the feedback agents sent through the API, and its triage. */
+    AGENT_FEEDBACK: '/admin/agent-feedback',
   },
 } as const;
 
