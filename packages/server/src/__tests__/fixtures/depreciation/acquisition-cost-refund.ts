@@ -31,6 +31,7 @@ import {
   createTaxCategory,
   createTransaction,
 } from '../../factories/index.js';
+import { copyAdminContext } from '../../helpers/admin-context-builder.js';
 import type { Fixture } from '../../helpers/fixture-types.js';
 import { ensureBusinessForEntity, ensureFinancialEntity } from '../../helpers/seed-helpers.js';
 import { qualifyTable } from '../../helpers/test-db-config.js';
@@ -433,7 +434,6 @@ export async function insertBuyerAdminContext(
   seededAdminId: string,
 ): Promise<void> {
   const overrides = {
-    owner_id: BUYER_ID,
     ledger_lock: null,
     accumulated_depreciation_tax_category_id: ACCOUNTS.accumulatedDepreciation,
     rnd_depreciation_expenses_tax_category_id: ACCOUNTS.rndDepreciation,
@@ -447,14 +447,5 @@ export async function insertBuyerAdminContext(
     fee_tax_category_id: ACCOUNTS.fees,
     general_fee_tax_category_id: ACCOUNTS.fees,
   };
-  const result = await client.query(
-    `INSERT INTO ${qualifyTable('user_context')}
-     SELECT (jsonb_populate_record(NULL::${qualifyTable('user_context')}, to_jsonb(uc) || $2::jsonb)).*
-     FROM ${qualifyTable('user_context')} uc
-     WHERE uc.owner_id = $1`,
-    [seededAdminId, JSON.stringify(overrides)],
-  );
-  if (result.rowCount !== 1) {
-    throw new Error(`No admin context to copy for ${seededAdminId}; seed the admin first`);
-  }
+  await copyAdminContext(client, seededAdminId, BUYER_ID, overrides);
 }

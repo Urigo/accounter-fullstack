@@ -76,7 +76,7 @@ const OPERATOR_AUTH0_ID = 'auth0|agent-feedback-operator';
 const API_KEY = 'agent-feedback-integration-test-key';
 const API_KEY_HASH = createHash('sha256').update(API_KEY).digest('hex');
 
-const FEEDBACK_FIELDS = 'id kind summary details subject agentName status createdAt';
+const FEEDBACK_FIELDS = 'id businessId kind summary details subject agentName status createdAt';
 const SUBMIT = /* GraphQL */ `
   mutation Submit($input: AgentFeedbackInput!) {
     submitAgentFeedback(input: $input) { ${FEEDBACK_FIELDS} }
@@ -391,6 +391,7 @@ describe('submitAgentFeedback', () => {
 
     expect(feedback).toEqual({
       id: expect.any(String),
+      businessId: OWNER_ID,
       kind: 'CONFUSING',
       summary: 'Say which date allCharges filters by',
       details: 'I assumed the transaction date.',

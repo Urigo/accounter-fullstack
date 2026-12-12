@@ -7,7 +7,10 @@ export type {
   Json,
   stringArray,
 } from './__generated__/email-ingestion-control.types.js';
+export type { NumberOrString } from './__generated__/email-ingestion-ingest.types.js';
 export type * from './__generated__/email-ingestion-control.types.js';
 export type * from './__generated__/email-ingestion-alias.types.js';
 export type * from './__generated__/email-ingestion-ingest.types.js';
 export type * from './__generated__/email-ingestion-sender-tag-rules.types.js';
+export type * from './__generated__/email-ingestion-log.types.js';
+export type * from './__generated__/email-ingestion-log-writer.types.js';

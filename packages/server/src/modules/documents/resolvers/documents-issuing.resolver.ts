@@ -572,4 +572,10 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       }
     },
   },
+  Client: {
+    defaultDocumentVatType: async (client, _, { injector }) => {
+      const { locality } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      return deduceVatTypeFromBusiness(injector, locality, client.business_id);
+    },
+  },
 };

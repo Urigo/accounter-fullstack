@@ -8,6 +8,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
+import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
@@ -454,16 +455,7 @@ async function createBusiness(
      VALUES ($1, $1, $2)`,
     [businessId, details.assessingOffice ?? null],
   );
-  await client.query(
-    `CREATE TEMP TABLE form_901a_user_context AS
-       SELECT * FROM ${qualifyTable('user_context')} WHERE owner_id = $1`,
-    [SEEDED_ADMIN_ID],
-  );
-  await client.query('UPDATE form_901a_user_context SET owner_id = $1', [businessId]);
-  await client.query(
-    `INSERT INTO ${qualifyTable('user_context')} SELECT * FROM form_901a_user_context`,
-  );
-  await client.query('DROP TABLE form_901a_user_context');
+  await copyAdminContext(client, SEEDED_ADMIN_ID, businessId);
 }
 
 /** Deletes everything the suite created, owner by owner; safe to run when nothing exists */
@@ -473,7 +465,6 @@ async function removeOwners() {
   await withOwnerClient(async client => {
     await client.query(`DELETE FROM ${qualifyTable('corporate_tax_variables')} WHERE owner_id = ANY($1)`, [ids]);
     await client.query(`DELETE FROM ${qualifyTable('sort_codes')} WHERE owner_id = ANY($1)`, [ids]);
-    await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = ANY($1)`, [ids]);
     await client.query(
       `DELETE FROM ${qualifyTable('business_users')} WHERE business_id = ANY($1) OR user_id = ANY($2)`,
       [ids, [USER_ID, OTHER_USER_ID, WEAK_USER_ID]],

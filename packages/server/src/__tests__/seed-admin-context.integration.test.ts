@@ -83,27 +83,25 @@ describe('seedAdminCore integration', () => {
       );
       expect(adminBusiness.rows).toHaveLength(1);
 
-      // Verify user_context exists and has required fields
-      const userContext = await client.query(
-        `SELECT * FROM accounter_schema.user_context WHERE owner_id = $1`,
+      // Verify the admin context exists, on the admin business, and has required fields
+      const adminContextRows = await client.query(
+        `SELECT * FROM accounter_schema.businesses_admin
+         WHERE id = $1 AND default_tax_category_id IS NOT NULL`,
         [adminEntityId],
       );
-      expect(userContext.rows).toHaveLength(1);
+      expect(adminContextRows.rows).toHaveLength(1);
 
-      const context = userContext.rows[0];
+      const context = adminContextRows.rows[0];
 
       // Verify currencies
       expect(context.default_local_currency).toBe('ILS');
       expect(context.default_fiat_currency_for_crypto_conversions).toBe('USD');
 
-      // Verify business dates: the start date is stored on the admin business
+      expect(context.locality).toBe('ISR');
+
+      // Verify business dates
       expect(context.initial_accounter_year).toBe(2020);
-      const adminBusinessRecord = await client.query(
-        `SELECT registration_date FROM accounter_schema.businesses_admin WHERE id = $1`,
-        [adminEntityId],
-      );
-      expect(adminBusinessRecord.rows).toHaveLength(1);
-      expect(adminBusinessRecord.rows[0].registration_date).toBeTruthy();
+      expect(context.registration_date).toBeTruthy();
 
       // Verify required authority businesses exist
       const vatBusiness = await client.query(
@@ -192,11 +190,12 @@ describe('seedAdminCore integration', () => {
       // Idempotent: no new entities created on second call
       expect(entitiesAfterSecondCall).toBe(entitiesBeforeSecondCall);
 
-      // Verify only one user_context exists
-      const userContextCount = await client.query(
-        `SELECT COUNT(*) as count FROM accounter_schema.user_context`,
+      // Verify only one admin context exists
+      const adminContextRowsCount = await client.query(
+        `SELECT COUNT(*) as count FROM accounter_schema.businesses_admin
+         WHERE default_tax_category_id IS NOT NULL`,
       );
-      expect(userContextCount.rows[0].count).toBe('1');
+      expect(adminContextRowsCount.rows[0].count).toBe('1');
     });
   });
 
@@ -248,13 +247,13 @@ describe('seedAdminCore integration', () => {
     await db.withTransaction(async client => {
       const { adminEntityId } = await seedAdminCore(client);
 
-      // Get user_context
-      const userContext = await client.query(
-        `SELECT * FROM accounter_schema.user_context WHERE owner_id = $1`,
+      // Get the admin context
+      const adminContextRows = await client.query(
+        `SELECT * FROM accounter_schema.businesses_admin WHERE id = $1`,
         [adminEntityId],
       );
 
-      const context = userContext.rows[0];
+      const context = adminContextRows.rows[0];
 
       // Verify all business FKs point to valid financial_entities
       const businessFields = ['vat_business_id', 'tax_business_id', 'social_security_business_id'];

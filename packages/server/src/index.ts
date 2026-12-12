@@ -90,6 +90,26 @@ async function main() {
 
   const dbProvider = new DBProvider(pool);
 
+  // Tenant isolation lives in RLS policies, which a superuser or BYPASSRLS role skips. Say so up
+  // front, so "I see every business" is explained in the first log line rather than debugged in
+  // the resolvers: a local copy of production run as `postgres` does exactly that (guide:
+  // docs/operations/prod-db-local-copy.md). Not fatal: the dev database and tests run as postgres.
+  void dbProvider
+    .connectedRoleBypassesRls()
+    .then(bypasses => {
+      if (bypasses) {
+        log('warn', 'db-role-bypasses-rls', {
+          user: env.postgres.user,
+          database: env.postgres.db,
+          detail:
+            'this role is a superuser or BYPASSRLS: tenant isolation is not enforced, and every request sees every business',
+        });
+      }
+    })
+    .catch(error => {
+      log('warn', 'db-role-rls-check-failed', { error: serializeError(error) });
+    });
+
   // Reclaim any request-scoped connection whose owner disappeared without
   // disposing it. Disposal is driven by request lifecycle hooks, and the bug
   // class this guards against is precisely a hook that never fires — so this

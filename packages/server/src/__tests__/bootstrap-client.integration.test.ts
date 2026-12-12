@@ -7,7 +7,7 @@ import { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.j
 /**
  * Integration tests for the green-field client bootstrap flow.
  *
- * These tests validate the DB-side logic (entity creation, user_context, super_admins table)
+ * These tests validate the DB-side logic (entity creation, admin context, super_admins table)
  * without invoking Auth0 or the full GraphQL stack.
  */
 describe('bootstrapNewClient integration', () => {

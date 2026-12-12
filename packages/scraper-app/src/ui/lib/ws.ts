@@ -22,6 +22,8 @@ export type InsertedTransactionSummary = {
   description?: string | null | undefined;
   amount?: string | null | undefined;
   account?: string | null | undefined;
+  /** The Accounter charge the row is in, when it has one. */
+  chargeId?: string | null | undefined;
 };
 
 export type ChangedTransaction = {
@@ -31,6 +33,18 @@ export type ChangedTransaction = {
     oldValue?: string | null | undefined;
     newValue?: string | null | undefined;
   }[];
+  /** The Accounter charge the row is in, when it has one. */
+  chargeId?: string | null | undefined;
+  /** Set when the bank restated the row's value date and the row is in a charge. */
+  valueDateRestatement?:
+    | {
+        oldValueDate?: string | null | undefined;
+        newValueDate?: string | null | undefined;
+        ledgerBuilt: boolean;
+        inLockedPeriod: boolean;
+      }
+    | null
+    | undefined;
 };
 
 export type MonthStepPhase = 'fetching' | 'fetched' | 'error' | 'uploading' | 'uploaded';
@@ -69,6 +83,8 @@ export type TaskState = {
   status: TaskStatus;
   inserted?: number;
   skipped?: number;
+  /** How long the task took, once done. */
+  durationMs?: number;
   error?: string;
   /** The original error in full. Not shown: it is logged to the developer console. */
   technical?: string;
@@ -185,6 +201,7 @@ export function useRunSocket(): UseRunSocketResult {
             next.set(msg.sourceId, {
               ...get(msg.sourceId),
               status: 'done',
+              durationMs: msg.durationMs,
               inserted: msg.inserted,
               skipped: msg.skipped,
               insertedTransactions: msg.insertedTransactions,

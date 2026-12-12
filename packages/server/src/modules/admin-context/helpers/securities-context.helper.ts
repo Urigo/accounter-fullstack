@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
 
 /**
- * `accounter_schema.user_context.securities_context`: the tenant's securities ledger
+ * `accounter_schema.businesses_admin.securities_context`: the tenant's securities ledger
  * configuration, kept as jsonb so new securities settings can be added without a column each.
  * Stored shape (camelCase keys, every field optional):
  *
@@ -12,16 +12,16 @@ import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
  *     "taxCategories": { "foreignSecuritiesFees": "<uuid>", "foreignDividendIncome": "<uuid>", ... }
  *   }
  *
- * It supersedes the deprecated `user_context.foreign_securities_business_id` and
- * `user_context.foreign_securities_fees_category_id` columns, whose values were copied in; those are
- * no longer read or written.
+ * It supersedes the `foreign_securities_business_id` and `foreign_securities_fees_category_id`
+ * columns of the old `user_context` table, whose values were copied in; those were not carried
+ * over to `businesses_admin`.
  *
  * jsonb carries no foreign keys, so ids are validated on write (see `updateSecuritiesContext`)
  * and a dangling one surfaces at ledger time as an unbalanced or unknown account.
  */
 
 const SECURITIES_TAX_CATEGORIES = {
-  // formerly `user_context.foreign_securities_fees_category_id`
+  // formerly the `foreign_securities_fees_category_id` column
   FOREIGN_SECURITIES_FEES: { field: 'foreignSecuritiesFees', label: 'Foreign securities fees' },
   FOREIGN_DIVIDEND_INCOME: { field: 'foreignDividendIncome', label: 'Foreign dividend income' },
   LOCAL_DIVIDEND_INCOME: { field: 'localDividendIncome', label: 'Local dividend income' },
@@ -86,8 +86,8 @@ export type SecuritiesTaxCategoryIds = Partial<Record<SecuritiesTaxCategoryKey, 
 
 export type SecuritiesContext = {
   /**
-   * The general foreign-securities business (formerly
-   * `user_context.foreign_securities_business_id`)
+   * The general foreign-securities business (formerly the `foreign_securities_business_id`
+   * column)
    */
   foreignSecuritiesBusinessId: string | null;
   /** The sort code new securities tax categories are created under */

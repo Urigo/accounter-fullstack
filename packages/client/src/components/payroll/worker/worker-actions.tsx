@@ -1,0 +1,201 @@
+import { useState, type ReactElement } from 'react';
+import { ChevronDown, FileDown, MailPlus, ShieldCheck } from 'lucide-react';
+import {
+  PayrollFormKind,
+  PayslipConsentMethod,
+  WorkerEmploymentType,
+} from '../../../gql/graphql.js';
+import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
+import {
+  useInviteEmployee,
+  useRecordPayslipConsent,
+} from '../../../hooks/use-payroll-worker-mutations.js';
+import { Button } from '../../ui/button.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../../ui/dialog.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../ui/dropdown-menu.js';
+import { Input } from '../../ui/input.js';
+import { Label } from '../../ui/label.js';
+import type { WorkerDetails } from './types.js';
+
+export const CONSENT_METHOD_LABELS: Record<PayslipConsentMethod, string> = {
+  [PayslipConsentMethod.SelfService]: 'In self-service',
+  [PayslipConsentMethod.SignedForm]: 'Signed form',
+  [PayslipConsentMethod.Email]: 'By email',
+  [PayslipConsentMethod.Other]: 'Other',
+};
+
+type Props = {
+  worker: WorkerDetails;
+  isOwner: boolean;
+  onChange: () => void;
+};
+
+/** Self-service invitation, payslip consent and the worker's forms. */
+export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElement | null {
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [email, setEmail] = useState(worker.email ?? '');
+  const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
+  const { fetching: inviting, execute: invite } = useInviteEmployee();
+  const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
+  const { downloading, downloadForm } = useDownloadPayrollForm();
+
+  if (worker.employmentType !== WorkerEmploymentType.IsraeliEmployee) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {isOwner && !worker.hasLogin && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            setEmail(worker.email ?? '');
+            setInviteOpen(true);
+          }}
+        >
+          <MailPlus className="size-4" />
+          {worker.invitationPending ? 'Invite again' : 'Invite to self-service'}
+        </Button>
+      )}
+
+      {isOwner && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" disabled={recording}>
+              <ShieldCheck className="size-4" />
+              {worker.payslipConsent ? 'Payslip consent ✓' : 'Record payslip consent'}
+              <ChevronDown className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>Consent to digital payslips given by</DropdownMenuLabel>
+            {Object.values(PayslipConsentMethod)
+              .filter(method => method !== PayslipConsentMethod.SelfService)
+              .map(method => (
+                <DropdownMenuItem
+                  key={method}
+                  onSelect={async () => {
+                    if (await recordConsent({ workerId: worker.id, method })) {
+                      onChange();
+                    }
+                  }}
+                >
+                  {CONSENT_METHOD_LABELS[method]}
+                </DropdownMenuItem>
+              ))}
+            {worker.payslipConsent && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-red-700"
+                  onSelect={async () => {
+                    if (await recordConsent({ workerId: worker.id, method: null })) {
+                      onChange();
+                    }
+                  }}
+                >
+                  Clear consent (withdrawn)
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" disabled={downloading}>
+            <FileDown className="size-4" />
+            Forms
+            <ChevronDown className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <div className="flex items-center gap-2 px-2 py-1.5">
+            <Label htmlFor="worker-form-year" className="text-xs">
+              Tax year
+            </Label>
+            <Input
+              id="worker-form-year"
+              type="number"
+              className="h-7 w-24"
+              value={formYear}
+              onChange={event => setFormYear(Number(event.target.value))}
+              onKeyDown={event => event.stopPropagation()}
+            />
+          </div>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_101, year: formYear })
+            }
+          >
+            Form 101 (pre-filled, to sign)
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_106, year: formYear })
+            }
+          >
+            Form 106 (annual statement)
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        <DialogContent>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={async event => {
+              event.preventDefault();
+              if (await invite({ workerId: worker.id, email: email.trim() })) {
+                setInviteOpen(false);
+                onChange();
+              }
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>Invite {worker.name} to self-service</DialogTitle>
+              <DialogDescription>
+                They will sign in with the employee role and see only their own payslips, forms and
+                month inputs.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="invite-email">Email</Label>
+              <Input
+                id="invite-email"
+                type="email"
+                value={email}
+                onChange={event => setEmail(event.target.value)}
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={inviting || !email.trim()}>
+                Send invitation
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

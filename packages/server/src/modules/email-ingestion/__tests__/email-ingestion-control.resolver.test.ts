@@ -3,6 +3,13 @@ import type { Injector } from 'graphql-modules';
 import { GraphQLError } from 'graphql';
 import { emailIngestionControlResolver } from '../resolvers/email-ingestion-control.resolver.js';
 import { EmailIngestionControlProvider } from '../providers/email-ingestion-control.provider.js';
+import { EmailIngestionLogWriterProvider } from '../providers/email-ingestion-log-writer.provider.js';
+
+/** The email log writer is best effort and never throws; its own tests are in email-ingestion-log.provider.test.ts. */
+const logWriter = {
+  recordControl: vi.fn().mockResolvedValue(true),
+  recordIngest: vi.fn().mockResolvedValue(true),
+};
 import { EmailKind } from '../helpers/email-ingestion-classify.helper.js';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +61,7 @@ function makeInjector(overrides: Partial<EmailIngestionControlProvider> = {}): I
   return {
     get: <T>(token: unknown): T => {
       if (token === EmailIngestionControlProvider) return controlProvider as unknown as T;
+      if (token === EmailIngestionLogWriterProvider) return logWriter as unknown as T;
       throw new Error(`Unexpected provider: ${String(token)}`);
     },
   } as unknown as Injector;
@@ -404,5 +412,47 @@ describe('Mutation.requestIngestControl', () => {
       classification: EmailKind.SELF_ISSUED,
       tagIds: [],
     });
+  });
+
+  it('writes the email log row with the subject, sender, classification and grant', async () => {
+    logWriter.recordControl.mockClear();
+    const injector = makeInjector();
+
+    await resolver(
+      {} as never,
+      {
+        input: {
+          ...baseInput,
+          subject: 'Invoice 1001',
+          senderEvidence: { from: 'supplier@vendor.example', fromDisplayName: 'Vendor Ltd' },
+        },
+      },
+      { injector } as never,
+      {} as never,
+    );
+
+    expect(logWriter.recordControl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: 'tenant-uuid-1',
+        correlationId: 'corr-xyz-001',
+        grantJti: 'jti-uuid',
+        messageId: 'msg-abc-123',
+        fromAddress: 'supplier@vendor.example',
+        fromName: 'Vendor Ltd',
+        subject: 'Invoice 1001',
+        businessId: null,
+      }),
+    );
+  });
+
+  it('writes no log row for an unknown alias', async () => {
+    logWriter.recordControl.mockClear();
+    const injector = makeInjector({
+      resolveAlias: vi.fn().mockResolvedValue({ found: false, reason: 'UNKNOWN_ALIAS' }),
+    });
+
+    await resolver({} as never, { input: baseInput }, { injector } as never, {} as never);
+
+    expect(logWriter.recordControl).not.toHaveBeenCalled();
   });
 });

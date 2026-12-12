@@ -472,7 +472,7 @@ describe('EmailIngestionIngestProvider.performIngest — self-issued', () => {
       { rows: [], rowCount: 0 }, // early idempotency miss
       { rows: [], rowCount: 0 }, // document hash dedup miss
       { rows: [], rowCount: 0 }, // businesses for matching
-      { rows: [], rowCount: 0 }, // user_context locality
+      { rows: [], rowCount: 0 }, // admin context locality
     ]);
 
     await provider.performIngest(inputWithContent, ocrInjector).catch(() => undefined);
@@ -985,7 +985,7 @@ describe('EmailIngestionIngestProvider.performIngest — document persistence', 
     ).toBe(true);
     expect(
       dataCalls.some(
-        c => c.text.includes('FROM accounter_schema.user_context') && c.text.includes('locality'),
+        c => c.text.includes('FROM accounter_schema.businesses_admin') && c.text.includes('locality'),
       ),
     ).toBe(true);
     // …and never via the auth-coupled providers (which would throw in this context).

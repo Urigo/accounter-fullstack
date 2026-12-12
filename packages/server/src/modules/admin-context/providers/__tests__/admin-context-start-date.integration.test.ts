@@ -64,14 +64,14 @@ beforeAll(async () => {
   await seedAdminOnce(pool);
 
   const { rows } = await pool.query(
-    `SELECT uc.owner_id, uc.initial_accounter_year, ba.registration_date
-     FROM accounter_schema.user_context uc
-     INNER JOIN accounter_schema.financial_entities fe ON fe.id = uc.owner_id
-     INNER JOIN accounter_schema.businesses_admin ba ON ba.id = uc.owner_id
+    `SELECT ba.id, ba.initial_accounter_year, ba.registration_date
+     FROM accounter_schema.businesses_admin ba
+     INNER JOIN accounter_schema.financial_entities fe ON fe.id = ba.id
      WHERE fe.name = 'Admin Business' AND fe.type = 'business'
+       AND ba.default_tax_category_id IS NOT NULL
      LIMIT 1`,
   );
-  ownerId = rows[0].owner_id;
+  ownerId = rows[0].id;
   original = {
     registration_date: rows[0].registration_date,
     initial_accounter_year: rows[0].initial_accounter_year,
@@ -84,7 +84,7 @@ afterAll(async () => {
     [ownerId, original.registration_date],
   );
   await pool.query(
-    'UPDATE accounter_schema.user_context SET initial_accounter_year = $2 WHERE owner_id = $1',
+    'UPDATE accounter_schema.businesses_admin SET initial_accounter_year = $2 WHERE id = $1',
     [ownerId, original.initial_accounter_year],
   );
   // Do NOT close the pool here — it is shared with other suites and torn down by global setup.

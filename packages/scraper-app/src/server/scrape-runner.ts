@@ -49,6 +49,39 @@ export function _resetRunState(): void {
 
 // ── Runner ────────────────────────────────────────────────────────────────────
 
+/** How many banks are scraped at the same time when running concurrently. */
+export const MAX_CONCURRENT_BANKS = 4;
+
+/**
+ * Runs the tasks, keeping their order in the result. Concurrently, the sources of different
+ * banks run at the same time (up to `MAX_CONCURRENT_BANKS`), and the sources of one bank still
+ * run one after another: two logins to one bank at once can end each other's session, and the
+ * banks rate-limit per customer. Otherwise every task waits for the one before it.
+ */
+export async function runTasks<T>(
+  tasks: readonly ScrapeTask[],
+  concurrent: boolean,
+  runTask: (task: ScrapeTask) => Promise<T>,
+): Promise<T[]> {
+  const outcomes = new Array<T>(tasks.length);
+  const lanes = new Map<string, number[]>();
+  for (const [index, task] of tasks.entries()) {
+    const lane = concurrent ? task.type : 'all';
+    lanes.set(lane, [...(lanes.get(lane) ?? []), index]);
+  }
+  const queue = [...lanes.values()];
+  const worker = async () => {
+    for (let lane = queue.shift(); lane; lane = queue.shift()) {
+      for (const index of lane) {
+        outcomes[index] = await runTask(tasks[index]!);
+      }
+    }
+  };
+  const workers = Math.min(concurrent ? MAX_CONCURRENT_BANKS : 1, queue.length);
+  await Promise.all(Array.from({ length: workers }, worker));
+  return outcomes;
+}
+
 export async function startRun(
   tasks: ScrapeTask[],
   concurrent: boolean,
@@ -76,11 +109,17 @@ export async function startRun(
 
     const runTask = async (task: ScrapeTask): Promise<TaskOutcome> => {
       emit({ type: 'task-running', sourceId: task.sourceId });
+      const taskStarted = performance.now();
       try {
         const result = await task.run();
+        const durationMs = Math.round(performance.now() - taskStarted);
+        console.info(
+          `[scrape] ${task.type} "${task.nickname}" done in ${(durationMs / 1000).toFixed(1)}s`,
+        );
         emit({
           type: 'task-done',
           sourceId: task.sourceId,
+          durationMs,
           inserted: result.inserted,
           skipped: result.skipped,
           insertedIds: result.insertedIds,
@@ -147,15 +186,7 @@ export async function startRun(
       }
     };
 
-    let outcomes: TaskOutcome[];
-    if (concurrent) {
-      outcomes = await Promise.all(tasks.map(runTask));
-    } else {
-      outcomes = [];
-      for (const task of tasks) {
-        outcomes.push(await runTask(task));
-      }
-    }
+    const outcomes = await runTasks(tasks, concurrent, runTask);
 
     const totalInserted = outcomes.reduce((sum, o) => sum + o.result.inserted, 0);
     const totalSkipped = outcomes.reduce((sum, o) => sum + o.result.skipped, 0);

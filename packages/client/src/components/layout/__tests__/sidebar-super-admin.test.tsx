@@ -5,12 +5,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../../../router/routes.js';
 import { MobileSidebar } from '../mobile-sidebar.js';
 import { Sidebar } from '../sidebar.js';
-import { sidelinks, sidelinksFor, superAdminSidelink } from '../sidelinks.js';
+import {
+  agentFeedbackSidelink,
+  newFeedbackLabel,
+  sidelinks,
+  sidelinksFor,
+  superAdminSidelink,
+} from '../sidelinks.js';
 
-const { sessionViewerState } = vi.hoisted(() => ({
-  sessionViewerState: {
-    viewer: null as { isSuperAdmin: boolean } | null,
-  },
+const { sessionViewerState, feedbackCountState, useNewAgentFeedbackCountMock } = vi.hoisted(() => {
+  const countState = { count: null as number | null };
+  return {
+    sessionViewerState: {
+      viewer: null as { isSuperAdmin: boolean } | null,
+    },
+    feedbackCountState: countState,
+    useNewAgentFeedbackCountMock: vi.fn((_options?: { pause?: boolean }) => countState.count),
+  };
+});
+
+vi.mock('../../../hooks/use-agent-feedback.js', () => ({
+  AGENT_FEEDBACK_LIMIT: 200,
+  useNewAgentFeedbackCount: useNewAgentFeedbackCountMock,
 }));
 
 vi.mock('../../../hooks/use-viewer.js', () => ({
@@ -39,12 +55,32 @@ describe('sidelinksFor', () => {
   it.each(VIEWERS)('for %s', (_label, viewer, shown) => {
     const links = sidelinksFor(viewer);
     expect(links.includes(superAdminSidelink)).toBe(shown);
+    expect(links.includes(agentFeedbackSidelink)).toBe(shown);
     expect(links.slice(0, sidelinks.length)).toEqual(sidelinks);
   });
 
   it('never adds the link to the shared static list', () => {
     sidelinksFor({ isSuperAdmin: true });
     expect(sidelinks).not.toContain(superAdminSidelink);
+    expect(sidelinks).not.toContain(agentFeedbackSidelink);
+  });
+
+  it('labels the feedback link with the count of new notes, leaving the shared link as it is', () => {
+    const feedbackLink = sidelinksFor({ isSuperAdmin: true }, '3').at(-1);
+    expect(feedbackLink).toMatchObject({ href: ROUTES.ADMIN.AGENT_FEEDBACK, label: '3' });
+    expect(agentFeedbackSidelink.label).toBe('');
+  });
+});
+
+describe('newFeedbackLabel', () => {
+  it.each([
+    [null, ''],
+    [0, ''],
+    [3, '3'],
+    [199, '199'],
+    [200, '200+'],
+  ])('%s new notes read %j', (count, label) => {
+    expect(newFeedbackLabel(count, 200)).toBe(label);
   });
 });
 
@@ -64,6 +100,8 @@ describe('Super Admin link in the sidebars', () => {
   });
 
   const adminLink = () => document.body.querySelector(`a[href="${ROUTES.ADMIN.DASHBOARD}"]`);
+  const feedbackLink = () =>
+    document.body.querySelector(`a[href="${ROUTES.ADMIN.AGENT_FEEDBACK}"]`);
 
   it.each(VIEWERS)('desktop sidebar, %s', async (_label, viewer, shown) => {
     sessionViewerState.viewer = viewer;
@@ -76,6 +114,27 @@ describe('Super Admin link in the sidebars', () => {
     });
 
     expect(adminLink() !== null).toBe(shown);
+    expect(feedbackLink() !== null).toBe(shown);
+    // The count is read only for a super-admin.
+    expect(useNewAgentFeedbackCountMock).toHaveBeenLastCalledWith({ pause: !shown });
+  });
+
+  it('shows the count of new feedback on the desktop link', async () => {
+    sessionViewerState.viewer = { isSuperAdmin: true };
+    feedbackCountState.count = 4;
+    try {
+      await act(async () => {
+        root.render(
+          <MemoryRouter>
+            <Sidebar />
+          </MemoryRouter>,
+        );
+      });
+
+      expect(feedbackLink()?.textContent).toContain('4');
+    } finally {
+      feedbackCountState.count = null;
+    }
   });
 
   it.each(VIEWERS)('mobile sidebar, %s', async (_label, viewer, shown) => {

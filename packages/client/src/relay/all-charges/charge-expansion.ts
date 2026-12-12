@@ -369,6 +369,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           ... on Transaction {
             id
             isFee
+            swiftStatus {
+              state
+              description
+            }
             chargeId
             eventDate
             effectiveDate
@@ -439,6 +443,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
             ... on Transaction {
               id
               isFee
+              swiftStatus {
+                state
+                description
+              }
               chargeId
               eventDate
               effectiveDate

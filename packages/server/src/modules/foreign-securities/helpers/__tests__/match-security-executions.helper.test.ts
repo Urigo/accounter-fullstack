@@ -36,7 +36,7 @@ function transaction(overrides: Partial<MatchableTransaction> = {}): MatchableTr
     debit_date_override: null,
     account_id: ACCOUNT_ID,
     // names the default execution's security, as a foreign-securities row does
-    source_description: 'ניע"ז קניה 0005129523',
+    source_description: 'ניע"ז קניה 0004900001',
     source_reference: null,
     ...overrides,
   };
@@ -45,7 +45,7 @@ function transaction(overrides: Partial<MatchableTransaction> = {}): MatchableTr
 function execution(overrides: Partial<MatchableExecution> = {}): MatchableExecution {
   return {
     id: 'e1',
-    security: '5129523',
+    security: '4900001',
     bank_number: ACCOUNT.bankNumber,
     branch_number: ACCOUNT.branchNumber,
     account_number: ACCOUNT.accountNumber,
@@ -272,7 +272,7 @@ describe('matchExecutionsToTransactions — how the feeds report each kind of mo
           amount: '2500.00',
           debit_date: '2024-03-11',
           event_date: '2024-03-13',
-          source_description: 'ניע"ז מכירה 0005129523',
+          source_description: 'ניע"ז מכירה 0004900001',
         }),
       ],
       [
@@ -354,14 +354,14 @@ describe('matchExecutionsToTransactions — how the feeds report each kind of mo
       debit_date: '2024-03-12',
       event_date: '2024-03-12',
       source_description: "ניעז עמ' תשלום FSEC PYMNT FEE",
-      source_reference: '5129523',
+      source_reference: '4900001',
     });
     const income = transaction({
       id: 't-income',
       amount: '850.00',
       debit_date: '2024-03-10',
       event_date: '2024-03-12',
-      source_description: 'ניע"ז תשלומים 0005129523',
+      source_description: 'ניע"ז תשלומים 0004900001',
     });
 
     expect(match([fee, income], [dividend]).get('e1')?.id).toBe('t-income');
@@ -374,7 +374,7 @@ describe('matchExecutionsToTransactions — how the feeds report each kind of mo
           amount: '-430.10',
           debit_date: '2024-03-12',
           event_date: '2024-06-02',
-          source_description: 'ניע"ז תשלומים 0005129523',
+          source_description: 'ניע"ז תשלומים 0004900001',
         }),
       ],
       [
@@ -440,13 +440,13 @@ describe('matchExecutionsToTransactions — how the feeds report each kind of mo
           id: 't-refund',
           amount: '20000.00',
           event_date: '2024-04-01',
-          source_description: 'ניע"ז קניה 0005129523',
+          source_description: 'ניע"ז קניה 0004900001',
         }),
         transaction({
           id: 't-debit',
           amount: '-20000.00',
           event_date: '2024-03-13',
-          source_description: 'ניע"ז קניה 0005129523',
+          source_description: 'ניע"ז קניה 0004900001',
         }),
       ],
       [buy, cancellation],
@@ -593,7 +593,7 @@ describe('matchExecutionsToTransactions — the security key', () => {
 
   it('pairs a transaction that names the execution’s security', () => {
     const matched = match(
-      [transaction({ source_description: 'ניע"ז קניה 0005129523' })],
+      [transaction({ source_description: 'ניע"ז קניה 0004900001' })],
       [execution()],
     );
 
@@ -674,14 +674,14 @@ describe('matchSecurityExecutions', () => {
         }),
       ],
       [
-        execution({ id: 'e1', security: '5129523' }),
+        execution({ id: 'e1', security: '4900001' }),
         execution({ id: 'e2', security: '7654321', net_value_trade_currency: '2000.00' }),
       ],
       accountTuples,
     );
 
-    expect([...matched.keys()].sort()).toEqual(['5129523', '7654321']);
-    expect(matched.get('5129523')?.map(e => e.id)).toEqual(['e1']);
+    expect([...matched.keys()].sort()).toEqual(['4900001', '7654321']);
+    expect(matched.get('4900001')?.map(e => e.id)).toEqual(['e1']);
     expect(matched.get('7654321')?.map(e => e.id)).toEqual(['e2']);
   });
 
@@ -705,6 +705,6 @@ describe('matchSecurityExecutions', () => {
       accountTuples,
     );
 
-    expect(matched.get('5129523')?.map(e => e.id)).toEqual(['e-older', 'e-newer']);
+    expect(matched.get('4900001')?.map(e => e.id)).toEqual(['e-older', 'e-newer']);
   });
 });

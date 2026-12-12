@@ -1,10 +1,12 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { ChevronLeft } from 'lucide-react';
+import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
+import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSidebar } from '../../hooks/use-sidebar.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
 import { cn } from '../../lib/utils.js';
 import { Nav } from './nav.js';
-import { sidelinksFor, type SideLink } from './sidelinks.js';
+import { newFeedbackLabel, sidelinksFor, type SideLink } from './sidelinks.js';
 
 // Loaded when first opened: it brings the form and date-picker stack, which would otherwise be in
 // the first bundle every screen loads.
@@ -21,6 +23,8 @@ type SidebarProps = {
 export function Sidebar({ className }: SidebarProps): JSX.Element {
   const { isMinimized, toggle } = useSidebar();
   const { viewer } = useSessionViewer();
+  const { role } = usePayrollRole();
+  const newAgentFeedback = useNewAgentFeedbackCount({ pause: viewer?.isSuperAdmin !== true });
   const [status, setStatus] = useState(false);
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 
@@ -31,7 +35,11 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
   };
 
   // Create enhanced sidelinks with modal actions
-  const enhancedSidelinks: SideLink[] = sidelinksFor(viewer).map(link => {
+  const enhancedSidelinks: SideLink[] = sidelinksFor(
+    viewer,
+    newFeedbackLabel(newAgentFeedback, AGENT_FEEDBACK_LIMIT),
+    role,
+  ).map(link => {
     if (link.sub) {
       return {
         ...link,

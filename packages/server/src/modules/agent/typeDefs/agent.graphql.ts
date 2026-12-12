@@ -55,6 +55,8 @@ export default gql`
   " one piece of feedback sent by an agent "
   type AgentFeedback {
     id: UUID!
+    " the business the feedback was sent for: the one the agent's request wrote to "
+    businessId: UUID!
     kind: AgentFeedbackKind!
     summary: String!
     details: String
