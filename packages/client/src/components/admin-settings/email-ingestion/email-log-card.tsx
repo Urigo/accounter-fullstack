@@ -47,12 +47,19 @@ import {
         reasonCode
         documentCount
         chargeId
+        business {
+          id
+          name
+        }
         treatment {
           skipped
+          unreadable
           attachments {
             kept
             dropped
             droppedTypes
+            skipped
+            skippedTypes
           }
           body
           internalLinks {
@@ -199,6 +206,18 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                     {entry.fromName && entry.fromAddress ? (
                       <div className="truncate text-xs text-muted-foreground">
                         {entry.fromAddress}
+                      </div>
+                    ) : null}
+                    {entry.business ? (
+                      <div className="truncate text-xs text-muted-foreground">
+                        Recognised as{' '}
+                        <Link
+                          to={ROUTES.BUSINESSES.DETAIL(entry.business.id)}
+                          className="text-primary underline-offset-4 hover:underline"
+                          title="The supplier whose email settings were used"
+                        >
+                          {entry.business.name}
+                        </Link>
                       </div>
                     ) : null}
                   </TableCell>

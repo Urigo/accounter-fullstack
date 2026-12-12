@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
+import { buildChargeUrl } from '../lib/accounter-link.js';
 import type { AccountStep, ChangedTransaction, MonthStep, TaskState } from '../lib/ws.js';
 import { MissingAccountsPanel } from './missing-accounts-panel.js';
 
@@ -8,7 +9,10 @@ type Props = {
   state: TaskState;
   onNavigateAccounts?: () => void;
   onNavigateSettings?: () => void;
-  /** The Accounter web app's address, for links that create a missing account there. */
+  /**
+   * The Accounter web app's address, for links that create a missing account there and that open
+   * the charge of a new or changed transaction.
+   */
   accounterWebUrl?: string;
   /** Runs this one source again, e.g. after creating the accounts it was missing. */
   onRerun?: () => void;
@@ -414,6 +418,34 @@ function RestatementsReview({
   );
 }
 
+/**
+ * A link to the charge a scraped row is in, opened in a new tab. Plain text when there is no
+ * charge (a SWIFT message, a security's reference data) or no usable Accounter address.
+ */
+function ChargeLink({
+  chargeId,
+  accounterWebUrl,
+  children,
+}: {
+  chargeId: string | null | undefined;
+  accounterWebUrl: string | undefined;
+  children: ReactElement | string;
+}) {
+  const href = chargeId && accounterWebUrl ? buildChargeUrl(accounterWebUrl, chargeId) : null;
+  if (!href) return <>{children}</>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open the charge in Accounter"
+      style={{ color: '#1d4ed8' }}
+    >
+      {children}
+    </a>
+  );
+}
+
 function DetailsGroup({
   title,
   count,
@@ -657,7 +689,8 @@ export function TaskRow({
                     <th style={{ padding: '2px 8px 2px 0' }}>Date</th>
                     <th style={{ padding: '2px 8px 2px 0' }}>Description</th>
                     <th style={{ padding: '2px 8px 2px 0' }}>Amount</th>
-                    <th style={{ padding: '2px 0' }}>Account</th>
+                    <th style={{ padding: '2px 8px 2px 0' }}>Account</th>
+                    <th style={{ padding: '2px 0' }}>Charge</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -670,7 +703,14 @@ export function TaskRow({
                       <td style={{ padding: '2px 8px 2px 0', fontVariantNumeric: 'tabular-nums' }}>
                         {t.amount ?? '—'}
                       </td>
-                      <td style={{ padding: '2px 0', color: '#6b7280' }}>{t.account ?? '—'}</td>
+                      <td style={{ padding: '2px 8px 2px 0', color: '#6b7280' }}>
+                        {t.account ?? '—'}
+                      </td>
+                      <td style={{ padding: '2px 0', color: '#6b7280' }}>
+                        <ChargeLink chargeId={t.chargeId} accounterWebUrl={accounterWebUrl}>
+                          {t.chargeId && accounterWebUrl ? 'Open' : '—'}
+                        </ChargeLink>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -689,7 +729,9 @@ export function TaskRow({
               {state.changedTransactions!.map(ct => (
                 <div key={ct.id} style={CHANGED_CARD_STYLE}>
                   <div style={{ color: '#6b7280', marginBottom: 4, fontFamily: 'monospace' }}>
-                    {ct.id}
+                    <ChargeLink chargeId={ct.chargeId} accounterWebUrl={accounterWebUrl}>
+                      {ct.id}
+                    </ChargeLink>
                   </div>
                   <ChangedFieldsTable fields={ct.changedFields} />
                 </div>
