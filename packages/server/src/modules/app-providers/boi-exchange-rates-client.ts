@@ -4,24 +4,36 @@ import { TIMELESS_DATE_REGEX } from '../../shared/constants.js';
 import type { TimelessDateString } from '../../shared/types/index.js';
 
 /**
- * Bank of Israel representative exchange rates, from its public SDMX API (no key). Each series is
+ * Bank of Israel representative exchange rates, from its public SDMX API (no key). Every series is
  * ILS per unit of one currency; see https://www.boi.org.il/en/economic-roles/statistics/
+ *
+ * The dataflow is requested without a series key, so the currencies are discovered from the
+ * response: every daily `RER_<CCY>_ILS` series is kept, including retired currencies (DEM, FRF...)
+ * for the dates they were quoted. A currency BOI adds needs no code change.
  */
-export const BOI_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'JPY', 'AUD', 'SEK'] as const;
-export type BoiCurrency = (typeof BOI_CURRENCIES)[number];
-
-const BOI_EXCHANGE_RATES_URL = `https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/${BOI_CURRENCIES.map(currency => `RER_${currency}_ILS`).join(',')}`;
+const BOI_EXCHANGE_RATES_URL =
+  'https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/';
 const USER_AGENT = 'accounter-server (+https://github.com/Urigo/accounter-fullstack)';
-// A full backfill (from 2010) is a ~2 MB CSV
-const REQUEST_TIMEOUT_MS = 60_000;
+// The full history (every series from 1948) is a ~25 MB CSV that BOI takes ~30s to serve
+const REQUEST_TIMEOUT_MS = 180_000;
 
 const BYTE_ORDER_MARK = '\uFEFF';
 
-const REQUIRED_COLUMNS = ['BASE_CURRENCY', 'UNIT_MULT', 'TIME_PERIOD', 'OBS_VALUE'] as const;
+/** A representative rate series: `RER_USD_ILS`, `RER_JPY_ILS`... (not `RER_ILS_BSK_IDX`) */
+const RATE_SERIES_REGEX = /^RER_([A-Z]{3})_ILS$/;
+
+const REQUIRED_COLUMNS = [
+  'SERIES_CODE',
+  'FREQ',
+  'COUNTER_CURRENCY',
+  'UNIT_MULT',
+  'TIME_PERIOD',
+  'OBS_VALUE',
+] as const;
 
 const BoiRowSchema = zod.object({
-  BASE_CURRENCY: zod.string().min(1),
-  // BOI quotes some currencies per 10^UNIT_MULT units (JPY per 100, UNIT_MULT 2)
+  SERIES_CODE: zod.string().regex(RATE_SERIES_REGEX),
+  // BOI quotes some currencies per 10^UNIT_MULT units (JPY per 100, LBP per 10)
   UNIT_MULT: zod.string().regex(/^\d*$/),
   TIME_PERIOD: zod.string().regex(TIMELESS_DATE_REGEX),
   OBS_VALUE: zod.string().regex(/^(\d+(\.\d+)?)?$/),
@@ -29,10 +41,35 @@ const BoiRowSchema = zod.object({
 
 export type BoiExchangeRate = {
   date: TimelessDateString;
-  currency: BoiCurrency;
-  /** ILS per one unit of `currency` (per-100 quotes are already divided) */
-  rate: number;
+  /** ISO 4217-style code from the series code (`USD`; `XEU` for the ECU) */
+  currency: string;
+  /** ILS per one unit of `currency`, as an exact decimal string (per-10^n quotes already divided) */
+  rate: string;
+  /** The BOI series code, e.g. `RER_JPY_ILS` */
+  series: string;
+  /** The published UNIT_MULT: the quote was per 10^unitMult units */
+  unitMult: number;
 };
+
+/** Drops redundant zeros of a non-negative decimal string: `004.5600` -> `4.56`, `3.000` -> `3` */
+export function normalizeDecimal(value: string): string {
+  const [integerPart, fractionPart = ''] = value.split('.');
+  const integer = integerPart.replace(/^0+(?=\d)/, '') || '0';
+  const fraction = fractionPart.replace(/0+$/, '');
+  return fraction ? `${integer}.${fraction}` : integer;
+}
+
+/** Divides a non-negative decimal string by 10^exponent exactly, by moving its decimal point */
+export function divideByPowerOfTen(value: string, exponent: number): string {
+  const [integerPart, fractionPart = ''] = value.split('.');
+  const digits = integerPart + fractionPart;
+  const point = integerPart.length - exponent;
+  const shifted =
+    point > 0
+      ? `${digits.slice(0, point)}.${digits.slice(point)}`
+      : `0.${'0'.repeat(-point)}${digits}`;
+  return normalizeDecimal(shifted);
+}
 
 /** Splits CSV text into rows of fields, honouring RFC 4180 quoting */
 function parseCsv(text: string): string[][] {
@@ -76,9 +113,10 @@ function parseCsv(text: string): string[][] {
 }
 
 /**
- * Parses a `format=csv` response of the BOI exchange-rates dataflow.
- * Throws when the columns or values drift, so a silent API change can't feed bad data into the DB.
- * Currencies outside {@link BOI_CURRENCIES} and empty observations are skipped.
+ * Parses a `format=csv` response of the BOI exchange-rates dataflow, keeping the daily
+ * `RER_<CCY>_ILS` series. Throws when the columns or the values of a kept row drift, so a silent
+ * API change can't feed bad data into the DB. Other series (indexes, volatilities) are skipped
+ * unchecked, as are empty observations.
  */
 export function parseBoiExchangeRatesCsv(csv: string): BoiExchangeRate[] {
   const [header, ...lines] = parseCsv(csv.startsWith(BYTE_ORDER_MARK) ? csv.slice(1) : csv);
@@ -92,27 +130,37 @@ export function parseBoiExchangeRatesCsv(csv: string): BoiExchangeRate[] {
       `Unexpected BOI exchange rates response: missing column(s) ${missing.join(', ')}`,
     );
   }
+  const field = (fields: string[], name: (typeof REQUIRED_COLUMNS)[number]) =>
+    (fields[columns.get(name)!] ?? '').trim();
 
   const rates: BoiExchangeRate[] = [];
   for (const [lineIndex, fields] of lines.entries()) {
+    if (
+      !RATE_SERIES_REGEX.test(field(fields, 'SERIES_CODE')) ||
+      field(fields, 'FREQ') !== 'D' ||
+      field(fields, 'COUNTER_CURRENCY') !== 'ILS'
+    ) {
+      continue;
+    }
     const parsed = BoiRowSchema.safeParse(
-      Object.fromEntries(
-        REQUIRED_COLUMNS.map(name => [name, (fields[columns.get(name)!] ?? '').trim()]),
-      ),
+      Object.fromEntries(REQUIRED_COLUMNS.map(name => [name, field(fields, name)])),
     );
     if (!parsed.success) {
       throw new Error(
         `Unexpected BOI exchange rates response on row ${lineIndex + 2}: ${parsed.error.message}`,
       );
     }
-    const { BASE_CURRENCY, UNIT_MULT, TIME_PERIOD, OBS_VALUE } = parsed.data;
-    if (!OBS_VALUE || !(BOI_CURRENCIES as readonly string[]).includes(BASE_CURRENCY)) {
+    const { SERIES_CODE, UNIT_MULT, TIME_PERIOD, OBS_VALUE } = parsed.data;
+    if (!OBS_VALUE) {
       continue;
     }
+    const unitMult = Number(UNIT_MULT || 0);
     rates.push({
       date: TIME_PERIOD as TimelessDateString,
-      currency: BASE_CURRENCY as BoiCurrency,
-      rate: Number(OBS_VALUE) / 10 ** Number(UNIT_MULT || 0),
+      currency: RATE_SERIES_REGEX.exec(SERIES_CODE)![1],
+      rate: divideByPowerOfTen(OBS_VALUE, unitMult),
+      series: SERIES_CODE,
+      unitMult,
     });
   }
   return rates;
@@ -124,7 +172,7 @@ export function parseBoiExchangeRatesCsv(csv: string): BoiExchangeRate[] {
 })
 export class BoiExchangeRatesClient {
   /**
-   * Fetches the representative rates of every supported currency from `startPeriod` on. BOI
+   * Fetches the representative rates of every currency BOI publishes from `startPeriod` on. BOI
    * includes today's rate once published; callers decide whether to keep it.
    * @param startPeriod - first date to fetch ("YYYY-MM-DD")
    */

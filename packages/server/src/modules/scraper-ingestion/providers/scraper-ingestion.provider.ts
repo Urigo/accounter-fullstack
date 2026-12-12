@@ -12,8 +12,10 @@ import type {
 } from '../../../__generated__/types.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
-import { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
+import {
+  FiatExchangeProvider,
+  type FiatExchangeRates,
+} from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import { BANK_CODES } from '../helpers/account-setup.helper.js';
 import {
   fetchStoredRows,
@@ -30,7 +32,6 @@ import {
 } from '../helpers/validators.helper.js';
 import type {
   IUploadCalTransactionsQuery,
-  IUploadCurrencyRatesParams,
   IUploadCurrencyRatesQuery,
   IUploadDiscountTransactionsQuery,
   IUploadMaxTransactionsQuery,
@@ -372,43 +373,31 @@ const uploadMaxTransactions = sql<IUploadMaxTransactionsQuery>`
   RETURNING id, purchase_date, merchant_name, actual_payment_amount, card_index;
 `;
 
+// Deprecated path: a date that already has any rate is skipped whole, as the old per-date table did
 const uploadCurrencyRates = sql<IUploadCurrencyRatesQuery>`
-  INSERT INTO accounter_schema.exchange_rates (
-    exchange_date,
-    usd,
-    eur,
-    gbp,
-    cad,
-    jpy,
-    aud,
-    sek
+  INSERT INTO accounter_schema.fiat_exchange_rates (exchange_date, currency, rate, source)
+  SELECT incoming.exchange_date, incoming.currency, incoming.rate, 'UPLOAD'
+  FROM unnest($exchangeDates!::date[], $currencies!::text[], $rates!::numeric[])
+    AS incoming (exchange_date, currency, rate)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM accounter_schema.fiat_exchange_rates stored
+    WHERE stored.exchange_date = incoming.exchange_date
   )
-  VALUES $$rates(
-    exchangeDate,
-    usd,
-    eur,
-    gbp,
-    cad,
-    jpy,
-    aud,
-    sek
-  )
-  ON CONFLICT (exchange_date) DO NOTHING
-  RETURNING exchange_date, usd, eur, gbp, cad, jpy, aud, sek;
+  ON CONFLICT (exchange_date, currency) DO NOTHING
+  RETURNING exchange_date, currency, rate;
 `;
 
-function diffExchangeRatesRow<T extends IGetExchangeRatesByDatesResult>(
-  existing: T,
-  incoming: IUploadCurrencyRatesParams['rates'][number],
+/** The rates of a stored date that an upload would change */
+function diffExchangeRates(
+  existing: FiatExchangeRates,
+  incoming: readonly { currency: string; rate: number }[],
 ): ChangedField[] {
   const changed: ChangedField[] = [];
-  for (const currency of ['aud', 'cad', 'eur', 'gbp', 'jpy', 'sek', 'usd'] as const) {
-    const oldValue = formatValue(existing[currency], true);
-    const newValue = formatValue(incoming[currency], true);
-    const oldStr = oldValue;
-    const newStr = newValue;
-    if (oldStr !== newStr) {
-      changed.push({ field: currency, oldValue: String(oldStr), newValue: String(newStr) });
+  for (const { currency, rate } of incoming) {
+    const oldValue = formatValue(existing.rates.get(currency), true);
+    const newValue = formatValue(rate, true);
+    if (oldValue !== newValue) {
+      changed.push({ field: currency.toLowerCase(), oldValue, newValue });
     }
   }
   return changed;
@@ -568,47 +557,55 @@ export class ScraperIngestionProvider {
       };
 
     const validated = validateRates(rates);
+    const dates = [...new Set(rates.map(r => r.exchangeDate as TimelessDateString))];
 
     const existing = await this.exchangeRates.getExchangeRatesByDatesLoader
-      .loadMany(rates.map(r => r.exchangeDate))
-      .then(res =>
-        res.filter((r): r is IGetExchangeRatesByDatesResult => r !== null && !(r instanceof Error)),
-      );
+      .loadMany(dates)
+      .then(res => res.filter((r): r is FiatExchangeRates => r !== null && !(r instanceof Error)));
     const existingByDate = new Map(existing.map(row => [row.exchange_date, row]));
 
-    const result = await uploadCurrencyRates.run({ rates: validated }, this.db);
+    const result =
+      validated.length === 0
+        ? []
+        : await uploadCurrencyRates.run(
+            {
+              exchangeDates: validated.map(r => r.exchangeDate),
+              currencies: validated.map(r => r.currency),
+              rates: validated.map(r => r.rate),
+            },
+            this.db,
+          );
     // Cached lookups give the latest rates on or before a date, and new rows can change that
     // answer for any date from theirs onward.
     if (result.length > 0) {
       this.exchangeRates.clearCache();
     }
-    const insertedDates = result
-      .map(r => r.exchange_date)
-      .filter((date): date is TimelessDateString => !!date);
-    const insertedDatesSet = new Set(insertedDates);
+    const insertedByDate = new Map<TimelessDateString, string[]>();
+    for (const row of result) {
+      const date = row.exchange_date as TimelessDateString;
+      insertedByDate.set(date, [
+        ...(insertedByDate.get(date) ?? []),
+        `${row.currency}=${row.rate}`,
+      ]);
+    }
+    const insertedDates = [...insertedByDate.keys()];
 
-    const insertedRates: InsertedTransactionSummary[] = result.map(r => {
-      const date = r.exchange_date!;
-      const description = (['usd', 'eur', 'gbp', 'cad', 'jpy', 'aud', 'sek'] as const)
-        .filter(c => r[c] != null)
-        .map(c => `${c.toUpperCase()}=${r[c]}`)
-        .join(', ');
-      return {
-        id: date ?? undefined,
-        date,
-        description,
-        amount: undefined,
-        account: undefined,
-      };
-    });
+    const insertedRates: InsertedTransactionSummary[] = insertedDates.map(date => ({
+      id: date,
+      date,
+      description: insertedByDate.get(date)!.sort().join(', '),
+      amount: undefined,
+      account: undefined,
+    }));
 
     const changedRates: ChangedTransaction[] = [];
-    for (const r of validated) {
-      if (!r.exchangeDate) continue;
-      const date = r.exchangeDate;
+    for (const date of dates) {
       const existingRow = existingByDate.get(date);
-      if (existingRow?.exchange_date && !insertedDatesSet.has(existingRow.exchange_date)) {
-        const changedFields = diffExchangeRatesRow(existingRow, r);
+      if (existingRow?.exchange_date === date && !insertedByDate.has(date)) {
+        const changedFields = diffExchangeRates(
+          existingRow,
+          validated.filter(r => r.exchangeDate === date),
+        );
         if (changedFields.length > 0) {
           changedRates.push({ id: date, changedFields });
         }

@@ -429,11 +429,16 @@ describe('uploadMaxTransactions', () => {
 // ── Currency Rates ────────────────────────────────────────────────────────────
 
 describe('uploadCurrencyRates', () => {
-  // `exchange_rates` is global and other suites run concurrently against it (the exchange-rates
+  // `fiat_exchange_rates` is global and other suites run concurrently against it (the exchange-rates
   // sync and provider tests): only clear the dates this suite writes.
   beforeEach(() =>
     pool.query(
-      `DELETE FROM accounter_schema.exchange_rates WHERE exchange_date IN ('2024-01-15', '2024-01-16')`,
+      `DELETE FROM accounter_schema.fiat_exchange_rates WHERE exchange_date IN ('2024-01-15', '2024-01-16')`,
+    ),
+  );
+  afterAll(() =>
+    pool.query(
+      `DELETE FROM accounter_schema.fiat_exchange_rate_revisions WHERE exchange_date IN ('2024-01-15', '2024-01-16')`,
     ),
   );
 
@@ -444,10 +449,22 @@ describe('uploadCurrencyRates', () => {
     gbp: 4.65,
   };
 
-  it('inserts new currency rates', async () => {
+  it('inserts new currency rates, one row per currency', async () => {
     const result = await provider.uploadCurrencyRates([baseRate]);
     expect(result.inserted).toBe(1);
     expect(result.skipped).toBe(0);
+    expect(result.insertedTransactions).toEqual([
+      expect.objectContaining({ id: '2024-01-15', description: 'EUR=4.01, GBP=4.65, USD=3.712' }),
+    ]);
+    const { rows } = await pool.query(
+      `SELECT currency, rate, source FROM accounter_schema.fiat_exchange_rates
+       WHERE exchange_date = '2024-01-15' ORDER BY currency`,
+    );
+    expect(rows).toEqual([
+      { currency: 'EUR', rate: '4.01', source: 'UPLOAD' },
+      { currency: 'GBP', rate: '4.65', source: 'UPLOAD' },
+      { currency: 'USD', rate: '3.712', source: 'UPLOAD' },
+    ]);
   });
 
   it('skips duplicate currency rates by exchangeDate', async () => {

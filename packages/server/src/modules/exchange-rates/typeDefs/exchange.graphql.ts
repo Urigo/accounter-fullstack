@@ -7,10 +7,13 @@ export default gql`
       " the day to read rates for (YYYY-MM-DD). Nullable in the schema but required: omitting it fails with Date is required "
       date: TimelessDate
     ): ExchangeRates @requiresAuth
+    " fiat rates missing between two dates: currencies with no rate on a day other currencies have one "
+    missingExchangeRates(fromDate: TimelessDate!, toDate: TimelessDate!): [MissingExchangeRate!]!
+      @requiresAuth
   }
 
   extend type Mutation {
-    " super-admin only: pull Bank of Israel exchange rates; full re-fetches from 2010 to fill gaps "
+    " super-admin only: pull Bank of Israel exchange rates; full re-fetches the whole history (from 1948) "
     syncExchangeRates(full: Boolean): ExchangeRatesSyncResult! @requiresAuth
   }
 
@@ -18,14 +21,18 @@ export default gql`
   type ExchangeRatesSyncResult {
     " first date fetched "
     fromDate: TimelessDate!
-    " new dates stored "
+    " new rates stored, one per date and currency "
     inserted: Int!
-    " stored dates that had missing currencies filled "
-    updated: Int!
-    " stored rates that differ from the Bank of Israel's; they are kept, not overwritten "
-    conflicts: [ExchangeRateSyncConflict!]!
+    " stored rates of another source (copied from the old table, uploaded) that the Bank of Israel's matched "
+    confirmed: Int!
+    " stored rates that differed from the Bank of Israel's and were replaced; the previous values are kept "
+    revisions: [ExchangeRateRevision!]!
     " true when another server instance was syncing "
     skipped: Boolean!
+    " always 0: a currency filled in on a stored date is a new rate, counted in inserted "
+    updated: Int! @deprecated(reason: "counted in inserted")
+    " always empty: a stored rate that differs from the Bank of Israel's is replaced and listed in revisions "
+    conflicts: [ExchangeRateSyncConflict!]! @deprecated(reason: "use revisions")
   }
 
   " a stored rate that differs from the Bank of Israel's "
@@ -34,10 +41,28 @@ export default gql`
     date: TimelessDate!
     " the currency of the rate "
     currency: Currency!
-    " the rate stored in Accounter, which is kept "
+    " the rate stored in Accounter "
     stored: Float!
     " the rate the Bank of Israel published "
     fetched: Float!
+  }
+
+  " a stored rate the sync replaced with the Bank of Israel's "
+  type ExchangeRateRevision {
+    date: TimelessDate!
+    " currency code, e.g. USD; not limited to the currencies Accounter books in "
+    currency: String!
+    previousRate: Float!
+    " where the previous rate came from: BOI, LEGACY or UPLOAD "
+    previousSource: String!
+    rate: Float!
+  }
+
+  " a currency with no stored rate on a day other currencies have one "
+  type MissingExchangeRate {
+    date: TimelessDate!
+    " currency code, e.g. CHF "
+    currency: String!
   }
 
   " Exchange rates on one day: each field is the value of one unit of that currency. A fiat field is null when no official rates are stored on or before the day "

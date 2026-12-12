@@ -10,67 +10,82 @@ import {
   EXCHANGE_RATES_BACKFILL_START,
   exchangeRatesSyncStart,
   planExchangeRateWrites,
-  type ExchangeRateConflict,
+  type ExchangeRateRevision,
+  type FiatExchangeRateRow,
 } from '../helpers/sync-exchange-rates.helper.js';
 import type {
-  IGetLatestExchangeRateDateQuery,
+  IGetLatestBoiExchangeRateDateQuery,
   IGetStoredExchangeRatesForSyncQuery,
   ITryLockExchangeRatesSyncQuery,
-  IUpsertExchangeRatesQuery,
+  IUpsertFiatExchangeRatesQuery,
 } from '../types.js';
+
+/** Rows per upsert statement; a full history is ~250k rows */
+const UPSERT_CHUNK_SIZE = 10_000;
 
 const tryLockExchangeRatesSync = sql<ITryLockExchangeRatesSyncQuery>`
   SELECT pg_try_advisory_xact_lock(hashtext('accounter.exchange_rates_sync')) AS locked;
 `;
 
-const getLatestExchangeRateDate = sql<IGetLatestExchangeRateDateQuery>`
+const getLatestBoiExchangeRateDate = sql<IGetLatestBoiExchangeRateDateQuery>`
   SELECT max(exchange_date) AS latest_date
-  FROM accounter_schema.exchange_rates;
+  FROM accounter_schema.fiat_exchange_rates
+  WHERE source = 'BOI';
 `;
 
 const getStoredExchangeRatesForSync = sql<IGetStoredExchangeRatesForSyncQuery>`
-  SELECT exchange_date, usd, eur, gbp, cad, jpy, aud, sek
-  FROM accounter_schema.exchange_rates
+  SELECT exchange_date, currency, rate, source
+  FROM accounter_schema.fiat_exchange_rates
   WHERE exchange_date BETWEEN $fromDate! AND $toDate!;
 `;
 
-// Only NULL columns are filled: a stored value that differs is kept (see planExchangeRateWrites)
-const upsertExchangeRates = sql<IUpsertExchangeRatesQuery>`
-  INSERT INTO accounter_schema.exchange_rates (exchange_date, usd, eur, gbp, cad, jpy, aud, sek)
-  VALUES $$rates(exchangeDate, usd, eur, gbp, cad, jpy, aud, sek)
-  ON CONFLICT (exchange_date) DO UPDATE SET
-    usd = COALESCE(exchange_rates.usd, EXCLUDED.usd),
-    eur = COALESCE(exchange_rates.eur, EXCLUDED.eur),
-    gbp = COALESCE(exchange_rates.gbp, EXCLUDED.gbp),
-    cad = COALESCE(exchange_rates.cad, EXCLUDED.cad),
-    jpy = COALESCE(exchange_rates.jpy, EXCLUDED.jpy),
-    aud = COALESCE(exchange_rates.aud, EXCLUDED.aud),
-    sek = COALESCE(exchange_rates.sek, EXCLUDED.sek)
-  WHERE (exchange_rates.usd IS NULL AND EXCLUDED.usd IS NOT NULL)
-    OR (exchange_rates.eur IS NULL AND EXCLUDED.eur IS NOT NULL)
-    OR (exchange_rates.gbp IS NULL AND EXCLUDED.gbp IS NOT NULL)
-    OR (exchange_rates.cad IS NULL AND EXCLUDED.cad IS NOT NULL)
-    OR (exchange_rates.jpy IS NULL AND EXCLUDED.jpy IS NOT NULL)
-    OR (exchange_rates.aud IS NULL AND EXCLUDED.aud IS NOT NULL)
-    OR (exchange_rates.sek IS NULL AND EXCLUDED.sek IS NOT NULL)
-  RETURNING exchange_date, (xmax = 0) AS inserted;
+// The trigger on fiat_exchange_rates keeps every replaced rate in fiat_exchange_rate_revisions
+const upsertFiatExchangeRates = sql<IUpsertFiatExchangeRatesQuery>`
+  INSERT INTO accounter_schema.fiat_exchange_rates
+    (exchange_date, currency, rate, source, source_series, unit_mult)
+  SELECT incoming.exchange_date, incoming.currency, incoming.rate, 'BOI', incoming.source_series,
+    incoming.unit_mult
+  FROM unnest(
+    $exchangeDates!::date[],
+    $currencies!::text[],
+    $rates!::numeric[],
+    $sourceSeries!::text[],
+    $unitMults!::smallint[]
+  ) AS incoming (exchange_date, currency, rate, source_series, unit_mult)
+  ON CONFLICT (exchange_date, currency) DO UPDATE SET
+    rate = EXCLUDED.rate,
+    source = EXCLUDED.source,
+    source_series = EXCLUDED.source_series,
+    unit_mult = EXCLUDED.unit_mult,
+    updated_at = now();
 `;
+
+function upsertParams(rows: readonly FiatExchangeRateRow[]) {
+  return {
+    exchangeDates: rows.map(row => row.exchangeDate),
+    currencies: rows.map(row => row.currency),
+    rates: rows.map(row => row.rate),
+    sourceSeries: rows.map(row => row.sourceSeries),
+    unitMults: rows.map(row => row.unitMult),
+  };
+}
 
 export type ExchangeRatesSyncResult = {
   /** First date fetched from BOI */
   fromDate: TimelessDateString;
-  /** New dates stored */
+  /** New rates stored (one per date and currency) */
   inserted: number;
-  /** Stored dates that had NULL currencies filled */
-  updated: number;
-  /** Stored values that differ from BOI's; they are kept and logged */
-  conflicts: ExchangeRateConflict[];
+  /** Stored rates of another source (copied from the old table, uploaded) that BOI's confirmed */
+  confirmed: number;
+  /** Stored rates that differed from BOI's and were replaced; the previous values are kept */
+  revisions: ExchangeRateRevision[];
   /** True when another instance holds the sync lock */
   skipped: boolean;
 };
 
 /**
- * Pulls Bank of Israel representative exchange rates into the global `exchange_rates` table.
+ * Pulls every Bank of Israel representative exchange rate into the global `fiat_exchange_rates`
+ * table, one row per date and currency.
  *
  * Runs both inside GraphQL (super-admin mutation) and outside DI (the server's scheduled job),
  * so it depends only on `DBProvider` and the BOI client.
@@ -86,7 +101,7 @@ export class ExchangeRatesSyncProvider {
   ) {}
 
   /**
-   * @param options.full - re-fetch from the backfill start (2010), to fill gaps in older history
+   * @param options.full - re-fetch the whole history (from 1948), to fill gaps in older dates
    * @param options.now - the current instant, for tests
    */
   public async sync(
@@ -98,7 +113,7 @@ export class ExchangeRatesSyncProvider {
     // connection must not sit idle-in-transaction meanwhile. The upsert is idempotent, so the
     // advisory lock only needs to guard the write phase below.
     const [{ latest_date: latestDate } = { latest_date: null }] =
-      await getLatestExchangeRateDate.run(undefined, this.dbProvider);
+      await getLatestBoiExchangeRateDate.run(undefined, this.dbProvider);
     const fromDate = options.full
       ? EXCHANGE_RATES_BACKFILL_START
       : exchangeRatesSyncStart(latestDate as TimelessDateString | null);
@@ -107,8 +122,8 @@ export class ExchangeRatesSyncProvider {
     const result: ExchangeRatesSyncResult = {
       fromDate,
       inserted: 0,
-      updated: 0,
-      conflicts: [],
+      confirmed: 0,
+      revisions: [],
       skipped: false,
     };
     if (rows.length === 0) {
@@ -132,22 +147,22 @@ export class ExchangeRatesSyncProvider {
         { fromDate: rows[0].exchangeDate, toDate: rows.at(-1)!.exchangeDate },
         client,
       );
-      const { writes, conflicts } = planExchangeRateWrites(
+      const { writes, inserted, confirmed, revisions } = planExchangeRateWrites(
         rows,
-        stored.map(row => ({ ...row, exchange_date: row.exchange_date as TimelessDateString })),
+        stored.map(row => ({
+          exchange_date: row.exchange_date as TimelessDateString,
+          currency: row.currency,
+          rate: row.rate,
+          source: row.source,
+        })),
       );
-      result.conflicts = conflicts;
-
-      if (writes.length > 0) {
-        const upserted = await upsertExchangeRates.run({ rates: writes }, client);
-        for (const row of upserted) {
-          if (row.inserted) {
-            result.inserted++;
-          } else {
-            result.updated++;
-          }
-        }
+      for (let start = 0; start < writes.length; start += UPSERT_CHUNK_SIZE) {
+        await upsertFiatExchangeRates.run(
+          upsertParams(writes.slice(start, start + UPSERT_CHUNK_SIZE)),
+          client,
+        );
       }
+      Object.assign(result, { inserted, confirmed, revisions });
 
       await client.query('COMMIT');
     } catch (error) {
@@ -157,11 +172,11 @@ export class ExchangeRatesSyncProvider {
       client.release();
     }
 
-    if (result.conflicts.length > 0) {
-      // BOI does not revise published rates, so a stored value that differs is worth a look
+    if (result.revisions.length > 0) {
+      // Kept in fiat_exchange_rate_revisions as well; worth a look, as BOI rarely revises a rate
       console.warn(
-        `[exchange-rates-sync] ${result.conflicts.length} stored rate(s) differ from Bank of Israel's and were kept`,
-        result.conflicts,
+        `[exchange-rates-sync] ${result.revisions.length} stored rate(s) differed from Bank of Israel's and were replaced`,
+        result.revisions.slice(0, 50),
       );
     }
     return result;
