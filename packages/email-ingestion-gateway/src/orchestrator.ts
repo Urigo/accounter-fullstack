@@ -1,5 +1,9 @@
 import { log } from './logger.js';
-import type { ExtractedDocument } from './mime-extractor.js';
+import type {
+  ExtractedDocument,
+  ExtractionFailureReason,
+  SkippedAttachments,
+} from './mime-extractor.js';
 import type {
   ControlInput,
   ControlSenderEvidence,
@@ -27,6 +31,10 @@ export interface OrchestrateInput {
   attachments: ExtractedDocument[];
   /** Sender evidence forwarded to the control endpoint for business recognition. */
   senderEvidence?: ControlSenderEvidence;
+  /** Attachments extraction skipped for not being a PDF or an image, for the email log. */
+  skippedAttachments?: SkippedAttachments;
+  /** Set when extraction could not read the email at all, for the email log. */
+  unreadable?: ExtractionFailureReason;
 }
 
 export type OrchestrateResult =
@@ -111,13 +119,18 @@ export async function orchestrate(
   // internal-link fetch). The document set (and thus emptiness) is decided here,
   // post-recognition; the server ingest keeps a NO_DOCUMENTS quarantine backstop.
   const treat = deps.applyTreatment ?? applyTreatment;
-  const { documents: finalDocuments, summary: treatment } = await treat({
+  const { documents: finalDocuments, summary: treatmentSummary } = await treat({
     config: decision.businessEmailConfig,
     body: input.body,
     attachments: input.attachments,
+    skippedAttachments: input.skippedAttachments,
     classification: decision.classification,
     correlationId,
   });
+  // Treatment only sees what extraction read; why extraction read nothing is added here.
+  const treatment = input.unreadable
+    ? { ...treatmentSummary, unreadable: input.unreadable }
+    : treatmentSummary;
 
   log(
     'info',

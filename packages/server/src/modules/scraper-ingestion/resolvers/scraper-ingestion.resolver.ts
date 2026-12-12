@@ -8,6 +8,7 @@ import { OtsarHahayalScraperIngestionProvider } from '../providers/otsar-hahayal
 import { PayoneerScraperIngestionProvider } from '../providers/payoneer-scraper-ingestion.provider.js';
 import { PoalimScraperIngestionProvider } from '../providers/poalim-scraper-ingestion.provider.js';
 import { PoalimSecurityPricesProvider } from '../providers/poalim-security-prices.provider.js';
+import { ScrapedRowChargesProvider } from '../providers/scraped-row-charges.provider.js';
 import { ScraperIngestionProvider } from '../providers/scraper-ingestion.provider.js';
 import type { ScraperIngestionModule } from '../types.js';
 
@@ -159,5 +160,13 @@ export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
       withScraperUploadErrors('uploadPayoneerTransactions', () =>
         injector.get(PayoneerScraperIngestionProvider).uploadPayoneerTransactions(transactions),
       ),
+  },
+  InsertedTransactionSummary: {
+    chargeId: (row, _, { injector }) =>
+      injector.get(ScrapedRowChargesProvider).getChargeIdByScrapedRowIdLoader.load(row.id),
+  },
+  ChangedTransaction: {
+    chargeId: (row, _, { injector }) =>
+      injector.get(ScrapedRowChargesProvider).getChargeIdByScrapedRowIdLoader.load(row.id),
   },
 };

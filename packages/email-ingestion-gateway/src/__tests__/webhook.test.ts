@@ -305,6 +305,70 @@ describe('POST /webhook — createWebhookHandler', () => {
     });
   });
 
+  it('marks an email it could not read as unreadable in the treatment summary', async () => {
+    const requestIngest = vi.fn().mockResolvedValue({
+      success: true,
+      outcome: 'QUARANTINED',
+      ingestId: null,
+      existingIngestId: null,
+      auditId: 'a2',
+      reasonCode: 'NO_DOCUMENTS',
+    });
+    const serverClient = {
+      requestControl: vi.fn().mockResolvedValue({
+        success: true,
+        decision: {
+          id: 'd1',
+          tenantId: 't1',
+          decisionId: 'dec1',
+          auditId: 'a1',
+          grant: {
+            id: 'g1',
+            jti: 'jti-1',
+            tenantId: 't1',
+            action: 'ingest',
+            expiresAt: '2099-01-01T00:00:00Z',
+          },
+        },
+      }),
+      requestIngest,
+    };
+    const h = createWebhookHandler({
+      verifier: makeVerifier({ valid: true }),
+      featureFlags: { v2Enabled: true, shadowMode: false },
+      serverClient,
+      applyTreatment: vi.fn().mockResolvedValue({ documents: [], summary: { body: 'EMPTY' } }),
+    });
+    // One PDF attachment over the attachment-count cap makes extraction report OVERSIZE_MESSAGE.
+    const pdfPart = (i: number) =>
+      [
+        '--b',
+        `Content-Type: application/pdf; name="doc${i}.pdf"`,
+        `Content-Disposition: attachment; filename="doc${i}.pdf"`,
+        'Content-Transfer-Encoding: base64',
+        '',
+        Buffer.from('%PDF-1.4 test').toString('base64'),
+      ].join('\r\n');
+    const body = [
+      'From: vendor@vendor.example',
+      'To: invoices@acme.example.com',
+      'Subject: Eleven invoices',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="b"',
+      '',
+      ...Array.from({ length: 11 }, (_, i) => pdfPart(i)),
+      '--b--',
+      '',
+    ].join('\r\n');
+
+    const { res, getStatus } = makeRes();
+    await h(makeReq(body), res);
+
+    expect(getStatus()).toBe(202);
+    const ingestArg = requestIngest.mock.calls[0][0] as { treatment?: Record<string, unknown> };
+    expect(ingestArg.treatment).toEqual({ body: 'EMPTY', unreadable: 'OVERSIZE_MESSAGE' });
+  });
+
   // -------------------------------------------------------------------------
   // Body read errors
   // -------------------------------------------------------------------------
