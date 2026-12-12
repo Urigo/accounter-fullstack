@@ -162,8 +162,8 @@ async function seed() {
     ]);
   }
   await pool.query(
-    `INSERT INTO accounter_schema.user_context (
-       owner_id, vat_business_id, tax_business_id, social_security_business_id,
+    `INSERT INTO accounter_schema.businesses_admin (
+       id, owner_id, locality, vat_business_id, tax_business_id, social_security_business_id,
        general_fee_tax_category_id, default_tax_category_id, input_vat_tax_category_id,
        output_vat_tax_category_id, tax_expenses_tax_category_id, exchange_rate_tax_category_id,
        income_exchange_rate_tax_category_id, exchange_rate_revaluation_tax_category_id,
@@ -173,7 +173,7 @@ async function seed() {
        expenses_in_advance_tax_category_id, income_to_collect_tax_category_id,
        salary_excess_expenses_tax_category_id
      )
-     VALUES ($1, $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4)`,
+     VALUES ($1, $1, 'ISR', $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4)`,
     [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY],
   );
   await pool.query('INSERT INTO accounter_schema.charges (id, owner_id) VALUES ($1, $2)', [
@@ -214,7 +214,7 @@ async function cleanUp() {
   await pool.query('DELETE FROM accounter_schema.exchange_rates WHERE exchange_date = $1', [
     RATE_DATE,
   ]);
-  for (const table of ['documents', 'charges', 'user_context', 'tax_categories']) {
+  for (const table of ['documents', 'charges', 'businesses_admin', 'tax_categories']) {
     await pool.query(`DELETE FROM accounter_schema.${table} WHERE owner_id = $1`, [OWNER]);
   }
   await pool.query('DELETE FROM accounter_schema.businesses WHERE owner_id = $1 AND id <> $1', [

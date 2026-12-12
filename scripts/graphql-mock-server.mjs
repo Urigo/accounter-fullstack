@@ -12,6 +12,14 @@
  * Usage:
  *   yarn mock:server            # or: node scripts/graphql-mock-server.mjs
  *
+ * Environment (all optional):
+ *   MOCK_GRAPHQL_PORT  port to listen on (default 4000); point the client at it with
+ *                      GRAPHQL_URL=http://localhost:<port>/graphql, e.g.
+ *                      MOCK_GRAPHQL_PORT=4010 GRAPHQL_URL=http://localhost:4010/graphql yarn mock:client
+ *   MOCK_ROLE          the signed-in user's role in the business: business_owner (default),
+ *                      accountant or employee
+ *   MOCK_SUPER_ADMIN   0 to sign in as someone who is not a platform super-admin (default: one is)
+ *
  * Prerequisite: run `yarn generate` at least once so schema.graphql exists.
  */
 import { readFileSync } from 'node:fs';
@@ -23,7 +31,10 @@ import { createYoga } from 'graphql-yoga';
 import { addMocksToSchema } from '@graphql-tools/mock';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
 
-const PORT = 4000;
+const PORT = Number(process.env.MOCK_GRAPHQL_PORT) || 4000;
+const ROLE = process.env.MOCK_ROLE || 'business_owner';
+// One business, so the user's membership is in the business the client treats as active.
+const MOCK_BUSINESS_ID = '00000000-0000-4000-8000-b00000000001';
 const schemaPath = resolve(dirname(fileURLToPath(import.meta.url)), '../schema.graphql');
 
 let sdl;
@@ -58,7 +69,49 @@ const mocks = {
   // Every charge misses the two fields a row can fill in from a suggestion, so both in-row
   // edits are there to try.
   ValidationData: () => ({ missingInfo: ['DESCRIPTION', 'TAGS'] }),
+  UserContext: () => ({ activeReadScope: [MOCK_BUSINESS_ID] }),
+  Viewer: () => ({ isSuperAdmin: process.env.MOCK_SUPER_ADMIN !== '0' }),
+  BusinessMembership: () => ({ businessId: MOCK_BUSINESS_ID, role: ROLE }),
+  // Payroll: months are `YYYY-MM` strings, which the default string mock is not.
+  Worker: () => nextWorker(),
+  Payslip: () => ({ month: '2026-11', warnings: [] }),
+  PayrollRun: () => ({ month: '2026-11', status: 'IN_REVIEW' }),
+  PayrollPreview: () => ({ month: '2026-11' }),
+  PayrollMonthInputs: () => ({ month: '2026-11', status: 'SUBMITTED', employeeNote: null }),
+  MyPayroll: () => ({ openMonth: '2026-12' }),
+  PayrollAudit: () => ({
+    fromMonth: '2026-01',
+    toMonth: '2026-11',
+    checkedMonths: ['2026-10', '2026-11'],
+  }),
+  PayrollAuditFinding: () => ({ month: '2026-10', expected: 1300, actual: 1234.56 }),
+  // Synthetic registrations in the formats the settings form accepts, so it can be saved.
+  PayrollEmployerSettings: () => ({
+    deductionFileNumber: '912345678',
+    nationalInsuranceFileNumber: null,
+    masavInstitutionCode: '12345678',
+    masavSenderCode: '12345',
+    contactEmail: 'payroll@example.com',
+    bankNumber: 12,
+    branchNumber: 345,
+    accountNumber: '123456',
+  }),
+  PensionMonthDeposit: () => ({ month: '2026-03' }),
+  PensionOverviewWorker: () => ({ missingMonths: ['2026-04'] }),
+  Salary: () => ({ month: '2026-11' }),
 };
+
+// Synthetic workers, so a list of workers is not a list of identical rows. Most are Israeli
+// employees, the kind with payroll; every fourth is a contractor abroad.
+const WORKER_NAMES = ['Noa Example', 'Avi Sample', 'Dana Testing', 'Yoni Placeholder'];
+let workerCounter = 0;
+function nextWorker() {
+  const index = workerCounter++;
+  return {
+    name: WORKER_NAMES[index % WORKER_NAMES.length],
+    employmentType: index % 4 === 3 ? 'FOREIGN_CONTRACTOR' : 'ISRAELI_EMPLOYEE',
+  };
+}
 
 // For unions/interfaces (e.g. `SomeResult = Payload | CommonError`), always
 // resolve to the first non-error concrete type so the UI doesn't randomly

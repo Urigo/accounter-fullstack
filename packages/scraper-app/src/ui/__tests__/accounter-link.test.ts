@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { MissingAccount } from '../../shared/ws-protocol.js';
-import { buildAccountsTabUrl, buildCreateAccountUrl } from '../lib/accounter-link.js';
+import {
+  buildAccountsTabUrl,
+  buildChargeUrl,
+  buildCreateAccountUrl,
+} from '../lib/accounter-link.js';
 
 const bankAccount: MissingAccount = {
   type: 'BANK_ACCOUNT',
@@ -73,5 +77,21 @@ describe('buildAccountsTabUrl', () => {
     expect(buildAccountsTabUrl('https://example.com/accounter/#/', 'biz-1')).toBe(
       'https://example.com/accounter/businesses/biz-1?tab=accounts',
     );
+  });
+});
+
+describe('buildChargeUrl', () => {
+  it("links to the charge's page, keeping a sub-path and dropping a query", () => {
+    expect(buildChargeUrl('https://www.accounter.tax', 'c-1')).toBe(
+      'https://www.accounter.tax/charges/c-1',
+    );
+    expect(buildChargeUrl('https://example.com/accounter?x=1', 'c-1')).toBe(
+      'https://example.com/accounter/charges/c-1',
+    );
+  });
+
+  it('gives no link for an address that is not http(s)', () => {
+    expect(buildChargeUrl('not a url', 'c-1')).toBeNull();
+    expect(buildChargeUrl('ftp://example.com', 'c-1')).toBeNull();
   });
 });

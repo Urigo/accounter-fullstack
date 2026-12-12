@@ -49,6 +49,98 @@ describe('TaskRow — completed run details', () => {
   });
 });
 
+describe('TaskRow — links to the charges in Accounter', () => {
+  const linkedState = {
+    status: 'done',
+    inserted: 2,
+    skipped: 0,
+    insertedTransactions: [
+      { id: 'new-1', description: 'Coffee', chargeId: 'charge-1' },
+      { id: 'new-2', description: 'Tea', chargeId: null },
+    ],
+    changedTransactions: [
+      { id: 'changed-1', chargeId: 'charge-2', changedFields: [{ field: 'x', newValue: '1' }] },
+      { id: 'changed-2', changedFields: [{ field: 'y', newValue: '2' }] },
+    ],
+  } as TaskState;
+
+  async function openLinkedDetails(accounterWebUrl?: string) {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={linkedState}
+        accounterWebUrl={accounterWebUrl}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /details/i }));
+    await userEvent.click(screen.getByRole('button', { name: /changed transactions/i }));
+  }
+
+  it('links a new or changed row to its charge, in a new tab', async () => {
+    await openLinkedDetails('https://www.accounter.tax');
+    const links = screen.getAllByRole('link');
+    expect(links.map(l => l.getAttribute('href'))).toEqual([
+      'https://www.accounter.tax/charges/charge-1',
+      'https://www.accounter.tax/charges/charge-2',
+    ]);
+    expect(links.every(l => l.getAttribute('target') === '_blank')).toBe(true);
+    expect(screen.getByRole('link', { name: 'changed-1' })).toBeTruthy();
+    // A row without a charge keeps its id as plain text.
+    expect(screen.getByText('changed-2').closest('a')).toBeNull();
+  });
+
+  it('links nothing when the Accounter address is not set', async () => {
+    await openLinkedDetails();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.getByText('changed-1')).toBeTruthy();
+  });
+});
+
+describe('TaskRow — value dates restated after the ledger', () => {
+  it('lists them first, open, with what moved and a link to the charge', async () => {
+    const restatedState = {
+      status: 'done',
+      inserted: 0,
+      skipped: 2,
+      changedTransactions: [
+        {
+          id: 'exec-1',
+          chargeId: 'charge-9',
+          changedFields: [{ field: 'value_date', oldValue: '2026-11-10', newValue: '2026-11-12' }],
+          valueDateRestatement: {
+            oldValueDate: '2026-11-10',
+            newValueDate: '2026-11-12',
+            ledgerBuilt: true,
+            inLockedPeriod: false,
+          },
+        },
+        { id: 'other-1', changedFields: [{ field: 'x', newValue: '1' }] },
+      ],
+    } as TaskState;
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={restatedState}
+        accounterWebUrl="https://www.accounter.tax"
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /details/i }));
+
+    const group = screen.getByRole('button', { name: /value dates restated after the ledger \(1\)/i });
+    expect(group.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      screen.getByText(
+        'Value date moved from 2026-11-10 to 2026-11-12; the ledger was built with the old date.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'exec-1' }).getAttribute('href')).toBe(
+      'https://www.accounter.tax/charges/charge-9',
+    );
+  });
+});
+
 describe('TaskRow — accounts not set up in Accounter', () => {
   const missingState = {
     status: 'error',

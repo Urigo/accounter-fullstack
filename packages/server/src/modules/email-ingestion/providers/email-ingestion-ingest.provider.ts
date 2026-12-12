@@ -116,8 +116,9 @@ const getBusinessesForIngestMatching = sql<IGetBusinessesForIngestMatchingQuery>
 // the same reason as above (AdminContextProvider is auth-coupled).
 const getOwnerLocalityForIngest = sql<IGetOwnerLocalityForIngestQuery>`
   SELECT locality
-    FROM accounter_schema.user_context
-   WHERE owner_id = $ownerId
+    FROM accounter_schema.businesses_admin
+   WHERE id = $ownerId
+     AND locality IS NOT NULL
    LIMIT 1
 `;
 

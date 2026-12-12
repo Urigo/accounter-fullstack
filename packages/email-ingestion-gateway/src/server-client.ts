@@ -2,6 +2,7 @@ import { ClientError, GraphQLClient } from 'graphql-request';
 import { IngestReasonCode } from './contracts.js';
 import type { ForwardedBlock } from './forwarded.js';
 import type {
+  EmailTreatmentSummaryInput,
   ForwardedBlockInput,
   IngestControlInput,
   IngestEmailMutation,
@@ -211,7 +212,12 @@ export interface IngestInput {
   /** ISO-8601 received-at timestamp, forwarded for the server-side charge description. */
   receivedAt?: string;
   extractedDocuments: IngestDocumentInput[];
+  /** What treatment did with the email, recorded in the business's email log. */
+  treatment?: TreatmentSummary;
 }
+
+/** The treatment summary sent with ingest; the wire input type, never restated. */
+export type TreatmentSummary = EmailTreatmentSummaryInput;
 
 export type IngestResult =
   | {

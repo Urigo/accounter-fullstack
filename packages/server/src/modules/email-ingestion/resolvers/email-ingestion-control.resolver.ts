@@ -6,6 +6,7 @@ import {
   EmailIngestionControlProvider,
   type BusinessRecognitionResult,
 } from '../providers/email-ingestion-control.provider.js';
+import { EmailIngestionLogWriterProvider } from '../providers/email-ingestion-log-writer.provider.js';
 
 const GRANT_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -67,6 +68,21 @@ const requestIngestControl: MutationResolvers['requestIngestControl'] = async (
       businessId: externalBusinessId,
       classification: classification.kind,
       tagIds,
+    });
+
+    // The business's email log: one row per email control accepted, completed by ingest.
+    // Best effort, it never throws.
+    await injector.get(EmailIngestionLogWriterProvider).recordControl({
+      tenantId: grant.tenantId,
+      correlationId: input.correlationId,
+      grantJti: grant.jti,
+      messageId: input.messageId,
+      receivedAt: input.receivedAt,
+      fromAddress: input.senderEvidence?.from,
+      fromName: input.senderEvidence?.fromDisplayName,
+      subject: input.subject,
+      classification: classification.kind,
+      businessId: externalBusinessId,
     });
 
     return {

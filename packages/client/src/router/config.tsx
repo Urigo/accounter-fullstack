@@ -89,6 +89,12 @@ const AdminDashboardScreen = lazyScreen(() =>
   })),
 );
 
+const AgentFeedbackScreen = lazyScreen(() =>
+  import('../components/screens/admin/agent-feedback.js').then(m => ({
+    default: m.AgentFeedbackScreen,
+  })),
+);
+
 // Business Trips
 const BusinessTrips = lazyScreen(() =>
   import('../components/business-trips/index.js').then(m => ({ default: m.BusinessTrips })),
@@ -224,6 +230,26 @@ const AnnualAudit = lazyScreen(() =>
   import('../components/screens/operations/annual-audit/index.js').then(m => ({
     default: m.AnnualAuditFlow,
   })),
+);
+
+// People and payroll
+const Workers = lazyScreen(() =>
+  import('../components/payroll/workers/index.js').then(m => ({ default: m.Workers })),
+);
+const WorkerScreen = lazyScreen(() =>
+  import('../components/payroll/worker/index.js').then(m => ({ default: m.WorkerScreen })),
+);
+const PayrollScreen = lazyScreen(() =>
+  import('../components/payroll/payroll-run/index.js').then(m => ({ default: m.PayrollScreen })),
+);
+const PayrollAuditScreen = lazyScreen(() =>
+  import('../components/payroll/audit/index.js').then(m => ({ default: m.PayrollAuditScreen })),
+);
+const Pensions = lazyScreen(() =>
+  import('../components/payroll/pensions/index.js').then(m => ({ default: m.Pensions })),
+);
+const MyPayroll = lazyScreen(() =>
+  import('../components/payroll/my-payroll/index.js').then(m => ({ default: m.MyPayroll })),
 );
 
 // Other
@@ -806,6 +832,57 @@ export const routes: RouteObject[] = [
                 element: withSuspense(Salaries, <TableSkeleton />),
                 handle: { title: 'Salaries', breadcrumb: 'Salaries' },
               },
+              // People and payroll
+              {
+                path: 'workers',
+                handle: { breadcrumb: 'Workers' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(Workers, <TableSkeleton />),
+                    handle: { title: 'Workers' },
+                  },
+                  {
+                    path: ':workerId',
+                    element: withSuspense(WorkerScreen, <TableSkeleton />),
+                    handle: { title: 'Worker', breadcrumb: 'Worker' },
+                  },
+                ],
+              },
+              {
+                path: 'payroll',
+                handle: { breadcrumb: 'Payroll' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(PayrollScreen, <TableSkeleton />),
+                    handle: { title: 'Payroll' },
+                  },
+                  {
+                    path: 'audit',
+                    element: withSuspense(PayrollAuditScreen, <TableSkeleton />),
+                    handle: { title: 'Payroll Audit', breadcrumb: 'Audit' },
+                  },
+                  {
+                    path: ':month',
+                    element: withSuspense(PayrollScreen, <TableSkeleton />),
+                    handle: {
+                      title: 'Payroll',
+                      breadcrumb: (params: Params) => params.month ?? 'Month',
+                    },
+                  },
+                ],
+              },
+              {
+                path: 'pensions',
+                element: withSuspense(Pensions, <TableSkeleton />),
+                handle: { title: 'Pensions', breadcrumb: 'Pensions' },
+              },
+              {
+                path: 'me/payroll',
+                element: withSuspense(MyPayroll, <TableSkeleton />),
+                handle: { title: 'My Payroll', breadcrumb: 'My Payroll' },
+              },
               {
                 path: 'securities',
                 element: withSuspense(Securities, <TableSkeleton />),
@@ -857,6 +934,11 @@ export const routes: RouteObject[] = [
                 path: 'admin',
                 element: withSuspense(AdminDashboardScreen, <TableSkeleton />),
                 handle: { title: 'Super Admin', breadcrumb: 'Super Admin' },
+              },
+              {
+                path: 'admin/agent-feedback',
+                element: withSuspense(AgentFeedbackScreen, <TableSkeleton />),
+                handle: { title: 'Agent Feedback', breadcrumb: 'Agent Feedback' },
               },
               {
                 // The create-tenant form now opens over the dashboard; old links still land on it.

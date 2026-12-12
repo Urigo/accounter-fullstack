@@ -132,7 +132,13 @@ describe('one business start date migration', () => {
       warnings.push(String(message));
     });
     try {
-      await runMigrations({ slonik: testPool, migrations: [...MIGRATIONS] });
+      // Up to this migration only: the next ones copy the placeholder ids above into columns whose
+      // foreign keys hold.
+      await runMigrations({
+        slonik: testPool,
+        migrations: [...MIGRATIONS],
+        runTo: oneBusinessStartDate.name,
+      });
     } finally {
       warn.mockRestore();
     }

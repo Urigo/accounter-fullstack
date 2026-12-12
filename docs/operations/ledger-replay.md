@@ -114,6 +114,11 @@ The user must be able to create databases and roles: the replay creates the clon
   it stood at an earlier date: Accounter keeps no history of edits to documents and transactions.
 - Ledger lock is lifted on both sides, so locked charges are replayed too and reported in their own
   section. In the app they would keep their stored ledger.
+- The replay's own code is that of the checkout you run it from, not of either ref, and it reads
+  each clone as that clone's migrations left it. It knows where the admin context and the ledger
+  lock are kept before and after they moved from `user_context` to `businesses_admin`, and lifts the
+  lock in both tables while both exist. A checkout from before that move does not: run the replay
+  from the newer of the two refs.
 - Generation that calls outside services (exchange rates, for instance) sees what those services
   return today. The rate syncs are switched off, and rates already in the source are used as they
   are.

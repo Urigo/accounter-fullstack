@@ -10,6 +10,7 @@ import {
   fetchPoalimXSRFGetWithinPage,
   fetchPoalimXSRFWithinPage,
   MytradeSessionTimeoutError,
+  type MytradeSession,
 } from '../utils/fetch.js';
 import { openScraperTab } from '../utils/playwright-browser.js';
 import {
@@ -52,8 +53,9 @@ import {
   HapoalimILSTransactionsSchema,
   type HapoalimILSTransactions,
 } from '../zod-schemas/hapoalim-ils-checking-transactions-schema.js';
+import { MARKET_TABLE_FIELDS } from '../zod-schemas/hapoalim-market-table-schema.js';
 import {
-  HapoalimSecuritiesInfoSchema,
+  validateSecuritiesInfo,
   type HapoalimSecuritiesInfo,
 } from '../zod-schemas/hapoalim-securities-info-schema.js';
 import {
@@ -75,6 +77,11 @@ import {
 } from './hapoalim-foreign-transactions-window.js';
 import { fetchAllExecutions } from './hapoalim-securities-paging.js';
 import {
+  fetchSecurityPrices,
+  type HapoalimSecurityPricesResult,
+  type SecurityPriceTarget,
+} from './hapoalim-security-prices.js';
+import {
   clampTransferOrdersWindow,
   fetchAllTransferOrders,
   TRANSFER_ORDERS_HISTORY_YEARS,
@@ -85,6 +92,9 @@ type ForeignTransactionsSchema<T extends boolean> = T extends true
   : T extends false
     ? HapoalimForeignTransactionsPersonal
     : never;
+
+/** One call on a mytrade session, from the tab that holds it. */
+type MytradeCall = <TResult>(url: string, method: 'GET' | 'POST') => Promise<TResult | null>;
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 declare namespace window {
@@ -232,8 +242,12 @@ const OTP_INPUT = 'input[formcontrolname="code"]';
  * retrying when the page moves on can never land on a `button.next` of the page that follows.
  */
 const OTP_SUBMIT = `:has(${OTP_INPUT}) button.next`;
-/** How long the OTP form gets to submit itself before its button is clicked. */
-const OTP_AUTO_SUBMIT_GRACE_MS = 5000;
+/**
+ * How long the OTP form gets to submit itself before Enter is pressed (and as long again before
+ * its button is clicked). Short: a late auto-submit still wins the race below, so pressing early
+ * costs nothing, while every second here is a second of the run.
+ */
+const OTP_AUTO_SUBMIT_GRACE_MS = 1500;
 
 /** Whether `promise` settles (either way) within `ms`. Clears its timer whatever happens. */
 async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
@@ -282,10 +296,14 @@ async function submitOtp(page: Page, otp: string) {
     // still retrying when the page moves on presses nothing there. A late auto-submit can win
     // while the press or the click below waits; then their rejection reaches `Promise.race`,
     // which handles it.
-    console.debug('Hapoalim OTP form did not submit itself within 5s, pressing Enter');
+    console.debug(
+      `Hapoalim OTP form did not submit itself within ${OTP_AUTO_SUBMIT_GRACE_MS}ms, pressing Enter`,
+    );
     await Promise.race([left, first(page, OTP_INPUT).press('Enter', { timeout: STEP_TIMEOUT_MS })]);
     if (!(await settlesWithin(left, OTP_AUTO_SUBMIT_GRACE_MS))) {
-      console.debug('Hapoalim OTP form still there 5s after Enter, clicking its button');
+      console.debug(
+        `Hapoalim OTP form still there ${OTP_AUTO_SUBMIT_GRACE_MS}ms after Enter, clicking its button`,
+      );
       await Promise.race([left, clickElement(page, OTP_SUBMIT).then(() => left)]);
     }
   }
@@ -417,52 +435,127 @@ export async function hapoalim(
     `${String(date.getDate()).padStart(2, '0')}${String(date.getMonth() + 1).padStart(2, '0')}${date.getFullYear()}`;
 
   /**
-   * Runs a "mytrade" API call from a short-lived sibling tab.
+   * Opens a sibling tab on the "mytrade" SPA, runs `work` with a `call` that fetches from that tab
+   * on its session, and closes the tab when `work` settles, whichever way.
    *
-   * That API is only served to callers running on the mytrade SPA's own page, and
-   * the session key it wants is minted server-side when the SPA boots — so the tab
-   * has to load the SPA and the key has to be listened for before navigating (see
-   * captureMytradeSession). Both securities endpoints need this, so it lives here.
+   * That API is only served to callers running on the mytrade SPA's own page, and the session key
+   * it wants is minted server-side when the SPA boots — so the tab has to load the SPA and the key
+   * has to be listened for before navigating (see captureMytradeSession). Booting costs a tab and
+   * a page load, so a caller that makes many calls makes them all inside one `work`.
+   *
+   * Only the boot is retried, in a fresh tab, and only when the SPA made no API call in time. A
+   * failure inside `work` is never retried.
    */
-  async function fetchFromMytrade<TResult>(
-    url: string,
-    method: 'GET' | 'POST',
-  ): Promise<TResult | null> {
+  async function withMytradeSession<T>(work: (call: MytradeCall) => Promise<T>): Promise<T> {
+    const session = await openMytradeSession();
+    try {
+      return await work(session.call);
+    } finally {
+      await session.close();
+    }
+  }
+
+  /** Boots the mytrade SPA in a sibling tab and returns a `call` on its session; see above. */
+  async function openMytradeSession(): Promise<{
+    call: MytradeCall;
+    tab: Page;
+    close: () => Promise<void>;
+  }> {
     for (let attempt = 1; ; attempt++) {
       // A tab of the logged-in context, so it shares the session cookies. `openScraperTab` returns
       // it with its user-agent override sent, so the SPA's first request is not headless.
       const tradePage = await openScraperTab(page.context());
+      let booted = false;
       try {
-        // The listener is attached before navigating. The real signal that the SPA is up is the
-        // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
-        // Both start together, so neither can reject unobserved if the other fails first.
-        const [mytradeSession] = await Promise.all([
-          captureMytradeSession(tradePage),
-          // Same origin as every other call; only the REST context is dropped, since the
-          // SPA is served from the site root rather than under it.
-          tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
-            waitUntil: 'domcontentloaded',
-            timeout: GOTO_TIMEOUT_MS,
-          }),
-        ]);
-        return await fetchPoalimMytradeWithinPage<TResult>(tradePage, url, mytradeSession, method);
-      } catch (error) {
-        if (!(error instanceof MytradeSessionTimeoutError)) throw error;
-        // Where the tab ended up tells a slow SPA from a redirect (to a login page, say).
-        const location = describeTabLocation(tradePage);
-        if (attempt >= MYTRADE_BOOT_ATTEMPTS) {
-          throw new MytradeSessionTimeoutError(
-            `${error.message} Tried ${attempt} tabs; the last one was at ${location}.`,
-            { cause: error },
+        let mytradeSession: MytradeSession;
+        try {
+          // The listener is attached before navigating. The real signal that the SPA is up is the
+          // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
+          // Both start together, so neither can reject unobserved if the other fails first.
+          [mytradeSession] = await Promise.all([
+            captureMytradeSession(tradePage),
+            // Same origin as every other call; only the REST context is dropped, since the
+            // SPA is served from the site root rather than under it.
+            tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
+              waitUntil: 'domcontentloaded',
+              timeout: GOTO_TIMEOUT_MS,
+            }),
+          ]);
+        } catch (error) {
+          if (!(error instanceof MytradeSessionTimeoutError)) throw error;
+          // Where the tab ended up tells a slow SPA from a redirect (to a login page, say).
+          const location = describeTabLocation(tradePage);
+          if (attempt >= MYTRADE_BOOT_ATTEMPTS) {
+            throw new MytradeSessionTimeoutError(
+              `${error.message} Tried ${attempt} tabs; the last one was at ${location}.`,
+              { cause: error },
+            );
+          }
+          console.warn(
+            `The mytrade SPA made no API call in time (tab at ${location}); trying a fresh tab.`,
           );
+          continue;
         }
-        console.warn(
-          `The mytrade SPA made no API call in time (tab at ${location}); trying a fresh tab.`,
-        );
+        const session = mytradeSession;
+        booted = true;
+        return {
+          tab: tradePage,
+          call: <TResult>(url: string, method: 'GET' | 'POST') =>
+            fetchPoalimMytradeWithinPage<TResult>(tradePage, url, session, method),
+          close: () => tradePage.close(),
+        };
       } finally {
-        await tradePage.close();
+        if (!booted) await tradePage.close();
       }
     }
+  }
+
+  /**
+   * The mytrade session the single calls share. Booting the SPA takes a tab and a page load (and
+   * up to 30 seconds per try), so it is booted once per scraper and kept, not once per call: the
+   * securities info and every executions page of every account go through the same one. Calls
+   * are run one at a time, as they were. A session that dies on the way (an error body saying so,
+   * or a closed tab) is booted again and the call retried, once; a call that throws otherwise
+   * closes the tab, so the next call starts on a fresh one. The tab closes with the browser.
+   */
+  let sharedMytrade: ReturnType<typeof openMytradeSession> | null = null;
+  let mytradeQueue: Promise<unknown> = Promise.resolve();
+
+  /** Runs one "mytrade" API call on the shared session. */
+  function fetchFromMytrade<TResult>(url: string, method: 'GET' | 'POST'): Promise<TResult | null> {
+    const run = async (): Promise<TResult | null> => {
+      for (let attempt = 1; ; attempt++) {
+        const booting = (sharedMytrade ??= openMytradeSession());
+        let session: Awaited<typeof booting>;
+        try {
+          session = await booting;
+        } catch (error) {
+          if (sharedMytrade === booting) sharedMytrade = null;
+          throw error;
+        }
+        const restart = () => {
+          if (sharedMytrade === booting) sharedMytrade = null;
+          void session.close().catch(() => undefined);
+        };
+        try {
+          const data = await session.call<TResult>(url, method);
+          if (attempt === 1 && isMytradeSessionError(data)) {
+            restart();
+            continue;
+          }
+          return data;
+        } catch (error) {
+          // A failed call leaves the tab in an unknown state: the next call boots a fresh one.
+          const closed = session.tab.isClosed();
+          restart();
+          if (attempt === 1 && closed) continue;
+          throw error;
+        }
+      }
+    };
+    const result = mytradeQueue.then(run, run);
+    mytradeQueue = result.catch(() => undefined);
+    return result;
   }
 
   /**
@@ -485,6 +578,17 @@ export async function hapoalim(
     }
 
     return null;
+  }
+
+  /**
+   * Whether a mytrade error body says the SPA's session itself is no longer valid. Of the shapes
+   * `describeMytradeError` knows, only `InvalidSessionException` says that; every other error is
+   * about the one request.
+   */
+  function isMytradeSessionError(data: unknown): boolean {
+    const exception = (data as Record<string, unknown> | null)?.['Exception'] as
+      Record<string, unknown> | undefined;
+    return exception?.['-ExceptionType'] === 'InvalidSessionException';
   }
 
   return {
@@ -953,8 +1057,23 @@ export async function hapoalim(
       return { data: await getDepositsFunction, isValid: null };
     },
     /**
-     * Static securities reference info from the "mytrade" portfolio app.
-     * Live balances and open orders in the same response are ignored.
+     * Static securities reference info from the "mytrade" portfolio app (`View.Meta`), and the
+     * account's holdings (`View.Account.AccountPosition.Balance`). Open orders in the same
+     * response are ignored.
+     *
+     * Validated in two tiers, like `getSecurityPrices` (see `HapoalimSecurityPricesResult`):
+     * `isValid` is the strict verdict and `errors` lists every issue as a readable line, but
+     * `data` is returned whenever the core schema passes, so a new field, or a changed field that
+     * is not used, does not cost the response. `View.Account` is a unit of its own: when its
+     * holdings cannot be read (a renamed `AccountPosition` or `Balance` key included), `data`
+     * still carries `View.Meta`, with `View.Account: null`, never a partial or empty list. An
+     * empty portfolio is an empty `Balance` list. `data` is null when a used field of `View.Meta`
+     * is missing or of another type, and for an error body. See `HapoalimSecuritiesInfo` and
+     * `validateSecuritiesInfo`.
+     *
+     * All of this holds only with `validateSchema: true`. Without it, `data` is the body exactly
+     * as the bank sent it (`isValid: null`), typed as `HapoalimSecuritiesInfo` but unchecked:
+     * `View.Account` is whatever came, and an empty account is not normalised.
      *
      * For the activity inside the portfolio see `getSecuritiesTransactions`.
      *
@@ -970,7 +1089,7 @@ export async function hapoalim(
     }): Promise<{
       data: HapoalimSecuritiesInfo | null;
       isValid: boolean | null;
-      errors?: unknown;
+      errors?: string[] | null;
     }> => {
       const tradeAccountNumber = `${account.branchNumber}-${account.accountNumber}`;
       const fields = [
@@ -1007,15 +1126,10 @@ export async function hapoalim(
 
       const error = describeMytradeError(data);
       if (error) {
-        return { data, errors: error, isValid: false };
+        return { data: null, errors: [error], isValid: false };
       }
 
-      const validation = HapoalimSecuritiesInfoSchema.safeParse(data);
-      return {
-        data: validation.data ?? null,
-        isValid: validation.success,
-        errors: validation.success ? null : validation.error.issues,
-      };
+      return validateSecuritiesInfo(data);
     },
     /**
      * Executed activity inside the securities portfolio — buys, sells, dividend
@@ -1110,6 +1224,58 @@ export async function hapoalim(
           ? null
           : describeSecuritiesTransactionsError(data, validation.error),
       };
+    },
+    /**
+     * Market prices of securities from the "mytrade" market data API, for each target from its
+     * `fromDate` to `toDate` (today by default, at call time):
+     *
+     * - `history`: one `market/history` response per target, holding every completed trading day
+     *   in the range (today's unfinished day is never included). The whole range comes back at
+     *   once: the endpoint neither pages nor caps.
+     * - `table`: `market/table/page` responses for all the targets, in batches of
+     *   `MYTRADE_TABLE_BATCH_SIZE`, holding each security's latest known price, its date (with an
+     *   intraday time while today trades), currency and divider.
+     *
+     * Every call runs on one sibling tab and one mytrade session, one call at a time: the history
+     * calls first, then the table batches. Each response has its own `{ data, isValid, errors }`,
+     * so a failure on one security (an error in the body, a schema mismatch, or a history that
+     * answers for another key) stays on its entry and the rest still come back. A body saying the
+     * session is dead stops the run with `MytradeSessionEndedError`, and any thrown error (a page
+     * or fetch failure) stops it too.
+     *
+     * Throws a `RangeError` before any request for an empty or repeated key, a key with
+     * surrounding whitespace, an invalid date, or a `fromDate` after `toDate`. With no targets it
+     * returns empty lists without opening a tab.
+     */
+    getSecurityPrices: async (
+      targets: ReadonlyArray<SecurityPriceTarget>,
+      priceOptions?: { toDate?: Date },
+    ): Promise<HapoalimSecurityPricesResult> => {
+      const marketUrl = `${apiSiteUrl}/mytrade/api/v2/json2/market`;
+      return fetchSecurityPrices({
+        targets,
+        toDate: priceOptions?.toDate ?? new Date(),
+        validateSchema: options?.validateSchema ?? false,
+        describeError: describeMytradeError,
+        isSessionError: isMytradeSessionError,
+        withSession: work =>
+          withMytradeSession(call =>
+            work({
+              fetchHistory: ({ key, fromDate, toDate }) =>
+                call(
+                  `${marketUrl}/history?key=${encodeURIComponent(key)}` +
+                    `&fromDate=${toMytradeDateString(fromDate)}&toDate=${toMytradeDateString(toDate)}`,
+                  'GET',
+                ),
+              fetchTable: keys =>
+                call(
+                  `${marketUrl}/table/page?securities=${keys.map(encodeURIComponent).join(',')}` +
+                    `&fields=${MARKET_TABLE_FIELDS.join(',')}`,
+                  'GET',
+                ),
+            }),
+          ),
+      });
     },
   };
 }

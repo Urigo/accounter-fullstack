@@ -77,13 +77,12 @@ const getBootstrapBusiness = sql<IGetBootstrapBusinessQuery>`
   WHERE b.id = $id;
 `;
 
-// Same row shape as AdminContextProvider's getAdminContexts: the start date is the admin business's.
+// Same row shape as AdminContextProvider's getAdminContexts
 const getBootstrapContext = sql<IGetBootstrapContextQuery>`
-  SELECT uc.*, ba.registration_date AS date_established
-  FROM accounter_schema.user_context uc
-  LEFT JOIN accounter_schema.businesses_admin ba
-    ON ba.id = uc.owner_id
-  WHERE uc.owner_id = $ownerId;
+  SELECT *
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId
+    AND default_tax_category_id IS NOT NULL;
 `;
 
 const expireActiveInvitations = sql<IExpireActiveInvitationsQuery>`
@@ -288,9 +287,8 @@ export class AdminOnboardingProvider {
         await this.entityEnsure.ensureTaxCategoryForEntity(id, { ownerId: adminEntityId }, client);
       }
 
-      // 6. Insert user_context — dynamic column list, cannot use PgTyped
+      // 6. Admin context, on the admin business — dynamic column list, cannot use PgTyped
       const contextCols = {
-        owner_id: adminEntityId,
         default_local_currency: 'ILS',
         default_fiat_currency_for_crypto_conversions: 'USD',
         locality: locality ?? 'ISR',
@@ -320,13 +318,13 @@ export class AdminOnboardingProvider {
         ...(initialAccounterYear ? { initial_accounter_year: initialAccounterYear } : {}),
       };
 
-      const columns = Object.keys(contextCols).join(', ');
-      const placeholders = Object.keys(contextCols)
-        .map((_, i) => `$${i + 1}`)
+      // Only where the business has no admin context yet: an existing one is left as it is.
+      const assignments = Object.keys(contextCols)
+        .map((column, i) => `${column} = $${i + 2}`)
         .join(', ');
       await client.query(
-        `INSERT INTO accounter_schema.user_context (${columns}) VALUES (${placeholders}) ON CONFLICT (owner_id) DO NOTHING`,
-        Object.values(contextCols),
+        `UPDATE accounter_schema.businesses_admin SET ${assignments} WHERE id = $1 AND default_tax_category_id IS NULL`,
+        [adminEntityId, ...Object.values(contextCols)],
       );
 
       // 7. Create Auth0 user (blocked) + invitation

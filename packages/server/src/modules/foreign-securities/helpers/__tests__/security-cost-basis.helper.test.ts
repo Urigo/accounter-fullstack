@@ -29,6 +29,8 @@ function execution(overrides: Partial<CostBasisExecution> & Pick<CostBasisExecut
     net_value_trade_currency: '-1000.00',
     net_value_settlement_currency: '-1000.00',
     net_value_nis: '-3700.00',
+    transaction_type: 'קניה',
+    trade_price: '100',
     is_cancel_transaction: 'לא',
     payment_type: null,
     trade_gross_value_trade_currency: null,
@@ -756,6 +758,346 @@ describe('calculateFifoCostBasis', () => {
       );
 
       expect(result.historyStartDate).toBe('2024-03-01');
+    });
+  });
+
+  describe('splits and bonus issues booked as transfers', () => {
+    const CORPORATE_ACTIONS = 'תשלומים ואירועי חברה';
+    /** A consolidation payment type, which the bank also puts on a forward split */
+    const CAPITAL_RESTATEMENT = 'איחוד/הפחתת הון';
+
+    /** A one-sided deposit transfer the way the bank books a forward split's credit */
+    const corporateTransfer = (
+      id: string,
+      tradeDate: TimelessDateString,
+      units: number,
+      direction: 'in' | 'out',
+      overrides: Partial<CostBasisExecution> = {},
+    ) =>
+      execution({
+        id,
+        trade_date: tradeDate,
+        trade_type: direction === 'in' ? 'העברה לזכות הפקדון' : 'העברה לחובת הפקדון',
+        transaction_type: CORPORATE_ACTIONS,
+        payment_type: CAPITAL_RESTATEMENT,
+        trade_price: '0',
+        nv: String(units),
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+        ...overrides,
+      });
+
+    const dividend = (id: string, tradeDate: TimelessDateString, amount: number) =>
+      execution({
+        id,
+        trade_date: tradeDate,
+        trade_type: 'דבידנד תשלום',
+        transaction_type: CORPORATE_ACTIONS,
+        payment_type: 'דיבידנד',
+        trade_price: '0',
+        nv: '0',
+        net_value_trade_currency: String(amount),
+        net_value_settlement_currency: String(amount),
+      });
+
+    /** A made-up security */
+    const DEMO_ETF = '99999901';
+
+    /**
+     * A 3-for-1 forward split of DEMO ETF, booked the way the bank books one: an unpaired
+     * transfer in at price 0 under corporate events, crediting twice the units held
+     */
+    const demoSplitHistory = () => [
+      execution({
+        id: 'demo-buy',
+        security: DEMO_ETF,
+        trade_date: '2024-03-04',
+        nv: '100',
+        trade_price: '30',
+        net_value_trade_currency: '-3000',
+        net_value_settlement_currency: '-3000',
+      }),
+      { ...dividend('demo-div-1', '2024-04-15', 12), security: DEMO_ETF },
+      { ...dividend('demo-div-2', '2024-07-15', 14), security: DEMO_ETF },
+      { ...corporateTransfer('demo-split', '2024-08-19', 200, 'in'), security: DEMO_ETF },
+    ];
+
+    it('spreads the cost of the holding over the units a split credits', () => {
+      const target = { ...sell('demo-sell', '2024-11-05', 300, 3300), security: DEMO_ETF };
+
+      const result = calculateFifoCostBasis([...demoSplitHistory(), target], target, Currency.Usd);
+
+      expect(result.redeemedUnits).toBe(300);
+      expect(result.coveredUnits).toBe(300);
+      expect(result.unknownCostUnits).toBe(0);
+      expect(result.missingUnits).toBe(0);
+      expect(result.openingPositionUnknown).toBe(false);
+      expect(result.costForeign).toBeCloseTo(3000, 6);
+      expect(result.lots).toHaveLength(1);
+      expect(result.lots[0]).toMatchObject({
+        executionId: 'demo-buy',
+        tradeDate: '2024-03-04',
+        units: 300,
+      });
+      expect(result.lots[0]!.costForeign).toBeCloseTo(3000, 6);
+    });
+
+    it('costs a partial sale after the split at the post-split unit cost, from the original purchase', () => {
+      const target = { ...sell('demo-sell', '2024-11-05', 100, 1100), security: DEMO_ETF };
+
+      const result = calculateFifoCostBasis([...demoSplitHistory(), target], target, Currency.Usd);
+
+      // 100 × 30 / 3 = 100 × 10, not the 100 × 30 the pre-split lot would give
+      expect(result.costForeign).toBeCloseTo(1000, 6);
+      expect(result.coveredUnits).toBe(100);
+      expect(result.unknownCostUnits).toBe(0);
+      expect(result.lots).toEqual([
+        { executionId: 'demo-buy', tradeDate: '2024-03-04', units: 100, costForeign: 1000 },
+      ]);
+    });
+
+    it('keeps every lot, its acquisition date and its order through the split', () => {
+      const target = sell('s1', '2025-06-01', 30, 4000);
+
+      const result = calculateFifoCostBasis(
+        [
+          buy('b1', '2024-01-10', 10, 1000),
+          buy('b2', '2024-02-10', 10, 1200),
+          // 2-for-1: one more unit for each held
+          corporateTransfer('split', '2024-05-01', 20, 'in'),
+          buy('b3', '2024-05-20', 10, 700),
+          target,
+        ],
+        target,
+        Currency.Usd,
+      );
+
+      expect(result.lots).toEqual([
+        { executionId: 'b1', tradeDate: '2024-01-10', units: 20, costForeign: 1000 },
+        { executionId: 'b2', tradeDate: '2024-02-10', units: 10, costForeign: 600 },
+      ]);
+      expect(result.costForeign).toBeCloseTo(1600, 6);
+    });
+
+    it('restates only the account the split is credited to', () => {
+      const target = { ...sell('s-new', '2025-06-01', 10, 1500), account_number: NEW_ACCOUNT };
+
+      const result = calculateFifoCostBasis(
+        [
+          buy('b-old', '2024-01-10', 10, 1000),
+          { ...buy('b-new', '2024-02-10', 10, 1200), account_number: NEW_ACCOUNT },
+          corporateTransfer('split', '2024-05-01', 10, 'in'),
+          target,
+        ],
+        target,
+        Currency.Usd,
+      );
+
+      expect(result.costForeign).toBeCloseTo(1200, 6);
+      expect(result.lots.map(lot => lot.executionId)).toEqual(['b-new']);
+    });
+
+    it('carries the split through to the lots a later move between accounts takes', () => {
+      const target = { ...sell('s1', '2025-06-01', 20, 2500), account_number: NEW_ACCOUNT };
+
+      const result = calculateFifoCostBasis(
+        [
+          buy('b1', '2024-01-10', 10, 1000),
+          corporateTransfer('split', '2024-05-01', 10, 'in'),
+          execution({
+            id: 'move-out',
+            trade_date: '2024-09-01',
+            trade_type: 'העברה לחובת הפקדון',
+            transaction_type: 'העברות',
+            trade_price: '0',
+            nv: '20',
+            net_value_trade_currency: '0',
+            net_value_settlement_currency: '0',
+          }),
+          execution({
+            id: 'move-in',
+            trade_date: '2024-09-01',
+            trade_type: 'העברה לזכות הפקדון',
+            transaction_type: 'העברות',
+            trade_price: '0',
+            nv: '20',
+            net_value_trade_currency: '0',
+            net_value_settlement_currency: '0',
+            account_number: NEW_ACCOUNT,
+          }),
+          target,
+        ],
+        target,
+        Currency.Usd,
+      );
+
+      expect(result.lots).toEqual([
+        { executionId: 'b1', tradeDate: '2024-01-10', units: 20, costForeign: 1000 },
+      ]);
+    });
+
+    describe('keeps an unpaired transfer in of unknown cost when the evidence falls short', () => {
+      const cases: Array<[string, Partial<CostBasisExecution>, number]> = [
+        [
+          'a genuine transfer, filed under transfers with no payment type',
+          { transaction_type: 'העברות', payment_type: null },
+          20,
+        ],
+        [
+          // the scraper has seen one-sided transfers filed under the corporate-actions bucket
+          'a transfer under corporate actions with no payment type',
+          { payment_type: null },
+          20,
+        ],
+        [
+          'a corporate action that is not a restatement (a compulsory tender offer)',
+          { payment_type: 'הצעת רכש כפויה' },
+          20,
+        ],
+        [
+          // a consolidation into this security from another one credits the new units at a price
+          'a consolidation credited at a price',
+          { payment_type: 'איחוד מניות', trade_price: '42.5' },
+          20,
+        ],
+        ['a credit with no reported price', { trade_price: null }, 20],
+        ['a credit that is not a whole multiple of the holding', {}, 15],
+      ];
+
+      it.each(cases)('%s', (_label, overrides, credited) => {
+        const target = sell('s1', '2025-06-01', 10 + credited, 3000);
+
+        const result = calculateFifoCostBasis(
+          [
+            buy('b1', '2024-01-10', 10, 1000),
+            corporateTransfer('t1', '2024-05-01', credited, 'in', overrides),
+            target,
+          ],
+          target,
+          Currency.Usd,
+        );
+
+        expect(result.unknownCostUnits).toBe(credited);
+        expect(result.coveredUnits).toBe(10);
+        expect(result.costForeign).toBeCloseTo(1000, 6);
+      });
+
+      it('a credit to an account that holds nothing', () => {
+        const target = sell('s1', '2025-06-01', 20, 3000);
+
+        const result = calculateFifoCostBasis(
+          [corporateTransfer('t1', '2024-05-01', 20, 'in'), target],
+          target,
+          Currency.Usd,
+        );
+
+        expect(result.unknownCostUnits).toBe(20);
+        expect(result.coveredUnits).toBe(0);
+      });
+
+      it('a credit to an account whose history starts mid-position', () => {
+        const target = sell('s2', '2025-06-01', 20, 3000);
+
+        const result = calculateFifoCostBasis(
+          [
+            sell('s1', '2024-01-05', 5, 500),
+            buy('b1', '2024-02-10', 10, 1000),
+            // the observed 10 may not be the whole holding, so 20 is no proof of a 3-for-1
+            corporateTransfer('t1', '2024-05-01', 20, 'in'),
+            target,
+          ],
+          target,
+          Currency.Usd,
+        );
+
+        expect(result.unknownCostUnits).toBe(10);
+        expect(result.coveredUnits).toBe(10);
+        expect(result.openingPositionUnknown).toBe(true);
+      });
+    });
+
+    it('lets a transfer out of another owner account pair with the credit before reading it as a split', () => {
+      const target = { ...sell('s1', '2025-06-01', 30, 4000), account_number: NEW_ACCOUNT };
+
+      const result = calculateFifoCostBasis(
+        [
+          buy('b-old', '2024-01-10', 20, 2000),
+          { ...buy('b-new', '2024-02-10', 10, 1500), account_number: NEW_ACCOUNT },
+          corporateTransfer('out', '2024-05-01', 20, 'out', {
+            transaction_type: 'העברות',
+            payment_type: null,
+          }),
+          corporateTransfer('in', '2024-05-01', 20, 'in', { account_number: NEW_ACCOUNT }),
+          target,
+        ],
+        target,
+        Currency.Usd,
+      );
+
+      expect(result.lots.map(lot => lot.executionId)).toEqual(['b-old', 'b-new']);
+      expect(result.costForeign).toBeCloseTo(3500, 6);
+    });
+
+    describe('reverse splits booked as a debit', () => {
+      it('concentrates the cost on the units a reverse split leaves', () => {
+        const target = sell('s1', '2025-06-01', 300, 95_000);
+
+        const result = calculateFifoCostBasis(
+          [
+            buy('b1', '2024-01-10', 900, 90_000),
+            // 1-for-3: 600 of the 900 units are cancelled
+            corporateTransfer('rsplit', '2024-05-01', 600, 'out'),
+            target,
+          ],
+          target,
+          Currency.Usd,
+        );
+
+        expect(result.coveredUnits).toBe(300);
+        expect(result.unknownCostUnits).toBe(0);
+        expect(result.missingUnits).toBe(0);
+        expect(result.openingPositionUnknown).toBe(false);
+        expect(result.costForeign).toBeCloseTo(90_000, 6);
+        expect(result.lots).toEqual([
+          { executionId: 'b1', tradeDate: '2024-01-10', units: 300, costForeign: 90_000 },
+        ]);
+      });
+
+      it('takes a debit that leaves no whole fraction of the holding for a transfer out', () => {
+        const target = sell('s1', '2025-06-01', 400, 45_000);
+
+        const result = calculateFifoCostBasis(
+          [
+            buy('b1', '2024-01-10', 900, 90_000),
+            corporateTransfer('out', '2024-05-01', 500, 'out'),
+            target,
+          ],
+          target,
+          Currency.Usd,
+        );
+
+        expect(result.costForeign).toBeCloseTo(40_000, 6);
+        expect(result.coveredUnits).toBe(400);
+      });
+
+      it('takes a debit of the whole holding (a consolidation into another security) for a transfer out', () => {
+        const target = sell('s1', '2025-06-01', 10, 1000);
+
+        const result = calculateFifoCostBasis(
+          [
+            buy('b1', '2024-01-10', 900, 90_000),
+            corporateTransfer('out', '2024-05-01', 900, 'out', { payment_type: 'איחוד מניות' }),
+            target,
+          ],
+          target,
+          Currency.Usd,
+        );
+
+        // the holding left: nothing is left to draw on
+        expect(result.missingUnits).toBe(10);
+        expect(result.coveredUnits).toBe(0);
+      });
     });
   });
 });
