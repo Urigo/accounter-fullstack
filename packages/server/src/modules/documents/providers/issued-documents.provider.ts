@@ -1,6 +1,6 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-import { sql } from '@pgtyped/runtime';
+import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -267,8 +267,11 @@ export class IssuedDocumentsProvider {
     return updateIssuedDocument.run(params, this.db);
   }
 
-  public async updateIssuedDocumentByExternalId(params: IUpdateIssuedDocumentByExternalIdParams) {
-    return updateIssuedDocumentByExternalId.run(params, this.db).then(res => {
+  public async updateIssuedDocumentByExternalId(
+    params: IUpdateIssuedDocumentByExternalIdParams,
+    dbConnection?: IDatabaseConnection,
+  ) {
+    return updateIssuedDocumentByExternalId.run(params, dbConnection ?? this.db).then(res => {
       if (res[0]?.id) {
         this.invalidateById(res[0].id);
       }
@@ -283,13 +286,19 @@ export class IssuedDocumentsProvider {
     return deleteIssuedDocument.run(params, this.db);
   }
 
-  public async insertIssuedDocuments(params: IInsertIssuedDocumentsParams) {
+  public async insertIssuedDocuments(
+    params: IInsertIssuedDocumentsParams,
+    dbConnection?: IDatabaseConnection,
+  ) {
     this.allIssuedDocumentsCache = null;
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const issuedDocumentsWithOwnerId = params.issuedDocuments.map(doc =>
       reassureOwnerIdExists(doc, ownerId),
     );
-    return insertIssuedDocuments.run({ issuedDocuments: issuedDocumentsWithOwnerId }, this.db);
+    return insertIssuedDocuments.run(
+      { issuedDocuments: issuedDocumentsWithOwnerId },
+      dbConnection ?? this.db,
+    );
   }
 
   public async invalidateById(id: string) {

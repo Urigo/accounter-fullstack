@@ -16,6 +16,12 @@ import type {
   TimelessDateString,
 } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import {
+  CloudinaryProvider,
+  discardUploadsOnFailure,
+  settleWithUpload,
+  type CloudinaryUpload,
+} from '../../app-providers/cloudinary.js';
 import { DeelClientProvider } from '../../app-providers/deel/deel-client.provider.js';
 import type {
   Invoice,
@@ -403,12 +409,15 @@ export type DeelInvoiceDocument = Omit<IInsertDocumentsParams['documents'][numbe
  * Downloads a Deel invoice's file, uploads it, and builds the document the invoice is recorded as:
  * issued by the tenant's Deel business to its owner. Runs before the transaction that inserts the
  * document, so that no download or upload holds its connection open.
+ *
+ * Returns the upload with the document: the caller deletes it when storing the document fails.
+ * A failure here, once the file is uploaded, deletes it before the error is thrown.
  */
 export async function prepareDeelInvoiceDocument(
   injector: Injector,
   match: DeelInvoiceMatch,
   { ownerId, deelBusinessId }: { ownerId: string; deelBusinessId: string },
-): Promise<DeelInvoiceDocument> {
+): Promise<{ document: DeelInvoiceDocument; upload: CloudinaryUpload }> {
   try {
     // fetch file from Deel
     const file = await injector.get(DeelClientProvider).getSalaryInvoiceFile(match.id);
@@ -423,13 +432,15 @@ export async function prepareDeelInvoiceDocument(
         ? Promise.resolve(null)
         : getDeelContractWorkerName(injector, match.contract_id, deelBusinessId);
 
-    const [{ fileUrl, imageUrl }, fileHash, workerName] = await Promise.all([
-      fileUrlsPromise,
-      fileHashPromise,
-      workerNamePromise,
-    ]);
+    const [{ fileUrl, imageUrl, publicId, resourceType }, fileHash, workerName] =
+      await settleWithUpload(
+        injector.get(CloudinaryProvider),
+        fileUrlsPromise,
+        fileHashPromise,
+        workerNamePromise,
+      );
 
-    return {
+    const document: DeelInvoiceDocument = {
       ownerId,
       image: imageUrl ?? null,
       file: fileUrl ?? null,
@@ -452,6 +463,7 @@ export async function prepareDeelInvoiceDocument(
       // the Deel invoice ID: `getDocumentsByDeelInvoiceIdLoader` finds an invoice's documents by it
       remarks: match.id,
     };
+    return { document, upload: { publicId, resourceType } };
   } catch (error) {
     const message = 'Error uploading Deel invoice';
     console.error(`${message}: ${error}`);
@@ -1319,35 +1331,42 @@ export async function insertDeelInvoiceRecord(
     }
 
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-    const document = await prepareDeelInvoiceDocument(injector, match, { ownerId, deelBusinessId });
-
-    return await injector.get(TenantAwareDBClient).transaction(async client => {
-      const chargeId = await resolveDeelChargeTarget(injector, client, target, {
-        ownerId,
-        invoiceId: match.id,
-      });
-
-      const [insertedDocument] = await injector
-        .get(DocumentsProvider)
-        .insertDocuments({ documents: [{ ...document, chargeId }] }, client);
-      if (!insertedDocument?.id) {
-        throw new Error('Document not uploaded to DB');
-      }
-
-      await invoicesProvider.insertDeelInvoiceRecords(
-        convertMatchToDeelInvoiceRecord(match, insertedDocument.id),
-        client,
-      );
-
-      await insertDeelMiscExpenses(injector, client, { chargeId, ownerId, expenses });
-
-      return {
-        documentId: insertedDocument.id,
-        chargeId,
-        isNewCharge: !('chargeId' in target),
-        linkedExistingDocument: false,
-      };
+    const { document, upload } = await prepareDeelInvoiceDocument(injector, match, {
+      ownerId,
+      deelBusinessId,
     });
+
+    // The file is uploaded before the transaction opens; when the transaction fails, it rolls back
+    // the rows and the file is deleted with them.
+    return await discardUploadsOnFailure(injector.get(CloudinaryProvider), [upload], () =>
+      injector.get(TenantAwareDBClient).transaction(async client => {
+        const chargeId = await resolveDeelChargeTarget(injector, client, target, {
+          ownerId,
+          invoiceId: match.id,
+        });
+
+        const [insertedDocument] = await injector
+          .get(DocumentsProvider)
+          .insertDocuments({ documents: [{ ...document, chargeId }] }, client);
+        if (!insertedDocument?.id) {
+          throw new Error('Document not uploaded to DB');
+        }
+
+        await invoicesProvider.insertDeelInvoiceRecords(
+          convertMatchToDeelInvoiceRecord(match, insertedDocument.id),
+          client,
+        );
+
+        await insertDeelMiscExpenses(injector, client, { chargeId, ownerId, expenses });
+
+        return {
+          documentId: insertedDocument.id,
+          chargeId,
+          isNewCharge: !('chargeId' in target),
+          linkedExistingDocument: false,
+        };
+      }),
+    );
   } catch (error) {
     const message = `Error recording Deel invoice ${match.id}`;
     console.error(`${message}: ${error}`);

@@ -4,7 +4,12 @@ import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { DocumentType } from '../../../shared/enums.js';
 import { hashStringToInt } from '../../../shared/helpers/index.js';
-import { CloudinaryProvider } from '../../app-providers/cloudinary.js';
+import {
+  CloudinaryProvider,
+  discardUploadsOnFailure,
+  settleWithUpload,
+  type CloudinaryUpload,
+} from '../../app-providers/cloudinary.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
   BusinessMatchData,
@@ -21,7 +26,10 @@ import { suggestionDataSchema } from '../../financial-entities/helpers/business-
 import { IngestOutcome, IngestReasonCode } from '../contracts.js';
 import { EmailKind } from '../helpers/email-ingestion-classify.helper.js';
 import { computeDedupFingerprint } from '../helpers/email-ingestion-dedup.helper.js';
-import { withTenantContext } from '../helpers/email-ingestion-tenant-context.helper.js';
+import {
+  isUnknownCommitOutcome,
+  withTenantContext,
+} from '../helpers/email-ingestion-tenant-context.helper.js';
 import type {
   ICheckDedupFingerprintForIngestQuery,
   ICheckDocumentByHashForIngestQuery,
@@ -378,12 +386,17 @@ export class EmailIngestionIngestProvider {
     // The dedup short-circuits re-deliveries (their documents already exist) so
     // they don't re-upload or re-OCR.
     let preparedDocuments: PreparedDocument[];
+    let uploads: CloudinaryUpload[];
     try {
-      preparedDocuments = await this.prepareDocuments(tenantId, extractedDocuments, {
-        injector,
-        businessId,
-        messageId,
-      });
+      ({ documents: preparedDocuments, uploads } = await this.prepareDocuments(
+        tenantId,
+        extractedDocuments,
+        {
+          injector,
+          businessId,
+          messageId,
+        },
+      ));
     } catch (err) {
       if (!(err instanceof DocumentPreparationError)) {
         // Unexpected (e.g. a DB error during the dedup read). Leave the grant
@@ -423,7 +436,11 @@ export class EmailIngestionIngestProvider {
     // 2–5. All tenant-bound work runs under the grant tenant's RLS context, in a
     // single transaction: consume the grant, then check idempotency/dedup and
     // quarantine-or-insert — so consumption commits atomically with the outcome.
-    return withTenantContext(this.dbProvider.pool, tenantId, async client => {
+    //
+    // The files were uploaded before this transaction, so they are deleted whenever
+    // it does not store their documents: when it throws (and rolls back), and when
+    // it commits an outcome other than INSERTED (a rejected grant or a duplicate).
+    const written = withTenantContext(this.dbProvider.pool, tenantId, async client => {
       // Atomically consume the grant as the first write of this transaction. If it
       // was consumed concurrently (or lapsed during prep) this rolls the whole
       // transaction back with nothing written — and, unlike before, no document
@@ -518,6 +535,18 @@ export class EmailIngestionIngestProvider {
         auditId: idemResult.auditId,
       };
     });
+    const result: IngestResult = await discardUploadsOnFailure(
+      this.cloudinaryProvider,
+      uploads,
+      () => written,
+      // A transaction whose COMMIT outcome is unknown may have stored the documents: deleting
+      // their files then would lose data, and a retry answers DUPLICATE without re-uploading.
+      { shouldDiscard: error => !isUnknownCommitOutcome(error) },
+    );
+    if (result.outcome !== IngestOutcome.INSERTED && uploads.length > 0) {
+      await this.cloudinaryProvider.discardUploads(uploads);
+    }
+    return result;
   }
 
   /**
@@ -539,7 +568,7 @@ export class EmailIngestionIngestProvider {
     tenantId: string,
     documents: IngestInput['extractedDocuments'],
     opts: { injector: Injector; businessId: string | null; messageId: string },
-  ): Promise<PreparedDocument[]> {
+  ): Promise<{ documents: PreparedDocument[]; uploads: CloudinaryUpload[] }> {
     const { injector, businessId, messageId } = opts;
 
     type DocWithContent = (typeof documents)[number] & { content: string };
@@ -547,7 +576,7 @@ export class EmailIngestionIngestProvider {
       (doc): doc is DocWithContent => typeof doc.content === 'string' && doc.content.length > 0,
     );
     if (withContent.length === 0) {
-      return [];
+      return { documents: [], uploads: [] };
     }
 
     const candidates = withContent.map(doc => ({
@@ -622,76 +651,126 @@ export class EmailIngestionIngestProvider {
     // DocumentPreparationError so the caller QUARANTINEs the email (recorded,
     // reprocessable) instead of letting it throw raw and strand an accepted email
     // with no durable record.
-    try {
-      return await Promise.all(
-        newCandidates.map(async ({ doc, fileHash }) => {
-          const file = new File([Buffer.from(doc.content, 'base64')], doc.filename ?? 'document', {
-            type: doc.mimeType,
-          });
-          const dataUri = `data:${doc.mimeType};base64,${doc.content}`;
-          const [{ fileUrl, imageUrl }, ocrData] = await Promise.all([
-            this.cloudinaryProvider.uploadInvoiceToCloudinary(dataUri, tenantId),
-            // isSensitive=false → run OCR (Anthropic), as the legacy path does.
-            // The pre-resolved businesses/owner enable the OCR business matcher in
-            // this control-plane context (see the read block above).
-            getOcrData(injector, file, false, { businesses, owner }).catch((): OcrData => ({
-              documentType: DocumentType.Unprocessed,
-            })),
-          ]);
-          // The business recognized at control time from the sender address is the
-          // counterparty. It stays authoritative: resolveOwnerSideFromUuids fills
-          // `counterpartyId` only when unset (`??=`), so the OCR name/VAT match acts
-          // as the fallback for mail that arrives via an aggregator/forwarder whose
-          // address is not keyed in any business's `suggestion_data.emails`. The OCR
-          // match is still consulted for `isOwnerIssuer`, which orients the sides.
-          if (businessId) {
-            ocrData.counterpartyId = businessId;
-          }
-          resolveOwnerSideFromUuids(ocrData, tenantId);
-          if (businessId) {
-            const ocrCounterparty = [ocrData.suggestedIssuer, ocrData.suggestedRecipient].find(
-              id => id != null && id !== tenantId,
-            );
-            if (ocrCounterparty && ocrCounterparty !== businessId) {
-              console.warn(
-                `email ingest: counterparty disagreement (messageId: ${messageId}): grant business ${businessId} kept over OCR match ${ocrCounterparty}`,
-              );
-            }
-          }
-          const params = await getDocumentFromUrlsAndOcrData(
-            injector,
-            fileUrl,
-            imageUrl,
+    //
+    // Every document is prepared even when one fails, so the files the others
+    // uploaded are known and can be deleted: a quarantined email keeps no files in
+    // Cloudinary, and its reprocessing uploads them again.
+    const settled = await Promise.allSettled(
+      newCandidates.map(async ({ doc, fileHash }) => {
+        const file = new File([Buffer.from(doc.content, 'base64')], doc.filename ?? 'document', {
+          type: doc.mimeType,
+        });
+        const dataUri = `data:${doc.mimeType};base64,${doc.content}`;
+        const [upload, ocrData] = await settleWithUpload(
+          this.cloudinaryProvider,
+          this.cloudinaryProvider.uploadInvoiceToCloudinary(dataUri, tenantId),
+          // isSensitive=false → run OCR (Anthropic), as the legacy path does.
+          // The pre-resolved businesses/owner enable the OCR business matcher in
+          // this control-plane context (see the read block above).
+          getOcrData(injector, file, false, { businesses, owner }).catch((): OcrData => ({
+            documentType: DocumentType.Unprocessed,
+          })),
+        );
+        // the upload is deleted when building the document fails
+        const params = await discardUploadsOnFailure(this.cloudinaryProvider, [upload], () =>
+          this.buildPreparedDocument(injector, {
+            upload,
             ocrData,
             tenantId,
-            null,
+            businessId,
+            messageId,
             fileHash,
-            // Pre-resolved above (raw pool, tenant RLS) so the fallback never calls
-            // the auth-coupled providers in this control-plane context. The
-            // counterparty country is taken off the loaded businesses list against
-            // the *final* counterparty — which may have come from the OCR match, not
-            // just the grant.
-            {
-              counterpartyCountry:
-                businesses.find(b => b.id === ocrData.counterpartyId)?.locality ?? null,
-              adminLocality: owner?.locality ?? null,
-            },
-          );
-          // Mirror the legacy `insertEmailDocuments` resolver, which overrides the
-          // OCR-derived remarks with an email identifier. (There it is the email
-          // description; the v2 ingest payload carries only the message id.) All
-          // other OCR fields — amount, currency, date, serial — are persisted as-is.
-          params.remarks = [params.remarks, `email-ingestion: ${messageId}`]
-            .filter(Boolean)
-            .join('; ');
-          return params;
-        }),
-      );
-    } catch (err) {
+            businesses,
+            owner,
+          }),
+        );
+        return {
+          params,
+          upload: { publicId: upload.publicId, resourceType: upload.resourceType },
+        };
+      }),
+    );
+
+    const prepared = settled.flatMap(result =>
+      result.status === 'fulfilled' ? [result.value] : [],
+    );
+    const failure = settled.find(result => result.status === 'rejected');
+    if (failure) {
+      await this.cloudinaryProvider.discardUploads(prepared.map(entry => entry.upload));
       throw new DocumentPreparationError('Failed to prepare email documents for ingest', {
-        cause: err,
+        cause: failure.reason,
       });
     }
+
+    return {
+      documents: prepared.map(entry => entry.params),
+      uploads: prepared.map(entry => entry.upload),
+    };
+  }
+
+  /**
+   * Build the document of one uploaded and OCR'd file: its sides, counterparty
+   * and VAT fallback, as the legacy `getDocumentFromFile` path does.
+   */
+  private async buildPreparedDocument(
+    injector: Injector,
+    args: {
+      upload: { fileUrl: string; imageUrl: string };
+      ocrData: OcrData;
+      tenantId: string;
+      businessId: string | null;
+      messageId: string;
+      fileHash: number;
+      businesses: BusinessMatchData[];
+      owner: OwnerMatchInfo | undefined;
+    },
+  ): Promise<PreparedDocument> {
+    const { upload, ocrData, tenantId, businessId, messageId, fileHash, businesses, owner } = args;
+    // The business recognized at control time from the sender address is the
+    // counterparty. It stays authoritative: resolveOwnerSideFromUuids fills
+    // `counterpartyId` only when unset (`??=`), so the OCR name/VAT match acts
+    // as the fallback for mail that arrives via an aggregator/forwarder whose
+    // address is not keyed in any business's `suggestion_data.emails`. The OCR
+    // match is still consulted for `isOwnerIssuer`, which orients the sides.
+    if (businessId) {
+      ocrData.counterpartyId = businessId;
+    }
+    resolveOwnerSideFromUuids(ocrData, tenantId);
+    if (businessId) {
+      const ocrCounterparty = [ocrData.suggestedIssuer, ocrData.suggestedRecipient].find(
+        id => id != null && id !== tenantId,
+      );
+      if (ocrCounterparty && ocrCounterparty !== businessId) {
+        console.warn(
+          `email ingest: counterparty disagreement (messageId: ${messageId}): grant business ${businessId} kept over OCR match ${ocrCounterparty}`,
+        );
+      }
+    }
+    const params = await getDocumentFromUrlsAndOcrData(
+      injector,
+      upload.fileUrl,
+      upload.imageUrl,
+      ocrData,
+      tenantId,
+      null,
+      fileHash,
+      // Pre-resolved above (raw pool, tenant RLS) so the fallback never calls
+      // the auth-coupled providers in this control-plane context. The
+      // counterparty country is taken off the loaded businesses list against
+      // the *final* counterparty — which may have come from the OCR match, not
+      // just the grant.
+      {
+        counterpartyCountry:
+          businesses.find(b => b.id === ocrData.counterpartyId)?.locality ?? null,
+        adminLocality: owner?.locality ?? null,
+      },
+    );
+    // Mirror the legacy `insertEmailDocuments` resolver, which overrides the
+    // OCR-derived remarks with an email identifier. (There it is the email
+    // description; the v2 ingest payload carries only the message id.) All
+    // other OCR fields — amount, currency, date, serial — are persisted as-is.
+    params.remarks = [params.remarks, `email-ingestion: ${messageId}`].filter(Boolean).join('; ');
+    return params;
   }
 
   /**
