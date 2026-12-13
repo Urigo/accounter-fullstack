@@ -202,6 +202,19 @@ Checkboxes, each with a free-text description of the asset / product / product g
 
 Includes partially owned assets, a right of use, and assets whose registration has started.
 
+**In Accounter.** Each benefited asset is a row of `benefited_intangible_assets` (tax-incentives
+module, edited in the business's tax incentives section): its kind picks the box, the description is
+the box's text, and `from_year` / `to_year` say in which tax years it is the enterprise's benefited
+asset. Part C ticks the boxes of the assets active in the tax year and lists their descriptions (the
+assets of one `product_group`, the regulation 5 election, share one entry). The eight cells
+(`C.f18.<box>` and `C.f18.<box>.description`, boxes `patent`, `software`, `plantBreedersRight`,
+`otherKnowhow`) can all be overridden. A company with no technological regime has no Part C cells
+and no Part C issue. With more than one active asset that are not all under one product group, the
+form needs a per-asset annex, which is not produced yet (`973.partC.multipleAssets`). The same table
+carries Part D's inputs: the development start date and the opening balance of R&D
+(`opening_qualifying_rd`, `opening_total_rd`, covering R&D up to and including
+`opening_as_of_year`).
+
 ### Part D (חלק ד) — R&D expenses of the enterprise and the nexus ratio (19)
 
 Must be computed **per benefited intangible asset**, from the date its development started
@@ -369,6 +382,8 @@ and the nexus ratio to come) with its calculators.
 | `973.partF.defaultAssumesAllPreferred`      | INFO     | F    | The default split puts all taxable income outside sort code 991 in row 36 as preferred income; finance income, rent and capital gains belong in row 38 (footnote 38) and need an override.                                                                                                                                                                                    |
 | `973.partF.reconciliationSkipped`           | INFO     | F    | The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.                                                                                                                                                  |
 | `973.partF.totalMismatch`                   | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                                                                                                                                                                                                        |
+| `973.partC.noAsset`                         | WARNING  | C    | A technological enterprise (PTE or SPTE) has no benefited intangible asset active in the tax year: no box of Part C is ticked and Part D has no asset to measure.                                                                                                                                                                                                             |
+| `973.partC.multipleAssets`                  | WARNING  | C    | More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.                                                                                                                                                                         |
 
 The report builder (`report-973/helpers/report-973-input.helper.ts`) adds four rules about a source
 it could not read. They are not in `RULES`, because they say nothing about the form's contents:

@@ -115,8 +115,8 @@ export interface Form973Applicability {
  * - PTE / SPTE: A to F, every Part F row.
  *
  * A company holding both kinds files the union. Stage 1 computes A, E, F rows 36 and 38 and takes
- * the declaration as typed; B, C, D and rows 35 and 37 are `NOT_YET_COMPUTED` for a technological
- * enterprise.
+ * the declaration as typed; B, D and rows 35 and 37 are `NOT_YET_COMPUTED` for a technological
+ * enterprise. Part C (the benefited intangible asset) is `AVAILABLE` for one.
  */
 export function applicableParts(families: readonly Form973RegimeFamily[]): Form973Applicability {
   const technology = hasTechnologyRegime(families);
@@ -126,7 +126,7 @@ export function applicableParts(families: readonly Form973RegimeFamily[]): Form9
     parts: {
       A: 'AVAILABLE',
       B: stage2,
-      C: stage2,
+      C: technology ? 'AVAILABLE' : 'NOT_APPLICABLE',
       D: stage2,
       E: 'AVAILABLE',
       F: 'AVAILABLE',

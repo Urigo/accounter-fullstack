@@ -124,6 +124,24 @@ const REPORT_QUERY = /* GraphQL */ `
       partA {
         ${CELL}
       }
+      partC {
+        cells {
+          ${CELL}
+        }
+        activeAssets {
+          id
+          ownerId
+          kind
+          description
+          developmentStartDate
+          fromYear
+          toYear
+          productGroup
+          openingQualifyingRd
+          openingTotalRd
+          openingAsOfYear
+        }
+      }
       partE {
         cells {
           ${CELL}
@@ -191,6 +209,14 @@ const INSERT_REGIME = /* GraphQL */ `
   }
 `;
 
+const INSERT_ASSET = /* GraphQL */ `
+  mutation Report973IntegrationAsset($ownerId: UUID, $input: BenefitedIntangibleAssetInput!) {
+    insertBenefitedIntangibleAsset(ownerId: $ownerId, input: $input) {
+      id
+    }
+  }
+`;
+
 const UPDATE_PROFILE = /* GraphQL */ `
   mutation Report973IntegrationProfile($year: Int!, $input: Report973ProfileInput!) {
     updateReport973Profile(year: $year, input: $input) {
@@ -225,6 +251,22 @@ type Report973 = {
   partFRows: { row: number; status: string; formColumns: string[]; allowedColumns: string[] }[];
   header: Record<string, string | null>;
   partA: Cell[];
+  partC: {
+    cells: Cell[];
+    activeAssets: {
+      id: string;
+      ownerId: string;
+      kind: string;
+      description: string;
+      developmentStartDate: string;
+      fromYear: number;
+      toYear: number | null;
+      productGroup: string | null;
+      openingQualifyingRd: number;
+      openingTotalRd: number;
+      openingAsOfYear: number | null;
+    }[];
+  };
   partE: {
     cells: Cell[];
     rows: {
@@ -340,7 +382,11 @@ async function createBusiness(
 
 async function removeProfileAndRegimes() {
   await withOwnerClient(async client => {
-    for (const table of ['tax_incentive_regimes', 'report_973_profiles']) {
+    for (const table of [
+      'benefited_intangible_assets',
+      'tax_incentive_regimes',
+      'report_973_profiles',
+    ]) {
       await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = ANY($1)`, [
         [OWNER_ID, OTHER_OWNER_ID],
       ]);
@@ -553,6 +599,31 @@ const preferredInArea = (developmentArea: 'AREA_A' | 'OTHER') => ({
 const insertRegime = (input: Record<string, unknown>) =>
   execute(INSERT_REGIME, { ownerId: OWNER_ID, input });
 
+const technologyRegime = {
+  regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+  isIndustrial: false,
+  developmentArea: 'OTHER',
+  fromYear: 2020,
+  toYear: null,
+  electionYear: null,
+  form908FiledOn: null,
+};
+
+const softwareAsset = {
+  kind: 'SOFTWARE',
+  description: 'Example platform',
+  developmentStartDate: '2019-06-01',
+  fromYear: 2021,
+  toYear: null,
+  productGroup: null,
+  openingQualifyingRd: 800_000,
+  openingTotalRd: 1_000_000,
+  openingAsOfYear: 2020,
+};
+
+const insertAsset = (input: Record<string, unknown>) =>
+  execute(INSERT_ASSET, { ownerId: OWNER_ID, input });
+
 const updateProfile = (input: Record<string, unknown>, year = YEAR) =>
   execute(UPDATE_PROFILE, { year, input });
 
@@ -733,6 +804,88 @@ describe('report 973', () => {
       source: 'INPUT',
     });
     expect(cell(result.declaration, 'DECLARATION.date')?.textValue).toBe('31/03/2024');
+  });
+
+  describe('Part C', () => {
+    it('ticks the box of the active asset of a technological enterprise', async () => {
+      await insertRegime(technologyRegime);
+      await insertAsset(softwareAsset);
+      // an asset that ended before the year is not part of it
+      await insertAsset({ ...softwareAsset, kind: 'PATENT', fromYear: 2018, toYear: 2021 });
+      const result = await report();
+
+      expect(result.applicableParts.find(found => found.part === 'C')?.status).toBe('AVAILABLE');
+      expect(cell(result.partC.cells, 'C.f18.software')).toMatchObject({
+        part: 'C',
+        kind: 'CHECKBOX',
+        textValue: '☑',
+        source: 'COMPUTED',
+      });
+      expect(cell(result.partC.cells, 'C.f18.software.description')).toMatchObject({
+        kind: 'TEXT',
+        textValue: 'Example platform',
+      });
+      expect(cell(result.partC.cells, 'C.f18.patent')).toMatchObject({ textValue: '☐' });
+      expect(result.partC.activeAssets).toEqual([
+        {
+          id: expect.any(String),
+          ownerId: OWNER_ID,
+          kind: 'SOFTWARE',
+          description: 'Example platform',
+          developmentStartDate: '2019-06-01',
+          fromYear: 2021,
+          toYear: null,
+          productGroup: null,
+          openingQualifyingRd: 800_000,
+          openingTotalRd: 1_000_000,
+          openingAsOfYear: 2020,
+        },
+      ]);
+      expect(issue(result, '973.partC.noAsset')).toBeUndefined();
+      expect(issue(result, '973.partC.multipleAssets')).toBeUndefined();
+    });
+
+    it('warns of a technological enterprise with no asset, and of several ungrouped ones', async () => {
+      await insertRegime(technologyRegime);
+      const none = await report();
+      expect(issue(none, '973.partC.noAsset')).toMatchObject({ severity: 'WARNING', part: 'C' });
+      expect(none.partC.activeAssets).toEqual([]);
+
+      await insertAsset(softwareAsset);
+      await insertAsset({ ...softwareAsset, kind: 'OTHER_KNOWHOW', description: 'Know-how' });
+      const several = await report();
+      expect(issue(several, '973.partC.noAsset')).toBeUndefined();
+      expect(issue(several, '973.partC.multipleAssets')).toMatchObject({
+        severity: 'WARNING',
+        part: 'C',
+      });
+      expect(several.partC.activeAssets).toHaveLength(2);
+    });
+
+    it('is crossed out for a preferred enterprise: no cells, no assets, no issue', async () => {
+      await insertRegime(preferredInArea('AREA_A'));
+      await insertAsset(softwareAsset);
+      const result = await report();
+      expect(result.applicableParts.find(found => found.part === 'C')?.status).toBe(
+        'NOT_APPLICABLE',
+      );
+      expect(result.partC).toEqual({ cells: [], activeAssets: [] });
+      expect(result.issues.filter(found => found.ruleId.startsWith('973.partC.'))).toEqual([]);
+    });
+
+    it('takes an override of a Part C cell from the profile', async () => {
+      await insertRegime(technologyRegime);
+      await insertAsset(softwareAsset);
+      await updateProfile({
+        cellOverrides: [{ cellId: 'C.f18.software.description', textValue: 'Edited text' }],
+      });
+      const result = await report();
+      expect(cell(result.partC.cells, 'C.f18.software.description')).toMatchObject({
+        textValue: 'Edited text',
+        source: 'OVERRIDE',
+        computedTextValue: 'Example platform',
+      });
+    });
   });
 
   it('puts the income in the other-area column outside Area A', async () => {

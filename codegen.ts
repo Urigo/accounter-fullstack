@@ -87,6 +87,8 @@ const config: CodegenConfig = {
           BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
           BankTransferOrder:
             '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
+          BenefitedIntangibleAsset:
+            '../modules/tax-incentives/types.js#BenefitedIntangibleAssetProto',
           BusinessDetailsFilledFromTransferOrder:
             '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
           BusinessDetailsOverrideProposed:

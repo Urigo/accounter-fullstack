@@ -3,10 +3,16 @@ import type {
   Report973,
   Report973Cell,
   Report973PartBColumn,
+  Report973PartC,
   Report973PartFColumn,
   Report973PartStatus,
   Report973RegimeCode,
 } from '../../../__generated__/types.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
+import type {
+  BenefitedIntangibleAssetKind,
+  BenefitedIntangibleAssetProto,
+} from '../../tax-incentives/types.js';
 import {
   ELIGIBILITY_TEST_IDS,
   FORM_973_PARTS,
@@ -36,8 +42,15 @@ import {
 } from '../domain/index.js';
 import type { Report973Result } from './report-973-input.helper.js';
 
-/** The GraphQL report without its `owner`, which the resolver loads. */
-export type Report973Parent = Omit<Report973, 'owner'>;
+/**
+ * The GraphQL report without its `owner`, which the resolver loads. Part C's assets are the
+ * module's own proto (codegen maps `BenefitedIntangibleAsset` to it).
+ */
+export type Report973Parent = Omit<Report973, 'owner' | 'partC'> & {
+  partC: Omit<Report973PartC, 'activeAssets'> & {
+    activeAssets: readonly BenefitedIntangibleAssetProto[];
+  };
+};
 
 function textOf(value: number | string | null): string | null {
   return value === null ? null : String(value);
@@ -256,6 +269,17 @@ export function mapReport973Result(
             ...form.partE![row],
           }))
         : [],
+    },
+    partC: {
+      id: `${id}:part-c`,
+      cells: cells(form.parts.C),
+      activeAssets: form.activeAssets.map((asset): BenefitedIntangibleAssetProto => ({
+        ...asset,
+        ownerId,
+        // the domain keeps its own plain-string vocabulary; the values are the loader's
+        kind: asset.kind as BenefitedIntangibleAssetKind,
+        developmentStartDate: asset.developmentStartDate as TimelessDateString,
+      })),
     },
     partF: {
       id: `${id}:part-f`,

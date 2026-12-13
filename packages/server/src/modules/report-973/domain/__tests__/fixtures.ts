@@ -1,9 +1,11 @@
 import {
   regimeFamilyOf,
+  type BenefitedIntangibleAsset,
   type Form973RegimeFamily,
   type PartAInput,
   type PartBInput,
   type PartBYearFigures,
+  type PartCInput,
   type PartEInput,
   type PartFInput,
 } from '../index.js';
@@ -111,6 +113,25 @@ export function partBInput(overrides: Partial<PartBInput> = {}): PartBInput {
   };
 }
 
+/** A software asset benefited since 2022, with no product group and no opening balance. */
+export function benefitedAsset(
+  overrides: Partial<BenefitedIntangibleAsset> = {},
+): BenefitedIntangibleAsset {
+  return {
+    id: 'asset-1',
+    kind: 'SOFTWARE',
+    description: 'מערכת דוגמה לניהול מלאי',
+    developmentStartDate: '2019-06-01',
+    fromYear: 2022,
+    toYear: null,
+    productGroup: null,
+    openingQualifyingRd: 0,
+    openingTotalRd: 0,
+    openingAsOfYear: null,
+    ...overrides,
+  };
+}
+
 /**
  * A technological enterprise that passes the R&D test (10% of a flat NIS 12M revenue) and nothing
  * else: no growth, 10% R&D employees, no venture capital, no approval.
@@ -125,4 +146,14 @@ export function flatPartBInput(overrides: Partial<PartBInput> = {}): PartBInput 
     rdEmployees: 6,
     ...overrides,
   });
+}
+
+/** Part C for a preferred technological enterprise in 2024 with one active software asset. */
+export function partCInput(overrides: Partial<PartCInput> = {}): PartCInput {
+  return {
+    taxYear: 2024,
+    regimes: [PTE],
+    assets: [benefitedAsset()],
+    ...overrides,
+  };
 }

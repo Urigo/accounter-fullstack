@@ -6,7 +6,18 @@ import {
   type Form973Input,
   type Form973RegimeFamily,
 } from '../index.js';
-import { flatPartBInput, partAInput, partBInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
+import {
+  benefitedAsset,
+  flatPartBInput,
+  partAInput,
+  partBInput,
+  partEInput,
+  partFInput,
+  PFE,
+  PTE,
+  SPFE,
+  SPTE,
+} from './fixtures.js';
 
 /** A preferred enterprise outside Area A in 2024, built from the part fixtures. */
 function input(overrides: Partial<Form973Input> = {}): Form973Input {
@@ -20,6 +31,8 @@ function input(overrides: Partial<Form973Input> = {}): Form973Input {
     partA,
     partE: partEInput().rows,
     partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates },
+    // one active asset, so a technological enterprise raises no Part C issue
+    partC: { assets: [benefitedAsset()] },
     declaration: { signerName: 'דנה דוגמה', signerRole: 'מנהלת כספים', signedOn: '2025-07-01' },
     ...overrides,
   };
@@ -333,6 +346,7 @@ describe('buildForm973 with Part B', () => {
     expect(form.cells).toEqual([
       ...form.parts.A,
       ...form.parts.B,
+      ...form.parts.C,
       ...form.parts.E,
       ...form.parts.F,
       ...form.parts.DECLARATION,

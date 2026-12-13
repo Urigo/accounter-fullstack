@@ -2,6 +2,7 @@ import {
   buildForm973,
   buildPartA,
   buildPartB,
+  buildPartC,
   buildPartE,
   buildPartF,
   FORM_LAYOUT_2021_10,
@@ -16,15 +17,18 @@ import {
   type Form973RegimeFamily,
   type PartAInput,
   type PartBInput,
+  type PartCInput,
   type PartFAmounts,
   type PartFInput,
   type RuleId,
 } from '../index.js';
 import {
+  benefitedAsset,
   flatPartBInput,
   partAInput,
   partBInput,
   partBYears,
+  partCInput,
   partEInput,
   partFInput,
   PFE,
@@ -61,6 +65,7 @@ const formIssues = (overrides: Partial<Form973Input>) => {
     ...overrides,
   }).issues;
 };
+const partC = (overrides: Partial<PartCInput>) => buildPartC(partCInput(overrides)).issues;
 const partE = (rows: Parameters<typeof partEInput>[0]) => buildPartE(partEInput(rows)).issues;
 const partF = (overrides: Partial<PartFInput>) => buildPartF(partFInput(overrides)).issues;
 const validateF = (
@@ -349,5 +354,20 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
         taxableIncomeAmount: 1_000_000,
         specialTaxableIncomeAmount: 100_000,
       }).issues,
+  },
+  '973.partC.noAsset': {
+    pass: () => partC({ assets: [benefitedAsset()] }),
+    fail: () => partC({ assets: [] }),
+  },
+  '973.partC.multipleAssets': {
+    pass: () =>
+      partC({
+        assets: [
+          benefitedAsset({ id: 'asset-1', productGroup: 'Group A' }),
+          benefitedAsset({ id: 'asset-2', productGroup: 'Group A' }),
+        ],
+      }),
+    fail: () =>
+      partC({ assets: [benefitedAsset({ id: 'asset-1' }), benefitedAsset({ id: 'asset-2' })] }),
   },
 };

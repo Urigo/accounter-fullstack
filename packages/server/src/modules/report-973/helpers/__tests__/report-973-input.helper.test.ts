@@ -77,6 +77,7 @@ const data = ({ regimes = [regime()], ...over }: DataOverrides = {}): Report973D
   books: { status: 'LOADED', taxableIncomeAmount: 1_000_000, specialTaxableIncomeAmount: 50_000 },
   partBBooks: { status: 'NOT_NEEDED' },
   competitiveness: { status: 'LOADED', met: true },
+  assets: [],
   ...over,
 });
 
@@ -1247,6 +1248,44 @@ describe('assembleReport973', () => {
     expect(cell(result, 'A.f5.direct')?.value).toBe('☐');
   });
 
+  it('builds Part C from the assets active in the year for a technological enterprise', () => {
+    const asset = {
+      id: 'asset-1',
+      kind: 'SOFTWARE' as const,
+      description: 'Example platform',
+      developmentStartDate: '2019-06-01',
+      fromYear: 2022,
+      toYear: null,
+      productGroup: null,
+      openingQualifyingRd: 0,
+      openingTotalRd: 0,
+      openingAsOfYear: null,
+    };
+    const technology = [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })];
+    const result = assembleReport973(
+      data({
+        regimes: technology,
+        competitiveness: { status: 'NOT_NEEDED' },
+        assets: [asset, { ...asset, id: 'asset-2', fromYear: 2018, toYear: 2020 }],
+      }),
+    );
+    expect(cell(result, 'C.f18.software')?.value).toBe('☑');
+    expect(cell(result, 'C.f18.software.description')?.value).toBe('Example platform');
+    expect(result.form.activeAssets.map(found => found.id)).toEqual(['asset-1']);
+    expect(ruleIds(result).filter(id => id.startsWith('973.partC.'))).toEqual([]);
+
+    const none = assembleReport973(
+      data({ regimes: technology, competitiveness: { status: 'NOT_NEEDED' } }),
+    );
+    expect(ruleIds(none)).toContain('973.partC.noAsset');
+  });
+
+  it('gives a preferred enterprise no Part C cells and no Part C issue', () => {
+    const result = assembleReport973(data());
+    expect(result.form.parts.C).toEqual([]);
+    expect(ruleIds(result).filter(id => id.startsWith('973.partC.'))).toEqual([]);
+  });
+
   it('is not required without a form 973 regime, but still builds the form', () => {
     const result = assembleReport973(
       data({ regimes: [regime({ regime: 'APPROVED_ENTERPRISE' })] }),
@@ -1532,6 +1571,63 @@ describe('mapReport973Result', () => {
     expect(report.booksStatus).toBe('LOADED');
     expect(report.applicableParts.find(found => found.part === 'B')?.status).toBe('NOT_APPLICABLE');
     expect(report.partFRows.find(found => found.row === 36)?.status).toBe('AVAILABLE');
+  });
+
+  it('maps Part C: its cells and the active assets, with the owner', () => {
+    const technology = mapReport973Result(
+      assembleReport973(
+        data({
+          regimes: [regime({ regime: 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE' })],
+          competitiveness: { status: 'NOT_NEEDED' },
+          assets: [
+            {
+              id: 'asset-1',
+              kind: 'PATENT',
+              description: 'Example patent',
+              developmentStartDate: '2019-06-01',
+              fromYear: 2022,
+              toYear: null,
+              productGroup: 'Platform',
+              openingQualifyingRd: 100,
+              openingTotalRd: 150,
+              openingAsOfYear: 2021,
+            },
+          ],
+        }),
+      ),
+      { ownerId: OWNER, year: YEAR },
+    );
+    expect(technology.partC.id).toBe(`form-973:${OWNER}:${YEAR}:part-c`);
+    expect(technology.partC.cells.map(found => found.cellId)).toHaveLength(8);
+    expect(technology.partC.cells.find(found => found.cellId === 'C.f18.patent')).toMatchObject({
+      part: 'C',
+      kind: 'CHECKBOX',
+      footnote: 18,
+      textValue: '☑',
+      source: 'COMPUTED',
+    });
+    expect(
+      technology.partC.cells.find(found => found.cellId === 'C.f18.patent.description'),
+    ).toMatchObject({ kind: 'TEXT', textValue: 'Platform: Example patent' });
+    expect(technology.partC.activeAssets).toEqual([
+      expect.objectContaining({
+        id: 'asset-1',
+        ownerId: OWNER,
+        kind: 'PATENT',
+        developmentStartDate: '2019-06-01',
+        productGroup: 'Platform',
+        openingQualifyingRd: 100,
+        openingTotalRd: 150,
+        openingAsOfYear: 2021,
+      }),
+    ]);
+    expect(technology.applicableParts.find(found => found.part === 'C')?.status).toBe('AVAILABLE');
+
+    const preferred = mapped();
+    expect(preferred.partC).toMatchObject({ cells: [], activeAssets: [] });
+    expect(preferred.applicableParts.find(found => found.part === 'C')?.status).toBe(
+      'NOT_APPLICABLE',
+    );
   });
 
   it('keys an issue by its rule, its path and its place among the same ones', () => {

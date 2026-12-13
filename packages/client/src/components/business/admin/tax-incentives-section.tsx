@@ -55,6 +55,7 @@ import { useInsertTaxIncentiveRegime } from '@/hooks/use-insert-tax-incentive-re
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
 import { useUpdateTaxIncentiveRegime } from '@/hooks/use-update-tax-incentive-regime.js';
 import { UserContext } from '@/providers/index.js';
+import { BenefitedIntangibleAssetsCard } from './benefited-intangible-assets-section.js';
 import {
   APPROVAL_AUTHORITY_OPTIONS,
   APPROVAL_STATUS_OPTIONS,
@@ -116,7 +117,8 @@ type CardProps = Props & {
  * regime it holds in which years. Form 1214, form 901a and form 973 derive their defaults from these
  * rows.
  * Shown only on the admin page of the single business in the active scope, and only to the roles
- * the server allows.
+ * the server allows. The business's benefited intangible assets (form 973 Parts C and D) sit in a
+ * card of their own below it, under the same conditions.
  */
 export function TaxIncentivesSection({ adminBusinessId }: Props): ReactElement | null {
   const { userContext } = useContext(UserContext);
@@ -133,10 +135,13 @@ export function TaxIncentivesSection({ adminBusinessId }: Props): ReactElement |
   }
 
   return (
-    <TaxIncentivesCard
-      adminBusinessId={adminBusinessId}
-      canEditBusiness={role === 'business_owner'}
-    />
+    <>
+      <TaxIncentivesCard
+        adminBusinessId={adminBusinessId}
+        canEditBusiness={role === 'business_owner'}
+      />
+      <BenefitedIntangibleAssetsCard adminBusinessId={adminBusinessId} />
+    </>
   );
 }
 

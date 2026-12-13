@@ -1,0 +1,40 @@
+import {
+  InsertBenefitedIntangibleAssetDocument,
+  type InsertBenefitedIntangibleAssetMutation,
+  type InsertBenefitedIntangibleAssetMutationVariables,
+} from '../gql/graphql.js';
+import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { useApiMutation } from './use-api-mutation.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation InsertBenefitedIntangibleAsset($ownerId: UUID, $input: BenefitedIntangibleAssetInput!) {
+    insertBenefitedIntangibleAsset(ownerId: $ownerId, input: $input) {
+      id
+    }
+  }
+`;
+
+type UseInsertBenefitedIntangibleAsset = {
+  fetching: boolean;
+  insertBenefitedIntangibleAsset: (
+    variables: InsertBenefitedIntangibleAssetMutationVariables,
+  ) => Promise<InsertBenefitedIntangibleAssetMutation['insertBenefitedIntangibleAsset'] | void>;
+};
+
+export const useInsertBenefitedIntangibleAsset = (): UseInsertBenefitedIntangibleAsset => {
+  const { fetching, execute } = useApiMutation({
+    document: InsertBenefitedIntangibleAssetDocument,
+    notificationId: 'insertBenefitedIntangibleAsset',
+    loadingMessage: 'Adding intangible asset',
+    errorMessage: 'Error adding the intangible asset',
+    errorDescription: error =>
+      error instanceof Error ? error.message : 'Error adding the intangible asset',
+    // a repeat with identical variables would add the same asset twice
+    dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
+    select: data => data.insertBenefitedIntangibleAsset,
+    successToast: { description: 'Intangible asset was added' },
+  });
+
+  return { fetching, insertBenefitedIntangibleAsset: execute };
+};

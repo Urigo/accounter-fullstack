@@ -279,6 +279,10 @@ and below), and on `main` once the stack is merged.
 11. `profitLossByYears`; domain Part B and eligibility.
 12. `businesses_admin.vc_investment_year` and `employees.rnd_employee`; Part B in the query.
 13. `benefited_intangible_assets` in `tax-incentives` (table, GraphQL, editor); Part C.
+    - Table with `kind`, `description`, `development_start_date`, `from_year` / `to_year`,
+      `product_group`, and the Part D opening balance (`opening_qualifying_rd`, `opening_total_rd`,
+      `opening_as_of_year`); `AdminBusiness.benefitedIntangibleAssets` and the insert / update /
+      delete mutations (`@agent`, delete destructive); `Report973.partC` (cells and active assets).
 14. R&D classification extraction (behaviour preserved); `businesses.related_party_relation` and R&D
     role; Part D for one asset; nexus.
 15. Part F rows 35 and 37; client tabs for Parts B–D and the R&D classification table.
