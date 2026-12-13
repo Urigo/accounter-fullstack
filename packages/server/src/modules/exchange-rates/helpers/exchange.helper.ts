@@ -3,8 +3,10 @@ import { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { NoOptionalField, TimelessDateString } from '../../../shared/types/index.js';
 import type { IGetTransactionsByIdsResult } from '../../transactions/types.js';
-import { FiatExchangeProvider } from '../providers/fiat-exchange.provider.js';
-import type { IGetExchangeRatesByDatesResult } from '../types.js';
+import {
+  FiatExchangeProvider,
+  type FiatExchangeRates,
+} from '../providers/fiat-exchange.provider.js';
 
 type ValidatedTransaction = NoOptionalField<IGetTransactionsByIdsResult, 'debit_date'>;
 
@@ -59,7 +61,11 @@ export class ExchangeRateNotAvailableError extends Error {
   }
 }
 
-/** The stored exchange rates have no column for a currency */
+/**
+ * The stored exchange rates have no rate for a currency. Rates are stored per currency code since
+ * `fiat_exchange_rates`, so `getRateForCurrency` reports a missing rate as
+ * `ExchangeRateNotAvailableError` and no longer throws this; it stays for callers that catch it.
+ */
 export class UnsupportedCurrencyError extends Error {
   constructor(message: string) {
     super(message);
@@ -67,70 +73,36 @@ export class UnsupportedCurrencyError extends Error {
   }
 }
 
+/** ILS per one unit of `currencyCode` in the given rates; 1 for the local currency */
 export function getRateForCurrency(
   currencyCode: Currency,
-  exchangeRates: IGetExchangeRatesByDatesResult,
+  exchangeRates: FiatExchangeRates,
   defaultLocalCurrency: Currency,
 ) {
   if (currencyCode === defaultLocalCurrency) {
     return 1;
   }
-  if (
-    currencyCode &&
-    [
-      Currency.Usd,
-      Currency.Eur,
-      Currency.Gbp,
-      Currency.Cad,
-      Currency.Jpy,
-      Currency.Aud,
-      Currency.Sek,
-    ].includes(currencyCode)
-  ) {
-    const currencyKey = currencyCode.toLowerCase() as
-      'usd' | 'eur' | 'gbp' | 'cad' | 'jpy' | 'aud' | 'sek';
-    const rate = parseFloat(exchangeRates[currencyKey] ?? '');
-    if (Number.isNaN(rate)) {
-      throw new ExchangeRateNotAvailableError(
-        `Exchange rates for date ${exchangeRates.exchange_date}, currency ${currencyCode} not found`,
-      );
-    }
-    return rate;
+  const rate = exchangeRates.rates.get(currencyCode);
+  if (rate == null || Number.isNaN(rate)) {
+    throw new ExchangeRateNotAvailableError(
+      `Exchange rates for date ${exchangeRates.exchange_date}, currency ${currencyCode} not found`,
+    );
   }
-
-  throw new UnsupportedCurrencyError(`New account currency ${currencyCode}`);
-}
-
-export function getClosestRateForDate(
-  date: TimelessDateString,
-  rates: Array<IGetExchangeRatesByDatesResult>,
-) {
-  const sortedRates = rates.sort((a, b) =>
-    (b.exchange_date ?? '').localeCompare(a.exchange_date ?? ''),
-  );
-
-  const exchangeRate = sortedRates.find(rate => rate.exchange_date && rate.exchange_date <= date);
-
-  if (!exchangeRate) {
-    throw new Error(`No exchange rate for date ${date}`);
-  }
-  return exchangeRate;
+  return rate;
 }
 
 export function isCryptoCurrency(currency: Currency) {
   return currency === Currency.Grt || currency === Currency.Usdc || currency === Currency.Eth;
 }
 
+/** ILS per one unit of a fiat currency (`USD`, `CHF`...) on a date, or null when none is stored */
 export async function getFiatExchangeRate(
   injector: Injector,
   timelessDate: TimelessDateString,
-  currency: keyof Omit<IGetExchangeRatesByDatesResult, 'exchange_date'>,
+  currencyCode: string,
 ) {
   const exchangeRates = await injector
     .get(FiatExchangeProvider)
     .getExchangeRatesByDatesLoader.load(timelessDate);
-  if (!exchangeRates?.[currency]) {
-    return null;
-  }
-  return parseFloat(exchangeRates[currency]);
+  return exchangeRates?.rates.get(currencyCode.toUpperCase()) || null;
 }
