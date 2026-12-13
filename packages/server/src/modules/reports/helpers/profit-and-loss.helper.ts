@@ -87,6 +87,17 @@ const MANAGEMENT_AND_GENERAL_SORT_CODES: readonly number[] = [
 const FINANCIAL_SORT_CODES: readonly number[] = [990, 991, 992];
 const OTHER_INCOME_SORT_CODES: readonly number[] = [995];
 
+/**
+ * The sort codes of the operating expense lines of the Profit & Loss report: cost of sales, R&D,
+ * marketing, and management and general. (Not revenue, financial or other income.)
+ */
+export const PROFIT_LOSS_OPERATING_EXPENSE_SORT_CODES: readonly number[] = [
+  ...COST_OF_SALES_SORT_CODES,
+  ...RESEARCH_AND_DEVELOPMENT_SORT_CODES,
+  ...MARKETING_SORT_CODES,
+  ...MANAGEMENT_AND_GENERAL_SORT_CODES,
+];
+
 /** Every sort code that is a line of the Profit & Loss report (the others are balance-sheet accounts). */
 export const PROFIT_LOSS_SORT_CODES: readonly number[] = [
   ...REVENUE_SORT_CODES,

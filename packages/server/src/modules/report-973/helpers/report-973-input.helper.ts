@@ -17,6 +17,7 @@ import {
 } from '../../reports/helpers/company-identity.helper.js';
 import {
   isResearchAndDevelopmentSortCode,
+  PROFIT_LOSS_OPERATING_EXPENSE_SORT_CODES,
   PROFIT_LOSS_SORT_CODES,
   profitLossByYears,
 } from '../../reports/helpers/profit-and-loss.helper.js';
@@ -514,6 +515,11 @@ export function buildPartBInput(
   const books = data.partBBooks.status === 'LOADED' ? data.partBBooks.books : undefined;
   const incorporationDate = data.identity.incorporationDate;
 
+  const firstActivityYear =
+    incorporationDate === undefined ? null : getTimelessDateYear(incorporationDate);
+  const firstSalaryYear =
+    partBYears(year).find(found => weightedHeadcount(rows, found) !== null) ?? null;
+
   const years: Record<number, PartBYearFigures> = {};
   for (const partBYear of partBYears(year)) {
     const figures = books?.years[partBYear] ?? null;
@@ -522,7 +528,13 @@ export function buildPartBInput(
       incorporationDate !== undefined &&
       getTimelessDateYear(incorporationDate) === partBYear &&
       !incorporationDate.endsWith('-01-01');
-    const salaryMonths = headcount === null ? 12 : monthsWithSalaryRecords(rows, partBYear);
+    // fewer than 12 salary months only says "part of a year" for the year the payroll starts in (or
+    // a year up to the first activity year): a year-round company that hired in March is not partial
+    const payrollStartYear =
+      partBYear === firstSalaryYear ||
+      (firstActivityYear !== null && partBYear <= firstActivityYear);
+    const salaryMonths =
+      headcount === null || !payrollStartYear ? 12 : monthsWithSalaryRecords(rows, partBYear);
     const partial = {
       ...(incorporatedMidYear ? { incorporatedOn: incorporationDate } : {}),
       ...(salaryMonths < 12 ? { salaryMonths } : {}),
@@ -555,11 +567,13 @@ export function buildPartBInput(
       const flagged = yearRows.filter(row => row.rnd_employee === true);
       rdEmployees = flagged.length === 0 ? 0 : weightedHeadcount(flagged, year);
       rdEmployeesBasis = 'FLAGGED';
+      // only the rows that add to the headcount: a settlement-only row is no employed month
+      const counted = yearRows.filter(row => (weightedHeadcount([row], year) ?? 0) > 0);
       const stated = new Set(
-        yearRows.filter(row => row.rnd_employee != null).map(row => row.employee_id ?? ''),
+        counted.filter(row => row.rnd_employee != null).map(row => row.employee_id ?? ''),
       );
       const unflagged = new Set(
-        yearRows
+        counted
           .filter(row => row.rnd_employee == null)
           .map(row => row.employee_id ?? '')
           .filter(id => !stated.has(id)),
@@ -588,8 +602,7 @@ export function buildPartBInput(
     ...(rdEmployeesUnflagged === undefined ? {} : { rdEmployeesUnflagged }),
     salaryInRd,
     ...(salaryBasis === undefined ? {} : { salaryBasis }),
-    firstActivityYear:
-      incorporationDate === undefined ? null : getTimelessDateYear(incorporationDate),
+    firstActivityYear,
   };
 }
 
@@ -745,6 +758,14 @@ export interface PartBBooksOptions {
     | 'compensationFundExpensesTaxCategoryId'
     | 'recoveryReserveExpensesTaxCategoryId'
   > | null;
+  /**
+   * The general tax categories of the owner's admin context whose debits in a salary charge are not
+   * salary (exchange-rate and fee lines); `null` when it could not be read.
+   */
+  generalTaxCategories: Pick<
+    AdminContext['general']['taxCategories'],
+    'exchangeRateTaxCategoryId' | 'feeTaxCategoryId' | 'generalFeeTaxCategoryId'
+  > | null;
   /** The salary rows loaded for the report (their `charge_id` and `employee_id` are read). */
   salaryRows: readonly Report973SalaryRow[];
 }
@@ -777,51 +798,70 @@ function firstProfitLossYear(ledger: PartBLedger): number | null {
 }
 
 /**
- * How the gross salary of `year` is booked: the debit lines of the ledger records of the year's
- * salary charges (the rows' `charge_id`) that are not one of the other salary categories (employer
- * contributions, zkufot, reserves) are the gross-salary lines, and each is under an R&D sort code
- * or not (an entity with no sort code is not). A salary charge's ledger credits the workers and
- * funds, so every other debit is an expense. When the charges have no such lines, the salary
- * expense category of the settings stands in (source `SETTING`); `null` when that is not set or has
- * no sort code either. Reclassification charges outside the salary charges are not seen.
+ * How the gross salary of `year` is booked: the ledger records of the year's salary charges (the
+ * rows' `charge_id`) also hold the payments (debits of the workers and funds), fees, exchange-rate
+ * lines and balance cancellations, so only a debit line to a **tax category** with an operating
+ * expense sort code counts, and not the other salary categories (employer contributions, zkufot,
+ * reserves) nor the exchange-rate and fee categories. Each such line is under an R&D sort code or
+ * not. A negative line (a correction) counts as a line of its category. When the charges have no
+ * such lines, the salary expense category of the settings stands in (source `SETTING`); `null` when
+ * that is not set or has no sort code either, and `null` whenever the admin context could not be
+ * read (the other categories cannot be told apart). Reclassification charges outside the salary
+ * charges are not seen.
  */
 function salaryBookingOf(
   ledger: PartBLedger,
   year: number,
   options: PartBBooksOptions,
 ): Report973PartBBooks['salary'] {
+  const { salaries, generalTaxCategories } = options;
+  if (salaries === null || generalTaxCategories === null) {
+    return null;
+  }
   const sortCodeOf = (entityId: string) => ledger.financialEntitiesById.get(entityId)?.sort_code;
   const chargeIds = new Set(
     options.salaryRows
       .filter(row => salaryMonthYear(row.month) === year && row.charge_id)
       .map(row => row.charge_id as string),
   );
-  const { salaries } = options;
   const otherCategories = new Set(
-    salaries === null
-      ? []
-      : [
-          salaries.zkufotExpensesTaxCategoryId,
-          salaries.socialSecurityExpensesTaxCategoryId,
-          salaries.trainingFundExpensesTaxCategoryId,
-          salaries.pensionExpensesTaxCategoryId,
-          salaries.compensationFundExpensesTaxCategoryId,
-          salaries.recoveryReserveExpensesTaxCategoryId,
-        ].filter((id): id is string => id != null),
+    [
+      salaries.zkufotExpensesTaxCategoryId,
+      salaries.socialSecurityExpensesTaxCategoryId,
+      salaries.trainingFundExpensesTaxCategoryId,
+      salaries.pensionExpensesTaxCategoryId,
+      salaries.compensationFundExpensesTaxCategoryId,
+      salaries.recoveryReserveExpensesTaxCategoryId,
+      generalTaxCategories.exchangeRateTaxCategoryId,
+      generalTaxCategories.feeTaxCategoryId,
+      generalTaxCategories.generalFeeTaxCategoryId,
+    ].filter((id): id is string => id != null),
   );
+  const isGrossSalaryLine = (
+    entityId: string | null,
+    amount: string | null,
+  ): entityId is string => {
+    if (!entityId || Number(amount ?? 0) === 0 || otherCategories.has(entityId)) {
+      return false;
+    }
+    const entity = ledger.financialEntitiesById.get(entityId);
+    return (
+      entity?.type === 'tax_category' &&
+      entity.sort_code != null &&
+      PROFIT_LOSS_OPERATING_EXPENSE_SORT_CODES.includes(entity.sort_code)
+    );
+  };
   const lines: boolean[] = [];
   if (chargeIds.size > 0) {
     for (const record of ledger.ledgerRecords) {
       if (!chargeIds.has(record.charge_id)) {
         continue;
       }
-      for (const [entity, amount] of [
-        [record.debit_entity1, record.debit_local_amount1],
-        [record.debit_entity2, record.debit_local_amount2],
-      ] as const) {
-        if (entity && Number(amount ?? 0) !== 0 && !otherCategories.has(entity)) {
-          lines.push(isResearchAndDevelopmentSortCode(sortCodeOf(entity)));
-        }
+      if (isGrossSalaryLine(record.debit_entity1, record.debit_local_amount1)) {
+        lines.push(isResearchAndDevelopmentSortCode(sortCodeOf(record.debit_entity1!)));
+      }
+      if (isGrossSalaryLine(record.debit_entity2, record.debit_local_amount2)) {
+        lines.push(isResearchAndDevelopmentSortCode(sortCodeOf(record.debit_entity2!)));
       }
     }
   }
@@ -832,7 +872,7 @@ function salaryBookingOf(
       source: 'LEDGER',
     };
   }
-  const settingId = salaries?.salaryExpensesTaxCategoryId;
+  const settingId = salaries.salaryExpensesTaxCategoryId;
   const settingSortCode = settingId ? sortCodeOf(settingId) : undefined;
   return settingSortCode == null
     ? null
@@ -1073,6 +1113,7 @@ async function loadPartBBooks(
   return partBBooksOf(ledger, year, {
     initialAccounterYear: context?.initialAccounterYear ?? null,
     salaries: context?.salaries ?? null,
+    generalTaxCategories: context?.general.taxCategories ?? null,
     salaryRows,
   });
 }

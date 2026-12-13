@@ -677,6 +677,18 @@ describe('buildPartBInput', () => {
     expect(input.rdEmployeesUnflagged).toEqual({ workers: 2, names: ['Dana Example'] });
   });
 
+  it('does not report a worker whose only row is a settlement-only payslip', () => {
+    const settlementOnly = workerSalaries(2024, 'w3', null).map(row => ({
+      ...row,
+      base_salary: 0,
+    }));
+    const input = partB({
+      salaryRows: [...workerSalaries(2024, 'w1', true), ...settlementOnly],
+    });
+    expect(input.rdEmployeesBasis).toBe('FLAGGED');
+    expect(input.rdEmployeesUnflagged).toBeUndefined();
+  });
+
   it('reports no unstated workers when every worker states the flag', () => {
     const input = partB({
       salaryRows: [...workerSalaries(2024, 'w1', true), ...workerSalaries(2024, 'w2', false)],
@@ -695,9 +707,29 @@ describe('buildPartBInput', () => {
     });
     expect(input.years[2022]?.partial).toEqual({ incorporatedOn: '2022-06-15', salaryMonths: 7 });
     expect(input.years[2023]?.partial).toBeUndefined();
-    expect(input.years[2024]?.partial).toEqual({ salaryMonths: 11 });
+    // not the year the payroll starts in: a short year there is not "part of a year"
+    expect(input.years[2024]?.partial).toBeUndefined();
     // no salary records at all is a missing year, not a partial one
     expect(input.years[2021]?.partial).toBeUndefined();
+  });
+
+  it('does not mark a year-round company that hired in March after its first payroll year', () => {
+    const input = partB({
+      identity: { incorporationDate: '2015-03-01' },
+      salaryRows: [
+        ...workerSalaries(2022, 'w1', null),
+        ...workerSalaries(2023, 'w1', null),
+        ...workerSalaries(2024, 'w1', null).slice(2),
+      ],
+    });
+    expect(input.years[2022]?.partial).toBeUndefined();
+    expect(input.years[2024]?.partial).toBeUndefined();
+    // but the year the payroll starts in is marked
+    const started = partB({
+      identity: { incorporationDate: '2015-03-01' },
+      salaryRows: workerSalaries(2024, 'w1', null).slice(2),
+    });
+    expect(started.years[2024]?.partial).toEqual({ salaryMonths: 10 });
   });
 
   it('does not mark a company incorporated on 1 January', () => {
@@ -718,16 +750,23 @@ describe('buildPartBInput', () => {
 describe('partBBooksOf', () => {
   const ENTITIES = new Map(
     [
-      ['revenue', 800],
-      ['rd', 930],
-      ['rd2', 925],
-      ['admin', 940],
-      ['salaryRd', 930],
-      ['salaryAdmin', 940],
-      ['pension', 940],
-      ['bank', 100],
-      ['worker', 100],
-    ].map(([id, sortCode]) => [id, { id, sort_code: sortCode, name: `name of ${id}` }]),
+      ['revenue', 800, 'tax_category'],
+      ['rd', 930, 'tax_category'],
+      ['rd2', 925, 'tax_category'],
+      ['admin', 940, 'tax_category'],
+      ['salaryRd', 930, 'tax_category'],
+      ['salaryAdmin', 940, 'tax_category'],
+      ['pension', 940, 'tax_category'],
+      ['fee', 992, 'tax_category'],
+      ['exchange', 990, 'tax_category'],
+      ['bank', 100, 'business'],
+      ['worker', 100, 'business'],
+      // a business that happens to carry an expense sort code is still not a tax category
+      ['supplier', 930, 'business'],
+    ].map(([id, sortCode, type]) => [
+      id,
+      { id, sort_code: sortCode, type, name: `name of ${id}` },
+    ]),
   );
   const record = (
     invoiceDate: string,
@@ -764,9 +803,15 @@ describe('partBBooksOf', () => {
     compensationFundExpensesTaxCategoryId: null,
     recoveryReserveExpensesTaxCategoryId: null,
   };
+  const GENERAL = {
+    exchangeRateTaxCategoryId: 'exchange',
+    feeTaxCategoryId: 'fee',
+    generalFeeTaxCategoryId: 'fee',
+  };
   const options = (over: Partial<Parameters<typeof partBBooksOf>[2]> = {}) => ({
     initialAccounterYear: null,
     salaries: SALARIES,
+    generalTaxCategories: GENERAL,
     salaryRows: [] as Report973SalaryRow[],
     ...over,
   });
@@ -882,9 +927,56 @@ describe('partBBooksOf', () => {
       expect(salary).toEqual({ inRd: 'PARTIAL', source: 'LEDGER' });
     });
 
-    it('does not count an entity with no sort code as R&D', () => {
-      const salary = salaryOf([record('2024-01-31', 'worker', 'unknown', 100, 'c1')], rows('c1'));
-      expect(salary).toEqual({ inRd: 'NONE', source: 'LEDGER' });
+    it('counts only debits to tax categories with an operating expense sort code', () => {
+      // an unknown entity and a business with an R&D sort code are not salary lines: no line at
+      // all, so the setting stands in
+      const salary = salaryOf(
+        [
+          record('2024-01-31', 'bank', 'unknown', 100, 'c1'),
+          record('2024-01-31', 'bank', 'supplier', 100, 'c1'),
+        ],
+        rows('c1'),
+      );
+      expect(salary).toEqual({ inRd: 'NONE', source: 'SETTING' });
+    });
+
+    // one real salary charge: the gross-salary line, the employer contribution, the payments to the
+    // worker and the fund (debits of businesses, credit the bank), a fee and an exchange-rate line
+    const realCharge = (grossCategory: string, chargeId = 'c1') => [
+      record('2024-01-31', 'worker', grossCategory, 100, chargeId),
+      record('2024-01-31', 'worker', 'pension', 10, chargeId),
+      record('2024-01-31', 'bank', 'worker', 70, chargeId),
+      record('2024-01-31', 'bank', 'bank', 10, chargeId),
+      record('2024-01-31', 'bank', 'fee', 1, chargeId),
+      record('2024-01-31', 'bank', 'exchange', 2, chargeId),
+    ];
+
+    it('stays ALL for a realistic charge booked to an R&D category', () => {
+      expect(salaryOf(realCharge('salaryRd'), rows('c1'))).toEqual({
+        inRd: 'ALL',
+        source: 'LEDGER',
+      });
+    });
+
+    it('stays NONE for a realistic charge booked to a G&A category', () => {
+      expect(salaryOf(realCharge('salaryAdmin'), rows('c1'))).toEqual({
+        inRd: 'NONE',
+        source: 'LEDGER',
+      });
+    });
+
+    it('stays ALL when a negative correction hits the same R&D category', () => {
+      const salary = salaryOf(
+        [...realCharge('salaryRd'), record('2024-02-29', 'worker', 'salaryRd', -50, 'c1')],
+        rows('c1'),
+      );
+      expect(salary).toEqual({ inRd: 'ALL', source: 'LEDGER' });
+    });
+
+    it('cannot say when the admin context could not be read', () => {
+      const records = realCharge('salaryRd');
+      expect(salaryOf(records, rows('c1'), { salaries: null })).toBeNull();
+      expect(salaryOf(records, rows('c1'), { generalTaxCategories: null })).toBeNull();
     });
 
     it('reads only the salary charges of the tax year', () => {
