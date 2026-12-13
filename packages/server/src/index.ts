@@ -272,7 +272,7 @@ async function main() {
       cron: `${EXCHANGE_RATES_SYNC_MINUTE_UTC} ${EXCHANGE_RATES_SYNC_HOUR_UTC} * * *`,
       timezone: 'UTC',
     });
-    // Backfills from 2010 on its first run (no BOI rate stored yet) and catches up after downtime
+    // Backfills the whole BOI history on its first run and catches up after downtime
     void runExchangeRatesSync();
   }
 

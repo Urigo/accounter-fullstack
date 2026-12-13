@@ -13,7 +13,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " super-admin only: pull Bank of Israel exchange rates; full re-fetches from 2010 to fill gaps "
+    " super-admin only: pull Bank of Israel exchange rates; full re-fetches the whole history (from 1948) "
     syncExchangeRates(full: Boolean): ExchangeRatesSyncResult! @requiresAuth
   }
 

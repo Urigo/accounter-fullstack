@@ -304,6 +304,9 @@ Rates are stored one row per date and currency in `fiat_exchange_rates` (#5502),
 needs no migration, and a trigger keeps replaced or deleted rates in `fiat_exchange_rate_revisions`.
 `exchange_rates` is a writable compatibility view.
 
+The sync keeps every daily `RER_<CCY>_ILS` series BOI publishes, back to 1948, not only the seven
+currencies `exchange_rates` had columns for.
+
 ## Risks
 
 - **CBS may block non-Israeli or datacenter IPs.** The `X-TS-AJAX-Request` header points to an F5
