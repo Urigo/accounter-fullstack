@@ -450,6 +450,8 @@ export default gql`
     mimeType: String!
     " the file as base64 "
     encodedContent: String!
+    " what the file leaves out or could not cover, e.g. Forms 106/126 omit months with salary records but no finalized payroll run; empty when nothing is missing "
+    warnings: [String!]!
   }
 
   " kind of a reconciliation line "

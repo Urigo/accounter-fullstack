@@ -25,6 +25,7 @@ import type {
   IGetPayrollRunsResult,
   IGetPayslipsByRunIdsQuery,
   IGetPayslipsByRunIdsResult,
+  IGetSalaryMonthsByWorkerIdsQuery,
   IInsertRunFilesQuery,
   IInsertRunPayslipsQuery,
   ISetPayrollRunStatusQuery,
@@ -120,6 +121,14 @@ const getFinalizedPayslipsByWorkerIds = sql<IGetFinalizedPayslipsByWorkerIdsQuer
     AND p.owner_id = $ownerId
     AND r.status = 'FINALIZED'
   ORDER BY p.month DESC;`;
+
+/** The months a worker has salary records in, whoever wrote them: a run, an import or by hand. */
+const getSalaryMonthsByWorkerIds = sql<IGetSalaryMonthsByWorkerIdsQuery>`
+  SELECT DISTINCT s.employee_id, s.month
+  FROM accounter_schema.salaries s
+  WHERE s.employee_id IN $$workerIds
+    AND s.owner_id = $ownerId
+  ORDER BY s.month;`;
 
 const getPayrollRunFilesByRunIds = sql<IGetPayrollRunFilesByRunIdsQuery>`
   SELECT *
@@ -230,6 +239,14 @@ export class PayrollRunsProvider {
     return this.loaderFor<FinalizedPayslipRow[]>(`finalized|${ownerId}`, async workerIds => {
       const rows = await getFinalizedPayslipsByWorkerIds.run({ workerIds, ownerId }, this.db);
       return workerIds.map(id => rows.filter(row => row.employee_id === id));
+    });
+  }
+
+  /** Months in which a worker has salary records (owner-scoped), as `YYYY-MM`. */
+  public salaryMonthsByWorkerLoader(ownerId: string) {
+    return this.loaderFor<string[]>(`salary-months|${ownerId}`, async workerIds => {
+      const rows = await getSalaryMonthsByWorkerIds.run({ workerIds, ownerId }, this.db);
+      return workerIds.map(id => rows.filter(row => row.employee_id === id).map(row => row.month));
     });
   }
 
