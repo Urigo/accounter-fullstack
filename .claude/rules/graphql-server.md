@@ -41,11 +41,13 @@ Each module in `packages/server/src/modules/<name>/` contains:
 
 ## Provider Patterns
 
-- Must have `@Injectable()` decorator (DI fails silently without it).
+- Must have the `@Injectable` decorator (DI fails silently without it), in the per-request form
+  unless the provider holds no per-request state (see "Provider Patterns" in
+  `packages/server/CLAUDE.md`).
 - Inject `TenantAwareDBClient` via constructor. Never query the DB directly from resolvers.
   ```typescript
-  import { Injectable } from 'graphql-modules'
-  @Injectable()
+  import { Injectable, Scope } from 'graphql-modules'
+  @Injectable({ scope: Scope.Operation, global: true })
   export class ExampleProvider {
     constructor(private db: TenantAwareDBClient) {}
   }

@@ -32,7 +32,10 @@ vat
 
 ## Provider Patterns
 
-- Must have `@Injectable()` decorator — DI fails silently without it.
+- Must have the `@Injectable` decorator, or DI fails silently. The default is
+  `@Injectable({ scope: Scope.Operation, global: true })`: one instance per request, so it can hold
+  the request's auth context and DataLoaders. Use `Scope.Singleton` only for a provider with no
+  per-request state, such as a sync job, shared reference data (`countries`) or an external client.
 - Inject TenantAwareDBClient via constructor for DB access.
 - Use DataLoader pattern for N+1 prevention in field resolvers.
 - Resolvers must never query the DB directly — always go through providers.
@@ -48,6 +51,13 @@ vat
 - Always destructure `{ injector }` from context.
 - Access providers via `injector.get(ProviderClass)`.
 - Import resolver types from `__generated__/types`.
+- **Errors keep their code; nothing internal reaches the client.** Wrap an unexpected error in
+  `errorSimplifier(message, error)` (`src/shared/errors.ts`): it logs the cause, passes a
+  `GraphQLError` through with its code, and replaces anything else (a DB error) with your message. A
+  mutation whose failure the client shows returns a `CommonError` member of its result union.
+- **A non-null field that throws nulls its parent**, up to the nearest nullable field, which can
+  blank a whole screen. A field that can fail on its own (a missing rate, an external call) is
+  nullable and returns `null` when its loader returns an `Error`; the client falls back.
 
 ## Multi-step mutations: one transaction
 
@@ -77,6 +87,42 @@ in the provider when the steps belong to one provider. Do it in the resolver
   held until commit.
 - A nested `transaction()` becomes a savepoint, so a provider can open a scope whether or not its
   caller already has one.
+
+## Tenant scope: filter by owner
+
+RLS limits reads to the request's business scope, which can hold several businesses
+(`src/shared/helpers/auth-scope.ts`). A row a provider or loader returns is one the caller may see,
+not necessarily one owned by the business the work is for.
+
+- **Filter tenant reads by owner.** A query that reads one business's data takes the owner and puts
+  it in its `WHERE` (`owner_id = $ownerId`, or `= ANY($ownerIds)` for a batch loader).
+  - If the work is about an existing record, the owner is that record's own `owner_id`. Generating a
+    charge's ledger, for example, uses the charge's owner.
+  - Otherwise it is the request's write target,
+    `(await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId`.
+- **Check ownership before you reference a row.** Postgres runs foreign-key checks without RLS, so
+  an FK accepts any existing id, including another business's. Before you insert a row that points
+  at a charge, document, asset or business id taken from the input, load the target with an owner
+  filter and refuse when it belongs to another business.
+- Shared reference data (exchange rates, price indexes, countries) has no owner. Each provider
+  exempted from `TenantAwareDBClient` in `eslint.config.mjs` says there how it keeps tenants apart.
+
+## Money
+
+Wrong amounts are the costliest bugs here, and they rarely fail loudly. Past reviews found these:
+
+- **One rate per conversion.** Convert an amount at the exchange rate for the date that the entry it
+  pairs with uses. Two outputs built from the same event (the ledger and an asset register, or a
+  deposit's timeline) take the same rate, or they disagree.
+- **Fail, don't guess.** A missing rate, price or setting is an error the user sees. A fallback such
+  as `?? 1` or `?? 0` books a wrong amount that nothing flags.
+- **Round where the total is checked.** Round to agorot (`roundToAgorot` in `amount.ts`) at the
+  level the report or counterpart entry reconciles at: rounded lines leave residue in their sum that
+  cross-checks such as SHAAM's catch. Round a computed amount before storing, comparing or reporting
+  it.
+- **A new required setting breaks the tenants that haven't set it.** If ledger generation starts
+  requiring a tax category or business, every tenant without one stops booking. Keep the previous
+  behaviour when the setting is unset, or fail with an error that names the setting.
 
 ## Auth
 
