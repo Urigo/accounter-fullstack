@@ -197,6 +197,46 @@ month (for example `Pension 10/26`, `Training Fund 10/26`) → check every amoun
 account against the table → המשך → the user signs. The success page has "הצג PDF": the payment
 confirmation (step 7).
 
+### Salaries as a MASAV file (optional)
+
+Instead of editing last month's batch, the salaries can go to the bank as one MASAV credit-transfer
+file (קובץ זיכויים). Use it only when all of these hold; otherwise duplicate the batch as above:
+
+- MASAV, through the bank, has given the business its institution code (8 digits) and its sending
+  institution code (5 digits), and the bank's MASAV file upload is enabled on the business account.
+- A first small upload has shown that the bank accepts the file, Hebrew names included.
+- The employees' bank accounts in the file come from a source the user maintains and has checked.
+  The agent does not type them and does not copy them from the payslips.
+
+Where the file comes from:
+
+- **A. Payroll in Accounter.** Finalizing the run produces a MASAV file among its run files
+  (`payrollRunFiles(month)`, kind `MASAV`): each worker's `netToPay` to the bank account on the
+  worker's record, with the MASAV codes from the payroll employer settings, all entered by the
+  owner. The payment date is the 9th of the next month, or the day the file was made if that has
+  passed. A worker with no bank account on file is left out of the file (the generate dialog lists
+  who), and so is a worker with nothing to pay. The owner can regenerate the files from the month's
+  run screen with another payment date.
+- **B. An outside payroll accountant.** Write a short script around `generateMasavCreditFile` from
+  [`@accounter/masav-generator`](https://github.com/Urigo/accounter-fullstack/tree/main/packages/masav-generator)
+  (its README has an example): one payment per employee with the amount from the approved table in
+  agorot (`Math.round(shekels * 100)`), the payroll month as `periodFrom` and `periodTo`, the
+  employee number as `reference`, and the accounts read from the user's list. A
+  `MasavValidationError` lists every bad field at once; fix the input, not the output, and explain
+  every entry in `warnings` (for example two payments to the same account).
+
+Then, whichever the source:
+
+1. Check the file before anyone uploads it, without printing it: it holds names, ids and accounts.
+   Read only its total record, the line that starts with `5`: positions 22–36 are the total in
+   agorot and 52–58 the number of payments. They must equal the approved salaries total and the
+   number of employees paid. A shortfall means someone was left out: pay them in the regular batch,
+   or have the owner add the account and regenerate.
+2. The user uploads the file in the bank's site. Compare the bank's preview (count, total, debit
+   account) with the table, then the user signs.
+
+The pension funds stay a regular batch.
+
 A business current account at zero is not by itself a problem: many business accounts cover an
 overdraft from a linked deposit automatically. Mention a negative balance; do not move money to
 cover it unless the user asks.
