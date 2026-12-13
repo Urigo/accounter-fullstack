@@ -144,8 +144,10 @@ split.
     stored date, the apply deletes that close, and the scraper says how many it removed. Nothing can
     refuse that in advance yet (see Open items).
   - **Skipped**, which also covers no answer before the timeout and the window closing: nothing
-    changes, and the restatement is offered again on the next scrape. Once the window has closed,
-    the prompt is skipped at once, so the bank session isn't held open for the timeout.
+    changes, and the restatement is offered again on the next scrape. An explicit Skip is silent; no
+    answer gives a warning that the rewrites were NOT applied and will be offered again. Once the
+    window has closed, the prompt is skipped at once, so the bank session isn't held open for the
+    timeout.
 - **What the apply refuses:**
   - a security with no open restatement, so it can't overwrite prices in general;
   - a payload with no `HISTORY` rows, or one starting after the oldest stored `HISTORY` date, so it
@@ -333,8 +335,9 @@ split.
     read, and nothing is uploaded for it. Only an explicit `null`, `''` or `[]` means no holdings,
     since an empty list makes the server zero every holding.
   - **A per-account fetch error is skipped with a warning,** except a closed browser, which still
-    fails the scrape because every later step would fail too. Only the login and the account list
-    still fail it: with no accounts there is nothing to scrape.
+    fails the scrape because every later step would fail too. The price step follows the same rule:
+    a bank error is a warning, a closed browser fails the scrape. Only the login and the account
+    list still fail it: with no accounts there is nothing to scrape.
 - **An account's endpoints are read at the same time (#5568),** each with the rules below: a failed
   or unreadable endpoint is a warning and the others still upload. All of them finish before a
   closed browser fails the scrape, and warnings come out in a fixed order. SWIFT and transfer-order
