@@ -111,6 +111,7 @@ function mockInjector(
       ),
   );
   const getMarketPrice = vi.fn(async () => marketPrice);
+  const getMarketPriceGap = vi.fn(async () => ({ hasPoalimKey: true, firstPriceAfter: null }));
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
@@ -124,7 +125,7 @@ function mockInjector(
     [SecurityBusinessesProvider, { getAllSecurityBusinesses: async () => securities }],
     [ForeignSecuritiesProvider, { getExecutionsBySecurityBusiness: async () => executions }],
     [SecurityPricesProvider, { getPricesByOwnerAndDate }],
-    [SecurityMarketPricesProvider, { getMarketPrice }],
+    [SecurityMarketPricesProvider, { getMarketPrice, getMarketPriceGap }],
     [ExchangeProvider, { getExchangeRates: async () => USD_RATE }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
@@ -201,7 +202,7 @@ describe('generateLedgerRecordsForSecuritiesFairValue', () => {
     expect(result.missingSecurityPrices).toEqual({ year: 2024, count: 1 });
     expect(result.errors).toEqual([
       expect.stringContaining(
-        'no price is set for 2024-12-31, and the bank has no market price for it. Set it on the year-end prices screen',
+        'no price is set for 2024-12-31, and no bank price is stored for it; check the last securities price scrape. Set it on the year-end prices screen',
       ),
     ]);
   });

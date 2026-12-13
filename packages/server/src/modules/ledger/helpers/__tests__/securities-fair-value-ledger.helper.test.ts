@@ -238,13 +238,39 @@ describe('measureSecuritiesFairValue', () => {
       source: 'MARKET',
     });
     expect(usableMarketPrice(input(null), YEAR_END)).toEqual({
-      issue: 'the bank has no market price for it',
+      issue: 'no bank price is stored for it; check the last securities price scrape',
     });
     expect(
       usableMarketPrice(input({ ...usable, splitAdjustmentConfirmed: false }), YEAR_END),
     ).toEqual({ issue: expect.stringContaining('may not reflect a split') });
     expect(usableMarketPrice(input({ ...usable, currency: null }), YEAR_END)).toEqual({
       issue: expect.stringContaining('no known currency'),
+    });
+  });
+
+  it('says why the bank has no price on or before the date', () => {
+    const issue = (marketPriceGap: SecurityFairValueInput['marketPriceGap']) =>
+      usableMarketPrice(
+        security({ securityBusinessId: 'a', marketPrice: null, marketPriceGap }),
+        YEAR_END,
+      );
+
+    expect(issue({ hasBankKey: false, firstPriceAfter: null })).toEqual({
+      issue: 'it is not linked to a Bank Hapoalim security number, so no bank price is read',
+    });
+    expect(
+      issue({ hasBankKey: true, firstPriceAfter: { date: '2025-02-10', source: 'LAST_KNOWN' } }),
+    ).toEqual({
+      issue:
+        'the bank gives only its latest price, from 2025-02-10, and no past prices: it keeps no daily price history of funds and bonds',
+    });
+    expect(
+      issue({ hasBankKey: true, firstPriceAfter: { date: '2025-01-06', source: 'HISTORY' } }),
+    ).toEqual({
+      issue: `the bank's price history of it starts on 2025-01-06, after ${YEAR_END}`,
+    });
+    expect(issue({ hasBankKey: true, firstPriceAfter: null })).toEqual({
+      issue: 'no bank price is stored for it; check the last securities price scrape',
     });
   });
 

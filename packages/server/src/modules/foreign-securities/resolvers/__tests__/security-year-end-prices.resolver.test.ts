@@ -55,6 +55,10 @@ function mockInjector(
     date: string;
     splitAdjustmentConfirmed: boolean;
   } | null = null,
+  marketPriceGap: { hasPoalimKey: boolean; firstPriceAfter: { date: string; source: 'HISTORY' | 'LAST_KNOWN' } | null } = {
+    hasPoalimKey: true,
+    firstPriceAfter: null,
+  },
 ) {
   const securities = [
     securityRow('held', OWNER),
@@ -68,6 +72,7 @@ function mockInjector(
       new Map([['held', { security_business_id: 'held', price: '120', currency: 'USD' }]]),
   );
   const getMarketPrice = vi.fn(async () => marketPrice);
+  const getMarketPriceGap = vi.fn(async () => marketPriceGap);
   const providers = new Map<unknown, unknown>([
     [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) }],
     [
@@ -91,10 +96,10 @@ function mockInjector(
       },
     ],
     [SecurityPricesProvider, { getPricesByOwnerAndDate, setPrices }],
-    [SecurityMarketPricesProvider, { getMarketPrice }],
+    [SecurityMarketPricesProvider, { getMarketPrice, getMarketPriceGap }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
-  return { injector, setPrices, getPricesByOwnerAndDate, getMarketPrice };
+  return { injector, setPrices, getPricesByOwnerAndDate, getMarketPrice, getMarketPriceGap };
 }
 
 type Resolver = (parent: unknown, args: unknown, context: unknown, info: unknown) => unknown;
@@ -119,7 +124,7 @@ describe('securitiesYearEndPrices', () => {
   });
 
   it("offers the bank's market price of a holding with no price set, as the charge would use it", async () => {
-    const { injector, getMarketPrice } = mockInjector({
+    const { injector, getMarketPrice, getMarketPriceGap } = mockInjector({
       closePrice: 11_050,
       currencyDivider: 100,
       splitFactor: 1,
@@ -132,6 +137,7 @@ describe('securitiesYearEndPrices', () => {
 
     // only for the holding with no price set
     expect(getMarketPrice).toHaveBeenCalledTimes(1);
+    expect(getMarketPriceGap).not.toHaveBeenCalled();
     const unpriced = result.holdings.find(holding => holding.input.securityBusinessId === 'unpriced')!;
     const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
     const field = (name: string) => fields[name]!(unpriced, {}, { injector }, {});
@@ -152,9 +158,30 @@ describe('securitiesYearEndPrices', () => {
     const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
     expect(fields.bankPrice!(unpriced, {}, { injector }, {})).toBeNull();
     expect(fields.bankPriceIssue!(unpriced, {}, { injector }, {})).toBe(
-      'the bank has no market price for it',
+      'no bank price is stored for it; check the last securities price scrape',
     );
     expect(fields.fairValue!(unpriced, {}, { injector }, {})).toBeNull();
+  });
+
+  it("says when the bank's only price of a holding comes after the year end", async () => {
+    const { injector, getMarketPriceGap } = mockInjector(null, {
+      hasPoalimKey: true,
+      firstPriceAfter: { date: '2025-03-04', source: 'LAST_KNOWN' },
+    });
+
+    const result = (await query({}, { year: 2024 }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    // only for the holding with neither a price set nor a bank price on the date
+    expect(getMarketPriceGap).toHaveBeenCalledTimes(1);
+    expect(getMarketPriceGap).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'unpriced' }),
+      '2024-12-31',
+    );
+    const unpriced = result.holdings.find(holding => holding.input.securityBusinessId === 'unpriced')!;
+    const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
+    expect(fields.bankPriceIssue!(unpriced, {}, { injector }, {})).toBe(
+      'the bank gives only its latest price, from 2025-03-04, and no past prices: it keeps no daily price history of funds and bonds',
+    );
   });
 
   it('rejects a year that is not one', async () => {

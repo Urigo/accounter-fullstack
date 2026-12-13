@@ -44,7 +44,7 @@ const holding = (
   price: null,
   bankPrice: null,
   bankPriceDate: null,
-  bankPriceIssue: 'the bank has no market price for it',
+  bankPriceIssue: 'no bank price is stored for it; check the last securities price scrape',
   issue: null,
   ...overrides,
 });

@@ -173,6 +173,9 @@ const priceHistoryCacheKey = (key: PriceHistoryKey) =>
 
 const ownedKey = (ownerId: string, securityKey: string) => `${ownerId}|${securityKey}`;
 
+/** An open end for a date range: every stored price after a date */
+const FAR_FUTURE_DATE = '9999-12-31' as TimelessDateString;
+
 function toStoredMarketPrice(row: StoredPriceRow): StoredMarketPrice {
   return {
     id: row.id as string,
@@ -296,6 +299,45 @@ export class SecurityMarketPricesProvider {
     (keys: readonly OwnedSecurityKey[]) => this.batchLatestHistoryWrites(keys),
     { cacheKeyFn: key => ownedKey(key.ownerId, key.securityKey) },
   );
+
+  /**
+   * Why a security business has no market price on or before a date: whether it has a Poalim key
+   * at all, and the earliest price stored after the date (its date and source), if any. Only the
+   * stored rows are read, with no split adjustment: the caller only says what is missing.
+   */
+  public async getMarketPriceGap(
+    securityBusiness: SecurityBusinessRow,
+    date: TimelessDateString,
+  ): Promise<{
+    hasPoalimKey: boolean;
+    firstPriceAfter: { date: TimelessDateString; source: SecurityMarketPriceSource } | null;
+  }> {
+    const keys = await this.getPoalimKeys(securityBusiness);
+    if (keys.length === 0) {
+      return { hasPoalimKey: false, firstPriceAfter: null };
+    }
+    const histories = await this.priceHistoryLoader.loadMany(
+      keys.map(securityKey => ({
+        ownerId: securityBusiness.owner_id,
+        securityKey,
+        from: addDaysToTimelessDate(date, 1),
+        to: FAR_FUTURE_DATE,
+      })),
+    );
+    let firstPriceAfter: { date: TimelessDateString; source: SecurityMarketPriceSource } | null =
+      null;
+    for (const history of histories) {
+      if (history instanceof Error) {
+        throw history;
+      }
+      // oldest first
+      const first = history[0];
+      if (first && (!firstPriceAfter || first.date < firstPriceAfter.date)) {
+        firstPriceAfter = { date: first.date, source: first.source };
+      }
+    }
+    return { hasPoalimKey: true, firstPriceAfter };
+  }
 
   /** The Poalim keys a security business is known by, within its own owner */
   private async getPoalimKeys(securityBusiness: SecurityBusinessRow): Promise<string[]> {

@@ -113,6 +113,19 @@ export type SecurityFairValueInput = {
    * units (split factor and currency divider applied). Read only when no price was entered.
    */
   marketPrice?: SecurityMarketPriceInput | null;
+  /**
+   * When the bank has no price on or before the measurement date: whether the security has a bank
+   * security number at all, and the earliest price stored after the date. Says why there is none.
+   */
+  marketPriceGap?: SecurityMarketPriceGap | null;
+};
+
+/** Why the bank has no price of a security on or before the measurement date */
+export type SecurityMarketPriceGap = {
+  /** False when the security has no Bank Hapoalim security number, so no bank price is read */
+  hasBankKey: boolean;
+  /** The earliest stored price after the date: a later history start, or a latest-only price */
+  firstPriceAfter: { date: TimelessDateString; source: 'HISTORY' | 'LAST_KNOWN' } | null;
 };
 
 /**
@@ -156,7 +169,7 @@ export function usableMarketPrice(
 ): FairValuePrice | { issue: string } {
   const market = input.marketPrice;
   if (!market) {
-    return { issue: 'the bank has no market price for it' };
+    return { issue: missingMarketPriceIssue(input.marketPriceGap, measurementDate) };
   }
   if (differenceInTimelessDays(measurementDate, market.date) > MAX_MARKET_PRICE_AGE_DAYS) {
     return {
@@ -170,6 +183,24 @@ export function usableMarketPrice(
     return { issue: `the bank's ${market.date} price has no known currency` };
   }
   return { price: market.price, currency: market.currency, date: market.date, source: 'MARKET' };
+}
+
+/** Why the bank has no price on or before the measurement date, as far as is known */
+function missingMarketPriceIssue(
+  gap: SecurityMarketPriceGap | null | undefined,
+  measurementDate: TimelessDateString,
+): string {
+  if (gap && !gap.hasBankKey) {
+    return 'it is not linked to a Bank Hapoalim security number, so no bank price is read';
+  }
+  const later = gap?.firstPriceAfter;
+  if (later?.source === 'LAST_KNOWN') {
+    return `the bank gives only its latest price, from ${later.date}, and no past prices: it keeps no daily price history of funds and bonds`;
+  }
+  if (later) {
+    return `the bank's price history of it starts on ${later.date}, after ${measurementDate}`;
+  }
+  return 'no bank price is stored for it; check the last securities price scrape';
 }
 
 /**

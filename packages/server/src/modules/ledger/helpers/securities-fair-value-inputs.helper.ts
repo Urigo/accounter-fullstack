@@ -14,6 +14,7 @@ import { SecurityPricesProvider } from '../../foreign-securities/providers/secur
 import {
   holdingCurrencyOf,
   type SecurityFairValueInput,
+  type SecurityMarketPriceGap,
   type SecurityMarketPriceInput,
 } from './securities-fair-value-ledger.helper.js';
 
@@ -46,6 +47,7 @@ export async function loadSecuritiesFairValueInputs(
         );
         // the bank's price is the fallback: read only when none was entered and there is a history
         let marketPrice: SecurityMarketPriceInput | null = null;
+        let marketPriceGap: SecurityMarketPriceGap | null = null;
         if (!price && history.length > 0) {
           const market = await marketPrices.getMarketPrice(security, measurementDate);
           if (market) {
@@ -55,6 +57,10 @@ export async function loadSecuritiesFairValueInputs(
               date: market.date,
               splitAdjustmentConfirmed: market.splitAdjustmentConfirmed,
             };
+          } else {
+            // none on or before the date: find out why, for the message
+            const gap = await marketPrices.getMarketPriceGap(security, measurementDate);
+            marketPriceGap = { hasBankKey: gap.hasPoalimKey, firstPriceAfter: gap.firstPriceAfter };
           }
         }
         return {
@@ -70,6 +76,7 @@ export async function loadSecuritiesFairValueInputs(
             ? { price: Number(price.price), currency: price.currency as Currency }
             : null,
           marketPrice,
+          marketPriceGap,
         };
       }),
   );
