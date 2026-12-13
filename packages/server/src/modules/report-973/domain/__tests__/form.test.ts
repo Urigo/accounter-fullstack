@@ -414,7 +414,7 @@ describe('buildForm973 with Part B', () => {
     });
   });
 
-  it('keeps the verdict open only for a request to the Innovation Authority', () => {
+  it('keeps the verdict open only for a request to the Innovation Authority or to an unrecorded authority', () => {
     // the flat enterprise passes the R&D test only: no alternative holds, there is no approval
     const { taxYear: _t, regimes: _r, facts: _f, overrides: _o, ...flat } = flatPartBInput();
     void [_t, _r, _f, _o];
@@ -427,6 +427,13 @@ describe('buildForm973 with Part B', () => {
     expect(requested('TAX_AUTHORITY').status).toBe('NOT_ELIGIBLE');
     expect(requested('TAX_AUTHORITY').tests.INNOVATION_AUTHORITY_APPROVAL.status).toBe('FAILS');
     expect(requested('INNOVATION_AUTHORITY').status).toBe('UNDETERMINED');
+    // an authority that is not recorded may be the Innovation Authority
+    const unrecorded = buildForm973({
+      ...base,
+      partA: { ...base.partA, approval: { status: 'REQUESTED', authority: null } },
+    }).partB!.eligibility;
+    expect(unrecorded.status).toBe('UNDETERMINED');
+    expect(unrecorded.tests.INNOVATION_AUTHORITY_APPROVAL.detail).toContain('not recorded');
     expect(requested('INNOVATION_AUTHORITY').tests.INNOVATION_AUTHORITY_APPROVAL.status).toBe(
       'UNKNOWN',
     );

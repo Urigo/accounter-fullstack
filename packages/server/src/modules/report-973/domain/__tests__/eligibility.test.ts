@@ -484,6 +484,15 @@ describe('a pending Innovation Authority approval (field 3 "הוגשה בקשה"
     expect(result.eligibility?.eligibleBy).not.toContain('INNOVATION_AUTHORITY_APPROVAL');
   });
 
+  it('says so when the authority of the pending request is not recorded', () => {
+    const result = flat({ facts: { ...PENDING, pendingAuthorityUnknown: true } });
+    expect(result.eligibility?.status).toBe('UNDETERMINED');
+    expect(result.eligibility!.tests.INNOVATION_AUTHORITY_APPROVAL.detail).toContain(
+      'authority it was submitted to is not recorded',
+    );
+    expect(statuses(result).INNOVATION_AUTHORITY_APPROVAL).toBe('UNKNOWN');
+  });
+
   it('is overridden by a received approval', () => {
     const result = flat({ facts: { ...PENDING, innovationAuthorityApproval: true } });
     expect(statuses(result).INNOVATION_AUTHORITY_APPROVAL).toBe('HOLDS');
@@ -500,11 +509,13 @@ describe('a pending Innovation Authority approval (field 3 "הוגשה בקשה"
         authority,
       ).innovationAuthorityApprovalPending;
     expect(read('REQUESTED', 'INNOVATION_AUTHORITY')).toBe(true);
-    // a request to another authority, or to none that is known, cannot grant paragraph (3)
+    // a request recorded to another authority cannot grant paragraph (3)
     expect(read('REQUESTED', 'TAX_AUTHORITY')).toBe(false);
-    expect(read('REQUESTED', null)).toBe(false);
+    // a request whose authority is not recorded may be to the Innovation Authority
+    expect(read('REQUESTED', null)).toBe(true);
     for (const status of ['NONE', 'RECEIVED', null] as const) {
       expect(read(status, 'INNOVATION_AUTHORITY')).toBe(false);
+      expect(read(status, null)).toBe(false);
     }
   });
 });

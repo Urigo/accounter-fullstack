@@ -97,6 +97,11 @@ export interface EligibilityFacts {
    * Absent means false.
    */
   innovationAuthorityApprovalPending?: boolean;
+  /**
+   * With `innovationAuthorityApprovalPending`: the request's authority is not recorded, so it may
+   * be the Innovation Authority. Only changes the message. Absent means false.
+   */
+  pendingAuthorityUnknown?: boolean;
 }
 
 /**
@@ -338,7 +343,9 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
         ? test(
             'INNOVATION_AUTHORITY_APPROVAL',
             'UNKNOWN',
-            'field 3 shows an approval request that is still pending',
+            facts.pendingAuthorityUnknown
+              ? 'field 3 shows an approval request that is still pending, and the authority it was submitted to is not recorded (it may be the Innovation Authority)'
+              : 'field 3 shows an approval request that is still pending',
           )
         : test(
             'INNOVATION_AUTHORITY_APPROVAL',
@@ -449,7 +456,7 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
 /**
  * The two Part A answers the eligibility tests use, read from the final Part A cells (after
  * overrides): field 4 is "כן", and field 3 shows an approval received from the Innovation Authority
- * (field 3 "הוגשה בקשה" to the Innovation Authority is a pending approval,
+ * (field 3 "הוגשה בקשה" to the Innovation Authority, or to an authority not recorded, is a pending approval,
  * `innovationAuthorityApprovalPending`; `requestedAuthority` is the authority of Part A's approval
  * input, as the form does not print it for a request).
  */
@@ -461,11 +468,14 @@ export function eligibilityFactsFromPartA(
   return {
     ventureCapital: value(PART_A_CELLS.vcStatus) === CHOICE_YES,
     // The form prints the authority only next to "כן", so the authority of a pending request comes
-    // from the Part A input. Only a request to the Innovation Authority can still grant the
-    // approval of paragraph (3); a request to any other authority does not keep the verdict open.
+    // from the Part A input. A request to the Innovation Authority, or to an authority that is not
+    // recorded (it may be the Innovation Authority), keeps the verdict open; a request recorded to
+    // another authority cannot grant the approval of paragraph (3).
     innovationAuthorityApprovalPending:
       value(PART_A_CELLS.approvalStatus) === CHOICE_REQUESTED &&
-      requestedAuthority === 'INNOVATION_AUTHORITY',
+      (requestedAuthority === null || requestedAuthority === 'INNOVATION_AUTHORITY'),
+    pendingAuthorityUnknown:
+      value(PART_A_CELLS.approvalStatus) === CHOICE_REQUESTED && requestedAuthority === null,
     innovationAuthorityApproval:
       value(PART_A_CELLS.approvalStatus) === CHOICE_YES &&
       value(PART_A_CELLS.approvalAuthority) === APPROVAL_AUTHORITY_LABELS.INNOVATION_AUTHORITY,

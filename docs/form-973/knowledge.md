@@ -124,8 +124,10 @@ Eligibility (section 51כד of חוק לעידוד השקעות הון, "מפע�
 - or paragraph (3): the Innovation Authority "אישרה את קיום התנאים" (field 3). Field 3 showing a
   request to the Innovation Authority that is still pending ("הוגשה בקשה"; the form prints the
   authority only next to "כן", so it comes from the Part A input) makes the approval test unknown,
-  not failed; a request to any other authority does not: when nothing else holds the verdict is
-  UNDETERMINED (`973.partB.eligibilityUndetermined`), never NOT_ELIGIBLE.
+  not failed. So does a request whose authority is not recorded (it may be the Innovation Authority;
+  the message says the authority is unknown). A request recorded to any other authority does not:
+  when nothing else holds the verdict is UNDETERMINED (`973.partB.eligibilityUndetermined`), never
+  NOT_ELIGIBLE.
 - Group revenue < NIS 10bn → PTE; ≥ NIS 10bn → SPTE (field 6).
 
 All thresholds are compared on the unrounded (or overridden) figures, with a 1e-9 epsilon: the
