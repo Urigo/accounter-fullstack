@@ -46,6 +46,7 @@ import { onboardingModule } from './modules/onboarding/index.js';
 import { payrollModule } from './modules/payroll/index.js';
 import { priceIndexesModule } from './modules/price-indexes/index.js';
 import { providerCredentialsModule } from './modules/provider-credentials/index.js';
+import { report973Module } from './modules/report-973/index.js';
 import { report1214Module } from './modules/report-1214/index.js';
 import { reportsModule } from './modules/reports/index.js';
 import { salariesModule } from './modules/salaries/index.js';
@@ -98,6 +99,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       adminContextModule,
       annualAuditModule,
       report1214Module,
+      report973Module,
       taxIncentivesModule,
       emailIngestionModule,
       scraperIngestionModule,

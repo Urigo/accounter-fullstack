@@ -263,6 +263,7 @@ import migration_2026_12_17T10_00_00_employees_worker_kinds from './actions/2026
 import migration_2026_12_17T11_00_00_payroll_tables from './actions/2026-12-17T11-00-00.payroll-tables.js';
 import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2026-12-17T12-00-00.payroll-employer-settings.js';
 import migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973 from './actions/2026-12-18T10-00-00.tax-incentive-regimes-form-973.js';
+import migration_2026_12_18T11_00_00_report_973_profiles from './actions/2026-12-18T11-00-00.report-973-profiles.js';
 import migration_2026_12_18T12_00_00_security_prices from './actions/2026-12-18T12-00-00.security-prices.js';
 import { runMigrations } from './pg-migrator.js';
 
@@ -532,6 +533,7 @@ export const MIGRATIONS = [
   migration_2026_12_15T12_00_00_drop_user_context,
   migration_2026_12_18T12_00_00_security_prices,
   migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973,
+  migration_2026_12_18T11_00_00_report_973_profiles,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
