@@ -371,6 +371,39 @@ describe('population threshold per market', () => {
   it('exposes the threshold of the year', () => {
     expect(build([], 2013).populationThreshold).toBe(14_196_000);
   });
+
+  it('knows the small and offshore jurisdictions, all below the threshold', () => {
+    for (const code of [
+      'CYM',
+      'VGB',
+      'BMU',
+      'JEY',
+      'GGY',
+      'IMN',
+      'GIB',
+      'LIE',
+      'MCO',
+      'MLT',
+      'CYP',
+      'LUX',
+      'PAN',
+      'SYC',
+    ]) {
+      const known = populationOf(code);
+      expect(known, code).not.toBeNull();
+      expect(known!.population, code).toBeGreaterThan(0);
+      expect(known!.population, code).toBeLessThan(populationThreshold(2011));
+    }
+  });
+
+  it('ticks a Cayman Islands market as small, without a population issue', () => {
+    const table = build(revenueByCountry({ ISR: 100, CYM: 800, USA: 100 }));
+    expect(rowOf(table, 'CYM')).toMatchObject({
+      meetsPopulationThreshold: false,
+      markOnForm: true,
+    });
+    expect(codes(table)).not.toContain('MARKET_POPULATION_UNKNOWN');
+  });
 });
 
 describe('competitiveness', () => {
@@ -474,6 +507,22 @@ describe('competitiveness', () => {
     const table = build(revenueByCountry({ ISR: 0, SWE: 900, USA: 100 }));
     expect(table.competitiveness.met).toBe(false);
     expect(table.competitiveness.largeMarket).toMatchObject({ marketCode: 'USA', sharePercent: 10 });
+  });
+
+  it('is not met, and no longer undetermined, with most sales to the Cayman Islands', () => {
+    // the shape of a filed 2024 form: one small offshore market over 75%, the US under 25%
+    const table = build(
+      revenueByCountry({ ISR: 0, CYM: 16_733_102, USA: 2_434_118, CAN: 1_057_775, DEU: 631_111 }),
+    );
+    expect(table.competitiveness.singleMarketCap).toMatchObject({ met: false, marketCode: 'CYM' });
+    expect(table.competitiveness.largeMarket).toMatchObject({ met: false, marketCode: 'USA' });
+    expect(table.competitiveness.met).toBe(false);
+    expect(codes(table)).toContain('COMPETITIVENESS_NOT_MET');
+    expect(codes(table)).not.toContain('COMPETITIVENESS_UNDETERMINED');
+    expect(codes(table)).not.toContain('MARKET_POPULATION_UNKNOWN');
+    expect(table.issues.find(item => item.code === 'COMPETITIVENESS_NOT_MET')?.severity).toBe(
+      'WARNING',
+    );
   });
 
   it('does not count Israel as a large market, its population being below the threshold', () => {
