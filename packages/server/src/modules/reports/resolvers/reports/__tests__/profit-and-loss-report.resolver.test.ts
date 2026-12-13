@@ -72,10 +72,31 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
   return { injector, getLedgerRecordsByDates };
 }
 
-type ReportResult = Awaited<ReturnType<typeof profitAndLossReport>>;
+/** The part of the report the resolver itself computes (the field resolvers add currencies). */
+interface YearResult {
+  year: number;
+  revenue: { amount: number };
+  costOfSales: { amount: number };
+  grossProfit: number;
+  researchAndDevelopmentExpenses: { amount: number };
+  marketingExpenses: { amount: number };
+  managementAndGeneralExpenses: { amount: number };
+  operatingProfit: number;
+  financialExpenses: { amount: number };
+  otherIncome: { amount: number };
+  profitBeforeTax: number;
+  tax: number;
+  netProfit: number;
+}
+
+interface ReportResult {
+  id: string;
+  report: YearResult;
+  reference: YearResult[];
+}
 
 /** The numbers of a year, without the ledger records behind them. */
-function figures(year: ReportResult['report']) {
+function figures(year: YearResult) {
   return {
     year: year.year,
     revenue: year.revenue.amount,
@@ -101,7 +122,7 @@ async function run(reportYear: number, referenceYears: number[], ledger?: typeof
     { injector } as unknown as GraphQLModules.Context,
     {} as never,
   );
-  return { result: result as ReportResult, getLedgerRecordsByDates };
+  return { result: result as unknown as ReportResult, getLedgerRecordsByDates };
 }
 
 describe('profitAndLossReport', () => {
