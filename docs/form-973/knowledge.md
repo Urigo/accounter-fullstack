@@ -273,12 +273,15 @@ of the tax year), plus the pooled opening balance and the row 21 acquisitions of
   SUBCONTRACTOR; anything else is DIRECT. Row: direct 20, knowledge acquisition 21, subcontractor 22
   (the counterparty has a `related_party_relation`) or 23 (it has none), loaned employer 24.
 - **Classification: the place.** The counterparty's country, for every row: a country other than ISR
-  is abroad, an unknown country is taken as Israel. An explicit DIRECT role follows the country too
-  (the company's own branch abroad); a line that is direct by default never has a foreign
-  counterparty. Note that `businesses.country` defaults to ISR, so a foreign vendor whose country
-  nobody fixed reads as Israeli: check the vendors of the R&D categories, and the foreign
-  development tax category, before filing. `973.partD.directRelated` warns when row 20 holds R&D
-  paid to a business that has a relation to the owner (direct R&D is the company's own).
+  is abroad, an unknown country is taken as Israel. A line on the foreign development tax category
+  is abroad even when the country says Israel or nothing (the category is the bookkeeper's explicit
+  statement; INFO `973.partD.foreignCategoryAbroad`), unless the counterparty has an explicit
+  `rndRole` or the charge has a place override. An explicit DIRECT role follows the country (the
+  company's own branch abroad); a line that is direct by default never has a foreign counterparty.
+  Note that `businesses.country` defaults to ISR, so a foreign vendor whose country nobody fixed
+  reads as Israeli unless its lines sit on the foreign development tax category: check the vendors
+  of the R&D categories before filing. `973.partD.directRelated` warns when row 20 holds R&D paid to
+  a business that has a relation to the owner (direct R&D is the company's own).
 - **Classification: qualifying.** Israel yes; row 21 no (the profile lists acquisitions whose
   seller's R&D qualifies under regulations 4 and 7 separately); abroad related no; abroad unrelated
   by the profile setting `unrelatedAbroadQualifying` (default qualifying, INFO
@@ -461,6 +464,7 @@ and the nexus ratio to come) with its calculators.
 | `973.partD.qualifyingAboveTotal`            | ERROR    | D    | Total qualifying R&D (row 25) is above total R&D (row 26): impossible data, usually a wrong override or a wrong opening balance.                                                                                                                                                                                                                                              |
 | `973.partD.ratioBelowOne`                   | INFO     | D    | The nexus ratio (row 27) is below 100%, so part of the technological income is not preferred.                                                                                                                                                                                                                                                                                 |
 | `973.partD.unrelatedAbroadAssumed`          | INFO     | D    | R&D by unrelated parties abroad is in Part D and the profile setting unrelatedAbroadQualifying (default: qualifying) decided whether it is qualifying; the regulation does not exclude it and the accountant should confirm the treatment.                                                                                                                                    |
+| `973.partD.foreignCategoryAbroad`           | INFO     | D    | R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.                                                                                                                                                  |
 | `973.partD.loanedEmployer`                  | INFO     | D    | Row 24 (loaned employer) holds R&D of a counterparty with the role LOANED_EMPLOYER at its full amount: the cost is the higher of 65% of the amount paid to the lending employer and the worker salary cost, which needs checking.                                                                                                                                             |
 | `973.partD.openingYearsDiffer`              | WARNING  | D    | The pooled assets have opening balances as of different years: R&D between the earlier and the later opening year may be missing from Part D. Set the same opening_as_of_year on every pooled asset (moving the earlier balance forward with the R&D of the years between).                                                                                                   |
 | `973.partD.openingAssumedIsrael`            | INFO     | D    | The opening balance of the assets has no place of activity: its qualifying and non-qualifying R&D were put in the Israel columns.                                                                                                                                                                                                                                             |

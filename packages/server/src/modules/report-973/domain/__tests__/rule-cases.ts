@@ -416,6 +416,15 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
         counterparties: [counterparty({ id: 'sub', country: 'USA' })],
       }),
   },
+  '973.partD.foreignCategoryAbroad': {
+    pass: () => partD({}),
+    fail: () =>
+      partD({
+        foreignDevelopmentTaxCategoryId: 'tc-foreign',
+        lines: [rndLine({ taxCategoryId: 'tc-foreign', counterpartyId: 'sub' })],
+        counterparties: [counterparty({ id: 'sub', country: 'ISR' })],
+      }),
+  },
   '973.partD.loanedEmployer': {
     pass: () => partD({}),
     fail: () =>

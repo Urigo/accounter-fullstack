@@ -130,21 +130,76 @@ describe('default classification', () => {
     });
   });
 
-  it('takes a line on the foreign-development tax category as a subcontractor, by country', () => {
-    const result = build({
-      foreignDevelopmentTaxCategoryId: 'tc-development',
-      lines: [
-        rndLine({ chargeId: 'c1', counterpartyId: 'b1', amount: 400 }),
-        rndLine({ chargeId: 'c2', counterpartyId: 'b2', amount: 100, taxCategoryId: 'tc-local' }),
-      ],
-      counterparties: [
-        counterparty({ id: 'b1', country: 'ISR', relation: 'SISTER_COMPANY' }),
-        counterparty({ id: 'b2' }),
-      ],
+  describe('a line on the foreign development tax category', () => {
+    const foreign = (over: Parameters<typeof build>[0] = {}) =>
+      build({
+        foreignDevelopmentTaxCategoryId: 'tc-development',
+        lines: [
+          rndLine({ chargeId: 'c1', counterpartyId: 'b1', amount: 400 }),
+          rndLine({ chargeId: 'c2', counterpartyId: 'b2', amount: 100, taxCategoryId: 'tc-local' }),
+        ],
+        counterparties: [
+          counterparty({ id: 'b1', country: 'ISR' }),
+          counterparty({ id: 'b2', country: 'ISR' }),
+        ],
+        ...over,
+      });
+
+    it('is an unrelated subcontractor abroad even when the country says Israel', () => {
+      const result = foreign();
+      expect(result.value('D.r23.abroadQualifying')).toBe(400);
+      expect(result.value('D.r20.israelQualifying')).toBe(100);
+      expect(result.classification.find(entry => entry.row === 23)).toMatchObject({
+        location: 'ABROAD',
+        source: 'BUSINESS',
+      });
     });
-    // related (row 22), and the country says Israel: unfixed foreign vendors read as Israeli
-    expect(result.value('D.r22.israelQualifying')).toBe(400);
-    expect(result.value('D.r20.israelQualifying')).toBe(100);
+
+    it('is abroad when the counterparty has no country or is unknown', () => {
+      const result = foreign({
+        counterparties: [counterparty({ id: 'b1', country: null })],
+      });
+      expect(result.value('D.r23.abroadQualifying')).toBe(400);
+    });
+
+    it('is related, and so not qualifying, when the counterparty has a relation', () => {
+      const result = foreign({
+        counterparties: [counterparty({ id: 'b1', country: 'ISR', relation: 'SISTER_COMPANY' })],
+      });
+      expect(result.value('D.r22.abroadNonQualifying')).toBe(400);
+    });
+
+    it('says in an INFO issue that the category decided the place, and only then', () => {
+      const found = foreign().issues.find(issue => issue.ruleId === '973.partD.foreignCategoryAbroad');
+      expect(found?.severity).toBe('INFO');
+      expect(found?.message).toContain('400');
+      // the country already says abroad: the category decided nothing
+      expect(
+        foreign({ counterparties: [counterparty({ id: 'b1', country: 'USA' })] }).ruleIds,
+      ).not.toContain('973.partD.foreignCategoryAbroad');
+      expect(build().ruleIds).not.toContain('973.partD.foreignCategoryAbroad');
+    });
+
+    it('follows the country when the counterparty has an explicit role', () => {
+      const result = foreign({
+        counterparties: [counterparty({ id: 'b1', country: 'ISR', rndRole: 'DIRECT' })],
+      });
+      expect(result.value('D.r20.israelQualifying')).toBe(500);
+      expect(result.ruleIds).not.toContain('973.partD.foreignCategoryAbroad');
+    });
+
+    it('yields to an override of the place', () => {
+      const result = foreign({
+        classificationOverrides: [
+          { chargeId: 'c1', taxCategoryId: 'tc-development', location: 'ISRAEL' },
+        ],
+        lines: [
+          rndLine({ chargeId: 'c1', taxCategoryId: 'tc-development', counterpartyId: 'b1', amount: 400 }),
+        ],
+      });
+      expect(result.value('D.r23.israelQualifying')).toBe(400);
+      expect(result.ruleIds).not.toContain('973.partD.foreignCategoryAbroad');
+    });
   });
 
   it('follows the country of an explicit DIRECT role (the own branch abroad)', () => {

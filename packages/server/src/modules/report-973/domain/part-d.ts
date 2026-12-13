@@ -255,6 +255,8 @@ interface ClassifiedLine {
   source: PartDClassificationSource;
   /** `qualifying` was decided by the `unrelatedAbroadQualifying` setting. */
   decidedBySetting: boolean;
+  /** The foreign development tax category alone made the line abroad (the country said Israel or nothing). */
+  decidedByCategory: boolean;
 }
 
 /**
@@ -265,9 +267,12 @@ interface ClassifiedLine {
  *   subcontractor; anything else is direct.
  * - **Row**: direct 20, knowledge acquisition 21, loaned employer 24; a subcontractor is related
  *   (row 22) when the counterparty has a relation, else unrelated (row 23).
- * - **Location**: the counterparty's country, whatever the row (not known = Israel). An explicit
- *   DIRECT role follows the country too (the company's own branch abroad); a default direct line
- *   never has a foreign counterparty, since that makes it a subcontractor.
+ * - **Location**: the counterparty's country, whatever the row (not known = Israel), except that a
+ *   line on the foreign development tax category is abroad even when the country says Israel or
+ *   nothing: the category is the bookkeeper's explicit statement. A counterparty with an explicit
+ *   `rndRole` follows its country instead (the role is the more specific statement; an explicit
+ *   DIRECT is the company's own branch abroad). A default direct line never has a foreign
+ *   counterparty, since that makes it a subcontractor.
  * - **Qualifying**: row 21 is not (the acquisition cost is, unless a profile input says regulation
  *   4 or 7 applies). In Israel it is. Abroad it is not when related; when unrelated the profile
  *   setting decides.
@@ -312,8 +317,9 @@ function classifyLine(
   };
 
   let row = rowOfRole();
-  let location: PartDLocation = abroadByCountry ? 'ABROAD' : 'ISRAEL';
-  const businessDecided = role !== null || relation !== null || abroadByCountry;
+  const abroadByCategory = onForeignCategory && role === null && !abroadByCountry;
+  let location: PartDLocation = abroadByCountry || abroadByCategory ? 'ABROAD' : 'ISRAEL';
+  const businessDecided = role !== null || relation !== null || abroadByCountry || abroadByCategory;
 
   const hasOverride =
     override !== undefined &&
@@ -326,6 +332,7 @@ function classifyLine(
       location = override.location;
     }
   }
+  const decidedByCategory = abroadByCategory && location === 'ABROAD' && override?.location == null;
 
   const related = row === 22 || (row !== 23 && relation !== null);
   let qualifying: boolean;
@@ -353,6 +360,7 @@ function classifyLine(
     qualifying,
     source: hasOverride ? 'OVERRIDE' : businessDecided ? 'BUSINESS' : 'DEFAULT',
     decidedBySetting,
+    decidedByCategory,
   };
 }
 
@@ -414,7 +422,7 @@ function emptyLeaves(value: number | null): Leaves {
  *   `973.partD.qualifyingAboveTotal`; `973.partD.ratioBelowOne`; `973.partD.negativeCell`;
  *   `973.partD.directRelated`; `973.partD.poolGap`; `973.partD.openingYearTooLate`;
  *   `973.partD.unmatchedOverride`; and the stated assumptions `973.partD.unrelatedAbroadAssumed`,
- *   `973.partD.loanedEmployer` and `973.partD.openingAssumedIsrael`.
+ *   `973.partD.foreignCategoryAbroad`, `973.partD.loanedEmployer` and `973.partD.openingAssumedIsrael`.
  */
 export function buildPartD(input: PartDInput): PartDResult {
   const applicable = hasTechnologyRegime(input.regimes);
@@ -767,6 +775,19 @@ export function buildPartD(input: PartDInput): PartDResult {
           '973.partD.unrelatedAbroadAssumed',
           `R&D of unrelated parties abroad (${amount}) is treated as ${unrelatedAbroadQualifying ? 'qualifying' : 'non-qualifying'}, by the profile setting unrelatedAbroadQualifying.`,
           'partD.unrelatedAbroadQualifying',
+        ),
+      );
+    }
+    const byCategory = classified.filter(entry => entry.decidedByCategory);
+    if (byCategory.length > 0) {
+      const amount = roundHalfAwayFromZero(
+        byCategory.reduce((sum, entry) => sum + entry.line.amount, 0),
+      );
+      issues.push(
+        issue(
+          '973.partD.foreignCategoryAbroad',
+          `R&D of ${amount} is taken as performed abroad because it is booked on the foreign development tax category, although the country of its counterparty is Israel or not set. Set the counterparty's role, or override the place, if that is wrong.`,
+          'D.assets',
         ),
       );
     }

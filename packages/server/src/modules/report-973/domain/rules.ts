@@ -436,6 +436,13 @@ export const RULES = [
       'R&D by unrelated parties abroad is in Part D and the profile setting unrelatedAbroadQualifying (default: qualifying) decided whether it is qualifying; the regulation does not exclude it and the accountant should confirm the treatment.',
   },
   {
+    id: '973.partD.foreignCategoryAbroad',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.',
+  },
+  {
     id: '973.partD.loanedEmployer',
     severity: 'INFO',
     part: 'D',
