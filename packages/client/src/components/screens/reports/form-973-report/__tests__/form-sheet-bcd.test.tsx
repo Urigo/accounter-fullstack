@@ -213,17 +213,19 @@ describe('Part D on the sheet', () => {
 });
 
 describe('the pages', () => {
-  it('puts B and C on the first page, and D, E, F and the declaration on the second', async () => {
+  it('puts A to E on the first page, and F and the declaration on the second', async () => {
     const el = await renderSheet(options());
     const first = byTestId(el, 'form-973-sheet-1');
     const second = byTestId(el, 'form-973-sheet-2');
     expect(first.querySelector('[data-testid="part-b-row-10"]')).not.toBeNull();
     expect(first.querySelector('[data-testid="part-c"]')).not.toBeNull();
-    expect(first.querySelector('[data-testid="part-d-row-20"]')).toBeNull();
+    expect(first.querySelector('[data-testid="part-d-row-20"]')).not.toBeNull();
+    expect(first.querySelector('[data-testid="part-e-row-31"]')).not.toBeNull();
     expect(first.querySelector('[data-testid="footnote-1"]')).not.toBeNull();
-    expect(second.querySelector('[data-testid="part-d-row-20"]')).not.toBeNull();
-    expect(second.querySelector('[data-testid="part-e-row-31"]')).not.toBeNull();
+    expect(second.querySelector('[data-testid="part-d-row-20"]')).toBeNull();
+    expect(second.querySelector('[data-testid="part-e-row-31"]')).toBeNull();
     expect(second.querySelector('[data-testid="part-f-row-36"]')).not.toBeNull();
+    expect(second.querySelector('[data-testid="declaration-text"]')).not.toBeNull();
     expect(second.className).toContain('print:break-before-page');
   });
 

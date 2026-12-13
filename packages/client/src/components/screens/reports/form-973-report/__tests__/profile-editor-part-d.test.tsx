@@ -129,15 +129,52 @@ describe('the Part D inputs of the profile editor', () => {
     });
   });
 
-  it('can start the list from the one in force, and removes a row', async () => {
-    const { el } = await renderForm(null, {
+  it('starts the list from the one in force when switching from inherit, and can start empty', async () => {
+    const { el, onSave } = await renderForm(null, {
       knowledgeAcquisitions: [ACQUISITION, { ...ACQUISITION, year: 2022 }],
       knowledgeAcquisitionsYear: 2023,
     });
     await click(buttonByText(byTestId(el, 'field-partDInputs.acquisitions'), 'List'));
+    expect(input(el, 'acq-0-year').value).toBe('2021');
+    expect(input(el, 'acq-1-year').value).toBe('2022');
+    expect(byTestId(el, 'acquisitions-prefilled-note').textContent).toContain('from 2023');
+    // saving as is stores the inherited list as this year's own
+    await click(buttonByText(el, 'Save profile'));
+    expect(onSave).toHaveBeenCalledWith({
+      partDInputs: { knowledgeAcquisitions: [ACQUISITION, { ...ACQUISITION, year: 2022 }] },
+    });
+    // start empty: one blank row
+    await click(byTestId(el, 'start-empty-acquisitions'));
+    expect(input(el, 'acq-0-year').value).toBe('');
+    expect(el.querySelector('[data-testid="acquisition-1"]')).toBeNull();
+    // the copy button brings the list in force back
     await click(byTestId(el, 'copy-inherited-acquisitions'));
     expect(input(el, 'acq-1-year').value).toBe('2022');
     await click(buttonByText(el, 'Remove'));
+    expect(el.querySelector('[data-testid="acquisition-1"]')).toBeNull();
+  });
+
+  it('keeps the rows already typed when the mode is switched away and back', async () => {
+    const { el } = await renderForm(null, {
+      knowledgeAcquisitions: [ACQUISITION],
+      knowledgeAcquisitionsYear: 2023,
+    });
+    const field = byTestId(el, 'field-partDInputs.acquisitions');
+    await click(buttonByText(field, 'List'));
+    await typeInto(input(el, 'acq-0-year'), '2020');
+    await click(buttonByText(field, 'None from this year on'));
+    await click(buttonByText(field, 'List'));
+    expect(input(el, 'acq-0-year').value).toBe('2020');
+  });
+
+  it('starts from one blank row when nothing is in force, or this year says none', async () => {
+    const { el } = await renderForm(
+      { knowledgeAcquisitions: [] },
+      { knowledgeAcquisitions: [], knowledgeAcquisitionsYear: 2024 },
+    );
+    expect(mode(el)).toBe('None from this year on');
+    await click(buttonByText(byTestId(el, 'field-partDInputs.acquisitions'), 'List'));
+    expect(input(el, 'acq-0-year').value).toBe('');
     expect(el.querySelector('[data-testid="acquisition-1"]')).toBeNull();
   });
 

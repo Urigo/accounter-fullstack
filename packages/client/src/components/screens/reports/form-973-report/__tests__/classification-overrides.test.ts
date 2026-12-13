@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeMembers,
   draftForGroup,
   groupOverrideState,
+  inheritedOverride,
+  sharedGroups,
+  staleOverrides,
+  withoutEntries,
   membersOfDraft,
   MAX_RND_OVERRIDES,
   overrideListProblem,
@@ -111,9 +116,109 @@ describe('draftForGroup', () => {
     expect(draft).toEqual({ row: '', location: '', qualifying: 'no' });
   });
 
-  it('starts from what an inherited override gives now, since a new entry replaces it whole', () => {
+  it('starts from the inherited entry’s own members, not from what the table shows', () => {
+    // the table shows row 22, Israel, qualifying, but the 2022 entry only sets the row
     const inherited = group({ source: 'OVERRIDE', overrideYear: 2022, row: 22, location: 'ISRAEL', qualifying: true });
-    expect(draftForGroup(inherited, [])).toEqual({ row: '22', location: 'ISRAEL', qualifying: 'yes' });
+    const effective = [
+      entry('c1', { row: 22, year: 2022 }),
+      entry('c2', { row: 22, year: 2022 }),
+    ];
+    expect(draftForGroup(inherited, [], effective, 2024)).toEqual({ row: '22', location: '', qualifying: '' });
+  });
+
+  it('prefers this year’s entry over an inherited one', () => {
+    const effective = [entry('c1', { row: 22, year: 2022 }), entry('c2', { row: 22, year: 2022 })];
+    const own = [entry('c1', { qualifying: false }), entry('c2', { qualifying: false })];
+    expect(draftForGroup(group(), own, effective, 2024)).toEqual({ row: '', location: '', qualifying: 'no' });
+  });
+
+  it('starts as computed when the entry in force is a reset, or belongs to another group', () => {
+    const effective = [entry('c1', { year: 2022 }), entry('c2', { year: 2022 }), entry('c9', { row: 21, year: 2021 })];
+    expect(draftForGroup(group(), [], effective, 2024)).toEqual({ row: '', location: '', qualifying: '' });
+  });
+});
+
+describe('inheritedOverride', () => {
+  it('reads the members and the years of the entries of earlier years', () => {
+    const effective = [
+      entry('c1', { row: 21, year: 2021 }),
+      entry('c2', { row: 21, year: 2023 }),
+      entry('c3', { row: 20, year: 2024 }),
+    ];
+    const result = inheritedOverride(effective, group(), 2024);
+    expect(result).toEqual({
+      members: { row: 21, location: null, qualifying: null },
+      uniform: true,
+      years: [2021, 2023],
+    });
+    expect(inheritedOverride(effective, group({ chargeIds: ['c1'] }), 2024)).toMatchObject({
+      years: [2021],
+    });
+    // an entry of this year is the year's own, not inherited
+    expect(inheritedOverride(effective, group({ chargeIds: ['c3'] }), 2024)).toBeNull();
+  });
+
+  it('is null without an entry that sets a member', () => {
+    expect(inheritedOverride([], group(), 2024)).toBeNull();
+    expect(inheritedOverride([entry('c1', { year: 2022 })], group(), 2024)).toBeNull();
+  });
+
+  it('says when the lines of the group have different entries', () => {
+    const effective = [entry('c1', { row: 21, year: 2022 }), entry('c2', { row: 22, year: 2022 })];
+    expect(inheritedOverride(effective, group(), 2024)).toMatchObject({ uniform: false });
+  });
+});
+
+describe('describeMembers', () => {
+  it('words each member, null as computed', () => {
+    expect(describeMembers({ row: 22, location: null, qualifying: false })).toBe(
+      'row 22, place as computed, not qualifying',
+    );
+    expect(describeMembers({ row: null, location: 'ABROAD', qualifying: true })).toBe(
+      'row as computed, abroad, qualifying',
+    );
+  });
+});
+
+describe('sharedGroups', () => {
+  // a salary charge with one record per employee under one tax category is one group per employee
+  const salary1 = group({ id: 'a', counterpartyName: 'עובד א', taxCategoryId: 'cat-930', chargeIds: ['pay-1', 'pay-2'] });
+  const salary2 = group({ id: 'b', counterpartyName: 'עובד ב', taxCategoryId: 'cat-930', chargeIds: ['pay-2', 'pay-3'] });
+  const salary3 = group({ id: 'c', counterpartyName: 'עובד ג', taxCategoryId: 'cat-930', chargeIds: ['pay-9'] });
+  const otherCategory = group({ id: 'd', taxCategoryId: 'cat-920', chargeIds: ['pay-2'] });
+  const rows = [salary1, salary2, salary3, otherCategory];
+
+  it('finds the other groups of the same tax category that share a charge', () => {
+    expect(sharedGroups(rows, salary1).map(row => row.id)).toEqual(['b']);
+    expect(sharedGroups(rows, salary2).map(row => row.id)).toEqual(['a']);
+  });
+
+  it('finds none when no charge is shared, and never lists the group itself', () => {
+    expect(sharedGroups(rows, salary3)).toEqual([]);
+    expect(sharedGroups([salary1], salary1)).toEqual([]);
+  });
+
+  it('does not count a group under another tax category, even with the same charge', () => {
+    expect(sharedGroups(rows, otherCategory)).toEqual([]);
+  });
+});
+
+describe('staleOverrides', () => {
+  const rows = [group({ chargeIds: ['c1', 'c2'] })];
+
+  it('lists the entries whose charge and tax category are not in the table', () => {
+    const list = [
+      entry('c1', { row: 21 }),
+      entry('gone', { row: 21 }),
+      { chargeId: 'c2', taxCategoryId: OTHER_CAT, row: 20 },
+    ];
+    expect(staleOverrides(list, rows)).toEqual([list[1], list[2]]);
+    expect(staleOverrides([list[0]], rows)).toEqual([]);
+  });
+
+  it('removes entries by key, leaving the rest', () => {
+    const list = [entry('c1', { row: 21 }), entry('gone', { row: 21 }), entry('c2', { row: 22 })];
+    expect(withoutEntries(list, [list[1]])).toEqual([list[0], list[2]]);
   });
 });
 
@@ -132,5 +237,6 @@ describe('overrideListProblem', () => {
     const many = Array.from({ length: MAX_RND_OVERRIDES + 1 }, (_, index) => entry(`c${index}`, { row: 20 }));
     expect(overrideListProblem(many)).toContain('500');
     expect(overrideListProblem(many.slice(1))).toBeNull();
+    expect(overrideListProblem(many, 3)).toContain('3 of this year');
   });
 });

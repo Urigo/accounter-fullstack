@@ -5,6 +5,7 @@ import type {
   Report973CompetitiveEnterpriseInput,
   Report973DeclarationInput,
   Report973EffectivePartDInputs,
+  Report973EffectiveRndClassificationOverride as Report973EffectiveRndClassificationOverrideGql,
   Report973GroupFiguresInput,
   Report973KnowledgeAcquisition,
   Report973PartDInputs,
@@ -538,6 +539,23 @@ export function rndClassificationOverridesToGql(
     row: row.row ?? null,
     location: row.location ?? null,
     qualifying: row.qualifying ?? null,
+  }));
+}
+
+/**
+ * The classification overrides in force for a year to GraphQL: the merged list of
+ * `mergePartDProfiles`, each entry with the year it was saved on; absent members are `null`.
+ */
+export function effectiveRndClassificationOverridesToGql(
+  effective: Report973EffectivePartDProfile,
+): Report973EffectiveRndClassificationOverrideGql[] {
+  return effective.rndClassificationOverrides.map(row => ({
+    chargeId: row.chargeId,
+    taxCategoryId: row.taxCategoryId,
+    row: row.row ?? null,
+    location: row.location ?? null,
+    qualifying: row.qualifying ?? null,
+    year: row.year,
   }));
 }
 

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ROUTES } from '../../../../router/routes.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
+import { Checkbox } from '../../../ui/checkbox.js';
 import {
   Dialog,
   DialogContent,
@@ -21,13 +22,18 @@ import {
 } from '../../../ui/select.js';
 import { formatFormAmount } from '../tax-form-print-kit/index.js';
 import {
+  describeMembers,
   draftForGroup,
   groupOverrideState,
   hasMembers,
+  inheritedOverride,
   membersOfDraft,
   overrideListProblem,
   RND_ROWS,
+  sharedGroups,
+  staleOverrides,
   withGroupOverride,
+  withoutEntries,
   withoutGroupOverride,
   type RndOverrideDraft,
   type RndOverrideValue,
@@ -50,9 +56,13 @@ const rowLabel = (row: number): string =>
 
 type EditorProps = {
   group: ClassificationRowView;
+  /** Every group of the table: the ones that share a charge with this group change with it */
+  rows: readonly ClassificationRowView[];
   year: number;
   /** This year's classification overrides: the list a save replaces */
   overrides: readonly RndOverrideValue[];
+  /** The overrides in force, each with the year it was saved on (earlier years' included) */
+  effective: readonly RndOverrideValue[];
   saving: boolean;
   /** Saves the whole list of the year's overrides; resolves to whether it saved */
   onSave: (overrides: RndOverrideValue[], what: string) => Promise<boolean>;
@@ -69,20 +79,32 @@ type EditorProps = {
  */
 export function ClassificationEditor({
   group,
+  rows,
   year,
   overrides,
+  effective,
   saving,
   onSave,
   onClose,
 }: EditorProps): ReactElement {
   const state = groupOverrideState(overrides, group);
-  const [draft, setDraft] = useState<RndOverrideDraft>(() => draftForGroup(group, overrides));
+  const [draft, setDraft] = useState<RndOverrideDraft>(() =>
+    draftForGroup(group, overrides, effective, year),
+  );
   const [error, setError] = useState<string | null>(null);
+  const [confirmedShared, setConfirmedShared] = useState(false);
   const members = membersOfDraft(draft);
-  const inherited = group.source === 'OVERRIDE' && state.kind === 'NONE';
+  const inherited = state.kind === 'NONE' ? inheritedOverride(effective, group, year) : null;
+  // an override is keyed by charge and tax category: these groups change with this one
+  const alsoChanges = sharedGroups(rows, group);
+  const alsoChangesNames = [
+    ...new Set(alsoChanges.map(other => other.counterpartyName ?? 'no counterparty')),
+  ];
+  // a change to a shared charge waits for an explicit confirmation
+  const blocked = saving || (alsoChanges.length > 0 && !confirmedShared);
 
   const save = async (next: RndOverrideValue[], what: string) => {
-    const problem = overrideListProblem(next);
+    const problem = overrideListProblem(next, staleOverrides(overrides, rows).length);
     if (problem) {
       setError(problem);
       return;
@@ -94,19 +116,57 @@ export function ClassificationEditor({
   };
 
   const name = group.counterpartyName ?? 'no counterparty';
+  const charges = group.chargeIds.length === 1 ? '1 charge' : `${group.chargeIds.length} charges`;
   return (
     <div className="space-y-4" data-testid="classification-editor">
-      <p className="text-sm text-muted-foreground">
-        Applies to {group.chargeIds.length === 1 ? '1 charge' : `${group.chargeIds.length} charges`}{' '}
-        of <span dir="auto">{name}</span> under <span dir="auto">{group.taxCategoryName}</span>. A
-        member left as computed keeps what the rules give it.
+      <p className="text-sm text-muted-foreground" data-testid="override-scope">
+        Applies to {charges} under <span dir="auto">{group.taxCategoryName}</span>: every R&amp;D
+        line of {group.chargeIds.length === 1 ? 'that charge' : 'those charges'} under that tax
+        category, whichever counterparty it is with (this group is the lines with{' '}
+        <span dir="auto">{name}</span>). A member left as computed keeps what the rules give it.
       </p>
+      {alsoChanges.length > 0 && (
+        <div
+          className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+          data-testid="shared-charges-warning"
+        >
+          <p data-testid="also-changes">
+            Also changes: <span dir="auto">{alsoChangesNames.join(', ')}</span>
+          </p>
+          <p className="text-xs">
+            These charges also have lines with{' '}
+            {alsoChangesNames.length === 1 ? 'that counterparty' : 'those counterparties'} under the
+            same tax category, and an override belongs to the charge, so it changes them too:
+            saving, resetting or clearing here applies to them as well.
+          </p>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="rnd-confirm-shared"
+              checked={confirmedShared}
+              onCheckedChange={checked => setConfirmedShared(checked === true)}
+              data-testid="confirm-shared"
+            />
+            <Label htmlFor="rnd-confirm-shared">I understand that these lines change too</Label>
+          </div>
+        </div>
+      )}
       {inherited && (
-        <p className="text-sm text-amber-700" data-testid="inherited-override-note">
-          These lines are overridden by the profile of {group.overrideYear ?? 'an earlier year'}.
-          Saving here replaces that override as a whole from {year} on; the form below starts from
-          what it gives now.
-        </p>
+        <div className="space-y-1 text-sm text-amber-700" data-testid="inherited-override-note">
+          <p data-testid="inherited-in-force">
+            In force from{' '}
+            {inherited.years.length > 0 ? inherited.years.join(', ') : 'an earlier year'}:{' '}
+            {describeMembers(inherited.members)}.
+          </p>
+          <p>
+            Saving here replaces that override as a whole from {year} on. The form starts from its
+            own members: what it leaves as computed stays as computed.
+          </p>
+          {!inherited.uniform && (
+            <p>
+              The lines of this group have different entries in force; the form starts from one.
+            </p>
+          )}
+        </div>
       )}
       {state.kind === 'SET' && !state.uniform && (
         <p className="text-sm text-amber-700" data-testid="mixed-override-note">
@@ -177,7 +237,7 @@ export function ClassificationEditor({
             type="button"
             variant="outline"
             size="sm"
-            disabled={saving}
+            disabled={blocked}
             data-testid="clear-override"
             onClick={() =>
               save(withoutGroupOverride(overrides, group), `cleared ${year} override of ${name}`)
@@ -191,7 +251,7 @@ export function ClassificationEditor({
             type="button"
             variant="outline"
             size="sm"
-            disabled={saving}
+            disabled={blocked}
             data-testid="reset-override"
             onClick={() =>
               save(
@@ -213,7 +273,7 @@ export function ClassificationEditor({
         <Button
           type="button"
           size="sm"
-          disabled={saving || !hasMembers(members)}
+          disabled={blocked || !hasMembers(members)}
           data-testid="save-override"
           onClick={() => save(withGroupOverride(overrides, group, members), `override of ${name}`)}
         >
@@ -224,12 +284,97 @@ export function ClassificationEditor({
   );
 }
 
+const shortId = (id: string): string => id.slice(0, 8);
+
+/**
+ * The entries of this year's list that match no line of the table (their charge is no longer
+ * among the R&D lines, or is under another tax category). Nothing in the table shows them, yet they
+ * count toward the year's limit of 500, so they are listed here to be removed.
+ */
+function StaleOverrides({
+  rows,
+  year,
+  editing,
+}: {
+  rows: readonly ClassificationRowView[];
+  year: number;
+  editing: NonNullable<SectionProps['editing']>;
+}): ReactElement | null {
+  const stale = staleOverrides(editing.overrides, rows);
+  if (stale.length === 0) {
+    return null;
+  }
+  const remove = (entries: readonly RndOverrideValue[]) =>
+    editing.save(
+      withoutEntries(editing.overrides, entries),
+      entries.length === 1 ? 'removal of an unmatched override' : 'removal of unmatched overrides',
+    );
+  return (
+    <fieldset
+      className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3"
+      data-testid="stale-overrides"
+    >
+      <legend className="px-1 text-sm font-semibold text-amber-900">
+        Overrides that match no line ({stale.length})
+      </legend>
+      <p className="text-xs text-amber-900">
+        {year}’s list holds {stale.length === 1 ? 'an entry' : `${stale.length} entries`} for
+        charges that are not among the R&amp;D lines above any more. They change nothing in the
+        report, but they count toward the limit of 500 entries a year. Removing them is safe.
+      </p>
+      <ul className="space-y-1">
+        {stale.map(entry => (
+          <li
+            key={`${entry.chargeId}:${entry.taxCategoryId}`}
+            className="flex items-center justify-between gap-2 text-xs"
+            data-testid="stale-override"
+          >
+            <span dir="ltr">
+              charge {shortId(entry.chargeId)} · tax category {shortId(entry.taxCategoryId)} ·{' '}
+              {describeMembers({
+                row: entry.row ?? null,
+                location: (entry.location as 'ISRAEL' | 'ABROAD' | null | undefined) ?? null,
+                qualifying: entry.qualifying ?? null,
+              })}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={editing.saving}
+              aria-label={`Remove the override of charge ${shortId(entry.chargeId)}`}
+              data-testid="remove-stale-override"
+              onClick={() => remove([entry])}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {stale.length > 1 && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={editing.saving}
+          data-testid="remove-all-stale-overrides"
+          onClick={() => remove(stale)}
+        >
+          Remove all {stale.length}
+        </Button>
+      )}
+    </fieldset>
+  );
+}
+
 type SectionProps = {
   rows: readonly ClassificationRowView[];
   year: number;
   /** Null while the profile loads or fails to: the table is then read-only */
   editing: {
     overrides: readonly RndOverrideValue[];
+    /** The overrides in force, each with its year */
+    effective: readonly RndOverrideValue[];
     saving: boolean;
     save: (overrides: RndOverrideValue[], what: string) => Promise<boolean>;
   } | null;
@@ -354,6 +499,7 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
           </table>
         </div>
       )}
+      {editing && <StaleOverrides rows={rows} year={year} editing={editing} />}
       <Dialog open={editingGroup !== null} onOpenChange={open => !open && setEditingGroup(null)}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
@@ -367,8 +513,10 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
               // a new group starts a new draft
               key={editingGroup.id}
               group={editingGroup}
+              rows={rows}
               year={year}
               overrides={editing.overrides}
+              effective={editing.effective}
               saving={editing.saving}
               onSave={editing.save}
               onClose={() => setEditingGroup(null)}

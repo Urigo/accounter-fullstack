@@ -78,6 +78,8 @@ const PROFILE = {
   regulation10: null,
   declaration: null,
   partFInputs: null,
+  rndClassificationOverrides: [],
+  effectiveRndClassificationOverrides: [],
   cellOverrides: [{ cellId: 'A.address', numberValue: null, textValue: 'כתובת אחרת' }],
 };
 
@@ -298,6 +300,10 @@ describe('Form973Report', () => {
             rndClassificationOverrides: [
               { chargeId: 'c9', taxCategoryId: 'cat-2', row: 21, location: null, qualifying: null },
             ],
+            effectiveRndClassificationOverrides: [
+              { chargeId: 'c9', taxCategoryId: 'cat-2', row: 21, location: null, qualifying: null, year: 2024 },
+              { chargeId: 'c1', taxCategoryId: 'cat-1', row: 23, location: null, qualifying: null, year: 2022 },
+            ],
           },
         },
       },
@@ -305,6 +311,8 @@ describe('Form973Report', () => {
     const el = await render(<Form973Report />);
     expect(byTestId(el, 'override-year').textContent).toBe('set in 2022');
     await click(byTestId(el, 'edit-classification'));
+    // the override in force is read from the profile's overrides in force, with its year
+    expect(byTestId(document.body, 'inherited-in-force').textContent).toContain('In force from 2022: row 23');
     await click(byTestId(document.body, 'reset-override'));
     expect(updateMock).toHaveBeenCalledTimes(1);
     const [variables, what] = updateMock.mock.calls[0] as [

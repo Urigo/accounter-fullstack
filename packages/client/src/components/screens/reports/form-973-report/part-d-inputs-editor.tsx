@@ -20,6 +20,7 @@ import {
   MAX_ACQUISITION_YEAR,
   MAX_ACQUISITIONS,
   MIN_ACQUISITION_YEAR,
+  rowsOnSwitchToList,
   unrelatedAbroadNote,
   type AcquisitionDraft,
   type AcquisitionsMode,
@@ -111,11 +112,11 @@ export function PartDInputsEditor({
               role="radio"
               aria-checked={draft.acquisitionsMode === mode}
               onClick={() => {
-                // switching to the list from "inherit" with nothing typed starts from a blank row
+                // switching to the list with no rows of its own starts from the list in force
                 set({
                   acquisitionsMode: mode,
                   ...(mode === 'list' && draft.acquisitions.length === 0
-                    ? { acquisitions: [emptyAcquisition()] }
+                    ? { acquisitions: rowsOnSwitchToList(draft, effective) }
                     : {}),
                 });
               }}
@@ -149,6 +150,18 @@ export function PartDInputsEditor({
             {errors.acquisitions && (
               <p role="alert" className="text-xs text-red-600">
                 {errors.acquisitions}
+              </p>
+            )}
+            {!storesOwnAcquisitions && inheritedList.length > 0 && (
+              <p
+                className="text-xs text-muted-foreground"
+                data-testid="acquisitions-prefilled-note"
+              >
+                The list starts as the one in force
+                {effective?.knowledgeAcquisitionsYear
+                  ? ` (from ${effective.knowledgeAcquisitionsYear})`
+                  : ''}
+                : edit it, or start empty.
               </p>
             )}
             {draft.acquisitions.map((row, index) => (
@@ -256,6 +269,15 @@ export function PartDInputsEditor({
               >
                 <Plus className="size-4" />
                 Add acquisition
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="start-empty-acquisitions"
+                onClick={() => set({ acquisitions: [emptyAcquisition()] })}
+              >
+                Start empty
               </Button>
               {inheritedList.length > 0 && !storesOwnAcquisitions && (
                 <Button

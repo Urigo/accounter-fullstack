@@ -156,6 +156,11 @@ function StaleOverrides({
  * baseline shows the inherited figures in that block: leaving them alone sends nothing (the year
  * keeps following the source year), and editing any one of them sends all four for this year.
  * Emptying all four there is no change either: there is no own baseline to clear.
+ * The Part D inputs (whether R&D by an unrelated party abroad is qualifying, and the knowledge
+ * acquisitions of row 21) are one block too, but each member inherits on its own: "Inherit" leaves
+ * the member out, an empty acquisitions list means none from this year on, and a block with both
+ * members inheriting is sent as `null` (the year stores nothing). The classification overrides are
+ * edited in the table under the sheet, not here.
  * The per-cell overrides are edited on the sheet itself and are not touched here.
  */
 export function ProfileEditorForm({

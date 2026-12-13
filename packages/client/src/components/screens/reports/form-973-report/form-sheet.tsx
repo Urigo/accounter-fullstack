@@ -473,7 +473,6 @@ export function Form973Sheet({ data, issues }: Props): ReactElement {
     C: view.partStatus('C') === 'AVAILABLE' && view.partC !== null,
     D: view.partStatus('D') === 'AVAILABLE' && view.partD !== null,
   };
-  const technological = computed.B || computed.C || computed.D;
   const later = (part: 'B' | 'C' | 'D'): ReactElement | null => {
     if (part === 'B' && computed.B && view.partB) {
       return (
@@ -534,19 +533,17 @@ export function Form973Sheet({ data, issues }: Props): ReactElement {
           {FORM_973_TERMS_NOTE}
         </p>
         <PartA view={view} />
-        {/* with Parts B to D computed the form needs the room: B and C here, D, E and F after */}
+        {/* page 1 of the paper form holds Parts A to E; page 2 holds Part F and the declaration */}
         {later('B')}
         {later('C')}
-        {!technological && later('D')}
+        {later('D')}
         {manualNote}
-        {!technological && <PartE view={view} />}
+        <PartE view={view} />
         <p data-testid="footnote-1" className="mt-2 text-[10px]">
           {FORM_973_FOOTNOTE}
         </p>
       </FormSheet>
       <FormSheet testId="form-973-sheet-2" className="form-973" breakBefore>
-        {technological && later('D')}
-        {technological && <PartE view={view} />}
         <PartF view={view} />
         <Declaration view={view} />
       </FormSheet>

@@ -126,6 +126,14 @@ import { ProfileEditorDialog } from './profile-editor.js';
         location
         qualifying
       }
+      effectiveRndClassificationOverrides {
+        chargeId
+        taxCategoryId
+        row
+        location
+        qualifying
+        year
+      }
       cellOverrides {
         cellId
         numberValue
@@ -256,7 +264,15 @@ export function Form973Report(): ReactElement {
     [saveProfile],
   );
   const classificationEditing = useMemo(
-    () => (profile ? { overrides: rndOverrides, saving, save: saveRndOverrides } : null),
+    () =>
+      profile
+        ? {
+            overrides: rndOverrides,
+            effective: profile.effectiveRndClassificationOverrides,
+            saving,
+            save: saveRndOverrides,
+          }
+        : null,
     [profile, rndOverrides, saving, saveRndOverrides],
   );
 

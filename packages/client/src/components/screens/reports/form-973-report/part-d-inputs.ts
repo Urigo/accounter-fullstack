@@ -74,6 +74,23 @@ export function acquisitionToDraft(stored: StoredAcquisition): AcquisitionDraft 
 }
 
 /**
+ * The rows the list starts with when the mode is switched to "list" while the draft has none of its
+ * own: the list in force (`effectivePartDInputs`, the one the year inherits), so that a person
+ * edits the inherited list rather than retyping it, or a blank row when nothing is in force. A
+ * draft that already has rows keeps them.
+ */
+export function rowsOnSwitchToList(
+  draft: PartDInputsDraft,
+  effective: EffectivePartDInputs | null | undefined,
+): AcquisitionDraft[] {
+  if (draft.acquisitions.length > 0) {
+    return draft.acquisitions;
+  }
+  const inherited = effective?.knowledgeAcquisitions ?? [];
+  return inherited.length > 0 ? inherited.map(acquisitionToDraft) : [emptyAcquisition()];
+}
+
+/**
  * The editor's starting state from this year's own inputs: an unstored member starts as
  * "inherit", a stored empty list as "none", a stored list as its rows.
  */

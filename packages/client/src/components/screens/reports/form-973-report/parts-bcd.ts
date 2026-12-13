@@ -48,17 +48,16 @@ export function partBOpenCellId(row: PartBRowView, column: PartBColumn): string 
   return index === -1 ? null : (row.cellIds[index] ?? partBCellId(row.row, column));
 }
 
-/** Rows whose figure is a percent (12, 15, 16, 17): printed with one decimal */
-const PART_B_PERCENT_ROWS: ReadonlySet<number> = new Set([12, 15, 16, 17]);
 /** Rows whose figure is a weighted headcount (13, 14): printed with one decimal */
 const PART_B_HEADCOUNT_ROWS: ReadonlySet<number> = new Set([13, 14]);
 
 /**
- * A Part B figure as the form prints it: whole shekels for rows 10 and 11, one decimal for the
- * headcounts and for the percents (the rates are computed from the unrounded figures)
+ * A Part B figure as the form prints it: a PERCENT cell with one decimal, the headcounts of rows
+ * 13 and 14 with one decimal, whole shekels for the other figures (rows 10 and 11); the rates are
+ * computed from the unrounded figures
  */
-export function formatPartBValue(row: number, value: number): string {
-  if (PART_B_PERCENT_ROWS.has(row)) {
+export function formatPartBValue(row: number, kind: string, value: number): string {
+  if (kind === 'PERCENT') {
     return `${formatStringifyAmount(value, 1)}%`;
   }
   return PART_B_HEADCOUNT_ROWS.has(row) ? formatStringifyAmount(value, 1) : formatFormAmount(value);
@@ -97,13 +96,17 @@ export const ELIGIBILITY_TEST_STATUS_LABELS: Readonly<Record<EligibilityTestStat
   UNKNOWN: 'לא ידוע',
 };
 
-/** The tests of the definition of a technological enterprise (section 51כד), as the form names them */
+/**
+ * The tests of the definition of a technological enterprise (section 51כד), by name. The panel
+ * shows the server's `detail` under each (the thresholds and the figures), so the thresholds are
+ * not repeated here where they could drift from the server's rules.
+ */
 export const ELIGIBILITY_TEST_LABELS: Readonly<Record<EligibilityTestId, string>> = {
-  RD_RATIO: 'שיעור הוצאות המו״פ (שורה 12): 7% לפחות, או מעל 75 מיליון ש״ח',
-  RD_EMPLOYEES: 'שיעור עובדי המו״פ (שורה 15): 20% לפחות, או 200 עובדים לפחות',
+  RD_RATIO: 'שיעור הוצאות המו״פ (שורה 12)',
+  RD_EMPLOYEES: 'שיעור עובדי המו״פ (שורה 15)',
   VENTURE_CAPITAL: 'השקעה של קרן הון סיכון (סעיף 4)',
-  REVENUE_GROWTH: 'גידול בהכנסות (שורה 17): 25% לפחות בממוצע, והכנסות של 10 מיליון ש״ח לפחות',
-  HEADCOUNT_GROWTH: 'גידול בעובדים (שורה 16): 25% לפחות בממוצע, ו-50 עובדים לפחות',
+  REVENUE_GROWTH: 'גידול בהכנסות (שורה 17)',
+  HEADCOUNT_GROWTH: 'גידול בעובדים (שורה 16)',
   INNOVATION_AUTHORITY_APPROVAL: 'אישור הרשות לחדשנות (סעיף 3)',
 };
 

@@ -25,6 +25,8 @@ export type RndOverrideValue = {
   row?: number | null;
   location?: RndLocation | string | null;
   qualifying?: boolean | null;
+  /** The profile year of the entry, on the overrides in force (the stored list has none) */
+  year?: number | null;
 };
 
 /** What a person picks for a group: a member left null keeps what the rules computed */
@@ -109,22 +111,122 @@ const draftOf = (members: RndOverrideMembers): RndOverrideDraft => ({
 });
 
 /**
- * What the editor starts with. This year's entries come first. A group whose override is inherited
- * from an earlier year starts from the classification it shows now, since an entry saved this year
- * replaces the earlier one as a whole; every other group starts as computed.
+ * The entries of earlier years that are in force for a group: the overrides in force
+ * (`effectiveRndClassificationOverrides`) that this year's own entries do not replace.
+ */
+export function inheritedEntriesOfGroup(
+  effective: readonly RndOverrideValue[],
+  group: Pick<ClassificationRowView, 'chargeIds' | 'taxCategoryId'>,
+  year: number,
+): RndOverrideValue[] {
+  return entriesOfGroup(effective, group).filter(entry => entry.year !== year);
+}
+
+/** What an earlier year's override says about a group, and the years it comes from */
+export type InheritedOverride = {
+  members: RndOverrideMembers;
+  /** Every line of the group has an entry, and they all say the same */
+  uniform: boolean;
+  /** The years of the entries, ascending */
+  years: number[];
+};
+
+/**
+ * The override in force from earlier years on a group whose own entries this year are none, or
+ * null when no earlier entry sets a member (a reset, or nothing, leaves the computed values)
+ */
+export function inheritedOverride(
+  effective: readonly RndOverrideValue[],
+  group: Pick<ClassificationRowView, 'chargeIds' | 'taxCategoryId'>,
+  year: number,
+): InheritedOverride | null {
+  const entries = inheritedEntriesOfGroup(effective, group, year);
+  const state = groupOverrideState(entries, group);
+  if (state.kind !== 'SET') {
+    return null;
+  }
+  const years = [
+    ...new Set(state.entries.flatMap(entry => (entry.year == null ? [] : [entry.year]))),
+  ].toSorted((a, b) => a - b);
+  return { members: state.members, uniform: state.uniform, years };
+}
+
+/** "Row 22, place as computed, not qualifying": what an override sets, each member null as computed */
+export function describeMembers(members: RndOverrideMembers): string {
+  const rowText = members.row === null ? 'row as computed' : `row ${members.row}`;
+  const place =
+    members.location === null
+      ? 'place as computed'
+      : members.location === 'ISRAEL'
+        ? 'in Israel'
+        : 'abroad';
+  let qualifying = 'qualifying as computed';
+  if (members.qualifying !== null) {
+    qualifying = members.qualifying ? 'qualifying' : 'not qualifying';
+  }
+  return `${rowText}, ${place}, ${qualifying}`;
+}
+
+/**
+ * What the editor starts with. This year's entries come first. A group whose override comes from
+ * an earlier year starts from that entry's own members (a member it leaves null stays "as
+ * computed"), since an entry saved this year replaces the earlier one as a whole: starting from
+ * the classification the table shows would pin members the override never set. Every other group
+ * starts as computed.
  */
 export function draftForGroup(
   group: ClassificationRowView,
   overrides: readonly RndOverrideValue[],
+  effective: readonly RndOverrideValue[] = [],
+  year = 0,
 ): RndOverrideDraft {
   const state = groupOverrideState(overrides, group);
   if (state.kind === 'SET') {
     return draftOf(state.members);
   }
-  if (state.kind === 'NONE' && group.source === 'OVERRIDE') {
-    return draftOf({ row: group.row, location: group.location, qualifying: group.qualifying });
+  if (state.kind === 'NONE') {
+    const inherited = inheritedOverride(effective, group, year);
+    if (inherited) {
+      return draftOf(inherited.members);
+    }
   }
   return { row: '', location: '', qualifying: '' };
+}
+
+/**
+ * The other groups of the table that an override of this group also changes. An override is keyed
+ * by charge and tax category, not by counterparty, so a charge with lines for several
+ * counterparties under one tax category (a salary charge with a record per employee) is in one
+ * group per counterparty, and changing one changes them all.
+ */
+export function sharedGroups<
+  Row extends Pick<ClassificationRowView, 'id' | 'chargeIds' | 'taxCategoryId'>,
+>(rows: readonly Row[], group: Row): Row[] {
+  const charges = new Set(group.chargeIds);
+  return rows.filter(
+    other =>
+      other.id !== group.id &&
+      other.taxCategoryId === group.taxCategoryId &&
+      other.chargeIds.some(chargeId => charges.has(chargeId)),
+  );
+}
+
+/** The entries of the list that match no line of the table: their charge is no longer in it */
+export function staleOverrides(
+  overrides: readonly RndOverrideValue[],
+  rows: readonly Pick<ClassificationRowView, 'chargeIds' | 'taxCategoryId'>[],
+): RndOverrideValue[] {
+  const live = new Set(rows.flatMap(keysOfRow));
+  return overrides.filter(override => !live.has(keyOf(override)));
+}
+
+/** The list without these entries */
+export function withoutEntries(
+  overrides: readonly RndOverrideValue[],
+  entries: readonly Pick<RndOverrideValue, 'chargeId' | 'taxCategoryId'>[],
+): RndOverrideValue[] {
+  const keys = new Set(entries.map(keyOf));
+  return overrides.filter(override => !keys.has(keyOf(override)));
 }
 
 /** The draft's members; `''` is null */
@@ -169,10 +271,18 @@ export function withoutGroupOverride(
 }
 
 /** Why a list cannot be saved, or null */
-export function overrideListProblem(overrides: readonly RndOverrideValue[]): string | null {
-  return overrides.length > MAX_RND_OVERRIDES
-    ? `A year holds at most ${MAX_RND_OVERRIDES} classification overrides (this would make ${overrides.length}). Change the vendor's R&D role or relation instead.`
-    : null;
+export function overrideListProblem(
+  overrides: readonly RndOverrideValue[],
+  staleCount = 0,
+): string | null {
+  if (overrides.length <= MAX_RND_OVERRIDES) {
+    return null;
+  }
+  const stale =
+    staleCount > 0
+      ? ` ${staleCount} of this year's entries match no line any more: remove them under the table.`
+      : '';
+  return `A year holds at most ${MAX_RND_OVERRIDES} classification overrides (this would make ${overrides.length}). Change the vendor's R&D role or relation instead.${stale}`;
 }
 
 /** The overrides as the mutation takes them: a member that is null is left out */

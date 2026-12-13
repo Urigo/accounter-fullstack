@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ELIGIBILITY_TEST_LABELS,
   eligibilityHeadline,
   formatPartBValue,
   isPartDCellCrossed,
@@ -47,15 +48,17 @@ describe('partBOpenCellId', () => {
 
 describe('formatPartBValue', () => {
   it('prints whole shekels for rows 10 and 11', () => {
-    expect(formatPartBValue(10, 12_345_678.4)).toBe('12,345,678');
-    expect(formatPartBValue(11, -2_000)).toBe('−2,000');
+    expect(formatPartBValue(10, 'NUMBER', 12_345_678.4)).toBe('12,345,678');
+    expect(formatPartBValue(11, 'NUMBER', -2_000)).toBe('−2,000');
   });
 
   it('prints headcounts and percents with one decimal', () => {
-    expect(formatPartBValue(13, 12.25)).toBe('12.3');
-    expect(formatPartBValue(14, 3)).toBe('3.0');
-    expect(formatPartBValue(12, 8.04)).toBe('8.0%');
-    expect(formatPartBValue(17, 31.26)).toBe('31.3%');
+    expect(formatPartBValue(13, 'NUMBER', 12.25)).toBe('12.3');
+    expect(formatPartBValue(14, 'NUMBER', 3)).toBe('3.0');
+    expect(formatPartBValue(12, 'PERCENT', 8.04)).toBe('8.0%');
+    expect(formatPartBValue(17, 'PERCENT', 31.26)).toBe('31.3%');
+    // the cell's kind decides, not the row
+    expect(formatPartBValue(16, 'PERCENT', 5)).toBe('5.0%');
   });
 });
 
@@ -85,6 +88,14 @@ describe('overrideOriginText', () => {
     expect(overrideOriginText(2024, 2024)).toBe('set this year');
     expect(overrideOriginText(2022, 2024)).toBe('set in 2022');
     expect(overrideOriginText(null, 2024)).toBe('saved on an unknown year');
+  });
+});
+
+describe('ELIGIBILITY_TEST_LABELS', () => {
+  it('names the tests without their thresholds: the server’s detail carries those', () => {
+    for (const label of Object.values(ELIGIBILITY_TEST_LABELS)) {
+      expect(label).not.toMatch(/%|מיליון|לפחות|מעל/);
+    }
   });
 });
 

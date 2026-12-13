@@ -14,6 +14,7 @@ import {
   normalizeRndClassificationOverrides,
   mergePartDProfiles,
   effectivePartDInputsToGql,
+  effectiveRndClassificationOverridesToGql,
   partDInputsToGql,
   rndClassificationOverridesToGql,
   MAX_KNOWLEDGE_ACQUISITIONS,
@@ -634,5 +635,40 @@ describe('Part D profile blocks', () => {
       knowledgeAcquisitions: [],
       knowledgeAcquisitionsYear: null,
     });
+  });
+
+  it('maps the overrides in force with the year of each, absent members null', () => {
+    expect(
+      effectiveRndClassificationOverridesToGql(
+        mergePartDProfiles(
+          [
+            {
+              year: 2021,
+              partDInputs: {},
+              rndClassificationOverrides: [
+                { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 21, qualifying: false },
+                { chargeId: CATEGORY, taxCategoryId: CATEGORY, location: 'ABROAD' },
+              ],
+            },
+            {
+              year: 2023,
+              partDInputs: {},
+              rndClassificationOverrides: [{ chargeId: CHARGE, taxCategoryId: CATEGORY, row: 23 }],
+            },
+            {
+              year: 2026,
+              partDInputs: {},
+              rndClassificationOverrides: [{ chargeId: CATEGORY, taxCategoryId: CATEGORY, row: 20 }],
+            },
+          ],
+          2024,
+        ),
+      ),
+    ).toEqual([
+      // 2023 replaces 2021's entry as a whole: the earlier qualifying member is gone
+      { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 23, location: null, qualifying: null, year: 2023 },
+      { chargeId: CATEGORY, taxCategoryId: CATEGORY, row: null, location: 'ABROAD', qualifying: null, year: 2021 },
+    ]);
+    expect(effectiveRndClassificationOverridesToGql(mergePartDProfiles([], 2024))).toEqual([]);
   });
 });

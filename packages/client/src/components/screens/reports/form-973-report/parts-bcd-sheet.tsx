@@ -169,7 +169,7 @@ function PartBCell({
     <FormNumberCell
       testId={`cell-${cellId}`}
       value={cell.numberValue}
-      format={value => formatPartBValue(row.row, value)}
+      format={value => formatPartBValue(row.row, cell.kind, value)}
       marker={marker}
     />
   );

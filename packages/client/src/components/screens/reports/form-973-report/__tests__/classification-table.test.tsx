@@ -75,10 +75,12 @@ const entry = (chargeId: string, over: Partial<RndOverrideValue> = {}): RndOverr
 });
 
 describe('ClassificationSection', () => {
-  const renderSection = (editing: Parameters<typeof ClassificationSection>[0]['editing']) =>
+  const renderSection = (editing: Parameters<typeof ClassificationSection>[0]['editing'],
+    rows: ClassificationRowView[] = ROWS,
+  ) =>
     render(
       <MemoryRouter>
-        <ClassificationSection rows={ROWS} year={2024} editing={editing} />
+        <ClassificationSection rows={rows} year={2024} editing={editing} />
       </MemoryRouter>,
     );
 
@@ -117,7 +119,12 @@ describe('ClassificationSection', () => {
     const el = await renderSection(null);
     expect(el.querySelector('[data-testid="edit-classification"]')).toBeNull();
     cleanup();
-    const editable = await renderSection({ overrides: [], saving: false, save: async () => true });
+    const editable = await renderSection({
+      overrides: [],
+      effective: [],
+      saving: false,
+      save: async () => true,
+    });
     expect(editable.querySelectorAll('[data-testid="edit-classification"]')).toHaveLength(3);
   });
 
@@ -132,10 +139,17 @@ describe('ClassificationSection', () => {
 });
 
 describe('ClassificationEditor', () => {
-  const props = (group: ClassificationRowView, overrides: RndOverrideValue[]) => ({
+  const props = (
+    group: ClassificationRowView,
+    overrides: RndOverrideValue[],
+    effective: RndOverrideValue[] = [],
+    rows: ClassificationRowView[] = ROWS,
+  ) => ({
     group,
+    rows,
     year: 2024,
     overrides,
+    effective,
     saving: false,
     onSave: vi.fn().mockResolvedValue(true),
     onClose: vi.fn(),
@@ -167,7 +181,7 @@ describe('ClassificationEditor', () => {
 
   it('resets the lines to computed with entries that set nothing, keeping the rest of the list', async () => {
     const other = entry('c9', { row: 24 });
-    const p = props(ROWS[1], [other]);
+    const p = props(ROWS[1], [other], [entry('c3', { row: 22, year: 2022 })]);
     const el = await render(<ClassificationEditor {...p} />);
     // overridden by an earlier year: the note says saving replaces it as a whole
     expect(byTestId(el, 'inherited-override-note').textContent).toContain('2022');
@@ -175,12 +189,18 @@ describe('ClassificationEditor', () => {
     expect(p.onSave.mock.calls[0][0]).toEqual([other, entry('c3')]);
   });
 
-  it('starts an inherited override from what it gives now, and saves all three members', async () => {
-    const p = props(ROWS[1], []);
+  it('shows what an inherited override sets and from which year, and starts from its own members', async () => {
+    // the table shows all three members, but the 2022 entry only sets the row
+    const effective = [entry('c3', { row: 22, year: 2022 })];
+    const p = props(ROWS[1], [], effective);
     const el = await render(<ClassificationEditor {...p} />);
+    expect(byTestId(el, 'inherited-in-force').textContent).toBe(
+      'In force from 2022: row 22, place as computed, qualifying as computed.',
+    );
     await click(byTestId(el, 'save-override'));
+    // the location and the qualifying status are not pinned
     expect(p.onSave.mock.calls[0][0]).toEqual([
-      { chargeId: 'c3', taxCategoryId: CAT, row: 22, location: 'ABROAD', qualifying: false },
+      { chargeId: 'c3', taxCategoryId: CAT, row: 22, location: null, qualifying: null },
     ]);
   });
 
@@ -194,7 +214,7 @@ describe('ClassificationEditor', () => {
 
   it('refuses a list over the year’s limit and saves nothing', async () => {
     const many = Array.from({ length: 500 }, (_, index) => entry(`x${index}`, { row: 20 }));
-    const p = props(ROWS[1], many);
+    const p = props(ROWS[1], many, [entry('c3', { row: 22, year: 2022 })]);
     const el = await render(<ClassificationEditor {...p} />);
     await click(byTestId(el, 'save-override'));
     expect(p.onSave).not.toHaveBeenCalled();
@@ -203,10 +223,97 @@ describe('ClassificationEditor', () => {
   });
 
   it('stays open when the save fails', async () => {
-    const p = { ...props(ROWS[1], []), onSave: vi.fn().mockResolvedValue(false) };
+    const p = { ...props(ROWS[1], [], [entry('c3', { row: 22, year: 2022 })]), onSave: vi.fn().mockResolvedValue(false) };
     const el = await render(<ClassificationEditor {...p} />);
     await click(byTestId(el, 'save-override'));
     expect(p.onSave).toHaveBeenCalled();
     expect(p.onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('a charge shared by several groups', () => {
+  // one charge (c2) has lines with two counterparties under the same tax category
+  const A: ClassificationRowView = { ...ROWS[0], id: 'a', counterpartyName: 'עובד א', chargeIds: ['c1', 'c2'] };
+  const B: ClassificationRowView = {
+    ...ROWS[0],
+    id: 'b',
+    counterpartyId: 'vendor-b',
+    counterpartyName: 'עובד ב',
+    chargeIds: ['c2', 'c7'],
+  };
+  const C: ClassificationRowView = { ...ROWS[0], id: 'c', counterpartyName: 'עובד ג', chargeIds: ['c8'] };
+  const rows = [A, B, C];
+  const props = (group: ClassificationRowView, overrides: RndOverrideValue[]) => ({
+    group,
+    rows,
+    year: 2024,
+    overrides,
+    effective: [],
+    saving: false,
+    onSave: vi.fn().mockResolvedValue(true),
+    onClose: vi.fn(),
+  });
+  const confirm = (el: HTMLElement) => byTestId(el, 'confirm-shared');
+
+  it('names the other counterparties and describes the scope by charges', async () => {
+    const el = await render(<ClassificationEditor {...props(A, [])} />);
+    expect(byTestId(el, 'also-changes').textContent).toBe('Also changes: עובד ב');
+    expect(byTestId(el, 'override-scope').textContent).toContain('Applies to 2 charges under');
+    expect(byTestId(el, 'override-scope').textContent).toContain('whichever counterparty it is with');
+  });
+
+  it('holds back saving, resetting and clearing until the change is confirmed', async () => {
+    const own = [entry('c1', { row: 22 }), entry('c2', { row: 22 })];
+    const p = props(A, own);
+    const el = await render(<ClassificationEditor {...p} />);
+    const disabled = (id: string) => (byTestId(el, id) as HTMLButtonElement).disabled;
+    expect(disabled('save-override')).toBe(true);
+    expect(disabled('reset-override')).toBe(true);
+    expect(disabled('clear-override')).toBe(true);
+    await click(byTestId(el, 'save-override'));
+    expect(p.onSave).not.toHaveBeenCalled();
+    await click(confirm(el));
+    expect(disabled('save-override')).toBe(false);
+    await click(byTestId(el, 'clear-override'));
+    expect(p.onSave).toHaveBeenCalledWith([], expect.any(String));
+  });
+
+  it('asks nothing when no charge is shared', async () => {
+    const el = await render(<ClassificationEditor {...props(C, [entry('c8', { row: 21 })])} />);
+    expect(el.querySelector('[data-testid="shared-charges-warning"]')).toBeNull();
+    expect((byTestId(el, 'save-override') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('overrides that match no line', () => {
+  const stale = entry('gone', { row: 21 });
+  const renderWith = (overrides: RndOverrideValue[], save = vi.fn().mockResolvedValue(true)) =>
+    render(
+      <MemoryRouter>
+        <ClassificationSection
+          rows={ROWS}
+          year={2024}
+          editing={{ overrides, effective: [], saving: false, save }}
+        />
+      </MemoryRouter>,
+    ).then(el => ({ el, save }));
+
+  it('lists them and removes one, keeping the rest of the list', async () => {
+    const live = entry('c1', { row: 22 });
+    const { el, save } = await renderWith([live, stale]);
+    expect(el.querySelectorAll('[data-testid="stale-override"]')).toHaveLength(1);
+    await click(byTestId(el, 'remove-stale-override'));
+    expect(save).toHaveBeenCalledWith([live], expect.any(String));
+  });
+
+  it('removes them all at once', async () => {
+    const { el, save } = await renderWith([stale, entry('gone-too', { row: 20 }), entry('c1', { row: 22 })]);
+    await click(byTestId(el, 'remove-all-stale-overrides'));
+    expect(save.mock.calls[0][0]).toEqual([entry('c1', { row: 22 })]);
+  });
+
+  it('shows nothing when every entry matches a line', async () => {
+    const { el } = await renderWith([entry('c1', { row: 22 })]);
+    expect(el.querySelector('[data-testid="stale-overrides"]')).toBeNull();
   });
 });
