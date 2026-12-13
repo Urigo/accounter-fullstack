@@ -111,6 +111,7 @@ describe('taxRateConsistencyIssues', () => {
       expect(issues.map(i => [i.severity, i.ruleId])).toEqual([
         ['INFO', TAX_RATE_CONSISTENCY_RULES.notChecked],
       ]);
+      expect(load).not.toHaveBeenCalled();
     });
   });
 
@@ -121,5 +122,12 @@ describe('taxRateConsistencyIssues', () => {
     const other = new GraphQLError('boom', { extensions: { code: 'INTERNAL_SERVER_ERROR' } });
     isActiveReportOwner.mockRejectedValue(other);
     await expect(run(0.16, 0.23)).rejects.toBe(other);
+  });
+
+  it('propagates a failure to load the regimes (nothing is caught or turned into an issue)', async () => {
+    isActiveReportOwner.mockResolvedValue(true);
+    const failure = new Error('regimes unavailable');
+    load.mockRejectedValue(failure);
+    await expect(run(0.16, 0.23)).rejects.toBe(failure);
   });
 });
