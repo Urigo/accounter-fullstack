@@ -48,6 +48,10 @@ export default gql`
 
     " PCN874 record type forced for this business in the VAT report; null lets the report derive it "
     pcn874RecordType: Pcn874RecordType
+    " how this business is related to the owner, for the Form 973 R&D classification; UNRELATED when no relation is recorded "
+    relatedPartyRelation: RelatedPartyRelation!
+    " what the business is in the owner's R&D, for the Form 973 R&D classification; DEFAULT lets the report derive it: a business in a country other than the owner's, or a line under sort code 924, is a subcontractor, anything else is direct "
+    rndRole: RndRole!
     " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
     irsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
@@ -94,6 +98,10 @@ export default gql`
 
     " PCN874 record type forced for this business in the VAT report; null lets the report derive it "
     pcn874RecordType: Pcn874RecordType
+    " how this business is related to the owner, for the Form 973 R&D classification; UNRELATED when no relation is recorded "
+    relatedPartyRelation: RelatedPartyRelation!
+    " what the business is in the owner's R&D, for the Form 973 R&D classification; DEFAULT lets the report derive it: a business in a country other than the owner's, or a line under sort code 924, is a subcontractor, anything else is direct "
+    rndRole: RndRole!
     " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
     irsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
@@ -167,6 +175,10 @@ export default gql`
 
     " PCN874 record type forced for this business in the VAT report; null lets the report derive it "
     pcn874RecordType: Pcn874RecordType
+    " how this business is related to the owner, for the Form 973 R&D classification; UNRELATED when no relation is recorded "
+    relatedPartyRelation: RelatedPartyRelation!
+    " what the business is in the owner's R&D, for the Form 973 R&D classification; DEFAULT lets the report derive it: a business in a country other than the owner's, or a line under sort code 924, is a subcontractor, anything else is direct "
+    rndRole: RndRole!
     " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
     irsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
@@ -176,7 +188,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Update a business: name and contact details, VAT and document flags, sort code, IRS code, default tax category and matching suggestions. Fields that are omitted or null keep their value, so a field cannot be cleared here; the lists inside suggestions replace the stored lists. When the business is a client linked to Green Invoice, the change is also pushed to the Green Invoice customer. The steps are separate writes: when CommonError is returned, earlier steps may already be saved. "
+    " Update a business: name and contact details, VAT and document flags, sort code, IRS code, default tax category and matching suggestions. Fields that are omitted or null keep their value, so a field cannot be cleared here, except relatedPartyRelation (UNRELATED clears it) and rndRole (DEFAULT clears it); the lists inside suggestions replace the stored lists. When the business is a client linked to Green Invoice, the change is also pushed to the Green Invoice customer. The steps are separate writes: when CommonError is returned, earlier steps may already be saved. "
     updateBusiness(
       " the business to update "
       businessId: UUID!
@@ -258,10 +270,34 @@ export default gql`
 
     " PCN874 record type to force for this business in the VAT report "
     pcn874RecordType: Pcn874RecordType
+    " how this business is related to the owner; UNRELATED clears the recorded relation, omitted keeps it "
+    relatedPartyRelation: RelatedPartyRelation
+    " what the business is in the owner's R&D; DEFAULT clears the recorded role, omitted keeps it "
+    rndRole: RndRole
     " tax-authority reporting code for statutory annual filings "
     irsCode: Int
     " false marks the business as no longer in use "
     isActive: Boolean
+  }
+
+  " How a business is related to the owner (Form 973 Part D). UNRELATED is stored as no relation "
+  enum RelatedPartyRelation {
+    UNRELATED
+    PARENT
+    SUBSIDIARY
+    SISTER_COMPANY
+    CONTROLLING_SHAREHOLDER
+    RELATIVE
+    OTHER
+  }
+
+  " What a business is in the owner's R&D (Form 973 Part D). DEFAULT is stored as no role: the report derives it from the business's country and the sort code of the line "
+  enum RndRole {
+    DEFAULT
+    DIRECT
+    KNOWLEDGE_ACQUISITION
+    SUBCONTRACTOR
+    LOANED_EMPLOYER
   }
 
   " input for insertNewBusiness "
@@ -296,6 +332,10 @@ export default gql`
     isDocumentsOptional: Boolean
     " PCN874 record type to force for this business in the VAT report "
     pcn874RecordType: Pcn874RecordType
+    " how this business is related to the owner (Form 973 R&D classification). Default UNRELATED "
+    relatedPartyRelation: RelatedPartyRelation
+    " what the business is in the owner's R&D (Form 973 R&D classification). Default DEFAULT: derived from the sort code and the country "
+    rndRole: RndRole
     " tax-authority reporting code for statutory annual filings. Defaults to the default IRS code of sortCode when omitted "
     irsCode: Int
     " default true "

@@ -3,14 +3,17 @@ import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
+  mergePartDProfiles,
   translateReport973ProfileWriteError,
   type Report973ProfilePatch,
 } from '../helpers/report-973-profile.helper.js';
 import type {
   IGetLatestReport973PartEBaselineQuery,
+  IGetReport973PartDProfilesUpToYearQuery,
   IGetReport973ProfilesByOwnerAndYearsQuery,
   IGetReport973ProfilesByOwnerAndYearsResult,
   IUpsertReport973ProfileQuery,
+  Report973EffectivePartDProfile,
   Report973EffectivePartEBaseline,
   Report973PartEBaselineData,
 } from '../types.js';
@@ -32,6 +35,14 @@ const getLatestReport973PartEBaseline = sql<IGetLatestReport973PartEBaselineQuer
   ORDER BY p.year DESC
   LIMIT 1;`;
 
+const getReport973PartDProfilesUpToYear = sql<IGetReport973PartDProfilesUpToYearQuery>`
+  SELECT p.year, p.part_d_inputs, p.rnd_classification_overrides
+  FROM accounter_schema.report_973_profiles p
+  WHERE p.owner_id = $ownerId
+    AND p.year <= $year
+    AND (p.part_d_inputs <> '{}'::jsonb OR p.rnd_classification_overrides <> '[]'::jsonb)
+  ORDER BY p.year;`;
+
 /**
  * Creates or updates one profile row. A NULL parameter keeps the stored block (or the column
  * default `{}` / `[]` on insert); the caller passes `'{}'` / `'[]'` to clear a block.
@@ -46,7 +57,9 @@ const upsertReport973Profile = sql<IUpsertReport973ProfileQuery>`
     regulation_10,
     declaration,
     part_f_inputs,
-    cell_overrides
+    cell_overrides,
+    part_d_inputs,
+    rnd_classification_overrides
   )
   VALUES (
     $ownerId,
@@ -57,7 +70,9 @@ const upsertReport973Profile = sql<IUpsertReport973ProfileQuery>`
     COALESCE($regulation10::jsonb, '{}'::jsonb),
     COALESCE($declaration::jsonb, '{}'::jsonb),
     COALESCE($partFInputs::jsonb, '{}'::jsonb),
-    COALESCE($cellOverrides::jsonb, '[]'::jsonb)
+    COALESCE($cellOverrides::jsonb, '[]'::jsonb),
+    COALESCE($partDInputs::jsonb, '{}'::jsonb),
+    COALESCE($rndClassificationOverrides::jsonb, '[]'::jsonb)
   )
   ON CONFLICT (owner_id, year) DO UPDATE SET
     group_figures = COALESCE($groupFigures::jsonb, report_973_profiles.group_figures),
@@ -66,7 +81,9 @@ const upsertReport973Profile = sql<IUpsertReport973ProfileQuery>`
     regulation_10 = COALESCE($regulation10::jsonb, report_973_profiles.regulation_10),
     declaration = COALESCE($declaration::jsonb, report_973_profiles.declaration),
     part_f_inputs = COALESCE($partFInputs::jsonb, report_973_profiles.part_f_inputs),
-    cell_overrides = COALESCE($cellOverrides::jsonb, report_973_profiles.cell_overrides)
+    cell_overrides = COALESCE($cellOverrides::jsonb, report_973_profiles.cell_overrides),
+    part_d_inputs = COALESCE($partDInputs::jsonb, report_973_profiles.part_d_inputs),
+    rnd_classification_overrides = COALESCE($rndClassificationOverrides::jsonb, report_973_profiles.rnd_classification_overrides)
   RETURNING *;`;
 
 type OwnerYearKey = { ownerId: string; year: number };
@@ -123,6 +140,28 @@ export class Report973ProfileProvider {
   }
 
   /**
+   * The Part D profile in force for a tax year (see `mergePartDProfiles`): the Part D inputs of the
+   * latest profile up to the year that has them, and the classification overrides of all the
+   * profiles up to the year, the latest year winning per charge and tax category. Cumulative
+   * because the R&D of earlier years counts in every later year's Part D. Not cached: it reads
+   * across years, and a write to any year can change the answer.
+   */
+  public async getPartDProfile(
+    ownerId: string,
+    year: number,
+  ): Promise<Report973EffectivePartDProfile> {
+    const rows = await getReport973PartDProfilesUpToYear.run({ ownerId, year }, this.db);
+    return mergePartDProfiles(
+      rows.map(row => ({
+        year: row.year,
+        partDInputs: row.part_d_inputs,
+        rndClassificationOverrides: row.rnd_classification_overrides,
+      })),
+      year,
+    );
+  }
+
+  /**
    * Creates or updates the owner's profile of a tax year. Each block of `patch` that is
    * `undefined` is kept as stored; any other value replaces the stored block (`{}` / `[]` clear
    * it). The patch must already be validated and normalized (`normalizeReport973ProfileInput`).
@@ -144,6 +183,8 @@ export class Report973ProfileProvider {
           declaration: toJsonParam(patch.declaration),
           partFInputs: toJsonParam(patch.partFInputs),
           cellOverrides: toJsonParam(patch.cellOverrides),
+          partDInputs: toJsonParam(patch.partDInputs),
+          rndClassificationOverrides: toJsonParam(patch.rndClassificationOverrides),
         },
         this.db,
       );

@@ -14,7 +14,11 @@ import {
   suggestionDataSchema,
 } from '../helpers/business-suggestion-data-schema.helper.js';
 import { updateSuggestions } from '../helpers/businesses.helper.js';
-import { updateSingleBusiness } from '../helpers/update-business.helper.js';
+import {
+  relationColumn,
+  roleColumn,
+  updateSingleBusiness,
+} from '../helpers/update-business.helper.js';
 import { BusinessesOperationProvider } from '../providers/businesses-operation.provider.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
@@ -178,6 +182,8 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
               country,
               suggestions,
               pcn874RecordTypeOverride: fields.pcn874RecordType,
+              relatedPartyRelation: relationColumn(fields.relatedPartyRelation),
+              rndRole: roleColumn(fields.rndRole),
             },
             client,
           );
@@ -448,6 +454,8 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
             isReceiptEnough: false,
             isDocumentsOptional: false,
             pcn874RecordTypeOverride: null,
+            relatedPartyRelation: null,
+            rndRole: null,
           });
 
           if (!business) {
@@ -533,6 +541,8 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     },
     optionalVAT: DbBusiness => DbBusiness.optional_vat,
     pcn874RecordType: DbBusiness => DbBusiness.pcn874_record_type_override,
+    relatedPartyRelation: DbBusiness => DbBusiness.related_party_relation ?? 'UNRELATED',
+    rndRole: DbBusiness => DbBusiness.rnd_role ?? 'DEFAULT',
     isReceiptEnough: DbBusiness => DbBusiness.can_settle_with_receipt,
     isDocumentsOptional: DbBusiness => DbBusiness.no_invoices_required,
   },
@@ -540,6 +550,8 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     ...commonFinancialEntityFields,
     email: DbBusiness => DbBusiness.email ?? '', // TODO: remove alternative ''
     pcn874RecordType: DbBusiness => DbBusiness.pcn874_record_type_override,
+    relatedPartyRelation: DbBusiness => DbBusiness.related_party_relation ?? 'UNRELATED',
+    rndRole: DbBusiness => DbBusiness.rnd_role ?? 'DEFAULT',
   },
   UpdateBusinessResponse: {
     __resolveType: (obj, _context, _info) => {

@@ -16,8 +16,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   asset; NULL `to_year` means still in force, as in `tax_incentive_regimes`. Assets may overlap
  *   in time: a company can have several, and Part C then warns that a per-asset annex is due.
  * - `product_group`: the label of the product group the enterprise elected to treat as one asset
- *   under regulation 5; NULL when it made no such election. Assets with the same label are
- *   pooled by Part D.
+ *   under regulation 5; NULL when it made no such election. Part C shows assets with the same
+ *   label together. Part D pools every asset active in the tax year, whatever its label.
  * - `opening_qualifying_rd`, `opening_total_rd`, `opening_as_of_year`: the opening balance of
  *   Part D, for R&D spent before the books start. The balance covers R&D up to and including
  *   `opening_as_of_year`; Part D adds the books' R&D of the later years. Amounts are NIS and
@@ -99,9 +99,9 @@ comment on column accounter_schema.benefited_intangible_assets.from_year is
 comment on column accounter_schema.benefited_intangible_assets.to_year is
     'Last tax year (inclusive) the asset is the enterprise benefited asset; NULL when still in force.';
 comment on column accounter_schema.benefited_intangible_assets.product_group is
-    'Label of the product group elected under regulation 5 to be treated as one asset; NULL when no such election was made. Assets with the same label are pooled in Part D.';
+    'Label of the product group elected under regulation 5 to be treated as one asset; NULL when no such election was made. Part C shows assets with the same label together; Part D pools every active asset whatever its label.';
 comment on column accounter_schema.benefited_intangible_assets.opening_qualifying_rd is
-    'Opening balance of Part D (NIS), per asset: the qualifying R&D spent on this asset alone before the books start, up to and including opening_as_of_year. When several assets share the same pre-books R&D, enter it on one asset only. Part D sums the openings of assets pooled under one product_group.';
+    'Opening balance of Part D (NIS), per asset: the qualifying R&D spent on this asset alone before the books start, up to and including opening_as_of_year. When several assets share the same pre-books R&D, enter it on one asset only. Part D sums the openings of all the assets active in the tax year.';
 comment on column accounter_schema.benefited_intangible_assets.opening_total_rd is
     'Opening balance of Part D (NIS), per asset: the total R&D spent on this asset alone before the books start, up to and including opening_as_of_year. Not below the qualifying amount. When several assets share the same pre-books R&D, enter it on one asset only.';
 comment on column accounter_schema.benefited_intangible_assets.opening_as_of_year is

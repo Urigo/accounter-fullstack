@@ -243,6 +243,8 @@ export const workersResolvers: PayrollModule.Resolvers = {
               isDocumentsOptional: false,
               suggestions: null,
               pcn874RecordTypeOverride: null,
+              relatedPartyRelation: null,
+              rndRole: null,
             },
             client,
           );

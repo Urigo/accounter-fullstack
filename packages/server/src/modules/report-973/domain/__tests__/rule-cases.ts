@@ -3,6 +3,7 @@ import {
   buildPartA,
   buildPartB,
   buildPartC,
+  buildPartD,
   buildPartE,
   buildPartF,
   FORM_LAYOUT_2021_10,
@@ -18,6 +19,7 @@ import {
   type PartAInput,
   type PartBInput,
   type PartCInput,
+  type PartDInput,
   type PartFAmounts,
   type PartFInput,
   type RuleId,
@@ -25,14 +27,17 @@ import {
 import {
   benefitedAsset,
   flatPartBInput,
+  counterparty,
   partAInput,
   partBInput,
   partBYears,
   partCInput,
+  partDInput,
   partEInput,
   partFInput,
   PFE,
   PTE,
+  rndLine,
   SPFE,
   SPTE,
 } from './fixtures.js';
@@ -66,6 +71,7 @@ const formIssues = (overrides: Partial<Form973Input>) => {
   }).issues;
 };
 const partC = (overrides: Partial<PartCInput>) => buildPartC(partCInput(overrides)).issues;
+const partD = (overrides: Partial<PartDInput>) => buildPartD(partDInput(overrides)).issues;
 const partE = (rows: Parameters<typeof partEInput>[0]) => buildPartE(partEInput(rows)).issues;
 const partF = (overrides: Partial<PartFInput>) => buildPartF(partFInput(overrides)).issues;
 const validateF = (
@@ -373,5 +379,116 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
   '973.partC.developmentNotStarted': {
     pass: () => partC({ assets: [benefitedAsset({ developmentStartDate: '2024-12-31' })] }),
     fail: () => partC({ assets: [benefitedAsset({ developmentStartDate: '2025-01-01' })] }),
+  },
+  '973.partD.notComputed': {
+    pass: () => partD({}),
+    fail: () => partD({ assets: [] }),
+  },
+  '973.partD.booksMismatch': {
+    pass: () =>
+      partD({
+        assets: [benefitedAsset({ developmentStartDate: '2023-01-01' })],
+        gaapRndByYear: { 2023: 1000, 2024: 0 },
+      }),
+    fail: () =>
+      partD({
+        assets: [benefitedAsset({ developmentStartDate: '2023-01-01' })],
+        gaapRndByYear: { 2023: 900, 2024: 0 },
+      }),
+  },
+  '973.partD.qualifyingAboveTotal': {
+    pass: () => partD({}),
+    fail: () => partD({ overrides: { 'D.r20.israelNonQualifying': -500 } }),
+  },
+  '973.partD.ratioBelowOne': {
+    pass: () => partD({}),
+    fail: () =>
+      partD({
+        lines: [rndLine({ counterpartyId: 'seller' })],
+        counterparties: [counterparty({ id: 'seller', rndRole: 'KNOWLEDGE_ACQUISITION' })],
+      }),
+  },
+  '973.partD.unrelatedAbroadAssumed': {
+    pass: () => partD({}),
+    fail: () =>
+      partD({
+        lines: [rndLine({ sortCode: 924, counterpartyId: 'sub' })],
+        counterparties: [counterparty({ id: 'sub', country: 'USA' })],
+      }),
+  },
+  '973.partD.loanedEmployer': {
+    pass: () => partD({}),
+    fail: () =>
+      partD({
+        lines: [rndLine({ counterpartyId: 'lender' })],
+        counterparties: [counterparty({ id: 'lender', rndRole: 'LOANED_EMPLOYER' })],
+      }),
+  },
+  '973.partD.openingYearsDiffer': {
+    pass: () =>
+      partD({
+        assets: [
+          benefitedAsset({ id: 'a1', openingQualifyingRd: 1, openingTotalRd: 1, openingAsOfYear: 2021 }),
+          benefitedAsset({ id: 'a2', openingQualifyingRd: 1, openingTotalRd: 1, openingAsOfYear: 2021 }),
+        ],
+      }),
+    fail: () =>
+      partD({
+        assets: [
+          benefitedAsset({ id: 'a1', openingQualifyingRd: 1, openingTotalRd: 1, openingAsOfYear: 2020 }),
+          benefitedAsset({ id: 'a2', openingQualifyingRd: 1, openingTotalRd: 1, openingAsOfYear: 2021 }),
+        ],
+      }),
+  },
+  '973.partD.openingAssumedIsrael': {
+    pass: () => partD({}),
+    fail: () =>
+      partD({
+        assets: [benefitedAsset({ openingQualifyingRd: 1, openingTotalRd: 2, openingAsOfYear: 2021 })],
+      }),
+  },
+  '973.partD.directRelated': {
+    pass: () => partD({}),
+    fail: () =>
+      partD({
+        lines: [rndLine({ counterpartyId: 'sister' })],
+        counterparties: [counterparty({ id: 'sister', rndRole: 'DIRECT', relation: 'SISTER_COMPANY' })],
+      }),
+  },
+  '973.partD.poolGap': {
+    pass: () => partD({}),
+    fail: () =>
+      partD({
+        assets: [
+          benefitedAsset({ id: 'a1', openingQualifyingRd: 1, openingTotalRd: 2, openingAsOfYear: 2021 }),
+          benefitedAsset({ id: 'a2', developmentStartDate: '2018-01-01' }),
+        ],
+      }),
+  },
+  '973.partD.openingYearTooLate': {
+    pass: () =>
+      partD({
+        assets: [benefitedAsset({ openingQualifyingRd: 1, openingTotalRd: 2, openingAsOfYear: 2021 })],
+      }),
+    fail: () =>
+      partD({
+        assets: [benefitedAsset({ openingQualifyingRd: 1, openingTotalRd: 2, openingAsOfYear: 2024 })],
+      }),
+  },
+  '973.partD.negativeCell': {
+    pass: () => partD({}),
+    fail: () => partD({ overrides: { 'D.r21.israelQualifying': -5 } }),
+  },
+  '973.partD.unmatchedOverride': {
+    pass: () =>
+      partD({
+        classificationOverrides: [
+          { chargeId: 'charge-1', taxCategoryId: 'tc-development', qualifying: false },
+        ],
+      }),
+    fail: () =>
+      partD({
+        classificationOverrides: [{ chargeId: 'missing', taxCategoryId: 'tc-development', row: 21 }],
+      }),
   },
 };

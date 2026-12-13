@@ -400,6 +400,97 @@ export const RULES = [
     description:
       'A benefited intangible asset active in the tax year has a development start date after that year: its dates are likely wrong.',
   },
+  {
+    id: '973.partD.notComputed',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'Part D could not be computed for a technological enterprise: no benefited intangible asset is active in the tax year, its development start date is not a date, the books were not read, or the R&D counted totals 0 or less so the nexus ratio is undefined. The cells are blank; fill them with overrides.',
+  },
+  {
+    id: '973.partD.booksMismatch',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The R&D lines of the ledger that Part D counts (from the pool start through the tax year) differ from the GAAP R&D of the same years (the R&D line of the profit and loss report, sort codes 920 to 925, 930 and 931) by more than the tolerance, so a record was missed or counted twice, or part of the first year lies before the development start date.',
+  },
+  {
+    id: '973.partD.qualifyingAboveTotal',
+    severity: 'ERROR',
+    part: 'D',
+    description:
+      'Total qualifying R&D (row 25) is above total R&D (row 26): impossible data, usually a wrong override or a wrong opening balance.',
+  },
+  {
+    id: '973.partD.ratioBelowOne',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'The nexus ratio (row 27) is below 100%, so part of the technological income is not preferred.',
+  },
+  {
+    id: '973.partD.unrelatedAbroadAssumed',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'R&D by unrelated parties abroad is in Part D and the profile setting unrelatedAbroadQualifying (default: qualifying) decided whether it is qualifying; the regulation does not exclude it and the accountant should confirm the treatment.',
+  },
+  {
+    id: '973.partD.loanedEmployer',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'Row 24 (loaned employer) holds R&D of a counterparty with the role LOANED_EMPLOYER at its full amount: the cost is the higher of 65% of the amount paid to the lending employer and the worker salary cost, which needs checking.',
+  },
+  {
+    id: '973.partD.openingYearsDiffer',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The pooled assets have opening balances as of different years: R&D between the earlier and the later opening year may be missing from Part D. Set the same opening_as_of_year on every pooled asset (moving the earlier balance forward with the R&D of the years between).',
+  },
+  {
+    id: '973.partD.openingAssumedIsrael',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'The opening balance of the assets has no place of activity: its qualifying and non-qualifying R&D were put in the Israel columns.',
+  },
+  {
+    id: '973.partD.directRelated',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.',
+  },
+  {
+    id: '973.partD.poolGap',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'A pooled asset was developed before the date the books are read from, and no opening balance covers the years in between, because another pooled asset has an opening balance as of a later year: the R&D of the gap is missing from Part D. Give the asset an opening balance as of the same year.',
+  },
+  {
+    id: '973.partD.openingYearTooLate',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'An asset has an opening balance as of the tax year or later: the books of the tax year are not counted, since the opening balance covers up to and including its year. Check the opening_as_of_year of the asset.',
+  },
+  {
+    id: '973.partD.negativeCell',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'A cell of rows 20 to 24 is negative: refunds or credits to an R&D category outweigh the expenses in it. Check the classification of the lines (a refund should be classified like the expense it reverses) or override the cell.',
+  },
+  {
+    id: '973.partD.unmatchedOverride',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'A classification override of the profile matches no R&D line counted by Part D (the charge is outside the counted period, has no line under that tax category, or was merged or deleted). It has no effect.',
+  },
 ] as const satisfies readonly RuleMeta[];
 
 /** A stable rule ID, e.g. `973.partF.disallowedCell`. */
