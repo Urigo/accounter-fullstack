@@ -46,15 +46,25 @@ const getSalaryRecordsByChargeIds = sql<IGetSalaryRecordsByChargeIdsQuery>`
 `;
 
 // The months are a yyyy-MM range, like getSalaryRecordsByDates, so the primary key on
-// (month, employee_id) can serve it. Filtering on employer as well as on RLS keeps the result to
-// one business when the session can see several.
+// (month, employee_id) can serve it. Filtering on employer and owner as well as on RLS keeps the
+// result to one business when the session can see several.
+//
+// The employees record is a LEFT JOIN: a salary row without one (legacy imports) stays visible, with
+// a null employment_type, and the caller decides what to do with it. The upper bound is exclusive
+// (the January after the last year), so a `yyyy-12-dd` month is not dropped.
 const getSalaryRecordsByEmployerAndYears = sql<IGetSalaryRecordsByEmployerAndYearsQuery>`
-  SELECT *
-  FROM accounter_schema.salaries
-  WHERE employer = $employerId!
-    AND month >= $fromMonth!
-    AND month <= $toMonth!
-  ORDER BY month, employee_id;
+  SELECT s.*,
+    e.employment_type,
+    e.controlling_shareholder
+  FROM accounter_schema.salaries s
+  LEFT JOIN accounter_schema.employees e
+    ON e.business_id = s.employee_id
+    AND e.owner_id = s.owner_id
+  WHERE s.employer = $employerId!
+    AND s.owner_id = $ownerId!
+    AND s.month >= $fromMonth!
+    AND s.month < $beforeMonth!
+  ORDER BY s.month, s.employee_id;
 `;
 // FOR SHARE keeps finalizePayrollRun, which locks the run row FOR UPDATE, from finalizing the
 // month between this check and the write that follows it in the same transaction.
@@ -350,6 +360,11 @@ export class SalariesProvider {
    *
    * The query covers the range from January of the earliest year to December of the latest, and
    * years in between that were not asked for are dropped here.
+   *
+   * Each record carries the worker's `employment_type` and `controlling_shareholder`, from the
+   * employees table; both are null when the worker has no employees record. The employer is the
+   * owner (payroll and the legacy import both write `employer = owner_id`), so the same id filters
+   * both columns.
    */
   public async getSalaryRecordsByEmployerAndYears(employerId: string, years: readonly number[]) {
     if (years.length === 0) {
@@ -359,8 +374,9 @@ export class SalariesProvider {
     const records = await getSalaryRecordsByEmployerAndYears.run(
       {
         employerId,
+        ownerId: employerId,
         fromMonth: `${Math.min(...years)}-01`,
-        toMonth: `${Math.max(...years)}-12`,
+        beforeMonth: `${Math.max(...years) + 1}-01`,
       },
       this.db,
     );

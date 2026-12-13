@@ -132,6 +132,32 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
         coverage: { taxYear: { year: 2021, monthsCovered: 6 } },
       }).issues,
   },
+  '973.partE.workersExcluded': {
+    pass: () =>
+      buildPartE({
+        ...partEInput(),
+        coverage: { taxYear: { year: 2021, monthsCovered: 12 } },
+      }).issues,
+    fail: () =>
+      buildPartE({
+        ...partEInput(),
+        coverage: {
+          taxYear: { year: 2021, monthsCovered: 12, excluded: { rows: 12, workers: 1 } },
+        },
+      }).issues,
+  },
+  '973.partE.controllingShareholdersIncluded': {
+    pass: () =>
+      buildPartE({
+        ...partEInput(),
+        coverage: { taxYear: { year: 2021, monthsCovered: 12 } },
+      }).issues,
+    fail: () =>
+      buildPartE({
+        ...partEInput(),
+        coverage: { taxYear: { year: 2021, monthsCovered: 12, controllingShareholders: 1 } },
+      }).issues,
+  },
   '973.partE.negativeValue': {
     pass: () => partE({}),
     fail: () => partE({ 31: { baselineYear1: 10, baselineYear2: 12, taxYear: -1 } }),

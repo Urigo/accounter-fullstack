@@ -285,6 +285,124 @@ describe('buildReport973Input', () => {
       expect(none([])).toEqual([]);
     });
 
+    describe('worker kinds', () => {
+      const worker = (
+        employeeId: string,
+        year: number,
+        over: Partial<Report973SalaryRow> = {},
+      ): Report973SalaryRow[] =>
+        salaries(year).map(row => ({ ...row, employee_id: employeeId, ...over }));
+      const employee = (employeeId: string, year: number) =>
+        worker(employeeId, year, { employment_type: 'ISRAELI_EMPLOYEE' });
+      const consultant = (employeeId: string, year: number) =>
+        worker(employeeId, year, { employment_type: 'CONSULTANT' });
+
+      it('counts Israeli employees only in rows 31 and 33', () => {
+        const input = buildReport973Input(
+          data({
+            salaryRows: [
+              ...employee('a', 2024),
+              ...consultant('b', 2024),
+              ...worker('c', 2024, { employment_type: 'FOREIGN_CONTRACTOR' }),
+            ],
+          }),
+        );
+        expect(input.partE[31].taxYear).toBe(1);
+        expect(input.partE[33].taxYear).toBe(120_000);
+      });
+
+      it('counts a row with no worker record as an Israeli employee, and reports it', () => {
+        const input = buildReport973Input(
+          data({ salaryRows: [...employee('a', 2024), ...worker('legacy', 2024, { employment_type: null })] }),
+        );
+        expect(input.partE[31].taxYear).toBe(2);
+        expect(input.partECoverage?.taxYear).toMatchObject({
+          monthsCovered: 12,
+          excluded: { rows: 0, workers: 0, unclassifiedWorkers: 1 },
+        });
+      });
+
+      it('passes the excluded rows and distinct workers of each year slot', () => {
+        const input = buildReport973Input(
+          data({
+            salaryRows: [
+              ...employee('a', 2020),
+              ...consultant('b', 2020),
+              ...consultant('c', 2020),
+              ...employee('a', 2021),
+              ...employee('a', 2024),
+              ...consultant('b', 2024),
+            ],
+          }),
+        );
+        expect(input.partECoverage).toEqual({
+          baselineYear1: { year: 2020, monthsCovered: 12, excluded: { rows: 24, workers: 2 } },
+          baselineYear2: { year: 2021, monthsCovered: 12 },
+          taxYear: { year: 2024, monthsCovered: 12, excluded: { rows: 12, workers: 1 } },
+        });
+      });
+
+      it('computes coverage from the counted rows only', () => {
+        const input = buildReport973Input(
+          data({
+            salaryRows: [...employee('a', 2024).slice(0, 5), ...consultant('b', 2024)],
+          }),
+        );
+        expect(input.partECoverage?.taxYear).toMatchObject({ year: 2024, monthsCovered: 5 });
+        const partial = assembleReport973(
+          data({ salaryRows: [...employee('a', 2024).slice(0, 5), ...consultant('b', 2024)] }),
+        ).issues.filter(found => found.ruleId === '973.partE.partialYear');
+        expect(partial).toHaveLength(1);
+        expect(partial[0]?.message).toContain('5 of 12 months of 2024');
+      });
+
+      it('counts distinct controlling shareholders among the counted rows', () => {
+        const input = buildReport973Input(
+          data({
+            salaryRows: [
+              ...worker('a', 2024, { employment_type: 'ISRAELI_EMPLOYEE', controlling_shareholder: true }),
+              ...worker('b', 2024, { employment_type: 'ISRAELI_EMPLOYEE', controlling_shareholder: false }),
+              // an excluded shareholder is not counted
+              ...worker('c', 2024, { employment_type: 'CONSULTANT', controlling_shareholder: true }),
+            ],
+          }),
+        );
+        expect(input.partECoverage?.taxYear).toMatchObject({ controllingShareholders: 1 });
+      });
+
+      it('raises the warning and the information through the whole report', () => {
+        const result = assembleReport973(
+          data({
+            salaryRows: [
+              ...worker('a', 2024, { employment_type: 'ISRAELI_EMPLOYEE', controlling_shareholder: true }),
+              ...consultant('b', 2024),
+            ],
+          }),
+        );
+        const excluded = result.issues.find(found => found.ruleId === '973.partE.workersExcluded');
+        expect(excluded).toMatchObject({ severity: 'WARNING', part: 'E' });
+        expect(excluded?.message).toContain('12 salary rows of 1 worker');
+        const info = result.issues.find(
+          found => found.ruleId === '973.partE.controllingShareholdersIncluded',
+        );
+        expect(info).toMatchObject({ severity: 'INFO', part: 'E' });
+      });
+
+      it('stays silent when the profile baseline supersedes the baseline years', () => {
+        const result = assembleReport973(
+          data({
+            salaryRows: [...employee('a', 2020), ...consultant('b', 2020), ...employee('a', 2024)],
+            effectivePartEBaseline: {
+              sourceYear: 2023,
+              values: { israelEmployees: 4, israelSalaries: 500_000 },
+            },
+          }),
+        );
+        const found = result.issues.filter(issue => issue.ruleId === '973.partE.workersExcluded');
+        expect(found).toEqual([]);
+      });
+    });
+
     it('does not warn for a baseline year the profile baseline supersedes', () => {
       const result = assembleReport973(
         data({

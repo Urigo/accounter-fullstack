@@ -71,6 +71,8 @@ const US_CHARGE = id('us-charge');
 const EMPLOYEE_ENTITY = id('employee');
 /** An employee of the other business, whose salary row is visible but must not count */
 const OTHER_EMPLOYEE_ENTITY = id('other-employee');
+/** A consultant of the owner, paid like an employee: left out of rows 31 and 33 */
+const CONSULTANT_ENTITY = id('consultant');
 const ISRAEL_REVENUE = 30_000;
 const US_REVENUE = 70_000;
 const REVENUE = ISRAEL_REVENUE + US_REVENUE;
@@ -349,7 +351,7 @@ async function removeProfileAndRegimes() {
 async function removeBooks() {
   const charges = [CHARGE, US_CHARGE];
   const entities = [REVENUE_ENTITY, CUSTOMER_ENTITY, US_CUSTOMER_ENTITY];
-  const employees = [EMPLOYEE_ENTITY, OTHER_EMPLOYEE_ENTITY];
+  const employees = [EMPLOYEE_ENTITY, OTHER_EMPLOYEE_ENTITY, CONSULTANT_ENTITY];
   await withOwnerClient(async client => {
     await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE employee_id = ANY($1)`, [
       employees,
@@ -497,9 +499,11 @@ async function seedBooks() {
         [OWNER_ID, charge, `${YEAR}-04-10`, customer, amount, REVENUE_ENTITY],
       );
     }
-    for (const [employee, employer] of [
-      [EMPLOYEE_ENTITY, OWNER_ID],
-      [OTHER_EMPLOYEE_ENTITY, OTHER_OWNER_ID],
+    // the owner's employee is a controlling shareholder: counted, and reported as information
+    for (const [employee, employer, employmentType, controllingShareholder] of [
+      [EMPLOYEE_ENTITY, OWNER_ID, 'ISRAELI_EMPLOYEE', true],
+      [OTHER_EMPLOYEE_ENTITY, OTHER_OWNER_ID, 'ISRAELI_EMPLOYEE', false],
+      [CONSULTANT_ENTITY, OWNER_ID, 'CONSULTANT', false],
     ] as const) {
       await client.query(
         `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
@@ -511,11 +515,12 @@ async function seedBooks() {
         [employee, OWNER_ID],
       );
       await client.query(
-        `INSERT INTO ${qualifyTable('employees')} (business_id, owner_id, employer, start_work_date)
-         VALUES ($1, $2, $3, '2020-01-01')`,
-        [employee, OWNER_ID, employer],
+        `INSERT INTO ${qualifyTable('employees')}
+           (business_id, owner_id, employer, start_work_date, employment_type, controlling_shareholder)
+         VALUES ($1, $2, $3, '2020-01-01', $4, $5)`,
+        [employee, OWNER_ID, employer, employmentType, controllingShareholder],
       );
-      // the other business's employee is paid ten times more: counting that row would show
+      // the other business's employee and the consultant are paid more: counting those rows would show
       const monthly = employee === EMPLOYEE_ENTITY ? MONTHLY_SALARY : MONTHLY_SALARY * 10;
       for (let month = 1; month <= 12; month++) {
         await client.query(
@@ -712,6 +717,15 @@ describe('report 973', () => {
       changeRate: 50,
     });
     expect(result.partE.effectiveBaselineSourceYear).toBe(YEAR);
+    // the consultant's 12 rows are left out of rows 31 and 33 and reported; the controlling
+    // shareholder (the one counted employee) is included and reported as information
+    const excluded = issue(result, '973.partE.workersExcluded');
+    expect(excluded?.severity).toBe('WARNING');
+    expect(excluded?.message).toContain('12 salary rows of 1 worker whose kind is not Israeli employee');
+    expect(excluded?.message).toContain(String(YEAR));
+    const shareholders = issue(result, '973.partE.controllingShareholdersIncluded');
+    expect(shareholders?.severity).toBe('INFO');
+    expect(shareholders?.message).toContain('1 controlling shareholder is included');
 
     // the declaration
     expect(cell(result.declaration, 'DECLARATION.name')).toMatchObject({

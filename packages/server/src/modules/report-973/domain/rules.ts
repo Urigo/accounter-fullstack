@@ -163,6 +163,20 @@ export const RULES = [
       'The salary records behind a Part E year (a baseline year or the tax year) cover only 1 to 11 of its 12 months, and a figure computed from them is used (not a profile input, not superseded by the profile baseline or an override): the figure may be understated.',
   },
   {
+    id: '973.partE.workersExcluded',
+    severity: 'WARNING',
+    part: 'E',
+    description:
+      'Salary rows of workers whose kind is not Israeli employee (a consultant, a foreign contractor) were left out of rows 31 and 33 of a year whose books figure is used; or workers with no worker record were counted as Israeli employees.',
+  },
+  {
+    id: '973.partE.controllingShareholdersIncluded',
+    severity: 'INFO',
+    part: 'E',
+    description:
+      "Controlling shareholders are counted in rows 31 and 33 of a year whose books figure is used, pending the accountant's decision on whether they count.",
+  },
+  {
     id: '973.partE.negativeValue',
     severity: 'ERROR',
     part: 'E',
