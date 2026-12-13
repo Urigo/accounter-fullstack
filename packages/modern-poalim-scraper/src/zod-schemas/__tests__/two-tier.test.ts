@@ -1,5 +1,5 @@
-import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   issueLines,
   MAX_ISSUE_LINES,
@@ -21,6 +21,101 @@ const core = z.looseObject({
 const row = { Key: '99000001', Price: 100, Note: 'demo' };
 
 describe('issueLines', () => {
+  describe('with the parsed value, a closed-set field says what was received', () => {
+    const schema = z.object({
+      eventActivityTypeCode: z.union([z.literal(1), z.literal(2)]),
+      lines: z.array(z.object({ swiftTransferAttributeCode: z.enum([':20:']) })),
+      statusDesc: z.literal('בוצעה'),
+      accountNumber: z.union([z.literal(1), z.literal(2)]),
+      free: z.enum(['A']),
+      currentBalance: z.literal(0),
+      validityDate: z.literal(0),
+      reasonCode: z.literal(0),
+      noteType: z.enum(['A']),
+      balanceInteger: z.object({ currentBalance: z.literal(0), exchangeRateCode: z.literal(0) }),
+      notACode: z.object({ originalEventKey: z.literal(0) }),
+    });
+    const raw = {
+      eventActivityTypeCode: 3,
+      lines: [{ swiftTransferAttributeCode: ':56A:' }],
+      statusDesc: 'סטטוס חדש לגמרי',
+      accountNumber: 600_100_000,
+      free: 'some free text',
+      currentBalance: 4321.5,
+      validityDate: 20_261_211,
+      reasonCode: 123_456,
+      noteType: '2026-12-11',
+      balanceInteger: { currentBalance: 4000, exchangeRateCode: 4000 },
+      notACode: { originalEventKey: 123 },
+    };
+    const lines = (root?: unknown) => {
+      const result = schema.safeParse(raw);
+      return result.success ? [] : issueLines(result.error.issues, [], root);
+    };
+
+    it('appends a received code and SWIFT tag', () => {
+      expect(lines(raw)).toEqual(
+        expect.arrayContaining([
+          'eventActivityTypeCode: Invalid input (got 3)',
+          'lines[0].swiftTransferAttributeCode: Invalid input: expected ":20:" (got ":56A:")',
+        ]),
+      );
+    });
+
+    it('never appends free text or the value of a field that identifies an account', () => {
+      const text = lines(raw).join('\n');
+
+      expect(text).not.toContain('סטטוס');
+      expect(text).not.toContain('600100000');
+      expect(text).not.toContain('some free text');
+    });
+
+    it('never appends an amount or a date, even where a schema pins it to a literal', () => {
+      const shown = lines(raw);
+
+      expect(shown).toEqual(
+        expect.arrayContaining([
+          'currentBalance: Invalid input: expected 0',
+          'validityDate: Invalid input: expected 0',
+        ]),
+      );
+      expect(shown.join('\n')).not.toContain('4321');
+      expect(shown.join('\n')).not.toContain('20261211');
+    });
+
+    // Each guard on its own: a value that reads as a code, on a field one guard alone stops
+    it('never appends a value on a field named as an amount, even a small integer', () => {
+      // `exchangeRateCode` is named as a code: only the hidden-name list stops it
+      expect(lines(raw)).toEqual(
+        expect.arrayContaining([
+          'balanceInteger.currentBalance: Invalid input: expected 0',
+          'balanceInteger.exchangeRateCode: Invalid input: expected 0',
+        ]),
+      );
+    });
+
+    it('never appends a value on a field not named as a code, even a small integer', () => {
+      // `originalEventKey` is named as nothing hidden: only the code-name gate stops it
+      expect(lines(raw)).toContain('notACode.originalEventKey: Invalid input: expected 0');
+    });
+
+    it('appends only a value that reads as a code, on a field named as a code', () => {
+      const shown = lines(raw);
+
+      expect(shown).toEqual(
+        expect.arrayContaining([
+          'reasonCode: Invalid input: expected 0',
+          'noteType: Invalid input: expected "A"',
+          'free: Invalid input: expected "A"',
+        ]),
+      );
+    });
+
+    it('appends nothing without the parsed value', () => {
+      expect(lines()).toContain('eventActivityTypeCode: Invalid input');
+    });
+  });
+
   it('writes the path the way a reader would, with the message', () => {
     const result = strict.safeParse({ Rows: [row, { ...row, Price: '100' }] });
     expect(result.success).toBe(false);

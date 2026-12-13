@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { PayloadValidationError, validatePayload } from '../validate-payload.js';
+import { makePoalimIlsPayload, makePoalimIlsTransaction } from './fixtures/poalim.js';
 import { _resetRunState, startRun, type ScrapeTask } from '../scrape-runner.js';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 
@@ -94,23 +95,28 @@ const MINIMAL_EXECUTION: Record<string, unknown> = {
 };
 
 describe('validatePayload — valid fixtures', () => {
-  it('accepts a minimal poalim-ils payload', () => {
+  it('accepts a full poalim-ils payload', () => {
+    const result = validatePayload('poalim-ils', makePoalimIlsPayload(100000, 600));
+    expect(result.transactions).toHaveLength(1);
+  });
+
+  it('accepts a poalim-ils row without the optional uploaded fields', () => {
+    const { formattedValueDate: _a, comment: _b, pfmDetails: _c, ...row } = makePoalimIlsTransaction();
     const result = validatePayload('poalim-ils', {
-      transactions: [
-        {
-          activityDescription: 'Credit',
-          activityTypeCode: 1,
-          eventAmount: 100,
-          eventDate: 20240101,
-          serialNumber: 1,
-          transactionType: 'REGULAR',
-          currentBalance: 5000,
-          referenceNumber: 12345,
-        },
-      ],
+      transactions: [row],
       retrievalTransactionData: { accountNumber: 100000, branchNumber: 600, bankNumber: 12 },
     });
     expect(result.transactions).toHaveLength(1);
+  });
+
+  it('rejects a poalim-ils row without a field the server requires', () => {
+    const { textCode: _omitted, ...row } = makePoalimIlsTransaction();
+    expect(() =>
+      validatePayload('poalim-ils', {
+        transactions: [row],
+        retrievalTransactionData: { accountNumber: 100000, branchNumber: 600, bankNumber: 12 },
+      }),
+    ).toThrow(PayloadValidationError);
   });
 
   it('accepts a poalim-ils payload with extra fields (passthrough)', () => {
@@ -135,9 +141,205 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.balancesAndLimitsDataList).toHaveLength(1);
   });
 
+  // Synthetic: a personal-view row, without the fields only the business view sends.
+  const FOREIGN_ROW = {
+    activityDescription: 'Placeholder transfer',
+    activityTypeCode: 1,
+    contraCurrencyCode: 19,
+    currencyLongDescription: 'Placeholder dollar',
+    currencyRate: 3.5,
+    currencySwiftCode: 'USD',
+    currentBalance: 1000,
+    eventActivityTypeCode: 1,
+    eventAmount: 100,
+    eventNumber: 1,
+    executingDate: 20260101,
+    formattedExecutingDate: '2026-01-01T00:00:00.000Z',
+    originalSystemId: 1,
+    rateFixingCode: 0,
+    rateFixingShortDescription: 'Placeholder',
+    referenceCatenatedNumber: 0,
+    referenceNumber: 10000,
+    transactionType: 'REGULAR',
+    validityDate: 20260101,
+    valueDate: 20260101,
+  };
+
+  it('accepts a poalim-foreign row without the business-only fields', () => {
+    const result = validatePayload('poalim-foreign', {
+      balancesAndLimitsDataList: [{ currencyCode: 19, transactions: [FOREIGN_ROW] }],
+    });
+    expect(result.balancesAndLimitsDataList[0]!.transactions).toHaveLength(1);
+  });
+
+  it('rejects a poalim-foreign row without a field the server requires', () => {
+    const { eventNumber: _omitted, ...row } = FOREIGN_ROW;
+    expect(() =>
+      validatePayload('poalim-foreign', {
+        balancesAndLimitsDataList: [{ currencyCode: 19, transactions: [row] }],
+      }),
+    ).toThrow(PayloadValidationError);
+  });
+
   it('accepts a minimal poalim-swift payload', () => {
     const result = validatePayload('poalim-swift', { swiftsList: [] });
     expect(result.swiftsList).toHaveLength(0);
+  });
+
+  const SWIFT_ITEM = {
+    startDate: 20260101,
+    swiftStatusCode: '0Y',
+    amount: 100,
+    currencyCodeCatenatedKey: '19',
+    chargePartyName: 'EXAMPLE PAYER',
+    referenceNumber: 'REF0000000001',
+    transferCatenatedId: '0000000000000001',
+    dataOriginCode: 1,
+    documentTypeCode: 1,
+  };
+
+  it('accepts a poalim-swift row without the optional uploaded fields', () => {
+    const result = validatePayload('poalim-swift', { swiftsList: [SWIFT_ITEM] });
+    expect(result.swiftsList).toHaveLength(1);
+  });
+
+  it('rejects a poalim-swift row that cannot address its details', () => {
+    const { dataOriginCode: _omitted, ...row } = SWIFT_ITEM;
+    expect(() => validatePayload('poalim-swift', { swiftsList: [row] })).toThrow(
+      PayloadValidationError,
+    );
+  });
+
+  const TRANSFER_ORDER = {
+    orderNumber: 101,
+    beneficiaryEnglishName: 'Example Supplier GmbH',
+    referenceNumber: 'EXAMPLE SUPPLIER 1',
+    eventAmount: 1000,
+    currencySwiftCode: 'EUR',
+    foreignTradeEventStatusCode: '06',
+  };
+
+  // The server overwrites a stored order with these: they may be null, but must be there.
+  const NULL_ORDER_FIELDS = {
+    foreignTradeEventStatusDesc: null,
+    foreignTradeTransferEssenceDescription: null,
+    foreignTradeBankId: null,
+    formattedLastUpdatingDateTime: null,
+  };
+
+  it('accepts a poalim-transfer-orders row whose overwritten fields are null', () => {
+    const result = validatePayload('poalim-transfer-orders', {
+      transfersStatus: [{ ...TRANSFER_ORDER, ...NULL_ORDER_FIELDS }],
+    });
+    expect(result.transfersStatus).toHaveLength(1);
+  });
+
+  it.each(Object.keys(NULL_ORDER_FIELDS))(
+    'rejects a poalim-transfer-orders row whose overwritten %s is missing (renamed)',
+    field => {
+      const row: Record<string, unknown> = { ...TRANSFER_ORDER, ...NULL_ORDER_FIELDS };
+      delete row[field];
+      expect(() => validatePayload('poalim-transfer-orders', { transfersStatus: [row] })).toThrow(
+        PayloadValidationError,
+      );
+    },
+  );
+
+  it('rejects a poalim-transfer-orders row without its order number', () => {
+    const { orderNumber: _omitted, ...row } = { ...TRANSFER_ORDER, ...NULL_ORDER_FIELDS };
+    expect(() => validatePayload('poalim-transfer-orders', { transfersStatus: [row] })).toThrow(
+      PayloadValidationError,
+    );
+  });
+
+  // The server overwrites a stored beneficiary with these: they may be null, but must be there.
+  const NULL_BENEFICIARY_FIELDS = {
+    foreignTradeBeneficiaryExtensionId: null,
+    beneficiaryTypeCode: null,
+    beneficiaryTypeDescription: null,
+    beneficiaryCorporationRelationshipTypeCode: null,
+    beneficiaryCorporationRelationshipTypeDesc: null,
+    beneficiaryEnglishCountryDescription: null,
+    accountNumber: null,
+    englishBankName: null,
+    catenatedSwiftBankCode: null,
+    foreignTradeBankId: null,
+    bankEnglishCountryDescription: null,
+    lastTransferDate: null,
+  };
+  const BENEFICIARY = {
+    foreignTradeBeneficiaryId: '000123',
+    beneficiaryEnglishName: 'EXAMPLE SUPPLIER GMBH',
+    ...NULL_BENEFICIARY_FIELDS,
+  };
+
+  it('accepts a poalim-transfer-beneficiaries row with only its id and name set', () => {
+    const result = validatePayload('poalim-transfer-beneficiaries', {
+      beneficiariesData: [BENEFICIARY],
+    });
+    expect(result.beneficiariesData).toHaveLength(1);
+  });
+
+  it.each(Object.keys(NULL_BENEFICIARY_FIELDS))(
+    'rejects a poalim-transfer-beneficiaries row whose overwritten %s is missing (renamed)',
+    field => {
+      const row: Record<string, unknown> = { ...BENEFICIARY };
+      delete row[field];
+      expect(() =>
+        validatePayload('poalim-transfer-beneficiaries', { beneficiariesData: [row] }),
+      ).toThrow(PayloadValidationError);
+    },
+  );
+
+  it('rejects a poalim-transfer-beneficiaries row with an empty id', () => {
+    expect(() =>
+      validatePayload('poalim-transfer-beneficiaries', {
+        beneficiariesData: [{ ...BENEFICIARY, foreignTradeBeneficiaryId: '' }],
+      }),
+    ).toThrow(PayloadValidationError);
+  });
+
+  // The server overwrites a stored event with these: they may be null, but must be there.
+  const NULL_TAX_EVENT_FIELDS = {
+    formattedExecutingDate: null,
+    shortProductName: null,
+    taxActionTypeDescription: null,
+    debitCurrencyShortedDescription: null,
+    additionalInformationExistenceSwitch: null,
+  };
+  const TAX_EVENT = {
+    eventSerialNumber: 1,
+    executingDate: 20260101,
+    actionTypeDescription: 'משיכה',
+    taxEventAmount: 10,
+    debitAmount: 2.5,
+    crditAmount: 0,
+    ...NULL_TAX_EVENT_FIELDS,
+  };
+
+  it('accepts a poalim-deposits-tax-events row whose overwritten fields are null', () => {
+    const result = validatePayload('poalim-deposits-tax-events', {
+      savingsAndCurrentProductsTaxEvents: [TAX_EVENT],
+    });
+    expect(result.savingsAndCurrentProductsTaxEvents).toHaveLength(1);
+  });
+
+  it.each(Object.keys(NULL_TAX_EVENT_FIELDS))(
+    'rejects a poalim-deposits-tax-events row whose overwritten %s is missing (renamed)',
+    field => {
+      const row: Record<string, unknown> = { ...TAX_EVENT };
+      delete row[field];
+      expect(() =>
+        validatePayload('poalim-deposits-tax-events', { savingsAndCurrentProductsTaxEvents: [row] }),
+      ).toThrow(PayloadValidationError);
+    },
+  );
+
+  it('rejects a poalim-deposits-tax-events row without its amount', () => {
+    const { taxEventAmount: _omitted, ...row } = TAX_EVENT;
+    expect(() =>
+      validatePayload('poalim-deposits-tax-events', { savingsAndCurrentProductsTaxEvents: [row] }),
+    ).toThrow(PayloadValidationError);
   });
 
   it('accepts a minimal poalim-securities-info payload', () => {
@@ -248,6 +450,25 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toEqual([]);
   });
 
+  it('rejects a poalim-securities-transactions payload whose Execution list was renamed', () => {
+    expect(() =>
+      validatePayload('poalim-securities-transactions', {
+        Account: { PageState: null, Executions: [] },
+      }),
+    ).toThrow(PayloadValidationError);
+  });
+
+  it('rejects a poalim-deposits-tax-events payload whose events list was renamed', () => {
+    expect(() =>
+      validatePayload('poalim-deposits-tax-events', { messages: [], savingsTaxEvents: [] }),
+    ).toThrow(PayloadValidationError);
+  });
+
+  it('defaults a poalim-deposits-tax-events payload with only messages to no events', () => {
+    const result = validatePayload('poalim-deposits-tax-events', { messages: [] });
+    expect(result.savingsAndCurrentProductsTaxEvents).toEqual([]);
+  });
+
   it('rejects a poalim-securities-transactions payload with no Account', () => {
     expect(() => validatePayload('poalim-securities-transactions', { View: {} })).toThrow();
   });
@@ -268,43 +489,93 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toHaveLength(1);
   });
 
-  // Every field the vars mapper reads must be asserted; a gap would type it
-  // `unknown` and ship it to the mutation unchecked.
-  it.each(Object.keys(MINIMAL_EXECUTION))(
+  // The fields the server requires must be set. Every other uploaded field may be null, but must
+  // be there: the server overwrites a stored execution with it (or keys the row on it), so a key
+  // the bank renamed would null stored data. `Branch` and `Account` are not uploaded.
+  const REQUIRED_EXECUTION_FIELDS = ['Security', 'TradeDate', 'TradeType', 'TransactionType'];
+  const UNUPLOADED_EXECUTION_FIELDS = ['Branch', 'Account'];
+  const OVERWRITTEN_EXECUTION_FIELDS = Object.keys(MINIMAL_EXECUTION).filter(
+    field =>
+      !REQUIRED_EXECUTION_FIELDS.includes(field) && !UNUPLOADED_EXECUTION_FIELDS.includes(field),
+  );
+
+  it.each(REQUIRED_EXECUTION_FIELDS)(
     'rejects a poalim-securities-transactions execution missing %s',
     field => {
       const execution: Record<string, unknown> = { ...MINIMAL_EXECUTION };
       delete execution[field];
       expect(() =>
         validatePayload('poalim-securities-transactions', { Account: { Execution: [execution] } }),
-      ).toThrow();
+      ).toThrow(PayloadValidationError);
     },
   );
 
-  it('rejects an unmodelled field rather than passing it through unchecked', () => {
-    expect(() =>
-      validatePayload('poalim-securities-transactions', {
-        Account: { Execution: [{ ...MINIMAL_EXECUTION, SomeNewBankField: 1 }] },
-      }),
-    ).toThrow(/SomeNewBankField/);
-  });
+  it.each(OVERWRITTEN_EXECUTION_FIELDS)(
+    'rejects a poalim-securities-transactions execution whose %s is missing (renamed)',
+    field => {
+      const execution: Record<string, unknown> = { ...MINIMAL_EXECUTION };
+      delete execution[field];
+      expect(() =>
+        validatePayload('poalim-securities-transactions', { Account: { Execution: [execution] } }),
+      ).toThrow(PayloadValidationError);
+    },
+  );
 
+  it.each(OVERWRITTEN_EXECUTION_FIELDS)(
+    'accepts a poalim-securities-transactions execution whose %s is null',
+    field => {
+      const execution: Record<string, unknown> = { ...MINIMAL_EXECUTION, [field]: null };
+      // The payment block is checked as a whole: null it whole
+      if (['PaymentType', 'PaymentDate', 'ExDate'].includes(field)) {
+        execution['PaymentType'] = null;
+        execution['PaymentDate'] = null;
+        execution['ExDate'] = null;
+      }
+      const result = validatePayload('poalim-securities-transactions', {
+        Account: { Execution: [execution] },
+      });
+      expect(result.Account.Execution).toHaveLength(1);
+    },
+  );
+
+  it.each(UNUPLOADED_EXECUTION_FIELDS)(
+    'accepts a poalim-securities-transactions execution missing %s, which is not uploaded',
+    field => {
+      const execution: Record<string, unknown> = { ...MINIMAL_EXECUTION };
+      delete execution[field];
+      const result = validatePayload('poalim-securities-transactions', {
+        Account: { Execution: [execution] },
+      });
+      expect(result.Account.Execution).toHaveLength(1);
+    },
+  );
+
+  // The scraper reports these against its strict schema; the upload still takes them.
   it.each([
+    ['an unmodelled field', { SomeNewBankField: 1 }],
     [
       'an unknown currency',
       { TradeCurrency: 'פרנק שוויצרי', SettlementCurrency: 'פרנק שוויצרי' },
     ],
     ['an unknown transaction type', { TransactionType: 'העברה' }],
     ['a malformed ISIN', { ISIN: 'US123' }],
-    ['a malformed timestamp', { TradeDate: '2024-01-15' }],
     ['a negative quantity', { NV: -1 }],
-    ['a tax rate expressed as a fraction above 100', { IsraelTaxPercent: 120 }],
     ['a value the bank only ever sends as null', { OrderType: 'LIMIT' }],
     ['a trade type contradicting the transaction type', { TradeType: 'מכירה' }],
-    ['a non-trading trade type on a buy', { TradeType: 'העברה לחובת הפקדון' }],
-    ['payment fields on a plain trade', { PaymentType: 'דיבידנד' }],
     ['a cancelled flag with no cancel date', { IsCancelTransaction: 'כן' }],
-    ['an account number disagreeing with Account', { FinancialAccountNumber: '999999' }],
+  ])('accepts %s', (_label, overrides) => {
+    const result = validatePayload('poalim-securities-transactions', {
+      Account: { Execution: [{ ...MINIMAL_EXECUTION, ...overrides }] },
+    });
+    expect(result.Account.Execution).toHaveLength(1);
+  });
+
+  it.each([
+    ['a timestamp without its time', { TradeDate: '2024-01-15' }],
+    ['a timestamp on no calendar day', { ValueDate: '2024-02-30T00:00:00.0000000+02:00' }],
+    ['a number sent as text', { NV: '10' }],
+    ['a half-filled payment block', { PaymentType: 'דיבידנד', PaymentDate: null }],
+    ['an empty security number', { Security: '' }],
   ])('rejects %s', (_label, overrides) => {
     expect(() =>
       validatePayload('poalim-securities-transactions', {
@@ -400,25 +671,22 @@ describe('validatePayload — valid fixtures', () => {
     expect(result.Account.Execution).toHaveLength(1);
   });
 
-  it('reports the failing field, the value and the fix', () => {
+  it('reports the failing field', () => {
     try {
       validatePayload('poalim-securities-transactions', {
-        Account: { Execution: [{ ...MINIMAL_EXECUTION, TradeCurrency: 'פרנק שוויצרי' }] },
+        Account: { Execution: [{ ...MINIMAL_EXECUTION, TradeDate: '2024-01-15' }] },
       });
       expect.unreachable('expected the payload to be rejected');
     } catch (error) {
       const { message } = error as PayloadValidationError;
       expect(message).toContain('poalim-securities-transactions');
-      expect(message).toContain('Account.Execution.0.TradeCurrency');
-      expect(message).toContain('"פרנק שוויצרי"');
-      expect(message).toContain('Known values are');
-      // The path already names the field; the message must not repeat it.
-      expect(message).not.toContain('TradeCurrency: TradeCurrency:');
+      expect(message).toContain('TradeDate');
+      expect(message).toContain('not a Poalim timestamp');
     }
   });
 
   it('caps a long issue list instead of dumping every row', () => {
-    const executions = Array.from({ length: 15 }, () => ({ ...MINIMAL_EXECUTION, NV: -1 }));
+    const executions = Array.from({ length: 15 }, () => ({ ...MINIMAL_EXECUTION, NV: '1' }));
     try {
       validatePayload('poalim-securities-transactions', { Account: { Execution: executions } });
       expect.unreachable('expected the payload to be rejected');

@@ -1,8 +1,7 @@
 import type { z } from 'zod';
 import {
   HapoalimAccountData,
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimForeignTransferOrder,
   HapoalimForeignTransferOrderSummary,
@@ -21,7 +20,7 @@ import type { PoalimSecuritiesInfoPayload } from '../payload-schemas/poalim-secu
 import type { PoalimSecuritiesTransactionsPayload } from '../payload-schemas/poalim-securities-transactions.schema.js';
 import { BlockedError } from '../scrape-runner.js';
 import type { SourceGate } from '../source-gate.js';
-import { validatePayload } from '../validate-payload.js';
+import { PayloadValidationError, validatePayload, type PayloadType } from '../validate-payload.js';
 import { getVault } from '../vault-store.js';
 import type { PoalimAccountSchema } from '../vault.js';
 import { mapWithLimit } from './map-limit.js';
@@ -106,6 +105,146 @@ function isBrowserGone(error: unknown): boolean {
   );
 }
 
+/**
+ * A warning for a response the bank changed but whose data is still usable: the data uploads, and
+ * the user is told what changed. Worded like the securities info warning.
+ */
+function shapeChangedWarning(what: string, accountId: string, errors: unknown): string {
+  return `Poalim ${what} changed shape for account ${accountId}; the data still uploads: ${describeValidationError(errors)}`;
+}
+
+/**
+ * The distinct changes found in the details of several items. One change in the bank's details
+ * shows up on every item, so each kind is listed once: indices (`[3]`, `[0,7]`, `[*]`) and repeat
+ * counts (`(×2)`) are left out of the comparison.
+ */
+function distinctDetailChanges(errorLists: readonly unknown[]): string {
+  const lines = errorLists.flatMap(errors =>
+    Array.isArray(errors) ? errors.map(String) : [describeValidationError(errors)],
+  );
+  const kinds = lines.map(line => line.replaceAll(/\[[\d,*]+\]/g, '[*]').replace(/ \(×\d+\)$/, ''));
+  return [...new Set(kinds)].join(', ');
+}
+
+/**
+ * A warning for a response that could not be read at all: none of it uploads. It says so plainly,
+ * so an empty step is not read as "no transactions", and that the next scrape asks for the same
+ * range again (nothing records how far a scrape got).
+ */
+function notUploadedWarning(what: string, accountId: string, errors: unknown): string {
+  return `Poalim ${what} for account ${accountId} were NOT uploaded: the bank's response could not be read (${describeValidationError(errors)}). The next scrape fetches them again.`;
+}
+
+/**
+ * The warning for a two-tier result that failed the strict schema: the data uploads when there is
+ * any, and nothing does when there is none. Undefined for a valid result, or for none (a fetch
+ * that failed has a warning of its own).
+ */
+function validationWarning(
+  what: string,
+  accountId: string,
+  result: { data: unknown; isValid: boolean | null; errors?: unknown } | undefined,
+): string | undefined {
+  if (result?.isValid !== false) return undefined;
+  return result.data
+    ? shapeChangedWarning(what, accountId, result.errors)
+    : notUploadedWarning(what, accountId, result.errors);
+}
+
+/** What `validatePayload` returns for a payload type. */
+type Payload<T extends PayloadType> = ReturnType<typeof validatePayload<T>>;
+
+/**
+ * Checks data the scraper vouched for against the upload's payload schema, a copy of the scraper's
+ * core schema. The two are kept in step, so this should always pass; if they ever disagree, the
+ * step is skipped with a NOT-uploaded warning and the scrape goes on, as for a response the
+ * scraper could not read. Any other error is not a payload check and is thrown.
+ */
+function checkPayload<T extends PayloadType>(
+  type: T,
+  data: unknown,
+  what: string,
+  accountId: string,
+): { payload: Payload<T>; warning?: undefined } | { payload: null; warning: string } {
+  try {
+    return { payload: validatePayload(type, data) };
+  } catch (error) {
+    if (!(error instanceof PayloadValidationError)) throw error;
+    return { payload: null, warning: notUploadedWarning(what, accountId, [error.message]) };
+  }
+}
+
+/**
+ * Runs one of the bank's fetches. A fetch that fails (an error page that is not JSON, a moved
+ * endpoint, the network) costs only its own step: it gives a NOT-uploaded warning and the scrape
+ * goes on. Only a browser that is gone is thrown, as it would stop every later step anyway.
+ */
+async function fetchOrWarn<T>(
+  what: string,
+  accountId: string,
+  fetch: () => Promise<T>,
+): Promise<{ result: T; warning?: undefined } | { result: undefined; warning: string }> {
+  try {
+    return { result: await fetch() };
+  } catch (error) {
+    if (isBrowserGone(error)) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      result: undefined,
+      warning: `Poalim ${what} could not be fetched for account ${accountId} and were NOT uploaded: ${message}`,
+    };
+  }
+}
+
+/** An error's message, for a warning. */
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Runs `fn` on every item, `DETAIL_FETCH_CONCURRENCY` at a time, and waits for every call to
+ * settle, whichever way: a call that fails never leaves the others running unobserved. The
+ * outcomes keep the order of `items`, so the caller reports them in the bank's order.
+ */
+function settleWithLimit<T, R>(
+  items: readonly T[],
+  fn: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  return mapWithLimit(items, DETAIL_FETCH_CONCURRENCY, async item => {
+    try {
+      return { status: 'fulfilled', value: await fn(item) } as const;
+    } catch (reason) {
+      return { status: 'rejected', reason } as const;
+    }
+  });
+}
+
+/** Joins the warnings that are set, or undefined when none is. */
+function joinWarnings(...warnings: (string | undefined)[]): string | undefined {
+  return warnings.filter(Boolean).join('; ') || undefined;
+}
+
+/** What one Poalim account brings back: a payload per statement, null when there is nothing to upload. */
+export type PoalimAccountScrape = {
+  ils: HapoalimILSTransactions | null;
+  /** About the ILS statement, and about the account list (which has no step of its own). */
+  ilsWarning?: string;
+  foreign: HapoalimForeignTransactions | null;
+  foreignWarning?: string;
+  swift: DecoratedSwiftTransactions | null;
+  swiftWarning?: string;
+  transferOrders: DecoratedTransferOrders | null;
+  transferOrdersWarning?: string;
+  transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
+  securitiesInfo: PoalimSecuritiesInfoPayload | null;
+  securitiesInfoWarning?: string;
+  securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
+  securitiesTransactionsWarning?: string;
+  depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
+  depositTaxEventsWarning?: string;
+  bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
+};
+
 /** Local-calendar YYYYMMDD as a number, comparable with the bank's `executingDate`. */
 function toYyyymmdd(date: Date): number {
   return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
@@ -120,24 +259,7 @@ export async function scrapePoalim(
   emit: (msg: ServerMessage) => void,
   /** Holds the scrape while accounts need approving; without one, unknown accounts block it. */
   gate?: SourceGate,
-): Promise<
-  {
-    ils: HapoalimILSTransactions | null;
-    foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
-    foreignWarning?: string;
-    swift: DecoratedSwiftTransactions | null;
-    transferOrders: DecoratedTransferOrders | null;
-    transferOrdersWarning?: string;
-    transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
-    securitiesInfo: PoalimSecuritiesInfoPayload | null;
-    securitiesInfoWarning?: string;
-    securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
-    securitiesTransactionsWarning?: string;
-    depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
-    depositTaxEventsWarning?: string;
-    bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
-  }[]
-> {
+): Promise<PoalimAccountScrape[]> {
   const otpCallback = () => otpManager.waitForOtp(creds.id, emit, OTP_TIMEOUT_MS);
 
   const { hapoalim: hapoalimFn, close } = await init({ headless });
@@ -171,10 +293,23 @@ export async function scrapePoalim(
       data: accounts,
       isValid: accountsValid,
       errors: accountsErrors,
+      unreadableRows,
     } = await scraper.getAccountsData();
+    // A list whose shape changed is still read, one account at a time: an account that cannot be
+    // read is left out and said so (by its index only), and the others are scraped. Only a list
+    // with no usable account fails the scrape.
+    let accountsWarning: string | undefined;
     if (accountsValid === false) {
-      throw new Error(
-        `Poalim accounts data failed schema validation: ${describeValidationError(accountsErrors)}`,
+      if (!accounts) {
+        throw new Error(
+          `Poalim accounts data failed schema validation: ${describeValidationError(accountsErrors)}`,
+        );
+      }
+      accountsWarning = joinWarnings(
+        unreadableRows?.length
+          ? `Poalim account list: the account(s) at index ${unreadableRows.join(', ')} of the bank's list could not be read and were NOT scraped`
+          : undefined,
+        `Poalim account list changed shape; the accounts that could be read were scraped: ${describeValidationError(accountsErrors)}`,
       );
     }
     if (!accounts || accounts.length === 0) {
@@ -236,30 +371,14 @@ export async function scrapePoalim(
       if (!isIgnored) acceptedAccounts.push(account);
     }
 
-    const accountsData: {
-      ils: HapoalimILSTransactions | null;
-      foreign: HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null;
-      foreignWarning?: string;
-      swift: DecoratedSwiftTransactions | null;
-      transferOrders: DecoratedTransferOrders | null;
-      transferOrdersWarning?: string;
-      transferBeneficiaries: HapoalimForeignTransferBeneficiaries | null;
-      securitiesInfo: PoalimSecuritiesInfoPayload | null;
-      securitiesInfoWarning?: string;
-      securitiesTransactions: PoalimSecuritiesTransactionsPayload | null;
-      securitiesTransactionsWarning?: string;
-      depositTaxEvents: PoalimDepositsTaxEventsPayload | null;
-      depositTaxEventsWarning?: string;
-      bankAccount: { bankNumber: number; branchNumber: number; accountNumber: number };
-    }[] = [];
+    const accountsData: PoalimAccountScrape[] = [];
     const isBusiness = creds.options?.isBusinessAccount ?? false;
     const fetchSecurities = creds.options?.fetchSecurities ?? false;
     const fetchDepositsTaxEvents = creds.options?.fetchDepositsTaxEvents ?? false;
 
     for (const account of acceptedAccounts) {
       let ils: HapoalimILSTransactions | null = null;
-      let foreign:
-        HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness | null = null;
+      let foreign: HapoalimForeignTransactions | null = null;
       let swift: DecoratedSwiftTransactions | null = null;
       let transferOrders: DecoratedTransferOrders | null = null;
       let transferOrdersWarning: string | undefined;
@@ -277,25 +396,39 @@ export async function scrapePoalim(
         accountNumber: account.accountNumber,
       };
 
+      let ilsWarning: string | undefined;
       let foreignWarning: string | undefined;
-      // The sections below read different endpoints of the logged-in page and fill different
-      // variables, so they run at the same time; mytrade calls are serialized by the scraper.
+      let swiftWarning: string | undefined;
+      // The endpoints below are read at the same time: they fill different variables, and the
+      // scraper runs the mytrade calls one at a time. Each one turns its own failure into a
+      // warning, so one endpoint never costs the account the others.
       const fetchIls = async () => {
         emit({ type: 'task-account-txns-fetching', sourceId: creds.id, accountId, txnType: 'ils' });
-        const {
-          data: ilsData,
-          isValid: ilsValid,
-          errors: ilsErrors,
-        } = await scraper.getILSTransactions(accountRef);
-        if (ilsValid === false) {
-          throw new Error(
-            `Poalim ILS transactions failed schema validation for account ${accountId}: ${describeValidationError(ilsErrors)}`,
-          );
+        // A statement whose shape changed still uploads; one that could not be read is skipped,
+        // and the scrape goes on with the rest. Either way the step says so.
+        const { result: ilsResult, warning: ilsFetchWarning } = await fetchOrWarn(
+          'ILS transactions',
+          accountId,
+          () => scraper.getILSTransactions(accountRef),
+        );
+        let ilsPayloadWarning: string | undefined;
+        if (ilsResult?.data) {
+          ({ payload: ils, warning: ilsPayloadWarning } = checkPayload(
+            'poalim-ils',
+            ilsResult.data,
+            'ILS transactions',
+            accountId,
+          ));
         }
-        if (ilsData) {
-          ils = validatePayload('poalim-ils', ilsData);
-        }
+        // The account list has no step of its own: its warning goes with every account's first one.
+        ilsWarning = joinWarnings(
+          accountsWarning,
+          ilsFetchWarning ??
+            ilsPayloadWarning ??
+            validationWarning('ILS transactions', accountId, ilsResult),
+        );
       };
+
       const fetchForeign = async () => {
         emit({
           type: 'task-account-txns-fetching',
@@ -303,20 +436,27 @@ export async function scrapePoalim(
           accountId,
           txnType: 'foreign',
         });
-        const {
-          data: foreignData,
-          isValid: foreignValid,
-          errors: foreignErrors,
-          historyNote: foreignHistoryNote,
-        } = await scraper.getForeignTransactions(accountRef, isBusiness);
-        if (foreignValid === false) {
-          throw new Error(
-            `Poalim foreign transactions failed schema validation for account ${accountId}: ${describeValidationError(foreignErrors)}`,
-          );
+        const { result: foreignResult, warning: foreignFetchWarning } = await fetchOrWarn(
+          'foreign transactions',
+          accountId,
+          () => scraper.getForeignTransactions(accountRef, isBusiness),
+        );
+        const foreignHistoryNote = foreignResult?.historyNote;
+        let foreignPayloadWarning: string | undefined;
+        if (foreignResult?.data) {
+          ({ payload: foreign, warning: foreignPayloadWarning } = checkPayload(
+            'poalim-foreign',
+            foreignResult.data,
+            'foreign transactions',
+            accountId,
+          ));
         }
-        if (foreignData) {
-          foreign = validatePayload('poalim-foreign', foreignData);
-        }
+        // Set when the statement changed shape (it still uploads), or could not be fetched or
+        // read (it does not)
+        const foreignValidationWarning =
+          foreignFetchWarning ??
+          foreignPayloadWarning ??
+          validationWarning('foreign transactions', accountId, foreignResult);
         const foreignSummary = summarizeForeignStatement(foreign, {
           accountId,
           range: `last ${months} months`,
@@ -324,16 +464,20 @@ export async function scrapePoalim(
         console.info(
           `[poalim] foreign statement for account ${accountId} (${isBusiness ? 'business' : 'personal'}, last ${months} months): ${foreignSummary.description}${foreignHistoryNote ? ` (${foreignHistoryNote})` : ''}`,
         );
-        // A "last 12 months" run asks for 13 calendar months, so the bank's limit cuts a few weeks
-        // off every routine run: only a longer run is told what it missed
-        foreignWarning =
-          [
-            foreignSummary.warning,
-            months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
-          ]
-            .filter(Boolean)
-            .join('; ') || undefined;
+        // A "last 12 months" run asks for 13 calendar months, so the bank's limit cuts a few
+        // weeks off every routine run: only a longer run is told what it missed
+        foreignWarning = joinWarnings(
+          foreignValidationWarning,
+          // A statement that could not be read is not "a statement with no transactions": its
+          // own warning says it was not uploaded
+          foreign ||
+            (!foreignFetchWarning && !foreignPayloadWarning && foreignResult?.isValid !== false)
+            ? foreignSummary.warning
+            : undefined,
+          months > FOREIGN_STATEMENT_ROUTINE_MONTHS ? foreignHistoryNote : undefined,
+        );
       };
+
       const fetchSwift = async () => {
         emit({
           type: 'task-account-txns-fetching',
@@ -341,38 +485,85 @@ export async function scrapePoalim(
           accountId,
           txnType: 'swift',
         });
-        const {
-          data: swiftData,
-          isValid: swiftValid,
-          errors: swiftErrors,
-        } = await scraper.getForeignSwiftTransactions(accountRef);
-        if (swiftValid === false) {
-          throw new Error(
-            `Poalim SWIFT transactions failed schema validation for account ${accountId}: ${describeValidationError(swiftErrors)}`,
-          );
+        // A list whose shape changed uploads. The details of every transfer are part of its
+        // upload, so a transfer whose details could not be read costs the account's whole SWIFT
+        // list (never a list with that transfer left out); details whose shape changed still
+        // upload.
+        const { result: swiftResult, warning: swiftFetchWarning } = await fetchOrWarn(
+          'SWIFT transactions',
+          accountId,
+          () => scraper.getForeignSwiftTransactions(accountRef),
+        );
+        swiftWarning =
+          swiftFetchWarning ?? validationWarning('SWIFT transactions', accountId, swiftResult);
+        const swiftChecked = swiftResult?.data
+          ? checkPayload('poalim-swift', swiftResult.data, 'SWIFT transactions', accountId)
+          : undefined;
+        if (swiftChecked?.warning) swiftWarning = swiftChecked.warning;
+        if (!swiftChecked?.payload) return;
+        const validated = swiftChecked.payload;
+        const fetched = await settleWithLimit(validated.swiftsList, transaction =>
+          scraper.getForeignSwiftTransaction(
+            accountRef,
+            transaction.transferCatenatedId,
+            transaction.dataOriginCode,
+          ),
+        );
+        // Every detail request has settled; a browser that is gone fails the scrape
+        const gone = fetched.find(
+          outcome => outcome.status === 'rejected' && isBrowserGone(outcome.reason),
+        );
+        if (gone?.status === 'rejected') throw gone.reason;
+        const decoratedSwiftsList: DecoratedSwiftTransactions['swiftsList'] = [];
+        const changedDetails: unknown[] = [];
+        // The first transfer, in list order, whose details could not be fetched or read
+        let unreadable: { id: string; errors: unknown } | undefined;
+        for (const [index, transaction] of validated.swiftsList.entries()) {
+          const outcome = fetched[index]!;
+          if (outcome.status === 'rejected') {
+            unreadable = {
+              id: transaction.transferCatenatedId,
+              errors: errorMessage(outcome.reason),
+            };
+            break;
+          }
+          const extendedTransaction = outcome.value;
+          if (!extendedTransaction.data) {
+            unreadable = {
+              id: transaction.transferCatenatedId,
+              errors: extendedTransaction.errors,
+            };
+            break;
+          }
+          if (extendedTransaction.isValid === false) {
+            changedDetails.push(extendedTransaction.errors);
+          }
+          decoratedSwiftsList.push({ ...transaction, details: extendedTransaction.data });
         }
-        if (swiftData) {
-          const validated = validatePayload('poalim-swift', swiftData);
-          const decoratedSwiftsList: DecoratedSwiftTransactions['swiftsList'] = await mapWithLimit(
-            validated.swiftsList,
-            DETAIL_FETCH_CONCURRENCY,
-            async transaction => {
-              const extendedTransaction = await scraper.getForeignSwiftTransaction(
-                accountRef,
-                transaction.transferCatenatedId,
-                transaction.dataOriginCode,
-              );
-              if (!extendedTransaction.isValid || !extendedTransaction.data) {
-                throw new Error(
-                  `Failed to fetch details for SWIFT transaction ${transaction.transferCatenatedId}`,
-                );
-              }
-              return { ...transaction, details: extendedTransaction.data };
-            },
+        if (unreadable) {
+          swiftWarning = joinWarnings(
+            notUploadedWarning('SWIFT transactions', accountId, [
+              `the details of transfer ${unreadable.id} could not be read: ${describeValidationError(unreadable.errors)}`,
+            ]),
+            swiftResult?.isValid === false
+              ? `the SWIFT list also changed shape: ${describeValidationError(swiftResult.errors)}`
+              : undefined,
           );
-          swift = { ...validated, swiftsList: decoratedSwiftsList };
+          return;
+        }
+        swift = { ...validated, swiftsList: decoratedSwiftsList };
+        if (changedDetails.length > 0) {
+          swiftWarning = joinWarnings(
+            swiftWarning,
+            shapeChangedWarning(
+              `SWIFT transfer details (${changedDetails.length} of ${validated.swiftsList.length} transfers)`,
+              accountId,
+              distinctDetailChanges(changedDetails),
+            ),
+          );
         }
       };
+
       const fetchTransfers = async () => {
         // Outgoing transfer orders name who each foreign transfer paid. They only enrich
         // transactions the statement already brings in, so a failure here is reported and the
@@ -393,77 +584,101 @@ export async function scrapePoalim(
             fromDate: dateFrom,
             toDate: dateTo,
           });
-          if (ordersValid === false) {
-            transferOrdersWarning = `Transfer orders could not be read for account ${accountId}: ${describeValidationError(ordersErrors)}`;
-          } else if (ordersData) {
-            const validated = validatePayload('poalim-transfer-orders', ordersData);
-            const failedDetails: number[] = [];
-            const orders: DecoratedTransferOrders['orders'] = await mapWithLimit(
-              validated.transfersStatus,
-              DETAIL_FETCH_CONCURRENCY,
-              async summary => {
-                let details: HapoalimForeignTransferOrder | null = null;
-                if (summary.foreignTradeEventStatusCode === EXECUTED_TRANSFER_ORDER_STATUS) {
-                  const order = await scraper.getForeignTransferOrder(
-                    accountRef,
-                    summary.orderNumber,
-                  );
-                  if (order.isValid === false || !order.data) {
-                    failedDetails.push(summary.orderNumber);
-                  } else {
-                    details = order.data;
-                  }
-                }
-                return { summary, details };
-              },
+          const ordersResult = { data: ordersData, isValid: ordersValid, errors: ordersErrors };
+          const ordersValidationWarning = validationWarning(
+            'transfer orders',
+            accountId,
+            ordersResult,
+          );
+          const ordersChecked = ordersData
+            ? checkPayload('poalim-transfer-orders', ordersData, 'transfer orders', accountId)
+            : undefined;
+          if (ordersChecked?.payload) {
+            const validated = ordersChecked.payload;
+            const fetched = await settleWithLimit(validated.transfersStatus, summary =>
+              summary.foreignTradeEventStatusCode === EXECUTED_TRANSFER_ORDER_STATUS
+                ? scraper.getForeignTransferOrder(accountRef, summary.orderNumber)
+                : Promise.resolve(null),
             );
-            failedDetails.sort((x, y) => x - y);
+            // A detail fetch that failed fails the orders' fetch, as it did when they were read
+            // one after another; every other detail request has settled by now. A browser that
+            // is gone comes first, wherever it is in the list, so it is never taken for a plain
+            // failure and turned into a warning.
+            const rejected = fetched.filter(
+              (outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected',
+            );
+            const failedFetch =
+              rejected.find(outcome => isBrowserGone(outcome.reason)) ?? rejected[0];
+            if (failedFetch) throw failedFetch.reason;
+            const orders: DecoratedTransferOrders['orders'] = [];
+            const failedDetails: number[] = [];
+            // the errors of details that were read but changed shape: they are still used
+            const changedDetails: unknown[] = [];
+            for (const [index, summary] of validated.transfersStatus.entries()) {
+              const outcome = fetched[index]!;
+              const order = outcome.status === 'fulfilled' ? outcome.value : null;
+              let details: HapoalimForeignTransferOrder | null = null;
+              if (order?.data) {
+                details = order.data;
+                if (order.isValid === false) {
+                  changedDetails.push(order.errors);
+                }
+              } else if (order) {
+                failedDetails.push(summary.orderNumber);
+              }
+              orders.push({ summary, details });
+            }
             transferOrders = { orders };
-            const warnings = [
+            transferOrdersWarning = joinWarnings(
+              ordersValidationWarning,
               ordersTruncated,
               failedDetails.length > 0
                 ? `the details of ${failedDetails.length} transfer order(s) could not be read (${failedDetails.join(', ')}); they upload without beneficiary address and account`
                 : undefined,
-            ].filter(Boolean);
-            if (warnings.length > 0) {
-              transferOrdersWarning = warnings.join('; ');
-            }
+              changedDetails.length > 0
+                ? shapeChangedWarning(
+                    `transfer order details (${changedDetails.length} of ${orders.length} orders)`,
+                    accountId,
+                    distinctDetailChanges(changedDetails),
+                  )
+                : undefined,
+            );
+          } else {
+            transferOrdersWarning = ordersChecked?.warning ?? ordersValidationWarning;
           }
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          transferOrdersWarning = `Transfer orders could not be fetched for account ${accountId}: ${message}`;
+          if (isBrowserGone(error)) throw error;
+          transferOrdersWarning = `Poalim transfer orders could not be fetched for account ${accountId} and were NOT uploaded: ${errorMessage(error)}`;
         }
 
-        // The saved beneficiaries say which payee each transfer went to: best effort, like the orders
+        // The saved beneficiaries say which payee each transfer went to: best effort, like the
+        // orders
         try {
-          const {
-            data: beneficiariesData,
-            isValid: beneficiariesValid,
-            errors: beneficiariesErrors,
-          } = await scraper.getForeignTransferBeneficiaries(accountRef);
-          if (beneficiariesValid === false) {
-            transferOrdersWarning = [
-              transferOrdersWarning,
-              `saved beneficiaries could not be read for account ${accountId}: ${describeValidationError(beneficiariesErrors)}`,
-            ]
-              .filter(Boolean)
-              .join('; ');
-          } else if (beneficiariesData) {
-            transferBeneficiaries = validatePayload(
-              'poalim-transfer-beneficiaries',
-              beneficiariesData,
-            );
+          const beneficiariesResult = await scraper.getForeignTransferBeneficiaries(accountRef);
+          let beneficiariesPayloadWarning: string | undefined;
+          if (beneficiariesResult.data) {
+            ({ payload: transferBeneficiaries, warning: beneficiariesPayloadWarning } =
+              checkPayload(
+                'poalim-transfer-beneficiaries',
+                beneficiariesResult.data,
+                'saved beneficiaries',
+                accountId,
+              ));
           }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          transferOrdersWarning = [
+          transferOrdersWarning = joinWarnings(
             transferOrdersWarning,
-            `saved beneficiaries could not be fetched for account ${accountId}: ${message}`,
-          ]
-            .filter(Boolean)
-            .join('; ');
+            beneficiariesPayloadWarning ??
+              validationWarning('saved beneficiaries', accountId, beneficiariesResult),
+          );
+        } catch (error) {
+          if (isBrowserGone(error)) throw error;
+          transferOrdersWarning = joinWarnings(
+            transferOrdersWarning,
+            `Poalim saved beneficiaries could not be fetched for account ${accountId} and were NOT uploaded: ${errorMessage(error)}`,
+          );
         }
       };
+
       const fetchSecuritiesData = async () => {
         if (fetchSecurities) {
           emit({
@@ -483,7 +698,7 @@ export async function scrapePoalim(
           } catch (error) {
             if (isBrowserGone(error)) throw error;
             const message = error instanceof Error ? error.message : String(error);
-            securitiesInfoWarning = `Poalim securities info could not be fetched for account ${accountId} and was not uploaded: ${message}`;
+            securitiesInfoWarning = `Poalim securities info could not be fetched for account ${accountId} and was NOT uploaded: ${message}`;
           }
           const securitiesInfoData = securitiesInfoResult?.data;
           const securitiesInfoValid = securitiesInfoResult?.isValid;
@@ -498,10 +713,10 @@ export async function scrapePoalim(
                 securitiesInfoWarning = `Poalim securities info changed shape for account ${accountId}; the data still uploads: ${describeValidationError(securitiesInfoErrors)}`;
               }
             } catch (error) {
-              securitiesInfoWarning = `Poalim securities info could not be read for account ${accountId} and was skipped: ${error instanceof Error ? error.message : String(error)}`;
+              securitiesInfoWarning = `Poalim securities info could not be read for account ${accountId} and was NOT uploaded: ${error instanceof Error ? error.message : String(error)}`;
             }
           } else if (securitiesInfoValid === false) {
-            securitiesInfoWarning = `Poalim securities info could not be read for account ${accountId} and was skipped: ${describeValidationError(securitiesInfoErrors)}`;
+            securitiesInfoWarning = `Poalim securities info could not be read for account ${accountId} and was NOT uploaded: ${describeValidationError(securitiesInfoErrors)}`;
           }
 
           emit({
@@ -524,31 +739,36 @@ export async function scrapePoalim(
           } catch (error) {
             if (isBrowserGone(error)) throw error;
             const message = error instanceof Error ? error.message : String(error);
-            securitiesTransactionsWarning = `Poalim securities transactions could not be fetched for account ${accountId} and were not uploaded: ${message}`;
+            securitiesTransactionsWarning = `Poalim securities transactions could not be fetched for account ${accountId} and were NOT uploaded: ${message}`;
           }
-          if (securitiesTransactionsResult?.isValid === false) {
-            // Unlike the securities info, this response has no core tier: an invalid one carries no
-            // data that can be trusted (an error body comes back as the data), so nothing uploads.
-            securitiesTransactionsWarning = `Poalim securities transactions could not be read for account ${accountId} and were not uploaded: ${describeValidationError(securitiesTransactionsResult.errors)}`;
-          } else if (securitiesTransactionsResult) {
+          if (securitiesTransactionsResult) {
+            // Two tiers, like the other statements: when the fields we use are intact the data
+            // uploads and the change is reported; a response with no usable data (an error page,
+            // an unreadable execution) comes back with no data, and nothing uploads.
+            let payloadWarning: string | undefined;
             if (securitiesTransactionsResult.data) {
-              try {
-                securitiesTransactions = validatePayload(
-                  'poalim-securities-transactions',
-                  securitiesTransactionsResult.data,
-                );
-              } catch (error) {
-                securitiesTransactionsWarning = `Poalim securities transactions could not be read for account ${accountId} and were not uploaded: ${error instanceof Error ? error.message : String(error)}`;
-              }
+              ({ payload: securitiesTransactions, warning: payloadWarning } = checkPayload(
+                'poalim-securities-transactions',
+                securitiesTransactionsResult.data,
+                'securities transactions',
+                accountId,
+              ));
             }
-            // Paging stopped with the bank's cursor still open: what came back is real and
-            // still worth uploading, but it is not the whole window, so say so.
-            if (securitiesTransactions) {
-              securitiesTransactionsWarning = securitiesTransactionsResult.truncated;
-            }
+            securitiesTransactionsWarning = joinWarnings(
+              payloadWarning ??
+                validationWarning(
+                  'securities transactions',
+                  accountId,
+                  securitiesTransactionsResult,
+                ),
+              // Paging stopped with the bank's cursor still open: what came back is real and
+              // still worth uploading, but it is not the whole window, so say so.
+              securitiesTransactions ? securitiesTransactionsResult.truncated : undefined,
+            );
           }
         }
       };
+
       const fetchDepositTaxEvents = async () => {
         if (fetchDepositsTaxEvents) {
           emit({
@@ -567,19 +787,25 @@ export async function scrapePoalim(
               toDate: dateTo,
             });
           } catch (error) {
+            if (isBrowserGone(error)) throw error;
             const message = error instanceof Error ? error.message : String(error);
-            depositTaxEventsWarning = `Deposits tax events could not be fetched for account ${accountId}: ${message}`;
+            depositTaxEventsWarning = `Poalim deposits tax events could not be fetched for account ${accountId} and were NOT uploaded: ${message}`;
           }
-          const depositTaxEventsData = depositTaxEventsResult?.data;
-          const depositTaxEventsValid = depositTaxEventsResult?.isValid;
-          const depositTaxEventsErrors = depositTaxEventsResult?.errors;
-          if (depositTaxEventsValid === false) {
-            throw new Error(
-              `Poalim deposits tax events failed schema validation for account ${accountId}: ${describeValidationError(depositTaxEventsErrors)}`,
-            );
+          const depositTaxEventsChecked = depositTaxEventsResult?.data
+            ? checkPayload(
+                'poalim-deposits-tax-events',
+                depositTaxEventsResult.data,
+                'deposits tax events',
+                accountId,
+              )
+            : undefined;
+          if (depositTaxEventsResult) {
+            depositTaxEventsWarning =
+              depositTaxEventsChecked?.warning ??
+              validationWarning('deposits tax events', accountId, depositTaxEventsResult);
           }
-          if (depositTaxEventsData) {
-            const validated = validatePayload('poalim-deposits-tax-events', depositTaxEventsData);
+          if (depositTaxEventsChecked?.payload) {
+            const validated = depositTaxEventsChecked.payload;
             // Today's events are still open: the bank may add more and renumber the daily
             // serial (part of the dedup key), so only settled days are uploaded.
             const today = toYyyymmdd(new Date());
@@ -588,13 +814,20 @@ export async function scrapePoalim(
             );
             const pending = validated.savingsAndCurrentProductsTaxEvents.length - settled.length;
             if (pending > 0) {
-              depositTaxEventsWarning = `${pending} deposit tax event(s) dated today or later were skipped; they upload on the next scrape`;
+              depositTaxEventsWarning = joinWarnings(
+                depositTaxEventsWarning,
+                `${pending} deposit tax event(s) dated today or later were skipped; they upload on the next scrape`,
+              );
             }
             depositTaxEvents = { ...validated, savingsAndCurrentProductsTaxEvents: settled };
           }
         }
       };
-      await Promise.all([
+
+      // Settled, not raced: every endpoint finishes before the account is done, so none is left
+      // running unobserved. An error no endpoint turned into a warning (a browser that is gone)
+      // still fails the scrape, once its siblings have settled.
+      const outcomes = await Promise.allSettled([
         fetchIls(),
         fetchForeign(),
         fetchSwift(),
@@ -602,12 +835,16 @@ export async function scrapePoalim(
         fetchSecuritiesData(),
         fetchDepositTaxEvents(),
       ]);
+      const failure = outcomes.find(outcome => outcome.status === 'rejected');
+      if (failure) throw failure.reason;
 
       accountsData.push({
         ils,
+        ...(ilsWarning ? { ilsWarning } : {}),
         foreign,
         ...(foreignWarning ? { foreignWarning } : {}),
         swift,
+        ...(swiftWarning ? { swiftWarning } : {}),
         transferOrders,
         ...(transferOrdersWarning ? { transferOrdersWarning } : {}),
         transferBeneficiaries,
