@@ -6,9 +6,14 @@ import { sql } from '@pgtyped/runtime';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { salaryMonthYear } from '../helpers/employer-cost.helper.js';
+import {
+  finalizedMonthsError,
+  findFinalizedMonths,
+} from '../helpers/finalized-month-lock.helper.js';
 import type {
   IGetAllSalaryRecordsQuery,
   IGetAllSalaryRecordsResult,
+  IGetPayrollRunStatusesForMonthsQuery,
   IGetSalaryRecordsByChargeIdsQuery,
   IGetSalaryRecordsByDatesParams,
   IGetSalaryRecordsByDatesQuery,
@@ -51,6 +56,14 @@ const getSalaryRecordsByEmployerAndYears = sql<IGetSalaryRecordsByEmployerAndYea
     AND month <= $toMonth!
   ORDER BY month, employee_id;
 `;
+// FOR SHARE keeps finalizePayrollRun, which locks the run row FOR UPDATE, from finalizing the
+// month between this check and the write that follows it in the same transaction.
+const getPayrollRunStatusesForMonths = sql<IGetPayrollRunStatusesForMonthsQuery>`
+  SELECT month, status
+  FROM accounter_schema.payroll_runs
+  WHERE owner_id = $ownerId!
+    AND month IN $$months
+  FOR SHARE;`;
 
 const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
   INSERT INTO accounter_schema.salaries (
@@ -366,24 +379,79 @@ export class SalariesProvider {
     return this.allSalariesCache;
   }
 
-  /** Pass `client` to insert inside a caller's transaction. */
-  public async insertSalaryRecords(params: IInsertSalaryRecordsParams, client?: PoolClient) {
-    this.clearCache();
+  /**
+   * Refuses (with a GraphQLError naming them) a change to salary records of months whose payroll
+   * run is FINALIZED. Reads `payroll_runs` with an explicit owner filter, on `client` so it shares
+   * the write's transaction and holds a share lock on the run rows until it ends.
+   */
+  private async assertMonthsNotFinalized(
+    // pgtyped types an optional parameter as `T | null | void`
+    changes: ReadonlyArray<{ ownerId: string; month: string | null | undefined | void }>,
+    client: PoolClient,
+  ) {
+    const monthsByOwner = new Map<string, Set<string>>();
+    for (const { ownerId, month } of changes) {
+      if (!month) continue;
+      const months = monthsByOwner.get(ownerId) ?? new Set<string>();
+      months.add(month.slice(0, 7));
+      monthsByOwner.set(ownerId, months);
+    }
+    const locked = new Set<string>();
+    for (const [ownerId, months] of monthsByOwner) {
+      const runs = await getPayrollRunStatusesForMonths.run(
+        { ownerId, months: [...months] },
+        client,
+      );
+      for (const month of findFinalizedMonths([...months], runs)) {
+        locked.add(month);
+      }
+    }
+    if (locked.size) {
+      throw finalizedMonthsError([...locked].sort());
+    }
+  }
+
+  /**
+   * Early version of the check for callers that do other work before writing (the file import
+   * creates a charge first). The write itself still checks, in its own transaction.
+   */
+  public async assertSalaryMonthsEditable(months: readonly string[]) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertSalaryRecords.run(
-      {
-        salaryRecords: params.salaryRecords.map(record => ({
-          ...record,
-          ownerId: record.ownerId || ownerId,
-        })),
-      },
-      client ?? this.db,
+    await this.db.transaction(client =>
+      this.assertMonthsNotFinalized(
+        months.map(month => ({ ownerId, month })),
+        client,
+      ),
     );
   }
 
-  public updateSalaryRecord(params: IUpdateSalaryRecordParams) {
+  /**
+   * Inserts salary records, refusing months whose payroll run is finalized. Pass `client` to insert
+   * inside a caller's transaction (`finalizePayrollRun` does: its run is still APPROVED at that
+   * point, so the check passes, and it is marked FINALIZED only afterwards).
+   */
+  public async insertSalaryRecords(params: IInsertSalaryRecordsParams, client?: PoolClient) {
     this.clearCache();
-    return updateSalaryRecord.run(params, this.db);
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const salaryRecords = params.salaryRecords.map(record => ({
+      ...record,
+      ownerId: record.ownerId || ownerId,
+    }));
+    const write = async (scope: PoolClient) => {
+      await this.assertMonthsNotFinalized(salaryRecords, scope);
+      return insertSalaryRecords.run({ salaryRecords }, scope);
+    };
+    return client ? write(client) : this.db.transaction(write);
+  }
+
+  /** Updates a salary record, refusing a month whose payroll run is finalized. */
+  public async updateSalaryRecord(params: IUpdateSalaryRecordParams) {
+    this.clearCache();
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    return this.db.transaction(async client => {
+      await this.assertMonthsNotFinalized([{ ownerId, month: params.month }], client);
+      return updateSalaryRecord.run(params, client);
+    });
   }
 
   public clearCache() {
