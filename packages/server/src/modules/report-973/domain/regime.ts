@@ -92,7 +92,11 @@ export type PartStatus = 'AVAILABLE' | 'NOT_YET_COMPUTED' | 'NOT_APPLICABLE';
 
 export interface Form973Applicability {
   parts: Readonly<Record<Form973Part, PartStatus>>;
-  /** Part F rows 35 to 38 separately: stage 1 computes rows 36 and 38 only. */
+  /**
+   * Part F rows 35 to 38 separately: stage 1 computes rows 36 and 38 only. Part B (`parts.B`) is
+   * `AVAILABLE` once the form is built with Part B's figures (`buildForm973`'s `partB` input);
+   * `applicableParts` itself reports it as `NOT_YET_COMPUTED`.
+   */
   partFRows: Readonly<Record<PartFRow, PartStatus>>;
   /**
    * `true` when no 973 regime is active: the form is not required. The applicability then falls back

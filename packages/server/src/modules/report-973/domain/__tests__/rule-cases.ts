@@ -1,5 +1,6 @@
 import {
   buildPartA,
+  buildPartB,
   buildPartE,
   buildPartF,
   FORM_LAYOUT_2021_10,
@@ -12,11 +13,23 @@ import {
   type Form973Issue,
   type Form973RegimeFamily,
   type PartAInput,
+  type PartBInput,
   type PartFAmounts,
   type PartFInput,
   type RuleId,
 } from '../index.js';
-import { partAInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
+import {
+  flatPartBInput,
+  partAInput,
+  partBInput,
+  partBYears,
+  partEInput,
+  partFInput,
+  PFE,
+  PTE,
+  SPFE,
+  SPTE,
+} from './fixtures.js';
 
 /**
  * One scenario per outcome of a rule: `pass` returns the issues of input that satisfies the rule
@@ -29,6 +42,7 @@ export interface RuleCase {
 }
 
 const partA = (overrides: Partial<PartAInput>) => buildPartA(partAInput(overrides)).issues;
+const partB = (overrides: Partial<PartBInput> = {}) => buildPartB(partBInput(overrides)).issues;
 const partE = (rows: Parameters<typeof partEInput>[0]) => buildPartE(partEInput(rows)).issues;
 const partF = (overrides: Partial<PartFInput>) => buildPartF(partFInput(overrides)).issues;
 const validateF = (
@@ -115,6 +129,40 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
   '973.partA.regulation10Unanswered': {
     pass: () => partA({ taxYear: 2021, regulation10Applied: false }),
     fail: () => partA({ taxYear: 2021, regulation10Applied: null }),
+  },
+  '973.partB.missingYear': {
+    pass: () => partB(),
+    fail: () =>
+      partB({
+        years: partBYears({
+          revenue: [8_000_000, 10_000_000, null, 14_000_000, 16_000_000],
+          rdExpenses: [1_000_000, 1_200_000, null, 1_800_000],
+          headcount: [40, 50, null, 70, 80],
+        }),
+      }),
+  },
+  '973.partB.zeroBase': {
+    pass: () => partB(),
+    fail: () =>
+      partB({
+        years: partBYears({
+          revenue: [0, 10_000_000, 12_000_000, 14_000_000, 16_000_000],
+          rdExpenses: [1_000_000, 1_200_000, 1_500_000, 1_800_000],
+          headcount: [40, 50, 60, 70, 80],
+        }),
+      }),
+  },
+  '973.partB.impossibleValue': {
+    pass: () => partB(),
+    fail: () => partB({ rdEmployees: 81 }),
+  },
+  '973.partB.notEligible': {
+    pass: () => partB(),
+    fail: () => buildPartB(flatPartBInput()).issues,
+  },
+  '973.partB.eligibleBy': {
+    pass: () => buildPartB(flatPartBInput()).issues,
+    fail: () => partB(),
   },
   '973.partE.valueMissing': {
     pass: () => partE({}),

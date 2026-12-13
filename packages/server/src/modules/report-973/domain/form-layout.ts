@@ -1,10 +1,16 @@
 import { issue, type Form973Issue } from './rules.js';
 import {
+  PART_B_COLUMNS,
+  PART_B_ROWS,
   PART_E_COLUMNS,
   PART_E_ROWS,
   PART_F_COLUMNS,
   PART_F_ROWS,
   type Form973Part,
+  type PartBCellId,
+  type PartBColumn,
+  type PartBRow,
+  type PartBYearColumn,
   type PartECellId,
   type PartEColumn,
   type PartERow,
@@ -57,7 +63,10 @@ export interface CellDefinition {
   /** The form's footnote number, when the label carries one. */
   footnote?: number;
   kind: CellKind;
-  /** The Hebrew labels of a `choice` cell. */
+  /**
+   * The Hebrew labels of a `choice` cell. A `number` or `percent` cell may list texts it can print
+   * instead of a number (Part B rows 12 and 15): an override may then be a number or one of them.
+   */
   options?: readonly string[];
   /** The unit of a number the form does not print in the label (`NIS_BILLIONS`). */
   unit?: string;
@@ -102,6 +111,11 @@ export const PART_A_CELLS = {
 
 export type PartACellId = (typeof PART_A_CELLS)[keyof typeof PART_A_CELLS];
 
+/** The ID of a Part B cell: row (10) to (17) and column. */
+export function partBCellId(row: PartBRow, column: PartBColumn): PartBCellId {
+  return `B.r${row}.${column}`;
+}
+
 /** The ID of a Part E cell: row (31) to (34) and column. */
 export function partECellId(row: PartERow, column: PartEColumn): PartECellId {
   return `E.r${row}.${column}`;
@@ -129,6 +143,87 @@ export const DECLARATION_CELLS = {
 // ---------------------------------------------------------------------------------------------
 // Labels
 // ---------------------------------------------------------------------------------------------
+
+/** Part B row labels (the footnote number of a row is its row number). */
+export const PART_B_ROW_LABELS: Readonly<Record<PartBRow, string>> = {
+  10: 'הכנסות החברה',
+  11: 'הוצאות מו״פ',
+  12: 'שיעור הוצאות המו״פ',
+  13: 'סך העובדים בחברה',
+  14: 'עובדי מו״פ',
+  15: 'שיעור עובדי המו״פ',
+  16: 'שיעור הגידול בעובדים',
+  17: 'שיעור הגידול בהכנסות',
+};
+
+/**
+ * Part B column labels. The form prints the years themselves; the layout is static, so a year
+ * column is named by its distance from the tax year (`PART_B_YEAR_OFFSETS` has the distance).
+ */
+export const PART_B_COLUMN_LABELS: Readonly<Record<PartBColumn, string>> = {
+  yMinus4: 'שנת המס פחות 4',
+  yMinus3: 'שנת המס פחות 3',
+  yMinus2: 'שנת המס פחות 2',
+  yMinus1: 'שנת המס פחות 1',
+  year: 'שנת המס',
+  avg: 'ממוצע',
+};
+
+/** The distance of each Part B year column from the tax year: `yMinus3` is the tax year minus 3. */
+export const PART_B_YEAR_OFFSETS: Readonly<Record<PartBYearColumn, number>> = {
+  yMinus4: -4,
+  yMinus3: -3,
+  yMinus2: -2,
+  yMinus1: -1,
+  year: 0,
+};
+
+/** The text of row (12) when the R&D expenses exceed NIS 75 million in each of the three years. */
+export const PART_B_OVER_75 = 'מעל 75';
+
+/** The text of row (15) when the enterprise has at least 200 R&D employees. */
+export const PART_B_OVER_200 = 'מעל 200';
+
+/**
+ * The cells of Part B the form leaves open, per row (docs/form-973/knowledge.md §3, "Part B"). The
+ * form crosses out every other cell of the grid:
+ *
+ * | Row | Open columns                       |
+ * | --- | ---------------------------------- |
+ * | 10  | Y-4 to Y and the average           |
+ * | 11  | Y-4 to Y-1 and the average (Y is crossed out) |
+ * | 12  | the average                        |
+ * | 13  | Y-4 to Y (the average is crossed out) |
+ * | 14  | Y                                  |
+ * | 15  | Y                                  |
+ * | 16  | Y-3 to Y-1 and the average         |
+ * | 17  | Y-3 to Y-1 and the average         |
+ */
+export const PART_B_FORM_COLUMNS: Readonly<Record<PartBRow, readonly PartBColumn[]>> = {
+  10: ['yMinus4', 'yMinus3', 'yMinus2', 'yMinus1', 'year', 'avg'],
+  11: ['yMinus4', 'yMinus3', 'yMinus2', 'yMinus1', 'avg'],
+  12: ['avg'],
+  13: ['yMinus4', 'yMinus3', 'yMinus2', 'yMinus1', 'year'],
+  14: ['year'],
+  15: ['year'],
+  16: ['yMinus3', 'yMinus2', 'yMinus1', 'avg'],
+  17: ['yMinus3', 'yMinus2', 'yMinus1', 'avg'],
+};
+
+/** The form leaves this Part B cell open (the matrix above). */
+export function isPartBCellOpen(row: PartBRow, column: PartBColumn): boolean {
+  return PART_B_FORM_COLUMNS[row].includes(column);
+}
+
+/**
+ * The IDs of the Part B cells the form crosses out, in print order. They are not part of the
+ * layout (nothing is computed or overridden there); a client draws them as crossed.
+ */
+export const PART_B_CROSSED_CELLS: readonly PartBCellId[] = PART_B_ROWS.flatMap(row =>
+  PART_B_COLUMNS.filter(column => !isPartBCellOpen(row, column)).map(column =>
+    partBCellId(row, column),
+  ),
+);
 
 /** Part E row labels (the form prints the footnote number before the label). */
 export const PART_E_ROW_LABELS: Readonly<Record<PartERow, string>> = {
@@ -206,10 +301,16 @@ export interface Form973Layout {
   /** The title, with the footnote (1) marker the form prints in it. */
   title: string;
   titleFootnote: number;
-  /** The Part E and Part F section headings. */
+  /**
+   * The Part B, Part E and Part F section headings. TO CONFIRM: the Part B heading is written from
+   * the footnote text, not copied from the printed form.
+   */
+  partBHeading: string;
+  /** The footnote the form attaches to the Part B title: Part B is for technological enterprises. */
+  partBFootnote: number;
   partEHeading: string;
   partFHeading: string;
-  /** The cells of Parts A, E, F and the declaration. Parts B to D are added with stage 2. */
+  /** The cells of Parts A, B, E, F and the declaration. Parts C and D are added with stage 2. */
   cells: readonly CellDefinition[];
 }
 
@@ -298,6 +399,37 @@ const PART_A_DEFINITIONS: readonly CellDefinition[] = [
   },
 ];
 
+const PART_B_ROW_KINDS: Readonly<Record<PartBRow, CellKind>> = {
+  10: 'number',
+  11: 'number',
+  12: 'percent',
+  13: 'number',
+  14: 'number',
+  15: 'percent',
+  16: 'percent',
+  17: 'percent',
+};
+
+/** The cells of Part B that may print a text instead of a number: rows (12) and (15). */
+const PART_B_TEXT_OPTIONS: Readonly<Partial<Record<PartBRow, readonly string[]>>> = {
+  12: [PART_B_OVER_75],
+  15: [PART_B_OVER_200],
+};
+
+const PART_B_DEFINITIONS: readonly CellDefinition[] = PART_B_ROWS.flatMap(row =>
+  PART_B_FORM_COLUMNS[row].map((column): CellDefinition => {
+    const options = PART_B_TEXT_OPTIONS[row];
+    return {
+      id: partBCellId(row, column),
+      part: 'B',
+      label: `${PART_B_ROW_LABELS[row]}: ${PART_B_COLUMN_LABELS[column]}`,
+      footnote: row,
+      kind: PART_B_ROW_KINDS[row],
+      ...(options === undefined ? {} : { options }),
+    };
+  }),
+);
+
 const PART_E_DEFINITIONS: readonly CellDefinition[] = PART_E_ROWS.flatMap(row =>
   PART_E_COLUMNS.map((column): CellDefinition => ({
     id: partECellId(row, column),
@@ -340,10 +472,13 @@ export const FORM_LAYOUT_2021_10: Form973Layout = {
   templateDate: '10.2021',
   title: 'הודעה שנתית למפעל טכנולוגי / מועדף לשנת המס',
   titleFootnote: 1,
+  partBHeading: 'תנאי הזכאות של מפעל טכנולוגי',
+  partBFootnote: 8,
   partEHeading: 'היקף פעילות',
   partFHeading: 'שיעור מס החל על הכנסות החברה המועדפת',
   cells: [
     ...PART_A_DEFINITIONS,
+    ...PART_B_DEFINITIONS,
     ...PART_E_DEFINITIONS,
     ...PART_F_DEFINITIONS,
     ...DECLARATION_DEFINITIONS,

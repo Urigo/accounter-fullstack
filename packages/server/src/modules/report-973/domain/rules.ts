@@ -10,7 +10,7 @@ interface RuleMeta {
 }
 
 /**
- * Every stage 1 validation rule of form 973, in catalogue order.
+ * Every validation rule of form 973, in catalogue order.
  *
  * A rule ID lives in three places, kept equal by tests (the discipline of `opcn1214-generator`):
  *
@@ -21,8 +21,8 @@ interface RuleMeta {
  *    run by `__tests__/rules.test.ts`).
  *
  * Severity lives only here: `issue()` reads it from the registry, so a rule never reports with a
- * severity other than the documented one. Stage 2 rules (Parts B to D, nexus) are added with their
- * calculators.
+ * severity other than the documented one. Stage 2 rules (Part B so far; Parts C and D and the nexus
+ * ratio to come) are added with their calculators.
  */
 export const RULES = [
   {
@@ -147,6 +147,41 @@ export const RULES = [
     part: 'A',
     description:
       'Field 7 (regulation 10) is unanswered for a tax year up to 2021, where it is a per-year answer.',
+  },
+  {
+    id: '973.partB.missingYear',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The books or the payroll give no figure for a year of Part B (revenue, R&D expenses, employees, or the R&D employees of the tax year): the cells are blank, never 0, and the rates that need them stay blank. Override the cells if the figures are known.',
+  },
+  {
+    id: '973.partB.zeroBase',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'A Part B rate has a zero denominator: row 12 with an average revenue of 0, row 15 with no employees in the tax year, or rows 16 and 17 with a base year (Y-4, or the first year of activity) of 0. The rate is undefined and left blank.',
+  },
+  {
+    id: '973.partB.impossibleValue',
+    severity: 'ERROR',
+    part: 'B',
+    description:
+      'A Part B headcount is negative, or there are more R&D employees than employees in the tax year.',
+  },
+  {
+    id: '973.partB.notEligible',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The enterprise does not meet the technological enterprise definition: the R&D test (row 12 of at least 7%, or "מעל 75") fails, or no alternative holds (R&D employees, venture capital, revenue growth, headcount growth), and there is no Innovation Authority approval in field 3. The message lists what failed.',
+  },
+  {
+    id: '973.partB.eligibleBy',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'The enterprise meets the technological enterprise definition: by the Innovation Authority approval (field 3), or by the R&D test with the alternatives that hold.',
   },
   {
     id: '973.partE.valueMissing',

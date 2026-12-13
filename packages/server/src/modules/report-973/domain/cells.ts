@@ -97,7 +97,8 @@ function isoDateOverride(value: Form973CellValue): string | null {
  *
  * - `973.override.unknownCell`: the cell ID is not in the layout (the part builders ignore
  *   overrides that are not theirs, so a typo would vanish without this check);
- * - `973.override.invalidValue`: text on a number or percent cell, a choice that is not one of the
+ * - `973.override.invalidValue`: text on a number or percent cell (except a text the cell lists in
+ *   its `options`, such as "מעל 75" in Part B row 12), a choice that is not one of the
  *   cell's options, a checkbox that is not ☑, ☐, `true` or `false`, a date that is not ISO
  *   `yyyy-mm-dd` text, or any override of `A.taxYear` (the title follows the tax year) or of a Part F
  *   total `F.total.<column>` (totals are computed).
@@ -145,8 +146,12 @@ export function checkOverrides(
       }
       case 'number':
       case 'percent': {
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
-          problem = 'a number is needed';
+        // A number cell may list texts it can print instead of a number (Part B rows 12 and 15).
+        const printsText = typeof value === 'string' && definition.options?.includes(value);
+        if (!printsText && (typeof value !== 'number' || !Number.isFinite(value))) {
+          problem = definition.options
+            ? `a number, or one of ${definition.options.join(' / ')}, is needed`
+            : 'a number is needed';
         }
         break;
       }
@@ -191,6 +196,12 @@ export function formatFormDate(value: string): string {
 /** Rounds half away from zero, so −2.5 becomes −3 like 2.5 becomes 3. */
 export function roundHalfAwayFromZero(value: number): number {
   return Math.sign(value) * Math.round(Math.abs(value));
+}
+
+/** Rounds half away from zero to a number of decimals: `roundToDecimals(12.25, 1)` is 12.3. */
+export function roundToDecimals(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return roundHalfAwayFromZero(value * factor) / factor;
 }
 
 /** The number, or `null` when it is not a finite number. */

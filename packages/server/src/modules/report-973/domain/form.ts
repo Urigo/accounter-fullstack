@@ -1,5 +1,6 @@
 import { applyOverrides, checkOverrides } from './cells.js';
 import { buildDeclaration, type DeclarationInput } from './declaration.js';
+import { eligibilityFactsFromPartA, type EligibilityResult } from './eligibility.js';
 import {
   CHECKBOX_CHECKED,
   PART_A_CELLS,
@@ -7,6 +8,7 @@ import {
   type Form973LayoutVersion,
 } from './form-layout.js';
 import { buildPartA, type PartAInput } from './part-a.js';
+import { buildPartB, type PartBInput, type PartBValues } from './part-b.js';
 import { buildPartE, type PartECoverage, type PartEInput, type PartERowValues } from './part-e.js';
 import {
   buildPartF,
@@ -39,6 +41,14 @@ export interface Form973Input {
   /** Field 2 and the Area A share (percent) that Part F splits by. */
   area: Form973AreaInput;
   partA: Omit<PartAInput, 'taxYear' | 'regimes' | 'area' | 'overrides'>;
+  /**
+   * Optional (stage 2). The figures of Part B: revenue, R&D, headcounts, R&D employees and the
+   * first year of activity. The tax year, the regimes, the overrides and the eligibility facts
+   * (fields 3 and 4, read from the final Part A cells) are not repeated here. Without it, Part B
+   * is not computed and the form is as in stage 1; a company without a technological regime gets
+   * no Part B either way.
+   */
+  partB?: Omit<PartBInput, 'taxYear' | 'regimes' | 'facts' | 'overrides'> | null;
   partE: PartEInput['rows'];
   /**
    * Optional. The months of each Part E year slot covered by the salary records (see
@@ -89,12 +99,19 @@ export interface Form973 {
   applicableParts: Form973Applicability;
   parts: Readonly<{
     A: Form973Cell[];
+    /** Empty unless Part B was computed (`partB` input, technological regime). */
+    B: Form973Cell[];
     E: Form973Cell[];
     F: Form973Cell[];
     DECLARATION: Form973Cell[];
   }>;
   /** All cells, in part order. */
   cells: Form973Cell[];
+  /**
+   * The Part B figures after overrides and the eligibility tests; `null` when Part B was not
+   * computed (no `partB` input, no technological regime, or no layout for the year).
+   */
+  partB: { values: PartBValues; eligibility: EligibilityResult } | null;
   /** The Part E figures after overrides, by row. */
   partE: Readonly<Record<PartERow, PartERowValues>> | null;
   /** The Part F figures after overrides. */
@@ -112,18 +129,21 @@ export interface Form973 {
 }
 
 /**
- * Builds the stage 1 form 973 (Parts A, E, F rows 36 and 38, the declaration) from one input.
+ * Builds form 973 (Parts A, E, F rows 36 and 38, the declaration, and Part B when its figures are
+ * given) from one input.
  *
  * It resolves the layout of the tax year (an unknown year gives `version: null`, no cells and a
  * `973.version.unknownYear` issue), reports the regime set, checks the overrides (invalid ones are
  * reported and ignored), builds each part with the valid overrides, and reconciles Part F with the
  * books (skipped with an INFO issue when the row 36 default was withheld on purpose and no override
  * fills row 36; not done at all, with no issue, when the books' income is `null`). An override of a field 2 box reaches Part F's area checks and default split.
- * Issues come in that order. Parts B to D and rows 35 and 37 are listed in
- * `applicableParts` as not yet computed for a technological enterprise.
+ * Issues come in that order. Part B (stage 2) is built from the optional `partB` input, after
+ * Part A, because its eligibility tests read fields 3 and 4 of the final Part A cells; its issues
+ * follow Part A's. Parts C and D and rows 35 and 37 are listed in `applicableParts` as not yet
+ * computed for a technological enterprise, and so is Part B when no `partB` input was given.
  */
 export function buildForm973(input: Form973Input): Form973 {
-  const applicability = applicableParts(input.regimes);
+  let applicability = applicableParts(input.regimes);
   const issues: Form973Issue[] = [];
   const resolved = resolveFormLayout(input.taxYear);
   issues.push(...resolved.issues, ...regimeIssues(input.regimes));
@@ -133,8 +153,9 @@ export function buildForm973(input: Form973Input): Form973 {
       taxYear: input.taxYear,
       version: null,
       applicableParts: applicability,
-      parts: { A: [], E: [], F: [], DECLARATION: [] },
+      parts: { A: [], B: [], E: [], F: [], DECLARATION: [] },
       cells: [],
+      partB: null,
       partE: null,
       partF: null,
       reconciliation: null,
@@ -155,6 +176,20 @@ export function buildForm973(input: Form973Input): Form973 {
     area: input.area,
     overrides,
   });
+  // Part B reads fields 3 and 4 as they print, so it comes after Part A.
+  const partB =
+    input.partB === undefined || input.partB === null
+      ? null
+      : buildPartB({
+          ...input.partB,
+          taxYear: input.taxYear,
+          regimes: input.regimes,
+          facts: eligibilityFactsFromPartA(partA.cells),
+          overrides,
+        });
+  if (partB?.applicable) {
+    applicability = { ...applicability, parts: { ...applicability.parts, B: 'AVAILABLE' } };
+  }
   const partE = buildPartE({
     rows: input.partE,
     ...(input.partECoverage === undefined ? {} : { coverage: input.partECoverage }),
@@ -187,14 +222,36 @@ export function buildForm973(input: Form973Input): Form973 {
         });
   // The declaration cells are the profile's own answers: an override replaces them like any other.
   const declaration = applyOverrides(buildDeclaration(input.declaration), overrides);
-  issues.push(...partA.issues, ...partE.issues, ...partF.issues, ...(reconciliation?.issues ?? []));
+  issues.push(
+    ...partA.issues,
+    ...(partB?.issues ?? []),
+    ...partE.issues,
+    ...partF.issues,
+    ...(reconciliation?.issues ?? []),
+  );
 
   return {
     taxYear: input.taxYear,
     version: layout.version,
     applicableParts: applicability,
-    parts: { A: partA.cells, E: partE.cells, F: partF.cells, DECLARATION: declaration },
-    cells: [...partA.cells, ...partE.cells, ...partF.cells, ...declaration],
+    parts: {
+      A: partA.cells,
+      B: partB?.cells ?? [],
+      E: partE.cells,
+      F: partF.cells,
+      DECLARATION: declaration,
+    },
+    cells: [
+      ...partA.cells,
+      ...(partB?.cells ?? []),
+      ...partE.cells,
+      ...partF.cells,
+      ...declaration,
+    ],
+    partB:
+      partB?.applicable && partB.values && partB.eligibility
+        ? { values: partB.values, eligibility: partB.eligibility }
+        : null,
     partE: partE.values,
     partF: { amounts: partF.amounts, totals: partF.totals, grandTotal: partF.grandTotal },
     reconciliation,
