@@ -128,6 +128,7 @@ export function salaryRecordAsReconciliationRow(
 /** Income tax of the month before `month` that the charges of its salary records did not pay. */
 async function carriedIncomeTax(
   injector: Injector,
+  ownerId: string,
   month: YearMonth,
   taxDeductionsBusinessId: string | null,
 ): Promise<number> {
@@ -136,7 +137,7 @@ async function carriedIncomeTax(
   }
   const previousRows = await injector
     .get(SalariesProvider)
-    .getSalaryRecordsByMonthLoader.load(previousMonth(month));
+    .getSalaryRecordsByMonthLoader.load({ ownerId, month: previousMonth(month) });
   if (!previousRows.length) {
     return 0;
   }
@@ -153,6 +154,7 @@ async function carriedIncomeTax(
 
 async function reconcile(
   injector: Injector,
+  ownerId: string,
   month: YearMonth | null,
   salaryRows: readonly ReconciliationSalaryRow[],
   transactions: readonly ReconciliationTransaction[],
@@ -166,7 +168,9 @@ async function reconcile(
     taxDeductionsBusinessId,
     batchedEmployeesBusinessId: adminContext.salaries.batchedEmployeesBusinessId ?? null,
     batchedFundsBusinessId: adminContext.salaries.batchedFundsBusinessId ?? null,
-    carriedIncomeTax: month ? await carriedIncomeTax(injector, month, taxDeductionsBusinessId) : 0,
+    carriedIncomeTax: month
+      ? await carriedIncomeTax(injector, ownerId, month, taxDeductionsBusinessId)
+      : 0,
   });
 }
 
@@ -180,7 +184,7 @@ export async function reconcileChargePayroll(
     injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(charge.id),
   ]);
   const month = (salaryRows[0]?.month as YearMonth | undefined) ?? null;
-  return reconcile(injector, month, salaryRows, transactions);
+  return reconcile(injector, charge.owner_id, month, salaryRows, transactions);
 }
 
 /**
@@ -209,7 +213,15 @@ export async function incomeTaxCarryOfCharge(
     return { deferred: Math.round(deferred * 100) / 100, carried: 0 };
   }
   const month = salaryRows[0].month as YearMonth;
-  return { deferred: 0, carried: await carriedIncomeTax(injector, month, taxDeductionsBusinessId) };
+  return {
+    deferred: 0,
+    carried: await carriedIncomeTax(
+      injector,
+      salaryRows[0].owner_id,
+      month,
+      taxDeductionsBusinessId,
+    ),
+  };
 }
 
 export type ChargePayrollStatus =
@@ -277,7 +289,7 @@ export async function calculateChargePayroll(
   if (!month) {
     return noCalculation(null, 'NO_MONTH', 'The charge has no payments to tell its month from');
   }
-  const monthRows = await salaries.getSalaryRecordsByMonthLoader.load(month);
+  const monthRows = await salaries.getSalaryRecordsByMonthLoader.load({ ownerId, month });
   if (monthRows.length) {
     return noCalculation(
       month,
@@ -339,6 +351,7 @@ export async function calculateChargePayroll(
 
   const reconciliation = await reconcile(
     injector,
+    ownerId,
     month,
     records.map(salaryRecordAsReconciliationRow),
     transactions,

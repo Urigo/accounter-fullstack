@@ -553,6 +553,18 @@ describe('a payroll month end to end', () => {
     expect(audit.payrollAudit.findings.filter(f => f.severity === 'ERROR')).toEqual([]);
   });
 
+  it('does not report a month with nothing to audit as checked', async () => {
+    // February has no payroll run and no salary records yet
+    const audit = await execute<{
+      payrollAudit: { checkedMonths: string[]; uncheckedMonths: string[] };
+    }>(
+      ACCOUNTANT_USER,
+      `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths uncheckedMonths } }`,
+    );
+    expect(audit.payrollAudit.checkedMonths).toEqual([MONTH]);
+    expect(audit.payrollAudit.uncheckedMonths).toEqual(['2026-02']);
+  });
+
   it('continues the next month from the stored year-to-date state', async () => {
     const preview = await execute<{ payrollPreview: { payslips: Payslip[] } }>(
       OWNER_USER,
@@ -584,15 +596,17 @@ describe('a payroll month end to end', () => {
       execute<{
         payrollAudit: {
           checkedMonths: string[];
+          uncheckedMonths: string[];
           findings: Array<{ severity: string; code: string; month: string; workerId: string }>;
         };
       }>(
         ACCOUNTANT_USER,
-        `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths findings { severity code month workerId } } }`,
+        `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths uncheckedMonths findings { severity code month workerId } } }`,
       );
 
     const clean = await audit();
     expect(clean.payrollAudit.checkedMonths).toEqual([MONTH, '2026-02']);
+    expect(clean.payrollAudit.uncheckedMonths).toEqual([]);
     expect(clean.payrollAudit.findings.filter(f => f.severity === 'ERROR')).toEqual([]);
 
     await withSuperuserClient(client =>
