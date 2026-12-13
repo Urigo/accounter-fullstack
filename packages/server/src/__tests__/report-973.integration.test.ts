@@ -653,7 +653,12 @@ describe('report 973', () => {
     expect(cell(result.partA, 'A.f2.areaA')?.textValue).toBe('☑');
     expect(cell(result.partA, 'A.f2.other')?.textValue).toBe('☐');
     expect(cell(result.partA, 'A.f5.indirect')).toMatchObject({ textValue: '☑', source: 'INPUT' });
-    expect(cell(result.partA, 'A.f3.status')?.textValue).toBe('לא');
+    // the regime records no approval status: field 3 stays blank (never "לא") and is warned about
+    expect(cell(result.partA, 'A.f3.status')?.textValue).toBeNull();
+    expect(issue(result, '973.partA.approvalUnanswered')).toMatchObject({
+      severity: 'WARNING',
+      path: 'A.f3.status',
+    });
     expect(cell(result.partA, 'A.f2.areaA')).toMatchObject({ part: 'A', footnote: 2 });
     expect(issue(result, '973.partA.identityMissing')?.path).toBe('A.incorporationDate');
     expect(issue(result, '973.partA.competitiveUnanswered')).toBeUndefined();

@@ -225,6 +225,80 @@ describe('buildReport973Input', () => {
     expect(input.partE[31]).toEqual({ baselineYear1: null, baselineYear2: null, taxYear: 1 });
   });
 
+  describe('Part E coverage', () => {
+    /** The records of `year`'s first `months` months only, two employees each. */
+    const firstMonths = (year: number, months: number): Report973SalaryRow[] =>
+      salaries(year)
+        .slice(0, months)
+        .flatMap(row => [row, { ...row, base_salary: 7000 }]);
+
+    it('counts the months of each year the records cover, over the same rows as the figures', () => {
+      const input = buildReport973Input(
+        data({ salaryRows: [...firstMonths(2020, 6), ...salaries(2021), ...firstMonths(2024, 11)] }),
+      );
+      // first benefit year 2022: the baseline years are 2020 and 2021
+      expect(input.partECoverage).toEqual({
+        baselineYear1: { year: 2020, monthsCovered: 6 },
+        baselineYear2: { year: 2021, monthsCovered: 12 },
+        taxYear: { year: 2024, monthsCovered: 11 },
+      });
+    });
+
+    it('leaves the baseline slots out without a first benefit year', () => {
+      const input = buildReport973Input(
+        data({ regimes: [], salaryRows: [...salaries(2021), ...firstMonths(2024, 3)] }),
+      );
+      expect(input.partECoverage).toEqual({ taxYear: { year: 2024, monthsCovered: 3 } });
+    });
+
+    it('gives a year without records 0 months, not unknown', () => {
+      const input = buildReport973Input(data({ salaryRows: salaries(2024) }));
+      expect(input.partECoverage).toEqual({
+        baselineYear1: { year: 2020, monthsCovered: 0 },
+        baselineYear2: { year: 2021, monthsCovered: 0 },
+        taxYear: { year: 2024, monthsCovered: 12 },
+      });
+    });
+
+    it('passes no coverage when there are no salary rows', () => {
+      const input = buildReport973Input(data({ salaryRows: [] }));
+      expect(input).not.toHaveProperty('partECoverage');
+    });
+
+    it('warns once for a baseline year that is covered for 6 months', () => {
+      const result = assembleReport973(
+        data({ salaryRows: [...firstMonths(2020, 6), ...salaries(2021), ...salaries(2024)] }),
+      );
+      const partial = result.issues.filter(found => found.ruleId === '973.partE.partialYear');
+      expect(partial).toHaveLength(1);
+      expect(partial[0]).toMatchObject({ severity: 'WARNING', part: 'E' });
+      expect(partial[0]?.message).toContain('2020');
+    });
+
+    it('does not warn for full years, for a year without records, or without salary rows', () => {
+      const none = (salaryRows: Report973SalaryRow[]) =>
+        ruleIds(assembleReport973(data({ salaryRows }))).filter(
+          id => id === '973.partE.partialYear',
+        );
+      expect(none([...salaries(2020), ...salaries(2021), ...salaries(2024)])).toEqual([]);
+      expect(none(salaries(2024))).toEqual([]);
+      expect(none([])).toEqual([]);
+    });
+
+    it('does not warn for a baseline year the profile baseline supersedes', () => {
+      const result = assembleReport973(
+        data({
+          salaryRows: [...firstMonths(2020, 6), ...salaries(2021), ...salaries(2024)],
+          effectivePartEBaseline: {
+            sourceYear: 2023,
+            values: { israelEmployees: 4, israelSalaries: 500_000 },
+          },
+        }),
+      );
+      expect(ruleIds(result)).not.toContain('973.partE.partialYear');
+    });
+  });
+
   it('turns the profile cell overrides into domain overrides', () => {
     const input = buildReport973Input(
       data({
@@ -490,9 +564,14 @@ describe('mapReport973Result', () => {
   });
 
   it('carries the layout label, kind, options and footnote of a cell', () => {
-    const report = mapped();
-    const approval = report.partA.find(found => found.cellId === 'A.f3.status');
-    expect(approval).toMatchObject({
+    // an explicit "no approval" answer prints "לא"
+    const answered = mapReport973Result(
+      assembleReport973(
+        data({ regimes: [regime({ approvalStatus: 'NONE' })], salaryRows: salaries(2024) }),
+      ),
+      { ownerId: OWNER, year: YEAR },
+    );
+    expect(answered.partA.find(found => found.cellId === 'A.f3.status')).toMatchObject({
       part: 'A',
       footnote: 3,
       kind: 'CHOICE',
@@ -501,6 +580,20 @@ describe('mapReport973Result', () => {
       numberValue: null,
       source: 'COMPUTED',
     });
+    // an unknown approval status is left blank, never printed as "לא", and warned about
+    const report = mapped();
+    const approval = report.partA.find(found => found.cellId === 'A.f3.status');
+    expect(approval).toMatchObject({
+      part: 'A',
+      footnote: 3,
+      kind: 'CHOICE',
+      options: ['כן', 'הוגשה בקשה', 'לא'],
+      textValue: null,
+      numberValue: null,
+    });
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({ ruleId: '973.partA.approvalUnanswered', severity: 'WARNING' }),
+    );
     const preferred = report.partF.cells.find(found => found.cellId === 'F.r36.c7_5');
     expect(preferred).toMatchObject({
       part: 'F',

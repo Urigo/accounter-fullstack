@@ -9,6 +9,7 @@ import {
 } from '../../reports/helpers/company-identity.helper.js';
 import {
   employerCostTotal,
+  monthsWithSalaryRecords,
   weightedHeadcount,
   type EmployerCostRecord,
   type HeadcountRecord,
@@ -34,6 +35,7 @@ import {
   type Form973Issue,
   type Form973Part,
   type Form973Severity,
+  type PartECoverage,
   type PartEMeasure,
   type PartERow,
   type PartERowInput,
@@ -286,6 +288,38 @@ function partERows(
 }
 
 /**
+ * How many months of each Part E year slot the salary records cover, for the domain's
+ * `973.partE.partialYear` warning. It is counted from the same rows as the Part E figures
+ * (`partERows`), so the warning describes the records the figures came from.
+ *
+ * - The two baseline slots are left out when there is no baseline year pair (no first benefit
+ *   year), like their figures.
+ * - No salary records at all gives no coverage rather than zeros: nothing was read, so nothing is
+ *   claimed. (A single year without records is not claimed either: the domain only warns for 1 to
+ *   11 months.)
+ */
+function partECoverage(
+  year: number,
+  firstBenefitYear: number | null,
+  rows: readonly Report973SalaryRow[],
+): PartECoverage | undefined {
+  if (rows.length === 0) {
+    return undefined;
+  }
+  const slot = (slotYear: number) => ({
+    year: slotYear,
+    monthsCovered: monthsWithSalaryRecords(rows, slotYear),
+  });
+  const baselineYears = firstBenefitYear === null ? null : partEBaselineYears(firstBenefitYear);
+  return {
+    ...(baselineYears === null
+      ? {}
+      : { baselineYear1: slot(baselineYears[0]), baselineYear2: slot(baselineYears[1]) }),
+    taxYear: slot(year),
+  };
+}
+
+/**
  * Maps the loaded data onto the domain input of `buildForm973`.
  *
  * - **Regimes and area** (fields 2, 3, 6; Part E baseline years): from `taxIncentivesForYear`.
@@ -294,7 +328,8 @@ function partERows(
  * - **Field 5**: the 901א result and the profile's answers are passed as they are; the domain
  *   applies the precedence and raises the issues. Field 6's group revenue and field 7 are the
  *   profile's.
- * - **Part E**: see `partERows`.
+ * - **Part E**: see `partERows`; the months of each year the salary records cover, for the
+ *   partial-year warning, see `partECoverage`.
  * - **Part F**: the books' `taxableIncomeAmount` and the sort code 991 income. Without the books
  *   (skipped or failed) both are `null`: the domain places no default and does not reconcile, and
  *   the loading issue says why.
@@ -307,6 +342,8 @@ export function buildReport973Input(data: Report973Data): Form973Input {
   const baseline = data.effectivePartEBaseline?.values ?? {};
   // without books (skipped or failed) the domain gets `null`: no default, no reconciliation
   const books = data.books.status === 'LOADED' ? data.books : null;
+  const coverage = partECoverage(year, incentives.firstBenefitYear, data.salaryRows);
+  const coverageEntry = coverage === undefined ? {} : { partECoverage: coverage };
 
   return {
     taxYear: year,
@@ -340,6 +377,7 @@ export function buildReport973Input(data: Report973Data): Form973Input {
       baseline,
       profile.groupFigures,
     ),
+    ...coverageEntry,
     partF: {
       taxableIncomeAmount: books?.taxableIncomeAmount ?? null,
       specialTaxableIncomeAmount: books?.specialTaxableIncomeAmount ?? null,
