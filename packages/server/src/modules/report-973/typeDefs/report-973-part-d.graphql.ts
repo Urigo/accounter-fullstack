@@ -55,7 +55,7 @@ export default gql`
     location: Report973PartDLocation!
     qualifying: Boolean!
     source: Report973RndClassificationSource!
-    " The profile year of the override in force for these lines, the year to show as \"set in 2023\"; null when source is not OVERRIDE. Lines whose overrides come from different years are separate rows "
+    " The profile year of the override in force for these lines, the year to show as 'set in 2023'; null when source is not OVERRIDE. Lines whose overrides come from different years are separate rows "
     overrideYear: Int
     " The charges of the lines, sorted: the keys of a classification override together with taxCategoryId "
     chargeIds: [UUID!]!
@@ -64,7 +64,7 @@ export default gql`
   extend type Report973Profile {
     " The Part D settings and acquisitions stored on this year's own profile; null when nothing is stored. A member that is null here is not stored on this year and is inherited (see effectivePartDInputs); knowledgeAcquisitions: [] is stored and means none from this year on "
     partDInputs: Report973PartDInputs
-    " The Part D inputs in force for this year, each member from the latest profile up to this year that stores it, with that year (to show \"inherited from 2023\" and to pre-fill an editor). A member nothing stored up to this year has is null (acquisitions: empty) with a null year "
+    " The Part D inputs in force for this year, each member from the latest profile up to this year that stores it, with that year (to show 'inherited from 2023' and to pre-fill an editor). A member nothing stored up to this year has is null (acquisitions: empty) with a null year "
     effectivePartDInputs: Report973EffectivePartDInputs!
     " Overrides of the Part D classification of the R&D lines of a charge under a tax category, saved on this year's profile, in the order they were saved. Part D reads the overrides of every year up to the report year; for a charge and tax category the latest year's entry replaces an earlier one as a whole, and an entry that sets no member resets the key to the computed values from its year on. They are exceptions: to change every line of a vendor set its rndRole or relatedPartyRelation instead (updateBusiness) "
     rndClassificationOverrides: [Report973RndClassificationOverride!]!
