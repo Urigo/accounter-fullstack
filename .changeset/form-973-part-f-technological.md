@@ -14,4 +14,4 @@ income. P goes to the preferred rate column when a preferred regime is active to
 attributions above the income place nothing in rows 35 to 37; the Part F total still reconciles with
 the books. Rows 35 and 37 are `AVAILABLE` for a technological enterprise. New rules:
 `973.partF.noNexusRatio`, `technologyDefaultPlaced`, `attributionExceedsIncome`,
-`attributionIgnored`; `973.partF.technologyRowsPending` is removed.
+`attributionIgnored`, `mixedPreferredAndTechnology`, `attributionOverridden`; `973.partF.technologyRowsPending` is removed.

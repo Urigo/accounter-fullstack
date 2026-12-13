@@ -351,6 +351,14 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     pass: () => partF({ regimes: [PTE], nexusRatio: 0.8, productionAttribution: 100_000 }),
     fail: () => partF({ regimes: [PFE], productionAttribution: 100_000 }),
   },
+  '973.partF.mixedPreferredAndTechnology': {
+    pass: () => partF({ regimes: [PTE], nexusRatio: 0.8 }),
+    fail: () => partF({ regimes: [PFE, PTE], nexusRatio: 0.8 }),
+  },
+  '973.partF.attributionOverridden': {
+    pass: () => formIssues({}),
+    fail: () => formIssues({ overrides: { 'F.r37.corp': 5_000 } }),
+  },
   '973.partF.reconciliationSkipped': {
     pass: () =>
       reconcilePartFTotal({

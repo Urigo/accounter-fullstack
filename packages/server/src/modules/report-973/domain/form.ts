@@ -15,10 +15,16 @@ import { buildPartE, type PartECoverage, type PartEInput, type PartERowValues } 
 import {
   buildPartF,
   reconcilePartFTotal,
+  type PartFDefaultWithheldReason,
   type PartFInput,
   type PartFReconciliation,
 } from './part-f.js';
-import { applicableParts, regimeIssues, type Form973Applicability } from './regime.js';
+import {
+  applicableParts,
+  hasTechnologyRegime,
+  regimeIssues,
+  type Form973Applicability,
+} from './regime.js';
 import { issue, type Form973Issue } from './rules.js';
 import type {
   Form973AreaInput,
@@ -144,7 +150,8 @@ export interface Form973 {
   activeAssets: readonly BenefitedIntangibleAsset[];
   /**
    * Part D after overrides; `null` when it does not apply or the year has no layout. `nexusRatio`
-   * (0 to 1) is what Part F rows 35 and 37 use; `null` when it cannot be computed.
+   * (0 to 1) is what Part F row 35 uses (row 37 is the marketing attribution, not ratio-based);
+   * `null` when it cannot be computed.
    */
   partD: {
     nexusRatio: number | null;
@@ -285,14 +292,50 @@ export function buildForm973(input: Form973Input): Form973 {
   // purpose makes the total differ from the books by design, and an override that fills the gap
   // re-enables the check.
   const { taxableIncomeAmount, specialTaxableIncomeAmount } = input.partF;
-  // Without a nexus ratio the cells that fill the gap are row 35 (and row 38); P and M are placed
-  // anyway, so only an override of row 35 counts. Otherwise any override of rows 35 to 37 does.
-  const defaultRowOverridden = partF.cells.some(
-    cell =>
-      (partF.defaultWithheldReason === 'NO_NEXUS_RATIO'
-        ? cell.id.startsWith('F.r35.')
-        : /^F\.r3[567]\./.test(cell.id)) && cell.source === 'OVERRIDE',
+  // Which overrides fill the gap a withheld default leaves, per reason: without a nexus ratio both
+  // row 35 and row 38 must be overridden (the message says so); in a loss year or with attributions
+  // above the income any cell of rows 35 to 38 counts; the other reasons concern rows 35 to 37.
+  // With several reasons every one must be covered.
+  const overriddenRows = new Set(
+    partF.cells
+      .filter(cell => cell.source === 'OVERRIDE')
+      .map(cell => /^F\.r(\d\d)\./.exec(cell.id)?.[1])
+      .filter((row): row is string => row !== undefined),
   );
+  const anyOf = (rows: readonly string[]) => rows.some(row => overriddenRows.has(row));
+  const reasonFilled = (reason: PartFDefaultWithheldReason): boolean => {
+    switch (reason) {
+      case 'NO_NEXUS_RATIO': {
+        return overriddenRows.has('35') && overriddenRows.has('38');
+      }
+      case 'LOSS_YEAR':
+      case 'ATTRIBUTION_EXCEEDS_INCOME': {
+        return anyOf(['35', '36', '37', '38']);
+      }
+      case 'NO_BOOKS': {
+        return false;
+      }
+      default: {
+        return anyOf(['35', '36', '37']);
+      }
+    }
+  };
+  const unfilledReasons = partF.defaultWithheldReasons.filter(reason => !reasonFilled(reason));
+  // Production and marketing attributions come from the profile; an override of their cells does
+  // not change the base of row 35, which the accountant may not expect.
+  const overriddenAttributionCell = partF.cells.find(
+    cell => /^F\.r3[67]\./.test(cell.id) && cell.source === 'OVERRIDE',
+  );
+  const attributionOverriddenIssues =
+    hasTechnologyRegime(input.regimes) && overriddenAttributionCell !== undefined
+      ? [
+          issue(
+            '973.partF.attributionOverridden',
+            `Row 36 or 37 is overridden (${overriddenAttributionCell.id}), but the base of row 35 is computed from the production and marketing attributions of the profile, not from these cells. To change the base, edit the attributions in the profile.`,
+            overriddenAttributionCell.id,
+          ),
+        ]
+      : [];
   const reconciliation =
     taxableIncomeAmount === null || specialTaxableIncomeAmount === null
       ? null
@@ -300,9 +343,7 @@ export function buildForm973(input: Form973Input): Form973 {
           partFTotal: partF.grandTotal,
           taxableIncomeAmount,
           specialTaxableIncomeAmount,
-          ...(partF.defaultWithheldReason === null || defaultRowOverridden
-            ? {}
-            : { skipReason: partF.defaultWithheldReason }),
+          ...(unfilledReasons.length === 0 ? {} : { skipReasons: unfilledReasons }),
         });
   // The declaration cells are the profile's own answers: an override replaces them like any other.
   const declaration = applyOverrides(buildDeclaration(input.declaration), overrides);
@@ -313,6 +354,7 @@ export function buildForm973(input: Form973Input): Form973 {
     ...partD.issues,
     ...partE.issues,
     ...partF.issues,
+    ...attributionOverriddenIssues,
     ...(reconciliation?.issues ?? []),
   );
 

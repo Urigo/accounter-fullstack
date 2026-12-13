@@ -310,7 +310,9 @@ export interface PartFInput {
    *
    * The caller passes the rates of the **active PFE/SPFE regime** (SPFE wins when both are active),
    * i.e. `statutoryTaxRateOf(regime, 'AREA_A', year)` and `statutoryTaxRateOf(regime, 'OTHER',
-   * year)`. A technological regime has no row 36 default here, so its rates are not needed.
+   * year)`. For a technological enterprise they matter only when a preferred regime is active too:
+   * they pick the column of the production attribution P in row 36. Without a preferred regime P
+   * goes to מס חברות and these rates are unused.
    */
   statutoryRates: { areaA: number | null; other: number | null };
   /**
@@ -357,18 +359,24 @@ export interface PartFResult {
   /** The sum of the totals: compare it with the books' taxable income. */
   grandTotal: number;
   /**
-   * `true` when the row 36 default (rows 35 to 38 for a technological enterprise) was placed in full
-   * (or there was nothing to place). `false` when it was deliberately withheld or is incomplete,
-   * see `defaultWithheldReason`. The 991 income in row 38 is placed either way (when it is known). A withheld default makes the total differ from the books by design, so
-   * `buildForm973` does not reconcile it unless an override fills row 36 (never for `NO_BOOKS`:
-   * without books there is nothing to reconcile with).
+   * `true` when the default was placed in full (or there was nothing to place): row 36 for a
+   * preferred enterprise; rows 35 to 38 for a technological one. `false` when it was deliberately
+   * withheld or is incomplete, see `defaultWithheldReasons`. The 991 income in row 38 is placed
+   * either way (when it is known). A withheld default makes the total differ from the books by
+   * design, so `buildForm973` does not reconcile it unless overrides fill the gap (never for
+   * `NO_BOOKS`: without books there is nothing to reconcile with).
    */
   defaultPlaced: boolean;
-  /** Why the row 36 default was withheld; `null` when `defaultPlaced`. */
+  /**
+   * Every reason the default is withheld or incomplete, in the order they arose (a missing Area A
+   * share and a missing nexus ratio can both apply); empty when `defaultPlaced`.
+   */
+  defaultWithheldReasons: readonly PartFDefaultWithheldReason[];
+  /** The first of `defaultWithheldReasons`; `null` when `defaultPlaced`. */
   defaultWithheldReason: PartFDefaultWithheldReason | null;
 }
 
-/** Why `buildPartF` did not place the row 36 default. */
+/** Why `buildPartF` did not place the default (row 36 for a preferred enterprise, rows 35 to 37 for a technological one) in full. */
 export type PartFDefaultWithheldReason =
   | 'NO_BOOKS'
   | 'LOSS_YEAR'
@@ -437,13 +445,23 @@ export function buildPartF(input: PartFInput): PartFResult {
 
   const noBooks = input.taxableIncomeAmount === null;
   const technology = hasTechnologyRegime(regimes);
-  let defaultWithheldReason: PartFDefaultWithheldReason | null;
+  let reasons: PartFDefaultWithheldReason[];
   if (noBooks) {
-    defaultWithheldReason = 'NO_BOOKS';
+    reasons = ['NO_BOOKS'];
   } else if (technology) {
-    defaultWithheldReason = placeTechnologyIncome(computed, input, issues);
+    reasons = placeTechnologyIncome(computed, input, issues);
   } else {
-    defaultWithheldReason = placePreferredIncome(computed, input, issues);
+    const reason = placePreferredIncome(computed, input, issues);
+    reasons = reason === null ? [] : [reason];
+  }
+  if (technology && hasPreferredRegime(regimes)) {
+    issues.push(
+      issue(
+        '973.partF.mixedPreferredAndTechnology',
+        'A preferred and a technological regime are both active: the technological default applies, so row 36 holds only the production attribution. Move the preferred non-technological income from rows 35 and 38 into row 36 with overrides.',
+        partFCellId(36, 'corp'),
+      ),
+    );
   }
   if (!technology) {
     const ignored = [
@@ -454,7 +472,7 @@ export function buildPartF(input: PartFInput): PartFResult {
       issues.push(
         issue(
           '973.partF.attributionIgnored',
-          `The profile has a ${ignored.map(([kind]) => kind).join(' and ')} attribution, but no technological regime is active: rows 36 and 37 take no attribution, so it was ignored.`,
+          `The profile has a ${ignored.map(([kind]) => kind).join(' and ')} attribution, but the enterprise is without a technological regime: rows 36 and 37 take no attribution, so it was ignored.`,
           partFCellId(36, 'corp'),
         ),
       );
@@ -509,14 +527,16 @@ export function buildPartF(input: PartFInput): PartFResult {
   }
 
   issues.push(...validatePartF(amounts, { regimes, area }));
+  const distinctReasons = [...new Set(reasons)];
   return {
     cells,
     issues,
     amounts,
     totals,
     grandTotal,
-    defaultPlaced: defaultWithheldReason === null,
-    defaultWithheldReason,
+    defaultPlaced: distinctReasons.length === 0,
+    defaultWithheldReasons: distinctReasons,
+    defaultWithheldReason: distinctReasons[0] ?? null,
   };
 }
 
@@ -575,13 +595,16 @@ function placeByArea(
   if (area.area === 'DISTRIBUTED' && !sameColumn) {
     const share = area.areaAShare;
     if (share === null || share === undefined) {
-      issues.push(
-        issue(
-          '973.partF.distributedShareMissing',
-          `The distributed enterprise has no Area A share, so row ${row} was not split.`,
-          path,
-        ),
-      );
+      // raised once, even when several rows (35 and 36) need the share
+      if (!issues.some(found => found.ruleId === '973.partF.distributedShareMissing')) {
+        issues.push(
+          issue(
+            '973.partF.distributedShareMissing',
+            'The distributed enterprise has no Area A share, so the amount of row 35 or 36 was not split.',
+            path,
+          ),
+        );
+      }
       return { placed, withheld: 'SHARE_MISSING' };
     }
     if (!Number.isFinite(share) || share < 0 || share > 100) {
@@ -686,13 +709,16 @@ function validNexusRatio(ratio: number | null | undefined): number | null {
  * - No usable nexus ratio: P and M are placed, rows 35 and the non-nexus part of 38 are not
  *   (`noNexusRatio`); the base cannot be split.
  *
- * Returns why the default is incomplete, or `null` when it was placed in full.
+ * - P and M equal to the whole income (`base` 0): both are placed and nothing is left to split, so
+ *   no ratio is needed and the default is complete.
+ *
+ * Returns every reason the default is incomplete (empty when it was placed in full).
  */
 function placeTechnologyIncome(
   computed: PartFAmounts,
   input: PartFInput,
   issues: Form973Issue[],
-): PartFDefaultWithheldReason | null {
+): PartFDefaultWithheldReason[] {
   const income = roundHalfAwayFromZero(finiteOrNull(input.taxableIncomeAmount) ?? 0);
   const production = roundHalfAwayFromZero(
     Math.max(0, finiteOrNull(input.productionAttribution) ?? 0),
@@ -709,10 +735,10 @@ function placeTechnologyIncome(
         row35Path,
       ),
     );
-    return 'LOSS_YEAR';
+    return ['LOSS_YEAR'];
   }
   if (income === 0 && production === 0 && marketing === 0) {
-    return null;
+    return [];
   }
   const base = income - production - marketing;
   if (base < 0) {
@@ -723,10 +749,10 @@ function placeTechnologyIncome(
         partFCellId(36, 'corp'),
       ),
     );
-    return 'ATTRIBUTION_EXCEEDS_INCOME';
+    return ['ATTRIBUTION_EXCEEDS_INCOME'];
   }
 
-  let withheld: PartFDefaultWithheldReason | null = null;
+  const reasons: PartFDefaultWithheldReason[] = [];
   if (production !== 0) {
     if (hasPreferredRegime(input.regimes)) {
       const result = placeByArea(
@@ -737,13 +763,20 @@ function placeTechnologyIncome(
         input.area,
         input.statutoryRates,
       );
-      withheld = result.withheld;
+      if (result.withheld !== null) {
+        reasons.push(result.withheld);
+      }
     } else {
       setAmount(computed, 36, 'corp', production);
     }
   }
   if (marketing !== 0) {
     setAmount(computed, 37, 'corp', marketing);
+  }
+
+  // P and M equal to the whole income: nothing is left to split, so no ratio is needed
+  if (base === 0) {
+    return reasons;
   }
 
   const ratio = validNexusRatio(input.nexusRatio);
@@ -755,12 +788,11 @@ function placeTechnologyIncome(
         row35Path,
       ),
     );
-    return withheld ?? 'NO_NEXUS_RATIO';
+    return [...reasons, 'NO_NEXUS_RATIO'];
   }
 
   const row35 = roundHalfAwayFromZero(base * ratio);
   const nonNexus = base - row35;
-  let row35Withheld: PartFDefaultWithheldReason | null = null;
   if (row35 !== 0) {
     const result = placeByArea(
       computed,
@@ -770,21 +802,21 @@ function placeTechnologyIncome(
       input.area,
       input.technologyRates ?? { areaA: null, other: null },
     );
-    row35Withheld = result.withheld;
+    if (result.withheld !== null) {
+      reasons.push(result.withheld);
+    }
   }
   if (nonNexus !== 0) {
     setAmount(computed, 38, 'corp', nonNexus);
   }
-  if (base > 0) {
-    issues.push(
-      issue(
-        '973.partF.technologyDefaultPlaced',
-        `Row 35 is (taxable income outside sort code 991 ${income} − production attribution ${production} − marketing attribution ${marketing}) × the nexus ratio ${Math.round(ratio * 10_000) / 100}% = ${row35}; the non-nexus part ${nonNexus} is in row 38 at the regular rate. All the income outside sort code 991 is assumed technological: finance income, rent and capital gains belong in row 38 (footnote 38). The attributions are profile inputs, never taken from the cost of sales.`,
-        row35Path,
-      ),
-    );
-  }
-  return withheld ?? row35Withheld;
+  issues.push(
+    issue(
+      '973.partF.technologyDefaultPlaced',
+      `Row 35 is (taxable income outside sort code 991 ${income} − production attribution ${production} − marketing attribution ${marketing}) × the nexus ratio ${Math.round(ratio * 10_000) / 100}% = ${row35}; the non-nexus part ${nonNexus} is in row 38 at the regular rate. All the income outside sort code 991 is assumed technological: finance income, rent and capital gains belong in row 38 (footnote 38). The attributions are profile inputs, never taken from the cost of sales.`,
+      row35Path,
+    ),
+  );
+  return reasons;
 }
 
 export interface PartFReconciliationInput {
@@ -802,6 +834,8 @@ export interface PartFReconciliationInput {
    * INFO `973.partF.reconciliationSkipped` names the reason instead.
    */
   skipReason?: PartFDefaultWithheldReason;
+  /** Several reasons at once (see `PartFResult.defaultWithheldReasons`); used with, or instead of, `skipReason`. */
+  skipReasons?: readonly PartFDefaultWithheldReason[];
 }
 
 export interface PartFReconciliation {
@@ -836,7 +870,11 @@ export function reconcilePartFTotal(input: PartFReconciliationInput): PartFRecon
   const expected = input.taxableIncomeAmount + input.specialTaxableIncomeAmount;
   const difference = input.partFTotal - expected;
   const withinTolerance = Math.abs(difference) <= tolerance;
-  if (input.skipReason !== undefined) {
+  const skipReasons = [
+    ...(input.skipReason === undefined ? [] : [input.skipReason]),
+    ...(input.skipReasons ?? []),
+  ];
+  if (skipReasons.length > 0) {
     return {
       expected,
       difference,
@@ -845,7 +883,7 @@ export function reconcilePartFTotal(input: PartFReconciliationInput): PartFRecon
       issues: [
         issue(
           '973.partF.reconciliationSkipped',
-          `The Part F total was not reconciled with the books: ${PART_F_WITHHELD_REASON_TEXT[input.skipReason]}.`,
+          `The Part F total was not reconciled with the books: ${[...new Set(skipReasons)].map(reason => PART_F_WITHHELD_REASON_TEXT[reason]).join('; ')}.`,
           'F.total',
         ),
       ],

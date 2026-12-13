@@ -636,6 +636,22 @@ describe('technological enterprises: rows 35 to 38', () => {
       expect(result.defaultWithheldReason).toBe('ATTRIBUTION_EXCEEDS_INCOME');
     });
 
+    it('needs no ratio when P and M equal the income: complete, no noNexusRatio', () => {
+      const result = technology({
+        nexusRatio: null,
+        productionAttribution: 700_000,
+        marketingAttribution: 300_000,
+      });
+      expect(result.amounts).toEqual({
+        36: { corp: 700_000 },
+        37: { corp: 300_000 },
+        38: { corp: 100_000 },
+      });
+      expect(result.ruleIds).toEqual([]);
+      expect(result.defaultPlaced).toBe(true);
+      expect(result.defaultWithheldReasons).toEqual([]);
+    });
+
     it('accepts attributions equal to the income: everything is attributed', () => {
       const result = technology({
         productionAttribution: 700_000,
@@ -649,6 +665,33 @@ describe('technological enterprises: rows 35 to 38', () => {
       expect(result.defaultPlaced).toBe(true);
       expect(result.ruleIds).toEqual([]);
     });
+  });
+
+  it('reports a missing share and a missing ratio together, the share once', () => {
+    const result = technology({
+      nexusRatio: null,
+      area: { area: 'DISTRIBUTED', areaAShare: null },
+      regimes: [PFE, PTE],
+      productionAttribution: 50_000,
+    });
+    expect(result.defaultWithheldReasons).toEqual(['SHARE_MISSING', 'NO_NEXUS_RATIO']);
+    expect(result.defaultWithheldReason).toBe('SHARE_MISSING');
+    const missing = technology({
+      area: { area: 'DISTRIBUTED', areaAShare: null },
+      regimes: [PFE, PTE],
+      productionAttribution: 50_000,
+    });
+    // P (row 36) and row 35 both need the share, the warning is raised once
+    expect(missing.ruleIds.filter(id => id === '973.partF.distributedShareMissing')).toHaveLength(1);
+    expect(missing.defaultWithheldReasons).toEqual(['SHARE_MISSING']);
+  });
+
+  it('warns when a preferred and a technological regime are both active', () => {
+    expect(technology({ regimes: [PFE, PTE] }).ruleIds).toContain(
+      '973.partF.mixedPreferredAndTechnology',
+    );
+    expect(technology().ruleIds).not.toContain('973.partF.mixedPreferredAndTechnology');
+    expect(build().ruleIds).not.toContain('973.partF.mixedPreferredAndTechnology');
   });
 
   it('places nothing for a zero income with no attributions', () => {

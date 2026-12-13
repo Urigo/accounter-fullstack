@@ -370,7 +370,21 @@ export const RULES = [
     severity: 'WARNING',
     part: 'F',
     description:
-      'The profile has a production or marketing attribution, but no technological regime is active: rows 36 and 37 take no attribution for a preferred enterprise, so it was ignored.',
+      'The profile has a production or marketing attribution, but the enterprise is without a technological regime: rows 36 and 37 take no attribution, so it was ignored.',
+  },
+  {
+    id: '973.partF.mixedPreferredAndTechnology',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'A preferred and a technological regime are both active: the technological default applies, so row 36 holds only the production attribution. Move the preferred non-technological income from rows 35 and 38 into row 36 with overrides.',
+  },
+  {
+    id: '973.partF.attributionOverridden',
+    severity: 'INFO',
+    part: 'F',
+    description:
+      'A technological enterprise overrides a cell of row 36 or 37, but the base of row 35 is computed from the production and marketing attributions of the profile, not from those cells: edit the attributions in the profile to change the base.',
   },
   {
     id: '973.partF.lossYear',
