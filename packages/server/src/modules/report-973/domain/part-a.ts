@@ -48,7 +48,10 @@ export interface PartAIdentityInput {
 }
 
 export interface PartAApprovalInput {
-  /** `null` is treated as no approval. */
+  /**
+   * `null` is unknown (the regime has no approval status recorded): field 3 is left blank and
+   * `973.partA.approvalUnanswered` is raised. `NONE` is the explicit answer "no approval".
+   */
   status: 'RECEIVED' | 'REQUESTED' | 'NONE' | null;
   authority: Form973ApprovalAuthority | null;
   // The approval date is data of the regime (it goes with the attached approval); the form does
@@ -115,7 +118,8 @@ const checkbox = (checked: boolean): string => (checked ? CHECKBOX_CHECKED : CHE
  *   unanswered). Warnings: both ticked (field 5 is a choice), a preferred enterprise that is
  *   neither direct nor indirect (it must be competitive), and an undetermined direct result with
  *   no indirect answer.
- * - Identity and approval checks (`identityMissing`, `fileNumberFormat`,
+ * - Field 3 is blank when the approval status is unknown (`null`), never "לא".
+ * - Identity and approval checks (`identityMissing`, `fileNumberFormat`, `approvalUnanswered`,
  *   `approvalAuthorityMissing`) judge the final cell values, after overrides.
  * - Field 7 is "לא" for tax years after 2021, whatever the input says (regulation 10 ended with
  *   2021); up to 2021 it is the profile answer.
@@ -192,11 +196,16 @@ export function buildPartA(input: PartAInput): PartAResult {
     received && approval.authority && Object.hasOwn(APPROVAL_AUTHORITY_LABELS, approval.authority)
       ? APPROVAL_AUTHORITY_LABELS[approval.authority]
       : null;
+  const approvalChoice =
+    approval.status === 'RECEIVED'
+      ? CHOICE_YES
+      : approval.status === 'REQUESTED'
+        ? CHOICE_REQUESTED
+        : approval.status === 'NONE'
+          ? CHOICE_NO
+          : null;
   cells.push(
-    computedCell(
-      PART_A_CELLS.approvalStatus,
-      received ? CHOICE_YES : approval.status === 'REQUESTED' ? CHOICE_REQUESTED : CHOICE_NO,
-    ),
+    computedCell(PART_A_CELLS.approvalStatus, approvalChoice),
     computedCell(PART_A_CELLS.approvalAuthority, authorityLabel ?? null),
   );
 
@@ -340,6 +349,16 @@ export function buildPartA(input: PartAInput): PartAResult {
         '973.partA.fileNumberFormat',
         `The tax file number "${finalFileNumber}" is not 9 digits.`,
         PART_A_CELLS.fileNumber,
+      ),
+    );
+  }
+  // An unknown status is never printed as "לא": the cell stays blank until a person answers it.
+  if (isBlank(finalValue(PART_A_CELLS.approvalStatus))) {
+    issues.push(
+      issue(
+        '973.partA.approvalUnanswered',
+        'The approval status of the enterprise is not recorded, so field 3 is left blank. Record the approval status on the regime, or override the cell.',
+        PART_A_CELLS.approvalStatus,
       ),
     );
   }

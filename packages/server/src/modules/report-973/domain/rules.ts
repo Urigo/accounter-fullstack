@@ -107,6 +107,13 @@ export const RULES = [
       'A preferred enterprise (PFE or SPFE) whose direct answer for field 5 is "no" and that is not an indirect exporter: a preferred enterprise must be a competitive enterprise.',
   },
   {
+    id: '973.partA.approvalUnanswered',
+    severity: 'WARNING',
+    part: 'A',
+    description:
+      'Field 3 (approval) is unanswered: no regime records an approval status, so the cell is left blank instead of stating that no approval was received.',
+  },
+  {
     id: '973.partA.approvalAuthorityMissing',
     severity: 'WARNING',
     part: 'A',

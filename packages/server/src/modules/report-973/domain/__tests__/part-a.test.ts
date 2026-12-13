@@ -145,10 +145,33 @@ describe('Part A field 3 (approval)', () => {
     ['RECEIVED', 'כן'],
     ['REQUESTED', 'הוגשה בקשה'],
     ['NONE', 'לא'],
-    [null, 'לא'],
+    [null, null],
   ] as const)('status %s shows %s', (status, text) => {
     const { cell } = build({ approval: { status, authority: null } });
     expect(cell(PART_A_CELLS.approvalStatus).value).toBe(text);
+  });
+
+  it('leaves field 3 blank, with a warning on the cell, when the status is unknown', () => {
+    const { cell, issues } = build({ approval: { status: null, authority: 'TAX_AUTHORITY' } });
+    expect(cell(PART_A_CELLS.approvalStatus)).toMatchObject({ value: null, source: 'COMPUTED' });
+    expect(cell(PART_A_CELLS.approvalAuthority).value).toBeNull();
+    expect(issues).toEqual([
+      expect.objectContaining({
+        ruleId: '973.partA.approvalUnanswered',
+        severity: 'WARNING',
+        part: 'A',
+        path: PART_A_CELLS.approvalStatus,
+      }),
+    ]);
+  });
+
+  it('judges the final value: an override of the cell settles the unanswered warning', () => {
+    const { cell, ruleIds } = build({
+      approval: { status: null, authority: null },
+      overrides: { [PART_A_CELLS.approvalStatus]: 'לא' },
+    });
+    expect(cell(PART_A_CELLS.approvalStatus)).toMatchObject({ value: 'לא', source: 'OVERRIDE' });
+    expect(ruleIds).toEqual([]);
   });
 
   it('prints the authority of a received approval only, and has no date cell', () => {
@@ -173,7 +196,7 @@ describe('Part A field 3 (approval)', () => {
     expect(build({ approval: { status: 'RECEIVED', authority: null } }).ruleIds).toEqual([
       '973.partA.approvalAuthorityMissing',
     ]);
-    for (const status of ['REQUESTED', 'NONE', null] as const) {
+    for (const status of ['REQUESTED', 'NONE'] as const) {
       expect(build({ approval: { status, authority: null } }).ruleIds).toEqual([]);
     }
   });

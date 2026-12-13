@@ -92,6 +92,10 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     fail: () =>
       partA({ competitive: { direct901a: false, directOverride: null, indirect: null } }),
   },
+  '973.partA.approvalUnanswered': {
+    pass: () => partA({ approval: { status: 'NONE', authority: null } }),
+    fail: () => partA({ approval: { status: null, authority: null } }),
+  },
   '973.partA.approvalAuthorityMissing': {
     pass: () => partA({ approval: { status: 'RECEIVED', authority: 'TAX_AUTHORITY' } }),
     fail: () => partA({ approval: { status: 'RECEIVED', authority: null } }),
