@@ -165,24 +165,24 @@ Part B needs revenue and headcount only for Y-4..Y.
   flag because row 14 asks for the tax year only. When no worker of the tax year states the flag,
   the books can say it instead: the gross-salary lines of the tax year's own salary charges (the
   debits to a tax category with an operating-expense sort code; not the employer-contribution,
-  zkufot and reserve categories, the exchange-rate and fee categories, or the payments to workers and
-  funds, which are debits of businesses) are classified by sort code, **all** under R&D
-  sort codes, **none**, or **partial**. All: every employee counts (INFO
-  `973.partB.rdEmployeesDerived`). None or partial: the cell is blank (WARNING
-  `973.partB.rdEmployeesUnstated`); a partial split cannot be called "all R&D" and is not judged by
-  `973.partB.rdSalaryMismatch`, which compares the two statements otherwise. Only the salary
-  charges' own lines are seen: **year-end reclassification charges outside the salary charges are
-  not**. When the year's salary charges have no ledger records, the salary expense category of the
-  admin context stands in (what today's setting says, not necessarily how the year was booked), and
-  the messages say so; when the admin context cannot be read nothing is said (the cell is blank with
-  the unstated warning). When some workers state the flag and others do not, the others count as not
-  R&D and WARNING `973.partB.rdEmployeesPartlyStated` names them.
+  zkufot and reserve categories, the exchange-rate and fee categories, or the payments to workers
+  and funds, which are debits of businesses) are classified by sort code, **all** under R&D sort
+  codes, **none**, or **partial**. All: every employee counts (INFO `973.partB.rdEmployeesDerived`).
+  None or partial: the cell is blank (WARNING `973.partB.rdEmployeesUnstated`); a partial split
+  cannot be called "all R&D" and is not judged by `973.partB.rdSalaryMismatch`, which compares the
+  two statements otherwise. Only the salary charges' own lines are seen: **year-end reclassification
+  charges outside the salary charges are not**. When the year's salary charges have no ledger
+  records, the salary expense category of the admin context stands in (what today's setting says,
+  not necessarily how the year was booked), and the messages say so; when the admin context cannot
+  be read nothing is said (the cell is blank with the unstated warning). When some workers state the
+  flag and others do not, the others count as not R&D and WARNING
+  `973.partB.rdEmployeesPartlyStated` names them.
 - **Partial years.** A year of Part B in which the company was incorporated after 1 January, or
   whose salary records cover fewer than 12 months while it is the year the payroll starts in (the
-  first year with salary records, or a year up to the first activity year: a year-round company
-  that hired in March is not partial), gets INFO `973.partB.partialYear`. Nothing is
-  scaled up to a full year (no divisor is invented): the accountant overrides the cells. It matters
-  most for the base year of rows 16 and 17, whose growth rates it overstates.
+  first year with salary records, or a year up to the first activity year: a year-round company that
+  hired in March is not partial), gets INFO `973.partB.partialYear`. Nothing is scaled up to a full
+  year (no divisor is invented): the accountant overrides the cells. It matters most for the base
+  year of rows 16 and 17, whose growth rates it overstates.
 - **Field 4** is the year in `businesses_admin.vc_investment_year`, for the tax years from that year
   on (the investment is cumulative and counts from the year it was made); a tax year before it is
   "לא". The window after the investment is not limited (the form says the activity is unchanged
