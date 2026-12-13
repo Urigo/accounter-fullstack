@@ -3,17 +3,24 @@ import type { Currency } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { buildSecurityBusinessName } from '../../foreign-securities/helpers/security-business-name.helper.js';
+import {
+  marketPriceCurrency,
+  marketUnitPrice,
+} from '../../foreign-securities/helpers/security-market-price.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
+import { SecurityMarketPricesProvider } from '../../foreign-securities/providers/security-market-prices.provider.js';
 import { SecurityPricesProvider } from '../../foreign-securities/providers/security-prices.provider.js';
 import {
   holdingCurrencyOf,
   type SecurityFairValueInput,
+  type SecurityMarketPriceInput,
 } from './securities-fair-value-ledger.helper.js';
 
 /**
- * The owner's Marketable securities, each with its execution history and the price entered for the
- * measurement date: what the fair value charge measures and the year-end prices screen lists.
+ * The owner's Marketable securities, each with its execution history, the price entered for the
+ * measurement date and, when none was, the bank's market price on or before it: what the fair
+ * value charge measures and the year-end prices screen lists.
  * Long-Term Investments securities stay at cost and are left out.
  */
 export async function loadSecuritiesFairValueInputs(
@@ -28,24 +35,44 @@ export async function loadSecuritiesFairValueInputs(
   ]);
 
   // only this owner's securities: the read scope may span several businesses
-  return securityBusinesses
-    .filter(security => security.owner_id === ownerId && security.is_tradable)
-    .map(security => {
-      const price = prices.get(security.id);
-      return {
-        securityBusinessId: security.id,
-        name: buildSecurityBusinessName({
-          isin: security.isin,
-          engName: security.eng_name,
-          symbol: security.symbol,
-        }),
-        currencyCode: (security.currency_code as Currency | null) ?? null,
-        history: (executionsByBusinessId.get(security.id) ?? []).filter(
+  const marketPrices = injector.get(SecurityMarketPricesProvider);
+  return Promise.all(
+    securityBusinesses
+      .filter(security => security.owner_id === ownerId && security.is_tradable)
+      .map(async (security): Promise<SecurityFairValueInput> => {
+        const price = prices.get(security.id);
+        const history = (executionsByBusinessId.get(security.id) ?? []).filter(
           execution => execution.owner_id === ownerId,
-        ),
-        price: price ? { price: Number(price.price), currency: price.currency as Currency } : null,
-      };
-    });
+        );
+        // the bank's price is the fallback: read only when none was entered and there is a history
+        let marketPrice: SecurityMarketPriceInput | null = null;
+        if (!price && history.length > 0) {
+          const market = await marketPrices.getMarketPrice(security, measurementDate);
+          if (market) {
+            marketPrice = {
+              price: marketUnitPrice(market),
+              currency: marketPriceCurrency(market.currencyCode),
+              date: market.date,
+              splitAdjustmentConfirmed: market.splitAdjustmentConfirmed,
+            };
+          }
+        }
+        return {
+          securityBusinessId: security.id,
+          name: buildSecurityBusinessName({
+            isin: security.isin,
+            engName: security.eng_name,
+            symbol: security.symbol,
+          }),
+          currencyCode: (security.currency_code as Currency | null) ?? null,
+          history,
+          price: price
+            ? { price: Number(price.price), currency: price.currency as Currency }
+            : null,
+          marketPrice,
+        };
+      }),
+  );
 }
 
 /**

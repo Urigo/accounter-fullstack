@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
+import { differenceInTimelessDays } from '../../../shared/helpers/timeless-date.js';
 import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
 import {
   securitiesTaxCategoryLabel,
@@ -105,9 +106,85 @@ export type SecurityFairValueInput = {
   currencyCode: Currency | null;
   /** Every ingested execution of the security across the owner's accounts */
   history: readonly CostBasisExecution[];
-  /** The price per unit entered for the measurement date, if any */
+  /** The price per unit entered by hand for the measurement date, if any. It wins over the bank's */
   price: { price: number; currency: Currency } | null;
+  /**
+   * The bank's market price on or before the measurement date, per unit as the executions count
+   * units (split factor and currency divider applied). Read only when no price was entered.
+   */
+  marketPrice?: SecurityMarketPriceInput | null;
 };
+
+/**
+ * The oldest a bank market price may be, in days before the measurement date, to stand for the
+ * year-end price. Covers year-end holidays and a few days with no trade; a last known price that
+ * lags further is no fair value of the 31/12 holding.
+ */
+export const MAX_MARKET_PRICE_AGE_DAYS = 14;
+
+/** A bank market price, as the fair value measurement reads it */
+export type SecurityMarketPriceInput = {
+  /** Price of one unit, in the main unit of `currency` */
+  price: number;
+  /** Null when the bank's currency code is missing or unknown */
+  currency: Currency | null;
+  /** The price's own date: the last trading day on or before the measurement date */
+  date: TimelessDateString;
+  /** False while a split may not be reflected in the price (see SecurityMarketPrice) */
+  splitAdjustmentConfirmed: boolean;
+};
+
+/** Where the price a security is measured at comes from */
+export type FairValuePriceSource = 'MANUAL' | 'MARKET';
+
+export type FairValuePrice = {
+  price: number;
+  currency: Currency;
+  /** The measurement date for an entered price, the trading day for the bank's */
+  date: TimelessDateString;
+  source: FairValuePriceSource;
+};
+
+/**
+ * The bank's market price of the input, when it can stand for the year-end price, or why it
+ * cannot: there is none, it is more than `MAX_MARKET_PRICE_AGE_DAYS` old, a split may be missing
+ * from it, or its currency is unknown.
+ */
+export function usableMarketPrice(
+  input: SecurityFairValueInput,
+  measurementDate: TimelessDateString,
+): FairValuePrice | { issue: string } {
+  const market = input.marketPrice;
+  if (!market) {
+    return { issue: 'the bank has no market price for it' };
+  }
+  if (differenceInTimelessDays(measurementDate, market.date) > MAX_MARKET_PRICE_AGE_DAYS) {
+    return {
+      issue: `the bank's latest price is from ${market.date}, more than ${MAX_MARKET_PRICE_AGE_DAYS} days before ${measurementDate}`,
+    };
+  }
+  if (!market.splitAdjustmentConfirmed) {
+    return { issue: `the bank's ${market.date} price may not reflect a split of the security yet` };
+  }
+  if (!market.currency) {
+    return { issue: `the bank's ${market.date} price has no known currency` };
+  }
+  return { price: market.price, currency: market.currency, date: market.date, source: 'MARKET' };
+}
+
+/**
+ * The price a holding is measured at: the one entered for the measurement date, else the bank's
+ * usable market price. Null, with why the bank's price cannot be used, when there is neither.
+ */
+export function pickFairValuePrice(
+  input: SecurityFairValueInput,
+  measurementDate: TimelessDateString,
+): FairValuePrice | { issue: string } {
+  if (input.price) {
+    return { ...input.price, date: measurementDate, source: 'MANUAL' };
+  }
+  return usableMarketPrice(input, measurementDate);
+}
 
 /**
  * The currency the holding was paid in, which its cost is kept in: the cash leg of its earliest
@@ -135,6 +212,8 @@ export function holdingCurrencyOf(input: SecurityFairValueInput): Currency | nul
  */
 export type YearEndHolding = {
   input: SecurityFairValueInput;
+  /** The date the holding is as of */
+  measurementDate: TimelessDateString;
   /** The holding currency; null when the security reports none */
   currency: Currency | null;
   /** Units held; null when they are not known (no currency to replay the history in) */
@@ -161,6 +240,7 @@ export function assessYearEndHoldings(
       if (input.history.length > 0) {
         holdings.push({
           input,
+          measurementDate,
           currency: null,
           units: null,
           costForeign: null,
@@ -182,6 +262,7 @@ export function assessYearEndHoldings(
     }
     holdings.push({
       input,
+      measurementDate,
       currency,
       units: holding.units,
       costForeign: issue ? null : holding.costForeign,
@@ -202,6 +283,10 @@ export type SecurityFairValueMeasurement = {
   currency: Currency;
   units: number;
   price: number;
+  /** Entered by hand, or the bank's market price */
+  priceSource: FairValuePriceSource;
+  /** The date of the price: the measurement date for an entered one, the trading day for the bank's */
+  priceDate: TimelessDateString;
   /** Units × price, in the holding currency */
   fairValueForeign: number;
   /** FIFO cost of the units held, in the holding currency */
@@ -213,12 +298,13 @@ export type SecurityFairValueMeasurement = {
 };
 
 /**
- * Measures each Marketable security held at the end of the measurement date at its entered price,
- * against the FIFO cost of the units held. The difference is priced at the measurement date's
+ * Measures each Marketable security held at the end of the measurement date at its year-end price
+ * (see `pickFairValuePrice`: the entered one, else the bank's market price), against the FIFO cost
+ * of the units held. The difference is priced at the measurement date's
  * rate: the holding itself is carried at cost, and the year-end exchange revaluation brings that
  * cost to the same rate, so this is the price part alone.
  *
- * A security that cannot be measured is left out with an error saying why: no price, a price in
+ * A security that cannot be measured is left out with an error saying why: no usable price, a price in
  * another currency, units of unknown cost, or a history that starts mid-position. Those without a
  * price are also counted, so the charge can point to the year-end prices screen.
  */
@@ -245,16 +331,18 @@ export function measureSecuritiesFairValue(params: {
       errors.push(`${describeHolding}: ${issue}`);
       continue;
     }
-    if (!input.price) {
+    const price = pickFairValuePrice(input, params.measurementDate);
+    if ('issue' in price) {
       missingPriceCount += 1;
       errors.push(
-        `${describeHolding}: no price is set for ${params.measurementDate}. Set it on the year-end prices screen`,
+        `${describeHolding}: no price is set for ${params.measurementDate}, and ${price.issue}. Set it on the year-end prices screen`,
       );
       continue;
     }
-    if (input.price.currency !== currency) {
+    if (price.currency !== currency) {
+      const whose = price.source === 'MANUAL' ? 'its' : "the bank's";
       errors.push(
-        `${describeHolding}: its ${params.measurementDate} price is in ${input.price.currency}, but the holding is in ${currency}`,
+        `${describeHolding}: ${whose} ${price.date} price is in ${price.currency}, but the holding is in ${currency}`,
       );
       continue;
     }
@@ -264,13 +352,15 @@ export function measureSecuritiesFairValue(params: {
       continue;
     }
 
-    const fairValueForeign = units * input.price.price;
+    const fairValueForeign = units * price.price;
     measurements.push({
       securityBusinessId: input.securityBusinessId,
       name: input.name,
       currency,
       units,
-      price: input.price.price,
+      price: price.price,
+      priceSource: price.source,
+      priceDate: price.date,
       fairValueForeign,
       costForeign,
       rate,
@@ -317,7 +407,11 @@ export function buildFairValueLedgerEntries(params: {
     const isGain = measurement.adjustmentLocal > 0;
     const debit = isGain ? taxCategories.adjustment : taxCategories.loss;
     const credit = isGain ? taxCategories.gain : taxCategories.adjustment;
-    const details = `${formatUnits(measurement.units)} units at ${formatForeign(measurement.price, measurement.currency)}: fair value ${formatForeign(measurement.fairValueForeign, measurement.currency)}, cost ${formatForeign(measurement.costForeign, measurement.currency)}`;
+    const priceOrigin =
+      measurement.priceSource === 'MANUAL'
+        ? 'entered price'
+        : `bank price of ${measurement.priceDate}`;
+    const details = `${formatUnits(measurement.units)} units at ${formatForeign(measurement.price, measurement.currency)} (${priceOrigin}): fair value ${formatForeign(measurement.fairValueForeign, measurement.currency)}, cost ${formatForeign(measurement.costForeign, measurement.currency)}`;
 
     const base = {
       id: EMPTY_UUID,

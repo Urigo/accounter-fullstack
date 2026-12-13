@@ -67,6 +67,13 @@ import {
           raw
           formatted
         }
+        bankPrice {
+          raw
+          formatted
+          currency
+        }
+        bankPriceDate
+        bankPriceIssue
         issue
       }
     }
@@ -74,6 +81,13 @@ import {
 `;
 
 type Holding = SecuritiesYearEndPricesScreenQuery['securitiesYearEndPrices']['holdings'][number];
+
+/** The bank's price, when the charge would measure the holding at it: in the holding's currency */
+function usableBankPrice(holding: Holding): number | null {
+  return holding.bankPrice && holding.bankPrice.currency === holding.currency
+    ? holding.bankPrice.raw
+    : null;
+}
 
 // The page shows its own errors inline: skip the client-wide error toast
 const QUERY_CONTEXT = SUPPRESS_ERROR_TOAST_CONTEXT;
@@ -120,7 +134,9 @@ export function SecuritiesYearEndPrices(): ReactElement {
     [holdings],
   );
   const { changes, invalid } = useMemo(() => changedPrices(rows, drafts), [rows, drafts]);
-  const missingCount = holdings.filter(holding => holding.currency && !holding.price).length;
+  const missingCount = holdings.filter(
+    holding => holding.currency && !holding.price && !usableBankPrice(holding),
+  ).length;
 
   const { fetching: saving, setSecuritiesYearEndPrices } = useSetSecuritiesYearEndPrices();
   const save = useCallback(async () => {
@@ -137,7 +153,7 @@ export function SecuritiesYearEndPrices(): ReactElement {
   return (
     <PageLayout
       title={`Securities Year-End Prices ${year}`}
-      description={`The price per unit of each Marketable security held on 31/12/${year}, which the ${year} securities fair value charge measures the holding at. Long-Term Investments stay at cost and are not listed.`}
+      description={`The price per unit of each Marketable security held on 31/12/${year}, which the ${year} securities fair value charge measures the holding at. With no price entered, it uses the bank's market price on or before 31/12, when there is a recent one. Long-Term Investments stay at cost and are not listed.`}
       headerActions={
         <div className="flex flex-row flex-wrap items-end gap-4">
           <div className="space-y-1.5">
@@ -195,7 +211,7 @@ export function SecuritiesYearEndPrices(): ReactElement {
             <AlertDescription>
               {holdings.length === 0
                 ? `No Marketable securities were held on 31/12/${year}.`
-                : `${holdings.length} Marketable ${holdings.length === 1 ? 'security' : 'securities'} held on 31/12/${year}; ${missingCount === 0 ? 'every one has a price' : `${missingCount} without a price`}. Prices are in the currency each holding was bought in. After saving, regenerate the ${year} securities fair value charge to book them.`}
+                : `${holdings.length} Marketable ${holdings.length === 1 ? 'security' : 'securities'} held on 31/12/${year}; ${missingCount === 0 ? 'every one has a price' : `${missingCount} without a price, entered or the bank's`}. Prices are in the currency each holding was bought in. After saving, regenerate the ${year} securities fair value charge to book them.`}
             </AlertDescription>
           </Alert>
           {holdings.length > 0 && (
@@ -248,7 +264,10 @@ function HoldingRow({
   const text = draft ?? (holding.price ? String(holding.price.raw) : '');
   const parsed = parsePriceDraft(text);
   const { currency, units } = holding;
-  const fairValue = currency && units != null && typeof parsed === 'number' ? units * parsed : null;
+  const bankPrice = usableBankPrice(holding);
+  // with no price typed, the charge falls back on the bank's
+  const price = typeof parsed === 'number' ? parsed : parsed === null ? bankPrice : null;
+  const fairValue = currency && units != null && price != null ? units * price : null;
   const unrealized = fairValue != null && holding.cost ? fairValue - holding.cost.raw : null;
   const { name } = holding.security.business;
 
@@ -276,19 +295,22 @@ function HoldingRow({
       <TableCell className="text-right tabular-nums">{holding.cost?.formatted ?? '—'}</TableCell>
       <TableCell>
         {currency ? (
-          <div className="flex items-center gap-2">
-            <Input
-              inputMode="decimal"
-              aria-label={`Price of ${name} on 31/12`}
-              aria-invalid={parsed === 'invalid'}
-              value={text}
-              placeholder="No price"
-              onChange={event => onDraftChange(event.target.value)}
-              disabled={disabled}
-              className="w-32 text-right tabular-nums"
-            />
-            <span className="text-sm text-muted-foreground">{currency}</span>
-            {draft !== undefined && <Badge variant="secondary">Edited</Badge>}
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <Input
+                inputMode="decimal"
+                aria-label={`Price of ${name} on 31/12`}
+                aria-invalid={parsed === 'invalid'}
+                value={text}
+                placeholder={bankPrice == null ? 'No price' : String(bankPrice)}
+                onChange={event => onDraftChange(event.target.value)}
+                disabled={disabled}
+                className="w-32 text-right tabular-nums"
+              />
+              <span className="text-sm text-muted-foreground">{currency}</span>
+              {draft !== undefined && <Badge variant="secondary">Edited</Badge>}
+            </div>
+            {parsed === null && <BankPriceNote holding={holding} bankPrice={bankPrice} />}
           </div>
         ) : (
           <span className="text-sm text-muted-foreground">Currency unknown</span>
@@ -304,4 +326,34 @@ function HoldingRow({
       </TableCell>
     </TableRow>
   );
+}
+
+/** What the charge does for a holding with no price set: use the bank's price, or why it cannot */
+function BankPriceNote({
+  holding,
+  bankPrice,
+}: {
+  holding: Holding;
+  bankPrice: number | null;
+}): ReactElement | null {
+  if (bankPrice != null) {
+    return (
+      <span className="text-xs text-muted-foreground">
+        Bank price of {holding.bankPriceDate} used
+      </span>
+    );
+  }
+  if (holding.bankPrice) {
+    return (
+      <span className="text-xs text-amber-700">
+        The bank&apos;s price is in {holding.bankPrice.currency}; enter a {holding.currency} price
+      </span>
+    );
+  }
+  if (holding.bankPriceIssue) {
+    return (
+      <span className="text-xs text-amber-700">No bank price to use: {holding.bankPriceIssue}</span>
+    );
+  }
+  return null;
 }

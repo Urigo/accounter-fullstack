@@ -38,23 +38,38 @@ export default gql`
     updateSecurityBusinessTradability(businessId: UUID!, isTradable: Boolean!): SecurityBusiness!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Set a security's market price per unit on a date (usually 31/12, from the bank's year-end statement), replacing any price already set for that date. The year-end securities fair value charge measures Marketable holdings at it; regenerate that charge to apply the change "
+    " Sets a security's year-end price per unit by hand, usually as of December 31 from the bank's year-end statement, replacing any price already set for that date. The securities fair value charge measures Marketable holdings at a price set for December 31, in place of the bank's market price; regenerate that charge's ledger to apply the change. For several securities at once use setSecuritiesYearEndPrices. Returns the security "
     upsertSecurityPrice(
+      " The security's business id "
       businessId: UUID!
+      " The price date (YYYY-MM-DD), normally the year end "
       date: TimelessDate!
+      " Price of one unit, in the main unit of the currency (not agorot or cents); not negative "
       price: Float!
+      " Currency of the price; must be the holding's currency for the fair value charge to use it "
       currency: Currency!
-    ): SecurityBusiness! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Remove a security's price on a date "
-    deleteSecurityPrice(businessId: UUID!, date: TimelessDate!): SecurityBusiness!
+    ): SecurityBusiness!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Removes a security's hand-set price on a date; the fair value charge then falls back on the bank's market price. Returns the security "
+    deleteSecurityPrice(
+      " The security's business id "
+      businessId: UUID!
+      " The date (YYYY-MM-DD) of the price to remove "
+      date: TimelessDate!
+    ): SecurityBusiness!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
   }
 
   " A security's market price per unit on a date, entered by hand "
   type SecurityPrice {
     id: UUID!
+    " The price date "
     date: TimelessDate!
+    " Price of one unit, in its currency "
     price: FinancialAmount!
   }
 

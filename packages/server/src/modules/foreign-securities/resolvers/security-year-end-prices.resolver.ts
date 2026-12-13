@@ -6,6 +6,8 @@ import { loadSecuritiesFairValueInputs } from '../../ledger/helpers/securities-f
 import {
   assessYearEndHoldings,
   fairValueDates,
+  pickFairValuePrice,
+  usableMarketPrice,
 } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityPricesProvider } from '../providers/security-prices.provider.js';
@@ -95,10 +97,26 @@ export const securityYearEndPricesResolvers: ForeignSecuritiesModule.Resolvers =
       costForeign == null || !currency ? null : formatFinancialAmount(costForeign, currency),
     price: ({ input }) =>
       input.price ? formatFinancialAmount(input.price.price, input.price.currency) : null,
-    fairValue: ({ input, units }) =>
-      input.price && units != null
-        ? formatFinancialAmount(units * input.price.price, input.price.currency)
-        : null,
+    bankPrice: ({ input, measurementDate }) => {
+      const market = input.price ? null : usableMarketPrice(input, measurementDate);
+      return market && !('issue' in market)
+        ? formatFinancialAmount(market.price, market.currency)
+        : null;
+    },
+    bankPriceDate: ({ input, measurementDate }) => {
+      const market = input.price ? null : usableMarketPrice(input, measurementDate);
+      return market && !('issue' in market) ? market.date : null;
+    },
+    bankPriceIssue: ({ input, measurementDate }) => {
+      const market = input.price ? null : usableMarketPrice(input, measurementDate);
+      return market && 'issue' in market ? market.issue : null;
+    },
+    fairValue: ({ input, units, measurementDate }) => {
+      const price = pickFairValuePrice(input, measurementDate);
+      return 'issue' in price || units == null
+        ? null
+        : formatFinancialAmount(units * price.price, price.currency);
+    },
     issue: ({ issue }) => issue,
   },
 };

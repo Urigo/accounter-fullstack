@@ -4,6 +4,7 @@ import { Currency } from '../../../../shared/enums.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../providers/security-businesses.provider.js';
+import { SecurityMarketPricesProvider } from '../../providers/security-market-prices.provider.js';
 import { SecurityPricesProvider } from '../../providers/security-prices.provider.js';
 import type { SecuritiesYearEndPricesProto } from '../../types.js';
 import { securityYearEndPricesResolvers } from '../security-year-end-prices.resolver.js';
@@ -28,6 +29,8 @@ const buy = (id: string, units: number, cost: number) => ({
   owner_id: OWNER,
   trade_date: '2024-03-01',
   trade_type: 'קניה',
+  transaction_type: 'קניה',
+  trade_price: '100',
   security: id,
   nv: String(units),
   trade_currency: USD_LABEL,
@@ -43,9 +46,19 @@ const buy = (id: string, units: number, cost: number) => ({
   account_number: 111_111,
 });
 
-function mockInjector() {
+function mockInjector(
+  marketPrice: {
+    closePrice: number;
+    currencyDivider: number;
+    splitFactor: number;
+    currencyCode: string | null;
+    date: string;
+    splitAdjustmentConfirmed: boolean;
+  } | null = null,
+) {
   const securities = [
     securityRow('held', OWNER),
+    securityRow('unpriced', OWNER),
     securityRow('long-term', OWNER, false),
     securityRow('foreign', 'other-owner'),
   ];
@@ -54,6 +67,7 @@ function mockInjector() {
     async () =>
       new Map([['held', { security_business_id: 'held', price: '120', currency: 'USD' }]]),
   );
+  const getMarketPrice = vi.fn(async () => marketPrice);
   const providers = new Map<unknown, unknown>([
     [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) }],
     [
@@ -71,14 +85,16 @@ function mockInjector() {
         getExecutionsBySecurityBusiness: async () =>
           new Map([
             ['held', [buy('held', 10, 1000)]],
+            ['unpriced', [buy('unpriced', 4, 400)]],
             ['long-term', [buy('long-term', 10, 1000)]],
           ]),
       },
     ],
     [SecurityPricesProvider, { getPricesByOwnerAndDate, setPrices }],
+    [SecurityMarketPricesProvider, { getMarketPrice }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
-  return { injector, setPrices, getPricesByOwnerAndDate };
+  return { injector, setPrices, getPricesByOwnerAndDate, getMarketPrice };
 }
 
 type Resolver = (parent: unknown, args: unknown, context: unknown, info: unknown) => unknown;
@@ -93,13 +109,52 @@ describe('securitiesYearEndPrices', () => {
 
     expect(getPricesByOwnerAndDate).toHaveBeenCalledWith(OWNER, '2024-12-31');
     expect(result.date).toBe('2024-12-31');
-    expect(result.holdings).toHaveLength(1);
+    expect(result.holdings).toHaveLength(2);
     expect(result.holdings[0]).toMatchObject({
       input: { securityBusinessId: 'held', price: { price: 120, currency: Currency.Usd } },
       units: 10,
       costForeign: 1000,
       issue: null,
     });
+  });
+
+  it("offers the bank's market price of a holding with no price set, as the charge would use it", async () => {
+    const { injector, getMarketPrice } = mockInjector({
+      closePrice: 11_050,
+      currencyDivider: 100,
+      splitFactor: 1,
+      currencyCode: 'USD',
+      date: '2024-12-30',
+      splitAdjustmentConfirmed: true,
+    });
+
+    const result = (await query({}, { year: 2024 }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    // only for the holding with no price set
+    expect(getMarketPrice).toHaveBeenCalledTimes(1);
+    const unpriced = result.holdings.find(holding => holding.input.securityBusinessId === 'unpriced')!;
+    const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
+    const field = (name: string) => fields[name]!(unpriced, {}, { injector }, {});
+    expect(field('price')).toBeNull();
+    expect(field('bankPrice')).toMatchObject({ raw: 110.5, currency: Currency.Usd });
+    expect(field('bankPriceDate')).toBe('2024-12-30');
+    expect(field('bankPriceIssue')).toBeNull();
+    // 4 units × 110.50
+    expect(field('fairValue')).toMatchObject({ raw: 442 });
+  });
+
+  it("says why a holding with no price set cannot use the bank's", async () => {
+    const { injector } = mockInjector(null);
+
+    const result = (await query({}, { year: 2024 }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    const unpriced = result.holdings.find(holding => holding.input.securityBusinessId === 'unpriced')!;
+    const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
+    expect(fields.bankPrice!(unpriced, {}, { injector }, {})).toBeNull();
+    expect(fields.bankPriceIssue!(unpriced, {}, { injector }, {})).toBe(
+      'the bank has no market price for it',
+    );
+    expect(fields.fairValue!(unpriced, {}, { injector }, {})).toBeNull();
   });
 
   it('rejects a year that is not one', async () => {

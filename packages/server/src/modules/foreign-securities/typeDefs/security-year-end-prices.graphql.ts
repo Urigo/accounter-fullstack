@@ -3,21 +3,28 @@ import { gql } from 'graphql-modules';
 export default gql`
   extend type Query {
     " The active business's Marketable securities held at the end of the year, with their 31/12 prices: what the year-end securities fair value charge measures "
-    securitiesYearEndPrices(year: Int!): SecuritiesYearEndPrices! @requiresAuth
+    securitiesYearEndPrices(
+      " The year whose 31/12 prices to list "
+      year: Int!
+    ): SecuritiesYearEndPrices! @requiresAuth
   }
 
   extend type Mutation {
-    " Set or remove the 31/12 prices of several of the active business's securities at once, all or none. Regenerate the year's securities fair value charge to apply them "
+    " Set or remove the 31/12 prices of several of the active business's securities at once, all or none. A security with no price set is measured at the bank's market price, when usable. Regenerate the year's securities fair value charge to apply them "
     setSecuritiesYearEndPrices(
+      " The year whose 31/12 prices to set "
       year: Int!
+      " The prices to set or remove; securities not listed keep theirs "
       prices: [SecurityYearEndPriceInput!]!
     ): SecuritiesYearEndPrices!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
   " A security's 31/12 price to set "
   input SecurityYearEndPriceInput {
+    " The security's business id "
     securityId: UUID!
     " The price per unit; null removes the security's price for the date "
     price: Float
@@ -27,9 +34,11 @@ export default gql`
 
   " The Marketable securities held at the end of a year. Long-Term Investments securities stay at cost and are not listed "
   type SecuritiesYearEndPrices {
+    " The year asked for "
     year: Int!
     " 31/12 of the year: the date the prices are for "
     date: TimelessDate!
+    " The Marketable securities held on the date, by name "
     holdings: [SecurityYearEndHolding!]!
   }
 
@@ -37,6 +46,7 @@ export default gql`
   type SecurityYearEndHolding {
     " The security's business id "
     id: UUID!
+    " The security "
     security: SecurityBusiness!
     " Units held at the end of the date; null when they are not known "
     units: Float
@@ -44,9 +54,15 @@ export default gql`
     currency: Currency
     " FIFO cost of the units held; null when not known "
     cost: FinancialAmount
-    " The price per unit set for the date "
+    " The price per unit set for the date by hand "
     price: FinancialAmount
-    " Units × price; null without a price "
+    " The bank's market price per unit on or before the date, which the fair value charge uses when no price is set; null when a price is set, or the bank's cannot be used (see bankPriceIssue) "
+    bankPrice: FinancialAmount
+    " The trading day of bankPrice "
+    bankPriceDate: TimelessDate
+    " Why the bank's market price cannot stand for the year-end price (none, too old, a split may be missing from it, unknown currency); null when a price is set or the bank's is used "
+    bankPriceIssue: String
+    " Units × the price the charge measures at (the one set, else bankPrice); null without either "
     fairValue: FinancialAmount
     " Why the holding cannot be measured whatever its price; null when it can "
     issue: String

@@ -7,6 +7,7 @@ import { AdminContextProvider } from '../../../../../admin-context/providers/adm
 import { ExchangeProvider } from '../../../../../exchange-rates/providers/exchange.provider.js';
 import { ForeignSecuritiesProvider } from '../../../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../../../../foreign-securities/providers/security-businesses.provider.js';
+import { SecurityMarketPricesProvider } from '../../../../../foreign-securities/providers/security-market-prices.provider.js';
 import { SecurityPricesProvider } from '../../../../../foreign-securities/providers/security-prices.provider.js';
 import { generateMiscExpensesLedger } from '../../../../helpers/misc-expenses-ledger.helper.js';
 import { generateLedgerRecordsForSecuritiesFairValue } from '../securities-fair-value-ledger-generation.resolver.js';
@@ -35,6 +36,8 @@ const buy = (id: string, ownerId: string, units: number, cost: number) => ({
   owner_id: ownerId,
   trade_date: '2024-03-01',
   trade_type: 'קניה',
+  transaction_type: 'קניה',
+  trade_price: '100',
   security: id,
   nv: String(units),
   trade_currency: USD_LABEL,
@@ -60,7 +63,30 @@ const securityRow = (id: string, ownerId: string, isTradable: boolean) => ({
   is_tradable: isTradable,
 });
 
-function mockInjector(taxCategories: Record<string, string>, pricedIds?: string[]) {
+type MarketPriceStub = {
+  closePrice: number;
+  currencyDivider: number;
+  splitFactor: number;
+  currencyCode: string | null;
+  date: string;
+  splitAdjustmentConfirmed: boolean;
+};
+
+const marketPriceStub = (overrides: Partial<MarketPriceStub> = {}): MarketPriceStub => ({
+  closePrice: 9000,
+  currencyDivider: 100,
+  splitFactor: 1,
+  currencyCode: 'USD',
+  date: '2024-12-31',
+  splitAdjustmentConfirmed: true,
+  ...overrides,
+});
+
+function mockInjector(
+  taxCategories: Record<string, string>,
+  pricedIds?: string[],
+  marketPrice: MarketPriceStub | null = null,
+) {
   const securities = [
     securityRow('marketable', OWNER, true),
     securityRow('long-term', OWNER, false),
@@ -84,6 +110,7 @@ function mockInjector(taxCategories: Record<string, string>, pricedIds?: string[
         ),
       ),
   );
+  const getMarketPrice = vi.fn(async () => marketPrice);
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
@@ -97,10 +124,11 @@ function mockInjector(taxCategories: Record<string, string>, pricedIds?: string[
     [SecurityBusinessesProvider, { getAllSecurityBusinesses: async () => securities }],
     [ForeignSecuritiesProvider, { getExecutionsBySecurityBusiness: async () => executions }],
     [SecurityPricesProvider, { getPricesByOwnerAndDate }],
+    [SecurityMarketPricesProvider, { getMarketPrice }],
     [ExchangeProvider, { getExchangeRates: async () => USD_RATE }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
-  return { injector, getPricesByOwnerAndDate };
+  return { injector, getPricesByOwnerAndDate, getMarketPrice };
 }
 
 const charge = {
@@ -109,15 +137,23 @@ const charge = {
   user_description: 'Securities fair value charge for 2024',
 } as never;
 
-async function generate(taxCategories: Record<string, string>, pricedIds?: string[]) {
-  const { injector, getPricesByOwnerAndDate } = mockInjector(taxCategories, pricedIds);
+async function generate(
+  taxCategories: Record<string, string>,
+  pricedIds?: string[],
+  marketPrice?: MarketPriceStub | null,
+) {
+  const { injector, getPricesByOwnerAndDate, getMarketPrice } = mockInjector(
+    taxCategories,
+    pricedIds,
+    marketPrice,
+  );
   const result = (await generateLedgerRecordsForSecuritiesFairValue(
     charge,
     { insertLedgerRecordsIfNotExists: false },
     { injector } as never,
     {} as GraphQLResolveInfo,
   )) as LedgerRecordsProto;
-  return { result, getPricesByOwnerAndDate };
+  return { result, getPricesByOwnerAndDate, getMarketPrice };
 }
 
 describe('generateLedgerRecordsForSecuritiesFairValue', () => {
@@ -164,9 +200,61 @@ describe('generateLedgerRecordsForSecuritiesFairValue', () => {
     expect(result.records).toEqual([]);
     expect(result.missingSecurityPrices).toEqual({ year: 2024, count: 1 });
     expect(result.errors).toEqual([
-      expect.stringContaining('no price is set for 2024-12-31. Set it on the year-end prices screen'),
+      expect.stringContaining(
+        'no price is set for 2024-12-31, and the bank has no market price for it. Set it on the year-end prices screen',
+      ),
     ]);
   });
+
+  it("falls back on the bank's market price when none was entered", async () => {
+    // 9000 cents with a 2-for-1 split booked after it: 45 USD a unit as the executions count units
+    const { result, getMarketPrice } = await generate(
+      TAX_CATEGORIES,
+      ['long-term', 'other-owners'],
+      marketPriceStub({ splitFactor: 0.5, date: '2024-12-27' }),
+    );
+
+    expect(getMarketPrice).toHaveBeenCalledTimes(1);
+    expect(getMarketPrice).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'marketable' }),
+      '2024-12-31',
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.missingSecurityPrices).toBeUndefined();
+    const [measurement, reversal] = result.records;
+    // 10 units at 45 against a cost of 1000: a loss of 550 USD
+    expect(measurement).toMatchObject({ debit_entity1: 'tc-loss', credit_entity1: 'tc-adjustment' });
+    expect(Number(measurement!.debit_local_amount1)).toBeCloseTo(550 * USD_RATE, 2);
+    expect(measurement!.description).toContain('bank price of 2024-12-27');
+    expect(reversal).toMatchObject({ debit_entity1: 'tc-adjustment', credit_entity1: 'tc-loss' });
+  });
+
+  it('reads no bank price for a security with a price entered', async () => {
+    const { result, getMarketPrice } = await generate(TAX_CATEGORIES, undefined, marketPriceStub());
+
+    expect(getMarketPrice).not.toHaveBeenCalled();
+    expect(result.records[0]!.description).toContain('entered price');
+  });
+
+  it.each([
+    ['is too old', marketPriceStub({ date: '2024-11-30' }), 'more than 14 days before'],
+    [
+      'may miss a split',
+      marketPriceStub({ splitAdjustmentConfirmed: false }),
+      'may not reflect a split',
+    ],
+    ['has no known currency', marketPriceStub({ currencyCode: null }), 'no known currency'],
+  ])(
+    "counts a holding whose bank price %s as missing a price",
+    async (_case, marketPrice, message) => {
+      const { result } = await generate(TAX_CATEGORIES, ['long-term', 'other-owners'], marketPrice);
+
+      expect(result.records).toEqual([]);
+      expect(result.missingSecurityPrices).toEqual({ year: 2024, count: 1 });
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors![0]).toContain(message);
+    },
+  );
 
   it('asks for the year in the description', async () => {
     const { injector } = mockInjector(TAX_CATEGORIES);

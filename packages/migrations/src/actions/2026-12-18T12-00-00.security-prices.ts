@@ -3,14 +3,15 @@ import { type MigrationExecutor } from '../pg-migrator.js';
 /**
  * A security's market price per unit on a date, entered by hand (usually the year-end price from
  * the bank's annual portfolio statement). The year-end securities fair value charge measures each
- * Marketable holding at its 31/12 price here.
+ * Marketable holding at its 31/12 price here, in place of the bank's market price
+ * (`poalim_security_prices`), which it falls back on when none was entered.
  *
  * Row level security matches the other securities tables after
  * `2026-08-23T10-00-00.rls-scope-securities-tables`: reads follow the request's business scope,
  * writes stay on the single write target.
  */
 export default {
-  name: '2026-12-11T12-00-00.security-prices.sql',
+  name: '2026-12-18T12-00-00.security-prices.sql',
   run: ({ sql }) => sql`
     CREATE TABLE IF NOT EXISTS accounter_schema.security_prices (
       id                    UUID        NOT NULL DEFAULT uuidv7()

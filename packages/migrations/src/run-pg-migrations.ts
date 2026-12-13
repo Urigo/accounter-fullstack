@@ -246,7 +246,6 @@ import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from 
 import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address from './actions/2026-12-10T12-00-00.poalim-swift-latest-beneficiary-address.js';
 import migration_2026_12_10T18_00_00_securities_tradability from './actions/2026-12-10T18-00-00.securities-tradability.js';
 import migration_2026_12_11T12_00_00_charges_missing_info_function from './actions/2026-12-11T12-00-00.charges-missing-info-function.js';
-import migration_2026_12_11T12_00_00_security_prices from './actions/2026-12-11T12-00-00.security-prices.js';
 import migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules from './actions/2026-12-12T10-00-00.add-email-ingestion-sender-tag-rules.js';
 import migration_2026_12_12T12_00_00_one_business_start_date from './actions/2026-12-12T12-00-00.one-business-start-date.js';
 import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from './actions/2026-12-12T18-00-00.business-address-suggestion-dismissals.js';
@@ -263,6 +262,7 @@ import migration_2026_12_17T09_59_00_employees_worker_kinds_under_force_rls from
 import migration_2026_12_17T10_00_00_employees_worker_kinds from './actions/2026-12-17T10-00-00.employees-worker-kinds.js';
 import migration_2026_12_17T11_00_00_payroll_tables from './actions/2026-12-17T11-00-00.payroll-tables.js';
 import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2026-12-17T12-00-00.payroll-employer-settings.js';
+import migration_2026_12_18T12_00_00_security_prices from './actions/2026-12-18T12-00-00.security-prices.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -529,7 +529,7 @@ export const MIGRATIONS = [
   migration_2026_12_17T11_00_00_payroll_tables,
   migration_2026_12_17T12_00_00_payroll_employer_settings,
   migration_2026_12_15T12_00_00_drop_user_context,
-  migration_2026_12_11T12_00_00_security_prices,
+  migration_2026_12_18T12_00_00_security_prices,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

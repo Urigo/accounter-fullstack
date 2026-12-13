@@ -30,6 +30,9 @@ const holding = (
     currency: Currency | null;
     cost: { raw: number; formatted: string } | null;
     price: { raw: number; formatted: string } | null;
+    bankPrice: { raw: number; formatted: string; currency: Currency } | null;
+    bankPriceDate: string | null;
+    bankPriceIssue: string | null;
     issue: string | null;
   }> = {},
 ) => ({
@@ -39,6 +42,9 @@ const holding = (
   currency: Currency.Usd,
   cost: { raw: 1000, formatted: '$1,000.00' },
   price: null,
+  bankPrice: null,
+  bankPriceDate: null,
+  bankPriceIssue: 'the bank has no market price for it',
   issue: null,
   ...overrides,
 });
@@ -118,6 +124,46 @@ describe('SecuritiesYearEndPrices', () => {
     // 10 units × 120 − 1,000 cost
     expect(container.textContent).toContain('200.00 USD');
     expect(saveButton().disabled).toBe(true);
+  });
+
+  it("measures a holding with no price entered at the bank's price, and says so", async () => {
+    useQueryMock.mockReturnValue([
+      {
+        data: {
+          securitiesYearEndPrices: {
+            ...DATA.securitiesYearEndPrices,
+            holdings: [
+              holding('bank', 'Bank Priced Fund', {
+                bankPrice: { raw: 90, formatted: '$90.00', currency: Currency.Usd },
+                bankPriceDate: '2025-12-30',
+                bankPriceIssue: null,
+              }),
+              holding('stale', 'Stale Fund', {
+                bankPriceIssue: "the bank's latest price is from 2025-11-02",
+              }),
+            ],
+          },
+        },
+        fetching: false,
+      },
+      refetch,
+    ]);
+    await render();
+
+    expect(container.textContent).toContain('1 without a price');
+    expect(priceInput('Bank Priced Fund').value).toBe('');
+    expect(priceInput('Bank Priced Fund').placeholder).toBe('90');
+    expect(container.textContent).toContain('Bank price of 2025-12-30 used');
+    // 10 units × 90 − 1,000 cost
+    expect(container.textContent).toContain('-100.00 USD');
+    expect(container.textContent).toContain(
+      "No bank price to use: the bank's latest price is from 2025-11-02",
+    );
+
+    // an entered price replaces the bank's
+    await type(priceInput('Bank Priced Fund'), '130');
+    expect(container.textContent).not.toContain('Bank price of 2025-12-30 used');
+    expect(container.textContent).toContain('300.00 USD');
   });
 
   it('shows the year in the URL when it has none', async () => {

@@ -98,7 +98,7 @@ export function SecurityPricesCard({
         <CardTitle>Year-end prices</CardTitle>
         <CardDescription>
           {isTradable
-            ? "The price per unit on 31/12, from the bank's year-end statement. The year-end securities fair value charge measures this Marketable holding at it, and reverses it on 1/1."
+            ? "The price per unit on 31/12, from the bank's year-end statement. The year-end securities fair value charge measures this Marketable holding at it, and reverses it on 1/1. With no price entered, it uses the bank's market price on or before 31/12."
             : 'Long-Term Investments are kept at cost, so the year-end fair value charge does not measure this security. A price entered here is kept for reference.'}
         </CardDescription>
       </CardHeader>

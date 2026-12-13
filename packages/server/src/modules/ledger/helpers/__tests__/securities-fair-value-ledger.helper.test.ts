@@ -8,11 +8,13 @@ import {
   fairValueChargeDescription,
   fairValueDates,
   fairValueYearOfDescription,
+  MAX_MARKET_PRICE_AGE_DAYS,
   measureSecuritiesFairValue,
   missingFairValueTaxCategories,
   SECURITIES_SETTINGS_MISSING_CODE,
   securitiesSettingsMissingError,
   type SecurityFairValueInput,
+  usableMarketPrice,
 } from '../securities-fair-value-ledger.helper.js';
 
 /* Year-end fair value of Marketable securities. All values are made up. */
@@ -37,6 +39,8 @@ function execution(overrides: Partial<CostBasisExecution> & Pick<CostBasisExecut
     trade_type: 'קניה',
     security: '1111111',
     nv: '10',
+    transaction_type: 'קניה',
+    trade_price: '100',
     trade_currency: USD_LABEL,
     settlement_currency: USD_LABEL,
     net_value_trade_currency: '-1000.00',
@@ -160,6 +164,88 @@ describe('measureSecuritiesFairValue', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('"ACME"');
     expect(errors[0]).toContain(`no price is set for ${YEAR_END}`);
+  });
+
+  it("measures at the bank's market price when none was entered, and prefers an entered one", () => {
+    const history = [buy('b1', '2024-01-10', 10, 1000)];
+    const marketPrice = {
+      price: 125,
+      currency: Currency.Usd,
+      date: '2024-12-27' as TimelessDateString,
+      splitAdjustmentConfirmed: true,
+    };
+    const { measurements, errors, missingPriceCount } = measureSecuritiesFairValue({
+      inputs: [
+        security({ securityBusinessId: 'bank', name: 'Bank', history, marketPrice }),
+        security({
+          securityBusinessId: 'entered',
+          name: 'Entered',
+          history,
+          price: { price: 130, currency: Currency.Usd },
+          marketPrice,
+        }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(errors).toEqual([]);
+    expect(missingPriceCount).toBe(0);
+    expect(measurements).toMatchObject([
+      { securityBusinessId: 'bank', price: 125, priceSource: 'MARKET', priceDate: '2024-12-27' },
+      { securityBusinessId: 'entered', price: 130, priceSource: 'MANUAL', priceDate: YEAR_END },
+    ]);
+  });
+
+  it('takes a bank price up to the allowed age, and counts an older one as missing', () => {
+    const history = [buy('b1', '2024-01-10', 10, 1000)];
+    const bankPriceOn = (date: string) => ({
+      price: 125,
+      currency: Currency.Usd,
+      date: date as TimelessDateString,
+      splitAdjustmentConfirmed: true,
+    });
+    const oldest = `2024-12-${31 - MAX_MARKET_PRICE_AGE_DAYS}`;
+    const tooOld = `2024-12-${30 - MAX_MARKET_PRICE_AGE_DAYS}`;
+    const { measurements, errors, missingPriceCount } = measureSecuritiesFairValue({
+      inputs: [
+        security({ securityBusinessId: 'a', name: 'A', history, marketPrice: bankPriceOn(oldest) }),
+        security({ securityBusinessId: 'b', name: 'B', history, marketPrice: bankPriceOn(tooOld) }),
+      ],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(measurements.map(measurement => measurement.securityBusinessId)).toEqual(['a']);
+    expect(missingPriceCount).toBe(1);
+    expect(errors[0]).toContain(`the bank's latest price is from ${tooOld}`);
+  });
+
+  it('tells why a bank price cannot stand for the year-end price', () => {
+    const input = (marketPrice: SecurityFairValueInput['marketPrice']) =>
+      security({ securityBusinessId: 'a', marketPrice });
+    const usable = {
+      price: 125,
+      currency: Currency.Usd,
+      date: YEAR_END,
+      splitAdjustmentConfirmed: true,
+    };
+
+    expect(usableMarketPrice(input(usable), YEAR_END)).toEqual({
+      price: 125,
+      currency: Currency.Usd,
+      date: YEAR_END,
+      source: 'MARKET',
+    });
+    expect(usableMarketPrice(input(null), YEAR_END)).toEqual({
+      issue: 'the bank has no market price for it',
+    });
+    expect(
+      usableMarketPrice(input({ ...usable, splitAdjustmentConfirmed: false }), YEAR_END),
+    ).toEqual({ issue: expect.stringContaining('may not reflect a split') });
+    expect(usableMarketPrice(input({ ...usable, currency: null }), YEAR_END)).toEqual({
+      issue: expect.stringContaining('no known currency'),
+    });
   });
 
   it('reports a price in another currency than the holding', () => {
