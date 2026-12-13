@@ -295,6 +295,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
         address: blankToNull(input.address),
         israelResident: input.israelResident ?? null,
         controllingShareholder: input.controllingShareholder ?? null,
+        rndEmployee: input.rndEmployee ?? null,
         startDate: input.startDate ?? null,
         endDate: input.endDate ?? null,
         provider: input.provider ?? null,
@@ -495,6 +496,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
     address: worker => worker.address,
     israelResident: worker => worker.israel_resident,
     controllingShareholder: worker => worker.controlling_shareholder,
+    rndEmployee: worker => worker.rnd_employee,
     startDate: worker => worker.start_work_date,
     endDate: worker => worker.end_work_date,
     active: worker => {

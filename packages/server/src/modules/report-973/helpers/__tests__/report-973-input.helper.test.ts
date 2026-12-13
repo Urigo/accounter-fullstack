@@ -1,14 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { profitLossByYears } from '../../../reports/helpers/profit-and-loss.helper.js';
+import type { AnnualTaxData } from '../../../reports/helpers/annual-tax-data.helper.js';
 import { taxIncentivesForYear } from '../../../tax-incentives/helpers/tax-incentives.helper.js';
 import type { TaxIncentiveRegimeProto } from '../../../tax-incentives/types.js';
 import { mapReport973ProfileRow } from '../report-973-profile.helper.js';
 import {
   assembleReport973,
+  buildPartBInput,
   buildReport973Input,
+  partBBooksOf,
   REPORT_973_LOAD_RULES,
   sortReport973Issues,
   type Report973Data,
+  type Report973PartBBooks,
   type Report973Result,
   type Report973SalaryRow,
 } from '../report-973-input.helper.js';
@@ -68,6 +73,7 @@ const data = ({ regimes = [regime()], ...over }: DataOverrides = {}): Report973D
   profile: profile({ regulation10: {} }),
   effectivePartEBaseline: null,
   salaryRows: [],
+  vcInvestmentYear: null,
   books: { status: 'LOADED', taxableIncomeAmount: 1_000_000, specialTaxableIncomeAmount: 50_000 },
   competitiveness: { status: 'LOADED', met: true },
   ...over,
@@ -432,6 +438,386 @@ describe('buildReport973Input', () => {
   });
 });
 
+// ---------------------------------------------------------------------------------------------
+// Part B (invented figures)
+// ---------------------------------------------------------------------------------------------
+
+const PTE_REGIME = regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' });
+
+/** Salary rows of one worker, every month of `year`, with the worker's R&D flag. */
+const workerSalaries = (
+  year: number,
+  worker: string,
+  rndEmployee: boolean | null,
+  jobPercentage = 100,
+): Report973SalaryRow[] =>
+  salaries(year, 10_000, jobPercentage).map(row => ({
+    ...row,
+    employee_id: worker,
+    employment_type: 'ISRAELI_EMPLOYEE',
+    rnd_employee: rndEmployee,
+  }));
+
+const YEARS = [2020, 2021, 2022, 2023, 2024];
+
+/** A books outcome whose P&L has the given revenue and R&D by year (`null`: not covered). */
+const booksWith = (
+  figures: Record<number, { revenue: number; rdExpenses: number } | null>,
+  salaryExpenseSortCode: number | null,
+): Report973Data['books'] => ({
+  status: 'LOADED',
+  taxableIncomeAmount: 1_000_000,
+  specialTaxableIncomeAmount: 0,
+  partB: { years: figures, salaryExpenseSortCode },
+});
+
+const fullBooks = (salaryExpenseSortCode: number | null = 940) =>
+  booksWith(
+    Object.fromEntries(
+      YEARS.map((year, index) => [
+        year,
+        { revenue: 1_000_000 * (index + 1), rdExpenses: 100_000 * (index + 1) },
+      ]),
+    ),
+    salaryExpenseSortCode,
+  );
+
+const techData = (over: DataOverrides = {}) =>
+  data({
+    regimes: [PTE_REGIME],
+    competitiveness: { status: 'NOT_NEEDED' },
+    books: fullBooks(),
+    ...over,
+  });
+
+describe('buildPartBInput', () => {
+  const partB = (over: DataOverrides = {}) => {
+    const built = buildReport973Input(techData(over)).partB;
+    if (!built) {
+      throw new Error('no Part B input');
+    }
+    return built;
+  };
+
+  it('is not built for a company without a technological regime', () => {
+    expect(buildReport973Input(data()).partB).toBeNull();
+  });
+
+  it('takes revenue and R&D of Y-4 to Y from the books, and the first year of activity from the identity', () => {
+    const input = partB();
+    expect(input.years[2020]).toMatchObject({ revenue: 1_000_000, rdExpenses: 100_000 });
+    expect(input.years[2024]).toMatchObject({ revenue: 5_000_000, rdExpenses: 500_000 });
+    expect(input.firstActivityYear).toBe(2015);
+    expect(partB({ identity: {} }).firstActivityYear).toBeNull();
+  });
+
+  it('leaves a year the books do not cover null, never 0', () => {
+    const input = partB({
+      books: booksWith(
+        {
+          2020: null,
+          2021: null,
+          2022: { revenue: 0, rdExpenses: 0 },
+          2023: { revenue: 10, rdExpenses: 1 },
+          2024: { revenue: 20, rdExpenses: 2 },
+        },
+        null,
+      ),
+    });
+    expect(input.years[2020]).toMatchObject({ revenue: null, rdExpenses: null });
+    // a covered year with nothing in it is a real 0
+    expect(input.years[2022]).toMatchObject({ revenue: 0, rdExpenses: 0 });
+  });
+
+  it('has no revenue or R&D when the books were skipped or failed', () => {
+    for (const books of [
+      { status: 'SKIPPED' } as const,
+      { status: 'FAILED', reason: 'x' } as const,
+    ]) {
+      const input = partB({ books, salaryRows: workerSalaries(2024, 'w1', true) });
+      expect(input.years[2024]).toMatchObject({ revenue: null, rdExpenses: null });
+      expect(input.salaryInRd).toBeNull();
+      // the payroll still gives the headcount and the flagged R&D employees
+      expect(input.years[2024]?.headcount).toBe(1);
+      expect(input.rdEmployees).toBe(1);
+    }
+  });
+
+  it('takes the weighted headcount of the Israeli employees of each year, null without records', () => {
+    const input = partB({
+      salaryRows: [
+        ...workerSalaries(2022, 'w1', null),
+        ...workerSalaries(2022, 'w2', null, 50),
+        ...workerSalaries(2024, 'w1', null),
+        // a consultant is not counted, like in Part E row 31
+        ...workerSalaries(2024, 'c1', null).map(row => ({ ...row, employment_type: 'CONSULTANT' })),
+      ],
+    });
+    expect(input.years[2022]?.headcount).toBeCloseTo(1.5);
+    expect(input.years[2024]?.headcount).toBe(1);
+    expect(input.years[2021]?.headcount).toBeNull();
+    expect(input.years[2023]?.headcount).toBeNull();
+  });
+
+  it('uses the same headcount as Part E row 31', () => {
+    const rows = [...workerSalaries(2022, 'w1', null), ...workerSalaries(2024, 'w1', true)];
+    const result = assembleReport973(techData({ salaryRows: rows }));
+    expect(cell(result, 'E.r31.year')?.value).toBe(1);
+    expect(cell(result, 'B.r13.year')?.value).toBe(1);
+  });
+
+  it('counts the weighted headcount of the flagged workers as the R&D employees', () => {
+    const input = partB({
+      salaryRows: [
+        ...workerSalaries(2024, 'w1', true),
+        ...workerSalaries(2024, 'w2', true, 50),
+        ...workerSalaries(2024, 'w3', false),
+        // a worker whose flag is not stated next to stated ones is not an R&D employee
+        ...workerSalaries(2024, 'w4', null),
+      ],
+    });
+    expect(input.years[2024]?.headcount).toBeCloseTo(3.5);
+    expect(input.rdEmployees).toBeCloseTo(1.5);
+    expect(input.rdEmployeesBasis).toBe('FLAGGED');
+  });
+
+  it('counts 0 R&D employees when workers state the flag and none is R&D', () => {
+    const input = partB({ salaryRows: workerSalaries(2024, 'w1', false) });
+    expect(input.rdEmployees).toBe(0);
+    expect(input.rdEmployeesBasis).toBe('FLAGGED');
+  });
+
+  it('only reads the flags of the tax year', () => {
+    const input = partB({
+      salaryRows: [...workerSalaries(2023, 'w1', true), ...workerSalaries(2024, 'w1', null)],
+      books: fullBooks(930),
+    });
+    expect(input.rdEmployeesBasis).toBe('ALL_SALARY_IN_RD');
+  });
+
+  it('counts every employee as R&D when no flag is stated and the salary is booked to R&D', () => {
+    const input = partB({
+      salaryRows: [...workerSalaries(2024, 'w1', null), ...workerSalaries(2024, 'w2', null, 50)],
+      books: fullBooks(930),
+    });
+    expect(input.salaryInRd).toBe(true);
+    expect(input.rdEmployees).toBeCloseTo(1.5);
+    expect(input.rdEmployeesBasis).toBe('ALL_SALARY_IN_RD');
+  });
+
+  it('cannot tell the R&D employees when no flag is stated and the salary is not R&D', () => {
+    for (const sortCode of [940, null]) {
+      const input = partB({
+        salaryRows: workerSalaries(2024, 'w1', null),
+        books: fullBooks(sortCode),
+      });
+      expect(input.salaryInRd).toBe(sortCode === null ? null : false);
+      expect(input.rdEmployees).toBeNull();
+      expect(input.rdEmployeesBasis).toBe('UNSTATED');
+    }
+  });
+
+  it('leaves the R&D employees to the missing-year warning when the tax year has no salaries', () => {
+    const input = partB({ salaryRows: workerSalaries(2023, 'w1', true) });
+    expect(input.rdEmployees).toBeNull();
+    expect(input.rdEmployeesBasis).toBeUndefined();
+  });
+});
+
+describe('partBBooksOf', () => {
+  const ENTITIES = new Map(
+    [
+      ['revenue', 800],
+      ['rd', 930],
+      ['admin', 940],
+      ['bank', 100],
+    ].map(([id, sortCode]) => [id, { id, sort_code: sortCode }]),
+  );
+  const record = (invoiceDate: string, credit: string, debit: string, amount: number) =>
+    ({
+      invoice_date: invoiceDate,
+      credit_entity1: credit,
+      credit_local_amount1: String(amount),
+      debit_entity1: debit,
+      debit_local_amount1: String(amount),
+    }) as never;
+
+  const booksData = (ledgerRecords: never[], carried: number[] = []) => {
+    const financialEntitiesById = ENTITIES as unknown as AnnualTaxData['financialEntitiesById'];
+    const ledgerByYear: AnnualTaxData['ledgerByYear'] = new Map();
+    for (const found of ledgerRecords as { invoice_date: string }[]) {
+      const ledgerYear = Number(found.invoice_date.slice(0, 4));
+      ledgerByYear.set(ledgerYear, [...(ledgerByYear.get(ledgerYear) ?? []), found as never]);
+    }
+    // the annual data holds the P&L of Y-2 to Y only
+    const profitLossByYear = new Map(
+      [...profitLossByYears(ledgerRecords, financialEntitiesById, carried)].map(([y, found]) => [
+        y,
+        found.amounts,
+      ]),
+    );
+    return { ledgerRecords, ledgerByYear, financialEntitiesById, profitLossByYear };
+  };
+
+  it('takes revenue and R&D of each year from the P&L, with R&D as a positive amount', () => {
+    const books = partBBooksOf(
+      booksData(
+        [
+          record('2020-03-01', 'revenue', 'bank', 1_000),
+          record('2020-04-01', 'bank', 'rd', 300),
+          record('2024-03-01', 'revenue', 'bank', 5_000),
+          record('2024-04-01', 'bank', 'rd', 700),
+          // management expenses are not R&D
+          record('2024-05-01', 'bank', 'admin', 900),
+        ] as never[],
+        [2022, 2023, 2024],
+      ),
+      2024,
+      'rd',
+    );
+    expect(books.years[2020]).toEqual({ revenue: 1_000, rdExpenses: 300 });
+    expect(books.years[2024]).toEqual({ revenue: 5_000, rdExpenses: 700 });
+    expect(books.salaryExpenseSortCode).toBe(930);
+  });
+
+  it('covers every year from the first ledger record, and not the years before it', () => {
+    const books = partBBooksOf(
+      booksData([record('2022-03-01', 'revenue', 'bank', 1_000)] as never[], [2022, 2023, 2024]),
+      2024,
+      null,
+    );
+    expect(books.years[2020]).toBeNull();
+    expect(books.years[2021]).toBeNull();
+    expect(books.years[2022]).toEqual({ revenue: 1_000, rdExpenses: 0 });
+    // covered, with nothing in it: a real 0
+    expect(books.years[2023]).toEqual({ revenue: 0, rdExpenses: 0 });
+    expect(books.years[2024]).toEqual({ revenue: 0, rdExpenses: 0 });
+    expect(books.salaryExpenseSortCode).toBeNull();
+  });
+
+  it('covers a year that holds only balance-sheet records', () => {
+    const books = partBBooksOf(
+      booksData([record('2021-03-01', 'bank', 'bank', 50)] as never[], [2022, 2023, 2024]),
+      2024,
+      null,
+    );
+    expect(books.years[2020]).toBeNull();
+    expect(books.years[2021]).toEqual({ revenue: 0, rdExpenses: 0 });
+  });
+
+  it('covers no year without ledger records', () => {
+    const books = partBBooksOf(booksData([], [2022, 2023, 2024]), 2024, null);
+    expect(Object.values(books.years).every(found => found === null)).toBe(true);
+  });
+
+  it('reads the sort code of the salary expense category, null when it is unknown', () => {
+    const empty = booksData([], []);
+    expect(partBBooksOf(empty, 2024, 'admin').salaryExpenseSortCode).toBe(940);
+    expect(partBBooksOf(empty, 2024, 'nonexistent').salaryExpenseSortCode).toBeNull();
+  });
+});
+
+describe('Part B in the report', () => {
+  const ids = (result: Report973Result) => ruleIds(result);
+
+  it('builds the part with its cells and eligibility for a technological enterprise', () => {
+    const result = assembleReport973(techData({ salaryRows: workerSalaries(2024, 'w1', true) }));
+    expect(result.form.applicableParts.parts.B).toBe('AVAILABLE');
+    expect(cell(result, 'B.r10.yMinus4')?.value).toBe(1_000_000);
+    expect(cell(result, 'B.r11.yMinus1')?.value).toBe(400_000);
+    expect(cell(result, 'B.r14.year')?.value).toBe(1);
+    expect(result.form.partB?.eligibility.status).toBeDefined();
+  });
+
+  it('is not built for a preferred enterprise', () => {
+    const result = assembleReport973(data());
+    expect(result.form.parts.B).toEqual([]);
+    expect(result.form.partB).toBeNull();
+  });
+
+  it('informs when every employee is counted as R&D, and does not warn about a mismatch', () => {
+    const result = assembleReport973(
+      techData({ salaryRows: workerSalaries(2024, 'w1', null), books: fullBooks(930) }),
+    );
+    expect(ids(result)).toContain('973.partB.rdEmployeesDerived');
+    expect(ids(result)).not.toContain('973.partB.rdSalaryMismatch');
+    expect(cell(result, 'B.r14.year')?.value).toBe(1);
+  });
+
+  it('warns once when the R&D employees cannot be told', () => {
+    const result = assembleReport973(techData({ salaryRows: workerSalaries(2024, 'w1', null) }));
+    expect(ids(result).filter(id => id === '973.partB.rdEmployeesUnstated')).toHaveLength(1);
+    expect(cell(result, 'B.r14.year')?.value).toBeNull();
+  });
+
+  it('warns about R&D employees when the salary is not booked to R&D', () => {
+    const result = assembleReport973(techData({ salaryRows: workerSalaries(2024, 'w1', true) }));
+    expect(ids(result)).toContain('973.partB.rdSalaryMismatch');
+  });
+
+  it('warns when the whole salary is booked to R&D but a worker is flagged as not R&D', () => {
+    const result = assembleReport973(
+      techData({
+        salaryRows: [...workerSalaries(2024, 'w1', true), ...workerSalaries(2024, 'w2', false)],
+        books: fullBooks(930),
+      }),
+    );
+    expect(ids(result)).toContain('973.partB.rdSalaryMismatch');
+  });
+
+  it('leaves the cells of uncovered years blank with a missing-year warning', () => {
+    const result = assembleReport973(
+      techData({
+        books: booksWith({ 2020: null, 2021: null, 2022: null, 2023: null, 2024: null }, null),
+      }),
+    );
+    expect(cell(result, 'B.r10.yMinus4')?.value).toBeNull();
+    expect(ids(result)).toContain('973.partB.missingYear');
+  });
+
+  it('feeds field 4 of the admin business into the eligibility facts', () => {
+    const result = assembleReport973(techData({ vcInvestmentYear: 2021 }));
+    expect(result.form.partB?.eligibility.tests.VENTURE_CAPITAL.status).toBe('HOLDS');
+    const without = assembleReport973(techData());
+    expect(without.form.partB?.eligibility.tests.VENTURE_CAPITAL.status).toBe('FAILS');
+  });
+
+  it('maps Part B to GraphQL: the grid, every open cell and the eligibility tests', () => {
+    const result = assembleReport973(techData({ salaryRows: workerSalaries(2024, 'w1', true) }));
+    const report = mapReport973Result(result, { ownerId: OWNER, year: YEAR });
+    const partB = report.partB!;
+    expect(partB.rows.map(row => row.row)).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(partB.rows.find(row => row.row === 11)?.formColumns).toEqual([
+      'Y_MINUS_4',
+      'Y_MINUS_3',
+      'Y_MINUS_2',
+      'Y_MINUS_1',
+      'AVG',
+    ]);
+    expect(partB.columns.map(column => column.year)).toEqual([2020, 2021, 2022, 2023, 2024, null]);
+    expect(partB.cells).toHaveLength(
+      partB.rows.reduce((total, row) => total + row.formColumns.length, 0),
+    );
+    expect(partB.cells.every(found => found.part === 'B')).toBe(true);
+    expect(partB.eligibility.tests.map(test => test.test)).toEqual([
+      'RD_RATIO',
+      'RD_EMPLOYEES',
+      'VENTURE_CAPITAL',
+      'REVENUE_GROWTH',
+      'HEADCOUNT_GROWTH',
+      'INNOVATION_AUTHORITY_APPROVAL',
+    ]);
+    expect(new Set([partB.id, ...partB.cells.map(found => found.id)]).size).toBe(
+      partB.cells.length + 1,
+    );
+  });
+
+  it('maps no Part B for a company without a technological regime', () => {
+    const report = mapReport973Result(assembleReport973(data()), { ownerId: OWNER, year: YEAR });
+    expect(report.partB).toBeNull();
+  });
+});
+
 describe('assembleReport973', () => {
   it('fills a preferred enterprise in Area A: row 36 at 7.5%, row 38 at the corporate rate', () => {
     const result = assembleReport973(data({ salaryRows: salaries(2024) }));
@@ -471,7 +857,7 @@ describe('assembleReport973', () => {
     expect(result.required).toBe(true);
     expect(result.regimeCodes).toEqual(['PTE']);
     expect(ruleIds(result)).toContain('973.partF.technologyRowsPending');
-    expect(result.form.applicableParts.parts.B).toBe('NOT_YET_COMPUTED');
+    expect(result.form.applicableParts.parts.B).toBe('AVAILABLE');
     expect(result.form.applicableParts.partFRows[35]).toBe('NOT_YET_COMPUTED');
     // the 901א test is a preferred-enterprise question: it is not loaded for a PTE
     expect(cell(result, 'A.f5.direct')?.value).toBe('☐');
@@ -487,9 +873,23 @@ describe('assembleReport973', () => {
     expect(result.form.cells.length).toBeGreaterThan(0);
   });
 
-  it('takes the venture capital year from a cell override of field 4 only', () => {
+  it('takes the venture capital year from the admin business, from that tax year on', () => {
+    const recorded = (vcInvestmentYear: number | null, year = YEAR) =>
+      buildReport973Input(data({ vcInvestmentYear, year })).partA.vcInvestmentYear;
+    expect(recorded(null)).toBeNull();
+    expect(recorded(2019)).toBe(2019);
+    expect(recorded(YEAR)).toBe(YEAR);
+    // the investment was not made yet in an earlier tax year
+    expect(recorded(2019, 2018)).toBeNull();
+    const result = assembleReport973(data({ vcInvestmentYear: 2019 }));
+    expect(cell(result, 'A.f4.status')?.value).toBe('כן');
+    expect(cell(result, 'A.f4.year')).toMatchObject({ value: 2019, source: 'COMPUTED' });
+  });
+
+  it('lets a cell override of field 4 take precedence over the admin business', () => {
     expect(buildReport973Input(data()).partA.vcInvestmentYear).toBeNull();
     const withOverride = data({
+      vcInvestmentYear: 2015,
       profile: profile({ cellOverrides: [{ cellId: 'A.f4.year', value: 2019 }] }),
     });
     expect(buildReport973Input(withOverride).partA.vcInvestmentYear).toBe(2019);

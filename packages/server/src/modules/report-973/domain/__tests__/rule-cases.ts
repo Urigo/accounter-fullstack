@@ -194,6 +194,20 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     pass: () => formIssues({ regimes: [PTE], overrides: {} }),
     fail: () => formIssues({ regimes: [PTE], overrides: { 'B.r10.avg': 5_000_000 } }),
   },
+  // Part B data (stage 2, PR 12)
+  '973.partB.rdEmployeesDerived': {
+    pass: () => partB(),
+    fail: () =>
+      partB({ rdEmployees: 80, rdEmployeesBasis: 'ALL_SALARY_IN_RD', salaryInRd: true }),
+  },
+  '973.partB.rdEmployeesUnstated': {
+    pass: () => partB(),
+    fail: () => partB({ rdEmployees: null, rdEmployeesBasis: 'UNSTATED', salaryInRd: false }),
+  },
+  '973.partB.rdSalaryMismatch': {
+    pass: () => partB({ rdEmployees: 80, salaryInRd: true }),
+    fail: () => partB({ rdEmployees: 20, salaryInRd: false }),
+  },
   '973.partE.valueMissing': {
     pass: () => partE({}),
     fail: () => partE({ 31: { baselineYear1: 10, baselineYear2: null, taxYear: 20 } }),

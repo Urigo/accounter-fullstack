@@ -141,6 +141,30 @@ Note the growth rates use a **fixed base**: footnotes 16/17 divide year N's figu
 if that is later. So the Y-3, Y-2 and Y-1 growth cells are each `value(N) / value(Y-4) − 100%`, and
 Part B needs revenue and headcount only for Y-4..Y.
 
+**Where Part B's figures come from (stage 2):**
+
+- **Revenue and R&D** (rows 10, 11) of Y-4..Y are the profit-and-loss lines of the owner's books
+  (`profitLossByYears`: revenue sort codes 800 / 810, GAAP R&D sort codes 920 to 925, 930, 931). The
+  books cover every year from the year of their first ledger record on; an earlier year is blank,
+  never 0. A covered year with nothing in it is a real 0.
+- **Headcount** (row 13) is the weighted headcount of the salary rows, over the same rows as Part E
+  row 31 (Israeli employees, plus rows with no employees record). A year without salary records is
+  blank.
+- **R&D employees** (row 14). The statute counts the employees "אשר מלוא שכרם שולם ונרשם בדוחות
+  הכספיים שלה כהוצאות מחקר ופיתוח" (whose entire salary was paid and recorded in the financial
+  statements as R&D expenses): s.51כד, definition of "מפעל טכנולוגי מועדף", paragraph (2)(א). The
+  worker's `employees.rnd_employee` flag is the accountant's statement of exactly that; it is a flat
+  flag because row 14 asks for the tax year only. When no worker of the tax year states the flag and
+  the salary expense (the admin context's salary tax category) is booked under an R&D sort code, the
+  books themselves say it: every employee counts (INFO `973.partB.rdEmployeesDerived`). When no
+  worker states it and the salary is not under R&D, the cell is blank (WARNING
+  `973.partB.rdEmployeesUnstated`). `973.partB.rdSalaryMismatch` compares the two statements.
+- **Field 4** is the year in `businesses_admin.vc_investment_year`, for the tax years from that year
+  on (the investment is cumulative and counts from the year it was made); a tax year before it is
+  "לא". The window after the investment is not limited (the form says the activity is unchanged
+  since): to confirm with the accountant.
+- **First year of activity** is the incorporation year (`businesses_admin.registration_date`).
+
 ### Part C (חלק ג) — the benefited intangible asset (18)
 
 Checkboxes, each with a free-text description of the asset / product / product group:
@@ -294,6 +318,9 @@ and the nexus ratio to come) with its calculators.
 | `973.partB.shortAveragePeriod`              | INFO     | B    | The enterprise started within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover only the years from its establishment (section 51כד(1)). The years before it are not missing years.                                                                                                                                     |
 | `973.partB.eligibilityUndetermined`         | WARNING  | B    | Eligibility as a technological enterprise cannot be decided: no way to qualify holds, and some test is unknown because a figure is blank or the Innovation Authority approval is still pending (field 3 "הוגשה בקשה"). The message lists the unknown tests and what would settle them.                                                                                        |
 | `973.partB.overrideNotApplied`              | INFO     | B    | The profile overrides cells of Part B, but Part B was not computed (no Part B figures were given, or the enterprise has no technological regime), so the overrides have no effect.                                                                                                                                                                                            |
+| `973.partB.rdEmployeesDerived`              | INFO     | B    | No worker states whether they are an R&D employee, and the salary expense is booked under an R&D sort code (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14.                                                                                                                                                                                 |
+| `973.partB.rdEmployeesUnstated`             | WARNING  | B    | The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the salary expense is not booked under an R&D sort code (or the books could not be read). The cell is blank until the workers are flagged or it is overridden.                                                                                                             |
+| `973.partB.rdSalaryMismatch`                | WARNING  | B    | The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary expense is not booked under an R&D sort code, or the whole salary expense is under R&D but fewer employees are R&D employees than the headcount.                                                                                                                        |
 | `973.partE.valueMissing`                    | WARNING  | E    | A Part E input is missing (a baseline year or the tax year), so the cells derived from it are blank.                                                                                                                                                                                                                                                                          |
 | `973.partE.partialYear`                     | WARNING  | E    | The salary records behind a Part E year (a baseline year or the tax year) cover only 1 to 11 of its 12 months, and a figure computed from them is used (not a profile input, not superseded by the profile baseline or an override): the figure may be understated. A company that genuinely had no employees for some months keeps the warning until it overrides the cells. |
 | `973.partE.workersExcluded`                 | WARNING  | E    | Salary rows of workers whose kind is not Israeli employee (a consultant, a foreign contractor) were left out of rows 31 and 33 of a year whose books figure is used; or workers with no worker record were counted as Israeli employees. One issue per year slot, with the number of rows and of workers.                                                                     |

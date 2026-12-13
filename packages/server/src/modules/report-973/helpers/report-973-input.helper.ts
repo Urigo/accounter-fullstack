@@ -1,12 +1,22 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { getTimelessDateYear } from '../../../shared/helpers/index.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { withActiveOwnerBooks } from '../../reports/helpers/active-owner-books.helper.js';
-import { loadAnnualTaxData } from '../../reports/helpers/annual-tax-data.helper.js';
+import {
+  loadAnnualTaxData,
+  type AnnualTaxData,
+} from '../../reports/helpers/annual-tax-data.helper.js';
 import {
   loadCompanyIdentity,
   type CompanyIdentity,
 } from '../../reports/helpers/company-identity.helper.js';
+import {
+  isResearchAndDevelopmentSortCode,
+  profitLossByYears,
+} from '../../reports/helpers/profit-and-loss.helper.js';
 import {
   employerCostTotal,
   monthsWithSalaryRecords,
@@ -27,6 +37,7 @@ import {
   buildForm973,
   effectiveArea,
   hasPreferredRegime,
+  hasTechnologyRegime,
   PART_A_CELLS,
   PART_F_ROWS,
   partEBaselineYears,
@@ -35,7 +46,10 @@ import {
   type Form973Input,
   type Form973Issue,
   type Form973Part,
+  type Form973RegimeFamily,
   type Form973Severity,
+  type PartBInput,
+  type PartBYearFigures,
   type PartECoverage,
   type PartEMeasure,
   type PartERow,
@@ -74,6 +88,8 @@ export type Report973SalaryRow = HeadcountRecord &
     employee_id?: string | null;
     employment_type?: string | null;
     controlling_shareholder?: boolean | null;
+    /** `employees.rnd_employee`: the worker's R&D flag; null (or absent) when not stated. */
+    rnd_employee?: boolean | null;
   };
 
 /** The only worker kind rows 31 and 33 count (`employees.employment_type`). */
@@ -101,6 +117,23 @@ function distinctWorkers(rows: readonly Report973SalaryRow[]): number {
   return new Set(rows.map(row => row.employee_id ?? '')).size;
 }
 
+/**
+ * What the books give Part B: the P&L revenue and R&D of each year Y-4 to Y, and where the salary
+ * expense is booked.
+ */
+export interface Report973PartBBooks {
+  /**
+   * By calendar year: the P&L revenue and the GAAP R&D expenses (a positive amount), or `null` for
+   * a year before the first ledger record, which the books do not cover (see `partBBooksOf`).
+   */
+  years: Readonly<Record<number, { revenue: number; rdExpenses: number } | null>>;
+  /**
+   * The sort code of the salary expense tax category of the admin context (where the payroll
+   * ledger posts the gross salary); `null` when it is not set or cannot be read.
+   */
+  salaryExpenseSortCode: number | null;
+}
+
 /** What the books gave: the taxable income of the tax report (workflow step 13), or why not. */
 export type Report973BooksOutcome =
   | {
@@ -109,6 +142,8 @@ export type Report973BooksOutcome =
       taxableIncomeAmount: number;
       /** `taxAmounts.specialTaxableIncome.amount`: the sort code 991 income. */
       specialTaxableIncomeAmount: number;
+      /** The books' figures of Part B; read only for a technological enterprise. */
+      partB?: Report973PartBBooks;
     }
   /**
    * The owner is not the active business, so the tax computation (which reads session settings)
@@ -134,8 +169,13 @@ export interface Report973Data {
   profile: Report973ProfileProto;
   /** The Part E baseline in force: the latest profile baseline up to `year`. */
   effectivePartEBaseline: Report973EffectivePartEBaseline | null;
-  /** The owner's salary records of the two baseline years and the tax year. */
+  /**
+   * The owner's salary records of the two baseline years and the tax year, and, for a technological
+   * enterprise, of Y-4 to Y (Part B).
+   */
   salaryRows: readonly Report973SalaryRow[];
+  /** `businesses_admin.vc_investment_year` (field 4); `null` when none is recorded. */
+  vcInvestmentYear: number | null;
   books: Report973BooksOutcome;
   competitiveness: Report973CompetitivenessOutcome;
 }
@@ -241,15 +281,22 @@ function competitivenessIssues(outcome: Report973CompetitivenessOutcome): Report
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Field 4 (venture capital). The profile has no block for it, so the year is taken from a cell
- * override of `A.f4.year` when one is defined (then the "כן" box follows it), and is otherwise
- * `null` ("לא"). Stage 2 adds a real source (`businesses_admin.vc_investment_year`).
+ * Field 4 (venture capital): the year of the investment recorded on the admin business
+ * (`businesses_admin.vc_investment_year`), for the tax years from that year on: the investment is
+ * cumulative and counts from the year it was made, so a tax year before it is "לא". A cell
+ * override of `A.f4.year` takes precedence when one is defined (then the "כן" box follows it).
+ * `null` is "לא".
  */
-function vcInvestmentYearOf(profile: Report973ProfileProto): number | null {
+function vcInvestmentYearOf(
+  profile: Report973ProfileProto,
+  recordedYear: number | null,
+  taxYear: number,
+): number | null {
   const override = profile.cellOverrides.find(found => found.cellId === PART_A_CELLS.vcYear);
-  return typeof override?.value === 'number' && Number.isFinite(override.value)
-    ? override.value
-    : null;
+  if (typeof override?.value === 'number' && Number.isFinite(override.value)) {
+    return override.value;
+  }
+  return recordedYear !== null && recordedYear <= taxYear ? recordedYear : null;
 }
 
 /**
@@ -383,12 +430,93 @@ function partECoverage(
   };
 }
 
+/** The calendar years of Part B: Y-4 to Y, oldest first. */
+function partBYears(year: number): number[] {
+  return [year - 4, year - 3, year - 2, year - 1, year];
+}
+
+/**
+ * Part B (technological enterprises only; `null` for any other company):
+ *
+ * - **Revenue and R&D** (rows 10 and 11) of Y-4 to Y are the P&L's, from the books
+ *   (`Report973PartBBooks`). A year the ledger has no record in, or any year when the books were
+ *   not read, is `null`: blank cells and a missing-year warning, never 0.
+ * - **Headcount** (row 13) of Y-4 to Y is the weighted headcount (`weightedHeadcount`) of the same
+ *   salary rows as Part E row 31: Israeli employees, plus rows with no employees record. A year
+ *   without salary records is `null`.
+ * - **R&D employees** (row 14) of the tax year are the weighted headcount of the Israeli-employee
+ *   rows of the workers whose `rnd_employee` flag is true. When no worker of the year states the
+ *   flag at all, and the salary expense is booked under an R&D sort code, every employee counts as
+ *   an R&D employee (basis `ALL_SALARY_IN_RD`); otherwise the figure cannot be told (`null`, basis
+ *   `UNSTATED`). A worker who has not stated the flag next to others who have counts as not R&D.
+ *   Without salary records for the tax year there is no headcount to take a share of, so the cell
+ *   is blank and Part B reports the missing year.
+ * - **Salary in R&D**: whether the salary expense is booked under an R&D sort code (920 to 925, 930,
+ *   931); `null` when the books could not say.
+ * - **First year of activity**: the incorporation year of the company identity, `null` when it is
+ *   not set. (The first ledger year would be a worse guess: books often start after the company.)
+ */
+export function buildPartBInput(
+  data: Report973Data,
+  regimes: readonly Form973RegimeFamily[],
+): Form973Input['partB'] {
+  if (!hasTechnologyRegime(regimes)) {
+    return null;
+  }
+  const { year } = data;
+  const rows = data.salaryRows.filter(isIsraeliEmployeeRow);
+  const books = data.books.status === 'LOADED' ? data.books.partB : undefined;
+
+  const years: Record<number, PartBYearFigures> = {};
+  for (const partBYear of partBYears(year)) {
+    const figures = books?.years[partBYear] ?? null;
+    years[partBYear] = {
+      revenue: figures?.revenue ?? null,
+      rdExpenses: figures?.rdExpenses ?? null,
+      headcount: weightedHeadcount(rows, partBYear),
+    };
+  }
+
+  const salaryInRd =
+    books?.salaryExpenseSortCode == null
+      ? null
+      : isResearchAndDevelopmentSortCode(books.salaryExpenseSortCode);
+  let rdEmployees: number | null = null;
+  let rdEmployeesBasis: PartBInput['rdEmployeesBasis'];
+  const headcount = years[year]?.headcount ?? null;
+  if (headcount !== null) {
+    const yearRows = rows.filter(row => salaryMonthYear(row.month) === year);
+    if (yearRows.some(row => row.rnd_employee === true || row.rnd_employee === false)) {
+      const flagged = yearRows.filter(row => row.rnd_employee === true);
+      rdEmployees = flagged.length === 0 ? 0 : weightedHeadcount(flagged, year);
+      rdEmployeesBasis = 'FLAGGED';
+    } else if (salaryInRd === true) {
+      rdEmployees = headcount;
+      rdEmployeesBasis = 'ALL_SALARY_IN_RD';
+    } else {
+      rdEmployeesBasis = 'UNSTATED';
+    }
+  }
+
+  return {
+    years,
+    rdEmployees,
+    ...(rdEmployeesBasis === undefined ? {} : { rdEmployeesBasis }),
+    salaryInRd,
+    firstActivityYear:
+      data.identity.incorporationDate === undefined
+        ? null
+        : getTimelessDateYear(data.identity.incorporationDate),
+  };
+}
+
 /**
  * Maps the loaded data onto the domain input of `buildForm973`.
  *
  * - **Regimes and area** (fields 2, 3, 6; Part E baseline years): from `taxIncentivesForYear`.
  * - **Part A identity**: `loadCompanyIdentity` (the same company details as 1214 and 901א).
  * - **Field 4** (venture capital): see `vcInvestmentYearOf`.
+ * - **Part B** (technological enterprises only): see `buildPartBInput`.
  * - **Field 5**: the 901א result and the profile's answers are passed as they are; the domain
  *   applies the precedence and raises the issues. Field 6's group revenue and field 7 are the
  *   profile's.
@@ -413,6 +541,7 @@ export function buildReport973Input(data: Report973Data): Form973Input {
     taxYear: year,
     regimes,
     area: { area: incentives.developmentArea, areaAShare: incentives.areaAShare },
+    partB: buildPartBInput(data, regimes),
     partA: {
       identity: {
         companyName: identity.companyName ?? null,
@@ -425,7 +554,7 @@ export function buildReport973Input(data: Report973Data): Form973Input {
         status: incentives.approval?.status ?? null,
         authority: incentives.approval?.authority ?? null,
       },
-      vcInvestmentYear: vcInvestmentYearOf(profile),
+      vcInvestmentYear: vcInvestmentYearOf(profile, data.vcInvestmentYear, year),
       competitive: {
         direct901a: data.competitiveness.status === 'LOADED' ? data.competitiveness.met : null,
         directOverride: profile.competitiveEnterprise.directOverride ?? null,
@@ -514,6 +643,62 @@ export function assembleReport973(data: Report973Data): Report973Result {
 // Loading
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The books' figures of Part B from the loaded annual data: revenue and GAAP R&D (positive) of
+ * Y-4 to Y by `profitLossByYears`, and the sort code of the salary expense category.
+ *
+ * - The annual data already holds the P&L of Y-2 to Y (the tax computation needs them); the two
+ *   older years are computed here from the same ledger, which is read from the start of the books
+ *   whatever the year, so reaching back to Y-4 costs no extra query.
+ * - **Coverage**: the books cover every year from the year of their first ledger record on. A
+ *   year before that is `null`: the books say nothing about it, and `profitLossByYears` would
+ *   give it zero amounts. Whether the year has P&L records does not matter: a covered year that
+ *   holds only balance-sheet records, or none at all, has revenue 0 and R&D 0. No ledger records
+ *   at all covers no year.
+ */
+export function partBBooksOf(
+  data: Pick<
+    AnnualTaxData,
+    'ledgerRecords' | 'ledgerByYear' | 'financialEntitiesById' | 'profitLossByYear'
+  >,
+  year: number,
+  salaryExpensesTaxCategoryId: string | null,
+): Report973PartBBooks {
+  const recordYears = [...data.ledgerByYear]
+    .filter(([, records]) => records.length > 0)
+    .map(([recordYear]) => recordYear);
+  const firstBooksYear = recordYears.length === 0 ? null : Math.min(...recordYears);
+  const covered = partBYears(year).filter(
+    found => firstBooksYear !== null && found >= firstBooksYear,
+  );
+  const computed = profitLossByYears(
+    data.ledgerRecords,
+    data.financialEntitiesById,
+    covered.filter(found => !data.profitLossByYear.has(found)),
+  );
+  const years: Record<number, { revenue: number; rdExpenses: number } | null> = {};
+  for (const found of partBYears(year)) {
+    const amounts = covered.includes(found)
+      ? (data.profitLossByYear.get(found) ?? computed.get(found)?.amounts)
+      : undefined;
+    years[found] =
+      amounts === undefined
+        ? null
+        : {
+            revenue: amounts.revenue.amount,
+            // the P&L books expenses as negative amounts; `0 -` also turns -0 into 0
+            rdExpenses: 0 - amounts.researchAndDevelopmentExpenses.amount,
+          };
+  }
+  return {
+    years,
+    salaryExpenseSortCode:
+      salaryExpensesTaxCategoryId === null
+        ? null
+        : (data.financialEntitiesById.get(salaryExpensesTaxCategoryId)?.sort_code ?? null),
+  };
+}
+
 /** Text for an issue: only a `GraphQLError`-like message is meant for users. */
 function failureReason(error: unknown, fallback: string): string {
   return error instanceof GraphQLError ? error.message : fallback;
@@ -544,9 +729,20 @@ export async function loadReport973Data(
     .getRegimesByOwnerIdLoader.load(ownerId)
     .then(rows => taxIncentivesForYear(rows.map(mapTaxIncentiveRegimeRow), year));
 
-  const salariesPromise = incentivesPromise.then(async ({ firstBenefitYear }) => {
-    const years =
-      firstBenefitYear === null ? [year] : [...partEBaselineYears(firstBenefitYear), year];
+  const isTechnology = (incentives: TaxIncentivesDerivation) =>
+    hasTechnologyRegime(regimeFamilies(incentives.activeRegimes.map(regime => regime.regime)));
+
+  // Part E reads the baseline years and the tax year; Part B (technological enterprises) reads
+  // Y-4 to Y
+  const salariesPromise = incentivesPromise.then(async incentives => {
+    const { firstBenefitYear } = incentives;
+    const years = [
+      ...new Set([
+        ...(firstBenefitYear === null ? [] : partEBaselineYears(firstBenefitYear)),
+        year,
+        ...(isTechnology(incentives) ? partBYears(year) : []),
+      ]),
+    ];
     const rows = await injector
       .get(SalariesProvider)
       .getSalaryRecordsByEmployerAndYears(ownerId, years);
@@ -577,14 +773,20 @@ export async function loadReport973Data(
     () => loadAnnualTaxData(injector, ownerId, year),
     // the owner check already ran: its own failures (FORBIDDEN included) propagate
     { noActiveBusiness: 'THROW', loadFailure: 'CAPTURE' },
-  ).then((outcome): Report973BooksOutcome => {
+  ).then(async (outcome): Promise<Report973BooksOutcome> => {
     switch (outcome.status) {
       case 'LOADED': {
         const { taxableIncomeAmount, specialTaxableIncome } = outcome.data.taxAmounts;
+        const partB = await incentivesPromise.then(async incentives =>
+          isTechnology(incentives)
+            ? loadPartBBooks(injector, ownerId, year, outcome.data)
+            : undefined,
+        );
         return {
           status: 'LOADED',
           taxableIncomeAmount,
           specialTaxableIncomeAmount: specialTaxableIncome.amount,
+          ...(partB === undefined ? {} : { partB }),
         };
       }
       case 'SKIPPED':
@@ -606,6 +808,7 @@ export async function loadReport973Data(
     salaryRows,
     books,
     competitiveness,
+    vcInvestmentYear,
   ] = await Promise.all([
     incentivesPromise,
     loadCompanyIdentity(injector, ownerId, year),
@@ -614,6 +817,10 @@ export async function loadReport973Data(
     salariesPromise,
     booksPromise,
     competitivenessPromise,
+    injector
+      .get(AdminBusinessesProvider)
+      .getAdminBusinessByIdLoader.load(ownerId)
+      .then(admin => admin?.vc_investment_year ?? null),
   ]);
 
   return {
@@ -623,7 +830,32 @@ export async function loadReport973Data(
     profile: mapReport973ProfileRow(profileRow, ownerId, year),
     effectivePartEBaseline,
     salaryRows,
+    vcInvestmentYear,
     books,
     competitiveness,
   };
+}
+
+/**
+ * Part B's books figures of the owner, from the annual data already loaded. The salary expense
+ * category comes from the owner's own admin context (never the session's). A failure to read it is
+ * logged and leaves the sort code unknown: the R&D employees are then not derived from it, and
+ * Part B says so.
+ */
+async function loadPartBBooks(
+  injector: Injector,
+  ownerId: string,
+  year: number,
+  data: AnnualTaxData,
+): Promise<Report973PartBBooks> {
+  let salaryExpensesTaxCategoryId: string | null = null;
+  try {
+    const context = await injector
+      .get(AdminContextProvider)
+      .adminContextByOwnerIdLoader.load(ownerId);
+    salaryExpensesTaxCategoryId = context?.salaries.salaryExpensesTaxCategoryId ?? null;
+  } catch (error) {
+    console.error(`The salary expense category for the form 973 of ${year} failed:`, error);
+  }
+  return partBBooksOf(data, year, salaryExpensesTaxCategoryId);
 }

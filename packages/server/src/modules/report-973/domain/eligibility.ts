@@ -58,6 +58,16 @@ export type EligibilityTestId =
   | 'HEADCOUNT_GROWTH'
   | 'INNOVATION_AUTHORITY_APPROVAL';
 
+/** Every test, in the order of {@link EligibilityTestId}. */
+export const ELIGIBILITY_TEST_IDS: readonly EligibilityTestId[] = [
+  'RD_RATIO',
+  'RD_EMPLOYEES',
+  'VENTURE_CAPITAL',
+  'REVENUE_GROWTH',
+  'HEADCOUNT_GROWTH',
+  'INNOVATION_AUTHORITY_APPROVAL',
+];
+
 /** The four alternatives, which, with the R&D test, make one way to be eligible. */
 export const ELIGIBILITY_ALTERNATIVES: readonly EligibilityTestId[] = [
   'RD_EMPLOYEES',

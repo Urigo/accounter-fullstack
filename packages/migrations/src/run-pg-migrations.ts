@@ -265,6 +265,7 @@ import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2
 import migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973 from './actions/2026-12-18T10-00-00.tax-incentive-regimes-form-973.js';
 import migration_2026_12_18T11_00_00_report_973_profiles from './actions/2026-12-18T11-00-00.report-973-profiles.js';
 import migration_2026_12_18T12_00_00_security_prices from './actions/2026-12-18T12-00-00.security-prices.js';
+import migration_2026_12_18T14_00_00_form_973_part_b_inputs from './actions/2026-12-18T14-00-00.form-973-part-b-inputs.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -534,6 +535,7 @@ export const MIGRATIONS = [
   migration_2026_12_18T12_00_00_security_prices,
   migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973,
   migration_2026_12_18T11_00_00_report_973_profiles,
+  migration_2026_12_18T14_00_00_form_973_part_b_inputs,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

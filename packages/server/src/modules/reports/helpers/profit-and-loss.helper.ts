@@ -66,6 +66,19 @@ export function isRevenueSortCode(sortCode: number | null | undefined): boolean 
   return sortCode != null && REVENUE_SORT_CODES.includes(sortCode);
 }
 
+/**
+ * Sort codes of the "Research and development" line of the Profit & Loss report (GAAP R&D
+ * expenses). Anything that needs to tell whether an expense is R&D (form 973 Part B) reads this, so
+ * it cannot drift from the P&L.
+ */
+export const RESEARCH_AND_DEVELOPMENT_SORT_CODES: readonly number[] = [
+  920, 921, 922, 923, 924, 925, 930, 931,
+];
+
+export function isResearchAndDevelopmentSortCode(sortCode: number | null | undefined): boolean {
+  return sortCode != null && RESEARCH_AND_DEVELOPMENT_SORT_CODES.includes(sortCode);
+}
+
 export function getProfitLossReportAmounts(decoratedLedgerRecords: DecoratedLedgerRecord[]) {
   const revenueFilter: FilteringOptions = {
     rule: (_, sortCode) => isRevenueSortCode(sortCode),
@@ -74,7 +87,7 @@ export function getProfitLossReportAmounts(decoratedLedgerRecords: DecoratedLedg
     rule: (_, sortCode) => [910, 911, 912, 915].includes(sortCode),
   };
   const researchAndDevelopmentExpensesFilter: FilteringOptions = {
-    rule: (_, sortCode) => [920, 921, 922, 923, 924, 925, 930, 931].includes(sortCode),
+    rule: (_, sortCode) => isResearchAndDevelopmentSortCode(sortCode),
   };
   const marketingExpensesFilter: FilteringOptions = {
     rule: (_, sortCode) => [935, 936].includes(sortCode),

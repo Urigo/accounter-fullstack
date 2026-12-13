@@ -30,6 +30,8 @@ export const adminBusinessUpdateSchema = z
     taxAssessingOffice: z.string().trim().optional(),
     taxRepresentativeName: z.string().trim().optional(),
     taxRepresentativeLicense: z.string().trim().optional(),
+    // undefined keeps the stored year, null clears it
+    vcInvestmentYear: z.number().int().min(1900).max(2100).nullable().optional(),
   })
   .strict();
 

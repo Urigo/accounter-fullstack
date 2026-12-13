@@ -2,14 +2,22 @@ import type {
   Report973Part as GqlPart,
   Report973,
   Report973Cell,
+  Report973PartBColumn,
   Report973PartFColumn,
   Report973PartStatus,
   Report973RegimeCode,
 } from '../../../__generated__/types.js';
 import {
+  ELIGIBILITY_TEST_IDS,
   FORM_973_PARTS,
   FORM_LAYOUTS,
   PART_A_CELLS,
+  PART_B_COLUMN_LABELS,
+  PART_B_COLUMNS,
+  PART_B_FORM_COLUMNS,
+  PART_B_ROW_LABELS,
+  PART_B_ROWS,
+  PART_B_YEAR_OFFSETS,
   PART_E_ROW_LABELS,
   PART_E_ROWS,
   PART_F_ALLOWED_COLUMNS,
@@ -22,6 +30,7 @@ import {
   type Form973Cell,
   type Form973LayoutVersion,
   type Form973Part,
+  type PartBColumn,
   type PartFColumn,
 } from '../domain/index.js';
 import type { Report973Result } from './report-973-input.helper.js';
@@ -108,6 +117,61 @@ function withBlankPartFCells(cells: readonly Form973Cell[], hasLayout: boolean):
   return result;
 }
 
+/** The GraphQL enum value of a Part B column: `yMinus4` is `Y_MINUS_4`. */
+const GQL_PART_B_COLUMNS: Readonly<Record<PartBColumn, Report973PartBColumn>> = {
+  yMinus4: 'Y_MINUS_4',
+  yMinus3: 'Y_MINUS_3',
+  yMinus2: 'Y_MINUS_2',
+  yMinus1: 'Y_MINUS_1',
+  year: 'YEAR',
+  avg: 'AVG',
+};
+
+/**
+ * Part B for the GraphQL report: the domain builds every open cell of the grid (blank or not), so
+ * the cells go out as they are. The grid itself (the headings, and the columns each row leaves
+ * open) comes from the layout, like Part F's `formColumns`: a client crosses out a cell of a row
+ * that is not in its `formColumns`. `null` when Part B was not computed.
+ */
+function mapPartB(
+  reportId: string,
+  form: Report973Result['form'],
+  cells: (list: readonly Form973Cell[]) => Report973Cell[],
+): Report973Parent['partB'] {
+  if (form.partB === null) {
+    return null;
+  }
+  const id = `${reportId}:part-b`;
+  const { eligibility } = form.partB;
+  return {
+    id,
+    columns: PART_B_COLUMNS.map(column => ({
+      id: `${id}:column:${column}`,
+      column: GQL_PART_B_COLUMNS[column],
+      label: PART_B_COLUMN_LABELS[column],
+      year: column === 'avg' ? null : form.taxYear + PART_B_YEAR_OFFSETS[column],
+    })),
+    rows: PART_B_ROWS.map(row => ({
+      id: `${id}:row:${row}`,
+      row,
+      label: PART_B_ROW_LABELS[row],
+      formColumns: PART_B_FORM_COLUMNS[row].map(column => GQL_PART_B_COLUMNS[column]),
+    })),
+    cells: cells(form.parts.B),
+    eligibility: {
+      id: `${id}:eligibility`,
+      status: eligibility.status,
+      eligibleBy: eligibility.eligibleBy,
+      tests: ELIGIBILITY_TEST_IDS.map(test => ({
+        id: `${id}:test:${test}`,
+        test,
+        status: eligibility.tests[test].status,
+        detail: eligibility.tests[test].detail,
+      })),
+    },
+  };
+}
+
 /** The GraphQL enum value of a Part F column: `c7_5` is `C7_5`. */
 function toGqlColumn(column: PartFColumn): Report973PartFColumn {
   return column.toUpperCase() as Report973PartFColumn;
@@ -177,6 +241,7 @@ export function mapReport973Result(
       incorporationDate: valueOf(PART_A_CELLS.incorporationDate),
     },
     partA: cells(form.parts.A),
+    partB: mapPartB(id, form, cells),
     partE: {
       id: `${id}:part-e`,
       effectiveBaselineSourceYear: result.effectiveBaselineSourceYear,

@@ -954,3 +954,97 @@ describe('the figures behind the cells', () => {
     expect(result.values![16]).toMatchObject({ yMinus3: 0, yMinus1: 40 });
   });
 });
+
+describe('the source of the R&D employees (row 14)', () => {
+  it('says nothing when the loader states no source', () => {
+    const result = build();
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesDerived');
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesUnstated');
+    expect(ruleIds(result)).not.toContain('973.partB.rdSalaryMismatch');
+  });
+
+  it('informs when every employee is counted as R&D because the salary is booked to R&D', () => {
+    const result = build({
+      rdEmployees: 80,
+      rdEmployeesBasis: 'ALL_SALARY_IN_RD',
+      salaryInRd: true,
+    });
+    expect(issuesOf(result, '973.partB.rdEmployeesDerived')).toMatchObject([
+      { severity: 'INFO', path: 'B.r14.year' },
+    ]);
+    expect(valueOf(result, 'B.r14.year')).toBe(80);
+    expect(ruleIds(result)).not.toContain('973.partB.rdSalaryMismatch');
+  });
+
+  it('does not inform when an override replaced the derived figure', () => {
+    const result = build({
+      rdEmployees: 80,
+      rdEmployeesBasis: 'ALL_SALARY_IN_RD',
+      salaryInRd: true,
+      overrides: { 'B.r14.year': 30 },
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesDerived');
+  });
+
+  it('warns once, with its own rule, when the R&D employees are unstated', () => {
+    const result = build({ rdEmployees: null, rdEmployeesBasis: 'UNSTATED', salaryInRd: false });
+    expect(valueOf(result, 'B.r14.year')).toBeNull();
+    expect(issuesOf(result, '973.partB.rdEmployeesUnstated')).toMatchObject([
+      { severity: 'WARNING', path: 'B.r14.year' },
+    ]);
+    // the generic missing-year warning does not repeat it
+    expect(issuesOf(result, '973.partB.missingYear')).toEqual([]);
+  });
+
+  it('is quiet about unstated R&D employees when an override fills the cell', () => {
+    const result = build({
+      rdEmployees: null,
+      rdEmployeesBasis: 'UNSTATED',
+      salaryInRd: false,
+      overrides: { 'B.r14.year': 10 },
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesUnstated');
+  });
+});
+
+describe('R&D employees against the salary expense', () => {
+  it('warns when there are R&D employees but the salary is not booked to R&D', () => {
+    const result = build({ rdEmployees: 20, salaryInRd: false });
+    expect(issuesOf(result, '973.partB.rdSalaryMismatch')).toMatchObject([
+      { severity: 'WARNING', path: 'B.r14.year' },
+    ]);
+  });
+
+  it('accepts no R&D employees when the salary is not booked to R&D', () => {
+    expect(ruleIds(build({ rdEmployees: 0, salaryInRd: false }))).not.toContain(
+      '973.partB.rdSalaryMismatch',
+    );
+  });
+
+  it('warns when the whole salary is booked to R&D but fewer employees are R&D employees', () => {
+    const result = build({ rdEmployees: 20, salaryInRd: true });
+    expect(issuesOf(result, '973.partB.rdSalaryMismatch')).toHaveLength(1);
+  });
+
+  it('accepts all employees as R&D when the whole salary is booked to R&D', () => {
+    expect(ruleIds(build({ rdEmployees: 80, salaryInRd: true }))).not.toContain(
+      '973.partB.rdSalaryMismatch',
+    );
+  });
+
+  it('does not check when the books could not say, or the headcount is blank', () => {
+    expect(ruleIds(build({ salaryInRd: null }))).not.toContain('973.partB.rdSalaryMismatch');
+    expect(ruleIds(build({ rdEmployees: null, salaryInRd: false }))).not.toContain(
+      '973.partB.rdSalaryMismatch',
+    );
+  });
+
+  it('judges the final figure: an override that fixes the count clears the warning', () => {
+    const result = build({
+      rdEmployees: 20,
+      salaryInRd: true,
+      overrides: { 'B.r14.year': 80 },
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdSalaryMismatch');
+  });
+});

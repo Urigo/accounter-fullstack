@@ -150,7 +150,7 @@ about the company_ go in settings.
 | Group revenue (NIS bn), group employees and salaries, Part E baseline figures for years before the books | `report_973_profiles`                                                                                                                           | yes                | 1     |
 | VC investment ≥ NIS 8M                                                                                   | `businesses_admin.vc_investment_year`                                                                                                           | no                 | 2     |
 | Benefited intangible assets                                                                              | `benefited_intangible_assets` in `tax-incentives`, with an `opening_cumulative_rd` balance and its `as_of_year`                                 | lifetime           | 2     |
-| R&D employee                                                                                             | `employees.department`                                                                                                                          | effectively        | 2     |
+| R&D employee                                                                                             | `employees.rnd_employee` (flat flag: row 14 needs the tax year only)                                                                            | no                 | 2     |
 | Related party                                                                                            | `businesses.related_party_relation`; residency from `businesses.country`                                                                        | no                 | 2     |
 | Default R&D role of a counterparty                                                                       | nullable column on `businesses`                                                                                                                 | no                 | 2     |
 | Part F attribution inputs, signer, cell overrides, R&D classification overrides                          | `report_973_profiles`                                                                                                                           | yes                | 1–2   |
@@ -168,7 +168,7 @@ year and an asset table editor.
 
 | Part            | Stage | Source                                                                                                                                                      | Notes                                                                                                                                                                                                   |
 | --------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A               | 1     | `loadCompanyIdentity`; `taxIncentivesForYear` (fields 2, 3, 6; `required`); 901א competitiveness (field 5); profile                                         | Field 4 is "לא" until stage 2. Field 7 is "לא" for years ≥ 2022.                                                                                                                                        |
+| A               | 1     | `loadCompanyIdentity`; `taxIncentivesForYear` (fields 2, 3, 6; `required`); 901א competitiveness (field 5); profile                                         | Field 4 comes from `businesses_admin.vc_investment_year` (stage 2). Field 7 is "לא" for years ≥ 2022.                                                                                                   |
 | E               | 1     | Israel side: salaries with `employer = owner`, through the employer-cost and headcount helper. Group side and baseline for years before the books: profile. | The baseline is the 2 years before `firstBenefitYear`.                                                                                                                                                  |
 | F (rows 36, 38) | 1     | `taxAmounts` and `statutoryTaxRateOf`                                                                                                                       | The default for a PFE follows how the books already split the income: row 36 = `taxableIncomeAmount` in the regime's rate column, row 38 = 991 income at the regular rate. Each cell can be overridden. |
 | B               | 2     | `profitLossByYears` (`REVENUE_SORT_CODES`; GAAP R&D 920–925 / 930 / 931) for Y-4..Y; salaries headcount                                                     | R&D actually incurred, never the section 20A figures. Years before the books come from overrides.                                                                                                       |
@@ -268,8 +268,8 @@ and below), and on `main` once the stack is merged.
      `id`. Part E rows and Part F column totals are also returned as figures. Every type has an
      `id`, so the `strict-id-in-types` rule needs no exception.
    - Field 4 (venture capital): the profile has no block for it, so the domain is told "none" and
-     the cells `A.f4.status` / `A.f4.year` can only be set with cell overrides. Stage 2 adds the
-     source (`businesses_admin.vc_investment_year`).
+     the cells `A.f4.status` / `A.f4.year` can only be set with cell overrides. Stage 2 (PR 12) adds
+     the source (`businesses_admin.vc_investment_year`); a cell override still takes precedence.
 9. Client: report page, profile editor, print view, and extraction of the shared print kit from
    901א.
 10. Route, sidebar, and turning on the `FORM_973` audit link.
@@ -277,7 +277,7 @@ and below), and on `main` once the stack is merged.
 **Stage 2 (Technological Enterprise):** the build specification is [stage-2.md](stage-2.md).
 
 11. `profitLossByYears`; domain Part B and eligibility.
-12. `businesses_admin.vc_investment_year` and `employees.department`; Part B in the query.
+12. `businesses_admin.vc_investment_year` and `employees.rnd_employee`; Part B in the query.
 13. `benefited_intangible_assets` in `tax-incentives` (table, GraphQL, editor); Part C.
 14. R&D classification extraction (behaviour preserved); `businesses.related_party_relation` and R&D
     role; Part D for one asset; nexus.

@@ -46,6 +46,7 @@ import { WorkerActions } from './worker-actions.js';
       address
       israelResident
       controllingShareholder
+      rndEmployee
       startDate
       endDate
       active

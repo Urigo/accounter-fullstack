@@ -108,6 +108,7 @@ const updateWorker = sql<IUpdateWorkerQuery>`
     address = coalesce($address, address),
     israel_resident = coalesce($israelResident, israel_resident),
     controlling_shareholder = coalesce($controllingShareholder, controlling_shareholder),
+    rnd_employee = coalesce($rndEmployee, rnd_employee),
     start_work_date = coalesce($startDate, start_work_date),
     end_work_date = coalesce($endDate, end_work_date),
     provider = coalesce($provider, provider),

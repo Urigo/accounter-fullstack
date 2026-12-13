@@ -183,6 +183,28 @@ export const RULES = [
     description:
       'The enterprise meets the technological enterprise definition: by the Innovation Authority approval (field 3), or by the R&D test with the alternatives that hold.',
   },
+  // Part B data (stage 2, PR 12): where row 14 comes from, and whether it fits the salary books.
+  {
+    id: '973.partB.rdEmployeesDerived',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'No worker states whether they are an R&D employee, and the salary expense is booked under an R&D sort code (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14.',
+  },
+  {
+    id: '973.partB.rdEmployeesUnstated',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the salary expense is not booked under an R&D sort code (or the books could not be read). The cell is blank until the workers are flagged or it is overridden.',
+  },
+  {
+    id: '973.partB.rdSalaryMismatch',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary expense is not booked under an R&D sort code, or the whole salary expense is under R&D but fewer employees are R&D employees than the headcount.',
+  },
   {
     id: '973.partB.shortAveragePeriod',
     severity: 'INFO',
