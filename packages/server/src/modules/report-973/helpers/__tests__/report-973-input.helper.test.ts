@@ -159,6 +159,9 @@ describe('buildReport973Input', () => {
       taxableIncomeAmount: null,
       specialTaxableIncomeAmount: null,
       statutoryRates: { areaA: null, other: null },
+      technologyRates: { areaA: null, other: null },
+      productionAttribution: null,
+      marketingAttribution: null,
     });
   });
 
@@ -1251,7 +1254,7 @@ describe('assembleReport973', () => {
     expect(result.reconciliation?.withinTolerance).toBe(true);
   });
 
-  it('computes a technological enterprise as far as stage 1 goes', () => {
+  it('computes a technological enterprise: no nexus ratio without Part D, so no row 35', () => {
     const result = assembleReport973(
       data({
         regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
@@ -1260,9 +1263,10 @@ describe('assembleReport973', () => {
     );
     expect(result.required).toBe(true);
     expect(result.regimeCodes).toEqual(['PTE']);
-    expect(ruleIds(result)).toContain('973.partF.technologyRowsPending');
+    expect(ruleIds(result)).toContain('973.partF.noNexusRatio');
+    expect(cell(result, 'F.r35.c7_5')?.value ?? null).toBeNull();
     expect(result.form.applicableParts.parts.B).toBe('AVAILABLE');
-    expect(result.form.applicableParts.partFRows[35]).toBe('NOT_YET_COMPUTED');
+    expect(result.form.applicableParts.partFRows[35]).toBe('AVAILABLE');
     // the 901א test is a preferred-enterprise question: it is not loaded for a PTE
     expect(cell(result, 'A.f5.direct')?.value).toBe('☐');
   });
@@ -1312,6 +1316,146 @@ describe('assembleReport973', () => {
     expect(
       result.issues.find(found => found.ruleId === '973.assets.unavailable'),
     ).toMatchObject({ severity: 'WARNING', part: 'C' });
+  });
+
+  describe('Part F technological default', () => {
+    const asset = {
+      id: 'asset-1',
+      kind: 'SOFTWARE' as const,
+      description: 'Example platform',
+      developmentStartDate: '2022-01-01',
+      fromYear: 2022,
+      toYear: null,
+      productGroup: null,
+      openingQualifyingRd: 0,
+      openingTotalRd: 0,
+      openingAsOfYear: null,
+    };
+    // 2 of 5 R&D shekels qualify: ratio = min(1, 1.3 × 400 / 1000) = 52%
+    const line = (amount: number, counterpartyId: string | null) => ({
+      chargeId: `charge-${amount}`,
+      taxCategoryId: 'tc-dev',
+      taxCategoryName: 'Development',
+      sortCode: 920,
+      counterpartyId,
+      date: '2023-05-01',
+      amount,
+    });
+    const loaded = {
+      status: 'LOADED' as const,
+      lines: [line(400, null), line(600, 'related-abroad')],
+      counterparties: [
+        {
+          id: 'related-abroad',
+          name: 'Example Parent Inc',
+          country: 'USA',
+          relation: 'PARENT' as const,
+          rndRole: null,
+        },
+      ],
+      gaapRndByYear: { 2022: 0, 2023: 1000, 2024: 0 },
+      foreignDevelopmentTaxCategoryId: null,
+    } satisfies Report973Data['partD'];
+    const technologyData = (over: DataOverrides = {}) =>
+      data({
+        regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
+        competitiveness: { status: 'NOT_NEEDED' },
+        assets: [asset],
+        partD: loaded,
+        ...over,
+      });
+
+    it('passes the technological rates and this year profile attributions to the domain', () => {
+      const plain = buildReport973Input(
+        technologyData({
+          profile: profile({
+            partFInputs: { productionAttribution: 200_000, marketingAttribution: 50_000 },
+          }),
+        }),
+      );
+      expect(plain.partF).toMatchObject({
+        technologyRates: { areaA: 7.5, other: 12 },
+        productionAttribution: 200_000,
+        marketingAttribution: 50_000,
+      });
+      const special = buildReport973Input(
+        technologyData({
+          regimes: [
+            regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' }),
+            regime({ id: 'regime-2', regime: 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE' }),
+          ],
+        }),
+      );
+      expect(special.partF.technologyRates).toEqual({ areaA: 6, other: 6 });
+      expect(special.partF).toMatchObject({ productionAttribution: null, marketingAttribution: null });
+    });
+
+    it('places row 35 by the nexus ratio of Part D, and the rest in row 38', () => {
+      const result = assembleReport973(technologyData());
+      // taxable income 1,000,000 × the ratio of Part D
+      const ratio = result.form.partD?.nexusRatio ?? Number.NaN;
+      expect(ratio).toBeCloseTo(0.52, 6);
+      expect(cell(result, 'F.r35.c7_5')?.value).toBe(Math.round(1_000_000 * ratio));
+      expect(cell(result, 'F.r38.corp')?.value).toBe(
+        1_000_000 - Math.round(1_000_000 * ratio) + 50_000,
+      );
+      expect(ruleIds(result)).toContain('973.partF.technologyDefaultPlaced');
+      expect(ruleIds(result)).not.toContain('973.partF.noNexusRatio');
+      expect(result.reconciliation).toMatchObject({ skipped: false, withinTolerance: true });
+    });
+
+    it('subtracts the production and marketing attributions before the ratio', () => {
+      const result = assembleReport973(
+        technologyData({
+          profile: profile({
+            partFInputs: { productionAttribution: 200_000, marketingAttribution: 50_000 },
+          }),
+        }),
+      );
+      expect(cell(result, 'F.r36.corp')?.value).toBe(200_000);
+      expect(cell(result, 'F.r37.corp')?.value).toBe(50_000);
+      expect(cell(result, 'F.r35.c7_5')?.value).toBe(Math.round(750_000 * 0.52));
+      expect(result.form.partF?.grandTotal).toBe(1_050_000);
+      expect(result.reconciliation).toMatchObject({ skipped: false, withinTolerance: true });
+    });
+
+    it('follows an override of the Part D ratio (row 27)', () => {
+      const result = assembleReport973(
+        technologyData({
+          profile: profile({ cellOverrides: [{ cellId: 'D.r27.total', value: 80 }] }),
+        }),
+      );
+      expect(cell(result, 'F.r35.c7_5')?.value).toBe(800_000);
+      expect(cell(result, 'F.r38.corp')?.value).toBe(250_000);
+      expect(result.reconciliation).toMatchObject({ skipped: false, withinTolerance: true });
+    });
+
+    it('has no row 35 without a nexus ratio, keeps P and warns, skipping the reconciliation', () => {
+      const result = assembleReport973(
+        technologyData({
+          partD: { status: 'NOT_NEEDED' },
+          profile: profile({ partFInputs: { productionAttribution: 200_000 } }),
+        }),
+      );
+      expect(cell(result, 'F.r35.c7_5')?.value ?? null).toBeNull();
+      expect(cell(result, 'F.r36.corp')?.value).toBe(200_000);
+      expect(cell(result, 'F.r38.corp')?.value).toBe(50_000);
+      expect(ruleIds(result)).toEqual(
+        expect.arrayContaining(['973.partF.noNexusRatio', '973.partF.reconciliationSkipped']),
+      );
+      expect(ruleIds(result)).not.toContain('973.partF.totalMismatch');
+    });
+
+    it('places no default in a loss year', () => {
+      const result = assembleReport973(
+        technologyData({
+          books: { status: 'LOADED', taxableIncomeAmount: -90_000, specialTaxableIncomeAmount: 50_000 },
+        }),
+      );
+      expect(cell(result, 'F.r35.c7_5')?.value ?? null).toBeNull();
+      expect(cell(result, 'F.r38.corp')?.value).toBe(50_000);
+      expect(ruleIds(result)).toContain('973.partF.lossYear');
+    });
   });
 
   describe('Part D', () => {
@@ -1637,8 +1781,7 @@ describe('assembleReport973', () => {
         books: { status: 'SKIPPED' },
       }),
     );
-    expect(ruleIds(result)).toContain('973.partF.technologyRowsPending');
-    expect(ruleIds(result)).not.toContain('973.partF.reconciliationSkipped');
+    expect(ruleIds(result).filter(id => id.startsWith('973.partF.'))).toEqual([]);
     expect(result.reconciliation).toBeNull();
   });
 

@@ -450,6 +450,30 @@ function statutoryRatesOf(
   };
 }
 
+/**
+ * The statutory rates of the active technological regime for row 35, one `statutoryTaxRateOf` call
+ * per area. A special regime (SPTE) wins over a plain one (PTE) when both are active. No active
+ * technological regime: no rate.
+ */
+function technologyRatesOf(
+  incentives: TaxIncentivesDerivation,
+  year: number,
+): { areaA: number | null; other: number | null } {
+  const active = incentives.activeRegimes.map(regime => regime.regime);
+  const regime = active.includes('SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE')
+    ? 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE'
+    : active.includes('PREFERRED_TECHNOLOGY_ENTERPRISE')
+      ? 'PREFERRED_TECHNOLOGY_ENTERPRISE'
+      : null;
+  if (regime === null) {
+    return { areaA: null, other: null };
+  }
+  return {
+    areaA: statutoryTaxRateOf(regime, 'AREA_A', year),
+    other: statutoryTaxRateOf(regime, 'OTHER', year),
+  };
+}
+
 type PartEMeasures = Record<PartERow, PartERowInput>;
 
 /** A value a person typed into the profile (INPUT), or nothing when it is not set. */
@@ -705,7 +729,8 @@ export function buildPartBInput(
  *   partial-year warning, see `partECoverage`.
  * - **Part F**: the books' `taxableIncomeAmount` and the sort code 991 income. Without the books
  *   (skipped or failed) both are `null`: the domain places no default and does not reconcile, and
- *   the loading issue says why.
+ *   the loading issue says why. The technological rates (`technologyRatesOf`) and the year's own
+ *   production and marketing attributions (no inheritance from earlier years) come with them.
  * - **Part C**: the owner's benefited intangible assets, all of them: the domain picks the ones
  *   active in the tax year.
  * - **Part D**: the R&D lines, counterparties and GAAP R&D that `loadReport973Data` read, with the
@@ -760,6 +785,10 @@ export function buildReport973Input(data: Report973Data): Form973Input {
       taxableIncomeAmount: books?.taxableIncomeAmount ?? null,
       specialTaxableIncomeAmount: books?.specialTaxableIncomeAmount ?? null,
       statutoryRates: statutoryRatesOf(incentives, year),
+      technologyRates: technologyRatesOf(incentives, year),
+      // this year's profile only: an annual amount is not inherited from an earlier year
+      productionAttribution: profile.partFInputs.productionAttribution ?? null,
+      marketingAttribution: profile.partFInputs.marketingAttribution ?? null,
     },
     partC: { assets: data.assets },
     partD: partDInputOf(data),

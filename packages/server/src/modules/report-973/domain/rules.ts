@@ -335,28 +335,49 @@ export const RULES = [
     severity: 'WARNING',
     part: 'F',
     description:
-      'A distributed enterprise has no Area A share, so the row 36 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.',
+      'A distributed enterprise has no Area A share, so the row 36 or row 35 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.',
   },
   {
     id: '973.partF.noRateColumn',
     severity: 'WARNING',
     part: 'F',
     description:
-      'The statutory rate of the regime is unknown or has no Part F column in the form version (for example a historical rate), so the row 36 amount was not placed.',
+      'The statutory rate of the regime is unknown or has no Part F column in its row in the form version (for example a historical rate), so the row 36 or row 35 amount was not placed.',
   },
   {
-    id: '973.partF.technologyRowsPending',
+    id: '973.partF.noNexusRatio',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'A technological enterprise has no nexus ratio (Part D could not be computed: no benefited asset, no R&D, or an unreadable ledger), so row 35 and the non-nexus part of row 38 were not placed. The production and marketing attributions are still placed. Fill Part D, override its row 27, or override rows 35 and 38.',
+  },
+  {
+    id: '973.partF.technologyDefaultPlaced',
     severity: 'INFO',
     part: 'F',
     description:
-      'A technological enterprise is active: rows 35 and 37 and the production attribution of row 36 are not computed yet, so no default split was made.',
+      'The technological default: row 35 is (taxable income outside sort code 991 less the production and marketing attributions) times the nexus ratio of Part D, the rest goes to row 38 at the regular rate. All the income is assumed technological (finance income, rent and capital gains belong in row 38), and the attributions are profile inputs, never derived from the cost of sales.',
+  },
+  {
+    id: '973.partF.attributionExceedsIncome',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'The production and marketing attributions of the profile add up to more than the taxable income outside sort code 991, so no default was placed in rows 35 to 37.',
+  },
+  {
+    id: '973.partF.attributionIgnored',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'The profile has a production or marketing attribution, but no technological regime is active: rows 36 and 37 take no attribution for a preferred enterprise, so it was ignored.',
   },
   {
     id: '973.partF.lossYear',
     severity: 'WARNING',
     part: 'F',
     description:
-      'The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36; the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.',
+      'The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36 (rows 35 to 37 for a technological enterprise); the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.',
   },
   {
     id: '973.partF.defaultAssumesAllPreferred',
@@ -370,7 +391,7 @@ export const RULES = [
     severity: 'INFO',
     part: 'F',
     description:
-      'The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.',
+      'The Part F total was not compared with the books taxable income because the default was withheld on purpose (a loss year, no nexus ratio, attributions above the income, or a missing or invalid Area A share) and no override fills the gap.',
   },
   {
     id: '973.partF.totalMismatch',

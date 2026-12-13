@@ -449,32 +449,271 @@ describe('DISTRIBUTED', () => {
   });
 });
 
-describe('technological enterprises (stage 2 rows)', () => {
+describe('technological enterprises: rows 35 to 38', () => {
+  // taxable income 1,000,000 outside 991, 100,000 of 991 income; PTE rates 7.5% Area A, 12% other
   const technology = (overrides: Partial<PartFInput> = {}) =>
-    build({ regimes: [PTE], statutoryRates: { areaA: 7.5, other: 12 }, ...overrides });
+    build({ regimes: [PTE], nexusRatio: 1, ...overrides });
 
-  it('places no row 36 default and says so, but still places row 38', () => {
-    const { amounts, cells, issues, defaultPlaced, defaultWithheldReason } = technology();
-    expect(amounts).toEqual({ 38: { corp: 100_000 } });
-    expect(cells.map(cell => cell.id)).toEqual(['F.r38.corp', 'F.total.corp']);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({ ruleId: '973.partF.technologyRowsPending', severity: 'INFO' });
-    expect(defaultPlaced).toBe(false);
-    expect(defaultWithheldReason).toBe('TECHNOLOGY_REGIME');
+  it('puts the whole income in row 35 at 12% with a ratio of 100% and no attributions', () => {
+    const { amounts, cells, defaultPlaced, defaultWithheldReason, ruleIds } = technology();
+    expect(amounts).toEqual({ 35: { c12: 1_000_000 }, 38: { corp: 100_000 } });
+    expect(cells.map(cell => cell.id)).toEqual([
+      'F.r35.c12',
+      'F.r38.corp',
+      'F.total.c12',
+      'F.total.corp',
+    ]);
+    expect(defaultPlaced).toBe(true);
+    expect(defaultWithheldReason).toBeNull();
+    expect(ruleIds).toEqual(['973.partF.technologyDefaultPlaced']);
   });
 
-  it('still accepts overrides in rows 35 to 38, ready for stage 2', () => {
-    const { amounts, totals, ruleIds } = technology({
-      overrides: { 'F.r35.c12': 700_000, 'F.r36.corp': 100_000, 'F.r37.corp': 50_000 },
+  it('uses 7.5% in Area A', () => {
+    expect(technology({ area: { area: 'AREA_A' } }).amounts[35]).toEqual({ c7_5: 1_000_000 });
+  });
+
+  it('uses 12% for an unstated area, like the preferred default', () => {
+    expect(technology({ area: { area: null } }).amounts[35]).toEqual({ c12: 1_000_000 });
+  });
+
+  it('uses 6% for a special enterprise in either area', () => {
+    const rates = { areaA: 6, other: 6 };
+    expect(
+      technology({ regimes: [SPTE], technologyRates: rates, area: { area: 'OTHER' } }).amounts[35],
+    ).toEqual({ c6: 1_000_000 });
+    expect(
+      technology({ regimes: [SPTE], technologyRates: rates, area: { area: 'AREA_A' } }).amounts[35],
+    ).toEqual({ c6: 1_000_000 });
+  });
+
+  it('needs no Area A share for a special distributed enterprise (6% in both areas)', () => {
+    const result = technology({
+      regimes: [SPTE],
+      technologyRates: { areaA: 6, other: 6 },
+      area: { area: 'DISTRIBUTED', areaAShare: null },
+    });
+    expect(result.amounts[35]).toEqual({ c6: 1_000_000 });
+    expect(result.ruleIds).not.toContain('973.partF.distributedShareMissing');
+    expect(result.defaultPlaced).toBe(true);
+  });
+
+  it('splits a distributed preferred enterprise by the Area A share, small part rounded', () => {
+    const result = technology({
+      area: { area: 'DISTRIBUTED', areaAShare: 35 },
+      nexusRatio: 0.8,
+    });
+    // base 1,000,000 × 0.8 = 800,000 → 35% = 280,000 in Area A, the rest at 12%
+    expect(result.amounts[35]).toEqual({ c7_5: 280_000, c12: 520_000 });
+    expect(result.amounts[38]).toEqual({ corp: 300_000 });
+    expect(result.defaultPlaced).toBe(true);
+  });
+
+  it('withholds the split of a distributed enterprise without a share', () => {
+    const missing = technology({ area: { area: 'DISTRIBUTED', areaAShare: null } });
+    expect(missing.amounts[35]).toBeUndefined();
+    expect(missing.ruleIds).toContain('973.partF.distributedShareMissing');
+    expect(missing.defaultWithheldReason).toBe('SHARE_MISSING');
+    const invalid = technology({ area: { area: 'DISTRIBUTED', areaAShare: 120 } });
+    expect(invalid.defaultWithheldReason).toBe('SHARE_INVALID');
+  });
+
+  it('sends the non-nexus part to row 38 together with the 991 income', () => {
+    const { amounts, totals, grandTotal } = technology({ nexusRatio: 0.65 });
+    expect(amounts).toEqual({ 35: { c12: 650_000 }, 38: { corp: 450_000 } });
+    expect(totals).toEqual({ c12: 650_000, corp: 450_000 });
+    expect(grandTotal).toBe(1_100_000);
+  });
+
+  it('places everything at the regular rate with a ratio of 0', () => {
+    const { amounts, defaultPlaced } = technology({ nexusRatio: 0 });
+    expect(amounts).toEqual({ 38: { corp: 1_100_000 } });
+    expect(defaultPlaced).toBe(true);
+  });
+
+  it('reduces the base by P (row 36) and M (row 37)', () => {
+    const { amounts, grandTotal, issues } = technology({
+      nexusRatio: 0.5,
+      productionAttribution: 200_000,
+      marketingAttribution: 100_000,
+    });
+    // base = 1,000,000 − 200,000 − 100,000 = 700,000; row 35 = 350,000; non-nexus 350,000
+    expect(amounts).toEqual({
+      35: { c12: 350_000 },
+      36: { corp: 200_000 },
+      37: { corp: 100_000 },
+      38: { corp: 450_000 },
+    });
+    expect(grandTotal).toBe(1_100_000);
+    expect(issues.find(found => found.ruleId === '973.partF.technologyDefaultPlaced')?.message).toContain(
+      '50%',
+    );
+  });
+
+  it('puts P in the preferred rate column when a preferred regime is active too', () => {
+    const area = technology({
+      regimes: [PFE, PTE],
+      area: { area: 'AREA_A' },
+      statutoryRates: { areaA: 7.5, other: 16 },
+      productionAttribution: 50_000,
+    });
+    expect(area.amounts[36]).toEqual({ c7_5: 50_000 });
+    expect(area.amounts[35]).toEqual({ c7_5: 950_000 });
+    const split = technology({
+      regimes: [PFE, PTE],
+      area: { area: 'DISTRIBUTED', areaAShare: 40 },
+      productionAttribution: 50_000,
+    });
+    expect(split.amounts[36]).toEqual({ c7_5: 20_000, c16: 30_000 });
+    expect(split.ruleIds).not.toContain('973.partF.rateRegimeMismatch');
+  });
+
+  it('puts P in the special preferred column of an SPFE', () => {
+    const result = technology({
+      regimes: [SPFE, PTE],
+      statutoryRates: { areaA: 5, other: 8 },
+      productionAttribution: 50_000,
+    });
+    expect(result.amounts[36]).toEqual({ c8: 50_000 });
+  });
+
+  it('rounds to whole shekels and the rows add up to the income', () => {
+    const { amounts, grandTotal } = technology({
+      taxableIncomeAmount: 1_000_000.4,
+      specialTaxableIncomeAmount: 0,
+      nexusRatio: 0.3333,
+      productionAttribution: 12_345.6,
+      marketingAttribution: 0.4,
+    });
+    // base = 1,000,000 − 12,346 − 0 = 987,654; row 35 = round(329,...)
+    expect(amounts[36]).toEqual({ corp: 12_346 });
+    expect(amounts[37]).toBeUndefined();
+    expect(amounts[35]?.c12).toBe(Math.round(987_654 * 0.3333));
+    expect(grandTotal).toBe(1_000_000);
+  });
+
+  it('ignores a negative or non-finite attribution', () => {
+    const { amounts } = technology({
+      productionAttribution: -5,
+      marketingAttribution: Number.NaN,
+    });
+    expect(amounts).toEqual({ 35: { c12: 1_000_000 }, 38: { corp: 100_000 } });
+  });
+
+  describe('no nexus ratio', () => {
+    it.each([null, undefined, Number.NaN, -0.1, 1.2])(
+      'places no row 35 for a ratio of %s, and warns',
+      ratio => {
+        const result = technology({ nexusRatio: ratio, productionAttribution: 100_000 });
+        expect(result.amounts).toEqual({ 36: { corp: 100_000 }, 38: { corp: 100_000 } });
+        expect(result.ruleIds).toEqual(['973.partF.noNexusRatio']);
+        expect(result.issues[0]?.severity).toBe('WARNING');
+        expect(result.defaultPlaced).toBe(false);
+        expect(result.defaultWithheldReason).toBe('NO_NEXUS_RATIO');
+      },
+    );
+  });
+
+  describe('a loss year', () => {
+    it('places no default in rows 35 to 37, only row 38, and warns', () => {
+      const result = technology({
+        taxableIncomeAmount: -50_000,
+        productionAttribution: 10_000,
+      });
+      expect(result.amounts).toEqual({ 38: { corp: 100_000 } });
+      expect(result.ruleIds).toEqual(['973.partF.lossYear']);
+      expect(result.defaultWithheldReason).toBe('LOSS_YEAR');
+    });
+  });
+
+  describe('attributions above the income', () => {
+    it('places nothing in rows 35 to 37 and warns', () => {
+      const result = technology({
+        productionAttribution: 700_000,
+        marketingAttribution: 400_000,
+      });
+      expect(result.amounts).toEqual({ 38: { corp: 100_000 } });
+      expect(result.ruleIds).toEqual(['973.partF.attributionExceedsIncome']);
+      expect(result.defaultWithheldReason).toBe('ATTRIBUTION_EXCEEDS_INCOME');
+    });
+
+    it('accepts attributions equal to the income: everything is attributed', () => {
+      const result = technology({
+        productionAttribution: 700_000,
+        marketingAttribution: 300_000,
+      });
+      expect(result.amounts).toEqual({
+        36: { corp: 700_000 },
+        37: { corp: 300_000 },
+        38: { corp: 100_000 },
+      });
+      expect(result.defaultPlaced).toBe(true);
+      expect(result.ruleIds).toEqual([]);
+    });
+  });
+
+  it('places nothing for a zero income with no attributions', () => {
+    const result = technology({ taxableIncomeAmount: 0, specialTaxableIncomeAmount: 0 });
+    expect(result.amounts).toEqual({});
+    expect(result.defaultPlaced).toBe(true);
+    expect(result.ruleIds).toEqual([]);
+  });
+
+  it('warns about a rate with no row 35 column', () => {
+    const result = technology({ technologyRates: { areaA: 7.5, other: null } });
+    expect(result.amounts[35]).toBeUndefined();
+    expect(result.ruleIds).toContain('973.partF.noRateColumn');
+    expect(result.defaultWithheldReason).toBe('NO_RATE_COLUMN');
+  });
+
+  it('recomputes the totals after overrides, and an override replaces the default', () => {
+    const { amounts, totals, grandTotal, cells, ruleIds } = technology({
+      nexusRatio: 0.65,
+      overrides: { 'F.r35.c12': 700_000, 'F.r37.corp': 50_000 },
     });
     expect(amounts).toEqual({
       35: { c12: 700_000 },
-      36: { corp: 100_000 },
       37: { corp: 50_000 },
-      38: { corp: 100_000 },
+      38: { corp: 450_000 },
     });
-    expect(totals).toEqual({ c12: 700_000, corp: 250_000 });
-    expect(ruleIds).toEqual(['973.partF.technologyRowsPending']);
+    expect(totals).toEqual({ c12: 700_000, corp: 500_000 });
+    expect(grandTotal).toBe(1_200_000);
+    expect(cells.find(cell => cell.id === 'F.r35.c12')).toMatchObject({
+      value: 700_000,
+      computedValue: 650_000,
+      source: 'OVERRIDE',
+    });
+    expect(cells.find(cell => cell.id === 'F.total.c12')).toMatchObject({ value: 700_000 });
+    expect(ruleIds).toEqual(['973.partF.technologyDefaultPlaced']);
+  });
+
+  it('lets an override fill row 35 when there is no ratio', () => {
+    const result = technology({ nexusRatio: null, overrides: { 'F.r35.c12': 900_000 } });
+    expect(result.amounts[35]).toEqual({ c12: 900_000 });
+    expect(result.cells.find(cell => cell.id === 'F.r35.c12')).toMatchObject({
+      source: 'OVERRIDE',
+      computedValue: null,
+    });
+  });
+
+  it('validates the cells it places: the SPTE column needs an SPTE', () => {
+    // a 6% rate for a plain PTE is a rate table mistake the validation still catches
+    const result = technology({ technologyRates: { areaA: 6, other: 6 } });
+    expect(result.ruleIds).toContain('973.partF.specialRateWithoutSpte');
+  });
+});
+
+describe('a preferred enterprise ignores the attributions', () => {
+  it('keeps row 36 whole and warns when the profile has an attribution', () => {
+    const result = build({ productionAttribution: 10_000, marketingAttribution: 5_000 });
+    expect(result.amounts).toEqual({ 36: { c16: 1_000_000 }, 38: { corp: 100_000 } });
+    expect(result.ruleIds).toContain('973.partF.attributionIgnored');
+    expect(result.ruleIds).toContain('973.partF.defaultAssumesAllPreferred');
+  });
+
+  it('stays silent about an absent or zero attribution', () => {
+    expect(build({ productionAttribution: 0, marketingAttribution: null }).ruleIds).not.toContain(
+      '973.partF.attributionIgnored',
+    );
   });
 });
 
@@ -515,9 +754,15 @@ describe('no books (a null taxable income)', () => {
     expect(result.ruleIds).toContain('973.partF.areaMismatch');
   });
 
-  it('still raises technologyRowsPending for a technology regime', () => {
-    const result = noBooks({ regimes: [PTE] });
-    expect(result.ruleIds).toEqual(['973.partF.technologyRowsPending']);
+  it('places no technological default and raises nothing for a technology regime', () => {
+    const result = noBooks({
+      regimes: [PTE],
+      nexusRatio: 1,
+      productionAttribution: 10_000,
+      marketingAttribution: 5_000,
+    });
+    expect(result.amounts).toEqual({});
+    expect(result.ruleIds).toEqual([]);
     expect(result.defaultWithheldReason).toBe('NO_BOOKS');
   });
 });
@@ -537,7 +782,7 @@ describe('defaultPlaced and row 38', () => {
 
   it.each([
     ['a loss year', { taxableIncomeAmount: -50_000 }, 'LOSS_YEAR'],
-    ['a technology regime', { regimes: [PTE] }, 'TECHNOLOGY_REGIME'],
+    ['no nexus ratio', { regimes: [PTE], nexusRatio: null }, 'NO_NEXUS_RATIO'],
     ['a missing share', { area: { area: 'DISTRIBUTED' as const, areaAShare: null } }, 'SHARE_MISSING'],
     ['an invalid share', { area: { area: 'DISTRIBUTED' as const, areaAShare: 150 } }, 'SHARE_INVALID'],
     ['a rate with no column', { statutoryRates: { areaA: 7.5, other: null } }, 'NO_RATE_COLUMN'],

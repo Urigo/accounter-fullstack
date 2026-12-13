@@ -57,7 +57,8 @@ const partB = (overrides: Partial<PartBInput> = {}) => buildPartB(partBInput(ove
 /** The whole form for an invented enterprise, built from the part fixtures. */
 const formIssues = (overrides: Partial<Form973Input>) => {
   const { taxYear, regimes, area, ...partAFigures } = partAInput();
-  const { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates } = partFInput();
+  const { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates, technologyRates } =
+    partFInput();
   void regimes;
   return buildForm973({
     taxYear,
@@ -65,7 +66,7 @@ const formIssues = (overrides: Partial<Form973Input>) => {
     area,
     partA: partAFigures,
     partE: partEInput().rows,
-    partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates },
+    partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates, technologyRates },
     declaration: { signerName: 'דנה דוגמה', signerRole: 'מנהלת כספים', signedOn: '2025-07-01' },
     ...overrides,
   }).issues;
@@ -328,9 +329,27 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     pass: () => partF({}),
     fail: () => partF({ statutoryRates: { areaA: 7.5, other: null } }),
   },
-  '973.partF.technologyRowsPending': {
-    pass: () => partF({}),
-    fail: () => partF({ regimes: [PTE] }),
+  '973.partF.noNexusRatio': {
+    pass: () => partF({ regimes: [PTE], nexusRatio: 0.8 }),
+    fail: () => partF({ regimes: [PTE], nexusRatio: null }),
+  },
+  '973.partF.technologyDefaultPlaced': {
+    pass: () => partF({ regimes: [PTE], nexusRatio: null }),
+    fail: () => partF({ regimes: [PTE], nexusRatio: 0.8 }),
+  },
+  '973.partF.attributionExceedsIncome': {
+    pass: () => partF({ regimes: [PTE], nexusRatio: 0.8, productionAttribution: 100_000 }),
+    fail: () =>
+      partF({
+        regimes: [PTE],
+        nexusRatio: 0.8,
+        productionAttribution: 900_000,
+        marketingAttribution: 200_000,
+      }),
+  },
+  '973.partF.attributionIgnored': {
+    pass: () => partF({ regimes: [PTE], nexusRatio: 0.8, productionAttribution: 100_000 }),
+    fail: () => partF({ regimes: [PFE], productionAttribution: 100_000 }),
   },
   '973.partF.reconciliationSkipped': {
     pass: () =>

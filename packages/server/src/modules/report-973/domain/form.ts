@@ -62,8 +62,19 @@ export interface Form973Input {
    * the caller calls `statutoryTaxRateOf(regime, 'AREA_A', taxYear)` and
    * `statutoryTaxRateOf(regime, 'OTHER', taxYear)` once each. With only a technological regime
    * active the rates are unused (no row 36 default is placed), so `null`s are fine.
+   * `technologyRates` are the same for the active technological regime (SPTE wins over PTE), which
+   * pick the column of row 35. The production and marketing attributions are the profile's inputs
+   * (rows 36 and 37); the nexus ratio comes from Part D, built here.
    */
-  partF: Pick<PartFInput, 'taxableIncomeAmount' | 'specialTaxableIncomeAmount' | 'statutoryRates'>;
+  partF: Pick<
+    PartFInput,
+    | 'taxableIncomeAmount'
+    | 'specialTaxableIncomeAmount'
+    | 'statutoryRates'
+    | 'technologyRates'
+    | 'productionAttribution'
+    | 'marketingAttribution'
+  >;
   /**
    * Part C: every benefited intangible asset of the owner, whatever its years (the part picks the
    * ones active in the tax year). Optional: a missing `partC` is no assets.
@@ -159,19 +170,21 @@ export interface Form973 {
 }
 
 /**
- * Builds form 973 (Parts A, C, D, E, F rows 36 and 38, the declaration, and Part B when its
- * figures are given) from one input.
+ * Builds form 973 (Parts A, C, D, E, F, the declaration, and Part B when its figures are given)
+ * from one input.
  *
  * It resolves the layout of the tax year (an unknown year gives `version: null`, no cells and a
  * `973.version.unknownYear` issue), reports the regime set, checks the overrides (invalid ones are
  * reported and ignored), builds each part with the valid overrides, and reconciles Part F with the
- * books (skipped with an INFO issue when the row 36 default was withheld on purpose and no override
- * fills row 36; not done at all, with no issue, when the books' income is `null`). An override of a field 2 box reaches Part F's area checks and default split.
+ * books (skipped with an INFO issue when the row 35 / 36 default was withheld on purpose and no
+ * override fills the gap; not done at all, with no issue, when the books' income is `null`). An
+ * override of a field 2 box reaches Part F's area checks and default split, and an override of
+ * Part D's ratio (`D.r27.total`) reaches row 35: Part D is built first and Part F uses its final
+ * `nexusRatio`.
  * Issues come in that order. Part B (stage 2) is built from the optional `partB` input, after
  * Part A, because its eligibility tests read fields 3 and 4 of the final Part A cells; its issues
- * follow Part A's, Part C's follow Part B's and Part D's follow Part C's. Rows 35 and 37 are listed
- * in `applicableParts` as not yet computed for a technological enterprise, and so is Part B when no
- * `partB` input was given.
+ * follow Part A's, Part C's follow Part B's and Part D's follow Part C's. Part B is listed in
+ * `applicableParts` as not yet computed when no `partB` input was given.
  */
 export function buildForm973(input: Form973Input): Form973 {
   let applicability = applicableParts(input.regimes);
@@ -262,17 +275,23 @@ export function buildForm973(input: Form973Input): Form973 {
   });
   const partF = buildPartF({
     ...input.partF,
+    nexusRatio: partD.applicable ? partD.nexusRatio : null,
     regimes: input.regimes,
     area: effectiveArea(input.area, partA.cells),
     overrides,
   });
   // Without books (a null taxable income or 991 income) there is nothing to reconcile with: no
-  // reconciliation and no issue, even when row 36 is overridden. Otherwise a row 36 default
-  // withheld on purpose makes the total differ from the books by design, and an override that
-  // fills row 36 re-enables the check.
+  // reconciliation and no issue, even when row 36 is overridden. Otherwise a default withheld on
+  // purpose makes the total differ from the books by design, and an override that fills the gap
+  // re-enables the check.
   const { taxableIncomeAmount, specialTaxableIncomeAmount } = input.partF;
-  const row36Overridden = partF.cells.some(
-    cell => cell.id.startsWith('F.r36.') && cell.source === 'OVERRIDE',
+  // Without a nexus ratio the cells that fill the gap are row 35 (and row 38); P and M are placed
+  // anyway, so only an override of row 35 counts. Otherwise any override of rows 35 to 37 does.
+  const defaultRowOverridden = partF.cells.some(
+    cell =>
+      (partF.defaultWithheldReason === 'NO_NEXUS_RATIO'
+        ? cell.id.startsWith('F.r35.')
+        : /^F\.r3[567]\./.test(cell.id)) && cell.source === 'OVERRIDE',
   );
   const reconciliation =
     taxableIncomeAmount === null || specialTaxableIncomeAmount === null
@@ -281,7 +300,7 @@ export function buildForm973(input: Form973Input): Form973 {
           partFTotal: partF.grandTotal,
           taxableIncomeAmount,
           specialTaxableIncomeAmount,
-          ...(partF.defaultWithheldReason === null || row36Overridden
+          ...(partF.defaultWithheldReason === null || defaultRowOverridden
             ? {}
             : { skipReason: partF.defaultWithheldReason }),
         });

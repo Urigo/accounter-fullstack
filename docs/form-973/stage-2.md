@@ -167,6 +167,11 @@ As built (PR 11), beyond the list above:
 
 ## PR 15 — Part F rows 35, 37; client tabs
 
+Built as two PRs: the server default for Part F with the profile editor's two attribution inputs (PR
+15), and the client tabs (PR 16). As built in PR 15: the attributions are the profile's existing
+`partFInputs` (no new column), per year with no inheritance; the nexus ratio is Part D's final one;
+rows 35 to 37 are `AVAILABLE` for a technological enterprise.
+
 - Technological default, replacing the stage 1 `TECHNOLOGY_REGIME` withholding:
   - production attribution P (row 36): profile input, direct production costs × 1.10 or a transfer
     pricing figure; default none;

@@ -5,7 +5,7 @@ import {
   partFCellId,
   partFTotalCellId,
 } from './form-layout.js';
-import { hasSpteRegime, hasTechnologyRegime } from './regime.js';
+import { hasPreferredRegime, hasSpteRegime, hasTechnologyRegime } from './regime.js';
 import { issue, type Form973Issue } from './rules.js';
 import {
   PART_F_COLUMNS,
@@ -45,7 +45,7 @@ export function isPartFCellAllowed(row: PartFRow, column: PartFColumn): boolean 
   return PART_F_ALLOWED_COLUMNS[row].includes(column);
 }
 
-/** Part F rows a regime family files: stage 1 fills 36 and 38; 35 and 37 are technological. */
+/** Part F rows a regime family files: 36 and 38 for a preferred enterprise; all four for a technological one. */
 export function partFRowsFor(families: readonly Form973RegimeFamily[]): PartFRow[] {
   return hasTechnologyRegime(families) ? [...PART_F_ROWS] : [36, 38];
 }
@@ -294,8 +294,8 @@ export interface PartFInput {
    * The books' taxable income outside sort code 991 (`taxAmounts.taxableIncomeAmount`). For a
    * preferred enterprise it is the preferred income of row 36. `null` = the books were not read
    * (skipped or failed): no row 36 default is placed (withheld reason `NO_BOOKS`), nothing is said
-   * about a loss or about the default's assumption, and `buildForm973` does not reconcile. A
-   * technological regime still raises `technologyRowsPending`. Overrides work as always.
+   * about a loss or about the default's assumption, and `buildForm973` does not reconcile.
+   * Overrides work as always.
    */
   taxableIncomeAmount: number | null;
   /**
@@ -314,6 +314,32 @@ export interface PartFInput {
    */
   statutoryRates: { areaA: number | null; other: number | null };
   /**
+   * The statutory rates (percent) of the **active technological regime** (SPTE wins over PTE), per
+   * area: `statutoryTaxRateOf(regime, 'AREA_A' | 'OTHER', year)`. They pick the column of row 35
+   * (6% for a special enterprise, 7.5% Area A and 12% elsewhere for a plain one). Unused without a
+   * technological regime; absent = unknown (row 35 then has no rate column).
+   */
+  technologyRates?: { areaA: number | null; other: number | null };
+  /**
+   * Part D's final nexus ratio, a fraction from 0 to 1 (after the override of `D.r27.total`):
+   * `buildForm973` passes it. `null` / absent / outside 0 to 1 = there is none (no Part D, or it
+   * could not be computed): no row 35 default (`973.partF.noNexusRatio`).
+   */
+  nexusRatio?: number | null;
+  /**
+   * The production attribution P of this year's profile (shekels, row 36): direct production costs
+   * plus 10%, or a transfer-pricing figure (regulation 6(a)). Never derived from the cost of sales.
+   * `null` / absent = none. A technological enterprise only; for any other regime it is ignored
+   * with `973.partF.attributionIgnored`.
+   */
+  productionAttribution?: number | null;
+  /**
+   * The marketing attribution M of this year's profile (shekels, row 37, corporate column), from a
+   * transfer-pricing study (regulation 6(c)). `null` / absent = none. Same scope as
+   * `productionAttribution`.
+   */
+  marketingAttribution?: number | null;
+  /**
    * Overrides by cell ID (`F.r36.c7_5`); only numbers are used. The column totals are always
    * computed, so an override of `F.total.<column>` is ignored here (`checkOverrides` reports it).
    * Pass them through `checkOverrides` first to learn about the others.
@@ -331,9 +357,9 @@ export interface PartFResult {
   /** The sum of the totals: compare it with the books' taxable income. */
   grandTotal: number;
   /**
-   * `true` when the row 36 default was placed (or there was nothing to place). `false` when it was
-   * deliberately withheld, see `defaultWithheldReason`. Row 38 is placed either way (when the 991
-   * income is known). A withheld default makes the total differ from the books by design, so
+   * `true` when the row 36 default (rows 35 to 38 for a technological enterprise) was placed in full
+   * (or there was nothing to place). `false` when it was deliberately withheld or is incomplete,
+   * see `defaultWithheldReason`. The 991 income in row 38 is placed either way (when it is known). A withheld default makes the total differ from the books by design, so
    * `buildForm973` does not reconcile it unless an override fills row 36 (never for `NO_BOOKS`:
    * without books there is nothing to reconcile with).
    */
@@ -346,7 +372,8 @@ export interface PartFResult {
 export type PartFDefaultWithheldReason =
   | 'NO_BOOKS'
   | 'LOSS_YEAR'
-  | 'TECHNOLOGY_REGIME'
+  | 'NO_NEXUS_RATIO'
+  | 'ATTRIBUTION_EXCEEDS_INCOME'
   | 'SHARE_MISSING'
   | 'SHARE_INVALID'
   | 'NO_RATE_COLUMN';
@@ -355,10 +382,13 @@ export type PartFDefaultWithheldReason =
 export const PART_F_WITHHELD_REASON_TEXT: Readonly<Record<PartFDefaultWithheldReason, string>> = {
   NO_BOOKS: 'the books were not read, so no row 36 default was placed',
   LOSS_YEAR: 'the taxable income is a loss, so no row 36 default was placed',
-  TECHNOLOGY_REGIME: 'a technological regime is active, so no row 36 default was placed',
-  SHARE_MISSING: 'the Area A share is missing, so row 36 was not split',
-  SHARE_INVALID: 'the Area A share is invalid, so row 36 was not split',
-  NO_RATE_COLUMN: 'a statutory rate has no row 36 column, so row 36 is incomplete',
+  NO_NEXUS_RATIO:
+    'there is no nexus ratio, so row 35 and the non-nexus part of row 38 were not placed',
+  ATTRIBUTION_EXCEEDS_INCOME:
+    'the production and marketing attributions exceed the taxable income, so rows 35 to 37 were not placed',
+  SHARE_MISSING: 'the Area A share is missing, so the default was not split',
+  SHARE_INVALID: 'the Area A share is invalid, so the default was not split',
+  NO_RATE_COLUMN: 'a statutory rate has no column in its row, so the default is incomplete',
 };
 
 function setAmount(amounts: PartFAmounts, row: PartFRow, column: PartFColumn, value: number): void {
@@ -367,31 +397,38 @@ function setAmount(amounts: PartFAmounts, row: PartFRow, column: PartFColumn, va
 }
 
 /**
- * The default Part F of a preferred enterprise (stage 1), then the overrides.
+ * The default Part F, then the overrides. A preferred enterprise gets the stage 1 default; a
+ * technological one (PTE or SPTE) gets the stage 2 default of rows 35 to 38.
  *
  * Defaults follow how the books already split the income:
  *
- * - **Row 36** = `taxableIncomeAmount`, in the column of the regime's statutory rate (Area A or
- *   other area, from `statutoryRates`). A distributed enterprise splits it between its Area A and
- *   other-area columns by the Area A share (`splitByAreaShare`; a 0 or 100 share puts it all in one
- *   column, and Part A warns about it). This assumes all of it is preferred income, which an INFO
- *   issue says (`defaultAssumesAllPreferred`): finance income, rent and capital gains belong in
- *   row 38 and need an override.
- * - **Row 38** = the sort code 991 income, in מס חברות. It is placed whatever the regime, loss
- *   year or share state, as long as the 991 income is known (not `null`). Whether the row 36
- *   default was placed is `defaultPlaced`.
- * - **No books** (`taxableIncomeAmount` is `null`): no row 36 default, no `lossYear` and no
- *   `defaultAssumesAllPreferred`; the withheld reason is `NO_BOOKS`. A technological regime still
- *   raises `technologyRowsPending`. Overrides and the validation are unchanged.
- * - A **loss** (negative `taxableIncomeAmount`) gets no default in row 36, only a warning: the loss
- *   is carried forward and the accountant decides the figures.
- * - An invalid Area A share is reported by Part A (`distributedShareInvalid`); row 36 is then left
- *   empty here. A missing share is reported here (`distributedShareMissing`).
+ * - **Preferred enterprise, row 36** = `taxableIncomeAmount`, in the column of the regime's
+ *   statutory rate (Area A or other area, from `statutoryRates`). A distributed enterprise splits
+ *   it between its Area A and other-area columns by the Area A share (`splitByAreaShare`; a 0 or
+ *   100 share puts it all in one column, and Part A warns about it). This assumes all of it is
+ *   preferred income, which an INFO issue says (`defaultAssumesAllPreferred`): finance income, rent
+ *   and capital gains belong in row 38 and need an override.
+ * - **Technological enterprise** (`placeTechnologyIncome`): `base = taxable income outside 991 − P −
+ *   M`. Row 36 = P (the production attribution input, in the preferred rate column when a preferred
+ *   regime is active too, else מס חברות), row 37 = M (מס חברות), row 35 = `base × nexus ratio` in
+ *   the column of the technological rate (6% SPTE; 7.5% Area A and 12% elsewhere for a PTE; a
+ *   distributed enterprise splits it by the Area A share), and the non-nexus part
+ *   `base × (1 − ratio)` goes to row 38 (מס חברות). Without a nexus ratio there is no row 35
+ *   default and a warning says so. P and M are inputs, never derived from the books.
+ * - **Row 38** = the sort code 991 income, in מס חברות (plus the non-nexus part above). It is placed
+ *   whatever the regime, loss year or share state, as long as the 991 income is known (not
+ *   `null`). Whether the row 36 / 35 default was placed is `defaultPlaced`.
+ * - **No books** (`taxableIncomeAmount` is `null`): no default, no `lossYear` and no assumption
+ *   issue; the withheld reason is `NO_BOOKS`. Overrides and the validation are unchanged.
+ * - A **loss** (negative `taxableIncomeAmount`) gets no default in rows 35 to 37 or 36, only a
+ *   warning: the loss is carried forward and the accountant decides the figures.
+ * - An invalid Area A share is reported by Part A (`distributedShareInvalid`); the split amount is
+ *   then left empty here. A missing share is reported here (`distributedShareMissing`).
  *
- * Amounts are whole shekels (half away from zero). A technological regime makes row 36 the
- * production-attributed income and adds rows 35 and 37, which stage 2 computes: no default is
- * placed and an INFO issue says so, though overrides still work. Column totals are the sum of the
- * cells after overrides, and the result is validated with `validatePartF`.
+ * Amounts are whole shekels (half away from zero). Column totals are the sum of the cells after
+ * overrides, and the result is validated with `validatePartF`. Overrides of Part F cells do not
+ * feed the other Part F defaults (an overridden row 36 does not change row 35); the Part D ratio
+ * override does, because Part D is computed first.
  */
 export function buildPartF(input: PartFInput): PartFResult {
   const issues: Form973Issue[] = [];
@@ -399,20 +436,29 @@ export function buildPartF(input: PartFInput): PartFResult {
   const { regimes, area } = input;
 
   const noBooks = input.taxableIncomeAmount === null;
+  const technology = hasTechnologyRegime(regimes);
   let defaultWithheldReason: PartFDefaultWithheldReason | null;
-  if (hasTechnologyRegime(regimes)) {
-    defaultWithheldReason = noBooks ? 'NO_BOOKS' : 'TECHNOLOGY_REGIME';
-    issues.push(
-      issue(
-        '973.partF.technologyRowsPending',
-        'Rows 35 and 37 and the production attribution of row 36 are not computed yet; no default split was made.',
-        partFCellId(35, 'c12'),
-      ),
-    );
-  } else if (noBooks) {
+  if (noBooks) {
     defaultWithheldReason = 'NO_BOOKS';
+  } else if (technology) {
+    defaultWithheldReason = placeTechnologyIncome(computed, input, issues);
   } else {
     defaultWithheldReason = placePreferredIncome(computed, input, issues);
+  }
+  if (!technology) {
+    const ignored = [
+      ['production', input.productionAttribution],
+      ['marketing', input.marketingAttribution],
+    ].filter(([, amount]) => typeof amount === 'number' && amount > 0);
+    if (ignored.length > 0) {
+      issues.push(
+        issue(
+          '973.partF.attributionIgnored',
+          `The profile has a ${ignored.map(([kind]) => kind).join(' and ')} attribution, but no technological regime is active: rows 36 and 37 take no attribution, so it was ignored.`,
+          partFCellId(36, 'corp'),
+        ),
+      );
+    }
   }
   // Row 38 (the sort code 991 income, taxed at the regular rate) is placed whatever the regime,
   // loss year or share state, when the 991 income is known: it does not depend on the row 36
@@ -482,6 +528,101 @@ function numericOverride(overrides: Form973CellOverrides, id: string): number | 
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+interface AreaRates {
+  areaA: number | null;
+  other: number | null;
+}
+
+/**
+ * Places `amount` (whole shekels, not 0) in `row` by the development area: Area A, other area, or
+ * both for a distributed enterprise (split by the Area A share, `splitByAreaShare`). The column
+ * comes from the statutory rate of the area. Reports why nothing (or not everything) was placed:
+ * a missing share (`distributedShareMissing`), an invalid one (Part A reports it) or a rate with
+ * no column in that row (`noRateColumn`). A distributed enterprise whose two rates land in one
+ * column (a special technological enterprise: 6% in both) needs no share.
+ *
+ * @returns `placed` when anything was put in a cell, and the reason it is incomplete, if any.
+ */
+function placeByArea(
+  computed: PartFAmounts,
+  issues: Form973Issue[],
+  row: PartFRow,
+  amount: number,
+  area: Form973AreaInput,
+  rates: AreaRates,
+): { placed: boolean; withheld: PartFDefaultWithheldReason | null } {
+  const path = partFCellId(row, 'corp');
+  const columnFor = (rate: number | null, areaName: string): PartFColumn | null => {
+    const column = partFColumnForRate(rate);
+    if (column === null || !isPartFCellAllowed(row, column)) {
+      issues.push(
+        issue(
+          '973.partF.noRateColumn',
+          `The statutory rate ${rate === null ? '(unknown)' : `${rate}%`} for ${areaName} has no row ${row} column, so the amount was not placed.`,
+          path,
+        ),
+      );
+      return null;
+    }
+    return column;
+  };
+
+  let placed = false;
+  let withheld: PartFDefaultWithheldReason | null = null;
+  const sameColumn =
+    partFColumnForRate(rates.areaA) !== null &&
+    partFColumnForRate(rates.areaA) === partFColumnForRate(rates.other);
+  if (area.area === 'DISTRIBUTED' && !sameColumn) {
+    const share = area.areaAShare;
+    if (share === null || share === undefined) {
+      issues.push(
+        issue(
+          '973.partF.distributedShareMissing',
+          `The distributed enterprise has no Area A share, so row ${row} was not split.`,
+          path,
+        ),
+      );
+      return { placed, withheld: 'SHARE_MISSING' };
+    }
+    if (!Number.isFinite(share) || share < 0 || share > 100) {
+      return { placed, withheld: 'SHARE_INVALID' }; // Part A reports the invalid share.
+    }
+    const split = splitByAreaShare(amount, share);
+    if (split.areaA !== 0) {
+      const column = columnFor(rates.areaA, 'Area A');
+      if (column === null) {
+        withheld = 'NO_RATE_COLUMN';
+      } else {
+        setAmount(computed, row, column, split.areaA);
+        placed = true;
+      }
+    }
+    if (split.other !== 0) {
+      const column = columnFor(rates.other, 'the other area');
+      if (column === null) {
+        withheld = 'NO_RATE_COLUMN';
+      } else {
+        setAmount(computed, row, column, split.other);
+        placed = true;
+      }
+    }
+  } else {
+    // a distributed enterprise with one column for both areas is placed as Area A
+    const inAreaA = area.area === 'AREA_A' || area.area === 'DISTRIBUTED';
+    const column = columnFor(
+      inAreaA ? rates.areaA : rates.other,
+      inAreaA ? 'Area A' : 'the area outside Area A',
+    );
+    if (column === null) {
+      withheld = 'NO_RATE_COLUMN';
+    } else {
+      setAmount(computed, row, column, amount);
+      placed = true;
+    }
+  }
+  return { placed, withheld };
+}
+
 /**
  * Places the row 36 default (preferred enterprise) into `computed`. Returns why it was withheld, or
  * `null` when it was placed (a zero income has nothing to place and counts as placed).
@@ -506,71 +647,14 @@ function placePreferredIncome(
     );
     return 'LOSS_YEAR';
   }
-  const { area, statutoryRates } = input;
-  const columnFor = (rate: number | null, areaName: string): PartFColumn | null => {
-    const column = partFColumnForRate(rate);
-    if (column === null || !isPartFCellAllowed(36, column)) {
-      issues.push(
-        issue(
-          '973.partF.noRateColumn',
-          `The statutory rate ${rate === null ? '(unknown)' : `${rate}%`} for ${areaName} has no row 36 column, so the amount was not placed.`,
-          row36Path,
-        ),
-      );
-      return null;
-    }
-    return column;
-  };
-
-  let placed = false;
-  let withheld: PartFDefaultWithheldReason | null = null;
-  if (area.area === 'DISTRIBUTED') {
-    const share = area.areaAShare;
-    if (share === null || share === undefined) {
-      issues.push(
-        issue(
-          '973.partF.distributedShareMissing',
-          'The distributed enterprise has no Area A share, so row 36 was not split.',
-          row36Path,
-        ),
-      );
-      return 'SHARE_MISSING';
-    }
-    if (!Number.isFinite(share) || share < 0 || share > 100) {
-      return 'SHARE_INVALID'; // Part A reports the invalid share.
-    }
-    const split = splitByAreaShare(income, share);
-    if (split.areaA !== 0) {
-      const column = columnFor(statutoryRates.areaA, 'Area A');
-      if (column === null) {
-        withheld = 'NO_RATE_COLUMN';
-      } else {
-        setAmount(computed, 36, column, split.areaA);
-        placed = true;
-      }
-    }
-    if (split.other !== 0) {
-      const column = columnFor(statutoryRates.other, 'the other area');
-      if (column === null) {
-        withheld = 'NO_RATE_COLUMN';
-      } else {
-        setAmount(computed, 36, column, split.other);
-        placed = true;
-      }
-    }
-  } else {
-    const inAreaA = area.area === 'AREA_A';
-    const column = columnFor(
-      inAreaA ? statutoryRates.areaA : statutoryRates.other,
-      inAreaA ? 'Area A' : 'the area outside Area A',
-    );
-    if (column === null) {
-      withheld = 'NO_RATE_COLUMN';
-    } else {
-      setAmount(computed, 36, column, income);
-      placed = true;
-    }
-  }
+  const { placed, withheld } = placeByArea(
+    computed,
+    issues,
+    36,
+    income,
+    input.area,
+    input.statutoryRates,
+  );
   if (placed) {
     issues.push(
       issue(
@@ -581,6 +665,126 @@ function placePreferredIncome(
     );
   }
   return withheld;
+}
+
+/** A valid nexus ratio is a finite fraction from 0 to 1. */
+function validNexusRatio(ratio: number | null | undefined): number | null {
+  return typeof ratio === 'number' && Number.isFinite(ratio) && ratio >= 0 && ratio <= 1
+    ? ratio
+    : null;
+}
+
+/**
+ * Places the technological default (stage 2) into `computed`; the books are known.
+ *
+ * `base = income − P − M` (the income outside 991, rounded, less the two attributions, each rounded
+ * to whole shekels). Row 36 gets P and row 37 gets M, row 35 gets `round(base × ratio)` and the rest
+ * of the base, `base − row 35`, goes to row 38, so the cells add up to the income exactly.
+ *
+ * - A loss: nothing is placed (`lossYear`). A zero income places nothing.
+ * - Attributions above the income (`base` below 0): nothing is placed (`attributionExceedsIncome`).
+ * - No usable nexus ratio: P and M are placed, rows 35 and the non-nexus part of 38 are not
+ *   (`noNexusRatio`); the base cannot be split.
+ *
+ * Returns why the default is incomplete, or `null` when it was placed in full.
+ */
+function placeTechnologyIncome(
+  computed: PartFAmounts,
+  input: PartFInput,
+  issues: Form973Issue[],
+): PartFDefaultWithheldReason | null {
+  const income = roundHalfAwayFromZero(finiteOrNull(input.taxableIncomeAmount) ?? 0);
+  const production = roundHalfAwayFromZero(
+    Math.max(0, finiteOrNull(input.productionAttribution) ?? 0),
+  );
+  const marketing = roundHalfAwayFromZero(
+    Math.max(0, finiteOrNull(input.marketingAttribution) ?? 0),
+  );
+  const row35Path = partFCellId(35, 'c12');
+  if (income < 0) {
+    issues.push(
+      issue(
+        '973.partF.lossYear',
+        `The taxable income ${income} is a loss: no default was placed in rows 35 to 37. The loss is carried forward (form 1214 code 164) and the accountant decides the Part F figures.`,
+        row35Path,
+      ),
+    );
+    return 'LOSS_YEAR';
+  }
+  if (income === 0 && production === 0 && marketing === 0) {
+    return null;
+  }
+  const base = income - production - marketing;
+  if (base < 0) {
+    issues.push(
+      issue(
+        '973.partF.attributionExceedsIncome',
+        `The production attribution ${production} and the marketing attribution ${marketing} add up to more than the taxable income ${income}: no default was placed in rows 35 to 37. Check the attributions in the profile.`,
+        partFCellId(36, 'corp'),
+      ),
+    );
+    return 'ATTRIBUTION_EXCEEDS_INCOME';
+  }
+
+  let withheld: PartFDefaultWithheldReason | null = null;
+  if (production !== 0) {
+    if (hasPreferredRegime(input.regimes)) {
+      const result = placeByArea(
+        computed,
+        issues,
+        36,
+        production,
+        input.area,
+        input.statutoryRates,
+      );
+      withheld = result.withheld;
+    } else {
+      setAmount(computed, 36, 'corp', production);
+    }
+  }
+  if (marketing !== 0) {
+    setAmount(computed, 37, 'corp', marketing);
+  }
+
+  const ratio = validNexusRatio(input.nexusRatio);
+  if (ratio === null) {
+    issues.push(
+      issue(
+        '973.partF.noNexusRatio',
+        `There is no nexus ratio (Part D has not computed one), so row 35 and the non-nexus part of row 38 were not placed: the income to split is ${base}. Fill Part D (or override its row 27), or override rows 35 and 38.`,
+        row35Path,
+      ),
+    );
+    return withheld ?? 'NO_NEXUS_RATIO';
+  }
+
+  const row35 = roundHalfAwayFromZero(base * ratio);
+  const nonNexus = base - row35;
+  let row35Withheld: PartFDefaultWithheldReason | null = null;
+  if (row35 !== 0) {
+    const result = placeByArea(
+      computed,
+      issues,
+      35,
+      row35,
+      input.area,
+      input.technologyRates ?? { areaA: null, other: null },
+    );
+    row35Withheld = result.withheld;
+  }
+  if (nonNexus !== 0) {
+    setAmount(computed, 38, 'corp', nonNexus);
+  }
+  if (base > 0) {
+    issues.push(
+      issue(
+        '973.partF.technologyDefaultPlaced',
+        `Row 35 is (taxable income outside sort code 991 ${income} − production attribution ${production} − marketing attribution ${marketing}) × the nexus ratio ${Math.round(ratio * 10_000) / 100}% = ${row35}; the non-nexus part ${nonNexus} is in row 38 at the regular rate. All the income outside sort code 991 is assumed technological: finance income, rent and capital gains belong in row 38 (footnote 38). The attributions are profile inputs, never taken from the cost of sales.`,
+        row35Path,
+      ),
+    );
+  }
+  return withheld ?? row35Withheld;
 }
 
 export interface PartFReconciliationInput {

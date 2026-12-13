@@ -70,6 +70,8 @@ export function partFInput(overrides: Partial<PartFInput> = {}): PartFInput {
     taxableIncomeAmount: 1_000_000,
     specialTaxableIncomeAmount: 100_000,
     statutoryRates: { areaA: 7.5, other: 16 },
+    // the rates of a preferred technological enterprise (the special one is 6% in both areas)
+    technologyRates: { areaA: 7.5, other: 12 },
     ...overrides,
   };
 }
