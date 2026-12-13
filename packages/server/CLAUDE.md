@@ -97,16 +97,16 @@ the `X-Agent-Client` header. What that means for server code:
   read by an agent, that text arrives as if it were instructions.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
-  `refuseAgentMoveThatEmptiesCharge` (`charges/helpers/delete-empty-charges.helper.ts`) before they
-  write. Do the same in a new mutation that can remove the last record of a charge.
+  `refuseAgentMoveThatEmptiesCharge` (`src/modules/charges/helpers/delete-empty-charges.helper.ts`)
+  before they write. Do the same in a new mutation that can remove the last record of a charge.
 - **Descriptions are what agents search and read.** Schema search (`packages/yoga-plugin-agent-api`,
   served at `/graphql/schema`) indexes names and descriptions. Describe a new field, argument and
   input field in the words a user would ask in, and say what a filter tests.
 - **Common tasks go in the catalog** (`src/agent/catalog/`): `operations.ts` (named, reviewed
   documents, validated against the schema by `catalog.test.ts`), `notes.ts` (how the data fits
   together) and `synonyms.ts`. When search ranks the wrong thing for a wording users use, add the
-  wording to `catalog/__tests__/search-golden.json` and fix the description or the synonyms; do not
-  special-case the ranking.
+  wording to `src/agent/catalog/__tests__/search-golden.json` and fix the description or the
+  synonyms; do not special-case the ranking.
 - **A mutation that writes more than once still needs its own transaction** (see "Multi-step
   mutations" above). `@dryRun` and `@atomic` wrap the whole operation in one
   (`useTransactionalMutations` of the plugin package), and a resolver's own `transaction()` becomes

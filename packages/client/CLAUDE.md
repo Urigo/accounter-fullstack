@@ -5,7 +5,7 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
 
 ## Directory Structure
 
-- `src/components/` — UI components (shadcn/ui components in `components/ui/`)
+- `src/components/` — UI components (shadcn/ui components in `src/components/ui/`)
 - `src/hooks/` — custom React hooks (including GraphQL mutation hooks)
 - `src/providers/` — React context providers
 - `src/router/` — routing configuration
@@ -67,9 +67,10 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   yet.
 - **Pagination is opt-in.** Default to `features: tableFeaturesConfig`, which registers no paginated
   row model, so `getRowModel()` returns every row. Reach for `paginatedTableFeaturesConfig` only
-  when the table also renders a pagination control (`common/data-table-pagination.tsx` or
-  `common/pagination.tsx`) — never one without the other. A page size with no control to change it
-  is how tables silently truncated at ten rows.
+  when the table also renders a pagination control
+  (`src/components/common/data-table-pagination.tsx` or `src/components/common/pagination.tsx`) —
+  never one without the other. A page size with no control to change it is how tables silently
+  truncated at ten rows.
 - Column definitions and `Row`/`Table`/`Column` annotations name a **concrete** feature set:
   `ColumnDef<PaginatedTableFeaturesConfig, TData>` for a paginated table's columns,
   `ColumnDef<TableFeaturesConfig, TData>` otherwise. These types are invariant in the feature set,
