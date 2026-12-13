@@ -208,10 +208,10 @@ export interface FixtureMiscExpenses {
 }
 
 /**
- * Exchange rates in a fixture: one `exchange_rates` row per date, ILS per unit of each currency
+ * Exchange rates in a fixture: ILS per unit of each currency, by date
  *
- * The table is global (not tenant-scoped) and has one row per date, so a fixture row is upserted:
- * only the currencies it gives are written, over whatever the row already holds. Insert fixtures
+ * `fiat_exchange_rates` is global (not tenant-scoped) and has one row per date and currency, so
+ * each rate given is upserted, over whatever the database already holds for that date. Insert fixtures
  * in a test transaction that is rolled back, so the rates never outlive the test.
  */
 export interface FixtureExchangeRates {

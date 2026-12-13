@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Currency } from '../../../../shared/enums.js';
+import type { FiatExchangeRates } from '../../../exchange-rates/providers/fiat-exchange.provider.js';
 import {
   balancePeriodKey,
   balancePeriodsBetween,
@@ -95,7 +96,14 @@ describe('sumBankBalances', () => {
     account_id = 'a',
   ): AccountBalanceRow => ({ account_id, currency, balance, event_date }) as AccountBalanceRow;
   // Shekels per unit.
-  const rates = { exchange_date: '2026-01-30', usd: '3.7', eur: '4.07', gbp: null } as never;
+  // no GBP rate stored
+  const rates: FiatExchangeRates = {
+    exchange_date: '2026-01-30',
+    rates: new Map([
+      ['USD', 3.7],
+      ['EUR', 4.07],
+    ]),
+  };
 
   it('adds up the accounts in dollars and per currency, as of the newest report', () => {
     expect(

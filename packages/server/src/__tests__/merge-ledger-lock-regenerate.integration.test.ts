@@ -394,22 +394,27 @@ async function removeVatRates() {
   );
 }
 
-/** The table has one row per date and is shared by all suites: what was there is put back. */
-const previousUsdRates = new Map<string, string | null>();
+/**
+ * The table has one row per date and currency and is shared by all suites: the USD row that was
+ * there is put back.
+ */
+const previousUsdRates = new Map<string, { rate: string; source: string }>();
 
 async function setUsdRates() {
   await withSuperuserClient(async client => {
     for (const [date, rate] of Object.entries(USD_RATES)) {
-      const { rows } = await client.query<{ usd: string | null }>(
-        `SELECT usd FROM ${qualifyTable('exchange_rates')} WHERE exchange_date = $1`,
+      const { rows } = await client.query<{ rate: string; source: string }>(
+        `SELECT rate, source FROM ${qualifyTable('fiat_exchange_rates')}
+         WHERE exchange_date = $1 AND currency = 'USD'`,
         [date],
       );
       if (rows[0]) {
-        previousUsdRates.set(date, rows[0].usd);
+        previousUsdRates.set(date, rows[0]);
       }
       await client.query(
-        `INSERT INTO ${qualifyTable('exchange_rates')} (exchange_date, usd) VALUES ($1, $2)
-         ON CONFLICT (exchange_date) DO UPDATE SET usd = EXCLUDED.usd`,
+        `INSERT INTO ${qualifyTable('fiat_exchange_rates')} (exchange_date, currency, rate, source)
+         VALUES ($1, 'USD', $2, 'UPLOAD')
+         ON CONFLICT (exchange_date, currency) DO UPDATE SET rate = EXCLUDED.rate`,
         [date, rate],
       );
     }
@@ -419,14 +424,18 @@ async function setUsdRates() {
 async function restoreUsdRates() {
   await withSuperuserClient(async client => {
     for (const date of Object.keys(USD_RATES)) {
-      await (previousUsdRates.has(date)
+      const previous = previousUsdRates.get(date);
+      await (previous
         ? client.query(
-            `UPDATE ${qualifyTable('exchange_rates')} SET usd = $2 WHERE exchange_date = $1`,
-            [date, previousUsdRates.get(date)],
+            `UPDATE ${qualifyTable('fiat_exchange_rates')} SET rate = $2, source = $3
+             WHERE exchange_date = $1 AND currency = 'USD'`,
+            [date, previous.rate, previous.source],
           )
-        : client.query(`DELETE FROM ${qualifyTable('exchange_rates')} WHERE exchange_date = $1`, [
-            date,
-          ]));
+        : client.query(
+            `DELETE FROM ${qualifyTable('fiat_exchange_rates')}
+             WHERE exchange_date = $1 AND currency = 'USD'`,
+            [date],
+          ));
     }
   });
 }

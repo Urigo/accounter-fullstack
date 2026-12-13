@@ -91,7 +91,9 @@ export const LEFT_OUT: Readonly<Record<string, readonly string[]>> = {
   'Public lists and figures, the same for everyone': [
     'business_trips_tax_variables',
     'countries',
-    'exchange_rates',
+    'exchange_rates_legacy',
+    'fiat_exchange_rate_revisions',
+    'fiat_exchange_rates',
     'price_index_bases',
     'price_index_values',
     'recovery',

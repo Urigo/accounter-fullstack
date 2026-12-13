@@ -311,6 +311,7 @@ import migration_2026_12_29T18_15_00_tax_profile_credit_point_facts from './acti
 import migration_2026_12_29T20_00_00_create_demo_viewer_role from './actions/2026-12-29T20-00-00.create-demo-viewer-role.js';
 import migration_2026_12_29T22_00_00_report_1344_profiles from './actions/2026-12-29T22-00-00.report-1344-profiles.js';
 import migration_2026_12_29T23_00_00_report_1322 from './actions/2026-12-29T23-00-00.report-1322.js';
+import migration_2026_12_30T10_00_00_fiat_exchange_rates from './actions/2026-12-30T10-00-00.fiat-exchange-rates.js';
 import migration_2026_12_31T09_00_00_fund_account_section_14_from from './actions/2026-12-31T09-00-00.fund-account-section-14-from.js';
 import migration_2026_12_31T10_30_00_report_1323 from './actions/2026-12-31T10-30-00.report-1323.js';
 import migration_2026_12_31T12_00_00_provider_key_netsuite from './actions/2026-12-31T12-00-00.provider-key-netsuite.js';
@@ -654,6 +655,7 @@ export const MIGRATIONS = [
   migration_2027_01_01T16_00_00_index_documents_duplicate_keys,
   migration_2027_01_01T17_00_00_second_step,
   migration_2027_01_01T18_00_00_document_issue_attempts,
+  migration_2026_12_30T10_00_00_fiat_exchange_rates,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

@@ -251,21 +251,18 @@ export async function seedDemoCompany(
 
   await insertRows(
     db,
-    'exchange_rates',
-    company.exchangeRates.map(rate => ({
-      exchange_date: rate.date,
-      usd: rate.usd,
-      eur: rate.eur,
-      gbp: rate.gbp,
-      cad: rate.cad,
-      jpy: rate.jpy,
-      aud: rate.aud,
-      sek: rate.sek,
-    })),
+    'fiat_exchange_rates',
+    company.exchangeRates.flatMap(({ date, ...rates }) =>
+      Object.entries(rates).map(([currency, rate]) => ({
+        exchange_date: date,
+        currency: currency.toUpperCase(),
+        rate,
+        source: 'LEGACY',
+      })),
+    ),
     {
-      onConflict: `ON CONFLICT (exchange_date) DO UPDATE SET usd = EXCLUDED.usd, eur = EXCLUDED.eur,
-        gbp = EXCLUDED.gbp, cad = EXCLUDED.cad, jpy = EXCLUDED.jpy, aud = EXCLUDED.aud,
-        sek = EXCLUDED.sek`,
+      onConflict: `ON CONFLICT (exchange_date, currency) DO UPDATE SET rate = EXCLUDED.rate,
+        source = EXCLUDED.source, updated_at = now()`,
     },
   );
 
