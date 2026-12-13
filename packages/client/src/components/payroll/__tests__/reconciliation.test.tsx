@@ -24,6 +24,7 @@ describe('Salary charge reconciliation', () => {
               paid: 14_300,
               difference: 0,
               matched: true,
+              deferred: false,
             },
             {
               kind: PayrollReconciliationKind.PensionFund,
@@ -32,6 +33,7 @@ describe('Salary charge reconciliation', () => {
               paid: 3900,
               difference: -260,
               matched: false,
+              deferred: false,
             },
           ],
         }}
@@ -52,5 +54,40 @@ describe('Salary charge reconciliation', () => {
       <ReconciliationTable reconciliation={{ balanced: true, lines: [] }} />,
     );
     expect(container.querySelector('[data-testid="reconciliation-balanced"]')).not.toBeNull();
+  });
+
+  it('marks the income tax paid with the next month and a funds batch', () => {
+    const { container } = renderWithRouter(
+      <ReconciliationTable
+        expectedLabel="calculated payroll"
+        reconciliation={{
+          balanced: true,
+          lines: [
+            {
+              kind: PayrollReconciliationKind.Funds,
+              counterparty: fund,
+              expected: 22_753,
+              paid: 22_753,
+              difference: 0,
+              matched: true,
+              deferred: false,
+            },
+            {
+              kind: PayrollReconciliationKind.IncomeTax,
+              counterparty: null,
+              expected: 6760,
+              paid: 0,
+              difference: -6760,
+              matched: true,
+              deferred: true,
+            },
+          ],
+        }}
+      />,
+    );
+    expect(container.textContent).toContain('Every payment matches the calculated payroll');
+    expect(container.textContent).toContain('Pension and training funds');
+    expect(container.textContent).toContain('Next month');
+    expect(container.querySelectorAll('[data-testid="reconciliation-mismatch"]')).toHaveLength(0);
   });
 });

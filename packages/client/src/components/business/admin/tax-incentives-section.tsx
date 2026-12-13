@@ -44,6 +44,8 @@ import {
 import {
   TaxIncentivesSectionDocument,
   type DevelopmentArea,
+  type TaxIncentiveApprovalAuthority,
+  type TaxIncentiveApprovalStatus,
   type TaxIncentiveRegimeType,
   type TaxIncentivesSectionQuery,
 } from '@/gql/graphql.js';
@@ -53,7 +55,11 @@ import { useInsertTaxIncentiveRegime } from '@/hooks/use-insert-tax-incentive-re
 import { useUpdateTaxIncentiveRegime } from '@/hooks/use-update-tax-incentive-regime.js';
 import { UserContext } from '@/providers/index.js';
 import {
+  APPROVAL_AUTHORITY_OPTIONS,
+  APPROVAL_STATUS_OPTIONS,
+  approvalLabel,
   DEVELOPMENT_AREA_OPTIONS,
+  developmentAreaLabel,
   EMPTY_REGIME_FORM,
   formatYearRange,
   formStateToInput,
@@ -73,12 +79,16 @@ import {
         regime
         isIndustrial
         developmentArea
+        areaAShare
         fromYear
         toYear
         electionYear
         form908FiledOn
         noticeDate
         taxRulingReference
+        approvalStatus
+        approvalAuthority
+        approvalDate
       }
     }
   }
@@ -96,7 +106,8 @@ type Props = {
 
 /**
  * The business's tax incentive regimes (Law for the Encouragement of Capital Investments): which
- * regime it holds in which years. Form 1214 and form 901a derive their defaults from these rows.
+ * regime it holds in which years. Form 1214, form 901a and form 973 derive their defaults from these
+ * rows.
  * Shown only on the admin page of the single business in the active scope, and only to the roles
  * the server allows.
  */
@@ -187,6 +198,7 @@ function TaxIncentivesCard({ adminBusinessId }: Props): ReactElement {
                 <TableHead>Election year</TableHead>
                 <TableHead>Form 908</TableHead>
                 <TableHead>Notice</TableHead>
+                <TableHead>Approval</TableHead>
                 <TableHead className="w-24" />
               </TableRow>
             </TableHeader>
@@ -210,12 +222,12 @@ function TaxIncentivesCard({ adminBusinessId }: Props): ReactElement {
                   </TableCell>
                   <TableCell>{formatYearRange(regime.fromYear, regime.toYear)}</TableCell>
                   <TableCell>
-                    {DEVELOPMENT_AREA_OPTIONS.find(o => o.value === regime.developmentArea)
-                      ?.label ?? '-'}
+                    {developmentAreaLabel(regime.developmentArea, regime.areaAShare)}
                   </TableCell>
                   <TableCell>{regime.electionYear ?? '-'}</TableCell>
                   <TableCell>{regime.form908FiledOn ?? '-'}</TableCell>
                   <TableCell>{regime.noticeDate ?? '-'}</TableCell>
+                  <TableCell>{approvalLabel(regime)}</TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
                       <Button
@@ -390,6 +402,18 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
               </SelectContent>
             </Select>
           </div>
+          {form.developmentArea === 'DISTRIBUTED' && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="regime-area-a-share">Area A share (%)</Label>
+              <Input
+                id="regime-area-a-share"
+                inputMode="decimal"
+                placeholder="40"
+                value={form.areaAShare}
+                onChange={event => set('areaAShare', event.target.value)}
+              />
+            </div>
+          )}
           <div className="flex items-center gap-2 self-end pb-2">
             <Switch
               id="regime-industrial"
@@ -433,6 +457,71 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
               onChange={event => set('taxRulingReference', event.target.value)}
             />
           </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="regime-approval-status">Approval received (form 973)</Label>
+            <Select
+              value={form.approvalStatus || 'NOT_SET'}
+              onValueChange={value =>
+                set(
+                  'approvalStatus',
+                  value === 'NOT_SET' ? '' : (value as TaxIncentiveApprovalStatus),
+                )
+              }
+            >
+              <SelectTrigger id="regime-approval-status" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="NOT_SET">Not set</SelectItem>
+                {APPROVAL_STATUS_OPTIONS.map(option => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {form.approvalStatus === 'RECEIVED' && (
+            <>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="regime-approval-authority">Approval granted by</Label>
+                <Select
+                  value={form.approvalAuthority || 'NOT_SET'}
+                  onValueChange={value =>
+                    set(
+                      'approvalAuthority',
+                      value === 'NOT_SET' ? '' : (value as TaxIncentiveApprovalAuthority),
+                    )
+                  }
+                >
+                  <SelectTrigger id="regime-approval-authority" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NOT_SET">Not set</SelectItem>
+                    {APPROVAL_AUTHORITY_OPTIONS.map(option => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="regime-approval-date">Approval date</Label>
+                <Input
+                  id="regime-approval-date"
+                  type="date"
+                  value={form.approvalDate}
+                  onChange={event => set('approvalDate', event.target.value)}
+                />
+              </div>
+            </>
+          )}
+          <p className="text-xs text-muted-foreground md:col-span-2">
+            If the status changed over the years (requested → received), split the regime into
+            consecutive rows.
+          </p>
         </div>
         {problem && (
           <Alert variant="destructive">

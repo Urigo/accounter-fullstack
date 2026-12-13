@@ -14,14 +14,14 @@ Each module in `src/modules/<name>/` contains:
   wrappers)
 - `index.ts` — module registration via `createModule()`
 
-## Existing Modules (40)
+## Existing Modules
 
 accountant-approval, admin-context, agent, annual-audit, app-providers, auth, bank-deposits,
 business-trips, charges, charges-matcher, charts, common, contracts, corporate-taxes, countries,
 deel, depreciation, dividends, documents, email-ingestion, exchange-rates, financial-accounts,
 financial-entities, foreign-securities, green-invoice, ledger, manual-automations, misc-expenses,
-onboarding, price-indexes, provider-credentials, report-1214, reports, salaries, scraper-ingestion,
-sort-codes, tags, tax-incentives, transactions, vat
+onboarding, price-indexes, provider-credentials, report-1214, report-973, reports, salaries,
+scraper-ingestion, sort-codes, tags, tax-incentives, transactions, vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
 > (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is

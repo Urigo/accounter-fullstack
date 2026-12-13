@@ -145,6 +145,8 @@ jobs:
       - name: Typecheck email-ingestion-gateway
         run: yarn workspace @accounter/email-ingestion-gateway typecheck
 
+      # The key includes the migrations: pgtyped types carry the database's enums and column types,
+      # so a migration that changes them (with no provider change) must not reuse a stale entry.
       - name: Cache PgTyped Generated Types
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: pgtyped-cache
@@ -159,7 +161,8 @@ jobs:
             pgtyped-${{ runner.os }}-${{ hashFiles('docker/pgconfig.json',
             'packages/server/pgconfig.json', 'yarn.lock',
             'packages/server/src/**/providers/*.provider.ts',
-            'packages/server/src/plugins/admin-context-plugin.ts') }}
+            'packages/server/src/plugins/admin-context-plugin.ts',
+            'packages/migrations/src/actions/*.ts') }}
           restore-keys: |
             pgtyped-${{ runner.os }}-
 

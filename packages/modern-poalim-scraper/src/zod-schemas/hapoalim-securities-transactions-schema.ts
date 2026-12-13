@@ -5,18 +5,25 @@ import { z } from 'zod';
  * executions history API (`Account.Execution[]`): buys, sells, dividend and
  * interest payments, redemptions and other corporate actions.
  *
- * The schema is deliberately as tight as the observed responses allow — closed
- * enums, date/identifier formats, value ranges, and the cross-field invariants
- * the bank's own data obeys — so that a bank-side change is a loud, located
- * failure rather than a silently mis-typed column downstream. Every constraint
- * carries a message naming the field, the offending value, and what to widen.
+ * The strict schema is deliberately as tight as the observed responses allow —
+ * closed enums, date/identifier formats, value ranges, and the cross-field
+ * invariants the bank's own data obeys — so that every bank-side change is
+ * reported, located. Every constraint carries a message naming the field, what
+ * it received, and what to widen. What it received is described by its shape
+ * (type, sign, length), never shown: an amount, a date, a name or a number in a
+ * warning would leak the portfolio. Only the closed vocabularies show a new
+ * value, which is the bank's own label. The core schema (below) decides whether
+ * the executions are still usable.
  *
  * Field names — including `IsraeTaxValue`, `PeymentPecentage`,
  * `TradeCurrnecyRate`, `LastTranactionDate` and
  * `FundPlusAccumulatedInerestValue` — are the bank's own spellings.
  */
 
-/** Renders an unexpected value for an error message without ever throwing. */
+/**
+ * Renders an unexpected value of a closed vocabulary (a label the bank sends) for an error
+ * message, without ever throwing. Only for those: any other value is described by its shape.
+ */
 function describeInput(input: unknown): string {
   if (input === undefined) return 'nothing (the key is missing)';
   if (typeof input === 'string' || typeof input === 'number' || typeof input === 'boolean') {
@@ -25,6 +32,46 @@ function describeInput(input: unknown): string {
   if (input === null) return 'null';
   if (Array.isArray(input)) return `an array of ${input.length}`;
   return typeof input;
+}
+
+/**
+ * Describes an unexpected value without showing it: its type, its sign and its length. Amounts,
+ * dates, names and the numbers that identify an account or a security must never reach a warning.
+ */
+function describeShape(input: unknown): string {
+  if (typeof input === 'string') return `a string of ${input.length} characters`;
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input)) return 'a number that is not finite';
+    if (input < 0) return 'a negative number';
+    return input === 0 ? 'zero' : 'a positive number';
+  }
+  if (typeof input === 'boolean') return 'a boolean';
+  return describeInput(input);
+}
+
+/**
+ * Describes a timestamp by its form, each digit shown as `d`, so a changed format can be read off
+ * the line (`dddd-dd-ddTdd:dd:dd+dd:dd`) without the date itself. Only a string of digits and
+ * separators has a form shown; one with words in it is described by its shape alone.
+ */
+function describeTimestamp(input: unknown): string {
+  // Only digits and separators: anything else (a word, a name) is described by its shape alone
+  if (typeof input === 'string' && input.length <= 40 && /^[\d\s:.+\-TZ/]*$/.test(input)) {
+    return `a string shaped "${input.replace(/\d/g, 'd')}"`;
+  }
+  return describeShape(input);
+}
+
+/**
+ * A new label of a closed vocabulary: shown, as it is the bank's own word, when it reads as one
+ * (at most 40 characters, with no run of 5 or more digits, which could be an account or a
+ * security number); otherwise described by its shape.
+ */
+function describeLabel(input: unknown): string {
+  if (typeof input === 'string' && (input.length > 40 || /\d{5}/.test(input))) {
+    return describeShape(input);
+  }
+  return describeInput(input);
 }
 
 const quoted = (values: readonly string[]) => values.map(value => `"${value}"`).join(', ');
@@ -41,21 +88,21 @@ function poalimEnum<const T extends readonly [string, ...string[]]>(
 ) {
   return z.enum(values, {
     error: issue =>
-      `${field}: unexpected value ${describeInput(issue.input)}. Known values are ${quoted(values)} — if the bank started sending another, add it to ${constant}.`,
+      `${field}: unexpected value ${describeLabel(issue.input)}. Known values are ${quoted(values)} — if the bank started sending another, add it to ${constant}.`,
   });
 }
 
 /** `z.number()` already rejects NaN and Infinity, so a plain number is finite. */
 function poalimNumber(field: string) {
   return z.number({
-    error: issue => `${field}: expected a finite number, got ${describeInput(issue.input)}.`,
+    error: issue => `${field}: expected a finite number, got ${describeShape(issue.input)}.`,
   });
 }
 
 /** Amounts, quantities and prices the bank never sends below zero. */
 function nonNegativeNumber(field: string) {
   return poalimNumber(field).min(0, {
-    error: issue => `${field}: expected a value of 0 or more, got ${describeInput(issue.input)}.`,
+    error: issue => `${field}: expected a value of 0 or more, got ${describeShape(issue.input)}.`,
   });
 }
 
@@ -64,18 +111,17 @@ function percentNumber(field: string) {
   return poalimNumber(field)
     .min(0, {
       error: issue =>
-        `${field}: expected a percentage of 0 or more, got ${describeInput(issue.input)}.`,
+        `${field}: expected a percentage of 0 or more, got ${describeShape(issue.input)}.`,
     })
     .max(100, {
-      error: issue =>
-        `${field}: expected a percentage of at most 100 — ${describeInput(issue.input)} suggests the bank switched to a fraction (0-1) or another unit.`,
+      error: `${field}: expected a percentage of at most 100, got more; the bank may have switched to another unit.`,
     });
 }
 
 function nonEmptyString(field: string, description: string) {
   return z
     .string({
-      error: issue => `${field}: expected ${description}, got ${describeInput(issue.input)}.`,
+      error: issue => `${field}: expected ${description}, got ${describeShape(issue.input)}.`,
     })
     .min(1, { error: `${field}: expected ${description}, got an empty string.` });
 }
@@ -89,14 +135,38 @@ function nonEmptyString(field: string, description: string) {
  */
 const POALIM_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}([+-]\d{2}:\d{2})?$/;
 
+/**
+ * Whether a string that starts `yyyy-MM-dd` names a real calendar day (`2024-13-45` does not):
+ * the date is built in UTC and must read back the same. The year is set on its own, because
+ * `Date.UTC` maps years 0-99 to 1900-1999 (and `ExecutionDate`'s sentinel is year 1).
+ */
+function isCalendarDate(value: string): boolean {
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  const date = new Date(Date.UTC(2000, month - 1, day));
+  date.setUTCFullYear(year);
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
+}
+
+/**
+ * A Poalim timestamp: the bank's full format, on a real calendar day. The core schema checks the
+ * same, because the server stores the date off these strings in `DATE` columns: a value Postgres
+ * cannot parse would fail the upload, and one it reads differently would store the wrong day.
+ */
 function poalimDateTime(field: string) {
   return z
     .string({
-      error: issue => `${field}: expected a date string, got ${describeInput(issue.input)}.`,
+      error: issue => `${field}: expected a date string, got ${describeShape(issue.input)}.`,
     })
     .regex(POALIM_DATE_TIME_RE, {
       error: issue =>
-        `${field}: ${describeInput(issue.input)} is not a Poalim timestamp (expected yyyy-MM-ddTHH:mm:ss.fffffff with an optional ±hh:mm offset).`,
+        `${field}: ${describeTimestamp(issue.input)} is not a Poalim timestamp (expected yyyy-MM-ddTHH:mm:ss.fffffff with an optional ±hh:mm offset).`,
+    })
+    .refine(isCalendarDate, {
+      error: `${field}: the timestamp is not on a real calendar date.`,
     });
 }
 
@@ -108,7 +178,7 @@ function poalimDateTime(field: string) {
 function alwaysNull(field: string) {
   return z.null({
     error: issue =>
-      `${field}: was null in every observed response and is typed as null, but this one carries ${describeInput(issue.input)}. Give the field a real type here and in the ingestion pipe (GraphQL input + poalim_securities_transactions column).`,
+      `${field}: was null in every observed response and is typed as null, but this one carries ${describeShape(issue.input)}. Give the field a real type here and in the ingestion pipe (GraphQL input + poalim_securities_transactions column).`,
   });
 }
 
@@ -194,7 +264,7 @@ const PoalimSecurityTransactionFields = z.strictObject({
    */
   Security: nonEmptyString('Security', "the bank's security number").regex(/^\d{6,8}$/, {
     error: issue =>
-      `Security: expected a 6- to 8-digit Poalim security number, got ${describeInput(issue.input)}.`,
+      `Security: expected a 6- to 8-digit Poalim security number, got ${describeShape(issue.input)}.`,
   }),
   TradeDate: poalimDateTime('TradeDate'),
   ValueDate: poalimDateTime('ValueDate').nullable(),
@@ -216,31 +286,31 @@ const PoalimSecurityTransactionFields = z.strictObject({
     .int()
     .positive({
       error: issue =>
-        `Branch: expected a positive branch number, got ${describeInput(issue.input)}.`,
+        `Branch: expected a positive branch number, got ${describeShape(issue.input)}.`,
     }),
   Account: poalimNumber('Account')
     .int()
     .positive({
       error: issue =>
-        `Account: expected a positive account number, got ${describeInput(issue.input)}.`,
+        `Account: expected a positive account number, got ${describeShape(issue.input)}.`,
     }),
   AccountName: nonEmptyString('AccountName', "the account holder's name").nullable(),
   /** The branch that executed the order — often a trading desk, not the account's. */
   ExecutingBranch: nonEmptyString('ExecutingBranch', 'a numeric branch string')
     .regex(/^\d+$/, {
-      error: issue => `ExecutingBranch: expected digits only, got ${describeInput(issue.input)}.`,
+      error: issue => `ExecutingBranch: expected digits only, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
   FinancialAccountBranch: nonEmptyString('FinancialAccountBranch', 'a numeric branch string')
     .regex(/^\d+$/, {
       error: issue =>
-        `FinancialAccountBranch: expected digits only, got ${describeInput(issue.input)}.`,
+        `FinancialAccountBranch: expected digits only, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
   FinancialAccountNumber: nonEmptyString('FinancialAccountNumber', 'a numeric account string')
     .regex(/^\d+$/, {
       error: issue =>
-        `FinancialAccountNumber: expected digits only, got ${describeInput(issue.input)}.`,
+        `FinancialAccountNumber: expected digits only, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
 
@@ -249,34 +319,34 @@ const PoalimSecurityTransactionFields = z.strictObject({
   ISIN: nonEmptyString('ISIN', 'an ISIN')
     .regex(/^[A-Z]{2}[A-Z0-9]{9}\d$/, {
       error: issue =>
-        `ISIN: ${describeInput(issue.input)} is not a 12-character ISIN (2 letters, 9 alphanumerics, 1 check digit).`,
+        `ISIN: ${describeShape(issue.input)} is not a 12-character ISIN (2 letters, 9 alphanumerics, 1 check digit).`,
     })
     .nullable(),
   Symbol: nonEmptyString('Symbol', 'a ticker symbol').max(30, {
-    error: issue => `Symbol: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+    error: issue => `Symbol: expected at most 30 characters, got ${describeShape(issue.input)}.`,
   }),
   SymbolOSI: nonEmptyString('SymbolOSI', 'an exchange-qualified ticker')
     .max(30, {
       error: issue =>
-        `SymbolOSI: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+        `SymbolOSI: expected at most 30 characters, got ${describeShape(issue.input)}.`,
     })
     .nullable(),
   // The bank truncates the short names to 30 characters and sends the same text
   // for the Hebrew and English variants (see the cross-field check below). The
   // *Full variants are not truncated: long fund names run past 30.
   EngName: nonEmptyString('EngName', 'a security name').max(30, {
-    error: issue => `EngName: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+    error: issue => `EngName: expected at most 30 characters, got ${describeShape(issue.input)}.`,
   }),
   HebName: nonEmptyString('HebName', 'a security name').max(30, {
-    error: issue => `HebName: expected at most 30 characters, got ${describeInput(issue.input)}.`,
+    error: issue => `HebName: expected at most 30 characters, got ${describeShape(issue.input)}.`,
   }),
   EngNameFull: nonEmptyString('EngNameFull', 'a security name').max(100, {
     error: issue =>
-      `EngNameFull: expected at most 100 characters, got ${describeInput(issue.input)}.`,
+      `EngNameFull: expected at most 100 characters, got ${describeShape(issue.input)}.`,
   }),
   HebNameFull: nonEmptyString('HebNameFull', 'a security name').max(100, {
     error: issue =>
-      `HebNameFull: expected at most 100 characters, got ${describeInput(issue.input)}.`,
+      `HebNameFull: expected at most 100 characters, got ${describeShape(issue.input)}.`,
   }),
   SecurityGroup: poalimEnum('SecurityGroup', SECURITY_GROUPS, 'SECURITY_GROUPS'),
   SecuritySubGroup: alwaysNull('SecuritySubGroup'),
@@ -288,7 +358,7 @@ const PoalimSecurityTransactionFields = z.strictObject({
     /^[A-Z]{2}$/,
     {
       error: issue =>
-        `IssuerCountryCode: expected two upper-case letters, got ${describeInput(issue.input)}.`,
+        `IssuerCountryCode: expected two upper-case letters, got ${describeShape(issue.input)}.`,
     },
   ),
   IssuerExchange: nonEmptyString('IssuerExchange', 'an exchange name'),
@@ -296,12 +366,12 @@ const PoalimSecurityTransactionFields = z.strictObject({
   IsTradable: poalimEnum('IsTradable', TRADABILITY, 'TRADABILITY'),
   IsUSEquity: poalimEnum('IsUSEquity', HEBREW_YES_NO, 'HEBREW_YES_NO'),
   IsJumbo: z.boolean({
-    error: issue => `IsJumbo: expected a boolean, got ${describeInput(issue.input)}.`,
+    error: issue => `IsJumbo: expected a boolean, got ${describeShape(issue.input)}.`,
   }),
   /** Units of the underlying per contract; 1 for everything but derivatives. */
   ImpliedAssetMult: poalimNumber('ImpliedAssetMult').positive({
     error: issue =>
-      `ImpliedAssetMult: expected a positive multiplier, got ${describeInput(issue.input)}.`,
+      `ImpliedAssetMult: expected a positive multiplier, got ${describeShape(issue.input)}.`,
   }),
   ExpiryDate: alwaysNull('ExpiryDate'),
 
@@ -356,7 +426,7 @@ const PoalimSecurityTransactionFields = z.strictObject({
     value => value === -1 || value > 0,
     {
       error: issue =>
-        `PersonalCurrencyRate: expected a positive rate or the sentinel -1, got ${describeInput(issue.input)}.`,
+        `PersonalCurrencyRate: expected a positive rate or the sentinel -1, got ${describeShape(issue.input)}.`,
     },
   ),
 
@@ -454,14 +524,14 @@ const PoalimSecurityTransactionSchema = PoalimSecurityTransactionFields.superRef
     ctx.addIssue({
       code: 'custom',
       path: ['FinancialAccountBranch'],
-      message: `FinancialAccountBranch "${row.FinancialAccountBranch}" does not match Branch ${row.Branch}.`,
+      message: 'FinancialAccountBranch does not match Branch.',
     });
   }
   if (row.FinancialAccountNumber !== null && Number(row.FinancialAccountNumber) !== row.Account) {
     ctx.addIssue({
       code: 'custom',
       path: ['FinancialAccountNumber'],
-      message: `FinancialAccountNumber "${row.FinancialAccountNumber}" does not match Account ${row.Account}.`,
+      message: 'FinancialAccountNumber does not match Account.',
     });
   }
 
@@ -488,7 +558,8 @@ const PoalimSecurityTransactionSchema = PoalimSecurityTransactionFields.superRef
     ctx.addIssue({
       code: 'custom',
       path: ['HebName'],
-      message: `HebName "${row.HebName}" differs from EngName "${row.EngName}" — the bank has started sending genuinely localised names.`,
+      message:
+        'HebName differs from EngName — the bank has started sending genuinely localised names.',
     });
   }
 
@@ -506,12 +577,14 @@ const PoalimSecurityTransactionSchema = PoalimSecurityTransactionFields.superRef
  * scraper follows it round by round until it comes back null (see
  * `hapoalim-securities-paging.ts`), and nulls it on the merged result, which is the
  * whole window rather than a page.
+ *
+ * The strict schema (see `two-tier.ts`): every field, its exact type and the invariants above.
  */
-export const HapoalimSecuritiesTransactionsSchema = z.strictObject({
+export const HapoalimSecuritiesTransactionsStrictSchema = z.strictObject({
   Account: z.strictObject({
     PageState: z
       .string({
-        error: issue => `Account.PageState: expected a string, got ${describeInput(issue.input)}.`,
+        error: issue => `Account.PageState: expected a string, got ${describeShape(issue.input)}.`,
       })
       .nullable()
       .optional(),
@@ -519,94 +592,199 @@ export const HapoalimSecuritiesTransactionsSchema = z.strictObject({
     // that is an empty result, not a malformed response, so normalise it to [].
     Execution: z
       .array(PoalimSecurityTransactionSchema, {
-        error: issue => `Account.Execution: expected a list, got ${describeInput(issue.input)}.`,
+        error: issue => `Account.Execution: expected a list, got ${describeShape(issue.input)}.`,
       })
       .default([]),
   }),
 });
 
-export type HapoalimSecuritiesTransactions = z.infer<typeof HapoalimSecuritiesTransactionsSchema>;
-export type PoalimSecurityTransaction = z.infer<typeof PoalimSecurityTransactionSchema>;
+// ── The core schema ───────────────────────────────────────────────────────────
+
+const coreText = z.string().nullable();
+const coreNumber = z.number().nullable();
 
 /**
- * Turns a failed parse into something a human can act on.
- *
- * The raw issue list points at `Account.Execution.37.TradeType`, which says
- * nothing about *which* execution row that is. This walks back into the parsed
- * input to name the security and trade date alongside each issue.
- *
- * Issues are grouped by field and message before the list is truncated: one
- * bank-side change hits every affected row, so printing the first N raw issues
- * used to spend the whole budget on one repeated complaint and hide the rest
- * behind "…and 33 more". Grouping keeps every *distinct* problem visible, with
- * a representative row and an occurrence count.
+ * The fields of an execution that the upload uses, checked; everything else is passed through as
+ * sent. `Security`, `TradeDate`, `TradeType` and `TransactionType` are what the server requires
+ * (no closed sets: an unknown trade type still uploads, and the strict schema reports it); every
+ * other uploaded field may be null, with the type the server takes, but its key must be there:
+ * the server overwrites a stored execution's value with what is uploaded (or keys the row on it),
+ * so a key the bank renamed would null stored data. A missing key makes the executions unusable. Timestamps are
+ * checked in full, as the strict schema checks them (see `poalimDateTime`). Of the strict
+ * invariants only the payment block is kept, because the upload's dedup key is built from it.
  */
-export function describeSecuritiesTransactionsError(
-  input: unknown,
-  error: z.ZodError,
-  maxIssues = 10,
-): string {
-  const executions = (input as { Account?: { Execution?: unknown[] } } | null)?.Account?.Execution;
-
-  const groups = new Map<string, { line: string; count: number }>();
-
-  for (const issue of error.issues) {
-    const path = issue.path.join('.');
-    const [root, list, indexKey] = issue.path;
-    let context = '';
-    // The row index is what differs between repeats of the same problem, so the
-    // field path is stripped of it for grouping and the row named in the text.
-    let groupPath = path;
-    if (root === 'Account' && list === 'Execution' && typeof indexKey === 'number') {
-      groupPath = ['Account', 'Execution', '*', ...issue.path.slice(3)].join('.');
-      const row = executions?.[indexKey] as Record<string, unknown> | undefined;
-      if (row) {
-        context = ` [security ${String(row['Security'] ?? '?')}, traded ${String(
-          row['TradeDate'] ?? '?',
-        ).slice(0, 10)}]`;
+const PoalimSecurityTransactionCoreSchema = z
+  .looseObject({
+    Security: z.string().min(1),
+    TradeDate: poalimDateTime('TradeDate'),
+    TradeType: z.string().min(1),
+    TransactionType: z.string().min(1),
+    ValueDate: poalimDateTime('ValueDate').nullable(),
+    SettlementDate: poalimDateTime('SettlementDate').nullable(),
+    PaymentDate: poalimDateTime('PaymentDate').nullable(),
+    ExDate: poalimDateTime('ExDate').nullable(),
+    CancelDate: poalimDateTime('CancelDate').nullable(),
+    ExecutionDate: poalimDateTime('ExecutionDate').nullable(),
+    LastTranactionDate: poalimDateTime('LastTranactionDate').nullable(),
+    PaymentType: coreText,
+    NV: coreNumber,
+    TradePrice: coreNumber,
+    NetValueTradeCurrency: coreNumber,
+    AccountName: coreText,
+    ExecutingBranch: coreText,
+    FinancialAccountBranch: coreText,
+    FinancialAccountNumber: coreText,
+    ISIN: coreText,
+    Symbol: coreText,
+    SymbolOSI: coreText,
+    EngName: coreText,
+    HebName: coreText,
+    EngNameFull: coreText,
+    HebNameFull: coreText,
+    SecurityGroup: coreText,
+    SecuritySubGroup: coreText,
+    IssueCurrency: coreText,
+    IssuerCountry: coreText,
+    IssuerCountryCode: coreText,
+    IssuerExchange: coreText,
+    ExchangeCountry: coreText,
+    IsTradable: coreText,
+    IsUSEquity: coreText,
+    IsJumbo: z.boolean().nullable(),
+    ImpliedAssetMult: coreNumber,
+    ExpiryDate: coreText,
+    TradeCurrency: coreText,
+    SettlementCurrency: coreText,
+    CommissionsCurrency: coreText,
+    PaymentCurrency: coreText,
+    TradeGrossValueTradeCurrency: coreNumber,
+    TradeGrossValueNIS: coreNumber,
+    NetValueNIS: coreNumber,
+    NetValueSettlementCurrency: coreNumber,
+    SettlementPrice: coreNumber,
+    TradeCommissionPercent: coreNumber,
+    TradeCommissionValueNIS: coreNumber,
+    TradeCommissionValueTradeCurrency: coreNumber,
+    AgentCommissionValueTradeCurrency: coreNumber,
+    ManagementFeesPercent: coreNumber,
+    ManagementFeesValueNIS: coreNumber,
+    ManagementFeesValueTradeCurrency: coreNumber,
+    IsraeTaxValue: coreNumber,
+    IsraelTaxPercent: coreNumber,
+    IsraelTaxValueByPaymentsSettlementCurrency: coreNumber,
+    ForeignTaxPercent: coreNumber,
+    ForeignTaxValueSettlementCurrency: coreNumber,
+    CapitalTaxPercent: coreNumber,
+    CapitalTaxValueSettlementCurrency: coreNumber,
+    PostDeductionTaxValueNIS: coreNumber,
+    PreviousActionsDeductions: coreNumber,
+    PostActionDeductionBalance: coreNumber,
+    NominalProfitLossNIS: coreNumber,
+    NominalProfitLossLinkage: coreNumber,
+    RealProfitLossNIS: coreNumber,
+    AccumulatedInterest: coreNumber,
+    FundPlusAccumulatedInerestValue: coreNumber,
+    PeymentPecentage: coreNumber,
+    PaymentLinkingValue: coreNumber,
+    ExDateBalance: coreNumber,
+    IssueCurrencyToTradeCurrencyRate: coreNumber,
+    TradeCurrnecyRate: coreNumber,
+    PersonalCurrencyRate: coreNumber,
+    PaymentName: coreText,
+    OrderOrigin: coreText,
+    OrderType: coreText,
+    OrderSubject: coreText,
+    OrderedNV: coreNumber,
+    ExecutedNV: coreNumber,
+    OrderedValue: coreNumber,
+    IsCancelTransaction: coreText,
+  })
+  .superRefine((row, ctx) => {
+    // The upload's dedup key is built from the payment block: a half-filled one would key the
+    // row wrongly, so it is unusable, not just changed.
+    const paymentFields = ['PaymentType', 'PaymentDate', 'ExDate'] as const;
+    const setPaymentFields = paymentFields.filter(field => row[field] != null);
+    if (setPaymentFields.length > 0 && setPaymentFields.length < paymentFields.length) {
+      for (const field of paymentFields) {
+        if (row[field] == null) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: `${field} is null while ${setPaymentFields.join(' and ')} ${setPaymentFields.length === 1 ? 'is' : 'are'} set — the bank fills PaymentType, PaymentDate and ExDate together.`,
+          });
+        }
       }
     }
-    // The field-level messages name their own field; the path already does, so
-    // drop the duplicate prefix rather than printing "…TradeType: TradeType: …".
-    const field = issue.path.at(-1);
-    const message =
-      typeof field === 'string' && issue.message.startsWith(`${field}: `)
-        ? issue.message.slice(field.length + 2)
-        : issue.message;
+  });
 
-    // Joined on \u241F — the printable "unit separator" glyph, not a control
-    // character: it cannot occur in a field path or a Zod message, so no pair of
-    // different (path, message) values can collide on one key.
-    const key = `${groupPath}\u241F${message}`;
-    const existing = groups.get(key);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      groups.set(key, { line: `${path || '(root)'}: ${message}${context}`, count: 1 });
-    }
-  }
+/**
+ * The keys of an `Account` other than `Execution` that the bank sends, which an account with no
+ * executions in the range may carry on their own.
+ */
+const EXECUTIONS_SIBLING_KEYS: ReadonlySet<string> = new Set(['PageState']);
 
-  const grouped = [...groups.values()];
-  const shown = grouped.slice(0, maxIssues);
-  const omitted = grouped.length - shown.length;
-  const summary =
-    `Poalim securities transactions did not match the expected response shape ` +
-    `(${error.issues.length} issue${error.issues.length === 1 ? '' : 's'}${
-      grouped.length === error.issues.length
-        ? ''
-        : ` of ${grouped.length} distinct kind${grouped.length === 1 ? '' : 's'}`
-    }${
-      executions
-        ? ` across ${executions.length} execution${executions.length === 1 ? '' : 's'}`
-        : ''
-    }).`;
+/**
+ * The keys of an `Account` with no `Execution` list that are not ones it may carry on its own.
+ * Empty for an account with no activity in the range; otherwise the list was most likely renamed,
+ * and the executions cannot be read: an empty list would pass for "no activity".
+ */
+export function unexpectedExecutionsSiblings(account: object): string[] {
+  return Object.keys(account).filter(
+    key => key !== 'Execution' && !EXECUTIONS_SIBLING_KEYS.has(key),
+  );
+}
 
-  return [
-    summary,
-    ...shown.map(({ line, count }) => `  - ${line}${count > 1 ? ` (×${count})` : ''}`),
-  ]
-    .concat(
-      omitted > 0 ? [`  …and ${omitted} more distinct issue${omitted === 1 ? '' : 's'}.`] : [],
-    )
-    .join('\n');
+/**
+ * Whether a raw `Account`'s execution list can be read: a list, or missing from an account that
+ * carries nothing else (no activity in the range). The scraper checks the first page with this
+ * before merging the pages, so a list it could not read is not merged into an empty one.
+ */
+export function executionsListReadable(account: unknown): boolean {
+  if (account === null || typeof account !== 'object') return false;
+  const executions = (account as { Execution?: unknown }).Execution;
+  if (executions === undefined) return unexpectedExecutionsSiblings(account).length === 0;
+  return Array.isArray(executions);
+}
+
+/**
+ * The core schema of the executions history (see `two-tier.ts`). A missing `Execution` list is
+ * an empty one only when the `Account` carries nothing else.
+ */
+export const HapoalimSecuritiesTransactionsCoreSchema = z.looseObject({
+  Account: z
+    .looseObject({
+      Execution: z.array(PoalimSecurityTransactionCoreSchema).optional(),
+    })
+    .superRefine((account, ctx) => {
+      if (account.Execution !== undefined) return;
+      const others = unexpectedExecutionsSiblings(account);
+      if (others.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['Execution'],
+          message: `missing while the account has ${others.join(', ')}: the list may have been renamed, so the executions cannot be read.`,
+        });
+      }
+    })
+    .transform(account => ({ ...account, Execution: account.Execution ?? [] })),
+});
+
+/** The executions as `getSecuritiesTransactions` returns them: core fields typed, the rest as sent. */
+export type HapoalimSecuritiesTransactions = z.infer<
+  typeof HapoalimSecuritiesTransactionsCoreSchema
+>;
+export type PoalimSecurityTransaction = z.infer<typeof PoalimSecurityTransactionCoreSchema>;
+/** The executions when they passed the strict schema (`isValid: true`). */
+export type HapoalimSecuritiesTransactionsStrict = z.infer<
+  typeof HapoalimSecuritiesTransactionsStrictSchema
+>;
+export type PoalimSecurityTransactionStrict = z.infer<typeof PoalimSecurityTransactionSchema>;
+
+/**
+ * The field-level messages of the strict schema name their own field, which the issue path already
+ * names: `Account.Execution[3].TradeType: TradeType: unexpected value …` becomes
+ * `Account.Execution[3].TradeType: unexpected value …`.
+ */
+export function dropRepeatedFieldName(line: string): string {
+  return line.replace(/^(.*?([A-Za-z_]\w*)(?:\[[^\]]*\])*): \2: /, '$1: ');
 }

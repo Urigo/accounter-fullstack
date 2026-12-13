@@ -216,6 +216,7 @@ export async function getShaam6111Data(
     salaryExcessExpenses: taxAmounts.salaryExcessExpensesAmount,
     reserves: taxAmounts.reserves.amount,
     nontaxableLinkage: taxAmounts.nontaxableLinkage.amount,
+    securitiesFairValue: taxAmounts.securitiesFairValue.amount,
     taxableIncome: taxAmounts.taxableIncomeAmount,
     hasPreferredTaxRate: taxAmounts.taxRate !== taxAmounts.specialTaxRate,
   });
@@ -262,6 +263,8 @@ export async function getShaam6111Data(
     });
   }
 
+  // TODO(form 973): take the company identity from `loadCompanyIdentity` (company-identity.helper.ts)
+  // like forms 1214, 1342 and 901א; 6111 maps the file number on its own for now
   const header: SchemaTypes.Shaam6111Header = {
     taxFileNumber: business.vat_number,
     taxYear: year.toString(),

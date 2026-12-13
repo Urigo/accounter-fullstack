@@ -3,6 +3,8 @@ import { CheckCircle2, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from 'urql';
 import {
+  ChargePayrollSource,
+  ChargePayrollStatus,
   PayrollReconciliationKind,
   SalaryChargePayrollDocument,
   type SalaryChargePayrollQuery,
@@ -46,6 +48,29 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
             paid
             difference
             matched
+            deferred
+          }
+        }
+        calculatedPayroll {
+          month
+          status
+          source
+          reason
+          reconciliation {
+            balanced
+            lines {
+              kind
+              counterparty {
+                id
+                name
+                __typename
+              }
+              expected
+              paid
+              difference
+              matched
+              deferred
+            }
           }
         }
       }
@@ -57,6 +82,7 @@ const KIND_LABELS: Record<PayrollReconciliationKind, string> = {
   [PayrollReconciliationKind.NetSalary]: 'Net salary',
   [PayrollReconciliationKind.PensionFund]: 'Pension fund',
   [PayrollReconciliationKind.TrainingFund]: 'Training fund',
+  [PayrollReconciliationKind.Funds]: 'Pension and training funds',
   [PayrollReconciliationKind.SocialSecurity]: 'Bituach Leumi',
   [PayrollReconciliationKind.IncomeTax]: 'Income tax',
   [PayrollReconciliationKind.Unexpected]: 'Unexpected payment',
@@ -68,8 +94,11 @@ type Reconciliation = NonNullable<SalaryChargeData['payrollReconciliation']>;
 /** What the salary records say each counterparty gets, against what the transactions paid. */
 export function ReconciliationTable({
   reconciliation,
+  expectedLabel = 'salary records',
 }: {
   reconciliation: Reconciliation;
+  /** what the expected amounts come from */
+  expectedLabel?: string;
 }): ReactElement {
   return (
     <div className="flex flex-col gap-2">
@@ -80,7 +109,7 @@ export function ReconciliationTable({
             data-testid="reconciliation-balanced"
           >
             <CheckCircle2 className="size-4" />
-            Every payment matches the salary records
+            Every payment matches the {expectedLabel}
           </span>
         ) : (
           <span
@@ -146,7 +175,11 @@ export function ReconciliationTable({
                     {formatIls(line.difference)}
                   </TableCell>
                   <TableCell>
-                    {line.matched ? (
+                    {line.deferred ? (
+                      <Badge variant="outline" title="Paid with the next month's payroll">
+                        Next month
+                      </Badge>
+                    ) : line.matched ? (
                       <CheckCircle2 className="size-4 text-green-700" aria-label="Matched" />
                     ) : (
                       <Badge variant="outline" className="border-red-300 text-red-800">
@@ -182,6 +215,7 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
     return null;
   }
   const run = charge.payrollRun;
+  const calculated = charge.calculatedPayroll;
 
   return (
     <div className="flex flex-col gap-3" data-testid="salary-charge-payroll">
@@ -200,14 +234,63 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
               {run.totals.workerCount} employees, net {formatIls(run.totals.net)}
             </span>
           </>
-        ) : (
+        ) : calculated.status === ChargePayrollStatus.HasRecords ? (
           <span className="text-gray-500">
             Not linked to a payroll run (imported from a file or entered by hand).
           </span>
+        ) : (
+          <span className="text-gray-500">No salary records yet.</span>
         )}
       </div>
-      {charge.payrollReconciliation && (
-        <ReconciliationTable reconciliation={charge.payrollReconciliation} />
+      {calculated.status === ChargePayrollStatus.HasRecords ? (
+        charge.payrollReconciliation && (
+          <ReconciliationTable reconciliation={charge.payrollReconciliation} />
+        )
+      ) : (
+        <CalculatedPayroll calculated={calculated} />
+      )}
+    </div>
+  );
+}
+
+type Calculated = SalaryChargeData['calculatedPayroll'];
+
+/**
+ * A salary charge with no salary records: the payroll of its month against what it paid. A
+ * payroll that matches is attached when the charge's ledger is generated.
+ */
+function CalculatedPayroll({ calculated }: { calculated: Calculated }): ReactElement {
+  const month = calculated.month ? formatMonth(calculated.month) : null;
+  const what =
+    calculated.source === ChargePayrollSource.ApprovedRun
+      ? `the approved payroll run of ${month}`
+      : `the payroll Accounter calculates for ${month}`;
+  return (
+    <div className="flex flex-col gap-2" data-testid="calculated-payroll">
+      {calculated.status === ChargePayrollStatus.Matches && (
+        <p className="text-sm">
+          The payments match {what}. Generating the ledger of this charge writes its salary records.
+        </p>
+      )}
+      {calculated.status === ChargePayrollStatus.Differs && (
+        <p className="text-sm text-red-800" data-testid="calculated-payroll-differs">
+          The payments do not match {what}, so no salary records were written. Fix the workers&apos;
+          facts or the earlier months, or enter the records from the payroll accountant&apos;s
+          report.
+        </p>
+      )}
+      {calculated.status !== ChargePayrollStatus.Matches &&
+        calculated.status !== ChargePayrollStatus.Differs &&
+        calculated.reason && <p className="text-sm text-gray-600">{calculated.reason}</p>}
+      {calculated.reconciliation && (
+        <ReconciliationTable
+          reconciliation={calculated.reconciliation}
+          expectedLabel={
+            calculated.source === ChargePayrollSource.ApprovedRun
+              ? 'approved run'
+              : 'calculated payroll'
+          }
+        />
       )}
     </div>
   );

@@ -1,0 +1,163 @@
+/**
+ * Form 973 domain types.
+ *
+ * Everything under `report-973/domain/` is pure TypeScript: no providers, no `graphql-modules`, no
+ * database. The server module maps its own data (regimes, books, profile) onto these shapes and
+ * maps the result back to GraphQL. An ESLint `no-restricted-imports` override and
+ * `__tests__/purity.test.ts` keep it that way.
+ */
+
+/** The parts of the form (plus the declaration block) a cell or an issue can belong to. */
+export type Form973Part = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'DECLARATION';
+
+export const FORM_973_PARTS: readonly Form973Part[] = ['A', 'B', 'C', 'D', 'E', 'F', 'DECLARATION'];
+
+/** Issue severity, the same three levels as the 901א report (`Report901aIssue`). */
+export type Form973Severity = 'ERROR' | 'WARNING' | 'INFO';
+
+// ---------------------------------------------------------------------------------------------
+// Regime family
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The four regimes form 973 is about, named as the tax-incentive regime enum names them (the
+ * legacy approved and benefited regimes are not part of form 973):
+ *
+ * - `PREFERRED_ENTERPRISE` (PFE, מפעל מועדף);
+ * - `SPECIAL_PREFERRED_ENTERPRISE` (SPFE, מפעל מועדף מיוחד);
+ * - `PREFERRED_TECHNOLOGY_ENTERPRISE` (PTE, מפעל טכנולוגי מועדף);
+ * - `SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE` (SPTE, מפעל טכנולוגי מועדף מיוחד).
+ */
+export type Form973RegimeType =
+  | 'PREFERRED_ENTERPRISE'
+  | 'SPECIAL_PREFERRED_ENTERPRISE'
+  | 'PREFERRED_TECHNOLOGY_ENTERPRISE'
+  | 'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE';
+
+/** The short names used in docs and rule messages. */
+export type Form973RegimeCode = 'PFE' | 'SPFE' | 'PTE' | 'SPTE';
+
+/**
+ * A regime seen as two flags: "technology" (PTE / SPTE: all six parts of the form) against
+ * "preferred" (PFE / SPFE: Parts A, E, F rows 36 and 38 and the declaration), and "special"
+ * (SPFE / SPTE). A company can hold a preferred and a technological regime in the same year, so
+ * the callers pass a list of families.
+ */
+export interface Form973RegimeFamily {
+  type: Form973RegimeType;
+  code: Form973RegimeCode;
+  /** PTE or SPTE: a technological enterprise. */
+  technology: boolean;
+  /** SPFE or SPTE. */
+  special: boolean;
+}
+
+/**
+ * Where the enterprise operates (form field 2, "מקום פעילות"). `DISTRIBUTED` is a מפעל מבוזר: it
+ * ticks both boxes and splits its income between the Area A and the other-area rates. The domain
+ * type is independent of the database enum.
+ */
+export type Form973DevelopmentArea = 'AREA_A' | 'OTHER' | 'DISTRIBUTED';
+
+/**
+ * Development area with the share of the income earned in Area A. `areaAShare` is a **percent**
+ * from 0 to 100 (35 = 35%), the unit of the database and GraphQL, and only meaningful for
+ * `DISTRIBUTED`. 0 and 100 are legal but degenerate (not really distributed).
+ */
+export interface Form973AreaInput {
+  /**
+   * `null` = not stated. The default Part F split then assumes outside Area A, like
+   * `statutoryTaxRateOf` does, while the area-dependent rate columns cannot be checked.
+   */
+  area: Form973DevelopmentArea | null;
+  areaAShare?: number | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cells
+// ---------------------------------------------------------------------------------------------
+
+/** A printed value: a number, or text (a Hebrew choice such as "לא", a date, a free text). */
+export type Form973CellValue = number | string;
+
+/**
+ * Where a cell value came from:
+ *
+ * - `COMPUTED`: derived by the domain, or supplied by the caller from system data (books, settings);
+ * - `INPUT`: an answer a person gave in the per-year 973 profile;
+ * - `OVERRIDE`: a person replaced the computed value (the computed one stays in `computedValue`).
+ */
+export type Form973CellSource = 'COMPUTED' | 'OVERRIDE' | 'INPUT';
+
+/** One cell of the form. */
+export interface Form973Cell {
+  /** Stable layout ID (see `form-layout.ts`), e.g. `E.r31.changeRate`. */
+  id: string;
+  /** What the form shows. `null` = blank (nothing is known, or the value is undefined). */
+  value: Form973CellValue | null;
+  source: Form973CellSource;
+  /** What the domain computed without the override. `null` when there is nothing to compute. */
+  computedValue: Form973CellValue | null;
+}
+
+/** Overrides keyed by cell ID. */
+export type Form973CellOverrides = Readonly<Record<string, Form973CellValue>>;
+
+// ---------------------------------------------------------------------------------------------
+// Part E vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The rows of Part E (activity scope): (31) employees in Israel, (32) employees in the group,
+ * (33) employer-cost salaries in Israel, (34) employer-cost salaries in the group.
+ */
+export type PartERow = 31 | 32 | 33 | 34;
+
+export const PART_E_ROWS: readonly PartERow[] = [31, 32, 33, 34];
+
+/**
+ * The columns of Part E: (28) the two-year average, the tax year, (29) the change amount and (30)
+ * the change rate.
+ */
+export type PartEColumn = 'baseline' | 'year' | 'changeAmount' | 'changeRate';
+
+export const PART_E_COLUMNS: readonly PartEColumn[] = [
+  'baseline',
+  'year',
+  'changeAmount',
+  'changeRate',
+];
+
+/** A Part E cell ID: `E.r31.baseline`. */
+export type PartECellId = `E.r${PartERow}.${PartEColumn}`;
+
+// ---------------------------------------------------------------------------------------------
+// Part F vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/** The rows of Part F. Rows 36 and 38 are the stage 1 rows. */
+export type PartFRow = 35 | 36 | 37 | 38;
+
+export const PART_F_ROWS: readonly PartFRow[] = [35, 36, 37, 38];
+
+/**
+ * The tax-rate columns of Part F, in the order the form prints them: 5%, 6%, 7.5%, 8%, 12%, 16%
+ * and מס חברות (the regular corporate rate).
+ */
+export type PartFColumn = 'c5' | 'c6' | 'c7_5' | 'c8' | 'c12' | 'c16' | 'corp';
+
+export const PART_F_COLUMNS: readonly PartFColumn[] = [
+  'c5',
+  'c6',
+  'c7_5',
+  'c8',
+  'c12',
+  'c16',
+  'corp',
+];
+
+/** Whole-shekel amounts by row and column. A missing entry is an empty cell. */
+export type PartFAmounts = Partial<Record<PartFRow, Partial<Record<PartFColumn, number>>>>;
+
+/** A Part F cell ID: `F.r36.c7_5`. */
+export type PartFCellId = `F.r${PartFRow}.${PartFColumn}`;

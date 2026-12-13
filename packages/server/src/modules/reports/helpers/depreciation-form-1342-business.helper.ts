@@ -1,7 +1,5 @@
-import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
-import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { loadCompanyIdentity } from './company-identity.helper.js';
 import {
   buildForm1342,
   type Form1342,
@@ -22,21 +20,20 @@ import type { RoundedDepreciationReportData } from './depreciation-report-data.h
 async function loadForm1342Business(
   injector: Injector,
   ownerId: string,
+  year: number,
 ): Promise<Form1342BusinessInput> {
-  const [adminBusiness, business] = await Promise.all([
-    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-  ]);
-  if (!business) {
-    throw new GraphQLError(`Business ID="${ownerId}" not found`);
-  }
+  // the books alone: form 1342 does not apply the year's 1214 profile overrides
+  const identity = await loadCompanyIdentity(injector, ownerId, year, {
+    requireBusiness: true,
+    apply1214Profile: false,
+  });
   return {
-    name: adminBusiness?.name ?? business.name,
-    hebrewName: business.hebrew_name,
-    governmentId: adminBusiness?.vat_number ?? business.vat_number,
-    taxAssessingOffice: adminBusiness?.tax_assessing_office,
-    taxRepresentativeName: adminBusiness?.tax_representative_name,
-    taxRepresentativeLicense: adminBusiness?.tax_representative_license,
+    name: identity.name ?? '',
+    hebrewName: identity.hebrewName,
+    governmentId: identity.fileNumber,
+    taxAssessingOffice: identity.assessingOffice,
+    taxRepresentativeName: identity.taxRepresentativeName,
+    taxRepresentativeLicense: identity.taxRepresentativeLicense,
   };
 }
 
@@ -52,5 +49,9 @@ export async function buildForm1342ForReport(
   report: RoundedDepreciationReportData,
   generatedAt: Date,
 ): Promise<Form1342> {
-  return buildForm1342(report, await loadForm1342Business(injector, report.ownerId), generatedAt);
+  return buildForm1342(
+    report,
+    await loadForm1342Business(injector, report.ownerId, report.year),
+    generatedAt,
+  );
 }

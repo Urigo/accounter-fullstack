@@ -2,16 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { FundsProvider } from '../../salaries/providers/funds.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
-import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
-  payslipToSalaryRecord,
-  type FinalizeWorkerContext,
-} from '../helpers/finalize-mapping.helper.js';
+  calculateChargePayroll,
+  finalizeContexts,
+  reconcileChargePayroll,
+} from '../helpers/charge-payroll.helper.js';
+import { payslipToSalaryRecord } from '../helpers/finalize-mapping.helper.js';
 import {
   monthRange,
   parseYearMonth,
@@ -51,7 +51,6 @@ import {
   type PayrollFund,
   type RunWorker,
 } from '../helpers/payroll-forms.js';
-import { reconcileSalaryCharge } from '../helpers/reconciliation.helper.js';
 import {
   recordedPayslipOfSalaryRow,
   salaryRowAsWorkerMonth,
@@ -229,52 +228,6 @@ export async function generateRunFiles(
     files: built.files,
   });
   return { files, skipped: built.skipped };
-}
-
-/** Per-worker data the salary records of a finalized run take from the worker's facts. */
-async function finalizeContexts(
-  injector: Injector,
-  ownerId: string,
-  month: YearMonth,
-  chargeId: string,
-  workerIds: readonly string[],
-): Promise<Map<string, FinalizeWorkerContext>> {
-  const facts = injector.get(EmployeeFactsProvider);
-  const workers = injector.get(PayrollWorkersProvider).workerByIdLoader(ownerId);
-  const contexts = new Map<string, FinalizeWorkerContext>();
-  await Promise.all(
-    workerIds.map(async workerId => {
-      const [worker, terms, funds, inputs] = await Promise.all([
-        workers.load(workerId),
-        facts.termsByWorkerLoader(ownerId).load(workerId),
-        facts.fundAccountsByWorkerLoader(ownerId).load(workerId),
-        injector.get(MonthInputsProvider).inputsByWorkerLoader(ownerId).load(workerId),
-      ]);
-      const term = pickEffective(terms, month);
-      const pension = fundAccountInMonth(funds, 'PENSION', month);
-      const training = fundAccountInMonth(funds, 'TRAINING_FUND', month);
-      const monthInputs = inputs.find(row => row.month === month);
-      contexts.set(workerId, {
-        ownerId,
-        chargeId,
-        nationalId: worker?.national_id ?? null,
-        jobPercentage: term ? Number(term.job_percentage) : 100,
-        hours: numberOrNull(monthInputs?.work_hours ?? null),
-        hourlyRate: term?.pay_basis === 'HOURLY' ? Number(term.base_salary) : null,
-        pensionRates: pension?.active
-          ? {
-              employee: Number(pension.employee_rate),
-              employer: Number(pension.employer_rate),
-              severance: Number(pension.severance_rate),
-            }
-          : null,
-        trainingFundRates: training?.active
-          ? { employee: Number(training.employee_rate), employer: Number(training.employer_rate) }
-          : null,
-      });
-    }),
-  );
-  return contexts;
 }
 
 export const payrollRunsResolvers: PayrollModule.Resolvers = {
@@ -927,17 +880,21 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       if (!canReviewPayroll(caller)) {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
-      const [salaryRows, transactions, adminContext] = await Promise.all([
-        injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader.load(charge.id),
-        injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(charge.id),
-        injector.get(AdminContextProvider).getVerifiedAdminContext(),
-      ]);
-      return reconcileSalaryCharge({
-        salaryRows,
-        transactions,
-        socialSecurityBusinessId: adminContext.authorities.socialSecurityBusinessId ?? null,
-        taxDeductionsBusinessId: adminContext.salaries.taxDeductionsBusinessId ?? null,
-      });
+      return reconcileChargePayroll(injector, charge);
+    },
+    calculatedPayroll: async (charge, _, { injector }) => {
+      const caller = await injector.get(PayrollAccessProvider).getCaller();
+      if (!canReviewPayroll(caller)) {
+        throw forbidden('Only the business owner or its accountant can see payroll');
+      }
+      const result = await calculateChargePayroll(injector, charge);
+      return {
+        month: result.month,
+        status: result.status,
+        source: result.source,
+        reason: result.reason,
+        reconciliation: result.reconciliation,
+      };
     },
   },
 };

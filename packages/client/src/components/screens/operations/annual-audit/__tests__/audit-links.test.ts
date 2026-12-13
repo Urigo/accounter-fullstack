@@ -42,6 +42,15 @@ describe('annual-audit links', () => {
     });
   });
 
+  it('builds Form 973 from ROUTES and links it to its registered screen', () => {
+    expect(ROUTES.REPORTS.FORM_973(YEAR)).toBe('/reports/973?year=2025');
+    expect(ROUTES.REPORTS.FORM_973()).toBe('/reports/973');
+    expect(auditLinkAction('FORM_973', 'Generate 973', YEAR)).toMatchObject({
+      href: '/reports/973?year=2025',
+      unavailable: false,
+    });
+  });
+
   it('leaves a link to a registered screen enabled', () => {
     expect(auditLinkAction('SHAAM_6111', 'Generate 6111', YEAR)).toMatchObject({
       href: '/reports/shaam-6111?year=2025',

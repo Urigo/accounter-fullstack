@@ -455,6 +455,8 @@ export default gql`
     NET_SALARY
     PENSION_FUND
     TRAINING_FUND
+    " one batch transfer paying the deposits of several pension and training funds "
+    FUNDS
     SOCIAL_SECURITY
     INCOME_TAX
     " a payment of the charge that no salary record explains "
@@ -472,6 +474,8 @@ export default gql`
     " paid less expected "
     difference: Float!
     matched: Boolean!
+    " the month's income tax is not paid in this charge but with the next month's payroll (employers reporting every two months); counts as matched "
+    deferred: Boolean!
   }
 
   " the salary records of a charge against its transactions " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
@@ -481,7 +485,49 @@ export default gql`
     mismatches: [PayrollReconciliationLine!]!
   }
 
+  " what a salary charge's payroll comes to, for a charge with no salary records "
+  enum ChargePayrollStatus {
+    " the charge has salary records "
+    HAS_RECORDS
+    " the charge has no payments to tell its month from "
+    NO_MONTH
+    " the month's salary records are on another charge "
+    MONTH_HAS_RECORDS
+    " the month's payroll run is finalized onto another charge "
+    MONTH_FINALIZED
+    " nobody was on the payroll of the month "
+    NO_WORKERS
+    " the payslips cannot be written as salary records "
+    CANNOT_RECORD
+    " the payslips pay what the charge paid; generating the charge's ledger attaches them "
+    MATCHES
+    " the payslips do not pay what the charge paid, so they are not attached "
+    DIFFERS
+  }
+
+  " where the payslips of a salary charge's calculated payroll come from "
+  enum ChargePayrollSource {
+    " the approved payroll run of the month "
+    APPROVED_RUN
+    " a calculation from the workers' facts and the stored payroll history "
+    CALCULATED
+  }
+
+  " the payroll of a salary charge's month against what the charge paid " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
+  type ChargeCalculatedPayroll {
+    " YYYY-MM: the month before the charge's earliest payment; null when it has none "
+    month: String
+    status: ChargePayrollStatus!
+    source: ChargePayrollSource
+    " why the payroll is not attached; null when it matches or the charge has records "
+    reason: String
+    " the payslips as salary records against the charge's payments; null when not calculated "
+    reconciliation: PayrollReconciliation
+  }
+
   extend type SalaryCharge {
+    " for a charge with no salary records: the payroll of its month (its approved run, else a calculation) against what it paid. When they match, generating the charge's ledger finalizes that payroll onto it "
+    calculatedPayroll: ChargeCalculatedPayroll!
     " the finalized payroll run written to this charge; null for salary records entered another way "
     payrollRun: PayrollRun
     " each employee's net against the transfers to them, and fund, Bituach Leumi and tax totals against the payments in this charge. Authorities are often paid from another charge, so their lines may show unpaid "

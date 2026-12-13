@@ -17,12 +17,16 @@ function regime(overrides: Partial<TaxIncentiveRegimeProto> = {}): TaxIncentiveR
     regime: 'PREFERRED_ENTERPRISE',
     isIndustrial: false,
     developmentArea: null,
+    areaAShare: null,
     fromYear: 2020,
     toYear: null,
     electionYear: null,
     form908FiledOn: null,
     noticeDate: null,
     taxRulingReference: null,
+    approvalStatus: null,
+    approvalAuthority: null,
+    approvalDate: null,
     ...overrides,
   };
 }

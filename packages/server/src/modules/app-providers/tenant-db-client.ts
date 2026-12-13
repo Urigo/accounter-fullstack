@@ -2,13 +2,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
-import { log, serializeError } from '../../observability/log.js';
+import { getLogger, LOG_SCOPES, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
 import type { AuthContext } from '../../shared/types/auth.js';
 import type { DbRequestState } from '../../shared/types/index.js';
 import { AuthContextProvider } from '../auth/providers/auth-context.provider.js';
 import { DBProvider } from './db.provider.js';
 import { SessionLock } from './session-lock.js';
+
+// The DB client's lines (leaks, disposal, connection errors) share the `db` module with the pool's.
+const { log } = getLogger(import.meta.url, { module: LOG_SCOPES.db });
 
 /**
  * Statements that may modify data (or session/schema state). Used to decide
@@ -731,8 +734,11 @@ export class TenantAwareDBClient {
         // this class exists to prevent.
         this.releaseClient(true);
       };
-      client.on('error', onClientError);
-      this.clientErrorListener = onClientError;
+      // Bound to this request's log context: the socket's own events run in the context of
+      // whichever request opened the pooled connection.
+      const boundOnClientError = AsyncLocalStorage.bind(onClientError);
+      client.on('error', boundOnClientError);
+      this.clientErrorListener = boundOnClientError;
       // A request's reads overlap on its connection. Per-query sessions (autoRelease) await each
       // query in turn, so they keep the ordinary mode.
       setPipelineMode(client, !this.autoRelease);

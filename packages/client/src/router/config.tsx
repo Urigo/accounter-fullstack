@@ -184,6 +184,11 @@ const Form901aReport = lazyScreen(() =>
     default: m.Form901aReport,
   })),
 );
+const Form973Report = lazyScreen(() =>
+  import('../components/screens/reports/form-973-report/index.js').then(m => ({
+    default: m.Form973Report,
+  })),
+);
 const IrsCodesReport = lazyScreen(() =>
   import('../components/screens/reports/irs-codes-report/index.js').then(m => ({
     default: m.IrsCodesReport,
@@ -258,6 +263,11 @@ const Salaries = lazyScreen(() =>
 );
 const Securities = lazyScreen(() =>
   import('../components/screens/securities/index.js').then(m => ({ default: m.Securities })),
+);
+const SecuritiesYearEndPrices = lazyScreen(() =>
+  import('../components/screens/securities/year-end-prices/index.js').then(m => ({
+    default: m.SecuritiesYearEndPrices,
+  })),
 );
 const TagsManager = lazyScreen(() =>
   import('../components/tags/index.js').then(m => ({ default: m.TagsManager })),
@@ -711,6 +721,14 @@ export const routes: RouteObject[] = [
                     },
                   },
                   {
+                    path: '973',
+                    element: withSuspense(Form973Report, <ReportSkeleton />),
+                    handle: {
+                      title: 'Form 973',
+                      breadcrumb: 'Form 973',
+                    },
+                  },
+                  {
                     path: 'irs-codes',
                     element: withSuspense(IrsCodesReport, <ReportSkeleton />),
                     handle: {
@@ -885,8 +903,19 @@ export const routes: RouteObject[] = [
               },
               {
                 path: 'securities',
-                element: withSuspense(Securities, <TableSkeleton />),
-                handle: { title: 'Securities', breadcrumb: 'Securities' },
+                handle: { breadcrumb: 'Securities' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(Securities, <TableSkeleton />),
+                    handle: { title: 'Securities' },
+                  },
+                  {
+                    path: 'year-end-prices',
+                    element: withSuspense(SecuritiesYearEndPrices, <TableSkeleton />),
+                    handle: { title: 'Year-End Prices', breadcrumb: 'Year-End Prices' },
+                  },
+                ],
               },
               {
                 path: 'tags',

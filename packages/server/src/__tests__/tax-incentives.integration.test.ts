@@ -54,12 +54,16 @@ const REGIME_FIELDS = /* GraphQL */ `
   regime
   isIndustrial
   developmentArea
+  areaAShare
   fromYear
   toYear
   electionYear
   form908FiledOn
   noticeDate
   taxRulingReference
+  approvalStatus
+  approvalAuthority
+  approvalDate
 `;
 
 const INSERT = /* GraphQL */ `
@@ -92,7 +96,12 @@ const FOR_YEAR = /* GraphQL */ `
       year
       activeRegimes { id regime }
       requiresForm901a
+      requiresForm973
+      technologyEnterprise
+      firstBenefitYear
       developmentArea
+      areaAShare
+      approval { status authority date }
       claimsCapitalInvestmentLawBenefits
       preferredEnterprise
       beneficiaryEnterpriseNoticeDate
@@ -110,12 +119,16 @@ type Regime = {
   regime: string;
   isIndustrial: boolean;
   developmentArea: string | null;
+  areaAShare: number | null;
   fromYear: number;
   toYear: number | null;
   electionYear: number | null;
   form908FiledOn: string | null;
   noticeDate: string | null;
   taxRulingReference: string | null;
+  approvalStatus: string | null;
+  approvalAuthority: string | null;
+  approvalDate: string | null;
 };
 
 type GraphQLResponse<T> = {
@@ -408,6 +421,213 @@ describe('tax incentive regimes', () => {
     expect(
       (await expectError(UPDATE, { ownerId: OWNER_ID, id, input: preferred })).code,
     ).toBe('NOT_FOUND');
+  });
+
+  describe('form 973 fields', () => {
+    const technology = {
+      regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+      isIndustrial: false,
+      fromYear: 2021,
+    };
+
+    it('round-trips a distributed area with its share', async () => {
+      const inserted = await insertRegime({
+        ...technology,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 33.333,
+      });
+      expect(inserted).toMatchObject({
+        developmentArea: 'DISTRIBUTED',
+        // numeric(5,2): rounded by the input helper
+        areaAShare: 33.33,
+        approvalStatus: null,
+        approvalAuthority: null,
+        approvalDate: null,
+      });
+      expect(await regimesOf(OWNER_ID)).toEqual([inserted]);
+    });
+
+    it('round-trips a received approval with its authority and date', async () => {
+      const inserted = await insertRegime({
+        ...technology,
+        developmentArea: 'OTHER',
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'INNOVATION_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+      expect(inserted).toMatchObject({
+        areaAShare: null,
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'INNOVATION_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+      expect(await regimesOf(OWNER_ID)).toEqual([inserted]);
+    });
+
+    it('clears the share and the approval details when an update drops them', async () => {
+      const inserted = await insertRegime({
+        ...technology,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 40,
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'TAX_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+      const { updateTaxIncentiveRegime: updated } = await execute<{
+        updateTaxIncentiveRegime: Regime;
+      }>(UPDATE, {
+        ownerId: OWNER_ID,
+        id: inserted.id,
+        input: { ...technology, developmentArea: 'AREA_A', approvalStatus: 'REQUESTED' },
+      });
+      expect(updated).toMatchObject({
+        developmentArea: 'AREA_A',
+        areaAShare: null,
+        approvalStatus: 'REQUESTED',
+        approvalAuthority: null,
+        approvalDate: null,
+      });
+    });
+
+    it.each([
+      [{ developmentArea: 'DISTRIBUTED' }, /areaAShare is required/],
+      [{ developmentArea: 'DISTRIBUTED', areaAShare: 101 }, /between 0 and 100/],
+      [{ developmentArea: 'OTHER', areaAShare: 40 }, /only accepted when developmentArea is DISTRIBUTED/],
+      [{ approvalStatus: 'NONE', approvalAuthority: 'TAX_AUTHORITY' }, /only accepted when approvalStatus is RECEIVED/],
+      [{ approvalDate: '2022-05-17' }, /only accepted when approvalStatus is RECEIVED/],
+    ])('rejects the invalid input %j', async (extra, message) => {
+      const error = await expectError(INSERT, {
+        ownerId: OWNER_ID,
+        input: { ...technology, ...extra },
+      });
+      expect(error.code).toBe('BAD_USER_INPUT');
+      expect(error.message).toMatch(message);
+      expect(await regimesOf(OWNER_ID)).toEqual([]);
+    });
+
+    describe('database constraints (writes that bypass the resolver)', () => {
+      const insertRaw = (columns: Record<string, unknown>) =>
+        withSuperuserClient(client => {
+          const row = {
+            owner_id: OWNER_ID,
+            regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+            from_year: 2021,
+            ...columns,
+          };
+          const names = Object.keys(row);
+          return client.query(
+            `INSERT INTO ${qualifyTable('tax_incentive_regimes')} (${names.join(', ')})
+             VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')})`,
+            Object.values(row),
+          );
+        }).then(
+          () => null,
+          (error: { code?: string; constraint?: string }) => error.constraint ?? error.code,
+        );
+
+      it('accepts a distributed enterprise with a share, and an enterprise without either', async () => {
+        expect(await insertRaw({ development_area: 'DISTRIBUTED', area_a_share: 100 })).toBeNull();
+        expect(
+          await insertRaw({
+            regime: 'PREFERRED_ENTERPRISE',
+            development_area: 'DISTRIBUTED',
+            area_a_share: 0,
+          }),
+        ).toBeNull();
+        expect(await insertRaw({ regime: 'SPECIAL_PREFERRED_ENTERPRISE' })).toBeNull();
+      });
+
+      it('requires the share exactly when the area is DISTRIBUTED', async () => {
+        const constraint = 'tax_incentive_regimes_area_a_share_distributed_check';
+        expect(await insertRaw({ development_area: 'DISTRIBUTED' })).toBe(constraint);
+        expect(await insertRaw({ development_area: 'OTHER', area_a_share: 40 })).toBe(constraint);
+        expect(await insertRaw({ development_area: 'AREA_A', area_a_share: 40 })).toBe(constraint);
+        // no area at all, but a share
+        expect(await insertRaw({ area_a_share: 40 })).toBe(constraint);
+      });
+
+      it('keeps the share between 0 and 100', async () => {
+        const constraint = 'tax_incentive_regimes_area_a_share_range_check';
+        expect(await insertRaw({ development_area: 'DISTRIBUTED', area_a_share: -1 })).toBe(
+          constraint,
+        );
+        expect(await insertRaw({ development_area: 'DISTRIBUTED', area_a_share: 100.01 })).toBe(
+          constraint,
+        );
+      });
+
+      it('keeps the approval authority and date to a received approval', async () => {
+        const constraint = 'tax_incentive_regimes_approval_details_check';
+        expect(await insertRaw({ approval_authority: 'TAX_AUTHORITY' })).toBe(constraint);
+        expect(await insertRaw({ approval_date: '2022-01-01' })).toBe(constraint);
+        expect(
+          await insertRaw({ approval_status: 'REQUESTED', approval_authority: 'TAX_AUTHORITY' }),
+        ).toBe(constraint);
+        expect(await insertRaw({ approval_status: 'NONE', approval_date: '2022-01-01' })).toBe(
+          constraint,
+        );
+        expect(
+          await insertRaw({
+            regime: 'PREFERRED_ENTERPRISE',
+            approval_status: 'RECEIVED',
+            approval_authority: 'MANAGERS_APPROVAL',
+            approval_date: '2022-01-01',
+          }),
+        ).toBeNull();
+        expect(
+          await insertRaw({ regime: 'SPECIAL_PREFERRED_ENTERPRISE', approval_status: 'RECEIVED' }),
+        ).toBeNull();
+      });
+
+      it('rejects values outside the new enums', async () => {
+        expect(await insertRaw({ development_area: 'EVERYWHERE' })).toBe('22P02');
+        expect(await insertRaw({ approval_status: 'MAYBE' })).toBe('22P02');
+        expect(await insertRaw({ approval_authority: 'MAYOR' })).toBe('22P02');
+      });
+    });
+
+    it('derives the form 973 facts for a year', async () => {
+      await insertRegime({
+        regime: 'PREFERRED_ENTERPRISE',
+        isIndustrial: false,
+        fromYear: 2015,
+        toYear: 2019,
+        developmentArea: 'AREA_A',
+      });
+      await insertRegime({
+        ...technology,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 25,
+        approvalStatus: 'RECEIVED',
+        approvalAuthority: 'INNOVATION_AUTHORITY',
+        approvalDate: '2022-05-17',
+      });
+
+      expect(await forYear(2024)).toMatchObject({
+        requiresForm973: true,
+        // a non-industrial regime does not make 901א due
+        requiresForm901a: false,
+        technologyEnterprise: true,
+        firstBenefitYear: 2015,
+        developmentArea: 'DISTRIBUTED',
+        areaAShare: 25,
+        approval: { status: 'RECEIVED', authority: 'INNOVATION_AUTHORITY', date: '2022-05-17' },
+        statutoryTaxRates: [7.5, 12],
+        statutoryTaxRate: 7.5,
+      });
+      expect(await forYear(2017)).toMatchObject({
+        requiresForm973: true,
+        technologyEnterprise: false,
+        firstBenefitYear: 2015,
+        areaAShare: null,
+        approval: null,
+      });
+      expect(await forYear(2014)).toMatchObject({
+        requiresForm973: false,
+        technologyEnterprise: false,
+        firstBenefitYear: null,
+      });
+    });
   });
 
   describe('taxIncentivesForYear', () => {
