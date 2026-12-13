@@ -2,6 +2,7 @@ import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../shared/enums.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../providers/security-businesses.provider.js';
 import { SecurityMarketPricesProvider } from '../../providers/security-market-prices.provider.js';
@@ -59,6 +60,7 @@ function mockInjector(
     hasPoalimKey: true,
     firstPriceAfter: null,
   },
+  usdRate: number | null = 3.5,
 ) {
   const securities = [
     securityRow('held', OWNER),
@@ -74,7 +76,26 @@ function mockInjector(
   const getMarketPrice = vi.fn(async () => marketPrice);
   const getMarketPriceGap = vi.fn(async () => marketPriceGap);
   const providers = new Map<unknown, unknown>([
-    [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) }],
+    [
+      AdminContextProvider,
+      {
+        getVerifiedAdminContext: async () => ({
+          ownerId: OWNER,
+          defaultLocalCurrency: Currency.Ils,
+        }),
+      },
+    ],
+    [
+      ExchangeProvider,
+      {
+        getExchangeRates: async () => {
+          if (usdRate == null) {
+            throw new Error('no rate');
+          }
+          return usdRate;
+        },
+      },
+    ],
     [
       SecurityBusinessesProvider,
       {
@@ -182,6 +203,36 @@ describe('securitiesYearEndPrices', () => {
     expect(fields.bankPriceIssue!(unpriced, {}, { injector }, {})).toBe(
       'the bank gives only its latest price, from 2025-03-04, and no past prices: it keeps no daily price history of funds and bonds',
     );
+  });
+
+  it('gives the fair value in the local currency, at the rate the charge converts at', async () => {
+    const { injector } = mockInjector();
+
+    const result = (await query({}, { year: 2024 }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    expect(result.localCurrency).toBe(Currency.Ils);
+    const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
+    const [held, unpriced] = result.holdings;
+    expect(fields.exchangeRate!(held, {}, { injector }, {})).toBe(3.5);
+    // 10 units × 120 USD × 3.5
+    expect(fields.fairValueLocal!(held, {}, { injector }, {})).toMatchObject({
+      raw: 4200,
+      currency: Currency.Ils,
+    });
+    // no price, so no value
+    expect(fields.fairValueLocal!(unpriced, {}, { injector }, {})).toBeNull();
+  });
+
+  it('leaves the local value out when the rate is not known', async () => {
+    const { injector } = mockInjector(null, undefined, null);
+
+    const result = (await query({}, { year: 2024 }, { injector }, {})) as SecuritiesYearEndPricesProto;
+
+    const fields = securityYearEndPricesResolvers.SecurityYearEndHolding as Record<string, Resolver>;
+    const [held] = result.holdings;
+    expect(fields.fairValue!(held, {}, { injector }, {})).toMatchObject({ raw: 1200 });
+    expect(fields.exchangeRate!(held, {}, { injector }, {})).toBeNull();
+    expect(fields.fairValueLocal!(held, {}, { injector }, {})).toBeNull();
   });
 
   it('rejects a year that is not one', async () => {

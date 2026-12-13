@@ -33,6 +33,7 @@ const holding = (
     bankPrice: { raw: number; formatted: string; currency: Currency } | null;
     bankPriceDate: string | null;
     bankPriceIssue: string | null;
+    exchangeRate: number | null;
     issue: string | null;
   }> = {},
 ) => ({
@@ -45,6 +46,7 @@ const holding = (
   bankPrice: null,
   bankPriceDate: null,
   bankPriceIssue: 'no bank price is stored for it; check the last securities price scrape',
+  exchangeRate: 3.5,
   issue: null,
   ...overrides,
 });
@@ -53,6 +55,7 @@ const DATA = {
   securitiesYearEndPrices: {
     year: 2025,
     date: '2025-12-31',
+    localCurrency: Currency.Ils,
     holdings: [
       holding('priced', 'Priced Fund', { price: { raw: 120, formatted: '$120.00' } }),
       holding('unpriced', 'Unpriced Fund'),
@@ -164,6 +167,50 @@ describe('SecuritiesYearEndPrices', () => {
     await type(priceInput('Bank Priced Fund'), '130');
     expect(container.textContent).not.toContain('Bank price of 2025-12-30 used');
     expect(container.textContent).toContain('300.00 USD');
+  });
+
+  it('shows each value in the local currency at the 31/12 rate, and their total', async () => {
+    await render();
+
+    expect(container.textContent).toContain('Values in ILS are at the rates of 31/12/2025');
+    expect(container.textContent).toContain('USD 3.5');
+    // 10 units × 120 USD × 3.5, and its gain of 200 USD × 3.5
+    expect(container.textContent).toContain('4,200.00 ILS');
+    expect(container.textContent).toContain('700.00 ILS');
+    expect(container.textContent).toContain('Total in ILS');
+    expect(container.textContent).toContain('2 holdings with no ILS value left out');
+
+    // a typed price joins the total: 10 × 55.5 × 3.5 = 1,942.50, a loss of 445 × 3.5 = 1,557.50
+    await type(priceInput('Unpriced Fund'), '55.5');
+    expect(container.textContent).toContain('1,942.50 ILS');
+    expect(container.textContent).toContain('6,142.50 ILS');
+    expect(container.textContent).toContain('-857.50 ILS');
+    expect(container.textContent).toContain('1 holding with no ILS value left out');
+  });
+
+  it('shows the holdings with no rate as having no local value', async () => {
+    useQueryMock.mockReturnValue([
+      {
+        data: {
+          securitiesYearEndPrices: {
+            ...DATA.securitiesYearEndPrices,
+            holdings: [
+              holding('priced', 'Priced Fund', {
+                price: { raw: 120, formatted: '$120.00' },
+                exchangeRate: null,
+              }),
+            ],
+          },
+        },
+        fetching: false,
+      },
+      refetch,
+    ]);
+    await render();
+
+    expect(container.textContent).toContain('1 holding has no rate, so no ILS value');
+    expect(container.textContent).toContain('1,200.00 USD');
+    expect(container.textContent).not.toContain('4,200.00 ILS');
   });
 
   it('shows the year in the URL when it has none', async () => {

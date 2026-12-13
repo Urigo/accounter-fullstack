@@ -1,13 +1,18 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import type { Currency } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { loadSecuritiesFairValueInputs } from '../../ledger/helpers/securities-fair-value-inputs.helper.js';
+import {
+  loadFairValueRates,
+  loadSecuritiesFairValueInputs,
+} from '../../ledger/helpers/securities-fair-value-inputs.helper.js';
 import {
   assessYearEndHoldings,
   fairValueDates,
   pickFairValuePrice,
   usableMarketPrice,
+  type YearEndHolding,
 } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityPricesProvider } from '../providers/security-prices.provider.js';
@@ -25,14 +30,41 @@ async function loadYearEndPrices(
   injector: Injector,
   year: number,
 ): Promise<SecuritiesYearEndPricesProto> {
-  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const { ownerId, defaultLocalCurrency } = await injector
+    .get(AdminContextProvider)
+    .getVerifiedAdminContext();
   const { measurementDate } = fairValueDates(year);
   const inputs = await loadSecuritiesFairValueInputs(injector, ownerId, measurementDate);
+  const holdings = assessYearEndHoldings(inputs, measurementDate);
+  // the rates the charge converts at
+  const rates = await loadFairValueRates(
+    injector,
+    holdings.map(holding => holding.input),
+    measurementDate,
+    defaultLocalCurrency,
+  );
   return {
     year,
     date: measurementDate,
-    holdings: assessYearEndHoldings(inputs, measurementDate),
+    localCurrency: defaultLocalCurrency,
+    holdings: holdings.map(holding => ({
+      ...holding,
+      rate: holding.currency ? (rates.get(holding.currency) ?? null) : null,
+      localCurrency: defaultLocalCurrency,
+    })),
   };
+}
+
+/** Units × the price the charge measures the holding at, in that price's currency; null without one */
+function fairValueOf({
+  input,
+  units,
+  measurementDate,
+}: YearEndHolding): { amount: number; currency: Currency } | null {
+  const price = pickFairValuePrice(input, measurementDate);
+  return 'issue' in price || units == null
+    ? null
+    : { amount: units * price.price, currency: price.currency };
 }
 
 export const securityYearEndPricesResolvers: ForeignSecuritiesModule.Resolvers = {
@@ -78,6 +110,7 @@ export const securityYearEndPricesResolvers: ForeignSecuritiesModule.Resolvers =
   SecuritiesYearEndPrices: {
     year: ({ year }) => year,
     date: ({ date }) => date,
+    localCurrency: ({ localCurrency }) => localCurrency,
     holdings: ({ holdings }) => holdings,
   },
   SecurityYearEndHolding: {
@@ -111,11 +144,17 @@ export const securityYearEndPricesResolvers: ForeignSecuritiesModule.Resolvers =
       const market = input.price ? null : usableMarketPrice(input, measurementDate);
       return market && 'issue' in market ? market.issue : null;
     },
-    fairValue: ({ input, units, measurementDate }) => {
-      const price = pickFairValuePrice(input, measurementDate);
-      return 'issue' in price || units == null
-        ? null
-        : formatFinancialAmount(units * price.price, price.currency);
+    fairValue: holding => {
+      const value = fairValueOf(holding);
+      return value ? formatFinancialAmount(value.amount, value.currency) : null;
+    },
+    exchangeRate: ({ rate }) => rate,
+    fairValueLocal: holding => {
+      const value = fairValueOf(holding);
+      // a price in another currency than the holding's is not measured: the charge rejects it
+      return value && holding.rate != null && value.currency === holding.currency
+        ? formatFinancialAmount(value.amount * holding.rate, holding.localCurrency)
+        : null;
     },
     issue: ({ issue }) => issue,
   },

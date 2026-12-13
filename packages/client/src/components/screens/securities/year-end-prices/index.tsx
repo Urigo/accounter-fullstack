@@ -27,6 +27,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -46,6 +47,7 @@ import {
     securitiesYearEndPrices(year: $year) {
       year
       date
+      localCurrency
       holdings {
         id
         security {
@@ -74,6 +76,7 @@ import {
         }
         bankPriceDate
         bankPriceIssue
+        exchangeRate
         issue
       }
     }
@@ -87,6 +90,59 @@ function usableBankPrice(holding: Holding): number | null {
   return holding.bankPrice && holding.bankPrice.currency === holding.currency
     ? holding.bankPrice.raw
     : null;
+}
+
+/** A holding as the screen measures it: at the typed price, else the saved one, else the bank's */
+type MeasuredHolding = {
+  /** The price field's text */
+  text: string;
+  parsed: ReturnType<typeof parsePriceDraft>;
+  bankPrice: number | null;
+  /** In the holding currency */
+  fairValue: number | null;
+  unrealized: number | null;
+  /** At the 31/12 rate, in the local currency */
+  fairValueLocal: number | null;
+  unrealizedLocal: number | null;
+};
+
+function measureHolding(holding: Holding, draft: string | undefined): MeasuredHolding {
+  const text = draft ?? (holding.price ? String(holding.price.raw) : '');
+  const parsed = parsePriceDraft(text);
+  const { currency, units, exchangeRate } = holding;
+  const bankPrice = usableBankPrice(holding);
+  // with no price typed, the charge falls back on the bank's
+  const price = typeof parsed === 'number' ? parsed : parsed === null ? bankPrice : null;
+  const fairValue = currency && units != null && price != null ? units * price : null;
+  const unrealized = fairValue != null && holding.cost ? fairValue - holding.cost.raw : null;
+  const toLocal = (amount: number | null) =>
+    amount == null || exchangeRate == null ? null : amount * exchangeRate;
+  return {
+    text,
+    parsed,
+    bankPrice,
+    fairValue,
+    unrealized,
+    fairValueLocal: toLocal(fairValue),
+    unrealizedLocal: toLocal(unrealized),
+  };
+}
+
+/** The rates of the holding currencies other than the local one, for the note above the table */
+function describeRates(holdings: readonly Holding[], localCurrency: string): string {
+  const rates = new Map<string, number>();
+  for (const { currency, exchangeRate } of holdings) {
+    if (currency && currency !== localCurrency && exchangeRate != null) {
+      rates.set(currency, exchangeRate);
+    }
+  }
+  return [...rates]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([currency, rate]) =>
+        `${currency} ${rate.toLocaleString(undefined, { maximumFractionDigits: 6 })}`,
+    )
+    .join(' · ');
 }
 
 // The page shows its own errors inline: skip the client-wide error toast
@@ -136,6 +192,29 @@ export function SecuritiesYearEndPrices(): ReactElement {
   const { changes, invalid } = useMemo(() => changedPrices(rows, drafts), [rows, drafts]);
   const missingCount = holdings.filter(
     holding => holding.currency && !holding.price && !usableBankPrice(holding),
+  ).length;
+  const measured = useMemo(
+    () => holdings.map(holding => measureHolding(holding, drafts[holding.id])),
+    [holdings, drafts],
+  );
+  const totals = useMemo(() => {
+    let fairValueLocal = 0;
+    let unrealizedLocal = 0;
+    let unvalued = 0;
+    for (const row of measured) {
+      if (row.fairValueLocal == null) {
+        unvalued += 1;
+        continue;
+      }
+      fairValueLocal += row.fairValueLocal;
+      unrealizedLocal += row.unrealizedLocal ?? 0;
+    }
+    return { fairValueLocal, unrealizedLocal, unvalued };
+  }, [measured]);
+  const localCurrency = report?.localCurrency;
+  const rates = localCurrency ? describeRates(holdings, localCurrency) : '';
+  const missingRates = holdings.filter(
+    holding => holding.currency && holding.exchangeRate == null,
   ).length;
 
   const { fetching: saving, setSecuritiesYearEndPrices } = useSetSecuritiesYearEndPrices();
@@ -212,6 +291,14 @@ export function SecuritiesYearEndPrices(): ReactElement {
               {holdings.length === 0
                 ? `No Marketable securities were held on 31/12/${year}.`
                 : `${holdings.length} Marketable ${holdings.length === 1 ? 'security' : 'securities'} held on 31/12/${year}; ${missingCount === 0 ? 'every one has a price' : `${missingCount} without a price, entered or the bank's`}. Prices are in the currency each holding was bought in. After saving, regenerate the ${year} securities fair value charge to book them.`}
+              {localCurrency && holdings.length > 0 && (
+                <>
+                  {' '}
+                  {`Values in ${localCurrency} are at the rates of 31/12/${year} the charge converts at${rates ? `: ${rates}` : ''}.`}
+                  {missingRates > 0 &&
+                    ` ${missingRates} ${missingRates === 1 ? 'holding has' : 'holdings have'} no rate, so no ${localCurrency} value.`}
+                </>
+              )}
             </AlertDescription>
           </Alert>
           {holdings.length > 0 && (
@@ -228,11 +315,13 @@ export function SecuritiesYearEndPrices(): ReactElement {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {holdings.map(holding => (
+                  {holdings.map((holding, index) => (
                     <HoldingRow
                       key={holding.id}
                       holding={holding}
-                      draft={drafts[holding.id]}
+                      measured={measured[index]!}
+                      localCurrency={localCurrency}
+                      edited={drafts[holding.id] !== undefined}
                       onDraftChange={text =>
                         setDrafts(current => ({ ...current, [holding.id]: text }))
                       }
@@ -240,6 +329,29 @@ export function SecuritiesYearEndPrices(): ReactElement {
                     />
                   ))}
                 </TableBody>
+                {localCurrency && (
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell colSpan={4}>
+                        Total in {localCurrency}
+                        {totals.unvalued > 0 && (
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {totals.unvalued} {totals.unvalued === 1 ? 'holding' : 'holdings'} with
+                            no {localCurrency} value left out
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatMoney(totals.fairValueLocal, localCurrency)}
+                      </TableCell>
+                      <TableCell
+                        className={`text-right tabular-nums ${totals.unrealizedLocal < 0 ? 'text-red-600' : 'text-green-700'}`}
+                      >
+                        {formatMoney(totals.unrealizedLocal, localCurrency)}
+                      </TableCell>
+                    </TableRow>
+                  </TableFooter>
+                )}
               </Table>
             </div>
           )}
@@ -251,25 +363,26 @@ export function SecuritiesYearEndPrices(): ReactElement {
 
 function HoldingRow({
   holding,
-  draft,
+  measured,
+  localCurrency,
+  edited,
   onDraftChange,
   disabled,
 }: {
   holding: Holding;
-  /** The typed price; undefined while the saved one is shown */
-  draft: string | undefined;
+  measured: MeasuredHolding;
+  localCurrency: Holding['currency'] | undefined;
+  /** Whether a price was typed */
+  edited: boolean;
   onDraftChange: (text: string) => void;
   disabled: boolean;
 }): ReactElement {
-  const text = draft ?? (holding.price ? String(holding.price.raw) : '');
-  const parsed = parsePriceDraft(text);
+  const { text, parsed, bankPrice, fairValue, unrealized, fairValueLocal, unrealizedLocal } =
+    measured;
   const { currency, units } = holding;
-  const bankPrice = usableBankPrice(holding);
-  // with no price typed, the charge falls back on the bank's
-  const price = typeof parsed === 'number' ? parsed : parsed === null ? bankPrice : null;
-  const fairValue = currency && units != null && price != null ? units * price : null;
-  const unrealized = fairValue != null && holding.cost ? fairValue - holding.cost.raw : null;
   const { name } = holding.security.business;
+  // a holding in the local currency needs no second amount
+  const showLocal = !!localCurrency && currency !== localCurrency;
 
   return (
     <TableRow>
@@ -308,7 +421,7 @@ function HoldingRow({
                 className="w-32 text-right tabular-nums"
               />
               <span className="text-sm text-muted-foreground">{currency}</span>
-              {draft !== undefined && <Badge variant="secondary">Edited</Badge>}
+              {edited && <Badge variant="secondary">Edited</Badge>}
             </div>
             {parsed === null && <BankPriceNote holding={holding} bankPrice={bankPrice} />}
           </div>
@@ -318,11 +431,19 @@ function HoldingRow({
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {fairValue != null && currency ? formatMoney(fairValue, currency) : '—'}
+        {showLocal && fairValueLocal != null && (
+          <span className="block text-xs text-muted-foreground">
+            {formatMoney(fairValueLocal, localCurrency)}
+          </span>
+        )}
       </TableCell>
       <TableCell
         className={`text-right tabular-nums ${unrealized == null ? '' : unrealized < 0 ? 'text-red-600' : 'text-green-700'}`}
       >
         {unrealized != null && currency ? formatMoney(unrealized, currency) : '—'}
+        {showLocal && unrealizedLocal != null && (
+          <span className="block text-xs">{formatMoney(unrealizedLocal, localCurrency)}</span>
+        )}
       </TableCell>
     </TableRow>
   );

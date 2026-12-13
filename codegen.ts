@@ -228,7 +228,7 @@ const config: CodegenConfig = {
           SecuritiesYearEndPrices:
             '../modules/foreign-securities/types.js#SecuritiesYearEndPricesProto',
           SecurityYearEndHolding:
-            '../modules/ledger/helpers/securities-fair-value-ledger.helper.js#YearEndHolding',
+            '../modules/foreign-securities/types.js#SecurityYearEndHoldingProto',
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
           SecurityMarketPrice: '../modules/foreign-securities/types.js#SecurityMarketPriceProto',
           SecurityMarketValue: '../modules/foreign-securities/types.js#SecurityMarketValueProto',

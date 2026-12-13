@@ -180,7 +180,16 @@ export type SecuritiesYearEndPricesProto = {
   year: number;
   /** 31/12 of the year: the date the prices are for */
   date: TimelessDateString;
-  holdings: YearEndHolding[];
+  /** The business's local currency, which the fair value charge books in */
+  localCurrency: Currency;
+  holdings: SecurityYearEndHoldingProto[];
+};
+
+/** A Marketable holding at the end of a year, with the rate the charge converts it at */
+export type SecurityYearEndHoldingProto = YearEndHolding & {
+  /** The holding currency's rate to the local currency on the date; null when it is not known */
+  rate: number | null;
+  localCurrency: Currency;
 };
 
 export type SecurityBusinessHistoryProto = {

@@ -38,6 +38,8 @@ export default gql`
     year: Int!
     " 31/12 of the year: the date the prices are for "
     date: TimelessDate!
+    " The business's local currency (ILS for an Israeli business), which the fair value charge books in and fairValueLocal is in "
+    localCurrency: Currency!
     " The Marketable securities held on the date, by name "
     holdings: [SecurityYearEndHolding!]!
   }
@@ -64,6 +66,10 @@ export default gql`
     bankPriceIssue: String
     " Units × the price the charge measures at (the one set, else bankPrice); null without either "
     fairValue: FinancialAmount
+    " The exchange rate of the holding currency to the local currency on the date (Bank of Israel's representative rate for ILS), which the fair value charge converts at; 1 for a holding in the local currency, null when the rate is not known "
+    exchangeRate: Float
+    " fairValue in the local currency, at exchangeRate: the value in shekels (ILS) a bank's year-end holdings statement shows; null without a fair value or a rate "
+    fairValueLocal: FinancialAmount
     " Why the holding cannot be measured whatever its price; null when it can "
     issue: String
   }
