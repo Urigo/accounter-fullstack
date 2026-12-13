@@ -29,6 +29,16 @@ function renderForm(profile: ProfileData = STORED, over: { saving?: boolean } = 
   ).then(el => ({ el, onSave, onCancel }));
 }
 
+const INHERITED = {
+  sourceYear: 2022,
+  values: {
+    israelEmployees: 120,
+    groupEmployees: 340,
+    israelSalaries: 9_100_000,
+    groupSalaries: 25_400_000,
+  },
+};
+
 const field = (el: HTMLElement, id: string) =>
   el.querySelector(`input[id="${id}"]`) as HTMLInputElement;
 
@@ -134,6 +144,93 @@ describe('ProfileEditorForm', () => {
   });
 });
 
+describe('ProfileEditorForm in a year that inherits its Part E baseline', () => {
+  const renderInheriting = () => {
+    const onSave = vi.fn();
+    return render(
+      <ProfileEditorForm
+        profile={STORED}
+        effectiveBaseline={INHERITED}
+        year={2024}
+        saving={false}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    ).then(el => ({ el, onSave }));
+  };
+
+  it('prefills the baseline with the inherited figures and names the year they come from', async () => {
+    const { el } = await renderInheriting();
+    expect(field(el, 'partEBaseline.israelEmployees').value).toBe('120');
+    expect(field(el, 'partEBaseline.groupEmployees').value).toBe('340');
+    expect(field(el, 'partEBaseline.israelSalaries').value).toBe('9100000');
+    expect(field(el, 'partEBaseline.groupSalaries').value).toBe('25400000');
+    const note = byTestId(el, 'effective-baseline').textContent ?? '';
+    expect(note).toContain('inherited from 2022');
+    expect(note).toContain('stores all four figures for 2024');
+    // nothing is edited yet
+    expect(buttonByText(el, 'Save profile').disabled).toBe(true);
+  });
+
+  it('sends all four figures when one is edited, so the others are not lost', async () => {
+    const { el, onSave } = await renderInheriting();
+    await typeInto(field(el, 'partEBaseline.groupSalaries'), '26,000,000');
+    await click(buttonByText(el, 'Save profile'));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith({
+      partEBaseline: {
+        israelEmployees: 120,
+        groupEmployees: 340,
+        israelSalaries: 9_100_000,
+        groupSalaries: 26_000_000,
+      },
+    });
+  });
+
+  it('sends no baseline when another section is saved, so the year keeps following the source year', async () => {
+    const { el, onSave } = await renderInheriting();
+    await typeInto(field(el, 'groupFigures.groupEmployees'), '450');
+    await click(buttonByText(el, 'Save profile'));
+    expect(onSave).toHaveBeenCalledWith({
+      groupFigures: { groupRevenueBillions: 2, groupEmployees: 450, groupSalaries: null },
+    });
+    expect('partEBaseline' in (onSave.mock.calls[0][0] as object)).toBe(false);
+  });
+
+  it('sends no baseline when an inherited figure is edited and then put back', async () => {
+    const { el } = await renderInheriting();
+    await typeInto(field(el, 'partEBaseline.israelEmployees'), '130');
+    expect(buttonByText(el, 'Save profile').disabled).toBe(false);
+    await typeInto(field(el, 'partEBaseline.israelEmployees'), '120');
+    expect(buttonByText(el, 'Save profile').disabled).toBe(true);
+  });
+
+  it('sends null when every inherited figure is emptied: there is no own baseline to clear, so the year keeps inheriting', async () => {
+    const { el, onSave } = await renderInheriting();
+    for (const name of ['israelEmployees', 'groupEmployees', 'israelSalaries', 'groupSalaries']) {
+      await typeInto(field(el, `partEBaseline.${name}`), '');
+    }
+    await click(buttonByText(el, 'Save profile'));
+    expect(onSave).toHaveBeenCalledWith({ partEBaseline: null });
+  });
+
+  it('starts from the year’s own baseline, not the inherited one, when it has one', async () => {
+    const onSave = vi.fn();
+    const el = await render(
+      <ProfileEditorForm
+        profile={{ ...STORED, partEBaseline: { israelEmployees: 3 } }}
+        effectiveBaseline={INHERITED}
+        year={2024}
+        saving={false}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(field(el, 'partEBaseline.israelEmployees').value).toBe('3');
+    expect(field(el, 'partEBaseline.groupSalaries').value).toBe('');
+  });
+});
+
 describe('ProfileEditorDialog', () => {
   const dialog = (
     profile: Parameters<typeof ProfileEditorDialog>[0]['profile'],
@@ -169,8 +266,26 @@ describe('ProfileEditorDialog', () => {
     expect(document.body.querySelector('[data-testid="profile-editor-form"]')).not.toBeNull();
   });
 
+  it('opens an inheriting year with the inherited figures, and saves them whole once one is edited', async () => {
+    const onSave = vi.fn(async () => true);
+    const el = await dialog({ ...STORED, effectivePartEBaseline: INHERITED }, onSave);
+    await click(buttonByText(el, 'Form 973 profile'));
+    const form = document.body.querySelector('[data-testid="profile-editor-form"]') as HTMLElement;
+    expect(field(form, 'partEBaseline.groupEmployees').value).toBe('340');
+    await typeInto(field(form, 'partEBaseline.groupEmployees'), '350');
+    await click(buttonByText(form, 'Save profile'));
+    expect(onSave).toHaveBeenCalledWith({
+      partEBaseline: {
+        israelEmployees: 120,
+        groupEmployees: 350,
+        israelSalaries: 9_100_000,
+        groupSalaries: 25_400_000,
+      },
+    });
+  });
+
   it('says when the baseline in force comes from an earlier year’s profile', async () => {
-    const inherited = await dialog({ ...STORED, effectivePartEBaseline: { sourceYear: 2022 } });
+    const inherited = await dialog({ ...STORED, effectivePartEBaseline: INHERITED });
     await click(buttonByText(inherited, 'Form 973 profile'));
     expect(document.body.querySelector('[data-testid="effective-baseline"]')?.textContent).toContain(
       '2022',
@@ -182,7 +297,7 @@ describe('ProfileEditorDialog', () => {
     const own = await dialog({
       ...STORED,
       partEBaseline: { israelEmployees: 3 },
-      effectivePartEBaseline: { sourceYear: 2022 },
+      effectivePartEBaseline: INHERITED,
     });
     await click(buttonByText(own, 'Form 973 profile'));
     expect(document.body.querySelector('[data-testid="effective-baseline"]')).toBeNull();

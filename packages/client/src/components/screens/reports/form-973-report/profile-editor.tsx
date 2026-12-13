@@ -108,11 +108,21 @@ function FieldControl({
   );
 }
 
+/** The baseline an inheriting year uses: the figures and the year of the profile that holds them */
+export type InheritedBaseline = {
+  sourceYear: number;
+  values: NonNullable<ProfileData['partEBaseline']>;
+};
+
 type FormProps = {
   /** The stored profile of the year */
   profile: ProfileData;
-  /** The Part E baseline in force, when it comes from an earlier year's profile */
-  effectiveBaseline?: { sourceYear: number } | null;
+  /**
+   * The Part E baseline in force, when it comes from an earlier year's profile (this year has none
+   * of its own). Its figures fill the baseline section, so that editing one of them and saving
+   * keeps the rest; the section counts as unchanged, and is not sent, until a figure is edited.
+   */
+  effectiveBaseline?: InheritedBaseline | null;
   year: number;
   saving: boolean;
   /** Called with the blocks that changed; the editor stays open until the caller closes it */
@@ -175,8 +185,10 @@ function StaleOverrides({
  * The profile blocks of a tax year as one form: group figures, the Part E baseline, field 5 and
  * field 7, the declaration and the Part F attribution. Save sends only the blocks that changed:
  * an unchanged block is omitted (the server keeps it), a changed block is sent whole, and a block
- * with every field emptied is sent as `null` (the server clears it). The per-cell overrides are
- * edited on the sheet itself and are not touched here.
+ * with every field emptied is sent as `null` (the server clears it). A year that inherits its
+ * baseline shows the inherited figures in that block: leaving them alone sends nothing (the year
+ * keeps following the source year), and editing any one of them sends all four for this year.
+ * The per-cell overrides are edited on the sheet itself and are not touched here.
  */
 export function ProfileEditorForm({
   profile,
@@ -188,7 +200,17 @@ export function ProfileEditorForm({
   staleOverrides = [],
   onRemoveOverride,
 }: FormProps): ReactElement {
-  const initial = useMemo(() => profileToDraft(profile), [profile]);
+  // an inheriting year starts from the inherited figures: a baseline is saved as a whole block, so
+  // a draft that began empty would store only the figures typed and lose the inherited rest
+  const initial = useMemo(
+    () =>
+      profileToDraft(
+        effectiveBaseline && !profile.partEBaseline
+          ? { ...profile, partEBaseline: effectiveBaseline.values }
+          : profile,
+      ),
+    [profile, effectiveBaseline],
+  );
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -233,9 +255,10 @@ export function ProfileEditorForm({
           <p className="text-sm text-muted-foreground">{block.description}</p>
           {block.key === 'partEBaseline' && effectiveBaseline && (
             <p className="text-sm text-amber-700" data-testid="effective-baseline">
-              This year has no baseline of its own: the one in force comes from the{' '}
-              {effectiveBaseline.sourceYear} profile. Saving figures here replaces it from {year}{' '}
-              on.
+              This year has no baseline of its own. The figures below are inherited from{' '}
+              {effectiveBaseline.sourceYear} and follow any change made there. Saving this section
+              stores all four figures for {year}, and for the years after it that inherit, in place
+              of the {effectiveBaseline.sourceYear} ones.
             </p>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -270,7 +293,7 @@ export function ProfileEditorForm({
 type DialogProps = {
   year: number;
   /** Null while the profile loads */
-  profile: (ProfileData & { effectivePartEBaseline?: { sourceYear: number } | null }) | null;
+  profile: (ProfileData & { effectivePartEBaseline?: InheritedBaseline | null }) | null;
   saving: boolean;
   /** Saves the blocks, resolving to whether it saved (the dialog closes then) */
   onSave: (input: Report973ProfileInput) => Promise<boolean>;

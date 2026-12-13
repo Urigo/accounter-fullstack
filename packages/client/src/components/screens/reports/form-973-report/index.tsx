@@ -72,6 +72,12 @@ import { ProfileEditorDialog } from './profile-editor.js';
       }
       effectivePartEBaseline {
         sourceYear
+        values {
+          israelEmployees
+          groupEmployees
+          israelSalaries
+          groupSalaries
+        }
       }
       competitiveEnterprise {
         indirect
