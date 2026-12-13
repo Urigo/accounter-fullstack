@@ -291,9 +291,11 @@ split.
 ### 7. How the scraper fetches
 
 - `getSecurityPrices(targets, { toDate })` in `packages/modern-poalim-scraper`.
-- **One trading-app session for the whole run,** shared with the securities info and transactions
-  calls. Booting the app takes a tab and a captured session; doing that per request would mean a
-  hundred boots for a hundred securities.
+- **One trading-app session for the whole price step.** Booting the app takes a tab and a captured
+  session; doing that per request would mean a hundred boots for a hundred securities. The account
+  reads (securities info and transactions) share their own session, booted once per scrape and
+  rebooted and retried once when it ends (#5568); the price step boots its own, once, after every
+  account has been read.
 - **One request at a time; 50 securities per market table request** Both are single constants, to
   revisit after live runs.
 - **One `{ data, isValid, errors }` result per request,** so a delisted security or a bank-side
@@ -333,6 +335,13 @@ split.
   - **A per-account fetch error is skipped with a warning,** except a closed browser, which still
     fails the scrape because every later step would fail too. Only the login and the account list
     still fail it: with no accounts there is nothing to scrape.
+- **An account's endpoints are read at the same time (#5568),** each with the rules below: a failed
+  or unreadable endpoint is a warning and the others still upload. All of them finish before a
+  closed browser fails the scrape, and warnings come out in a fixed order. SWIFT and transfer-order
+  details are read four at a time, and their results are taken in the bank's list order.
+- **Different banks scrape at the same time (#5568).** Each source keeps its own session, and its
+  own restatement prompt: two banks can wait for an answer at once, and an answer reaches only its
+  own source.
 - **The older Poalim getters work the same way (PR 6):** ILS, foreign and SWIFT statements, deposits
   tax events, saved beneficiaries, transfer orders and the securities transactions. Each has a
   strict and a core schema, and the upload check mirrors the core; a test changes every field of
