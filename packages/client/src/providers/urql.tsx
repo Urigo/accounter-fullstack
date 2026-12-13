@@ -59,6 +59,19 @@ export const UNSCOPED_OPERATION_CONTEXT: Partial<OperationContext> = Object.free
   [SKIP_BUSINESS_SCOPE]: true,
 });
 
+/**
+ * Operation context that sends one operation to a single business, whatever the app-wide scope:
+ * `x-business-scope` names that business alone. For a write that must land in the business a
+ * record belongs to, when the screen lists records of several. Pass it per call (a mutation's
+ * `execute(variables, context)`), not to `useQuery`: it is a new object each time.
+ */
+export function operationContextForBusiness(businessId: string): Partial<OperationContext> {
+  return {
+    [SKIP_BUSINESS_SCOPE]: true,
+    fetchOptions: { headers: { 'x-business-scope': businessId } },
+  };
+}
+
 let accessTokenProvider: AccessTokenProvider | null = null;
 let bearerToken: string | null = null;
 let loginRedirectInProgress = false;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Settings } from 'lucide-react';
 import { useQuery } from 'urql';
 import {
@@ -47,6 +47,7 @@ export * from './types/document.js';
   query ClientInfoForDocumentIssuing($businessId: UUID!) {
     client(businessId: $businessId) {
       id
+      defaultDocumentVatType
       integrations {
         id
         greenInvoiceInfo {
@@ -82,6 +83,10 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
   const { selectableClients } = useGetAllClients();
 
   const [clientInfo, setClientInfo] = useState<DocumentClient | null>(formData.client ?? null);
+
+  // Set when the user picks a client here, so the client's VAT type is applied once its info
+  // arrives. A draft that comes with its client keeps the VAT type it was deduced with.
+  const applyClientVatTypeRef = useRef(false);
 
   const [{ data: clientInfoData, fetching: clientFetching }, fetchNewClient] = useQuery({
     pause: true,
@@ -120,7 +125,15 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
       );
       updateClient(clientInfo);
     }
-  }, [clientInfoData?.client, updateClient, selectedClientId]);
+    if (
+      applyClientVatTypeRef.current &&
+      clientInfoData?.client &&
+      clientInfoData.client.id === selectedClientId
+    ) {
+      applyClientVatTypeRef.current = false;
+      updateFormData('vatType', clientInfoData.client.defaultDocumentVatType);
+    }
+  }, [clientInfoData?.client, updateClient, updateFormData, selectedClientId]);
 
   // const updateDiscount = <T extends keyof Discount>(field: T, value: Discount[T]) => {
   //   setFormData(prev => ({
@@ -137,6 +150,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
 
   const handleClientSelection = (clientId: string) => {
     setSelectedClientId(clientId);
+    applyClientVatTypeRef.current = !!clientId && clientId !== 'new';
 
     if (clientId === 'new') {
       // New client selected - reset client data

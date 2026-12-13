@@ -411,6 +411,8 @@ export default gql`
     withMissingCounterparty: Boolean
     " Include only charges with the 'Invoice-Payment currency difference' switch on: main documents in one currency, paid by main transactions in another "
     withInvoicePaymentCurrencyDiff: Boolean
+    " Include only charges with a foreign (SWIFT) transfer the bank does not report as done: pending, awaiting the foreign bank, or cancelled by the sender "
+    withIncompleteTransfers: Boolean
     " Include only charges whose accountant review status is one of these "
     accountantStatus: [AccountantStatus!]
   }

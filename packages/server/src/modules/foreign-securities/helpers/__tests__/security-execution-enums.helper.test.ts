@@ -5,6 +5,7 @@ import {
   SecurityTransactionType,
 } from '../../../../shared/enums.js';
 import {
+  isUnitRestatementCandidate,
   paymentTypeToRaw,
   toSecurityPaymentType,
   toSecurityTradeType,
@@ -134,5 +135,39 @@ describe('the reverse maps', () => {
     expect(tradeTypeToRaw[SecurityTradeType.Sell]).toBe(
       transactionTypeToRaw[SecurityTransactionType.Sell],
     );
+  });
+});
+
+describe('isUnitRestatementCandidate', () => {
+  /** A forward split's credit, as the bank books one */
+  const splitCredit = {
+    trade_type: 'העברה לזכות הפקדון',
+    transaction_type: 'תשלומים ואירועי חברה',
+    payment_type: 'איחוד/הפחתת הון',
+    trade_price: '0',
+  };
+
+  it('accepts a split credit and a consolidation debit at no price', () => {
+    expect(isUnitRestatementCandidate(splitCredit)).toBe(true);
+    expect(
+      isUnitRestatementCandidate({
+        ...splitCredit,
+        trade_type: 'העברה לחובת הפקדון',
+        payment_type: 'איחוד מניות',
+      }),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['a two-sided transfer', { trade_type: 'העברה לזכות הפקדון (דו צדדית)' }],
+    ['a stock distribution', { trade_type: 'הטבה חלוקת מניות' }],
+    ['a transfer between accounts', { transaction_type: 'העברות' }],
+    ['no payment type', { payment_type: null }],
+    ['a payment type that restates nothing', { payment_type: 'פקיעה' }],
+    ['a price', { trade_price: '42.5' }],
+    ['no reported price', { trade_price: null }],
+    ['a blank price', { trade_price: ' ' }],
+  ])('rejects %s', (_label, overrides) => {
+    expect(isUnitRestatementCandidate({ ...splitCredit, ...overrides })).toBe(false);
   });
 });

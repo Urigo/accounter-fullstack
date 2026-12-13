@@ -214,6 +214,26 @@ describe('uploadLeumiIlsTransactions', () => {
     expect(await transactionsOf(businessA)).toHaveLength(1);
   });
 
+  it('reports what the bank changed in a stored row', async () => {
+    const first = await providerFor(businessA).uploadLeumiIlsTransactions([ilsTx]);
+    const again = await providerFor(businessA).uploadLeumiIlsTransactions([
+      { ...ilsTx, description: 'Standing order, amended' },
+    ]);
+    expect(again).toMatchObject({ inserted: 0, skipped: 1 });
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: [
+          {
+            field: 'description',
+            oldValue: 'Standing order',
+            newValue: 'Standing order, amended',
+          },
+        ],
+      },
+    ]);
+  });
+
   it('keeps rows that share a bank reference but differ in amount or balance', async () => {
     const result = await providerFor(businessA).uploadLeumiIlsTransactions([
       ilsTx,
@@ -347,6 +367,23 @@ describe('uploadLeumiCreditCardTransactions', () => {
     ]);
     const [transaction] = await transactionsOf(businessA);
     expect(transaction?.amount).toBe('40');
+  });
+
+  it('reports what the bank changed in a stored card transaction', async () => {
+    const provider = providerFor(businessA);
+    const first = await provider.uploadLeumiCreditCardTransactions([cardTx]);
+    const again = await provider.uploadLeumiCreditCardTransactions([
+      { ...cardTx, chargeAmount: 110, merchantName: 'Some shop Ltd' },
+    ]);
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: expect.arrayContaining([
+          { field: 'merchant_name', oldValue: 'Some shop', newValue: 'Some shop Ltd' },
+          { field: 'charge_amount', oldValue: '100', newValue: '110' },
+        ]),
+      },
+    ]);
   });
 
   it('stores each instalment of one deal, and skips one already stored', async () => {

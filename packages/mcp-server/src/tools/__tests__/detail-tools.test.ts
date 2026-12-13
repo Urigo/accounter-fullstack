@@ -272,7 +272,7 @@ describe('getChargesTool', () => {
           __typename: 'ForeignSecuritiesCharge',
           securities: [
             {
-              securityKey: '1177423',
+              securityKey: '1100001',
               securityBusiness: {
                 id: 'sb-big',
                 ownerId: B1,
@@ -284,7 +284,7 @@ describe('getChargesTool', () => {
                 itemType: 'COMMON_STOCK',
               },
               details: {
-                key: '1177423',
+                key: '1100001',
                 engName: 'NVIDIA CORP',
                 symbol: 'NVDA',
                 itemType: 'STOCK',
@@ -356,7 +356,7 @@ describe('getChargesTool', () => {
 
       expect(charge.securities).toHaveLength(1);
       expect(charge.securities[0]).toMatchObject({
-        securityKey: '1177423',
+        securityKey: '1100001',
         // The id the other two securities tools are addressed by, which is the
         // whole point of carrying the security business here.
         securityBusinessId: 'sb-big',
@@ -396,7 +396,7 @@ describe('getChargesTool', () => {
       // the key survives and the descriptors come from the security business.
       expect(security.referenceFound).toBe(false);
       expect(security.referenceAsOf).toBeNull();
-      expect(security.securityKey).toBe('1177423');
+      expect(security.securityKey).toBe('1100001');
       expect(security.symbol).toBe('NVDA');
       expect(security.exchange).toBe('XNAS');
       expect(security.itemType).toBe('COMMON_STOCK');
@@ -439,7 +439,7 @@ describe('getChargesTool', () => {
       ).charges[0]!.securities[0]!;
 
       expect(security.referenceFound).toBe(false);
-      expect(security.securityKey).toBe('1177423');
+      expect(security.securityKey).toBe('1100001');
       expect(security.exchange).toBeNull();
       expect(security.itemType).toBeNull();
     });

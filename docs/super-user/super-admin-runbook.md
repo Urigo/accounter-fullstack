@@ -79,7 +79,8 @@ What this creates in a single transaction:
 3. Authority tax categories: Input Vat, Output Vat, Property Output Vat, Tax Expenses
 4. General tax categories (12): exchange rates, fees, fines, balance cancellation, etc.
 5. Cross-year tax categories (4): expenses/income to pay/advance
-6. `user_context` row wiring all of the above together
+6. The admin context wiring all of the above together, stored on the admin business's
+   `businesses_admin` row
 7. A blocked Auth0 user for the new owner's email
 8. An invitation row — the returned `invitationToken` is sent to the new owner out-of-band
 

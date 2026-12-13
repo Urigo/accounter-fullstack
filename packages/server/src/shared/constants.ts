@@ -3,7 +3,7 @@
  * an instant (a `timestamptz`, a client `DateTime`, an external API time) falls on.
  *
  * A constant for now, as every tenant is Israeli; it is meant to be replaced by a per-tenant value
- * derived from `user_context` (#4560). Always go through `./helpers/tenant-timezone.ts` rather than
+ * derived from the admin context (#4560). Always go through `./helpers/tenant-timezone.ts` rather than
  * reading it directly, so that swap stays in one place.
  */
 export const TENANT_TIMEZONE = 'Asia/Jerusalem';

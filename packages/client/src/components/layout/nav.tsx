@@ -148,13 +148,26 @@ function NavLinkDropdown({ title, icon, label, sub, closeNav }: NavLinkProps): J
   );
 }
 
+/** A collapsed link's label (a count), on the icon itself: the tooltip shows it only on hover. */
+function IconLabel({ label }: { label?: string }): JSX.Element | null {
+  if (!label) {
+    return null;
+  }
+  return (
+    <span className="absolute right-1 top-1 rounded-lg bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
+      {label}
+    </span>
+  );
+}
+
 function NavLinkIcon({ title, icon, label, href, action }: NavLinkProps): JSX.Element {
   return (
     <Tooltip delayDuration={0}>
       <TooltipTrigger asChild>
         {action ? (
-          <Button variant="ghost" size="icon" className="h-12 w-12" onClick={action}>
+          <Button variant="ghost" size="icon" className="relative h-12 w-12" onClick={action}>
             {icon}
+            <IconLabel label={label} />
             <span className="sr-only">{title}</span>
           </Button>
         ) : (
@@ -165,10 +178,11 @@ function NavLinkIcon({ title, icon, label, href, action }: NavLinkProps): JSX.El
                 variant: 'ghost',
                 size: 'icon',
               }),
-              'h-12 w-12',
+              'relative h-12 w-12',
             )}
           >
             {icon}
+            <IconLabel label={label} />
             <span className="sr-only">{title}</span>
           </Link>
         )}

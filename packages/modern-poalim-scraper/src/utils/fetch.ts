@@ -99,6 +99,15 @@ export class MytradeSessionTimeoutError extends Error {
   override name = 'MytradeSessionTimeoutError';
 }
 
+/**
+ * A mytrade response said the SPA's session is no longer valid (`InvalidSessionException`), so
+ * every later call on it would fail the same way. Thrown by callers that make many calls on one
+ * session, to stop rather than collect one identical error per call.
+ */
+export class MytradeSessionEndedError extends Error {
+  override name = 'MytradeSessionEndedError';
+}
+
 /** Session headers the mytrade SPA attaches to its own API calls. */
 export type MytradeSession = {
   /** Server-issued session key. Generating one yields `InvalidSessionException`. */

@@ -67,7 +67,7 @@ describe.each(issuers)('$name platform flow', ({ name, scrape, baseUrl }) => {
         waitUntil: 'load',
         timeout: 60_000,
       });
-      expect(mock.waitForLoadState).toHaveBeenCalledWith('networkidle', { timeout: 15_000 });
+      expect(mock.waitForLoadState).toHaveBeenCalledWith('networkidle', { timeout: 5000 });
     });
 
     it('posts the credentials as the single evaluate argument', async () => {
@@ -93,7 +93,7 @@ describe.each(issuers)('$name platform flow', ({ name, scrape, baseUrl }) => {
     it('logs one debug line, and carries on, when the page never goes network-idle', async () => {
       const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
       const { page, mock } = fakePage();
-      mock.waitForLoadState.mockRejectedValueOnce(new Error('Timeout 15000ms exceeded'));
+      mock.waitForLoadState.mockRejectedValueOnce(new Error('Timeout 5000ms exceeded'));
 
       await expect(scrape(page, credentials)).resolves.toBeDefined();
 

@@ -1,0 +1,490 @@
+import { gql } from 'graphql-modules';
+
+export default gql`
+  extend type Query {
+    " Calculate a month's payroll (YYYY-MM) for every Israeli employee employed in it, from the year-to-date state before the month and the month inputs. Nothing is stored "
+    payrollPreview(month: String!): PayrollPreview!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The stored payroll run of a month (YYYY-MM); null when none was created "
+    payrollRun(month: String!): PayrollRun
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Stored payroll runs, newest month first; only of one year when year is given "
+    payrollRuns(year: Int): [PayrollRun!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Files generated for a month's payroll run (uniform pension file, Bituach Leumi report, MASAV), newest first; empty when there is no run "
+    payrollRunFiles(month: String!): [PayrollRunFile!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Re-check stored payroll history of a range of months (YYYY-MM, both included) against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax, and more "
+    payrollAudit(fromMonth: String!, toMonth: String!): PayrollAudit!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " A payroll form as a PDF. FORM_101, FORM_106 and PAYSLIP are per worker (workerId required; month required for PAYSLIP); FORM_102 is per month and FORM_126 per year. An employee may download their own FORM_101, FORM_106 and payslips "
+    payrollForm(
+      workerId: UUID
+      form: PayrollFormKind!
+      year: Int!
+      " 1 to 12; required for PAYSLIP and FORM_102 "
+      month: Int
+    ): PayrollFormFile!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant", "employee"])
+    " The annual Form 126 file of a tax year (the fixed-width text file the Tax Authority takes), from the year's finalized payslips. The summary PDF is payrollForm with FORM_126 "
+    payrollForm126File(year: Int!): PayrollFormFile!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The employer's payroll registrations: deduction file, Bituach Leumi file, MASAV codes, the contact and bank account of the pension file. Null until set "
+    payrollEmployerSettings: PayrollEmployerSettings
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  extend type Mutation {
+    " Enter or replace a worker's inputs for a month: days, one-off pay items, benefit values, other-employer salary and reserve-duty pay. Stored as approved "
+    setPayrollMonthInputs(
+      workerId: UUID!
+      " YYYY-MM "
+      month: String!
+      input: PayrollMonthInputsInput!
+    ): PayrollMonthInputs! @requiresAuth @requiresRole(role: "business_owner")
+    " Approve the submitted month inputs of a month (YYYY-MM): of the given workers, or of every worker when workerIds is omitted "
+    approveMonthInputs(month: String!, workerIds: [UUID!]): [PayrollMonthInputs!]!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+    " Calculate a month's payroll (YYYY-MM) and store it as a draft run. A run of the month that is not finalized is recalculated and goes back to DRAFT; its comments are kept "
+    createPayrollRun(month: String!): PayrollRun!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+    " Send a draft run to review by the accountant "
+    submitPayrollRunForReview(month: String!): PayrollRun!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+    " Comment on a month's payroll run, optionally about one worker "
+    commentOnPayrollRun(month: String!, text: String!, workerId: UUID): PayrollRun!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Approve a month's payroll run (from DRAFT or IN_REVIEW) "
+    approvePayrollRun(month: String!): PayrollRun!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Finalize an approved run: store it as history and write its numbers as the salary records of the given salary charge, in one transaction. Fails when a worker of the run already has a salary record for the month "
+    finalizePayrollRun(month: String!, chargeId: UUID!): PayrollRun!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+    " Produce the files of a finalized run (YYYY-MM): a uniform pension file per fund, the Bituach Leumi monthly report, the Form 102 PDF and the MASAV salary transfer. Replaces the run's earlier generated files; a file whose data is missing is skipped with the reason. Finalizing produces them too "
+    generatePayrollRunFiles(
+      month: String!
+      " the salary payment date of the MASAV file; defaults to the 9th of the next month "
+      paymentDate: TimelessDate
+    ): PayrollRunFilesResult! @requiresAuth @requiresRole(role: "business_owner")
+    " Set the employer's payroll registrations "
+    updatePayrollEmployerSettings(input: PayrollEmployerSettingsInput!): PayrollEmployerSettings!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+  }
+
+  " the employer's payroll registrations "
+  type PayrollEmployerSettings {
+    id: ID!
+    " income-tax deduction file (Hebrew: תיק ניכויים), 9 digits starting with 9 "
+    deductionFileNumber: String
+    " Bituach Leumi employer file, when it differs from the deduction file "
+    nationalInsuranceFileNumber: String
+    " MASAV institution code, 8 digits "
+    masavInstitutionCode: String
+    " MASAV sender code, 5 digits "
+    masavSenderCode: String
+    contactFirstName: String
+    contactLastName: String
+    contactPhone: String
+    contactMobile: String
+    contactEmail: String
+    " the account the pension deposits are paid from "
+    bankNumber: Int
+    branchNumber: Int
+    accountNumber: String
+  }
+
+  " the employer's payroll registrations; a field left out is cleared "
+  input PayrollEmployerSettingsInput {
+    deductionFileNumber: String
+    nationalInsuranceFileNumber: String
+    masavInstitutionCode: String
+    masavSenderCode: String
+    contactFirstName: String
+    contactLastName: String
+    contactPhone: String
+    contactMobile: String
+    contactEmail: String
+    bankNumber: Int
+    branchNumber: Int
+    accountNumber: String
+  }
+
+  " result of generatePayrollRunFiles " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation result
+  type PayrollRunFilesResult {
+    files: [PayrollRunFile!]!
+    skipped: [PayrollRunFileSkipped!]!
+  }
+
+  " a run file that was not produced, and why " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PayrollRunFilesResult
+  type PayrollRunFileSkipped {
+    kind: PayrollRunFileKind!
+    fundId: UUID
+    reason: String!
+  }
+
+  " status of a worker's month inputs "
+  enum PayrollMonthInputsStatus {
+    " entered, not submitted "
+    DRAFT
+    " submitted by the employee, waiting for the owner "
+    SUBMITTED
+    APPROVED
+  }
+
+  " status of a payroll run "
+  enum PayrollRunStatus {
+    DRAFT
+    IN_REVIEW
+    APPROVED
+    FINALIZED
+  }
+
+  " a payroll form "
+  enum PayrollFormKind {
+    " employee tax card, pre-filled for signing "
+    FORM_101
+    " annual statement of an employee's pay and deductions "
+    FORM_106
+    " monthly report of withholdings to Bituach Leumi and the Tax Authority "
+    FORM_102
+    " employer annual report "
+    FORM_126
+    PAYSLIP
+  }
+
+  " kind of a file generated for a payroll run "
+  enum PayrollRunFileKind {
+    " uniform pension deposit file (Hebrew: ממשק אחיד), one per fund "
+    PENSION_UNIFORM_FILE
+    " Bituach Leumi online report with the per-employee file "
+    BITUACH_LEUMI_REPORT
+    " MASAV salary transfer file "
+    MASAV
+    FORM_102
+    OTHER
+  }
+
+  " severity of an audit finding "
+  enum PayrollAuditSeverity {
+    ERROR
+    WARNING
+    INFO
+  }
+
+  " a worker's inputs for one month "
+  type PayrollMonthInputs {
+    id: UUID!
+    workerId: UUID!
+    worker: Worker!
+    " YYYY-MM "
+    month: String!
+    status: PayrollMonthInputsStatus!
+    workDays: Float
+    workHours: Float
+    vacationDays: Float!
+    sickDays: Float!
+    " reserve duty (Hebrew: מילואים) days "
+    reserveDays: Float!
+    " one-off pay of the month: bonus, differences, gifts "
+    payItems: [PayComponent!]!
+    " benefit values of the month, on top of the recurring ones in the terms "
+    benefitValues: [BenefitInKind!]!
+    " salary from another employer, for tax coordination "
+    otherEmployerSalary: Float
+    otherEmployerTax: Float
+    " reserve-duty pay received from Bituach Leumi "
+    reserveDutyPay: Float
+    " the employee's note when submitting "
+    employeeNote: String
+    ownerNote: String
+    submittedAt: DateTime
+    approvedAt: DateTime
+  }
+
+  " inputs of a worker for a month "
+  input PayrollMonthInputsInput {
+    workDays: Float
+    workHours: Float
+    vacationDays: Float
+    sickDays: Float
+    reserveDays: Float
+    payItems: [PayComponentInput!]
+    benefitValues: [BenefitInKindInput!]
+    otherEmployerSalary: Float
+    otherEmployerTax: Float
+    reserveDutyPay: Float
+    ownerNote: String
+  }
+
+  " a payslip: one worker's calculated pay for one month "
+  type Payslip {
+    " the stored payslip id, or preview:<workerId>:<month> for a preview "
+    id: ID!
+    workerId: UUID!
+    worker: Worker!
+    " YYYY-MM "
+    month: String!
+    " the run it belongs to; null for a preview "
+    runId: UUID
+    gross: Float!
+    taxableIncome: Float!
+    " income Bituach Leumi contributions are calculated on "
+    insurableIncome: Float!
+    " gross less income tax, Bituach Leumi, health and the employee's pension and training fund: what the salary records hold "
+    net: Float!
+    " what is transferred to the worker: net less voluntary deductions plus reimbursements "
+    netToPay: Float!
+    reimbursements: Float!
+    voluntaryDeductions: Float!
+    employerCost: Float!
+    earnings: [PayslipLine!]!
+    " benefits in kind and taxed deposit excesses: taxed, not paid "
+    benefits: [PayslipLine!]!
+    deductions: [PayslipLine!]!
+    employerContributions: [PayslipLine!]!
+    incomeTax: Float!
+    nationalInsuranceEmployee: Float!
+    healthInsurance: Float!
+    nationalInsuranceEmployer: Float!
+    pensionEmployee: Float!
+    pensionEmployer: Float!
+    severance: Float!
+    trainingFundEmployee: Float!
+    trainingFundEmployer: Float!
+    " taxable value of benefits in kind (Hebrew: זקיפות) "
+    imputedIncome: Float!
+    creditPoints: Float!
+    pensionFundId: UUID
+    trainingFundId: UUID
+    vacationBalance: Float
+    sickBalance: Float
+    " calculator warnings about this payslip "
+    warnings: [String!]!
+    " year-to-date figures after this month "
+    ytd: PayslipYtd!
+  }
+
+  " one line of a payslip " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Payslip
+  type PayslipLine {
+    code: String!
+    label: String!
+    amount: Float!
+    quantity: Float
+    rate: Float
+  }
+
+  " year-to-date figures " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of Payslip
+  type PayslipYtd {
+    taxYear: Int!
+    months: Int!
+    gross: Float!
+    taxableIncome: Float!
+    incomeTax: Float!
+    nationalInsuranceEmployee: Float!
+    healthInsurance: Float!
+    pensionEmployee: Float!
+    trainingFundEmployee: Float!
+    imputedIncome: Float!
+  }
+
+  " totals of a month's payroll " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of a run or preview
+  type PayrollTotals {
+    workerCount: Int!
+    gross: Float!
+    net: Float!
+    " what is transferred to the workers "
+    netToPay: Float!
+    employerCost: Float!
+    incomeTax: Float!
+    nationalInsuranceEmployee: Float!
+    nationalInsuranceEmployer: Float!
+    healthInsurance: Float!
+    pensionEmployee: Float!
+    pensionEmployer: Float!
+    severance: Float!
+    trainingFundEmployee: Float!
+    trainingFundEmployer: Float!
+    form102: Form102Totals
+  }
+
+  " the figures of the monthly Form 102 " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of PayrollTotals
+  type Form102Totals {
+    employeeCount: Int!
+    controllingShareholderCount: Int!
+    nationalInsuranceBase: Float!
+    nationalInsuranceEmployee: Float!
+    nationalInsuranceEmployer: Float!
+    healthInsurance: Float!
+    incomeTax: Float!
+    " Bituach Leumi and health contributions, employee and employer, as the form computes them on each column's total wages "
+    totalContributions: Float!
+  }
+
+  " a worker left out of a payroll calculation, and why " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of a run or preview
+  type PayrollSkippedWorker {
+    worker: Worker!
+    reason: String!
+  }
+
+  " a month's payroll, calculated but not stored "
+  type PayrollPreview {
+    id: ID!
+    " YYYY-MM "
+    month: String!
+    rulesVersion: String!
+    payslips: [Payslip!]!
+    totals: PayrollTotals!
+    skippedWorkers: [PayrollSkippedWorker!]!
+    " workers whose inputs for the month are submitted but not approved yet "
+    unapprovedInputs: [PayrollMonthInputs!]!
+    " changes per worker against the previous month's finalized run "
+    previousMonthDiff: [PayrollWorkerDiff!]!
+  }
+
+  " a stored payroll run of one month "
+  type PayrollRun {
+    id: UUID!
+    " YYYY-MM "
+    month: String!
+    status: PayrollRunStatus!
+    rulesVersion: String
+    totals: PayrollTotals!
+    payslips: [Payslip!]!
+    skippedWorkers: [PayrollSkippedWorker!]!
+    comments: [PayrollRunComment!]!
+    " changes per worker against the previous month's finalized run "
+    previousMonthDiff: [PayrollWorkerDiff!]!
+    " the salary charge the finalized run was written to "
+    charge: SalaryCharge
+    files: [PayrollRunFile!]!
+    createdAt: DateTime!
+    approvedAt: DateTime
+    finalizedAt: DateTime
+  }
+
+  " a comment on a payroll run "
+  type PayrollRunComment {
+    id: ID!
+    " the role of the author: business_owner or accountant "
+    authorRole: String
+    authorUserId: UUID
+    " the worker the comment is about; null for the whole run "
+    workerId: UUID
+    text: String!
+    createdAt: DateTime!
+  }
+
+  " a worker's change against the previous month " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of a run or preview
+  type PayrollWorkerDiff {
+    workerId: UUID!
+    worker: Worker!
+    gross: Float!
+    previousGross: Float
+    net: Float!
+    previousNet: Float
+    employerCost: Float!
+    previousEmployerCost: Float
+  }
+
+  " a file generated for a payroll run "
+  type PayrollRunFile {
+    id: UUID!
+    kind: PayrollRunFileKind!
+    fileName: String!
+    mimeType: String!
+    " the fund a uniform pension file is for "
+    fundId: UUID
+    " the document holding the file, when stored as a document "
+    documentId: UUID
+    " the file as base64, when stored inline "
+    encodedContent: String
+    createdAt: DateTime!
+  }
+
+  " a finding of the payroll audit "
+  type PayrollAuditFinding {
+    id: ID!
+    workerId: UUID!
+    worker: Worker!
+    " YYYY-MM "
+    month: String!
+    code: String!
+    severity: PayrollAuditSeverity!
+    message: String!
+    expected: Float
+    actual: Float
+  }
+
+  " result of payrollAudit "
+  type PayrollAudit {
+    id: ID!
+    fromMonth: String!
+    toMonth: String!
+    rulesVersion: String!
+    " months (YYYY-MM) that had stored payslips to check "
+    checkedMonths: [String!]!
+    findings: [PayrollAuditFinding!]!
+  }
+
+  " a payroll form file "
+  type PayrollFormFile {
+    id: ID!
+    fileName: String!
+    mimeType: String!
+    " the file as base64 "
+    encodedContent: String!
+  }
+
+  " kind of a reconciliation line "
+  enum PayrollReconciliationKind {
+    NET_SALARY
+    PENSION_FUND
+    TRAINING_FUND
+    SOCIAL_SECURITY
+    INCOME_TAX
+    " a payment of the charge that no salary record explains "
+    UNEXPECTED
+  }
+
+  " one counterparty of a salary charge: what the salary records say and what was paid " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a row of PayrollReconciliation
+  type PayrollReconciliationLine {
+    kind: PayrollReconciliationKind!
+    " the employee, fund or authority; null when unknown "
+    counterparty: FinancialEntity
+    expected: Float!
+    " outgoing transactions of the charge to the counterparty "
+    paid: Float!
+    " paid less expected "
+    difference: Float!
+    matched: Boolean!
+  }
+
+  " the salary records of a charge against its transactions " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of SalaryCharge
+  type PayrollReconciliation {
+    balanced: Boolean!
+    lines: [PayrollReconciliationLine!]!
+    mismatches: [PayrollReconciliationLine!]!
+  }
+
+  extend type SalaryCharge {
+    " the finalized payroll run written to this charge; null for salary records entered another way "
+    payrollRun: PayrollRun
+    " each employee's net against the transfers to them, and fund, Bituach Leumi and tax totals against the payments in this charge. Authorities are often paid from another charge, so their lines may show unpaid "
+    payrollReconciliation: PayrollReconciliation!
+  }
+`;

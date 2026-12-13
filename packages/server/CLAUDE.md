@@ -143,7 +143,7 @@ Relay that reads the newer incremental format. The client e2e suite catches a re
 ## Commands
 
 ```bash
-yarn build:tools                           # Build workspace tools, incl. the six the server imports
+yarn build:tools                           # Build workspace tools, incl. the nine the server imports
 yarn workspace @accounter/server build     # Build server (plain tsc; needs build:tools first)
 yarn workspace @accounter/server typecheck # Typecheck src incl. tests (also needs build:tools)
 yarn seed:admin-context                    # Seed admin context

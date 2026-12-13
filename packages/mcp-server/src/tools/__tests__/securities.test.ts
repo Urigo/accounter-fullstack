@@ -78,7 +78,7 @@ function holdingsPayload() {
           exchange: 'NASDAQ',
           currencyCode: 'USD',
           isEtf: false,
-          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '5129523' }],
+          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '4900001' }],
         },
         position: {
           quantity: 12,
@@ -100,7 +100,7 @@ function holdingsPayload() {
           exchange: 'NASDAQ',
           currencyCode: 'USD',
           isEtf: false,
-          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '1177423' }],
+          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '1100001' }],
         },
         position: {
           quantity: 400,
@@ -122,7 +122,7 @@ function holdingsPayload() {
           exchange: 'TASE',
           currencyCode: 'ILS',
           isEtf: false,
-          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '6290011' }],
+          identifiers: [{ type: 'POALIM_SECURITY_KEY', value: '6200001' }],
         },
         position: {
           quantity: -80,
@@ -229,7 +229,7 @@ describe('accounter_list_security_holdings', () => {
     ['isin', 'US67066G1040', ['sb-big']],
     ['exchange', 'tase', ['sb-negative']],
     ['currency', 'usd', ['sb-big', 'sb-small']],
-    ['poalim security key', '6290011', ['sb-negative']],
+    ['poalim security key', '6200001', ['sb-negative']],
   ])('searches by %s', async (_what, search, expected) => {
     const result = await runTool(listSecurityHoldingsTool, clientReturning(holdingsPayload()), {
       search,

@@ -5,6 +5,7 @@ import type { ServerMessage } from '../../shared/ws-protocol.js';
 import type { CalPayload } from '../payload-schemas/cal.schema.js';
 import { validatePayload } from '../validate-payload.js';
 import type { CalAccountSchema } from '../vault.js';
+import { pauseBeforeMonth } from './pace.js';
 
 export type CalCreds = z.infer<typeof CalAccountSchema>;
 
@@ -27,6 +28,8 @@ export async function scrapeCal(
   dateTo: Date,
   emit: Emitter,
   headless = true,
+  /** Called with each month as soon as it is read and validated, so it can be uploaded. */
+  onMonth?: (entry: CalPayload[number]) => Promise<unknown>,
 ): Promise<CalPayload> {
   const { cal: calFn, close } = await init({ headless });
 
@@ -40,12 +43,12 @@ export async function scrapeCal(
     const months = buildMonthList(dateFrom, dateTo);
     const results: CalPayload = [];
 
-    for (const month of months) {
-      // delay for 2-5 seconds, so we can avoid being blocked by Cal
-      await new Promise(resolve => setTimeout(resolve, 2000 + Math.random() * 3000));
+    for (const [index, month] of months.entries()) {
+      await pauseBeforeMonth(index);
 
       const monthStr = format(month, 'yyyy-MM');
       emit({ type: 'task-month-fetching', sourceId: creds.id, month: monthStr });
+      let read: CalPayload[number] | null = null;
       try {
         const transactions = await scraper.getMonthTransactions(creds.last4Digits, month);
         emit({
@@ -54,7 +57,7 @@ export async function scrapeCal(
           month: monthStr,
           transactionCount: transactions.length,
         });
-        results.push({ card: creds.last4Digits, month: monthStr, transactions });
+        read = { card: creds.last4Digits, month: monthStr, transactions };
       } catch (err) {
         emit({
           type: 'task-month-error',
@@ -63,9 +66,15 @@ export async function scrapeCal(
           error: err instanceof Error ? err.message : String(err),
         });
       }
+      if (!read) continue;
+      // Outside the try: data that fails validation, or a failed upload, ends the scrape, not
+      // just this month.
+      const [entry] = validatePayload('cal', [read]);
+      results.push(entry!);
+      if (onMonth) await onMonth(entry!);
     }
 
-    return validatePayload('cal', results);
+    return results;
   } finally {
     await close();
   }

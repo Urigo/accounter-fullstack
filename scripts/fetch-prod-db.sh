@@ -10,6 +10,10 @@
 #   scripts/fetch-prod-db.sh --keep-dump     # same, but keep the dump files afterwards
 #   scripts/fetch-prod-db.sh list            # list local prod copies
 #   scripts/fetch-prod-db.sh drop <name>     # drop one local prod copy
+#   scripts/fetch-prod-db.sh migrate <name>  # apply the repo's migrations to a copy (as postgres),
+#                                            # then lock it down again
+#   scripts/fetch-prod-db.sh lockdown <name> # make a copy enforce tenant isolation (a copy fetched
+#                                            # before lockdown existed, or migrated by hand)
 #
 # Required environment (never put these in a file inside the repo):
 #   PROD_DUMP_HOST   production server host
@@ -30,6 +34,10 @@
 #
 # The restore target is always the local dev container from docker/docker-compose.dev.yml; this
 # script never reads .env and never writes to the production server.
+#
+# Every copy is locked down (scripts/prod-copy-lockdown.sql): its objects belong to, and the server
+# connects as, accounter_local_app, a role that row-level security applies to, as in production.
+# Connected as postgres, a superuser, the server would see every tenant's rows.
 
 set -euo pipefail
 # Everything this script writes (dump files, the temporary pgpass file) is readable by you only.
@@ -38,6 +46,10 @@ umask 077
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/docker/docker-compose.dev.yml"
 COPY_NAME_PATTERN='^accounter_prod_[0-9]{8}_[0-9]{4}$'
+LOCKDOWN_SQL="$REPO_ROOT/scripts/prod-copy-lockdown.sql"
+# The role the server connects to a copy as. Its password is well known on purpose, like the dev
+# container's postgres login: the container only listens on loopback (assert_loopback_only).
+APP_ROLE="accounter_local_app"
 # Pinned by digest, not a tag: this image receives the production password and every row, and a
 # tag can be moved to other code. Renovate updates the digest (renovate.json, customManagers).
 PG_CLIENT_IMAGE="postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
@@ -83,6 +95,90 @@ cmd_list() {
   local_psql "$container" -d postgres -Atc "
     SELECT datname || '  ' || pg_size_pretty(pg_database_size(datname))
     FROM pg_database WHERE datname ~ '$COPY_NAME_PATTERN' ORDER BY datname"
+}
+
+# Hand every object in the copy to APP_ROLE, then prove that it took: nothing in accounter_schema
+# is left to a role that skips RLS, and APP_ROLE is refused a read without a business context.
+# Neither check prints a row of the copy.
+lockdown_copy() {
+  local container="$1" name="$2"
+  info "Locking down $name: objects owned by, and the server connecting as, $APP_ROLE"
+  docker exec -i "$container" psql -U postgres -v ON_ERROR_STOP=1 -q -d "$name" < "$LOCKDOWN_SQL" > /dev/null
+
+  local bypass_owned
+  bypass_owned="$(local_psql "$container" -d "$name" -Atc "
+    SELECT count(*) FROM (
+      SELECT relowner AS owner FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'accounter_schema'
+      UNION ALL SELECT proowner FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'accounter_schema'
+      UNION ALL SELECT typowner FROM pg_type t
+        JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'accounter_schema'
+      UNION ALL SELECT nspowner FROM pg_namespace WHERE nspname = 'accounter_schema'
+    ) o JOIN pg_roles r ON r.oid = o.owner WHERE r.rolsuper OR r.rolbypassrls")"
+  [[ "$bypass_owned" == "0" ]] \
+    || die "$bypass_owned objects in $name still belong to a role that bypasses RLS"
+
+  # Over TCP with the password, the way the server connects. The output is only ever the error.
+  local probe
+  probe="$(docker exec -e PGPASSWORD="$APP_ROLE" "$container" \
+    psql -h 127.0.0.1 -U "$APP_ROLE" -d "$name" -Atc 'SELECT 1 FROM accounter_schema.charges LIMIT 1' 2>&1 || true)"
+  grep -q 'No business context set' <<< "$probe" \
+    || die "$APP_ROLE was not refused a read of $name without a business context; tenant isolation is not enforced"
+  info "Tenant isolation is enforced for $APP_ROLE"
+}
+
+assert_copy_exists() {
+  local container="$1" name="$2"
+  [[ -n "$(local_psql "$container" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname = '$name'")" ]] \
+    || die "no local database named $name (see: yarn db:fetch-prod list)"
+}
+
+cmd_lockdown() {
+  local name="${1:-}"
+  [[ "$name" =~ $COPY_NAME_PATTERN ]] || die "refusing to lock down '$name': only accounter_prod_YYYYMMDD_HHMM copies"
+  local container
+  container="$(local_db_container)"
+  assert_copy_exists "$container" "$name"
+  lockdown_copy "$container" "$name"
+}
+
+# Apply the repo's migrations to a copy, then lock it down again.
+#
+# They run as postgres, not APP_ROLE. FORCE ROW LEVEL SECURITY holds the tables' owner to the
+# policies too, so a migration that reads or writes tenant rows (a backfill, a data fix) is refused
+# without a business context, and some need a superuser (CREATE EXTENSION). Production migrates as a
+# role that RLS does not apply to, for the same reason. The lockdown afterwards hands APP_ROLE what
+# the migrations created and checks the copy again.
+#
+# The connection is passed inline, so no .env can point the migrations elsewhere (dotenv never
+# overrides a variable that is already set).
+migrate_copy() {
+  local container="$1" name="$2"
+  local port
+  port="$(docker port "$container" 5432/tcp | head -n 1)"
+  port="${port##*:}"
+  [[ "$port" =~ ^[0-9]+$ ]] || die "could not tell which local port the db container publishes"
+
+  info "Migrating $name as postgres"
+  (
+    cd "$REPO_ROOT"
+    POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="$port" POSTGRES_DB="$name" \
+      POSTGRES_USER=postgres POSTGRES_PASSWORD=postgres POSTGRES_SSL=0 ENFORCE_LOCAL_DB=1 \
+      yarn workspace @accounter-helper/migrations migration:run
+  ) || die "migrating $name failed; it is left as the failed migration left it (run lockdown before serving it)"
+
+  lockdown_copy "$container" "$name"
+}
+
+cmd_migrate() {
+  local name="${1:-}"
+  [[ "$name" =~ $COPY_NAME_PATTERN ]] || die "refusing to migrate '$name': only accounter_prod_YYYYMMDD_HHMM copies"
+  local container
+  container="$(local_db_container)"
+  assert_loopback_only "$container"
+  assert_copy_exists "$container" "$name"
+  migrate_copy "$container" "$name"
 }
 
 cmd_drop() {
@@ -240,6 +336,8 @@ cmd_fetch() {
     SELECT 'latest migration:           ' || name FROM accounter_schema.migration ORDER BY date DESC LIMIT 1;"
   echo "latest migration in repo:   $(find "$REPO_ROOT/packages/migrations/src/actions" -maxdepth 1 -name '*.ts' -exec basename {} .ts \; | sort | tail -1)"
 
+  lockdown_copy "$container" "$copy_name"
+
   SUCCEEDED=1
   if [[ "$KEEP_DUMP" == "1" ]]; then
     info "Kept the dump at $dump_dir -- it holds real data; delete it when done"
@@ -255,19 +353,29 @@ cmd_fetch() {
   cat << EOF
 
 Done: production copy restored as local database '$copy_name'.
-Run the server against it (pass these inline; they win over .env, which may turn on the dev-auth
-bypass or tracing -- see the guide's "Use a copy"):
+Run the server against it as $APP_ROLE, so a request sees only the businesses in its scope (pass
+these inline; they win over .env, which may connect as postgres or turn on the dev-auth bypass or
+tracing -- see the guide's "Use a copy"):
 
-  POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=postgres \\
-  POSTGRES_PASSWORD=postgres POSTGRES_DB=$copy_name POSTGRES_SSL=0 \\
+  POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_USER=$APP_ROLE \\
+  POSTGRES_PASSWORD=$APP_ROLE POSTGRES_DB=$copy_name POSTGRES_SSL=0 \\
   ALLOW_DEV_AUTH=0 OTEL_ENABLED=0 \\
   yarn server:dev
+
+Connected as postgres, a superuser, the server skips row-level security and sees every tenant.
+
+If your branch has newer migrations than the copy (compare above), apply them with the script, not
+as $APP_ROLE, which row-level security stops from changing tenant rows:
+
+  yarn db:fetch-prod migrate $copy_name
 EOF
 }
 
 case "${1:-}" in
   list) cmd_list ;;
   drop) cmd_drop "${2:-}" ;;
+  lockdown) cmd_lockdown "${2:-}" ;;
+  migrate) cmd_migrate "${2:-}" ;;
   --keep-dump) cmd_fetch 1 ;;
   "") cmd_fetch 0 ;;
   -h | --help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" ;;

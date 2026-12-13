@@ -173,7 +173,10 @@ describe('scrapeIsracard — account gate', () => {
     await scrapeIsracard(CREDS, DATE_FROM, DATE_TO, noop, true, gate);
 
     expect(order).toEqual(['read', 'gate', 'read', 'gate']);
-    expect(gate).toHaveBeenCalledWith(expect.objectContaining({ Header: VALID_PAYLOAD.Header }));
+    expect(gate).toHaveBeenCalledWith(
+      expect.objectContaining({ Header: VALID_PAYLOAD.Header }),
+      expect.stringMatching(/^\d{4}-\d{2}$/),
+    );
   });
 
   it('stops the scrape, rather than the month, when the gate gives up', async () => {

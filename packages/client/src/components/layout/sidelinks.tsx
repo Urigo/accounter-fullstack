@@ -6,6 +6,7 @@ import {
   BarChartBig,
   Book,
   BookOpenCheck,
+  Bot,
   Briefcase,
   Calculator,
   CandlestickChart,
@@ -13,6 +14,7 @@ import {
   ChartLine,
   ChartNoAxesCombined,
   CheckCheck,
+  ClipboardCheck,
   Download,
   Factory,
   FileChartColumn,
@@ -42,6 +44,8 @@ import {
   SlidersHorizontal,
   Tags,
   TrendingUp,
+  UserRound,
+  Users,
 } from 'lucide-react';
 import { ROUTES } from '../../router/routes.js';
 
@@ -137,12 +141,6 @@ export const sidelinks: SideLink[] = [
         icon: <PiggyBank size={18} />,
       },
       {
-        title: 'Salaries',
-        label: '',
-        href: ROUTES.SALARIES,
-        icon: <BadgeDollarSign size={18} />,
-      },
-      {
         title: 'Business Trips',
         label: '',
         href: ROUTES.BUSINESS_TRIPS.ALL,
@@ -153,6 +151,50 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.SECURITIES,
         icon: <CandlestickChart size={18} />,
+      },
+    ],
+  },
+  {
+    title: 'People',
+    label: '',
+    href: '',
+    icon: <Users size={18} />,
+    sub: [
+      {
+        title: 'Workers',
+        label: '',
+        href: ROUTES.WORKERS.ALL,
+        icon: <IdCard size={18} />,
+      },
+      {
+        title: 'Payroll',
+        label: '',
+        href: ROUTES.PAYROLL.ROOT,
+        icon: <Calculator size={18} />,
+      },
+      {
+        title: 'Pensions',
+        label: '',
+        href: ROUTES.PENSIONS(),
+        icon: <PiggyBank size={18} />,
+      },
+      {
+        title: 'Payroll Audit',
+        label: '',
+        href: ROUTES.PAYROLL.AUDIT(),
+        icon: <ClipboardCheck size={18} />,
+      },
+      {
+        title: 'Salaries',
+        label: '',
+        href: ROUTES.SALARIES,
+        icon: <BadgeDollarSign size={18} />,
+      },
+      {
+        title: 'My Payroll',
+        label: '',
+        href: ROUTES.MY_PAYROLL,
+        icon: <UserRound size={18} />,
       },
     ],
   },
@@ -380,10 +422,51 @@ export const superAdminSidelink: SideLink = {
   icon: <ShieldUser size={18} />,
 };
 
+/** An employee's whole sidebar: their own payroll. */
+export const employeeSidelinks: SideLink[] = [
+  {
+    title: 'My Payroll',
+    label: '',
+    href: ROUTES.MY_PAYROLL,
+    icon: <UserRound size={18} />,
+  },
+];
+
+/** Platform operators only: the feedback agents sent through the API. */
+export const agentFeedbackSidelink: SideLink = {
+  title: 'Agent Feedback',
+  label: '',
+  href: ROUTES.ADMIN.AGENT_FEEDBACK,
+  icon: <Bot size={18} />,
+};
+
+/** The badge for a count of new feedback: nothing at zero, `200+` at the server's read limit. */
+export function newFeedbackLabel(count: number | null | undefined, limit: number): string {
+  if (!count) {
+    return '';
+  }
+  return count >= limit ? `${limit}+` : String(count);
+}
+
 /**
- * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard for a
- * super-admin. Hiding the link is cosmetic; the server refuses its data to anyone else.
+ * The sidebar's links for this viewer: {@link sidelinks}, plus the super-admin dashboard and the
+ * agent feedback page for a super-admin, the latter labelled with `agentFeedbackLabel` (the count
+ * of new notes), or only their own payroll for an employee of the business. Hiding a link is
+ * cosmetic; the server refuses its data to anyone else.
  */
-export function sidelinksFor(viewer: { isSuperAdmin?: boolean } | null | undefined): SideLink[] {
-  return viewer?.isSuperAdmin ? [...sidelinks, superAdminSidelink] : sidelinks;
+export function sidelinksFor(
+  viewer: { isSuperAdmin?: boolean } | null | undefined,
+  agentFeedbackLabel = '',
+  role?: string,
+): SideLink[] {
+  if (!viewer?.isSuperAdmin) {
+    return role === 'employee' ? employeeSidelinks : sidelinks;
+  }
+  return [
+    ...sidelinks,
+    superAdminSidelink,
+    agentFeedbackLabel
+      ? { ...agentFeedbackSidelink, label: agentFeedbackLabel }
+      : agentFeedbackSidelink,
+  ];
 }
