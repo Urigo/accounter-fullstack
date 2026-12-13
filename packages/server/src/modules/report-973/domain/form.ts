@@ -7,7 +7,7 @@ import {
   type Form973LayoutVersion,
 } from './form-layout.js';
 import { buildPartA, type PartAInput } from './part-a.js';
-import { buildPartE, type PartEInput, type PartERowValues } from './part-e.js';
+import { buildPartE, type PartECoverage, type PartEInput, type PartERowValues } from './part-e.js';
 import {
   buildPartF,
   reconcilePartFTotal,
@@ -40,6 +40,11 @@ export interface Form973Input {
   area: Form973AreaInput;
   partA: Omit<PartAInput, 'taxYear' | 'regimes' | 'area' | 'overrides'>;
   partE: PartEInput['rows'];
+  /**
+   * Optional. The months of each Part E year slot covered by the salary records (see
+   * `PartECoverage`); `buildForm973` passes it to `buildPartE` as `coverage`.
+   */
+  partECoverage?: PartECoverage;
   /**
    * `statutoryRates` are the rates of the active PFE/SPFE regime (SPFE wins when both are active):
    * the caller calls `statutoryTaxRateOf(regime, 'AREA_A', taxYear)` and
@@ -147,7 +152,11 @@ export function buildForm973(input: Form973Input): Form973 {
     area: input.area,
     overrides,
   });
-  const partE = buildPartE({ rows: input.partE, overrides });
+  const partE = buildPartE({
+    rows: input.partE,
+    ...(input.partECoverage === undefined ? {} : { coverage: input.partECoverage }),
+    overrides,
+  });
   const partF = buildPartF({
     ...input.partF,
     regimes: input.regimes,

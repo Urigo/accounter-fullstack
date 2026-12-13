@@ -34,9 +34,37 @@ export interface PartERowInput {
   taxYear: PartEMeasure;
 }
 
+/** The three year slots of a Part E row: the two baseline years and the tax year. */
+export const PART_E_YEAR_SLOTS = ['baselineYear1', 'baselineYear2', 'taxYear'] as const;
+
+/** A year slot of a Part E row (`baselineYear1`, `baselineYear2` or `taxYear`). */
+export type PartEYearSlot = (typeof PART_E_YEAR_SLOTS)[number];
+
+/**
+ * How much of one calendar year the salary records behind the books figures cover: the year (the
+ * issue message names it) and the number of distinct calendar months of it that have at least one
+ * salary record (0 to 12). `monthsCovered` is `null` when it is not known.
+ */
+export interface PartEYearCoverage {
+  year: number;
+  monthsCovered: number | null;
+}
+
+/**
+ * Salary-record coverage of each year slot, for `973.partE.partialYear`. A slot that is absent or
+ * `null` is unknown: nothing is raised for it.
+ */
+export type PartECoverage = Partial<Record<PartEYearSlot, PartEYearCoverage | null>>;
+
 export interface PartEInput {
   /** (31) employees in Israel, (32) employees in the group, (33) and (34) their salaries. */
   rows: Readonly<Record<PartERow, PartERowInput>>;
+  /**
+   * Optional. The months of each year slot covered by the salary records the computed figures came
+   * from. A year covered for only 1 to 11 months warns that the figures may be understated; months
+   * without records can be genuine, so the figure is still used.
+   */
+  coverage?: PartECoverage;
   /** Cell overrides; only numeric `E.…` overrides are used. */
   overrides?: Form973CellOverrides;
 }
@@ -108,12 +136,22 @@ function numericOverride(overrides: Form973CellOverrides, id: string): number | 
  *   not 0 and not infinite.
  * - An override of the baseline or of the tax-year cell feeds the cells derived from it; an
  *   override of the change cells replaces only that cell (the others keep their computed chain).
+ * - A year slot whose salary records cover 1 to 11 months (`input.coverage`) raises
+ *   `973.partE.partialYear` once, naming the rows whose printed figure uses a computed value of
+ *   that slot. A figure that does not come from the books for that slot (an INPUT measure, the
+ *   profile baseline, an override of the cell) is not affected.
  */
 export function buildPartE(input: PartEInput): PartEResult {
   const overrides = input.overrides ?? {};
   const cells: Form973Cell[] = [];
   const issues: Form973Issue[] = [];
   const values = {} as Record<PartERow, PartERowValues>;
+  // The cells that print a books figure of each year slot, for the partial-year warning.
+  const booksCells: Record<PartEYearSlot, { row: PartERow; id: string }[]> = {
+    baselineYear1: [],
+    baselineYear2: [],
+    taxYear: [],
+  };
 
   for (const row of PART_E_ROWS) {
     const decimals = decimalsOf(row);
@@ -165,6 +203,21 @@ export function buildPartE(input: PartEInput): PartEResult {
     const yearOverride = numericOverride(overrides, yearId);
     const baseline = baselineOverride ?? computedBaseline;
     const year = yearOverride ?? computedYear;
+
+    // A books figure is used when it is computed, present, and what the cell prints.
+    const baselineFromBooks =
+      givenBaseline === null && baselineOverride === undefined && computedBaseline !== null;
+    for (const [slot, measure] of [
+      ['baselineYear1', year1],
+      ['baselineYear2', year2],
+    ] as const) {
+      if (baselineFromBooks && measure.source === 'COMPUTED' && measure.value !== null) {
+        booksCells[slot].push({ row, id: baselineId });
+      }
+    }
+    if (yearOverride === undefined && taxYear.source === 'COMPUTED' && taxYear.value !== null) {
+      booksCells.taxYear.push({ row, id: yearId });
+    }
 
     if (baselineOverride === undefined && computedBaseline === null) {
       const missing = [
@@ -231,6 +284,37 @@ export function buildPartE(input: PartEInput): PartEResult {
       withOverride(computedCell(changeRateId, computedRate), changeRateOverride),
     );
     values[row] = { baseline, year, changeAmount, changeRate };
+  }
+
+  // Salary records that cover only part of a year understate the figures computed from them.
+  const slotNames: Record<PartEYearSlot, string> = {
+    baselineYear1: 'first baseline year',
+    baselineYear2: 'second baseline year',
+    taxYear: 'tax year',
+  };
+  for (const slot of PART_E_YEAR_SLOTS) {
+    const coverage = input.coverage?.[slot];
+    const months = coverage?.monthsCovered;
+    const affected = booksCells[slot];
+    if (
+      coverage === null ||
+      coverage === undefined ||
+      typeof months !== 'number' ||
+      !Number.isInteger(months) ||
+      months < 1 ||
+      months > 11 ||
+      affected.length === 0
+    ) {
+      continue;
+    }
+    const rowLabels = affected.map(found => PART_E_ROW_LABELS[found.row]).join(', ');
+    issues.push(
+      issue(
+        '973.partE.partialYear',
+        `Salary records cover ${months} of 12 months of ${coverage.year} (the ${slotNames[slot]}), so the figures computed from them may be understated: ${rowLabels}. Check the payroll import, or enter the figure in the profile.`,
+        affected[0]!.id,
+      ),
+    );
   }
 
   // The group includes Israel: rows (32) and (34) cannot be below rows (31) and (33).

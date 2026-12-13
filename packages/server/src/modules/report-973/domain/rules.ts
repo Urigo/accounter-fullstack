@@ -156,6 +156,13 @@ export const RULES = [
       'A Part E input is missing (a baseline year or the tax year), so the cells derived from it are blank.',
   },
   {
+    id: '973.partE.partialYear',
+    severity: 'WARNING',
+    part: 'E',
+    description:
+      'The salary records behind a Part E year (a baseline year or the tax year) cover only 1 to 11 of its 12 months, and a figure computed from them is used (not a profile input, not superseded by the profile baseline or an override): the figure may be understated.',
+  },
+  {
     id: '973.partE.negativeValue',
     severity: 'ERROR',
     part: 'E',

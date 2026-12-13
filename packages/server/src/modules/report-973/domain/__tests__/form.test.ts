@@ -118,6 +118,27 @@ describe('buildForm973', () => {
     ]);
   });
 
+  it('passes the Part E salary coverage to Part E', () => {
+    const form = buildForm973(
+      input({ partECoverage: { taxYear: { year: 2024, monthsCovered: 7 } } }),
+    );
+    const found = form.issues.filter(issue => issue.ruleId === '973.partE.partialYear');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ path: 'E.r31.year', part: 'E' });
+    expect(found[0]!.message).toContain('7 of 12 months of 2024');
+    // Without coverage, or with an override of the cells, nothing is raised.
+    expect(buildForm973(input()).issues.map(issue => issue.ruleId)).not.toContain(
+      '973.partE.partialYear',
+    );
+    const overridden = buildForm973(
+      input({
+        partECoverage: { taxYear: { year: 2024, monthsCovered: 7 } },
+        overrides: Object.fromEntries([31, 32, 33, 34].map(row => [`E.r${row}.year`, 5])),
+      }),
+    );
+    expect(overridden.issues.map(issue => issue.ruleId)).not.toContain('973.partE.partialYear');
+  });
+
   describe('reconciliation of a withheld row 36 default', () => {
     const loss = () => input({ partF: { ...input().partF, taxableIncomeAmount: -50_000 } });
 

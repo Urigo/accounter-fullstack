@@ -3,6 +3,7 @@ import {
   buildPartE,
   partEBaselineYears,
   partECellId,
+  PART_E_ROWS,
   type PartERow,
   type PartERowInput,
 } from '../index.js';
@@ -346,5 +347,134 @@ describe('Part E overrides', () => {
   it('ignores a text override of a numeric cell', () => {
     const { values } = build({}, { 'E.r31.baseline': 'מעל 75' });
     expect(values[31].baseline).toBe(11);
+  });
+});
+
+describe('Part E partial-year coverage', () => {
+  const yearOf = (slot: 'baselineYear1' | 'baselineYear2' | 'taxYear') =>
+    ({ baselineYear1: 2018, baselineYear2: 2019, taxYear: 2021 })[slot];
+  const coverage = (months: Partial<Record<'baselineYear1' | 'baselineYear2' | 'taxYear', number | null>>) =>
+    Object.fromEntries(
+      Object.entries(months).map(([slot, monthsCovered]) => [
+        slot,
+        { year: yearOf(slot as 'taxYear'), monthsCovered },
+      ]),
+    );
+  function buildWith(
+    months: Parameters<typeof coverage>[0],
+    rows: Parameters<typeof partEInput>[0] = {},
+    overrides = {},
+  ) {
+    const result = buildPartE({ ...partEInput(rows), coverage: coverage(months), overrides });
+    return result.issues.filter(found => found.ruleId === '973.partE.partialYear');
+  }
+
+  it('warns once for a partially covered baseline year, naming the year and the months', () => {
+    const found = buildWith({ baselineYear1: 6 });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      severity: 'WARNING',
+      part: 'E',
+      path: 'E.r31.baseline',
+    });
+    expect(found[0]!.message).toContain('Salary records cover 6 of 12 months of 2018');
+    expect(found[0]!.message).toContain('understated');
+    expect(found[0]!.message).toContain('payroll import');
+    // Every row with a computed value of the slot is named, in one issue.
+    expect(found[0]!.message).toContain('מספר עובדים בישראל');
+    expect(found[0]!.message).toContain('שכר עובדים בקבוצה');
+  });
+
+  it('warns once per partially covered slot', () => {
+    const found = buildWith({ baselineYear1: 1, baselineYear2: 11, taxYear: 6 });
+    expect(found.map(issue => issue.path)).toEqual(['E.r31.baseline', 'E.r31.baseline', 'E.r31.year']);
+    expect(found[1]!.message).toContain('11 of 12 months of 2019');
+  });
+
+  it('warns for a partially covered tax year, pointing at the year cell', () => {
+    const found = buildWith({ taxYear: 6 });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ path: 'E.r31.year' });
+    expect(found[0]!.message).toContain('Salary records cover 6 of 12 months of 2021');
+  });
+
+  it('points at the first row that uses a books figure, skipping rows with typed values', () => {
+    const typed = { value: 20, source: 'INPUT' } as const;
+    const found = buildWith(
+      { taxYear: 6 },
+      { 31: { baselineYear1: 10, baselineYear2: 12, taxYear: typed } },
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]!.path).toBe('E.r32.year');
+    expect(found[0]!.message).not.toContain('מספר עובדים בישראל');
+  });
+
+  it('is silent when the profile baseline supersedes the baseline years', () => {
+    const rows = {
+      31: { baseline: 11, baselineYear1: 10, baselineYear2: 12, taxYear: 20 },
+      32: { baseline: 16, baselineYear1: 15, baselineYear2: 17, taxYear: 30 },
+      33: { baseline: 1_100_000, baselineYear1: 1_000_000, baselineYear2: 1_200_000, taxYear: 2_000_000 },
+      34: { baseline: 1_600_000, baselineYear1: 1_500_000, baselineYear2: 1_700_000, taxYear: 3_000_000 },
+    };
+    expect(buildWith({ baselineYear1: 6, baselineYear2: 6 }, rows)).toEqual([]);
+    // The tax year is not part of the baseline: it still warns.
+    expect(buildWith({ baselineYear1: 6, taxYear: 6 }, rows).map(issue => issue.path)).toEqual([
+      'E.r31.year',
+    ]);
+  });
+
+  it('is silent when a cell override replaces the affected cell', () => {
+    const baselineOverrides = Object.fromEntries(
+      PART_E_ROWS.map(row => [partECellId(row, 'baseline'), 5]),
+    );
+    const yearOverrides = Object.fromEntries(
+      PART_E_ROWS.map(row => [partECellId(row, 'year'), 5]),
+    );
+    expect(buildWith({ baselineYear1: 6, baselineYear2: 6 }, {}, baselineOverrides)).toEqual([]);
+    expect(buildWith({ taxYear: 6 }, {}, yearOverrides)).toEqual([]);
+    // An override of one row leaves the others: the issue then names the first remaining row.
+    const oneRow = buildWith({ taxYear: 6 }, {}, { 'E.r31.year': 5 });
+    expect(oneRow.map(issue => issue.path)).toEqual(['E.r32.year']);
+  });
+
+  it.each([0, 12, null, undefined])('is silent for coverage %s', months => {
+    expect(
+      buildWith({ baselineYear1: months as number, baselineYear2: months as number, taxYear: months as number }),
+    ).toEqual([]);
+  });
+
+  it('is silent when coverage is absent', () => {
+    expect(buildPartE(partEInput()).issues).toEqual([]);
+    expect(buildPartE({ ...partEInput(), coverage: { taxYear: null } }).issues).toEqual([]);
+  });
+
+  it('is silent when the measure is an INPUT object', () => {
+    const typed = (value: number) => ({ value, source: 'INPUT' }) as const;
+    const rows = Object.fromEntries(
+      PART_E_ROWS.map(row => [
+        row,
+        { baselineYear1: typed(10), baselineYear2: typed(12), taxYear: typed(20) },
+      ]),
+    );
+    expect(buildWith({ baselineYear1: 6, baselineYear2: 6, taxYear: 6 }, rows)).toEqual([]);
+  });
+
+  it('is silent when the measure is missing, and when the other baseline year is missing', () => {
+    expect(
+      buildWith({ taxYear: 6 }, { 31: { baselineYear1: 10, baselineYear2: 12, taxYear: null } }).map(
+        issue => issue.path,
+      ),
+    ).toEqual(['E.r32.year']);
+    // With one baseline year missing the average is blank: no figure of the year is used.
+    const rows = Object.fromEntries(
+      PART_E_ROWS.map(row => [row, { baselineYear1: 10, baselineYear2: null, taxYear: 20 }]),
+    );
+    expect(buildWith({ baselineYear1: 6 }, rows)).toEqual([]);
+  });
+
+  it('ignores a coverage that is not a whole number of months from 1 to 11', () => {
+    expect(buildWith({ taxYear: 5.5 })).toEqual([]);
+    expect(buildWith({ taxYear: -3 })).toEqual([]);
+    expect(buildWith({ taxYear: 13 })).toEqual([]);
   });
 });
