@@ -308,10 +308,15 @@ export function buildPartE(input: PartEInput): PartEResult {
       continue;
     }
     const rowLabels = affected.map(found => PART_E_ROW_LABELS[found.row]).join(', ');
+    // The profile has no Israel tax-year figure to enter, only the two-year average of the baseline.
+    const remedy =
+      slot === 'taxYear'
+        ? 'check the payroll import, or override the cell if the months without records are genuine'
+        : "check the payroll import, or enter the two-year average in the profile's Part E baseline (or override the cell)";
     issues.push(
       issue(
         '973.partE.partialYear',
-        `Salary records cover ${months} of 12 months of ${coverage.year} (the ${slotNames[slot]}), so the figures computed from them may be understated: ${rowLabels}. Check the payroll import, or enter the figure in the profile.`,
+        `Salary records cover ${months} of 12 months of ${coverage.year} (the ${slotNames[slot]}), so the figures computed from them may be understated: ${rowLabels}. Please ${remedy}.`,
         affected[0]!.id,
       ),
     );

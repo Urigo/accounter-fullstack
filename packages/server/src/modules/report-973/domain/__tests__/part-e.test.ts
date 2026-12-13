@@ -379,7 +379,9 @@ describe('Part E partial-year coverage', () => {
     });
     expect(found[0]!.message).toContain('Salary records cover 6 of 12 months of 2018');
     expect(found[0]!.message).toContain('understated');
-    expect(found[0]!.message).toContain('payroll import');
+    expect(found[0]!.message).toContain(
+      "check the payroll import, or enter the two-year average in the profile's Part E baseline (or override the cell)",
+    );
     // Every row with a computed value of the slot is named, in one issue.
     expect(found[0]!.message).toContain('מספר עובדים בישראל');
     expect(found[0]!.message).toContain('שכר עובדים בקבוצה');
@@ -396,6 +398,10 @@ describe('Part E partial-year coverage', () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ path: 'E.r31.year' });
     expect(found[0]!.message).toContain('Salary records cover 6 of 12 months of 2021');
+    expect(found[0]!.message).toContain(
+      'check the payroll import, or override the cell if the months without records are genuine',
+    );
+    expect(found[0]!.message).not.toContain('profile');
   });
 
   it('points at the first row that uses a books figure, skipping rows with typed values', () => {

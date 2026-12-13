@@ -12,3 +12,7 @@ against the books' taxable income). `buildForm973` composes the whole stage 1 fo
 Every validation rule has a stable ID, a pass and a fail test case, and a row in
 `docs/form-973/knowledge.md`. An ESLint rule keeps providers, `graphql-modules` and `pg` out of the
 folder. Nothing is exposed through GraphQL yet.
+Field 3 (approval) is left blank, with the warning `973.partA.approvalUnanswered`, when no regime
+records an approval status, instead of stating "לא". Part E takes an optional per-year salary-record
+coverage (`coverage` on `buildPartE`, `partECoverage` on `buildForm973`) and warns with
+`973.partE.partialYear` when a year is covered for only 1 to 11 months.
