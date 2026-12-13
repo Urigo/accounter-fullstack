@@ -15,7 +15,6 @@ import { collectReport1214Issues, issueToGql } from '../report-1214-issues.helpe
 import { REPORT_1214_PHONE_PREFIXES } from '../report-1214-profile.helper.js';
 import {
   assembleReport1214Input,
-  composeAddress,
   parseIsraeliPhone,
   REPORT_1214_MAPPING_RULES,
   type AssembleReport1214InputParams,
@@ -75,17 +74,6 @@ describe('parseIsraeliPhone and validate1214', () => {
     const { input } = assemble({ profile: profile({ company: { phone: phone! } }) });
     const result = validate1214(input);
     expect(result.errors).toEqual([]);
-  });
-});
-
-describe('composeAddress', () => {
-  it('joins street, city and zip, skipping empty parts', () => {
-    expect(composeAddress('רחוב הרצל 1', 'תל אביב', '6100000')).toBe(
-      'רחוב הרצל 1, תל אביב 6100000',
-    );
-    expect(composeAddress(' רחוב הרצל 1 ', ' ', null)).toBe('רחוב הרצל 1');
-    expect(composeAddress(null, 'תל אביב', '6100000')).toBe('תל אביב 6100000');
-    expect(composeAddress(null, '', undefined)).toBeUndefined();
   });
 });
 
