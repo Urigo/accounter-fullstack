@@ -179,7 +179,8 @@ GET market/table/page?securities=99000001,99000002&fields=LastKnownRate,LastKnow
 - **"No date" is `0001-01-01T00:00:00.0000000`,** .NET's minimum date. A row can carry it in
   `LastKnownRateDate`. The scraper reads it as no last known price; the row's divider and currency
   still count, and a price sent with it is reported as NOT uploaded. No other field has been seen
-  with it, and in any other date it is still refused.
+  with it, and in any other date it is still refused. Non-traded funds have been seen with a current
+  price and "no date"; the web app shows that price, and the account view's `LastRate` equals it.
 - **One unreadable row doesn't spoil its batch.** The scraper drops that row alone and reports its
   key as NOT uploaded; the other rows of the request are used. A key with more than one row, even
   one that couldn't be read, has all its rows dropped: which one is right can't be told.
@@ -258,9 +259,9 @@ auditor reconciles the year-end values with. Checked against the stored prices:
   valued a non-traded fund below the NAV the market table later dated to 31/12. That fits the bank
   using the last NAV it had on the print date, since fund NAVs arrive weeks late. The statement and
   a valuation at the stored 31/12 price then differ by the NAV's change in between.
-- **A fund the statement values can still have no stored price.** Its market-table row can lack a
-  last known price, and the scraper skips such a row without a warning. The holdings snapshot's
-  `LastRate` is then the only figure the bank gives, and only for the day of the scrape.
+- **A fund the statement values can still have no stored price.** Its market-table row can carry a
+  last known price with "no date" (above), which is not uploaded: a price with no date cannot stand
+  for any date. The holdings snapshot's `LastRate` is the same price, dated only by the scrape.
 - **To find the price the bank used,** divide the statement value by the units and the rate. The
   result is the price to about four decimals, not necessarily the NAV as the bank displays it.
 
