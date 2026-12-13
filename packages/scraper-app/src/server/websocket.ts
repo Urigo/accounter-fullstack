@@ -1055,9 +1055,10 @@ function buildTask(
             throw new Error(`Unhandled source type: ${src.type}`);
         }
       } catch (error) {
-        // The months already queued finish uploading before the task reports the failure.
-        await stream?.settle();
-        throw error;
+        // The months already queued finish uploading before the task reports the failure, and
+        // the failure carries what they stored. That includes a failed upload, which reaches here
+        // when the next month's push rethrows it.
+        throw stream ? await stream.fail(error) : error;
       }
 
       if (streamed) {
