@@ -166,7 +166,11 @@ export type {
 } from './scrapers/hapoalim-security-prices.js';
 // Thrown by the Hapoalim mytrade getters: the SPA never made the API call that carries its session
 // (after the boot retry), or a session died during `getSecurityPrices`.
-export { MytradeSessionEndedError, MytradeSessionTimeoutError } from './utils/fetch.js';
+export {
+  MytradePageClosedError,
+  MytradeSessionEndedError,
+  MytradeSessionTimeoutError,
+} from './utils/fetch.js';
 export type * from './scrapers/leumi/index.js';
 export {
   LeumiLoginError,

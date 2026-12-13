@@ -9,6 +9,7 @@ vi.mock('../../utils/playwright-browser.js', () => ({
 }));
 
 import { openScraperTab } from '../../utils/playwright-browser.js';
+import { MytradePageClosedError, MytradeSessionTimeoutError } from '../../utils/fetch.js';
 import { hapoalim } from '../hapoalim.js';
 
 const BIZ = 'https://biz2.bankhapoalim.co.il';
@@ -43,10 +44,12 @@ const cookies = [{ name: 'XSRF-TOKEN', value: 'poalim-token', domain: '.bankhapo
  * A fake mytrade tab (a page of the same context). `goto` makes the SPA issue its first API call,
  * carrying the session headers, unless `emitSession` is false. `evaluate` stands in for the
  * in-page `fetch` and answers with `response`, or with what `respond` returns for the request's
- * URL when it is given.
+ * URL when it is given. `closeAfterGoto` lets the page load reach DOMContentLoaded with no API call
+ * and then closes the tab, as a browser that goes away during the SPA's boot does.
  */
 function fakeTab({
   emitSession = true,
+  closeAfterGoto = false,
   gotoError = undefined as Error | undefined,
   evaluateError = undefined as Error | undefined,
   response = { Account: { Execution: [], PageState: null } } as unknown,
@@ -55,6 +58,12 @@ function fakeTab({
   const listeners = { request: new Set<(request: unknown) => void>(), close: new Set<() => void>() };
   let url = 'about:blank';
   let closed = false;
+  const closeNow = () => {
+    closed = true;
+    for (const listener of [...listeners.close]) {
+      listener();
+    }
+  };
   const tab = {
     isClosed: () => closed,
     on: vi.fn((event: 'request' | 'close', listener: (arg?: unknown) => void) => {
@@ -71,6 +80,11 @@ function fakeTab({
       url = target;
       if (gotoError) {
         throw gotoError;
+      }
+      if (closeAfterGoto) {
+        // After the load has resolved: only the session capture is still waiting.
+        void Promise.resolve().then(closeNow);
+        return null;
       }
       if (emitSession) {
         for (const listener of [...listeners.request]) {
@@ -89,10 +103,7 @@ function fakeTab({
       return respond ? respond((arg as { url: string }).url) : response;
     }),
     close: vi.fn(async () => {
-      closed = true;
-      for (const listener of [...listeners.close]) {
-        listener();
-      }
+      closeNow();
     }),
   };
   return tab;
@@ -1134,6 +1145,48 @@ describe('hapoalim: mytrade securities', () => {
 
     expect(fake.context.newPage).toHaveBeenCalledTimes(2);
     for (const tab of tabs) expect(tab.close).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it.each(['getSecuritiesInfo', 'getSecuritiesTransactions'] as const)(
+    '%s fails at once, as a closed target, when the tab closes during the boot, and does not retry it',
+    async getter => {
+      const tab = fakeTab({ closeAfterGoto: true });
+      const fake = fakePage({ tabs: [tab, fakeTab()] });
+      const scraper = await login(fake);
+      // After the login, whose fake waits use real timers. No time is advanced: the call has to
+      // settle on the close, not at the capture's 30-second timeout.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const tracker = trackUnhandledRejections();
+
+      const error = await scraper[getter](account).catch((e: unknown) => e);
+
+      // In Playwright's words, so the scraper-app stops the scrape as for any closed browser.
+      expect(error).toBeInstanceOf(MytradePageClosedError);
+      expect((error as Error).message).toMatch(new RegExp(`^${CLOSED}: `));
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      expect(tab.off).toHaveBeenCalledWith('request', expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+      // The tracker waits on real timers.
+      vi.useRealTimers();
+      await tracker.expectNone();
+    },
+  );
+
+  it('fails a boot that timed out with the tabs still open as an ordinary error, not a closed target', async () => {
+    const tabs = [fakeTab({ emitSession: false }), fakeTab({ emitSession: false })];
+    const fake = fakePage({ tabs: [...tabs] });
+    const scraper = await login(fake);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = scraper.getSecuritiesInfo(account).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const error = await result;
+
+    expect(error).toBeInstanceOf(MytradeSessionTimeoutError);
+    expect(error).not.toBeInstanceOf(MytradePageClosedError);
+    expect((error as Error).message).not.toContain(CLOSED);
     warn.mockRestore();
   });
 
