@@ -55,29 +55,45 @@ export default gql`
     location: Report973PartDLocation!
     qualifying: Boolean!
     source: Report973RndClassificationSource!
+    " The profile year of the override in force for these lines, the year to show as \"set in 2023\"; null when source is not OVERRIDE. Lines whose overrides come from different years are separate rows "
+    overrideYear: Int
     " The charges of the lines, sorted: the keys of a classification override together with taxCategoryId "
     chargeIds: [UUID!]!
   }
 
   extend type Report973Profile {
-    " Part D settings and the capitalised knowledge acquisitions of row 21 saved on this year's profile; null when none is stored. Part D reads them cumulatively: a year with no block of its own uses the latest earlier year's, and saving a block with knowledgeAcquisitions: [] stops that "
+    " The Part D settings and acquisitions stored on this year's own profile; null when nothing is stored. A member that is null here is not stored on this year and is inherited (see effectivePartDInputs); knowledgeAcquisitions: [] is stored and means none from this year on "
     partDInputs: Report973PartDInputs
-    " Overrides of the Part D classification of the R&D lines of a charge under a tax category, saved on this year's profile, in the order they were saved. Part D reads the overrides of every year up to the report year, the latest year winning per charge and tax category. They are exceptions: to change every line of a vendor set its rndRole or relatedPartyRelation instead (updateBusiness) "
+    " The Part D inputs in force for this year, each member from the latest profile up to this year that stores it, with that year (to show \"inherited from 2023\" and to pre-fill an editor). A member nothing stored up to this year has is null (acquisitions: empty) with a null year "
+    effectivePartDInputs: Report973EffectivePartDInputs!
+    " Overrides of the Part D classification of the R&D lines of a charge under a tax category, saved on this year's profile, in the order they were saved. Part D reads the overrides of every year up to the report year; for a charge and tax category the latest year's entry replaces an earlier one as a whole, and an entry that sets no member resets the key to the computed values from its year on. They are exceptions: to change every line of a vendor set its rndRole or relatedPartyRelation instead (updateBusiness) "
     rndClassificationOverrides: [Report973RndClassificationOverride!]!
+  }
+
+  " The Part D inputs in force for a year, with the year of the profile that supplied each member "
+  type Report973EffectivePartDInputs {
+    " Whether R&D by an unrelated party abroad is qualifying; null when no profile up to the year stores it (the default, true, applies) "
+    unrelatedAbroadQualifying: Boolean
+    " The year of the profile that stored unrelatedAbroadQualifying: the requested year or an earlier one; null when none does "
+    unrelatedAbroadQualifyingYear: Int
+    " The row 21 acquisitions in force: the whole list of the latest profile up to the year that stores one; empty when none does "
+    knowledgeAcquisitions: [Report973KnowledgeAcquisition!]!
+    " The year of the profile that stored knowledgeAcquisitions (an empty list stored there counts); null when none does "
+    knowledgeAcquisitionsYear: Int
   }
 
   " Part D settings and inputs "
   type Report973PartDInputs {
-    " Whether R&D by an unrelated party abroad is qualifying; null means the default, true "
+    " Whether R&D by an unrelated party abroad is qualifying; null means not stored on this year, so inherited from an earlier year, or true when none stores it "
     unrelatedAbroadQualifying: Boolean
-    " Acquisitions of knowledge that were capitalised, so are not in the R&D ledger: they make row 21 together with the records of KNOWLEDGE_ACQUISITION counterparties "
-    knowledgeAcquisitions: [Report973KnowledgeAcquisition!]!
+    " Acquisitions of knowledge that were capitalised, so are not in the R&D ledger: they make row 21 together with the records of KNOWLEDGE_ACQUISITION counterparties. This is the whole list in force from this year on: an empty list means none from this year on, null means not stored on this year, so the latest earlier year's list is inherited "
+    knowledgeAcquisitions: [Report973KnowledgeAcquisition!]
   }
 
   " A capitalised acquisition of knowledge (Part D row 21) "
   type Report973KnowledgeAcquisition {
     description: String
-    " The year of the acquisition: Part D counts it only when it falls after the year of the asset's opening balance and is not after the report year "
+    " The year of the acquisition: Part D counts it only when it is not before the year its counting starts (the development start year, or the year after the latest opening balance) and not after the report year "
     year: Int!
     " NIS: the seller's R&D expenses when regulation 4 or 7 applies, otherwise the full acquisition cost "
     amount: Float!
@@ -87,7 +103,7 @@ export default gql`
     qualifying: Boolean!
   }
 
-  " A classification of the R&D lines of one charge under one tax category. A member that is null keeps what the rules computed "
+  " A classification of the R&D lines of one charge under one tax category. A member that is null keeps what the rules computed; with every member null it is a reset to the computed values "
   type Report973RndClassificationOverride {
     chargeId: UUID!
     taxCategoryId: UUID!
@@ -99,20 +115,22 @@ export default gql`
 
   extend input Report973ProfileInput {
     partDInputs: Report973PartDInputsInput
-    " Classification overrides for exceptions, replacing the list saved on this year's profile. At most 500, each charge once per tax category; each needs at least one of row, location and qualifying. To change every line of a vendor use updateBusiness (rndRole, relatedPartyRelation) instead "
+    " Classification overrides for exceptions, replacing the list saved on this year's profile. At most 500, each charge once per tax category. An entry with none of row, location and qualifying is valid and resets the key to the computed values from this year on. A later year's entry of a key replaces an earlier year's as a whole. To change every line of a vendor use updateBusiness (rndRole, relatedPartyRelation) instead "
     rndClassificationOverrides: [Report973RndClassificationOverrideInput!]
   }
 
-  " Part D settings and inputs. The block is replaced as a whole: what is left out is cleared, not kept (unrelatedAbroadQualifying left out is the default, true). At most 50 acquisitions. Part D uses the latest year's block up to the report year, so a later year inherits it until it saves its own "
+  " Part D settings and inputs. The block is replaced as a whole on this year's profile, but each member is inherited on its own: a member left out (or null) is not stored on this year, so the latest earlier year that stores it applies (the default, true, for unrelatedAbroadQualifying; none for acquisitions). Passing partDInputs: null, or {}, inherits everything. At most 50 acquisitions "
   input Report973PartDInputsInput {
+    " Whether R&D by an unrelated party abroad is qualifying; left out or null inherits "
     unrelatedAbroadQualifying: Boolean
+    " The whole list of acquisitions from this year on. An empty list means none from this year on and stops the inheritance; left out or null inherits the earlier year's list "
     knowledgeAcquisitions: [Report973KnowledgeAcquisitionInput!]
   }
 
   " A capitalised acquisition of knowledge (Part D row 21) "
   input Report973KnowledgeAcquisitionInput {
     description: String
-    " The year of the acquisition, from 2017 to 2100 "
+    " The year of the acquisition, from 1959 to 2100. An acquisition dated before the development start year (or the year its counting starts) is not counted "
     year: Int!
     " NIS, not negative "
     amount: Float!
@@ -120,7 +138,7 @@ export default gql`
     qualifying: Boolean!
   }
 
-  " A classification of the R&D lines of one charge under one tax category; a member left out keeps what the rules computed "
+  " A classification of the R&D lines of one charge under one tax category; a member left out keeps what the rules computed. With every member left out it resets the key to the computed values "
   input Report973RndClassificationOverrideInput {
     chargeId: UUID!
     taxCategoryId: UUID!

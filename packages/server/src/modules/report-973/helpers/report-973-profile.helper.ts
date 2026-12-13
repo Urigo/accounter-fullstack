@@ -4,7 +4,9 @@ import type {
   Report973CellOverrideInput,
   Report973CompetitiveEnterpriseInput,
   Report973DeclarationInput,
+  Report973EffectivePartDInputs,
   Report973GroupFiguresInput,
+  Report973KnowledgeAcquisition,
   Report973PartDInputs,
   Report973PartDInputsInput,
   Report973PartEBaselineInput,
@@ -22,7 +24,9 @@ import type {
   Report973CompetitiveEnterpriseData,
   Report973DeclarationData,
   Report973EffectivePartDProfile,
+  Report973EffectiveRndClassificationOverride,
   Report973GroupFiguresData,
+  Report973KnowledgeAcquisitionData,
   Report973PartDInputsData,
   Report973PartEBaselineData,
   Report973PartFInputsData,
@@ -39,6 +43,9 @@ export const MAX_CELL_OVERRIDES = 200;
 export const MAX_PROFILE_TEXT_LENGTH = 200;
 /** Most R&D classification overrides one profile stores (the table's CHECK repeats it). */
 export const MAX_RND_CLASSIFICATION_OVERRIDES = 500;
+/** The year bounds of a knowledge acquisition: those of the benefited asset columns. */
+const MIN_ACQUISITION_YEAR = 1959;
+const MAX_ACQUISITION_YEAR = 2100;
 /** Most row 21 knowledge acquisitions one profile stores. */
 export const MAX_KNOWLEDGE_ACQUISITIONS = 50;
 /** Longest cell id stored. */
@@ -181,7 +188,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /**
  * The Part D inputs: the `unrelatedAbroadQualifying` setting, and the row 21 acquisitions that were
  * capitalised and so are not in the R&D ledger (at most 50; each with a non-negative amount, a
- * place and the regulation 4 / 7 answer).
+ * year, a place and the regulation 4 / 7 answer). A member left out is not stored: it inherits the
+ * latest earlier year's. `knowledgeAcquisitions: []` is stored and means none from this year on.
  */
 export function normalizePartDInputs(input: Report973PartDInputsInput): Report973PartDInputsData {
   const acquisitions = input.knowledgeAcquisitions ?? undefined;
@@ -198,9 +206,13 @@ export function normalizePartDInputs(input: Report973PartDInputsInput): Report97
       if (amount === undefined) {
         throw badUserInput(`${path}: the amount is required`);
       }
-      if (!Number.isInteger(row.year) || row.year < MIN_REPORT_973_YEAR || row.year > 2100) {
+      if (
+        !Number.isInteger(row.year) ||
+        row.year < MIN_ACQUISITION_YEAR ||
+        row.year > MAX_ACQUISITION_YEAR
+      ) {
         throw badUserInput(
-          `${path}: the year must be a whole year from ${MIN_REPORT_973_YEAR} to 2100 (got ${row.year})`,
+          `${path}: the year must be a whole year from ${MIN_ACQUISITION_YEAR} to ${MAX_ACQUISITION_YEAR} (got ${row.year})`,
         );
       }
       return compact({
@@ -216,8 +228,9 @@ export function normalizePartDInputs(input: Report973PartDInputsInput): Report97
 
 /**
  * R&D classification overrides, keyed by `(chargeId, taxCategoryId)`: each key once, both ids
- * UUIDs, a row from 20 to 24, and at least one of row, location and qualifying (an override that
- * changes nothing is a mistake). At most 500. The order of the list is kept.
+ * UUIDs, and a row from 20 to 24 when there is one. An entry with no row, location or qualifying is
+ * valid: it resets the key to the computed values from this year on (it replaces an earlier year's
+ * entry of the key as a whole). At most 500. The order of the list is kept.
  */
 export function normalizeRndClassificationOverrides(
   rows: ReadonlyArray<Report973RndClassificationOverrideInput>,
@@ -244,9 +257,6 @@ export function normalizeRndClassificationOverrides(
     seen.add(key);
     if (row.row != null && (!Number.isInteger(row.row) || row.row < 20 || row.row > 24)) {
       throw badUserInput(`${path}: the row must be a whole number from 20 to 24 (got ${row.row})`);
-    }
-    if (row.row == null && row.location == null && row.qualifying == null) {
-      throw badUserInput(`${path}: set at least one of row, location and qualifying`);
     }
     return compact({
       chargeId,
@@ -384,33 +394,45 @@ export interface PartDProfileRow {
  * The Part D profile in force for `year`, from the stored rows of the years up to it (rows of later
  * years are ignored; the order of `rows` does not matter).
  *
- * - **Inputs** (`unrelatedAbroadQualifying`, the row 21 acquisitions): the block of the latest year
- *   that has a non-empty one, as a whole. A later year that saves `{ knowledgeAcquisitions: [] }`
- *   stops the inheritance.
+ * - **Inputs**, member by member (like the Part E baseline): `unrelatedAbroadQualifying` from the
+ *   latest year that stored a value; `knowledgeAcquisitions` from the latest year whose block has
+ *   the key, as a whole list. A stored `[]` is a list (none from that year on) and stops the
+ *   inheritance; a block without the key, or `{}`, inherits.
  * - **Classification overrides**: every year's, merged per `(chargeId, taxCategoryId)`; the latest
- *   year's entry replaces an earlier one for the same key.
+ *   year's entry replaces an earlier one for the same key as a whole entry (an entry that sets no
+ *   member resets the key to the computed values from its year on). Each carries its year.
  */
 export function mergePartDProfiles(
   rows: readonly PartDProfileRow[],
   year: number,
 ): Report973EffectivePartDProfile {
   const sorted = rows.filter(row => row.year <= year).toSorted((a, b) => a.year - b.year);
-  let partDInputs: Report973PartDInputsData = {};
-  let partDInputsYear: number | null = null;
-  const byKey = new Map<string, Report973RndClassificationOverrideData>();
+  const partDInputs: Report973PartDInputsData = {};
+  let unrelatedAbroadQualifyingYear: number | null = null;
+  let knowledgeAcquisitionsYear: number | null = null;
+  const byKey = new Map<string, Report973EffectiveRndClassificationOverride>();
   for (const row of sorted) {
     const inputs = asObject<Report973PartDInputsData>(row.partDInputs);
-    if (Object.keys(inputs).length > 0) {
-      partDInputs = inputs;
-      partDInputsYear = row.year;
+    if (typeof inputs.unrelatedAbroadQualifying === 'boolean') {
+      partDInputs.unrelatedAbroadQualifying = inputs.unrelatedAbroadQualifying;
+      unrelatedAbroadQualifyingYear = row.year;
+    }
+    if (Array.isArray(inputs.knowledgeAcquisitions)) {
+      partDInputs.knowledgeAcquisitions = inputs.knowledgeAcquisitions;
+      knowledgeAcquisitionsYear = row.year;
     }
     for (const entry of asArray<Report973RndClassificationOverrideData>(
       row.rndClassificationOverrides,
     )) {
-      byKey.set(`${entry.chargeId}\u0000${entry.taxCategoryId}`, entry);
+      byKey.set(`${entry.chargeId}\u0000${entry.taxCategoryId}`, { ...entry, year: row.year });
     }
   }
-  return { partDInputs, partDInputsYear, rndClassificationOverrides: [...byKey.values()] };
+  return {
+    partDInputs,
+    unrelatedAbroadQualifyingYear,
+    knowledgeAcquisitionsYear,
+    rndClassificationOverrides: [...byKey.values()],
+  };
 }
 
 /** Maps a `report_973_profiles` row (or its absence) to the GraphQL `Report973Profile` parent. */
@@ -458,23 +480,51 @@ export function cellOverridesToGql(
   });
 }
 
-/** The stored Part D inputs to GraphQL; `null` when nothing is stored. */
+/** The stored acquisitions to GraphQL. */
+function knowledgeAcquisitionsToGql(
+  stored: ReadonlyArray<Report973KnowledgeAcquisitionData>,
+): Report973KnowledgeAcquisition[] {
+  return stored.map(row => ({
+    description: row.description ?? null,
+    amount: row.amount,
+    year: row.year,
+    location: row.location,
+    qualifying: row.qualifying,
+  }));
+}
+
+/**
+ * The Part D inputs stored on one year's profile to GraphQL; `null` when the block is empty. A
+ * member that is not stored is `null` (it inherits); a stored `[]` stays `[]` (none from this year
+ * on).
+ */
 export function partDInputsToGql(stored: Report973PartDInputsData): Report973PartDInputs | null {
   const acquisitions = Array.isArray(stored.knowledgeAcquisitions)
     ? stored.knowledgeAcquisitions
-    : [];
-  if (stored.unrelatedAbroadQualifying === undefined && acquisitions.length === 0) {
+    : null;
+  if (stored.unrelatedAbroadQualifying === undefined && acquisitions === null) {
     return null;
   }
   return {
     unrelatedAbroadQualifying: stored.unrelatedAbroadQualifying ?? null,
-    knowledgeAcquisitions: acquisitions.map(row => ({
-      description: row.description ?? null,
-      amount: row.amount,
-      year: row.year,
-      location: row.location,
-      qualifying: row.qualifying,
-    })),
+    knowledgeAcquisitions: acquisitions === null ? null : knowledgeAcquisitionsToGql(acquisitions),
+  };
+}
+
+/**
+ * The Part D inputs in force for a year to GraphQL, with the year each member comes from. A member
+ * nothing stored up to the year has is `null` (acquisitions: `[]`) with a `null` year.
+ */
+export function effectivePartDInputsToGql(
+  effective: Report973EffectivePartDProfile,
+): Report973EffectivePartDInputs {
+  return {
+    unrelatedAbroadQualifying: effective.partDInputs.unrelatedAbroadQualifying ?? null,
+    unrelatedAbroadQualifyingYear: effective.unrelatedAbroadQualifyingYear,
+    knowledgeAcquisitions: knowledgeAcquisitionsToGql(
+      effective.partDInputs.knowledgeAcquisitions ?? [],
+    ),
+    knowledgeAcquisitionsYear: effective.knowledgeAcquisitionsYear,
   };
 }
 

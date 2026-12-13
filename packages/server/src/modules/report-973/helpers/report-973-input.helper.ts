@@ -235,7 +235,7 @@ export interface Report973Data {
 
 /**
  * What loading the R&D lines of the books (Part D) gave. `NOT_NEEDED`: no technological regime is
- * active. `FAILED`: the lines or the counterparties could not be read.
+ * active. `FAILED`: the lines, the counterparties or the cumulative profile could not be read.
  */
 export type Report973PartDLoad =
   | { status: 'NOT_NEEDED' }
@@ -294,7 +294,7 @@ export const REPORT_973_LOAD_RULES = {
     severity: 'WARNING',
     part: 'D',
     description:
-      'The R&D lines of the books or their counterparties could not be read: Part D is not computed and has no nexus ratio.',
+      'The R&D lines of the books, their counterparties or the Part D profile could not be read: Part D is not computed and has no nexus ratio.',
   },
   '973.assets.unavailable': {
     severity: 'WARNING',
@@ -386,7 +386,7 @@ function partDIssues(outcome: Report973PartDLoad | undefined): Report973Issue[] 
     ? [
         loadIssue(
           '973.partD.unavailable',
-          `The R&D of the books could not be read (${outcome.reason}): Part D is not computed. Fill it with overrides.`,
+          `The R&D of the books or the Part D profile could not be read (${outcome.reason}): Part D is not computed. Fill it with overrides.`,
         ),
       ]
     : [];
@@ -782,7 +782,10 @@ export function buildReport973Input(data: Report973Data): Form973Input {
  * 24 (the API refuses both) are left out.
  */
 function partDInputOf(data: Report973Data): Form973Input['partD'] {
-  const { partDInputs, rndClassificationOverrides } = data.partDProfile ?? data.profile;
+  const partDInputs = (data.partDProfile ?? data.profile).partDInputs;
+  const rndClassificationOverrides =
+    data.partDProfile?.rndClassificationOverrides ??
+    data.profile.rndClassificationOverrides.map(entry => ({ ...entry, year: data.year }));
   const loaded = data.partD?.status === 'LOADED' ? data.partD : null;
   const acquisitions = Array.isArray(partDInputs.knowledgeAcquisitions)
     ? partDInputs.knowledgeAcquisitions.filter(entry => Number.isInteger(entry.year))
@@ -808,6 +811,7 @@ function partDInputOf(data: Report973Data): Form973Input['partD'] {
         row: (entry.row ?? null) as PartDDetailRow | null,
         location: entry.location ?? null,
         qualifying: entry.qualifying ?? null,
+        year: entry.year,
       })),
   } satisfies Omit<PartDInput, 'taxYear' | 'regimes' | 'assets' | 'overrides'>;
 }
@@ -1268,10 +1272,29 @@ export async function loadReport973Data(
   // Part D reads the R&D lines from the owner's ledger Part B reads (from the start of the books
   // through the end of the year), so a technological enterprise's ledger is read once. Like Part B
   // it does not need the session-scoped tax computation.
-  const partDPromise = Promise.all([incentivesPromise, assetsPromise]).then(
-    async ([incentives, loadedAssets]): Promise<Report973PartDLoad> => {
+  // the cumulative Part D profile; a failed read is kept, not thrown, so the report can say so
+  // (`973.partD.unavailable`) instead of failing
+  const partDProfilePromise = injector
+    .get(Report973ProfileProvider)
+    .getPartDProfile(ownerId, year)
+    .then(
+      (profile): { profile: Report973EffectivePartDProfile } | { error: unknown } => ({ profile }),
+      (error: unknown) => ({ error }),
+    );
+  const partDPromise = Promise.all([incentivesPromise, assetsPromise, partDProfilePromise]).then(
+    async ([incentives, loadedAssets, partDProfileOutcome]): Promise<Report973PartDLoad> => {
       if (!isTechnology(incentives)) {
         return { status: 'NOT_NEEDED' };
+      }
+      if ('error' in partDProfileOutcome) {
+        console.error(
+          `The Part D profile for the form 973 of ${year} failed:`,
+          partDProfileOutcome.error,
+        );
+        return {
+          status: 'FAILED',
+          reason: failureReason(partDProfileOutcome.error, 'see the server log'),
+        };
       }
       try {
         const ledger = await ownerLedger();
@@ -1312,7 +1335,7 @@ export async function loadReport973Data(
     vcInvestmentYear,
     loadedAssets,
     partD,
-    partDProfile,
+    partDProfileOutcome,
   ] = await Promise.all([
     incentivesPromise,
     loadCompanyIdentity(injector, ownerId, year),
@@ -1328,8 +1351,9 @@ export async function loadReport973Data(
       .then(admin => admin?.vc_investment_year ?? null),
     assetsPromise,
     partDPromise,
-    injector.get(Report973ProfileProvider).getPartDProfile(ownerId, year),
+    partDProfilePromise,
   ]);
+  const partDProfile = 'profile' in partDProfileOutcome ? partDProfileOutcome.profile : undefined;
 
   return {
     year,

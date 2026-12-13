@@ -270,8 +270,10 @@ of the tax year), plus the pooled opening balance and the row 21 acquisitions of
 - **Classification: the role.** The role of a counterparty is its `rnd_role` (business setting).
   Without one it follows the origin of the line: a line on the admin context's
   `developmentForeignTaxCategoryId`, a counterparty whose country is not ISR, or sort code 924 is a
-  SUBCONTRACTOR; anything else is DIRECT. Row: direct 20, knowledge acquisition 21, subcontractor 22
-  (the counterparty has a `related_party_relation`) or 23 (it has none), loaned employer 24.
+  SUBCONTRACTOR; anything else is DIRECT. A salary line (sort code 930 or 931) stays DIRECT for a
+  counterparty abroad, so a worker abroad is row 20 abroad (unless the line is on the foreign
+  development tax category). Row: direct 20, knowledge acquisition 21, subcontractor 22 (the
+  counterparty has a `related_party_relation`) or 23 (it has none), loaned employer 24.
 - **Classification: the place.** The counterparty's country, for every row: a country other than ISR
   is abroad, an unknown country is taken as Israel. A line on the foreign development tax category
   is abroad even when the country says Israel or nothing (the category is the bookkeeper's explicit
@@ -281,7 +283,8 @@ of the tax year), plus the pooled opening balance and the row 21 acquisitions of
   Note that `businesses.country` defaults to ISR, so a foreign vendor whose country nobody fixed
   reads as Israeli unless its lines sit on the foreign development tax category: check the vendors
   of the R&D categories before filing. `973.partD.directRelated` warns when row 20 holds R&D paid to
-  a business that has a relation to the owner (direct R&D is the company's own).
+  a business that has a relation to the owner and no explicit `rndRole` (direct R&D is the company's
+  own; an explicit role is the person's statement and is not second-guessed).
 - **Classification: qualifying.** Israel yes; row 21 no (the profile lists acquisitions whose
   seller's R&D qualifies under regulations 4 and 7 separately); abroad related no; abroad unrelated
   by the profile setting `unrelatedAbroadQualifying` (default qualifying, INFO
@@ -294,12 +297,18 @@ of the tax year), plus the pooled opening balance and the row 21 acquisitions of
   group was classified (`Report973PartD.classification`), which is what an override is built from.
   An override that matches no counted line is reported (INFO `973.partD.unmatchedOverride`).
 - **Inputs are cumulative.** The R&D of earlier years counts in every later year, so the profile is
-  read cumulatively: classification overrides from every profile up to the report year, merged per
-  `(chargeId, taxCategoryId)` with the latest year winning; the `partDInputs` block
-  (`unrelatedAbroadQualifying` and the row 21 acquisitions) from the latest profile up to the year
-  that has one, as a whole (the same pattern as the Part E baseline; saving a block with an empty
-  acquisition list stops the inheritance). Each acquisition has a year and counts only when it is
-  after the year of the pool's opening balance and not after the report year.
+  read cumulatively. Classification overrides come from every profile up to the report year, merged
+  per `(chargeId, taxCategoryId)`: the latest year's entry replaces an earlier one as a whole (a
+  later entry that sets only the place does not keep the earlier row), and an entry that sets no
+  member is valid and resets the key to the computed values from its year on. The classification
+  table reports the profile year of the override in force (`overrideYear`). The `partDInputs`
+  members are inherited one by one, as the Part E baseline is: `unrelatedAbroadQualifying` from the
+  latest profile up to the year that stores a value; `knowledgeAcquisitions` from the latest profile
+  whose block has the key, as a whole list. A stored empty list means none from that year on and
+  stops the inheritance; a missing key (or `{}`) inherits. `Report973Profile.effectivePartDInputs`
+  returns what is in force with the year each member comes from. Each acquisition has a year (1959
+  to 2100) and counts only when it is not before the year the counting starts and not after the
+  report year.
 - **Opening balance.** The pooled opening (up to and including `opening_as_of_year`) is added to
   rows 25 and 26. It has no place of activity, so it goes in the Israel columns
   (`973.partD.openingAssumedIsrael`); the books' R&D counts from the year after. `973.partD.poolGap`
@@ -308,7 +317,9 @@ of the tax year), plus the pooled opening balance and the row 21 acquisitions of
   that has one); `973.partD.openingYearTooLate` warns when an opening is as of the tax year or
   later.
 - **Negative cells.** A cell of rows 20 to 24 below 0 (refunds outweighing the expenses in it) is
-  reported (`973.partD.negativeCell`): classify a refund like the expense it reverses.
+  reported (`973.partD.negativeCell`): classify a refund like the expense it reverses. After
+  overrides, row 25 total qualifying and the qualifying total of row 26 must agree
+  (`973.partD.qualifyingRowsDiffer`).
 - **Nexus ratio.** `min(1, 1.3 × row 25 total qualifying / row 26 total)` (the total being
   qualifying plus non-qualifying) from the final cells, exported as a fraction from 0 to 1
   (`Form973.partD.nexusRatio`, `Report973PartD.nexusRatio`), or `null` when the total is 0 or
@@ -468,7 +479,8 @@ and the nexus ratio to come) with its calculators.
 | `973.partD.loanedEmployer`                  | INFO     | D    | Row 24 (loaned employer) holds R&D of a counterparty with the role LOANED_EMPLOYER at its full amount: the cost is the higher of 65% of the amount paid to the lending employer and the worker salary cost, which needs checking.                                                                                                                                             |
 | `973.partD.openingYearsDiffer`              | WARNING  | D    | The pooled assets have opening balances as of different years: R&D between the earlier and the later opening year may be missing from Part D. Set the same opening_as_of_year on every pooled asset (moving the earlier balance forward with the R&D of the years between).                                                                                                   |
 | `973.partD.openingAssumedIsrael`            | INFO     | D    | The opening balance of the assets has no place of activity: its qualifying and non-qualifying R&D were put in the Israel columns.                                                                                                                                                                                                                                             |
-| `973.partD.directRelated`                   | WARNING  | D    | Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.                                                                                                             |
+| `973.partD.directRelated`                   | WARNING  | D    | Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner and no explicit R&D role. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.                                                                                    |
+| `973.partD.qualifyingRowsDiffer`            | WARNING  | D    | The total qualifying R&D of row 25 differs from the qualifying total of row 26, after overrides. Both are the qualifying columns of rows 20 to 24 plus the opening balance, so an override of a cell of one row was not made in the other; the ratio uses row 25 over row 26.                                                                                                 |
 | `973.partD.poolGap`                         | WARNING  | D    | A pooled asset was developed before the date the books are read from, and no opening balance covers the years in between, because another pooled asset has an opening balance as of a later year: the R&D of the gap is missing from Part D. Give the asset an opening balance as of the same year.                                                                           |
 | `973.partD.openingYearTooLate`              | WARNING  | D    | An asset has an opening balance as of the tax year or later: the books of the tax year are not counted, since the opening balance covers up to and including its year. Check the opening_as_of_year of the asset.                                                                                                                                                             |
 | `973.partD.negativeCell`                    | WARNING  | D    | A cell of rows 20 to 24 is negative: refunds or credits to an R&D category outweigh the expenses in it. Check the classification of the lines (a refund should be classified like the expense it reverses) or override the cell.                                                                                                                                              |
@@ -486,8 +498,8 @@ it could not read. They are not in `RULES`, because they say nothing about the f
   reads the ledger on its own, so `973.books.skipped` and `973.books.failed` do not affect it.
 - `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
   so field 5 ("ישיר") is left to the profile.
-- `973.partD.unavailable` (WARNING, D): the R&D lines of the books or their counterparties could not
-  be read. Part D is not computed and has no nexus ratio.
+- `973.partD.unavailable` (WARNING, D): the R&D lines of the books, their counterparties or the Part
+  D profile could not be read. Part D is not computed and has no nexus ratio.
 - `973.assets.unavailable` (WARNING, C): the benefited intangible assets could not be read. Part C
   lists none and Part D has no asset to measure; `973.partC.noAsset` is not raised, since it would
   claim the business has no asset.

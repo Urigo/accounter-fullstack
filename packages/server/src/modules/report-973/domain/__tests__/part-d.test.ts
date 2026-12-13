@@ -211,16 +211,41 @@ describe('default classification', () => {
     expect(result.classification[0]).toMatchObject({ row: 20, location: 'ABROAD', source: 'BUSINESS' });
   });
 
-  it('warns when direct R&D is paid to a business with a relation to the owner', () => {
+  it('warns when default-direct R&D is paid to a business with a relation to the owner', () => {
     const result = build({
       lines: [rndLine({ counterpartyId: 'b1', amount: 300 })],
-      counterparties: [counterparty({ id: 'b1', name: 'Sister Ltd', rndRole: 'DIRECT', relation: 'SISTER_COMPANY' })],
+      counterparties: [counterparty({ id: 'b1', name: 'Sister Ltd', relation: 'SISTER_COMPANY' })],
     });
     const found = result.issues.find(issue => issue.ruleId === '973.partD.directRelated');
     expect(found?.severity).toBe('WARNING');
     expect(found?.message).toContain('300');
     expect(found?.message).toContain('Sister Ltd');
     expect(build().ruleIds).not.toContain('973.partD.directRelated');
+  });
+
+  it('does not second-guess an explicit R&D role with a relation', () => {
+    const result = build({
+      lines: [rndLine({ counterpartyId: 'b1', amount: 300 })],
+      counterparties: [
+        counterparty({ id: 'b1', name: 'Sister Ltd', rndRole: 'DIRECT', relation: 'SISTER_COMPANY' }),
+      ],
+    });
+    expect(result.value('D.r20.israelQualifying')).toBe(300);
+    expect(result.ruleIds).not.toContain('973.partD.directRelated');
+  });
+
+  it('keeps a salary line direct for a worker abroad (row 20 abroad)', () => {
+    const result = build({
+      lines: [
+        rndLine({ chargeId: 'c1', sortCode: 930, counterpartyId: 'worker', amount: 200 }),
+        rndLine({ chargeId: 'c2', sortCode: 931, counterpartyId: 'worker', amount: 50 }),
+        rndLine({ chargeId: 'c3', sortCode: 920, counterpartyId: 'worker', amount: 10 }),
+      ],
+      counterparties: [counterparty({ id: 'worker', country: 'DEU' })],
+    });
+    expect(result.value('D.r20.abroadQualifying')).toBe(250);
+    // a non-salary line of the same foreign counterparty is a subcontractor
+    expect(result.value('D.r23.abroadQualifying')).toBe(10);
   });
 
   it('takes a counterparty with no country, or a missing one, as Israel', () => {
@@ -423,6 +448,49 @@ describe('classification overrides', () => {
   });
 });
 
+describe('override years and resets', () => {
+  const lines = [
+    rndLine({ chargeId: 'c1', counterpartyId: 'b1', amount: 100 }),
+    rndLine({ chargeId: 'c2', counterpartyId: 'b1', amount: 40 }),
+    rndLine({ chargeId: 'c3', counterpartyId: 'b1', amount: 7 }),
+  ];
+  const counterparties = [counterparty({ id: 'b1' })];
+
+  it('reports the profile year of the override in force, and null for other sources', () => {
+    const result = build({
+      lines,
+      counterparties,
+      classificationOverrides: [
+        { chargeId: 'c1', taxCategoryId: 'tc-development', row: 21, year: 2022 },
+        { chargeId: 'c2', taxCategoryId: 'tc-development', row: 21, year: 2023 },
+      ],
+    });
+    const years = result.classification.map(entry => [entry.chargeIds, entry.source, entry.overrideYear]);
+    expect(years).toEqual(
+      expect.arrayContaining([
+        [['c1'], 'OVERRIDE', 2022],
+        [['c2'], 'OVERRIDE', 2023],
+        [['c3'], 'DEFAULT', null],
+      ]),
+    );
+  });
+
+  it('treats an entry that sets nothing as the computed values, and does not report it unmatched', () => {
+    const result = build({
+      lines,
+      counterparties,
+      classificationOverrides: [
+        { chargeId: 'c1', taxCategoryId: 'tc-development', year: 2024 },
+        { chargeId: 'gone', taxCategoryId: 'tc-development', year: 2024 },
+      ],
+    });
+    expect(result.value('D.r20.israelQualifying')).toBe(147);
+    expect(result.classification.every(entry => entry.source !== 'OVERRIDE')).toBe(true);
+    expect(result.classification.every(entry => entry.overrideYear === null)).toBe(true);
+    expect(result.ruleIds).not.toContain('973.partD.unmatchedOverride');
+  });
+});
+
 describe('classification table', () => {
   it('groups lines by counterparty, category and classification, summing the amounts', () => {
     const result = build({
@@ -606,6 +674,28 @@ describe('totals and the nexus ratio', () => {
     expect(result.value('D.r20.israelQualifying')).toBe(10);
     expect(result.value('D.r23.abroadQualifying')).toBe(21);
     expect(result.value('D.r25.totalQualifying')).toBe(31);
+  });
+});
+
+describe('qualifyingRowsDiffer', () => {
+  it('warns when an override makes row 25 differ from the qualifying total of row 26', () => {
+    const result = build({
+      lines: [rndLine({ amount: 100 })],
+      overrides: { 'D.r25.israelQualifying': 90 },
+    });
+    const found = result.issues.find(issue => issue.ruleId === '973.partD.qualifyingRowsDiffer');
+    expect(found?.severity).toBe('WARNING');
+    expect(found?.message).toContain('90');
+    expect(found?.message).toContain('100');
+  });
+
+  it('is quiet when the rows agree, also after an override of a leaf', () => {
+    expect(build({ lines: [rndLine({ amount: 100 })] }).ruleIds).not.toContain(
+      '973.partD.qualifyingRowsDiffer',
+    );
+    expect(
+      build({ lines: [rndLine({ amount: 100 })], overrides: { 'D.r20.israelQualifying': 80 } }).ruleIds,
+    ).not.toContain('973.partD.qualifyingRowsDiffer');
   });
 });
 

@@ -1400,9 +1400,10 @@ describe('assembleReport973', () => {
                 { amount: 70, year: 2023, location: 'ABROAD', qualifying: false },
               ],
             },
-            partDInputsYear: 2023,
+            unrelatedAbroadQualifyingYear: 2023,
+            knowledgeAcquisitionsYear: 2023,
             rndClassificationOverrides: [
-              { chargeId: 'charge-9', taxCategoryId: 'tc-dev', qualifying: false },
+              { chargeId: 'charge-9', taxCategoryId: 'tc-dev', qualifying: false, year: 2023 },
             ],
           },
         }),
@@ -1411,7 +1412,7 @@ describe('assembleReport973', () => {
         foreignDevelopmentTaxCategoryId: 'tc-foreign',
         unrelatedAbroadQualifying: false,
         knowledgeAcquisitions: [{ amount: 70, year: 2023 }],
-        classificationOverrides: [{ chargeId: 'charge-9' }],
+        classificationOverrides: [{ chargeId: 'charge-9', year: 2023 }],
       });
     });
 

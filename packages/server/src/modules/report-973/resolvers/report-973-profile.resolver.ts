@@ -3,6 +3,7 @@ import { resolveReport973Owner } from '../helpers/owner.helper.js';
 import {
   assertReport973Year,
   cellOverridesToGql,
+  effectivePartDInputsToGql,
   emptyToNull,
   mapReport973ProfileRow,
   normalizeReport973ProfileInput,
@@ -55,6 +56,10 @@ export const report973ProfileResolvers: Report_973Module.Resolvers = {
     partFInputs: profile => emptyToNull(profile.partFInputs),
     cellOverrides: profile => cellOverridesToGql(profile.cellOverrides),
     partDInputs: profile => partDInputsToGql(profile.partDInputs),
+    effectivePartDInputs: async (profile, _, { injector }) =>
+      effectivePartDInputsToGql(
+        await injector.get(Report973ProfileProvider).getPartDProfile(profile.ownerId, profile.year),
+      ),
     rndClassificationOverrides: profile =>
       rndClassificationOverridesToGql(profile.rndClassificationOverrides),
     updatedAt: profile => profile.updatedAt,

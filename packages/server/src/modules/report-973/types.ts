@@ -81,12 +81,17 @@ export interface Report973KnowledgeAcquisitionData {
 }
 
 /**
- * `part_d_inputs`: the Part D settings and the acquisitions that are not in the R&D ledger. The
- * block is cumulative: a year without one inherits the latest earlier year's.
+ * `part_d_inputs`: the Part D settings and the acquisitions that are not in the R&D ledger. Each
+ * member is inherited on its own: a year that leaves a member out (the key is missing) uses the
+ * latest earlier year that has it. `{}` therefore inherits everything.
  */
 export interface Report973PartDInputsData {
-  /** Whether R&D by an unrelated party abroad is qualifying; unset = true. */
+  /** Whether R&D by an unrelated party abroad is qualifying; unset = inherit, else true. */
   unrelatedAbroadQualifying?: boolean;
+  /**
+   * The whole list in force from this year on. A stored `[]` means "none from this year on"; a
+   * missing key means "inherit".
+   */
   knowledgeAcquisitions?: Report973KnowledgeAcquisitionData[];
 }
 
@@ -100,16 +105,25 @@ export interface Report973RndClassificationOverrideData {
   qualifying?: boolean;
 }
 
+/** An override in force for a year, with the profile year it was saved on. */
+export type Report973EffectiveRndClassificationOverride = Report973RndClassificationOverrideData & {
+  year: number;
+};
+
 /**
- * The Part D profile in force for a tax year (cumulative, like the Part E baseline): the inputs
- * block of the latest profile up to the year that has one, and the classification overrides of
- * every profile up to the year, merged per `(chargeId, taxCategoryId)` with the latest year winning.
+ * The Part D profile in force for a tax year (cumulative, like the Part E baseline): each Part D
+ * input member from the latest profile up to the year that has it, and the classification
+ * overrides of every profile up to the year, merged per `(chargeId, taxCategoryId)` with the
+ * latest year's entry replacing an earlier one as a whole.
  */
 export interface Report973EffectivePartDProfile {
+  /** The inputs in force; a member nothing stored up to the year has is left out. */
   partDInputs: Report973PartDInputsData;
-  /** The year whose profile supplied `partDInputs`; `null` when none has one. */
-  partDInputsYear: number | null;
-  rndClassificationOverrides: Report973RndClassificationOverrideData[];
+  /** The year whose profile supplied `unrelatedAbroadQualifying`; `null` when none has it. */
+  unrelatedAbroadQualifyingYear: number | null;
+  /** The year whose profile supplied `knowledgeAcquisitions`; `null` when none has the key. */
+  knowledgeAcquisitionsYear: number | null;
+  rndClassificationOverrides: Report973EffectiveRndClassificationOverride[];
 }
 
 /** One entry of `cell_overrides`: a value typed over a computed cell of the form. */

@@ -78,6 +78,11 @@ export interface PartDClassificationOverride {
   row?: PartDDetailRow | null;
   location?: PartDLocation | null;
   qualifying?: boolean | null;
+  /**
+   * The profile year the entry was saved on. Only reported (`PartDClassificationRow.overrideYear`);
+   * the later entry of a key has already replaced the earlier ones.
+   */
+  year?: number | null;
 }
 
 export interface PartDInput {
@@ -149,6 +154,11 @@ export interface PartDClassificationRow {
   source: PartDClassificationSource;
   /** The charges of the lines, sorted: what a classification override is keyed by. */
   chargeIds: string[];
+  /**
+   * The profile year of the override in force for these lines (its `year`); `null` when `source`
+   * is not `OVERRIDE`, or when the entry carries no year.
+   */
+  overrideYear: number | null;
 }
 
 export interface PartDResult {
@@ -173,6 +183,9 @@ const TOLERANCE = 1;
 
 /** The sort code of R&D subcontractors, the default row 22 or 23 for its lines. */
 const SUBCONTRACTORS_SORT_CODE = 924;
+
+/** The sort codes of R&D salaries: direct R&D wherever the worker is. */
+const SALARY_SORT_CODES: readonly number[] = [930, 931];
 
 /** `YYYY-MM-DD` naming a real day. */
 function isIsoDate(value: string): boolean {
@@ -257,6 +270,8 @@ interface ClassifiedLine {
   decidedBySetting: boolean;
   /** The foreign development tax category alone made the line abroad (the country said Israel or nothing). */
   decidedByCategory: boolean;
+  /** The profile year of the override that applied; `null` without one. */
+  overrideYear: number | null;
 }
 
 /**
@@ -264,7 +279,9 @@ interface ClassifiedLine {
  *
  * - **Role**: the counterparty's `rndRole`; without one, by origin: a line on the foreign
  *   development tax category, a counterparty whose country is not Israel, or sort code 924 is a
- *   subcontractor; anything else is direct.
+ *   subcontractor; anything else is direct. A salary line (sort code 930 or 931) is direct even
+ *   when its counterparty is abroad (a worker abroad is row 20 abroad), unless it is on the foreign
+ *   development tax category.
  * - **Row**: direct 20, knowledge acquisition 21, loaned employer 24; a subcontractor is related
  *   (row 22) when the counterparty has a relation, else unrelated (row 23).
  * - **Location**: the counterparty's country, whatever the row (not known = Israel), except that a
@@ -297,8 +314,10 @@ function classifyLine(
   const onForeignCategory =
     settings.foreignDevelopmentTaxCategoryId !== null &&
     line.taxCategoryId === settings.foreignDevelopmentTaxCategoryId;
+  const salaryLine = SALARY_SORT_CODES.includes(line.sortCode);
   const defaultRole: RndRole =
-    abroadByCountry || onForeignCategory || line.sortCode === SUBCONTRACTORS_SORT_CODE
+    onForeignCategory ||
+    (!salaryLine && (abroadByCountry || line.sortCode === SUBCONTRACTORS_SORT_CODE))
       ? 'SUBCONTRACTOR'
       : 'DIRECT';
   const effectiveRole: RndRole = role ?? defaultRole;
@@ -361,6 +380,7 @@ function classifyLine(
     source: hasOverride ? 'OVERRIDE' : businessDecided ? 'BUSINESS' : 'DEFAULT',
     decidedBySetting,
     decidedByCategory,
+    overrideYear: hasOverride ? (override.year ?? null) : null,
   };
 }
 
@@ -421,7 +441,7 @@ function emptyLeaves(value: number | null): Leaves {
  *   books or no R&D at all (the cells are then blank, never 0); `973.partD.booksMismatch`;
  *   `973.partD.qualifyingAboveTotal`; `973.partD.ratioBelowOne`; `973.partD.negativeCell`;
  *   `973.partD.directRelated`; `973.partD.poolGap`; `973.partD.openingYearTooLate`;
- *   `973.partD.unmatchedOverride`; and the stated assumptions `973.partD.unrelatedAbroadAssumed`,
+ *   `973.partD.unmatchedOverride`; `973.partD.qualifyingRowsDiffer`; and the stated assumptions `973.partD.unrelatedAbroadAssumed`,
  *   `973.partD.foreignCategoryAbroad`, `973.partD.loanedEmployer` and `973.partD.openingAssumedIsrael`.
  */
 export function buildPartD(input: PartDInput): PartDResult {
@@ -706,6 +726,23 @@ export function buildPartD(input: PartDInput): PartDResult {
         ),
       );
     }
+    const rowsQualifying = [
+      get(partDCellId(25, 'totalQualifying')),
+      get(partDCellId(26, 'totalQualifying')),
+    ];
+    if (
+      rowsQualifying[0] !== null &&
+      rowsQualifying[1] !== null &&
+      Math.abs(rowsQualifying[0] - rowsQualifying[1]) > 0.5
+    ) {
+      issues.push(
+        issue(
+          '973.partD.qualifyingRowsDiffer',
+          `Row 25 total qualifying R&D (${rowsQualifying[0]}) differs from the qualifying total of row 26 (${rowsQualifying[1]}): both are the qualifying columns of rows 20 to 24 plus the opening balance, so an override of one of them was not matched in the other. The ratio uses row 25 over row 26.`,
+          partDCellId(25, 'totalQualifying'),
+        ),
+      );
+    }
     const negative = cells.filter(
       cell =>
         typeof cell.value === 'number' &&
@@ -724,8 +761,11 @@ export function buildPartD(input: PartDInput): PartDResult {
     const countedKeys = new Set(
       classified.map(entry => `${entry.line.chargeId}\u0000${entry.line.taxCategoryId}`),
     );
+    // an entry that sets nothing is a reset to the computed values: nothing to match
     const unmatched = (input.classificationOverrides ?? []).filter(
-      entry => !countedKeys.has(`${entry.chargeId}\u0000${entry.taxCategoryId}`),
+      entry =>
+        (entry.row != null || entry.location != null || entry.qualifying != null) &&
+        !countedKeys.has(`${entry.chargeId}\u0000${entry.taxCategoryId}`),
     );
     if (unmatched.length > 0) {
       issues.push(
@@ -742,7 +782,11 @@ export function buildPartD(input: PartDInput): PartDResult {
       );
     }
     const directRelated = classified.filter(
-      entry => entry.row === 20 && (entry.counterparty?.relation ?? null) !== null,
+      entry =>
+        entry.row === 20 &&
+        (entry.counterparty?.relation ?? null) !== null &&
+        // an explicit role is the person's statement: no second guess
+        (entry.counterparty?.rndRole ?? null) === null,
     );
     if (directRelated.length > 0) {
       const amount = roundHalfAwayFromZero(
@@ -828,6 +872,7 @@ export function buildPartD(input: PartDInput): PartDResult {
       entry.location,
       entry.qualifying,
       entry.source,
+      entry.overrideYear ?? '-',
     ].join(':');
     const found = rows.get(key);
     if (found) {
@@ -849,6 +894,7 @@ export function buildPartD(input: PartDInput): PartDResult {
         qualifying: entry.qualifying,
         source: entry.source,
         chargeIds: [line.chargeId],
+        overrideYear: entry.overrideYear,
       });
     }
   }

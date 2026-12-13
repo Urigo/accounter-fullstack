@@ -461,8 +461,12 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     fail: () =>
       partD({
         lines: [rndLine({ counterpartyId: 'sister' })],
-        counterparties: [counterparty({ id: 'sister', rndRole: 'DIRECT', relation: 'SISTER_COMPANY' })],
+        counterparties: [counterparty({ id: 'sister', relation: 'SISTER_COMPANY' })],
       }),
+  },
+  '973.partD.qualifyingRowsDiffer': {
+    pass: () => partD({}),
+    fail: () => partD({ overrides: { 'D.r25.israelQualifying': 1 } }),
   },
   '973.partD.poolGap': {
     pass: () => partD({}),

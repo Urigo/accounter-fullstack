@@ -468,7 +468,14 @@ export const RULES = [
     severity: 'WARNING',
     part: 'D',
     description:
-      'Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.',
+      'Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner and no explicit R&D role. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.',
+  },
+  {
+    id: '973.partD.qualifyingRowsDiffer',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The total qualifying R&D of row 25 differs from the qualifying total of row 26, after overrides. Both are the qualifying columns of rows 20 to 24 plus the opening balance, so an override of a cell of one row was not made in the other; the ratio uses row 25 over row 26.',
   },
   {
     id: '973.partD.poolGap',
